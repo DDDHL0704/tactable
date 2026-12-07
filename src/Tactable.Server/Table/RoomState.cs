@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Tactable.Server.Content;
 
 namespace Tactable.Server.Table;
@@ -15,6 +16,7 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
 
 internal sealed record BoardState(MapDef Map, int Round, string Initiative)
 {
+    public string Initiative { get; set; } = Initiative;
     public List<GroupView> Groups { get; init; } = [];
     public List<FigureView> Figures { get; init; } = [];
     public List<TokenView> Tokens { get; init; } = [];
@@ -26,6 +28,7 @@ internal sealed record RoomState(
     string RoomId, string Code, string Name, string Mode, PackageDef Package, string ScenarioId,
     DateTimeOffset UpdatedAt, Dictionary<string, SeatState> Seats, BoardState Board)
 {
+    public BoardState Board { get; init; } = Board.Zones.Count == 0 ? Board with { Zones = CreateZones() } : Board;
     public long Seq { get; init; }
     public List<LogEntry> Log { get; init; } = [];
     public List<ChatEntry> Chat { get; init; } = [];
@@ -42,7 +45,8 @@ internal sealed record RoomState(
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>
         Seats.ToDictionary(pair => pair.Key, pair => new SeatView(pair.Value.Label,
-            pair.Value.PlayerId?.ToString(), pair.Value.Nickname,
+            pair.Value.PlayerId is { } id ? "seat-" + Convert.ToHexStringLower(SHA256.HashData(id.ToByteArray())) : null,
+            pair.Value.Nickname,
             pair.Value.PlayerId is { } player && connected.Contains(player)));
 
     public static RoomState Create(CreateRoom request, PackageDef package, ScenarioDef scenario, string code)
@@ -51,6 +55,7 @@ internal sealed record RoomState(
         var definitions = package.Tokens.ToDictionary(token => token.Id);
         var board = new BoardState(package.Maps.Single(map => map.Id == scenario.MapId), 1, campaign ? "p2" : "p1")
         {
+            Zones = CreateZones(),
             Tokens = scenario.Tokens.Select(token =>
             {
                 var definition = definitions[token.DefId];
@@ -65,6 +70,12 @@ internal sealed record RoomState(
                 ["p2"] = new(campaign ? "英雄方" : "蓝方")
             }, board);
     }
+
+    internal static List<ZoneState> CreateZones() =>
+        (from seat in new[] { "p1", "p2" }
+         from zone in new[] { ("deck", "牌库", "none"), ("hand", "手牌", "owner"),
+             ("discard", "弃牌堆", "all"), ("play", "场上", "all") }
+         select new ZoneState($"{seat}-{zone.Item1}", seat, zone.Item1, zone.Item2, zone.Item3, [])).ToList();
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 }

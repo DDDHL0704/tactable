@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Table;
 
@@ -13,6 +14,12 @@ internal sealed class TableHub(RoomService rooms) : Hub
         : rooms.ChangeSeat(Context.ConnectionId, seat);
 
     public Task<TableResult> LeaveSeat() => rooms.ChangeSeat(Context.ConnectionId, null);
+
+    public Task<TableResult> Do(JsonElement op) => rooms.Do(Context.ConnectionId, op);
+
+    public Task Ping(int x, int y) => rooms.Ping(Context.ConnectionId, x, y);
+
+    public Task Chat(string text) => rooms.Chat(Context.ConnectionId, text);
 
     public override Task OnDisconnectedAsync(Exception? exception) => rooms.Disconnect(Context.ConnectionId);
 }

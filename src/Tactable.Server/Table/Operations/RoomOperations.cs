@@ -1,0 +1,110 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.SignalR;
+using Tactable.Server.Storage;
+
+namespace Tactable.Server.Table;
+
+internal sealed partial class RoomService
+{
+    private const int UndoLimit = 50;
+    private readonly Dictionary<string, LinkedList<UndoStep>> undo = [];
+
+    public Task<TableResult> Do(string connectionId, JsonElement op) => Locked(async () =>
+    {
+        if (!TryGetClient(connectionId, out var room, out var client))
+            return new TableResult(false, "请先加入房间");
+        var seat = room.SeatOf(client.PlayerId);
+        if (seat is null)
+            return new TableResult(false, "请先入座");
+
+        var input = new OperationInput(op);
+        var history = undo.GetValueOrDefault(room.RoomId);
+        var previous = room.Board;
+        long? undoneSeq = null;
+        string type;
+        string text;
+        BoardState board;
+        try
+        {
+            type = input.Text("type");
+            if (type == "undo")
+            {
+                var step = history?.Last?.Value ?? throw new OperationError("没有可撤销的操作");
+                undoneSeq = step.Seq;
+                board = step.Board;
+                text = $"撤销第 {step.Seq} 步";
+            }
+            else
+            {
+                // 从独立副本执行，失败的操作不会改动当前桌面。
+                board = JsonSerializer.Deserialize<BoardState>(
+                    JsonSerializer.SerializeToUtf8Bytes(previous, Database.Json), Database.Json)!;
+                text = new BoardActions(room, board, seat, input).Apply(type);
+            }
+        }
+        catch (OperationError exception)
+        {
+            return new TableResult(false, exception.Message);
+        }
+        catch (OverflowException)
+        {
+            return new TableResult(false, "数值超出范围");
+        }
+
+        var seq = room.Seq + 1;
+        var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false);
+        var log = room.Log.TakeLast(199).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
+        log.Add(entry);
+        room = Save(room with { Seq = seq, Board = board, Log = log }, type, undoneSeq);
+
+        if (undoneSeq is not null)
+        {
+            history!.RemoveLast();
+        }
+        else
+        {
+            if (history is null)
+                undo[room.RoomId] = history = new();
+            history.AddLast(new UndoStep(seq, previous));
+            if (history.Count > UndoLimit)
+                history.RemoveFirst();
+        }
+
+        Log(room, seat, type);
+        await Broadcast(room);
+        return new TableResult(true, Seq: seq);
+    });
+
+    public Task Ping(string connectionId, int x, int y) => Locked(async () =>
+    {
+        if (!TryGetClient(connectionId, out var room, out var client))
+            throw Error("请先加入房间");
+        var seat = room.SeatOf(client.PlayerId);
+        if (seat is null)
+            throw Error("请先入座");
+        if (x < 0 || x >= room.Board.Map.Width || y < 0 || y >= room.Board.Map.Height)
+            throw Error("坐标超出地图范围");
+
+        var ids = clients.Where(pair => pair.Value.RoomId == room.RoomId).Select(pair => pair.Key).ToList();
+        await HubClients.Clients(ids).SendAsync("Pinged", new { seat, x, y });
+        return true;
+    });
+
+    public Task Chat(string connectionId, string text) => Locked(async () =>
+    {
+        if (!TryGetClient(connectionId, out var room, out var client))
+            throw Error("请先加入房间");
+        if (string.IsNullOrWhiteSpace(text) || text.Trim().Length > 300)
+            throw Error("聊天内容须为 1 到 300 字");
+
+        var seat = room.SeatOf(client.PlayerId);
+        var chat = room.Chat.TakeLast(49).ToList();
+        chat.Add(new(DateTimeOffset.UtcNow, seat, client.Nickname, text.Trim()));
+        room = Save(room with { Chat = chat });
+        Log(room, seat, "chat");
+        await Broadcast(room);
+        return true;
+    });
+
+    private sealed record UndoStep(long Seq, BoardState Board);
+}

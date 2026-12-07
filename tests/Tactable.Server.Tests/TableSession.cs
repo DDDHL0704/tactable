@@ -1,0 +1,63 @@
+using System.Net.Http.Json;
+using System.Threading.Channels;
+using Microsoft.AspNetCore.SignalR.Client;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+internal sealed class TableSession : IAsyncDisposable
+{
+    private readonly HubConnection connection;
+    private readonly Channel<TableView> views = Channel.CreateUnbounded<TableView>();
+
+    public TableSession(TactableApp app)
+    {
+        connection = TableClient.ConnectTo(app);
+        connection.On<TableView>("View", view => views.Writer.TryWrite(view));
+    }
+
+    public string PlayerId { get; } = Guid.NewGuid().ToString();
+
+    public async Task<TableView> Join(string roomId, string nickname, string seat, CancellationToken token)
+    {
+        await connection.StartAsync(token);
+        await connection.InvokeAsync<TableView>("JoinRoom", roomId, PlayerId, nickname, token);
+        Assert.True((await connection.InvokeAsync<TableResult>("TakeSeat", seat, token)).Ok);
+        return await View(view => view.You == seat, token);
+    }
+
+    public Task<T> Invoke<T>(string method, object[] args, CancellationToken token) =>
+        connection.InvokeCoreAsync<T>(method, args, token);
+
+    public Task<TableResult> Do(object op, CancellationToken token) => Invoke<TableResult>("Do", [op], token);
+
+    public async Task<TableView> Apply(object op, CancellationToken token)
+    {
+        var result = await Do(op, token);
+        Assert.True(result.Ok, result.Error);
+        Assert.NotNull(result.Seq);
+        return await View(view => view.Seq == result.Seq, token);
+    }
+
+    public async Task<TableView> View(Func<TableView, bool> matches, CancellationToken token)
+    {
+        while (true)
+        {
+            var view = await views.Reader.ReadAsync(token);
+            if (matches(view))
+                return view;
+        }
+    }
+
+    public ValueTask DisposeAsync() => connection.DisposeAsync();
+
+    public static async Task<string> Create(HttpClient http, CancellationToken token, string mode = "skirmish")
+    {
+        using var response = await http.PostAsJsonAsync("/api/rooms",
+            new { name = "货运站", mode, packageId = "demo", scenarioId = "supplies" }, token);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<RoomCreated>(cancellationToken: token))!.RoomId;
+    }
+
+    private sealed record RoomCreated(string RoomId);
+}
