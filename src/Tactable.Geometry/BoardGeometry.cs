@@ -1,0 +1,247 @@
+namespace Tactable.Geometry;
+
+public sealed partial class BoardGeometry
+{
+    private static readonly Cell[] StepOffsets =
+    [
+        new(-1, -1), new(0, -1), new(1, -1), new(-1, 0),
+        new(1, 0), new(-1, 1), new(0, 1), new(1, 1)
+    ];
+
+    private readonly int _width;
+    private readonly int _height;
+    private readonly string[] _terrain;
+    private readonly Dictionary<string, Figure> _figures;
+    private readonly ILookup<Cell, Figure> _occupants;
+    private readonly HashSet<Edge> _blockingEdges = [];
+    private readonly GeometrySettings _settings;
+    private readonly bool _requireBothRoutes;
+
+    public BoardGeometry(
+        int width,
+        int height,
+        IReadOnlyList<string> terrain,
+        IEnumerable<MapEdge> edges,
+        IEnumerable<Figure> figures,
+        GeometrySettings? settings = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(width);
+        ArgumentOutOfRangeException.ThrowIfNegative(height);
+        _width = width;
+        _height = height;
+        _terrain = terrain.ToArray();
+        _settings = settings ?? new();
+        _requireBothRoutes = _settings.Diagonal switch
+        {
+            "oneRoute" => false,
+            "bothRoutes" => true,
+            _ => throw new ArgumentException("未知的斜走设置。", nameof(settings))
+        };
+
+        foreach (var edge in edges)
+        {
+            var coordinates = Edge.Parse(edge.Id);
+            switch (edge.Kind)
+            {
+                case "door" when edge.Open:
+                    break;
+                case "wall" or "door" or "blocking":
+                    _blockingEdges.Add(coordinates);
+                    break;
+                default:
+                    throw new ArgumentException($"未知的边类型 {edge.Kind}。", nameof(edges));
+            }
+        }
+
+        _figures = figures.Select(figure => figure with { Cells = figure.Cells.ToArray() })
+            .ToDictionary(figure => figure.Id, StringComparer.Ordinal);
+        _occupants = _figures.Values
+            .SelectMany(figure => figure.Cells.Select(cell => (cell, figure)))
+            .ToLookup(item => item.cell, item => item.figure);
+    }
+
+    public IReadOnlyList<ReachCell> Reach(string figureId, int mp)
+    {
+        if (mp < 0 || !_figures.TryGetValue(figureId, out var figure) ||
+            figure.Cells.Count != 1 || BlocksStep(figure.Cells[0], moving: true))
+        {
+            return [];
+        }
+
+        var start = figure.Cells[0];
+        var reached = new Dictionary<Cell, ReachCell>
+        {
+            [start] = new(start.X, start.Y, 0, !_occupants[start].Any(other => other.Id != figure.Id))
+        };
+        var queue = new PriorityQueue<Cell, int>();
+        queue.Enqueue(start, 0);
+
+        while (queue.TryDequeue(out var cell, out var cost))
+        {
+            if (cost != reached[cell].Cost)
+            {
+                continue;
+            }
+
+            foreach (var next in Neighbors(cell, moving: true))
+            {
+                var occupied = false;
+                var hostile = false;
+                foreach (var other in _occupants[next])
+                {
+                    if (other.Id != figure.Id)
+                    {
+                        occupied = true;
+                        hostile |= other.Owner != figure.Owner;
+                    }
+                }
+
+                var stepCost = 1 + (TerrainAt(next) == '~' ? 1 : 0) + (hostile ? 1 : 0);
+                var remaining = mp - cost;
+                // A figure may pass through an occupied space only with movement points left.
+                if (stepCost > remaining || (occupied && stepCost == remaining))
+                {
+                    continue;
+                }
+
+                var newCost = cost + stepCost;
+                if (!reached.TryGetValue(next, out var best) || newCost < best.Cost)
+                {
+                    reached[next] = new(next.X, next.Y, newCost, !occupied);
+                    queue.Enqueue(next, newCost);
+                }
+            }
+        }
+
+        return reached.Values.OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
+    }
+
+    public int? Distance(MeasureTarget from, MeasureTarget to) =>
+        CountSpaces(Resolve(from), Resolve(to));
+
+    public bool IsAdjacent(MeasureTarget from, MeasureTarget to) => Distance(from, to) == 1;
+
+    public MeasureResult Measure(MeasureTarget from, MeasureTarget to)
+    {
+        var sources = Resolve(from);
+        var targets = Resolve(to);
+        var distance = CountSpaces(sources, targets);
+        var lines = FindSightLines(sources, targets, from.FigureId, to.FigureId);
+        return new(distance, distance == 1, lines is not null, lines);
+    }
+
+    private IReadOnlyList<Cell> Resolve(MeasureTarget target)
+    {
+        if (target.FigureId is null)
+        {
+            return [target.Cell];
+        }
+
+        return _figures.TryGetValue(target.FigureId, out var figure) ? figure.Cells : [];
+    }
+
+    private int? CountSpaces(IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets)
+    {
+        var goal = targets.Where(cell => !BlocksStep(cell, moving: false)).ToHashSet();
+        if (goal.Count == 0)
+        {
+            return null;
+        }
+
+        var seen = sources.Where(cell => !BlocksStep(cell, moving: false)).ToHashSet();
+        var queue = new Queue<(Cell Cell, int Distance)>();
+        foreach (var cell in seen)
+        {
+            queue.Enqueue((cell, 0));
+        }
+
+        while (queue.TryDequeue(out var item))
+        {
+            if (goal.Contains(item.Cell))
+            {
+                return item.Distance;
+            }
+
+            foreach (var next in Neighbors(item.Cell, moving: false))
+            {
+                if (seen.Add(next))
+                {
+                    queue.Enqueue((next, item.Distance + 1));
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private IEnumerable<Cell> Neighbors(Cell from, bool moving)
+    {
+        foreach (var offset in StepOffsets)
+        {
+            var to = new Cell(from.X + offset.X, from.Y + offset.Y);
+            if (BlocksStep(to, moving))
+            {
+                continue;
+            }
+
+            if (offset.X == 0 || offset.Y == 0)
+            {
+                if (!BlocksBetween(from, to))
+                {
+                    yield return to;
+                }
+
+                continue;
+            }
+
+            // An orthogonal route only tests the shared corner. The step still enters one cell.
+            var horizontal = RouteOpen(from, new(to.X, from.Y), to, moving);
+            var vertical = RouteOpen(from, new(from.X, to.Y), to, moving);
+            if (_requireBothRoutes ? horizontal && vertical : horizontal || vertical)
+            {
+                yield return to;
+            }
+        }
+    }
+
+    private bool RouteOpen(Cell from, Cell via, Cell to, bool moving) =>
+        !BlocksStep(via, moving) && !BlocksBetween(from, via) && !BlocksBetween(via, to);
+
+    private bool BlocksStep(Cell cell, bool moving) =>
+        TerrainAt(cell) switch
+        {
+            '.' or '~' => false,
+            'x' => moving,
+            _ => true
+        };
+
+    private char TerrainAt(Cell cell) =>
+        cell.X >= 0 && cell.X < _width && cell.Y >= 0 && cell.Y < _height &&
+        cell.Y < _terrain.Length && _terrain[cell.Y] is { } row && cell.X < row.Length
+            ? row[cell.X]
+            : '_';
+
+    private bool BlocksBetween(Cell first, Cell second) =>
+        _blockingEdges.Contains(new(
+            new(Math.Max(first.X, second.X), Math.Max(first.Y, second.Y)),
+            Horizontal: first.Y != second.Y));
+
+    private readonly record struct Edge(Cell Start, bool Horizontal)
+    {
+        public Cell End => Horizontal ? new(Start.X + 1, Start.Y) : new(Start.X, Start.Y + 1);
+
+        public static Edge Parse(string id)
+        {
+            var separator = id.IndexOf(',');
+            if (id.Length < 5 || id[0] is not ('h' or 'v') || id[1] != ':' || separator < 3 ||
+                !int.TryParse(id.AsSpan(2, separator - 2), out var x) ||
+                !int.TryParse(id.AsSpan(separator + 1), out var y) ||
+                x < 0 || y < 0 || (id[0] == 'h' ? x : y) == int.MaxValue)
+            {
+                throw new ArgumentException($"无效的地图边 {id}。", nameof(id));
+            }
+
+            return new(new(x, y), id[0] == 'h');
+        }
+    }
+}

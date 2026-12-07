@@ -1,0 +1,198 @@
+using static Tactable.Geometry.Tests.AsciiBoard;
+
+namespace Tactable.Geometry.Tests;
+
+public class SightTests
+{
+    [Fact]
+    public void LinesShareOneSourceCornerAndEndAtAnEdgeOfTheTarget()
+    {
+        var board = Parse("A.B");
+        var measured = board.Measure(A, B);
+        Assert.True(measured.Los);
+        var lines = Assert.IsType<int[][]>(measured.LosLines);
+        Assert.Equal(2, lines.Length);
+        Assert.All(lines, line =>
+        {
+            Assert.Equal(4, line.Length);
+            Assert.InRange(line[0], 0, 1);
+            Assert.InRange(line[1], 0, 1);
+            Assert.InRange(line[2], 2, 3);
+            Assert.InRange(line[3], 0, 1);
+        });
+        Assert.Equal(lines[0][..2], lines[1][..2]);
+        Assert.Equal(1, Math.Abs(lines[0][2] - lines[1][2]) + Math.Abs(lines[0][3] - lines[1][3]));
+        Assert.NotEqual(0, (lines[0][2] - lines[0][0]) * (lines[1][3] - lines[1][1]) -
+            (lines[1][2] - lines[1][0]) * (lines[0][3] - lines[0][1]));
+    }
+
+    [Theory]
+    [InlineData("AFB")]
+    [InlineData("AEB")]
+    public void AnyOtherFigureBlocksSightButNotDistance(string layout)
+    {
+        var board = Parse(layout);
+        Assert.Equal(new MeasureResult(2, false, false, null), board.Measure(A, B));
+
+        var gap = Parse("""
+            A.B
+            .E.
+            """);
+        Assert.True(gap.Measure(A, B).Los);
+    }
+
+    [Fact]
+    public void CanSeeAroundTheEndOfAWallWithoutBeingAdjacent()
+    {
+        var board = Parse("""
+            AB
+            ..
+            """, [new("v:1,0", "wall")]);
+        var measured = board.Measure(A, B);
+        Assert.Equal(2, measured.Distance);
+        Assert.False(measured.Adjacent);
+        Assert.True(measured.Los);
+    }
+
+    [Fact]
+    public void AWallBetweenTheRaysBlocksSightEvenWhenTheRaysGrazeItsEndpoints()
+    {
+        const string layout = """
+            .A....
+            ..#...
+            ....B.
+            """;
+        var clear = Parse(layout, [new("h:2,2", "wall")]);
+        Assert.True(clear.Measure(A, B).Los);
+
+        var blocked = Parse(layout, [new("h:2,2", "wall"), new("h:4,2", "wall")]);
+        Assert.Equal(new MeasureResult(3, false, false, null), blocked.Measure(A, B));
+    }
+
+    [Theory]
+    [InlineData("wall")]
+    [InlineData("door")]
+    [InlineData("blocking")]
+    public void ABlockingEdgeOnTheNearSideOfTheTargetClosesTheSightTriangle(string kind)
+    {
+        const string layout = """
+            .B..
+            ....
+            .A..
+            """;
+        var near = Parse(layout, [new("h:1,1", kind)]);
+        Assert.Equal(new MeasureResult(2, false, false, null), near.Measure(A, B));
+
+        var far = Parse(layout, [new("h:1,0", kind)]);
+        Assert.True(far.Measure(A, B).Los);
+    }
+
+    [Fact]
+    public void SightCanWorkInOnlyOneDirection()
+    {
+        var board = Parse("""
+            B.A
+            ...
+            """, [new("v:2,0", "wall")]);
+        Assert.Equal(2, board.Distance(A, B));
+        Assert.Equal(2, board.Distance(B, A));
+        Assert.True(board.Measure(A, B).Los);
+        Assert.False(board.Measure(B, A).Los);
+    }
+
+    [Fact]
+    public void RaysCanGrazeABoundaryByDefault()
+    {
+        const string layout = """
+            A.
+            ..
+            ..
+            _B
+            """;
+        MapEdge[] edges = [new("h:1,2", "wall")];
+        var standard = Parse(layout, edges);
+        Assert.True(standard.Measure(A, B).Los);
+
+        var strict = Parse(layout, edges, new(AllowLosGrazing: false));
+        Assert.Equal(new MeasureResult(3, false, false, null), strict.Measure(A, B));
+
+        var wide = Parse("""
+            ...
+            A.B
+            ...
+            """, settings: new(AllowLosGrazing: false));
+        Assert.True(wide.Measure(A, B).Los);
+    }
+
+    [Fact]
+    public void TwoBlockingTerrainCornersSealTheGapUnlessCornerRuleIsDisabled()
+    {
+        const string layout = """
+            A#
+            #B
+            """;
+        var sealedCorner = Parse(layout);
+        Assert.Equal(new MeasureResult(null, false, false, null), sealedCorner.Measure(A, B));
+        var oneObstruction = Parse("""
+            A#
+            .B
+            """);
+        Assert.True(oneObstruction.Measure(A, B).Los);
+
+        var loose = Parse(layout, settings: new(BlockLosCorners: false));
+        Assert.Null(loose.Distance(A, B));
+        Assert.True(loose.Measure(A, B).Los);
+    }
+
+    [Fact]
+    public void FigureCornersDoNotSealTheGap()
+    {
+        var twoFigures = Parse("""
+            AF
+            EB
+            """);
+        Assert.True(twoFigures.Measure(A, B).Los);
+        var mixed = Parse("""
+            A#
+            EB
+            """);
+        Assert.True(mixed.Measure(A, B).Los);
+    }
+
+    [Fact]
+    public void SightAndDistanceUseAllOccupiedCells()
+    {
+        var board = Parse("AABBB");
+        var measured = board.Measure(A, B);
+        Assert.Equal(1, measured.Distance);
+        Assert.True(measured.Adjacent);
+        Assert.True(measured.Los);
+        Assert.InRange(measured.LosLines![0][0], 0, 1);
+        Assert.Empty(board.Reach("A", 8));
+        Assert.Empty(board.Reach("B", 8));
+
+        var anotherRow = Parse("""
+            A#B
+            A.B
+            """);
+        Assert.Equal(2, anotherRow.Distance(A, B));
+        Assert.True(anotherRow.Measure(A, B).Los);
+
+        var blocked = Parse("""
+            A#B
+            A#B
+            """);
+        Assert.Equal(new MeasureResult(null, false, false, null), blocked.Measure(A, B));
+    }
+
+    [Fact]
+    public void ACoordinateDoesNotSilentlySelectTheFigureStandingThere()
+    {
+        var board = Parse("""
+            A.
+            B.
+            """, [new("h:0,1", "wall")]);
+        Assert.True(board.Measure(A, B).Los);
+        Assert.Equal(new MeasureResult(2, false, false, null), board.Measure(A, At(0, 1)));
+    }
+}
