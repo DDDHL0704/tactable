@@ -9,12 +9,16 @@ internal sealed partial class BoardActions
         var def = Find(room.Package.Cards, input.Text("defId"), card => card.Id, "卡牌定义");
         var zone = Zone("zoneId");
         var count = Count(input.OptionalInt("count") ?? 1);
+        AppendCards(zone, def.Id, count);
+        return $"向 {zone.Name} 加入 {count} 张牌";
+    }
+
+    private static void AppendCards(ZoneState zone, string defId, int count)
+    {
         for (var i = 0; i < count; i++)
         {
-            zone.Cards.Add(new(RoomState.NewId(), def.Id, zone.Visibility == "all", false));
+            zone.Cards.Add(new(RoomState.NewId(), defId, zone.Visibility == "all", false));
         }
-
-        return $"向 {zone.Name} 加入 {count} 张牌";
     }
 
     private string DrawCards()

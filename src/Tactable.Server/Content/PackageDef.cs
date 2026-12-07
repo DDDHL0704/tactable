@@ -17,7 +17,7 @@ public sealed record DieFace(
     int Damage, int Surge, int Accuracy, int Block, int Evade, int Dodge, string? Label);
 public sealed record ConditionDef(string Id, string Name, string Color);
 public sealed record UnitDef(
-    string Id, string Name, string Side, string? Image, int Figures, UnitSize Size,
+    string Id, string Name, string? Side, string? Image, int Figures, UnitSize Size,
     int Health, int? Strain, int Speed, string[] Defense, AttackDef Attack,
     SurgeDef[] Surges, int Cost, string? Notes);
 public sealed record UnitSize(int W, int H);
