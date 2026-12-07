@@ -1,0 +1,108 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http.Features;
+using Tactable.Server.Storage;
+
+namespace Tactable.Server.Content;
+
+internal static class PackageEndpoints
+{
+    public static void MapPackageEndpoints(this WebApplication app)
+    {
+        app.MapGet("/api/packages", (PackageStore store) => store.List());
+        app.MapGet("/api/packages/{id}", (string id, PackageStore store) =>
+            store.Get(id) is { } package ? Results.Ok(package) : Results.NotFound());
+
+        app.MapPut("/api/packages/{id}", async (string id, HttpRequest request, PackageStore store) =>
+        {
+            try
+            {
+                var package = await JsonSerializer.DeserializeAsync<PackageDef>(
+                    request.Body, Database.Json, request.HttpContext.RequestAborted);
+                if (package is null || id != package.Id)
+                {
+                    return Error("路径和内容包编号必须一致");
+                }
+
+                PackageValidation.Validate(package);
+                store.Save(package);
+                return Results.Ok(new { package.Id });
+            }
+            catch (JsonException)
+            {
+                return Error("内容包 JSON 格式错误");
+            }
+            catch (InvalidDataException exception)
+            {
+                return Error(exception.Message);
+            }
+        });
+
+        app.MapPost("/api/packages/{id}/assets", async (string id, HttpRequest request,
+            PackageStore store, AssetStore assets) =>
+        {
+            if (store.Get(id) is null)
+            {
+                return Results.NotFound();
+            }
+
+            try
+            {
+                var file = await ReadUpload(request, AssetStore.MaxImageBytes);
+                await using var stream = file.OpenReadStream();
+                var assetId = await assets.Save(stream, file.Length, request.HttpContext.RequestAborted);
+                return Results.Ok(new { assetId, url = $"/api/assets/{assetId}" });
+            }
+            catch (InvalidDataException exception)
+            {
+                return Error(exception.Message);
+            }
+        });
+
+        app.MapPost("/api/packages/import", async (HttpRequest request, PackageStore store, PackageFiles files) =>
+        {
+            try
+            {
+                var file = await ReadUpload(request, PackageFiles.MaxArchiveBytes);
+                var package = await files.Import(file, request.HttpContext.RequestAborted);
+                store.Save(package);
+                return Results.Ok(new { package.Id });
+            }
+            catch (Exception exception) when (exception is InvalidDataException or JsonException or EndOfStreamException
+                or OverflowException)
+            {
+                return Error(exception is InvalidDataException ? exception.Message : "压缩包或内容包格式错误");
+            }
+        });
+
+        app.MapGet("/api/assets/{assetId}", (string assetId, HttpContext context, AssetStore assets) =>
+        {
+            if (assets.Find(assetId) is not { } asset)
+            {
+                return Results.NotFound();
+            }
+
+            context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(asset.Path, asset.ContentType);
+        });
+    }
+
+    private static async Task<IFormFile> ReadUpload(HttpRequest request, int maxBytes)
+    {
+        if (!request.HasFormContentType)
+        {
+            throw new InvalidDataException("请用 multipart/form-data 上传一个文件");
+        }
+
+        var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = maxBytes },
+            request.HttpContext.RequestAborted);
+        if (form.Files.Count != 1)
+        {
+            throw new InvalidDataException("每次上传一个文件");
+        }
+
+        return form.Files[0];
+    }
+
+    private static IResult Error(string message) => Results.BadRequest(new { error = message });
+}
