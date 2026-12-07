@@ -33,7 +33,7 @@ export type DieFace = {
 };
 export type DieDef = { id: string; name: string; color: string; pool: "attack" | "defense"; faces: DieFace[] };
 export type ConditionDef = { id: string; name: string; color: string };
-export type SurgeOption = { cost: number; damage?: number; pierce?: number; accuracy?: number; text?: string };
+export type SurgeOption = { cost: number; damage?: number; pierce?: number; text?: string | null };
 export type UnitDef = {
   id: string;
   name: string;
@@ -50,8 +50,18 @@ export type UnitDef = {
   cost: number;
   notes?: string;
 };
-export type CardDef = { id: string; name: string; deck: string; cost?: number; image?: string | null; text?: string };
+export type CardDef = {
+  id: string;
+  name: string;
+  deck: string;
+  cost?: number;
+  image?: string | null;
+  text?: string | null;
+  side?: Seat | null;
+};
 export type TokenDef = { id: string; name: string; color?: string | null; image?: string | null };
+/** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
+export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };
 export type ScenarioDef = {
   id: string;
   name: string;
@@ -70,6 +80,7 @@ export type ContentPackage = {
   units: UnitDef[];
   cards: CardDef[];
   tokens: TokenDef[];
+  tiles?: TileDef[];
   maps: MapDef[];
   scenarios: ScenarioDef[];
 };
