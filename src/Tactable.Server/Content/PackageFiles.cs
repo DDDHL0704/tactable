@@ -78,9 +78,25 @@ internal sealed class PackageFiles(AssetStore assets)
             package.Tokens[i] = token with { Image = await ImportImage(token.Image) };
         }
 
+        for (var i = 0; i < package.Tiles.Length; i++)
+        {
+            var tile = package.Tiles[i];
+            var id = await ImportImage(tile.AssetId);
+            PackageValidation.Require(!string.IsNullOrEmpty(id), "板块贴图库缺少图片路径");
+            package.Tiles[i] = tile with { AssetId = id! };
+        }
+
         for (var i = 0; i < package.Maps.Length; i++)
         {
             var map = package.Maps[i];
+            for (var imageIndex = 0; imageIndex < map.Images.Length; imageIndex++)
+            {
+                var image = map.Images[imageIndex];
+                var id = await ImportImage(image.AssetId);
+                PackageValidation.Require(!string.IsNullOrEmpty(id), "地图贴图缺少图片路径");
+                map.Images[imageIndex] = image with { AssetId = id! };
+            }
+
             if (map.Background is { } background)
             {
                 var id = await ImportImage(background.AssetId);

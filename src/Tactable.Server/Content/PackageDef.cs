@@ -1,9 +1,14 @@
+using System.Text.Json.Serialization;
+
 namespace Tactable.Server.Content;
 
 public sealed record PackageDef(
     string Id, string Name, int Version, PackageSettings? Settings,
     DieDef[] Dice, ConditionDef[] Conditions, UnitDef[] Units, CardDef[] Cards,
-    TokenDef[] Tokens, MapDef[] Maps, ScenarioDef[] Scenarios);
+    TokenDef[] Tokens, MapDef[] Maps, ScenarioDef[] Scenarios)
+{
+    public TileDef[] Tiles { get; init; } = [];
+}
 
 public sealed record PackageSettings(GeometrySettings? Geometry);
 public sealed record GeometrySettings(string? Diagonal, bool? BlockLosCorners, bool? AllowLosGrazing);
@@ -21,8 +26,17 @@ public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text);
 public sealed record CardDef(
     string Id, string Name, string Deck, int Cost, string? Image, string? Text, string? Side);
 public sealed record TokenDef(string Id, string Name, string? Color, string? Image);
+public sealed record TileDef(string Id, string Name, string AssetId, double W, double H);
 public sealed record MapDef(
-    string Id, string Name, int Width, int Height, string[] Terrain, EdgeDef[] Edges, BackgroundDef? Background);
+    string Id, string Name, int Width, int Height, string[] Terrain, EdgeDef[] Edges, BackgroundDef? Background)
+{
+    public MapImageDef[] Images { get; init; } = [];
+}
+
+public sealed record MapImageDef(
+    string AssetId, double X, double Y, double W, double H,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Rotation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Opacity = null);
 public sealed record EdgeDef(string Id, string Kind, bool Open);
 public sealed record BackgroundDef(string AssetId, double X, double Y, double W, double H, double Opacity);
 public sealed record ScenarioDef(
