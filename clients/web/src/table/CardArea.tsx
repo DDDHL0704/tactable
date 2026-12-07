@@ -100,7 +100,7 @@ export function CardArea({ view, pkg, seat, run }: { view: TableView; pkg: Conte
 export function CardFace({ def }: { def: CardDef | undefined }) {
   return (
     <>
-      {def?.image && <img src={assetUrl(def.image)} alt="" />}
+      {def?.image && <img src={assetUrl(def.image)} alt="" loading="lazy" />}
       <span className="mini-cost">{def?.cost ?? "·"}</span>
       <strong>{def?.name ?? "?"}</strong>
       {def?.text && <small>{def.text}</small>}

@@ -76,7 +76,7 @@ export function ScenarioEditor({ scenario, pkg, onChange }: { scenario: Scenario
             {pkg.tokens.map((t) => (
               <button key={t.id} className={t.id === tokenId ? "me-token on" : "me-token"} onClick={() => setTokenId(t.id)}>
                 <span className="ed-thumb" style={{ ["--c" as string]: t.color ?? undefined }}>
-                  {t.image ? <img src={assetUrl(t.image)} alt="" /> : t.name.slice(0, 1)}
+                  {t.image ? <img src={assetUrl(t.image)} alt="" loading="lazy" /> : t.name.slice(0, 1)}
                 </span>
                 {t.name}
               </button>
