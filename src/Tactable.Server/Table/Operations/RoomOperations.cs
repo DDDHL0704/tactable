@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Storage;
+using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Table;
 
@@ -13,6 +14,9 @@ internal sealed partial class RoomService
     {
         if (!TryGetClient(connectionId, out var room, out var client))
             return new TableResult(false, "请先加入房间");
+        if (room.CampaignTaskStatus == RoomState.SettledTask)
+            return new TableResult(false, "任务已结算");
+
         var seat = room.SeatOf(client.PlayerId);
         if (seat is null)
             return new TableResult(false, "请先入座");
@@ -27,6 +31,8 @@ internal sealed partial class RoomService
         try
         {
             type = input.Text("type");
+            if (type == "campaign.settle")
+                return await Settle(room, seat, input);
             if (type == "undo")
             {
                 var step = history?.Last?.Value ?? throw new OperationError("没有可撤销的操作");
@@ -46,16 +52,16 @@ internal sealed partial class RoomService
         {
             return new TableResult(false, exception.Message);
         }
+        catch (CampaignException exception)
+        {
+            return new TableResult(false, exception.Message);
+        }
         catch (OverflowException)
         {
             return new TableResult(false, "数值超出范围");
         }
 
-        var seq = room.Seq + 1;
-        var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false);
-        var log = room.Log.TakeLast(199).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
-        log.Add(entry);
-        room = Save(room with { Seq = seq, Board = board, Log = log }, type, undoneSeq);
+        room = Save(RecordOperation(room with { Board = board }, seat, text, undoneSeq), type, undoneSeq);
 
         if (undoneSeq is not null)
         {
@@ -65,15 +71,52 @@ internal sealed partial class RoomService
         {
             if (history is null)
                 undo[room.RoomId] = history = new();
-            history.AddLast(new UndoStep(seq, previous));
+            history.AddLast(new UndoStep(room.Seq, previous));
             if (history.Count > UndoLimit)
                 history.RemoveFirst();
         }
 
         Log(room, seat, type);
         await Broadcast(room);
-        return new TableResult(true, Seq: seq);
+        return new TableResult(true, Seq: room.Seq);
     });
+
+    private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null)
+    {
+        var seq = room.Seq + 1;
+        var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false);
+        var log = room.Log.TakeLast(199).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
+        log.Add(entry);
+        return room with { Seq = seq, Log = log };
+    }
+
+    private async Task<TableResult> Settle(RoomState room, string seat, OperationInput input)
+    {
+        if (room.CampaignId is null)
+            return new TableResult(false, "房间未关联战役存档");
+
+        CampaignSides? sides;
+        try
+        {
+            var value = input.Property("sides");
+            sides = value.ValueKind == JsonValueKind.Object ? value.Deserialize<CampaignSides>(Database.Json) : null;
+        }
+        catch (JsonException)
+        {
+            return new TableResult(false, "请填写双方有效的数值和物品");
+        }
+
+        if (!CampaignValidation.ValidSides(sides))
+            return new TableResult(false, "请填写双方有效的数值和物品");
+
+        const string operation = "campaign.settle";
+        room = RecordOperation(room with { CampaignTaskStatus = RoomState.SettledTask }, seat, "结算战役任务");
+        room = Save(room, operation, settlement: new(sides!, input.OptionalText("notes")));
+        undo.Remove(room.RoomId);
+        Log(room, seat, operation);
+        await Broadcast(room);
+        return new TableResult(true, Seq: room.Seq);
+    }
 
     public Task Ping(string connectionId, int x, int y) => Locked(async () =>
     {
