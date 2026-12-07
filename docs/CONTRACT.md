@@ -1,0 +1,236 @@
+# 前后端接口契约 v0
+
+前端（`clients/web`，Claude）和后端（`src/`，Codex）都按这份写。要改契约，先改这份文档，PR 里写明改了哪条；破坏性改动要在 PR 标题加 `[契约]`。
+
+字段名一律 camelCase，JSON 传输。
+
+## 1. 基本约定
+
+- 后端：ASP.NET Core（.NET 10）+ SignalR，存储用 SQLite（`data/tactable.db`），图片等资源存 `data/assets/`。`data/` 不进 git。
+- 默认端口：后端 `http://127.0.0.1:5288`，前端开发服务器 `5276`。
+- 玩家身份：浏览器生成 `playerId`（UUID，存 localStorage）加昵称。没有账号和密码。
+- 服务器说了算：所有状态改动走 SignalR 的 `Do(op)`；骰子只由服务器掷；暗牌只在服务器上。
+- 每次状态改动后，服务器给房间里每个连接各推一份按座位过滤后的完整 `TableView`。状态量小（几百个对象），不做增量。
+
+## 2. 坐标和地图
+
+- 格子 `(x, y)`：x 向右、y 向下，从 0 开始。
+- 格点 `(i, j)`：格子 `(i, j)` 的左上角。格子 `(x, y)` 的四个角是 `(x,y) (x+1,y) (x+1,y+1) (x,y+1)`。
+- 边的 id：
+  - `h:x,y`：格点 `(x,y)` 到 `(x+1,y)` 的横边，也就是格子 `(x,y)` 的上边。
+  - `v:x,y`：格点 `(x,y)` 到 `(x,y+1)` 的竖边，也就是格子 `(x,y)` 的左边。
+- 地形用字符串数组表示，每行一个字符串，每个字符一格：
+
+| 字符 | 含义 | 能进入 | 挡视线 | 挡数格 |
+|---|---|---|---|---|
+| `.` | 普通 | 能 | 否 | 否 |
+| `~` | 困难地形，进入多花 1 点 | 能 | 否 | 否 |
+| `#` | 阻挡地形 | 不能 | 挡 | 挡 |
+| `x` | 不可通行（坑洞等） | 不能 | 否 | 否 |
+| `_` | 地图外 | 不能 | 挡 | 挡 |
+
+- 边的种类：`wall` 墙、`door` 门（有 `open` 状态，开着时不挡）、`blocking` 阻挡边。三者关着时都挡移动、数格和视线。
+
+```json
+{
+  "id": "demo-map-1",
+  "name": "演示地图",
+  "width": 12, "height": 10,
+  "terrain": ["____........", "..."],
+  "edges": [{ "id": "h:3,4", "kind": "wall" }, { "id": "v:6,2", "kind": "door", "open": false }],
+  "background": { "assetId": "a1b2", "x": 0, "y": 0, "w": 12, "h": 10, "opacity": 0.8 }
+}
+```
+
+## 3. 几何辅助（由 TB 线实现，细节写进 `docs/geometry.md`）
+
+都是提示，不强制。
+
+- **移动**：从棋子所在格出发，可走 8 个方向。进入一格花 1 点；困难地形加 1；格子里有敌方棋子加 1；有任何棋子的格子不能停留，但友方可以穿过。不能进 `#` `x` `_`；直走不能跨过关着的墙、门、阻挡边；斜走能不能切过拐角由内容包的 `settings.geometry.diagonal` 决定，默认值按参考规则定。
+- **数格**：同样 8 个方向、每步 1，不能跨墙、门、阻挡边，不能穿 `#` `_`；棋子和困难地形不影响。斜走规则同上。
+- **相邻**：数格距离为 1。
+- **视线**：从攻击方所占某格的一个角，向目标所占某格两个相邻的角各画一条线，两条线都不被挡就有视线。挡线的东西：关着的墙、门、阻挡边，`#` 和 `_` 格的内部，攻防双方以外的棋子所占格的内部。线擦边、擦角算不算挡，以及墙交汇的角怎么算，按参考规则定默认值，有歧义的做成开关。
+- 大型棋子：数格取双方所占格之间的最小值，视线在所有组合里找；移动辅助 M1 只支持 1×1。
+
+## 4. REST
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/health` | 健康检查，返回版本号和提交号 |
+| GET | `/api/packages` | `[{id, name, version}]` |
+| GET | `/api/packages/{id}` | 内容包 JSON（第 6 节） |
+| PUT | `/api/packages/{id}` | 新建或整体替换内容包 |
+| POST | `/api/packages/{id}/assets` | multipart 上传一个文件，返回 `{assetId, url}` |
+| POST | `/api/packages/import` | 上传 zip（根目录 `package.json` 加 `assets/`），返回 `{id}`；`package.json` 里图片字段写 `assets/` 下的相对路径，导入时换成 assetId |
+| GET | `/api/assets/{assetId}` | 取文件，带长缓存头 |
+| GET | `/api/rooms` | 未结束的房间：`[{roomId, code, name, mode, packageId, seats, updatedAt}]` |
+| POST | `/api/rooms` | `{name, mode, packageId, scenarioId}` → `{roomId, code}` |
+| POST | `/api/rooms/{roomId}/archive` | 结束并隐藏房间 |
+
+`mode` 是 `skirmish`（遭遇战）或 `campaign`（战役）。
+
+## 5. SignalR：`/hubs/table`
+
+### 客户端调用
+
+| 方法 | 返回 | 说明 |
+|---|---|---|
+| `JoinRoom(roomId, playerId, nickname)` | `TableView` | 进房间。这个 playerId 之前坐过的座位自动恢复 |
+| `TakeSeat(seat)` | `Result` | `seat` 是 `p1` 或 `p2`；已被别人占的座位返回错误 |
+| `LeaveSeat()` | `Result` | 让出座位 |
+| `Do(op)` | `Result` | 所有状态改动（第 7 节） |
+| `QueryReach(figureId, mp)` | `{cells: [{x, y, cost, canEnd}]}` | 移动辅助，不改状态 |
+| `QueryMeasure(from, to)` | `Measure` | 测量。`from` / `to` 是 `{figureId}` 或 `{x, y}` |
+| `Ping(x, y)` | 无 | 广播一次标点，不记日志 |
+| `Chat(text)` | 无 | 聊天，进 `view.chat` |
+
+`Result = {ok: boolean, error?: string, seq?: number}`，`error` 是给人看的中文短句。
+
+`Measure = {distance: number | null, adjacent: boolean, los: boolean, losLines: [[x1,y1,x2,y2], [x1,y1,x2,y2]] | null}`。`distance` 为 null 表示数不过去；`losLines` 是格点坐标，供前端画线。
+
+### 服务器推送
+
+| 事件 | 内容 |
+|---|---|
+| `View` | `TableView`，每次状态变化后推给每个连接（按座位过滤） |
+| `Pinged` | `{seat, x, y}` |
+
+## 6. 内容包
+
+```json
+{
+  "id": "demo", "name": "演示内容", "version": 1,
+  "settings": { "geometry": { "diagonal": "默认值由 TB 定" } },
+  "dice": [
+    { "id": "atk-a", "name": "攻击 A", "color": "#c0392b", "pool": "attack",
+      "faces": [ { "damage": 1, "surge": 1 }, { "damage": 2 }, { "accuracy": 2, "damage": 1 }, {}, {}, {} ] }
+  ],
+  "conditions": [ { "id": "stun", "name": "眩晕", "color": "#8e44ad" } ],
+  "units": [
+    { "id": "u-trooper", "name": "步兵", "side": "p1", "image": "assetId 或空",
+      "figures": 3, "size": { "w": 1, "h": 1 }, "health": 3, "strain": null, "speed": 4,
+      "defense": ["def-a"], "attack": { "type": "ranged", "dice": ["atk-a", "atk-b"] },
+      "surges": [ { "cost": 1, "damage": 1 }, { "cost": 1, "pierce": 1 }, { "cost": 1, "text": "附加眩晕" } ],
+      "cost": 6, "notes": "" }
+  ],
+  "cards": [ { "id": "c-move", "name": "快速推进", "deck": "command", "cost": 1, "image": null, "text": "…" } ],
+  "tokens": [ { "id": "t-crate", "name": "补给箱", "color": "#f1c40f", "image": null } ],
+  "maps": [ "第 2 节的地图对象" ],
+  "scenarios": [
+    { "id": "s1", "name": "场景一", "mapId": "demo-map-1",
+      "tokens": [ { "defId": "t-crate", "x": 5, "y": 5 } ],
+      "zones": [ { "seat": "p1", "name": "部署区", "cells": [[0,0],[1,0]] } ],
+      "notes": "胜利条件、特殊规则等，玩家自己写" }
+  ]
+}
+```
+
+- 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
+- `pool` 是 `attack` 或 `defense`，只用来给前端分组。
+- `surges` 是该单位可花涌动买的效果，`cost` 是花几点涌动；带数值的字段会进攻击修正，只有 `text` 的只记日志。
+
+## 7. 操作（`Do(op)`）
+
+`op` 是带 `type` 的对象。服务器做最基本的校验（对象存不存在、暗区的牌是不是自己的），不做规则校验。每个成功的操作写一条中文日志，`seq` 加一。
+
+| type | 字段 | 说明 |
+|---|---|---|
+| `group.create` | `unitDefId, owner, label?` | 建部署组，按单位卡的 `figures` 生成棋子，放在备战区（坐标为 null） |
+| `group.remove` | `groupId` | 删组和它的棋子 |
+| `group.setActivated` | `groupId, activated` | 标记已激活 |
+| `figure.move` | `figureId, x, y, path?` | 放到格子；`x`、`y` 为 null 表示放回备战区。给了 `path` 就在日志里写花了几点 |
+| `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 伤害、体力是增减量；`flags` 如 `{wounded: true}` |
+| `figure.defeat` | `figureId` | 击败：移出地图，标记 `defeated` |
+| `figure.restore` | `figureId` | 取消击败，回备战区 |
+| `token.place` | `defId?, label?, color?, x, y, faceUp?, owner?` | 放标记物 |
+| `token.move` | `tokenId, x, y` | |
+| `token.flip` | `tokenId` | |
+| `token.remove` | `tokenId` | |
+| `door.toggle` | `edgeId` | 开关门 |
+| `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
+| `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
+| `card.draw` | `fromZoneId, toZoneId, count` | 抽牌 |
+| `card.move` | `cardId, toZoneId, faceUp?, toTop?` | 打出、弃牌、放回 |
+| `card.shuffle` | `zoneId` | 洗牌 |
+| `card.setExhausted` | `cardId, exhausted` | 横置 |
+| `dice.roll` | `dice: [dieId], label?` | 自由掷骰 |
+| `attack.roll` | `attackerFigureId, targetFigureId, attackDice, defenseDice` | 攻防同时掷，附带当时的测量结果 |
+| `roll.reroll` | `rollId, dieIndex` | 重掷一颗 |
+| `roll.addDice` | `rollId, dice, pool` | 加骰（立即掷出） |
+| `roll.removeDie` | `rollId, dieIndex` | 去掉一颗 |
+| `roll.modify` | `rollId, damage?, surge?, accuracy?, block?, evade?, pierce?, surgeSpent?, note?` | 手动修正，都是增减量 |
+| `attack.apply` | `rollId` | 把净伤害记到目标身上，标记已结算 |
+| `tracker.create` | `name, owner?, value` | |
+| `tracker.set` | `trackerId, value` | |
+| `tracker.adjust` | `trackerId, delta` | |
+| `tracker.remove` | `trackerId` | |
+| `initiative.set` | `seat` | |
+| `round.end` | 无 | 按模式预设：复位部署组和卡牌、回合加一、先手交换或计数器自动增加 |
+| `undo` | 无 | 撤销最近一个还没撤销的操作（任何一方都可以），本身也记日志；至少能连续撤 50 步 |
+
+### 攻击汇总规则
+
+`attack.roll` 的结果里服务器算好 `tally`：
+
+- 各符号分别求和：攻击骰的 `damage surge accuracy`，防御骰的 `block evade dodge`，再加上 `roll.modify` 的修正。
+- `netSurge = max(0, surge - evade) - surgeSpent`
+- `netBlock = max(0, block - pierce)`
+- `netDamage = max(0, damage - netBlock)`
+- `hit`：有 `dodge` → false；远程攻击且 `accuracy < distance` → false；距离未知 → null；否则 true。
+- `attack.apply` 只在 `hit` 不为 false 时把 `netDamage` 加到目标的 `damage` 上。
+
+## 8. TableView
+
+```ts
+type Seat = "p1" | "p2";
+type TableView = {
+  roomId: string; code: string; name: string;
+  mode: "skirmish" | "campaign"; packageId: string; scenarioId: string;
+  seq: number; round: number; initiative: Seat;
+  you: Seat | null;                       // 这个连接坐的座位
+  seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
+  map: MapDef;                            // 第 2 节；门的 open 是当前状态
+  groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean; figureIds: string[] }[];
+  figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
+             x: number | null; y: number | null; w: number; h: number;
+             damage: number; strain: number; conditions: string[];
+             flags: Record<string, boolean>; defeated: boolean }[];
+  tokens: { id: string; defId: string | null; label: string; color: string | null;
+            x: number; y: number; faceUp: boolean; owner: Seat | null }[];
+  zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
+           name: string; visibility: "none" | "owner" | "all"; count: number;
+           cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean }[] }[];
+  trackers: { id: string; name: string; owner: Seat | null; value: number }[];
+  rolls: Roll[];                           // 最近 20 次
+  log: { seq: number; at: string; seat: Seat | null; text: string; undone: boolean }[];  // 最近 200 条
+  chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
+};
+type Roll = {
+  id: string; seq: number; seat: Seat; kind: "free" | "attack"; label: string | null;
+  attackerFigureId: string | null; targetFigureId: string | null;
+  measure: { distance: number | null; los: boolean; ranged: boolean } | null;
+  dice: { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean }[];
+  modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[] };
+  tally: { damage: number; surge: number; accuracy: number; block: number; evade: number; dodge: number;
+           netSurge: number; netDamage: number; hit: boolean | null } | null;
+  applied: boolean;
+};
+```
+
+暗牌的过滤：
+
+- `visibility: "none"`（牌库）：双方都只看到张数，`cards[].defId` 为 null。
+- `visibility: "owner"`（手牌）：自己看得到 `defId`，对方看到的是 null。
+- `visibility: "all"`：都看得到。
+
+## 9. 模式预设
+
+房间创建时按模式生成座位名称、计数器和卡区：
+
+| | 遭遇战 `skirmish` | 战役 `campaign` |
+|---|---|---|
+| 座位 | p1 红方，p2 蓝方 | p1 指挥官，p2 英雄方 |
+| 计数器 | 双方胜利点（目标 40） | 威胁值、威胁等级（属于 p1） |
+| 卡区 | 每方：牌库、手牌、弃牌堆、场上 | 同左 |
+| 先手 | 开局 p1，每回合结束交换 | 固定 p2（英雄方先动） |
+| 回合结束 | 复位部署组和卡牌，回合加一，交换先手 | 复位部署组和卡牌，回合加一，威胁值加威胁等级 |
