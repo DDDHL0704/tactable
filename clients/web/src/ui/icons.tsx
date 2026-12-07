@@ -1,0 +1,50 @@
+// 小图标，全部内联 SVG，跟随 currentColor。
+
+type P = { size?: number };
+const box = (size = 14) => ({ width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true });
+
+export const IconHeart = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M8 14s-5.5-3.3-5.5-7.2A3.1 3.1 0 0 1 8 4.6a3.1 3.1 0 0 1 5.5 2.2C13.5 10.7 8 14 8 14Z" fill="currentColor" />
+  </svg>
+);
+
+export const IconSpeed = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M2 11h6M4 8h7M6 5h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+  </svg>
+);
+
+export const IconRanged = ({ size }: P) => (
+  <svg {...box(size)}>
+    <circle cx="8" cy="8" r="5" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <circle cx="8" cy="8" r="1.3" fill="currentColor" />
+  </svg>
+);
+
+export const IconMelee = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M3 13 12.5 3.5M10 3h3v3M4.5 9.5l2 2M2.5 13.5l1-1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const IconShield = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M8 1.8 13 3.6v4c0 3.2-2.2 5.4-5 6.6-2.8-1.2-5-3.4-5-6.6v-4L8 1.8Z" fill="currentColor" />
+  </svg>
+);
+
+export const IconUndo = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M5 4 2 7l3 3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M2.5 7H10a3.5 3.5 0 0 1 0 7H7" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+  </svg>
+);
+
+export const IconLayers = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="m8 2 6 3-6 3-6-3 6-3Z" fill="currentColor" />
+    <path d="m2 8.5 6 3 6-3M2 11.5l6 3 6-3" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+  </svg>
+);
