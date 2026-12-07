@@ -1,0 +1,54 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Settings = Tactable.Server.Content.GeometrySettings;
+
+namespace Tactable.Server.Table;
+
+internal static class TableGeometry
+{
+    public static BoardGeometry For(BoardState board, Settings? settings)
+    {
+        var map = board.Map;
+        var figures = board.Figures.Where(figure => !figure.Defeated && figure.X is not null && figure.Y is not null)
+            .Select(figure => new Figure(figure.Id, figure.Owner, Cells(figure, map.Width, map.Height)));
+
+        // 以前保存的内容包可能带有旧版契约的占位值。
+        var diagonal = settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute";
+        return new(map.Width, map.Height, map.Terrain,
+            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), figures,
+            new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
+    }
+
+    public static MeasureTarget Target(BoardState board, JsonElement value)
+    {
+        var input = new OperationInput(value);
+        var figureId = input.OptionalText("figureId");
+        var x = input.OptionalInt("x");
+        var y = input.OptionalInt("y");
+        if (figureId is not null && x is null && y is null)
+        {
+            if (board.Figures.All(figure => figure.Id != figureId))
+                throw new OperationError("找不到棋子");
+            return MeasureTarget.ForFigure(figureId);
+        }
+
+        if (figureId is null && x is { } left && y is { } top
+            && left >= 0 && left < board.Map.Width && top >= 0 && top < board.Map.Height)
+        {
+            return MeasureTarget.At(new Cell(left, top));
+        }
+
+        throw new OperationError("测量点须为棋子或地图内坐标");
+    }
+
+    private static Cell[] Cells(FigureView figure, int mapWidth, int mapHeight)
+    {
+        var left = figure.X!.Value;
+        var top = figure.Y!.Value;
+        var width = Math.Min(figure.W, mapWidth - left);
+        var height = Math.Min(figure.H, mapHeight - top);
+        return (from x in Enumerable.Range(left, width)
+                from y in Enumerable.Range(top, height)
+                select new Cell(x, y)).ToArray();
+    }
+}

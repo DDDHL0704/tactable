@@ -6,7 +6,7 @@ public sealed record PackageDef(
     TokenDef[] Tokens, MapDef[] Maps, ScenarioDef[] Scenarios);
 
 public sealed record PackageSettings(GeometrySettings? Geometry);
-public sealed record GeometrySettings(string? Diagonal);
+public sealed record GeometrySettings(string? Diagonal, bool? BlockLosCorners, bool? AllowLosGrazing);
 public sealed record DieDef(string Id, string Name, string Color, string Pool, DieFace[] Faces);
 public sealed record DieFace(
     int Damage, int Surge, int Accuracy, int Block, int Evade, int Dodge, string? Label);
