@@ -1,0 +1,15 @@
+# tactable
+
+两个人远程玩方格战术桌游的网页平台。平台管记账、掷骰、测距离和视线，规则判断由玩家手动处理。
+
+- 需求：[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
+- 前后端接口：[docs/CONTRACT.md](docs/CONTRACT.md)
+- 任务清单：[docs/BACKLOG.md](docs/BACKLOG.md)
+- 开发指南：[AGENTS.md](AGENTS.md)
+
+目录：
+
+- `src/`、`tests/`：后端（.NET 10、SignalR、SQLite）
+- `clients/web/`：前端（React、Vite、TypeScript）
+- `samples/demo/`：原创的演示内容包
+- `data/`：运行时数据，不进 git

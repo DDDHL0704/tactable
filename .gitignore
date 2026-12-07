@@ -1,0 +1,17 @@
+# 运行时数据：SQLite 库、上传的资源、玩家自己的内容包
+/data/
+
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+
+# 前端
+node_modules/
+dist/
+
+# 编辑器和系统
+.vs/
+.idea/
+.DS_Store
