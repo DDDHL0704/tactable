@@ -5,3 +5,11 @@ CREATE TABLE IF NOT EXISTS packages (
     version INTEGER NOT NULL,
     document TEXT NOT NULL
 );
+
+-- 房间快照和归档标记。归档房间保留在库里。
+CREATE TABLE IF NOT EXISTS rooms (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    archived INTEGER NOT NULL DEFAULT 0,
+    snapshot TEXT NOT NULL
+);
