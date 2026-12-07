@@ -29,6 +29,13 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "tracker.adjust" => ChangeTracker("调整"),
         "tracker.remove" => ChangeTracker("移除"),
         "initiative.set" => SetInitiative(),
+        "dice.roll" => CreateRoll(false),
+        "attack.roll" => CreateRoll(true),
+        "roll.reroll" => Reroll(),
+        "roll.addDice" => AddDice(),
+        "roll.removeDie" => RemoveDie(),
+        "roll.modify" => ModifyRoll(),
+        "attack.apply" => ApplyAttack(),
         _ => throw new OperationError("未知桌面操作")
     };
 
