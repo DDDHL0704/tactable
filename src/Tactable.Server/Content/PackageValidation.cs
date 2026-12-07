@@ -1,0 +1,110 @@
+using System.Text.RegularExpressions;
+
+namespace Tactable.Server.Content;
+
+internal static partial class PackageValidation
+{
+    [GeneratedRegex(@"\A[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\z")]
+    private static partial Regex PackageId();
+
+    [GeneratedRegex(@"\A([hv]):([0-9]+),([0-9]+)\z")]
+    private static partial Regex EdgeId();
+
+    public static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidDataException(message);
+        }
+    }
+
+    public static void Validate(PackageDef package)
+    {
+        Require(package.Id is not null && PackageId().IsMatch(package.Id)
+            && !string.IsNullOrWhiteSpace(package.Name) && package.Version >= 1,
+            "内容包编号、名称或版本无效");
+        var dice = Ids(package.Dice, die => die.Id);
+        Ids(package.Conditions, condition => condition.Id);
+        Ids(package.Units, unit => unit.Id);
+        Ids(package.Cards, card => card.Id);
+        var tokens = Ids(package.Tokens, token => token.Id);
+        Ids(package.Maps, map => map.Id);
+        Ids(package.Scenarios, scenario => scenario.Id);
+
+        foreach (var die in package.Dice)
+        {
+            Require(die.Pool is "attack" or "defense" && die.Faces is { Length: 6 }
+                && die.Faces.All(face => face is
+                    { Damage: >= 0, Surge: >= 0, Accuracy: >= 0, Block: >= 0, Evade: >= 0, Dodge: >= 0 }),
+                $"骰子 {die.Id} 必须定义六个有效骰面");
+        }
+
+        foreach (var unit in package.Units)
+        {
+            Require(unit.Side is "p1" or "p2" && unit.Figures is > 0 and <= 200
+                && unit.Size is { W: > 0, H: > 0 } && unit.Attack?.Type is "melee" or "ranged"
+                && unit.Attack.Dice is not null && unit.Attack.Dice.All(dice.Contains)
+                && unit.Defense is not null && unit.Defense.All(dice.Contains) && unit.Surges is not null,
+                $"单位 {unit.Id} 的座位、棋子或骰子无效");
+        }
+
+        foreach (var map in package.Maps)
+        {
+            Require(map.Width is > 0 and <= 256 && map.Height is > 0 and <= 256
+                && map.Terrain is not null && map.Terrain.Length == map.Height
+                && map.Terrain.All(row => row?.Length == map.Width && row.All(cell => ".~#x_".Contains(cell))),
+                $"地图 {map.Id} 的尺寸或地形无效");
+            Ids(map.Edges, edge => edge.Id);
+            Require(map.Edges.All(edge => ValidEdge(edge, map)), $"地图 {map.Id} 的边无效");
+        }
+
+        var maps = package.Maps.ToDictionary(map => map.Id);
+        foreach (var scenario in package.Scenarios)
+        {
+            var map = scenario.MapId is not null ? maps.GetValueOrDefault(scenario.MapId) : null;
+            if (map is null)
+            {
+                throw new InvalidDataException($"场景 {scenario.Id} 找不到地图");
+            }
+
+            Require(scenario.Tokens is not null && scenario.Tokens.All(token =>
+                    token is not null && tokens.Contains(token.DefId) && InMap(map, token.X, token.Y))
+                && scenario.Zones is not null && scenario.Zones.All(zone => zone?.Seat is "p1" or "p2"
+                    && zone.Cells is not null && zone.Cells.All(cell =>
+                        cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
+                $"场景 {scenario.Id} 的标记物或部署区无效");
+        }
+    }
+
+    private static HashSet<string> Ids<T>(T[] items, Func<T, string> getId)
+    {
+        if (items is null)
+        {
+            throw new InvalidDataException("内容包缺少定义列表");
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            Require(item is not null && !string.IsNullOrWhiteSpace(getId(item)) && ids.Add(getId(item)),
+                "定义编号不能为空或重复");
+        }
+
+        return ids;
+    }
+
+    private static bool ValidEdge(EdgeDef edge, MapDef map)
+    {
+        var match = EdgeId().Match(edge.Id);
+        if (!match.Success || !int.TryParse(match.Groups[2].Value, out var x)
+            || !int.TryParse(match.Groups[3].Value, out var y)
+            || edge.Kind is not ("wall" or "door" or "blocking"))
+        {
+            return false;
+        }
+
+        return match.Groups[1].Value == "h" ? x < map.Width && y <= map.Height : x <= map.Width && y < map.Height;
+    }
+
+    private static bool InMap(MapDef map, int x, int y) => x >= 0 && y >= 0 && x < map.Width && y < map.Height;
+}
