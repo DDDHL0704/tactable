@@ -97,6 +97,7 @@ export type RoomSummary = {
   packageId: string;
   seats: Record<Seat, SeatInfo>;
   updatedAt: string;
+  campaignId?: string;
 };
 
 // ---- 桌面状态（CONTRACT 第 8 节） ----
@@ -197,6 +198,36 @@ export type TableView = {
   rolls: Roll[];
   log: LogEntry[];
   chat: ChatEntry[];
+  /** 战役任务房间才有：关联的存档，以及任务是否已结算（结算后桌面只读）。 */
+  campaignId?: string;
+  campaignTaskStatus?: "active" | "settled";
+};
+
+// ---- 战役存档和开局方案（CONTRACT 第 10 节）----
+
+/** group 是分组名（比如某个角色），null 表示全队共用。 */
+export type CampaignValue = { name: string; value: number; group?: string | null };
+export type CampaignItem = { name: string; count: number; cardDefId?: string | null; group?: string | null };
+export type CampaignSide = { values: CampaignValue[]; items: CampaignItem[] };
+export type CampaignSides = Record<Seat, CampaignSide>;
+export type CampaignTask = {
+  roomId: string;
+  scenarioId: string;
+  status: "settled" | "abandoned";
+  endedAt: string;
+  notes: string | null;
+  before: CampaignSides;
+  after: CampaignSides;
+};
+export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string };
+export type Campaign = CampaignSummary & { sides: CampaignSides; tasks: CampaignTask[] };
+
+export type Plan = {
+  id: string;
+  name: string;
+  packageId: string;
+  groups: { unitDefId: string; count: number; label?: string | null }[];
+  cards: { cardDefId: string; count: number }[];
 };
 
 // ---- Hub 调用 ----

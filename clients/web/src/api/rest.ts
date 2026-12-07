@@ -1,19 +1,29 @@
-import type { ContentPackage, Mode, PackageSummary, RoomSummary } from "./types";
+import { getIdentity } from "../identity";
+import type { Campaign, CampaignSides, CampaignSummary, ContentPackage, Mode, PackageSummary, Plan, RoomSummary } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
+    // 后端的业务错误是 {error: "中文短句"}，取出来直接给人看。
     const text = await res.text().catch(() => "");
-    throw new Error(text || `${res.status} ${res.statusText}`);
+    let message = text;
+    try {
+      message = (JSON.parse(text) as { error?: string }).error ?? text;
+    } catch {
+      // 不是 JSON 就原样显示
+    }
+    throw new Error(message || `${res.status} ${res.statusText}`);
   }
-  return (await res.json()) as T;
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
-const json = (body: unknown): RequestInit => ({
-  method: "POST",
+const json = (body: unknown, method = "POST"): RequestInit => ({
+  method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
+/** 开局方案只给创建者读写，用浏览器本地的 playerId 认人。 */
+const player = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { ...init.headers, "X-Player-Id": getIdentity().playerId } });
 
 export const api = {
   packages: () => request<PackageSummary[]>("/api/packages"),
@@ -35,10 +45,23 @@ export const api = {
     });
   },
   rooms: () => request<RoomSummary[]>("/api/rooms"),
-  createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string }) =>
+  createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string }) =>
     request<{ roomId: string; code: string }>("/api/rooms", json(body)),
   archiveRoom: (roomId: string) =>
     fetch(`/api/rooms/${encodeURIComponent(roomId)}/archive`, { method: "POST" }).then(() => undefined),
+
+  campaigns: () => request<CampaignSummary[]>("/api/campaigns"),
+  campaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`),
+  createCampaign: (body: { name: string; packageId: string; sides: CampaignSides }) => request<Campaign>("/api/campaigns", json(body)),
+  saveCampaign: (id: string, body: { name: string; sides: CampaignSides }) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, json(body, "PUT")),
+  deleteCampaign: (id: string) => request<void>(`/api/campaigns/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  plans: (packageId: string) => request<Plan[]>(`/api/plans?packageId=${encodeURIComponent(packageId)}`, player()),
+  savePlan: (plan: Plan) => {
+    const { id, ...body } = plan;
+    return request<Plan>(`/api/plans/${encodeURIComponent(id)}`, player(json(body, "PUT")));
+  },
+  deletePlan: (id: string) => request<void>(`/api/plans/${encodeURIComponent(id)}`, player({ method: "DELETE" })),
 };
 
 export const assetUrl = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`;
