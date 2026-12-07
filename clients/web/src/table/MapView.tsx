@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
-import type { ConditionDef, Figure, MapDef, ReachCell, Seat, Token, UnitDef } from "../api/types";
+import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
+import { MapDefs } from "./mapDefs";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
 export const CELL = 48;
@@ -12,12 +13,15 @@ type Props = {
   figures: Figure[];
   tokens: Token[];
   units: Map<string, UnitDef>;
+  tokenDefs: Map<string, TokenDef>;
   conditions: Map<string, ConditionDef>;
   groupsActivated: Set<string>;
   selectedId: string | null;
   reach: ReachCell[] | null;
   losLines: [number, number, number, number][] | null;
   pings: Ping[];
+  /** 有板块贴图时，地形和墙是否画成半透明标注。 */
+  overlay: boolean;
   onSelectFigure: (figureId: string | null, e: { altKey: boolean; shiftKey: boolean }) => void;
   onCellClick: (x: number, y: number, e: { altKey: boolean; shiftKey: boolean }) => void;
   onFigureDrop: (figureId: string, x: number, y: number) => void;
@@ -36,14 +40,29 @@ export function MapView(props: Props) {
   viewRef.current = view;
   const drag = useRef<Drag | null>(null);
   const [ghost, setGhost] = useState<[number, number] | null>(null);
+  const artMode = Boolean(map.images?.length || map.background);
 
-  // 换地图时把整张图放进视口。
+  // 玩家手动拖动或缩放过之后，就不再自动适配，免得窗口一变视角就跳。
+  const userMoved = useRef(false);
+
+  // 换地图或容器尺寸变化时把整张图放进视口（底部多留一点给板块厚度）。
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    const { width, height } = box.getBoundingClientRect();
-    const k = Math.min(width / (map.width * CELL), height / (map.height * CELL)) * 0.94;
-    setView({ k, tx: (width - map.width * CELL * k) / 2, ty: (height - map.height * CELL * k) / 2 });
+    userMoved.current = false;
+    const fit = () => {
+      if (userMoved.current) return;
+      const { width, height } = box.getBoundingClientRect();
+      if (width === 0 || height === 0) return;
+      const mw = map.width * CELL;
+      const mh = map.height * CELL + 12;
+      const k = Math.min(width / mw, height / mh) * 0.92;
+      setView({ k, tx: (width - mw * k) / 2, ty: (height - mh * k) / 2 });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
   }, [map.id, map.width, map.height]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
@@ -57,6 +76,7 @@ export function MapView(props: Props) {
       const py = e.clientY - rect.top;
       const { k, tx, ty } = viewRef.current;
       const nk = Math.min(4, Math.max(0.25, k * Math.exp(-e.deltaY * 0.0015)));
+      userMoved.current = true;
       setView({ k: nk, tx: px - ((px - tx) * nk) / k, ty: py - ((py - ty) * nk) / k });
     };
     box.addEventListener("wheel", onWheel, { passive: false });
@@ -92,6 +112,7 @@ export function MapView(props: Props) {
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
     d.moved = true;
     if (d.kind === "pan") {
+      userMoved.current = true;
       setView((v) => ({ ...v, tx: d.tx + dx, ty: d.ty + dy }));
     } else {
       d.cell = cellAt(e.clientX, e.clientY);
@@ -104,15 +125,16 @@ export function MapView(props: Props) {
     drag.current = null;
     setGhost(null);
     if (!d) return;
+    const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (d.kind === "pan") {
       if (d.moved) return;
       const cell = cellAt(e.clientX, e.clientY);
-      if (cell) props.onCellClick(cell[0], cell[1], { altKey: e.altKey, shiftKey: e.shiftKey });
-      else props.onSelectFigure(null, { altKey: e.altKey, shiftKey: e.shiftKey });
+      if (cell) props.onCellClick(cell[0], cell[1], mods);
+      else props.onSelectFigure(null, mods);
       return;
     }
     if (!d.moved) {
-      if (d.kind === "figure") props.onSelectFigure(d.id, { altKey: e.altKey, shiftKey: e.shiftKey });
+      if (d.kind === "figure") props.onSelectFigure(d.id, mods);
       return;
     }
     if (!d.cell) return;
@@ -121,32 +143,22 @@ export function MapView(props: Props) {
   };
 
   const dragging = drag.current && drag.current.kind !== "pan" ? drag.current.id : null;
+  const showMarks = !artMode || props.overlay;
 
   return (
     <div className="map" ref={boxRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
       <svg width="100%" height="100%">
-        <defs>
-          <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="8" stroke="var(--difficult-line)" strokeWidth="3" />
-          </pattern>
-        </defs>
+        <MapDefs />
         <g transform={`translate(${view.tx},${view.ty}) scale(${view.k})`}>
-          {map.background && (
-            <image
-              href={assetUrl(map.background.assetId)}
-              x={map.background.x * CELL}
-              y={map.background.y * CELL}
-              width={map.background.w * CELL}
-              height={map.background.h * CELL}
-              opacity={map.background.opacity ?? 1}
-              preserveAspectRatio="none"
-            />
-          )}
-          <Terrain map={map} />
+          <TileBase map={map} />
+          {map.background && <TileImage image={map.background} />}
+          {map.images?.map((img, i) => <TileImage key={i} image={img} />)}
+          {artMode ? showMarks && <TerrainMarks map={map} /> : <Terrain map={map} />}
+          {!artMode && <Lighting map={map} />}
           {props.reach && <Reach cells={props.reach} />}
-          <Edges map={map} />
+          {showMarks && <Edges map={map} subtle={artMode} />}
           {props.tokens.map((t) => (
-            <TokenMark key={t.id} token={t} faded={dragging === t.id} />
+            <TokenMark key={t.id} token={t} def={t.defId ? props.tokenDefs.get(t.defId) : undefined} faded={dragging === t.id} />
           ))}
           {props.figures.map((f) =>
             f.x === null || f.y === null || f.defeated ? null : (
@@ -164,7 +176,7 @@ export function MapView(props: Props) {
           {props.losLines?.map(([x1, y1, x2, y2], i) => (
             <line key={i} className="los" x1={x1 * CELL} y1={y1 * CELL} x2={x2 * CELL} y2={y2 * CELL} />
           ))}
-          {ghost && <rect className="ghost" x={ghost[0] * CELL} y={ghost[1] * CELL} width={CELL} height={CELL} rx={6} />}
+          {ghost && <rect className="ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
           {props.pings.map((p) => (
             <circle key={p.id} className={`ping ${p.seat ?? ""}`} cx={(p.x + 0.5) * CELL} cy={(p.y + 0.5) * CELL} r={CELL / 2} />
           ))}
@@ -174,21 +186,97 @@ export function MapView(props: Props) {
   );
 }
 
+// ---------- 地形 ----------
+
+const isVoid = (map: MapDef, x: number, y: number) => (map.terrain[y]?.[x] ?? "_") === "_";
+
+/** 板块的厚度：每个非空格子下方垫一块深色，露出来的就是地图边缘的侧面，看起来像摆在桌上的实体板块。 */
+function TileBase({ map }: { map: MapDef }) {
+  const rects: React.ReactNode[] = [];
+  for (let y = 0; y < map.height; y++)
+    for (let x = 0; x < map.width; x++) {
+      if (isVoid(map, x, y)) continue;
+      rects.push(<rect key={`s${x},${y}`} className="tile-shadow" x={x * CELL + 4} y={y * CELL + 10} width={CELL} height={CELL} />);
+      rects.push(<rect key={`e${x},${y}`} className="tile-edge" x={x * CELL} y={y * CELL + 5} width={CELL} height={CELL} />);
+    }
+  return <g pointerEvents="none">{rects}</g>;
+}
+
+function TileImage({ image }: { image: MapImage }) {
+  const w = image.w * CELL;
+  const h = image.h * CELL;
+  const cx = image.x * CELL + w / 2;
+  const cy = image.y * CELL + h / 2;
+  // 转 90 / 270 度时图片本身宽高互换，先按转后的外框摆中心，再绕中心旋转。
+  const quarter = image.rotation === 90 || image.rotation === 270;
+  const iw = quarter ? h : w;
+  const ih = quarter ? w : h;
+  return (
+    <image
+      href={assetUrl(image.assetId)}
+      x={cx - iw / 2}
+      y={cy - ih / 2}
+      width={iw}
+      height={ih}
+      opacity={image.opacity ?? 1}
+      preserveAspectRatio="none"
+      transform={image.rotation ? `rotate(${image.rotation} ${cx} ${cy})` : undefined}
+      pointerEvents="none"
+    />
+  );
+}
+
+/** 同样的地板重复太多会显得假，按坐标散列挑几种板子。 */
+const plateVariant = (x: number, y: number) => {
+  const h = (x * 73856093) ^ (y * 19349663);
+  const v = Math.abs(h) % 11;
+  return v === 0 ? "floor-vent" : v === 1 ? "floor-grate" : "floor";
+};
+
 function Terrain({ map }: { map: MapDef }) {
   const cells: React.ReactNode[] = [];
   map.terrain.forEach((row, y) => {
     for (let x = 0; x < map.width; x++) {
       const c = row[x] ?? "_";
       if (c === "_") continue;
-      const common = { x: x * CELL, y: y * CELL, width: CELL, height: CELL };
-      cells.push(<rect key={`${x},${y}`} className={`cell t-${terrainClass(c)}`} {...common} />);
-      if (c === "~") cells.push(<rect key={`${x},${y}h`} {...common} fill="url(#hatch)" pointerEvents="none" />);
+      const at = { x: x * CELL, y: y * CELL, width: CELL, height: CELL };
+      const key = `${x},${y}`;
+      if (c === "~") cells.push(<rect key={key} {...at} fill="url(#tx-rubble)" />);
+      else if (c === "#") cells.push(<rect key={key} {...at} fill="url(#tx-crate)" />);
+      else if (c === "x") cells.push(<rect key={key} {...at} fill="url(#tx-pit)" />);
+      else cells.push(<rect key={key} {...at} fill={`url(#tx-${plateVariant(x, y)})`} />);
     }
   });
-  return <g>{cells}</g>;
+  return <g pointerEvents="none">{cells}</g>;
 }
 
-const terrainClass = (c: string) => ({ ".": "floor", "~": "difficult", "#": "block", x: "pit" })[c] ?? "floor";
+/** 演示贴图是平铺的，整张图盖一层中间亮、四周暗的光，看起来更有纵深。 */
+function Lighting({ map }: { map: MapDef }) {
+  const cells: React.ReactNode[] = [];
+  for (let y = 0; y < map.height; y++)
+    for (let x = 0; x < map.width; x++)
+      if (!isVoid(map, x, y)) cells.push(<rect key={`${x},${y}`} x={x * CELL} y={y * CELL} width={CELL} height={CELL} />);
+  return (
+    <g pointerEvents="none">
+      <clipPath id="map-shape">{cells}</clipPath>
+      <rect clipPath="url(#map-shape)" width={map.width * CELL} height={map.height * CELL} fill="url(#g-light)" />
+    </g>
+  );
+}
+
+/** 有板块贴图时只画半透明标注：格线、困难、阻挡、不可通行。 */
+function TerrainMarks({ map }: { map: MapDef }) {
+  const cells: React.ReactNode[] = [];
+  map.terrain.forEach((row, y) => {
+    for (let x = 0; x < map.width; x++) {
+      const c = row[x] ?? "_";
+      if (c === "_") continue;
+      const cls = { "~": "mark difficult", "#": "mark block", x: "mark pit" }[c] ?? "mark";
+      cells.push(<rect key={`${x},${y}`} className={cls} x={x * CELL} y={y * CELL} width={CELL} height={CELL} />);
+    }
+  });
+  return <g pointerEvents="none">{cells}</g>;
+}
 
 /** 边 id 换成格点线段：h:x,y 是格子 (x,y) 的上边，v:x,y 是左边。 */
 export function edgeSegment(id: string): [number, number, number, number] | null {
@@ -199,15 +287,61 @@ export function edgeSegment(id: string): [number, number, number, number] | null
   return m[1] === "h" ? [x, y, x + 1, y] : [x, y, x, y + 1];
 }
 
-function Edges({ map }: { map: MapDef }) {
+function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
+  const shadows: React.ReactNode[] = [];
+  const bodies: React.ReactNode[] = [];
+  for (const e of map.edges) {
+    const s = edgeSegment(e.id);
+    if (!s) continue;
+    const [x1, y1, x2, y2] = s.map((v) => v * CELL);
+    const line = { x1, y1, x2, y2 };
+    const horizontal = y1 === y2;
+    if (subtle) {
+      bodies.push(<line key={e.id} className={`edge-mark ${e.kind}${e.open ? " open" : ""}`} {...line} />);
+      continue;
+    }
+    if (e.kind === "wall") {
+      shadows.push(<line key={e.id} className="wall-shadow" x1={x1 + 3} y1={y1 + 4} x2={x2 + 3} y2={y2 + 4} />);
+      bodies.push(
+        <g key={e.id}>
+          <line className="wall-outer" {...line} />
+          <line className="wall-body" {...line} />
+          <line className="wall-top" {...line} />
+        </g>,
+      );
+    } else if (e.kind === "door") {
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      // 门框两端的立柱，开门时只剩立柱和一条虚线。
+      const post = (px: number, py: number, k: string) => <rect key={k} className="door-post" x={px - 5} y={py - 5} width={10} height={10} rx={2} />;
+      bodies.push(
+        <g key={e.id} className={e.open ? "door open" : "door"}>
+          {!e.open && (
+            <>
+              <line className="door-outer" {...line} />
+              <line className="door-panel" {...line} />
+              <line className="door-light" {...line} />
+              <line className="door-split" x1={horizontal ? mx : mx - 5} y1={horizontal ? my - 5 : my} x2={horizontal ? mx : mx + 5} y2={horizontal ? my + 5 : my} />
+            </>
+          )}
+          {e.open && <line className="door-open-line" {...line} />}
+          {post(x1, y1, "a")}
+          {post(x2, y2, "b")}
+        </g>,
+      );
+    } else {
+      const t = 8;
+      const r = horizontal
+        ? { x: Math.min(x1, x2), y: y1 - t / 2, width: Math.abs(x2 - x1), height: t }
+        : { x: x1 - t / 2, y: Math.min(y1, y2), width: t, height: Math.abs(y2 - y1) };
+      shadows.push(<rect key={e.id} className="wall-shadow-rect" {...r} x={r.x + 3} y={r.y + 4} />);
+      bodies.push(<rect key={e.id} className="barrier" {...r} />);
+    }
+  }
   return (
-    <g>
-      {map.edges.map((e) => {
-        const s = edgeSegment(e.id);
-        if (!s) return null;
-        const cls = e.kind === "door" ? (e.open ? "edge door open" : "edge door") : `edge ${e.kind}`;
-        return <line key={e.id} className={cls} x1={s[0] * CELL} y1={s[1] * CELL} x2={s[2] * CELL} y2={s[3] * CELL} />;
-      })}
+    <g pointerEvents="none">
+      {shadows}
+      {bodies}
     </g>
   );
 }
@@ -217,7 +351,7 @@ function Reach({ cells }: { cells: ReachCell[] }) {
     <g pointerEvents="none">
       {cells.map((c) => (
         <g key={`${c.x},${c.y}`}>
-          <rect className={c.canEnd ? "reach" : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={6} />
+          <rect className={c.canEnd ? "reach" : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
           <text className="reach-cost" x={(c.x + 1) * CELL - 7} y={(c.y + 1) * CELL - 7}>
             {c.cost}
           </text>
@@ -225,6 +359,14 @@ function Reach({ cells }: { cells: ReachCell[] }) {
       ))}
     </g>
   );
+}
+
+// ---------- 棋子和标记物 ----------
+
+function hpColor(ratio: number) {
+  if (ratio > 0.6) return "var(--hp-high)";
+  if (ratio > 0.3) return "var(--hp-mid)";
+  return "var(--hp-low)";
 }
 
 function FigureMark(p: {
@@ -236,44 +378,99 @@ function FigureMark(p: {
   faded: boolean;
 }) {
   const f = p.figure;
-  const cx = (f.x! + f.w / 2) * CELL;
-  const cy = (f.y! + f.h / 2) * CELL;
-  const r = (Math.min(f.w, f.h) * CELL) / 2 - 5;
-  const hp = p.unit ? p.unit.health - f.damage : null;
+  const w = f.w * CELL;
+  const h = f.h * CELL;
+  const cx = f.x! * CELL + w / 2;
+  const cy = f.y! * CELL + h / 2;
+  const round = f.w === 1 && f.h === 1;
+  const r = Math.min(w, h) / 2 - 7;
+  const health = p.unit?.health ?? 0;
+  const hp = Math.max(0, health - f.damage);
+  const ratio = health > 0 ? hp / health : 1;
+  const ring = 2 * Math.PI * (r + 3.5);
   const cls = ["figure", f.owner, p.activated && "activated", p.selected && "selected", p.faded && "faded"].filter(Boolean).join(" ");
+  const art = p.unit?.image;
+  const base = round
+    ? { el: "circle" as const, attrs: { cx, cy, r } }
+    : { el: "rect" as const, attrs: { x: cx - w / 2 + 6, y: cy - h / 2 + 6, width: w - 12, height: h - 12, rx: 10 } };
+  const Base = (extra: React.SVGProps<SVGCircleElement & SVGRectElement>) =>
+    base.el === "circle" ? <circle {...base.attrs} {...extra} /> : <rect {...base.attrs} {...extra} />;
   return (
     <g className={cls} data-figure={f.id}>
-      <circle cx={cx} cy={cy} r={r} />
-      <text className="figure-name" x={cx} y={cy - 2}>
-        {p.unit?.name.slice(0, 2) ?? "?"}
-      </text>
-      <text className="figure-no" x={cx} y={cy + 12}>
-        {f.label}
-      </text>
-      {hp !== null && (
-        <g>
-          <circle className="hp" cx={cx + r * 0.78} cy={cy + r * 0.78} r={9} />
-          <text className="hp-text" x={cx + r * 0.78} y={cy + r * 0.78 + 4}>
+      <ellipse className="figure-shadow" cx={cx + 2} cy={cy + 5} rx={round ? r + 2 : w / 2 - 4} ry={round ? r : h / 2 - 6} />
+      {p.selected && round && <circle className="select-ring" cx={cx} cy={cy} r={r + 8} />}
+      <Base className="figure-base" fill={`url(#g-base-${f.owner})`} />
+      {art ? (
+        <image
+          href={assetUrl(art)}
+          x={cx - r + 2}
+          y={cy - r + 2}
+          width={2 * r - 4}
+          height={2 * r - 4}
+          clipPath="url(#clip-disc)"
+          preserveAspectRatio="xMidYMid slice"
+        />
+      ) : (
+        <text className="figure-glyph" x={cx} y={cy + r * 0.34} fontSize={r * 0.95}>
+          {p.unit?.name.slice(0, 1) ?? "?"}
+        </text>
+      )}
+      <Base className="figure-rim" fill="none" />
+      {round && health > 0 && (
+        <>
+          <circle className="hp-track" cx={cx} cy={cy} r={r + 3.5} />
+          <circle
+            className="hp-arc"
+            cx={cx}
+            cy={cy}
+            r={r + 3.5}
+            stroke={hpColor(ratio)}
+            strokeDasharray={`${ring * ratio} ${ring}`}
+            transform={`rotate(-90 ${cx} ${cy})`}
+          />
+        </>
+      )}
+      <g className="figure-no">
+        <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
+        <text x={cx + r * 0.78} y={cy - r * 0.78 + 3.2}>
+          {f.label}
+        </text>
+      </g>
+      {health > 0 && (
+        <g className="figure-hp">
+          <rect x={cx - 9} y={cy + r - 4} width={18} height={12} rx={6} />
+          <text x={cx} y={cy + r + 5.5} fill={hpColor(ratio)}>
             {hp}
           </text>
         </g>
       )}
       {f.conditions.map((c, i) => (
-        <circle key={c} cx={cx - r * 0.7 + i * 9} cy={cy - r * 0.85} r={4.5} fill={p.conditions.get(c)?.color ?? "#999"} />
+        <circle key={c} className="cond-gem" cx={cx - r * 0.82 + i * 8} cy={cy - r * 0.82 + i * 3} r={4.5} fill={p.conditions.get(c)?.color ?? "#999"} />
       ))}
     </g>
   );
 }
 
-function TokenMark({ token, faded }: { token: Token; faded: boolean }) {
-  const x = token.x * CELL;
-  const y = token.y * CELL;
+function TokenMark({ token, def, faded }: { token: Token; def: TokenDef | undefined; faded: boolean }) {
+  const cx = (token.x + 0.5) * CELL;
+  const cy = (token.y + 0.5) * CELL;
+  const r = 15;
+  const hex = Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 3) * i + Math.PI / 6;
+    return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
+  }).join(" ");
+  const color = token.color ?? def?.color ?? "#aaa";
   return (
-    <g className={faded ? "token faded" : "token"} data-token={token.id}>
-      <rect x={x + 9} y={y + 9} width={CELL - 18} height={CELL - 18} rx={5} fill={token.color ?? "#aaa"} />
-      <text x={x + CELL / 2} y={y + CELL / 2 + 4}>
-        {token.faceUp ? token.label.slice(0, 1) : "?"}
-      </text>
+    <g className={faded ? "token faded" : "token"} data-token={token.id} style={{ ["--tok" as string]: color }}>
+      <polygon className="token-shadow" points={hex} transform="translate(2 4)" />
+      <polygon className="token-base" points={hex} />
+      {def?.image && token.faceUp ? (
+        <image href={assetUrl(def.image)} x={cx - 11} y={cy - 11} width={22} height={22} clipPath="url(#clip-disc)" />
+      ) : (
+        <text x={cx} y={cy + 4.5}>
+          {token.faceUp ? token.label.slice(0, 1) : "?"}
+        </text>
+      )}
     </g>
   );
 }

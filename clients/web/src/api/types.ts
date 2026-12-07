@@ -8,6 +8,8 @@ export type Mode = "skirmish" | "campaign";
 export type EdgeKind = "wall" | "door" | "blocking";
 export type MapEdge = { id: string; kind: EdgeKind; open?: boolean };
 export type MapBackground = { assetId: string; x: number; y: number; w: number; h: number; opacity?: number };
+/** 地图板块贴图：玩家自己的板块扫描图，按格摆放。 */
+export type MapImage = MapBackground & { rotation?: 0 | 90 | 180 | 270 };
 export type MapDef = {
   id: string;
   name: string;
@@ -17,6 +19,7 @@ export type MapDef = {
   terrain: string[];
   edges: MapEdge[];
   background?: MapBackground | null;
+  images?: MapImage[];
 };
 
 export type DieFace = {

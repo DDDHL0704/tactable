@@ -38,9 +38,12 @@
   "width": 12, "height": 10,
   "terrain": ["____........", "..."],
   "edges": [{ "id": "h:3,4", "kind": "wall" }, { "id": "v:6,2", "kind": "door", "open": false }],
-  "background": { "assetId": "a1b2", "x": 0, "y": 0, "w": 12, "h": 10, "opacity": 0.8 }
+  "background": { "assetId": "a1b2", "x": 0, "y": 0, "w": 12, "h": 10, "opacity": 0.8 },
+  "images": [{ "assetId": "c3d4", "x": 0, "y": 0, "w": 4, "h": 4, "rotation": 90 }]
 }
 ```
+
+- `images`（可选）：地图板块贴图。玩家把自己扫描或拍照的板块图按格子坐标摆上去，`x y w h` 以格为单位，`rotation` 只取 0、90、180、270，绕贴图中心转。有贴图时前端以贴图为底，地形和墙只画半透明标注，可以开关。后端只负责原样保存和返回这个字段。
 
 ## 3. 几何辅助（由 TB 线实现，细节写进 `docs/geometry.md`）
 

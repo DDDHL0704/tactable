@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectionState } from "../api/hub";
+import { assetUrl } from "../api/rest";
 import type {
   ContentPackage,
   Figure,
+  Group,
   Measure,
   MeasureTarget,
   Op,
@@ -10,8 +12,10 @@ import type {
   Result,
   Seat,
   TableView,
+  UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
+import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconUndo } from "../ui/icons";
 import { MapView, type Ping } from "./MapView";
 
 export type TableActions = {
@@ -30,18 +34,23 @@ type Props = {
   pings: Ping[];
 };
 
+type Run = (op: Op) => Promise<void>;
+
 export function Table({ view, pkg, actions, connection, pings }: Props) {
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
+  const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reach, setReach] = useState<ReachCell[] | null>(null);
   const [measure, setMeasure] = useState<{ to: string; result: Measure } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState(true);
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated).map((g) => g.id)), [view.groups]);
   const me: Seat = view.you ?? "p1";
   const foe = otherSeat(me);
+  const artMode = Boolean(view.map.images?.length || view.map.background);
 
   // 状态一变，旧的可达格和测量就可能不对了，清掉让玩家重新查。
   const lastSeq = useRef(view.seq);
@@ -53,7 +62,7 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
     }
   }, [view.seq]);
 
-  const run = async (op: Op) => {
+  const run: Run = async (op) => {
     try {
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功");
@@ -79,9 +88,8 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
 
   const showReach = async (f: Figure) => {
     if (reach) return setReach(null);
-    const unit = units.get(f.unitDefId);
     try {
-      setReach((await actions.queryReach(f.id, unit?.speed ?? 0)).cells);
+      setReach((await actions.queryReach(f.id, units.get(f.unitDefId)?.speed ?? 0)).cells);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -89,24 +97,35 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
 
   return (
     <div className="table">
-      <TopBar view={view} me={me} connection={connection} actions={actions} run={run} />
-      <SeatPanel view={view} pkg={pkg} seat={me} selectedId={selectedId} onSelect={select} run={run} />
+      <TopBar
+        view={view}
+        me={me}
+        connection={connection}
+        actions={actions}
+        run={run}
+        artMode={artMode}
+        overlay={overlay}
+        onOverlay={() => setOverlay((v) => !v)}
+      />
+      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} />
       <main className="board">
         <MapView
           map={view.map}
           figures={view.figures}
           tokens={view.tokens}
           units={units}
+          tokenDefs={tokenDefs}
           conditions={conditions}
           groupsActivated={activated}
           selectedId={selectedId}
           reach={reach}
           losLines={measure?.result.losLines ?? null}
           pings={pings}
+          overlay={overlay}
           onSelectFigure={(id, e) => {
             if (id && e.shiftKey && selected && id !== selected.id) {
               const f = view.figures.find((x) => x.id === id);
-              void measureTo({ figureId: id }, f ? figureName(f, units) : "目标");
+              void measureTo({ figureId: id }, f ? `${units.get(f.unitDefId)?.name ?? "?"} ${f.label}` : "目标");
             } else select(id);
           }}
           onCellClick={(x, y, e) => {
@@ -122,9 +141,11 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
             figure={selected}
             view={view}
             pkg={pkg}
+            unit={units.get(selected.unitDefId)}
             reachOn={reach !== null}
             measure={measure}
             onReach={() => void showReach(selected)}
+            onClose={() => select(null)}
             run={run}
           />
         )}
@@ -135,66 +156,14 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
         )}
       </main>
       <aside className="right">
-        <SeatPanel view={view} pkg={pkg} seat={foe} selectedId={selectedId} onSelect={select} run={run} />
+        <SeatPanel view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} />
         <Log view={view} />
       </aside>
     </div>
   );
 }
 
-const figureName = (f: Figure, units: Map<string, { name: string }>) => `${units.get(f.unitDefId)?.name ?? "?"} ${f.label}`;
-
-function TopBar({ view, me, connection, actions, run }: {
-  view: TableView;
-  me: Seat;
-  connection: ConnectionState;
-  actions: TableActions;
-  run: (op: Op) => Promise<void>;
-}) {
-  const vp = (s: Seat) => view.trackers.find((t) => t.owner === s && t.id.startsWith("vp"));
-  const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
-  return (
-    <header className="topbar">
-      <span className={`conn ${connection}`} title={connectionText[connection]} />
-      <strong>{view.name}</strong>
-      <span className="round">第 {view.round} 回合</span>
-      <span className={`initiative ${view.initiative}`}>{view.seats[view.initiative].label}先手</span>
-      {view.mode === "skirmish" && (
-        <span className="score">
-          {(["p1", "p2"] as Seat[]).map((s) => {
-            const t = vp(s);
-            return (
-              <span key={s} className={`vp ${s}`}>
-                {t ? t.value : "-"}
-                {t && s === me && (
-                  <span className="steppers">
-                    <button onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>−</button>
-                    <button onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>+</button>
-                  </span>
-                )}
-              </span>
-            );
-          })}
-        </span>
-      )}
-      <span className="spacer" />
-      {view.you === null &&
-        freeSeats.map((s) => (
-          <button key={s} className={`seat-btn ${s}`} onClick={() => void actions.takeSeat(s)}>
-            坐{view.seats[s].label}
-          </button>
-        ))}
-      {view.you !== null && (
-        <>
-          <button onClick={() => void run({ type: "undo" })}>撤销</button>
-          <button className="primary" onClick={() => void run({ type: "round.end" })}>
-            结束回合
-          </button>
-        </>
-      )}
-    </header>
-  );
-}
+// ---------- 顶栏 ----------
 
 const connectionText: Record<ConnectionState, string> = {
   connecting: "连接中",
@@ -203,14 +172,141 @@ const connectionText: Record<ConnectionState, string> = {
   offline: "已断开",
 };
 
-function SeatPanel({ view, pkg, seat, selectedId, onSelect, run }: {
+function TopBar(p: {
+  view: TableView;
+  me: Seat;
+  connection: ConnectionState;
+  actions: TableActions;
+  run: Run;
+  artMode: boolean;
+  overlay: boolean;
+  onOverlay: () => void;
+}) {
+  const { view } = p;
+  const vp = (s: Seat) => view.trackers.find((t) => t.owner === s && t.id.startsWith("vp"));
+  const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
+  const target = 40;
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <span className={`conn ${p.connection}`} title={connectionText[p.connection]} />
+        <strong>{view.name}</strong>
+      </div>
+      <div className="round-box">
+        <span className="round-no">{view.round}</span>
+        <span className="round-label">回合</span>
+        <span className={`initiative ${view.initiative}`} title="先手">
+          {view.seats[view.initiative].label}
+        </span>
+      </div>
+      {view.mode === "skirmish" && (
+        <div className="scoreboard">
+          {(["p1", "p2"] as Seat[]).map((s) => {
+            const t = vp(s);
+            const value = t?.value ?? 0;
+            return (
+              <div key={s} className={`vp ${s}`}>
+                {t && s === p.me && (
+                  <button className="step" onClick={() => void p.run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
+                    −
+                  </button>
+                )}
+                <span className="vp-value">{value}</span>
+                {t && s === p.me && (
+                  <button className="step" onClick={() => void p.run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
+                    +
+                  </button>
+                )}
+                <span className="vp-bar">
+                  <i style={{ width: `${Math.min(100, (value / target) * 100)}%` }} />
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <span className="spacer" />
+      {p.artMode && (
+        <button className={p.overlay ? "icon on" : "icon"} title="地形标注" onClick={p.onOverlay}>
+          <IconLayers size={16} />
+        </button>
+      )}
+      {view.you === null &&
+        freeSeats.map((s) => (
+          <button key={s} className={`seat-btn ${s}`} onClick={() => void p.actions.takeSeat(s)}>
+            坐{view.seats[s].label}
+          </button>
+        ))}
+      {view.you !== null && (
+        <>
+          <button className="icon" title="撤销" onClick={() => void p.run({ type: "undo" })}>
+            <IconUndo size={16} />
+          </button>
+          <button className="primary" onClick={() => void p.run({ type: "round.end" })}>
+            结束回合
+          </button>
+        </>
+      )}
+    </header>
+  );
+}
+
+// ---------- 座位面板：单位卡和手牌 ----------
+
+function UnitArt({ unit, seat, size }: { unit: UnitDef | undefined; seat: Seat; size: "s" | "l" }) {
+  return (
+    <div className={`unit-art ${seat} ${size}`}>
+      {unit?.image ? <img src={assetUrl(unit.image)} alt="" /> : <span>{unit?.name.slice(0, 1) ?? "?"}</span>}
+    </div>
+  );
+}
+
+function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
+  return (
+    <span className="dice-row">
+      {ids.map((id, i) => {
+        const d = pkg.dice.find((x) => x.id === id);
+        return <i key={i} className="die" style={{ background: d?.color ?? "#888" }} title={d?.name} />;
+      })}
+    </span>
+  );
+}
+
+function UnitStats({ unit, pkg, health = true }: { unit: UnitDef; pkg: ContentPackage; health?: boolean }) {
+  return (
+    <div className="unit-stats">
+      {health && (
+        <span className="st-health" title="生命">
+          <IconHeart size={12} />
+          {unit.health}
+        </span>
+      )}
+      <span className="st-speed" title="速度">
+        <IconSpeed size={12} />
+        {unit.speed}
+      </span>
+      <span className="st-attack" title={unit.attack.type === "melee" ? "近战" : "远程"}>
+        {unit.attack.type === "melee" ? <IconMelee size={12} /> : <IconRanged size={12} />}
+        <DiceRow pkg={pkg} ids={unit.attack.dice} />
+      </span>
+      <span className="st-defense" title="防御">
+        <IconShield size={12} />
+        <DiceRow pkg={pkg} ids={unit.defense} />
+      </span>
+    </div>
+  );
+}
+
+function SeatPanel(p: {
   view: TableView;
   pkg: ContentPackage;
+  units: Map<string, UnitDef>;
   seat: Seat;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  run: (op: Op) => Promise<void>;
+  run: Run;
 }) {
+  const { view, pkg, seat } = p;
   const info = view.seats[seat];
   const groups = view.groups.filter((g) => g.owner === seat);
   const hand = view.zones.find((z) => z.owner === seat && z.kind === "hand");
@@ -223,134 +319,176 @@ function SeatPanel({ view, pkg, seat, selectedId, onSelect, run }: {
         <strong>{info.label}</strong>
         <span className="muted">{info.nickname ?? "空座"}</span>
       </div>
-      <ul className="groups">
-        {groups.map((g) => {
-          const unit = pkg.units.find((u) => u.id === g.unitDefId);
-          return (
-            <li key={g.id} className={g.activated ? "group activated" : "group"}>
-              <button
-                className="activate"
-                title={g.activated ? "已激活" : "未激活"}
-                disabled={!mine}
-                onClick={() => void run({ type: "group.setActivated", groupId: g.id, activated: !g.activated })}
-              />
-              <span className="group-name">{unit?.name ?? g.label}</span>
-              <span className="chips">
-                {g.figureIds.map((id) => {
-                  const f = view.figures.find((x) => x.id === id);
-                  if (!f) return null;
-                  const hp = unit ? unit.health - f.damage : null;
-                  const cls = ["chip", f.defeated && "defeated", f.x === null && !f.defeated && "reserve", selectedId === id && "selected"]
-                    .filter(Boolean)
-                    .join(" ");
-                  return (
-                    <button key={id} className={cls} onClick={() => onSelect(id)}>
-                      {f.label}
-                      {hp !== null && !f.defeated && <small>{hp}</small>}
-                    </button>
-                  );
-                })}
-              </span>
-            </li>
-          );
-        })}
+      <ul className="unit-cards">
+        {groups.map((g) => (
+          <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} />
+        ))}
       </ul>
-      <div className="cards-line muted">
-        {hand && <span>手牌 {hand.count}</span>}
-        {deck && <span>牌库 {deck.count}</span>}
+      <div className="card-zone">
+        {mine && hand && hand.cards.length > 0 ? (
+          <ul className="hand">
+            {hand.cards.map((c) => {
+              const def = pkg.cards.find((d) => d.id === c.defId);
+              return (
+                <li key={c.id} className={`mini-card ${seat}`} title={def?.text}>
+                  {def?.image && <img src={assetUrl(def.image)} alt="" />}
+                  <span className="mini-cost">{def?.cost ?? "·"}</span>
+                  <strong>{def?.name ?? "?"}</strong>
+                  {def?.text && <small>{def.text}</small>}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          hand && (
+            <div className="card-backs" title="手牌">
+              {Array.from({ length: Math.min(hand.count, 7) }, (_, i) => (
+                <i key={i} className={`card-back ${seat}`} />
+              ))}
+            </div>
+          )
+        )}
+        <div className="zone-counts muted">
+          {hand && <span>手牌 {hand.count}</span>}
+          {deck && <span>牌库 {deck.count}</span>}
+        </div>
       </div>
-      {mine && hand && hand.cards.length > 0 && (
-        <ul className="hand">
-          {hand.cards.map((c) => {
-            const def = pkg.cards.find((d) => d.id === c.defId);
-            return (
-              <li key={c.id} className="card" title={def?.text}>
-                <span>{def?.name ?? "?"}</span>
-                {def?.cost !== undefined && <small>{def.cost}</small>}
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </aside>
   );
 }
 
-function Inspector({ figure, view, pkg, reachOn, measure, onReach, run }: {
+function UnitCard(p: {
+  group: Group;
+  view: TableView;
+  pkg: ContentPackage;
+  unit: UnitDef | undefined;
+  mine: boolean;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  run: Run;
+}) {
+  const { group: g, unit } = p;
+  return (
+    <li className={`unit-card ${g.owner}${g.activated ? " activated" : ""}`}>
+      <UnitArt unit={unit} seat={g.owner} size="s" />
+      <div className="unit-body">
+        <div className="unit-title">
+          <strong>{unit?.name ?? g.label}</strong>
+          {unit && <span className="unit-cost">{unit.cost}</span>}
+        </div>
+        {unit && <UnitStats unit={unit} pkg={p.pkg} />}
+        <div className="chips">
+          {g.figureIds.map((id) => {
+            const f = p.view.figures.find((x) => x.id === id);
+            if (!f) return null;
+            const ratio = unit ? Math.max(0, unit.health - f.damage) / unit.health : 1;
+            const cls = ["chip", f.defeated && "defeated", f.x === null && !f.defeated && "reserve", p.selectedId === id && "selected"].filter(Boolean).join(" ");
+            return (
+              <button key={id} className={cls} onClick={() => p.onSelect(id)} title={f.x === null && !f.defeated ? "备战区" : undefined}>
+                {f.label}
+                {!f.defeated && (
+                  <i className="chip-hp">
+                    <b style={{ width: `${ratio * 100}%` }} />
+                  </i>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <button
+        className="activate"
+        title={g.activated ? "已激活" : "未激活"}
+        disabled={!p.mine}
+        onClick={() => void p.run({ type: "group.setActivated", groupId: g.id, activated: !g.activated })}
+      />
+    </li>
+  );
+}
+
+// ---------- 选中棋子 ----------
+
+function Inspector(p: {
   figure: Figure;
   view: TableView;
   pkg: ContentPackage;
+  unit: UnitDef | undefined;
   reachOn: boolean;
   measure: { to: string; result: Measure } | null;
   onReach: () => void;
-  run: (op: Op) => Promise<void>;
+  onClose: () => void;
+  run: Run;
 }) {
-  const unit = pkg.units.find((u) => u.id === figure.unitDefId);
-  const dice = (ids: string[]) =>
-    ids.map((id, i) => {
-      const d = pkg.dice.find((x) => x.id === id);
-      return <span key={i} className="die-dot" style={{ background: d?.color ?? "#888" }} title={d?.name} />;
-    });
-  const adjust = (patch: Record<string, unknown>) => void run({ type: "figure.adjust", figureId: figure.id, ...patch });
-  const hp = unit ? unit.health - figure.damage : null;
+  const { figure, unit, pkg } = p;
+  const adjust = (patch: Record<string, unknown>) => void p.run({ type: "figure.adjust", figureId: figure.id, ...patch });
+  const hp = unit ? Math.max(0, unit.health - figure.damage) : null;
   return (
     <section className={`inspector ${figure.owner}`}>
-      <header>
-        <strong>
-          {unit?.name ?? "?"} {figure.label}
-        </strong>
-        <span className="muted">{view.seats[figure.owner].label}</span>
-      </header>
-      {unit && (
-        <div className="stats">
-          <span className="stat hp">
-            <button onClick={() => adjust({ damage: 1 })}>−</button>
-            <b>{hp}</b>/{unit.health}
-            <button onClick={() => adjust({ damage: -1 })}>+</button>
-          </span>
-          <span className="stat">速度 {unit.speed}</span>
-          <span className="stat">
-            {unit.attack.type === "melee" ? "近战" : "远程"} {dice(unit.attack.dice)}
-          </span>
-          <span className="stat">防御 {dice(unit.defense)}</span>
-        </div>
-      )}
-      <div className="conditions">
-        {pkg.conditions.map((c) => {
-          const on = figure.conditions.includes(c.id);
-          return (
-            <button
-              key={c.id}
-              className={on ? "cond on" : "cond"}
-              style={{ ["--c" as string]: c.color }}
-              onClick={() => adjust(on ? { conditionsRemove: [c.id] } : { conditionsAdd: [c.id] })}
-            >
-              {c.name}
+      <UnitArt unit={unit} seat={figure.owner} size="l" />
+      <div className="inspector-body">
+        <header>
+          <strong>
+            {unit?.name ?? "?"} <span className="muted">{figure.label}</span>
+          </strong>
+          <button className="close" onClick={p.onClose} title="关闭">
+            ×
+          </button>
+        </header>
+        {unit && (
+          <div className="hp-control">
+            <button onClick={() => adjust({ damage: 1 })} title="受到 1 点伤害">
+              −
             </button>
-          );
-        })}
-      </div>
-      {measure && (
-        <div className="measure">
-          到 {measure.to}：{measure.result.distance ?? "数不过去"} 格 · {measure.result.los ? "有视线" : "无视线"}
-          {measure.result.adjacent && " · 相邻"}
+            <span>
+              <IconHeart size={14} />
+              <b>{hp}</b>
+              <small>/{unit.health}</small>
+            </span>
+            <button onClick={() => adjust({ damage: -1 })} title="恢复 1 点">
+              +
+            </button>
+          </div>
+        )}
+        {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
+        <div className="conditions">
+          {pkg.conditions.map((c) => {
+            const on = figure.conditions.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                className={on ? "cond on" : "cond"}
+                style={{ ["--c" as string]: c.color }}
+                onClick={() => adjust(on ? { conditionsRemove: [c.id] } : { conditionsAdd: [c.id] })}
+              >
+                {c.name}
+              </button>
+            );
+          })}
         </div>
-      )}
-      <div className="actions">
-        <button className={reachOn ? "on" : ""} onClick={onReach} disabled={figure.x === null}>
-          移动范围
-        </button>
-        <button onClick={() => void run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
-          放回备战区
-        </button>
-        <button className="danger" onClick={() => void run({ type: "figure.defeat", figureId: figure.id })}>
-          击败
-        </button>
+        {p.measure && (
+          <div className="measure">
+            到 {p.measure.to}：<b>{p.measure.result.distance ?? "—"}</b> 格 · {p.measure.result.los ? "有视线" : "无视线"}
+            {p.measure.result.adjacent && " · 相邻"}
+          </div>
+        )}
+        <div className="actions">
+          <button className={p.reachOn ? "on" : ""} onClick={p.onReach} disabled={figure.x === null}>
+            移动范围
+          </button>
+          <button onClick={() => void p.run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
+            放回备战区
+          </button>
+          <button className="danger" onClick={() => void p.run({ type: "figure.defeat", figureId: figure.id })}>
+            击败
+          </button>
+        </div>
+        <p className="hint muted">Shift 点另一个棋子或格子测量 · Alt 点格子标点</p>
       </div>
-      <p className="hint muted">Shift 点另一个棋子或格子测量，Alt 点格子给对方标点</p>
     </section>
   );
 }
+
+// ---------- 日志 ----------
 
 function Log({ view }: { view: TableView }) {
   const endRef = useRef<HTMLLIElement>(null);
