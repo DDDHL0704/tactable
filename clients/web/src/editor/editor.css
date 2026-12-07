@@ -385,20 +385,6 @@ textarea {
   content: "—";
   color: var(--muted);
 }
-.die-chip {
-  padding: 2px 9px;
-  font-size: 12px;
-  background: color-mix(in srgb, var(--die) 55%, #15171c);
-  border-color: color-mix(in srgb, var(--die) 80%, #000);
-}
-.die-add {
-  padding: 1px 8px;
-  font-size: 11px;
-  background: transparent;
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--die) 60%, transparent);
-  color: color-mix(in srgb, var(--die) 70%, #fff);
-}
 .surges {
   display: grid;
   gap: 6px;

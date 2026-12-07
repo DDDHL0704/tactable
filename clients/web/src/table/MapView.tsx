@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
+import { figureNo } from "./labels";
 import { MapDefs } from "./mapDefs";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
@@ -146,7 +147,28 @@ export function MapView(props: Props) {
   const showMarks = !artMode || props.overlay;
 
   return (
-    <div className="map" ref={boxRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+    <div
+      className="map"
+      ref={boxRef}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      // 从侧栏备战区把棋子拖进地图（HTML 拖放，和地图内的指针拖动分开）。
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("text/x-figure")) return;
+        e.preventDefault();
+        setGhost(cellAt(e.clientX, e.clientY));
+      }}
+      onDragLeave={() => setGhost(null)}
+      onDrop={(e) => {
+        const id = e.dataTransfer.getData("text/x-figure");
+        setGhost(null);
+        if (!id) return;
+        e.preventDefault();
+        const cell = cellAt(e.clientX, e.clientY);
+        if (cell) props.onFigureDrop(id, cell[0], cell[1]);
+      }}
+    >
       <svg width="100%" height="100%">
         <MapDefs />
         <g transform={`translate(${view.tx},${view.ty}) scale(${view.k})`}>
@@ -433,7 +455,7 @@ function FigureMark(p: {
       <g className="figure-no">
         <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
         <text x={cx + r * 0.78} y={cy - r * 0.78 + 3.2}>
-          {f.label}
+          {figureNo(f, p.unit)}
         </text>
       </g>
       {health > 0 && (
