@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Geometry;
 using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Table;
 
@@ -16,6 +17,11 @@ internal sealed class TableHub(RoomService rooms) : Hub
     public Task<TableResult> LeaveSeat() => rooms.ChangeSeat(Context.ConnectionId, null);
 
     public Task<TableResult> Do(JsonElement op) => rooms.Do(Context.ConnectionId, op);
+
+    public Task<ReachView> QueryReach(string figureId, int mp) => rooms.QueryReach(Context.ConnectionId, figureId, mp);
+
+    public Task<MeasureResult> QueryMeasure(JsonElement from, JsonElement to) =>
+        rooms.QueryMeasure(Context.ConnectionId, from, to);
 
     public Task Ping(int x, int y) => rooms.Ping(Context.ConnectionId, x, y);
 

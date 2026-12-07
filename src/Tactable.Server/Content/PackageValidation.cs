@@ -23,6 +23,7 @@ internal static partial class PackageValidation
         Require(package.Id is not null && PackageId().IsMatch(package.Id)
             && !string.IsNullOrWhiteSpace(package.Name) && package.Version >= 1,
             "内容包编号、名称或版本无效");
+        Require(package.Settings?.Geometry?.Diagonal is null or "oneRoute" or "bothRoutes", "斜走设置无效");
         var dice = Ids(package.Dice, die => die.Id);
         Ids(package.Conditions, condition => condition.Id);
         Ids(package.Units, unit => unit.Id);
