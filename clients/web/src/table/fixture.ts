@@ -27,7 +27,7 @@ export const fixturePackage: ContentPackage = {
   units: [
     { id: "u-assault", name: "突击兵", side: "p1", figures: 3, size: { w: 1, h: 1 }, health: 4, speed: 4,
       defense: ["def-armor"], attack: { type: "ranged", dice: ["atk-precise", "atk-heavy"] },
-      surges: [{ cost: 1, damage: 1 }, { cost: 1, accuracy: 2 }], cost: 6 },
+      surges: [{ cost: 1, damage: 1 }, { cost: 1, pierce: 1 }], cost: 6 },
     { id: "u-heavy", name: "重装兵", side: "p1", figures: 1, size: { w: 1, h: 1 }, health: 9, speed: 3,
       defense: ["def-armor"], attack: { type: "melee", dice: ["atk-heavy", "atk-heavy"] },
       surges: [{ cost: 1, pierce: 2 }, { cost: 1, text: "附加眩晕" }], cost: 8 },

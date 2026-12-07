@@ -330,7 +330,7 @@ function SeatPanel(p: {
             {hand.cards.map((c) => {
               const def = pkg.cards.find((d) => d.id === c.defId);
               return (
-                <li key={c.id} className={`mini-card ${seat}`} title={def?.text}>
+                <li key={c.id} className={`mini-card ${seat}`} title={def?.text ?? undefined}>
                   {def?.image && <img src={assetUrl(def.image)} alt="" />}
                   <span className="mini-cost">{def?.cost ?? "·"}</span>
                   <strong>{def?.name ?? "?"}</strong>

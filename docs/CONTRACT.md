@@ -125,6 +125,7 @@
   ],
   "cards": [ { "id": "c-move", "name": "快速推进", "deck": "command", "cost": 1, "image": null, "text": "…" } ],
   "tokens": [ { "id": "t-crate", "name": "补给箱", "color": "#f1c40f", "image": null } ],
+  "tiles": [ { "id": "tile-01", "name": "板块 01", "assetId": "c3d4", "w": 4, "h": 4 } ],
   "maps": [ "第 2 节的地图对象" ],
   "scenarios": [
     { "id": "s1", "name": "场景一", "mapId": "demo-map-1",
@@ -136,6 +137,7 @@
 ```
 
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
+- `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
 - `surges` 是该单位可花涌动买的效果，`cost` 是花几点涌动；带数值的字段会进攻击修正，只有 `text` 的只记日志。

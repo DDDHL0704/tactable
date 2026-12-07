@@ -27,8 +27,11 @@ export function LiveTable({ roomId }: { roomId: string }) {
       setPings((list) => [...list, { id, ...p }]);
       setTimeout(() => setPings((list) => list.filter((x) => x.id !== id)), 2200);
     });
-    client.start().catch((e) => setFailure(e instanceof Error ? e.message : String(e)));
+    // 开发模式下 effect 会先挂载再卸载一次，被卸载掉的那次连接报的错不用管。
+    let alive = true;
+    client.start().catch((e) => alive && setFailure(e instanceof Error ? e.message : String(e)));
     return () => {
+      alive = false;
       offView();
       offState();
       offPing();
