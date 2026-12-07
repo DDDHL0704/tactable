@@ -12,10 +12,12 @@ import type {
   Result,
   Seat,
   TableView,
+  Tracker,
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconUndo } from "../ui/icons";
+import { CardArea } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo } from "./labels";
 import { MapView, type Ping } from "./MapView";
@@ -26,6 +28,7 @@ export type TableActions = {
   queryReach: (figureId: string, mp: number) => Promise<{ cells: ReachCell[] }>;
   queryMeasure: (from: MeasureTarget, to: MeasureTarget) => Promise<Measure>;
   ping: (x: number, y: number) => void;
+  chat: (text: string) => void;
 };
 
 type Props = {
@@ -37,6 +40,11 @@ type Props = {
 };
 
 type Run = (op: Op) => Promise<void>;
+
+/** 遭遇战的胜利分。 */
+const VICTORY = 40;
+/** 模式预设的计数器，显示在顶栏；其余自建计数器显示在各自座位面板里。 */
+const PRESET_TRACKERS = new Set(["vp-p1", "vp-p2", "threat", "threat-level"]);
 
 export function Table({ view, pkg, actions, connection, pings }: Props) {
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
@@ -55,6 +63,12 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
   const me: Seat = view.you ?? "p1";
   const foe = otherSeat(me);
   const artMode = Boolean(view.map.images?.length || view.map.background);
+  const deployZones = useMemo(() => pkg.scenarios.find((s) => s.id === view.scenarioId)?.zones ?? [], [pkg, view.scenarioId]);
+
+  // 遭遇战先到 40 分的一方：在桌面上提示一次，点掉就不再挡着。
+  const winner =
+    view.mode === "skirmish" ? (["p1", "p2"] as Seat[]).find((s) => (view.trackers.find((t) => t.id === `vp-${s}`)?.value ?? 0) >= VICTORY) : undefined;
+  const [winSeen, setWinSeen] = useState<Seat | null>(null);
 
   // 状态一变，旧的可达格和测量就可能不对了，清掉让玩家重新查。
   const lastSeq = useRef(view.seq);
@@ -146,6 +160,7 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
           reach={reach}
           losLines={measure?.result.losLines ?? null}
           pings={pings}
+          deployZones={deployZones}
           overlay={overlay}
           onSelectFigure={(id, e) => {
             if (targeting) {
@@ -164,6 +179,11 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
           onFigureDrop={(figureId, x, y) => void run({ type: "figure.move", figureId, x, y })}
           onTokenDrop={(tokenId, x, y) => void run({ type: "token.move", tokenId, x, y })}
         />
+        {winner && winner !== winSeen && (
+          <div className={`victory ${winner}`} onClick={() => setWinSeen(winner)}>
+            {view.seats[winner].label} 达到 {VICTORY} 分
+          </div>
+        )}
         {targeting && (
           <div className="targeting" onClick={() => setTargeting(null)}>
             点目标棋子 · Esc 取消
@@ -196,7 +216,7 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
       </main>
       <aside className="right">
         <SeatPanel view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} />
-        <Log view={view} />
+        <Log view={view} onChat={actions.chat} />
       </aside>
     </div>
   );
@@ -222,9 +242,13 @@ function TopBar(p: {
   onOverlay: () => void;
 }) {
   const { view } = p;
-  const vp = (s: Seat) => view.trackers.find((t) => t.owner === s && t.id.startsWith("vp"));
+  const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
   const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
-  const target = 40;
+  const target = VICTORY;
+  // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调。
+  const topTrackers = view.trackers.filter((t) => (view.mode === "campaign" && (t.id === "threat" || t.id === "threat-level")) || (t.owner === null && !PRESET_TRACKERS.has(t.id)));
+  // 战役的先手固定在英雄方，只有遭遇战能点着换。
+  const canSwap = view.you !== null && view.mode === "skirmish";
   return (
     <header className="topbar">
       <div className="brand">
@@ -234,10 +258,23 @@ function TopBar(p: {
       <div className="round-box">
         <span className="round-no">{view.round}</span>
         <span className="round-label">回合</span>
-        <span className={`initiative ${view.initiative}`} title="先手">
-          {view.seats[view.initiative].label}
-        </span>
+        {canSwap ? (
+          <button className={`initiative ${view.initiative}`} title="先手（点一下交给对方）" onClick={() => void p.run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
+            {view.seats[view.initiative].label}
+          </button>
+        ) : (
+          <span className={`initiative ${view.initiative}`} title="先手">
+            {view.seats[view.initiative].label}
+          </span>
+        )}
       </div>
+      {topTrackers.length > 0 && (
+        <div className="top-trackers">
+          {topTrackers.map((t) => (
+            <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={p.run} />
+          ))}
+        </div>
+      )}
       {view.mode === "skirmish" && (
         <div className="scoreboard">
           {(["p1", "p2"] as Seat[]).map((s) => {
@@ -348,8 +385,6 @@ function SeatPanel(p: {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
   const groups = view.groups.filter((g) => g.owner === seat);
-  const hand = view.zones.find((z) => z.owner === seat && z.kind === "hand");
-  const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
   const mine = view.you === seat;
   const [picking, setPicking] = useState(false);
   const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0);
@@ -398,35 +433,8 @@ function SeatPanel(p: {
             + 部署组
           </button>
         ))}
-      <div className="card-zone">
-        {mine && hand && hand.cards.length > 0 ? (
-          <ul className="hand">
-            {hand.cards.map((c) => {
-              const def = pkg.cards.find((d) => d.id === c.defId);
-              return (
-                <li key={c.id} className={`mini-card ${seat}`} title={def?.text ?? undefined}>
-                  {def?.image && <img src={assetUrl(def.image)} alt="" />}
-                  <span className="mini-cost">{def?.cost ?? "·"}</span>
-                  <strong>{def?.name ?? "?"}</strong>
-                  {def?.text && <small>{def.text}</small>}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          hand && (
-            <div className="card-backs" title="手牌">
-              {Array.from({ length: Math.min(hand.count, 7) }, (_, i) => (
-                <i key={i} className={`card-back ${seat}`} />
-              ))}
-            </div>
-          )
-        )}
-        <div className="zone-counts muted">
-          {hand && <span>手牌 {hand.count}</span>}
-          {deck && <span>牌库 {deck.count}</span>}
-        </div>
-      </div>
+      <SeatTrackers view={view} seat={seat} run={p.run} />
+      <CardArea view={view} pkg={pkg} seat={seat} run={p.run} />
     </aside>
   );
 }
@@ -588,22 +596,108 @@ function Inspector(p: {
   );
 }
 
+// ---------- 计数器 ----------
+
+function TrackerChip({ tracker: t, editable, removable, run }: { tracker: Tracker; editable: boolean; removable: boolean; run: Run }) {
+  const adjust = (delta: number) => void run({ type: "tracker.adjust", trackerId: t.id, delta });
+  return (
+    <span className={t.owner ? `tracker ${t.owner}` : "tracker"}>
+      <small>{t.name}</small>
+      {editable && (
+        <button className="step" onClick={() => adjust(-1)}>
+          −
+        </button>
+      )}
+      <b>{t.value}</b>
+      {editable && (
+        <button className="step" onClick={() => adjust(1)}>
+          +
+        </button>
+      )}
+      {removable && (
+        <button className="tracker-remove" title="删掉这个计数器" onClick={() => void run({ type: "tracker.remove", trackerId: t.id })}>
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** 座位自己建的计数器（比如某种资源）。预设的胜利点、威胁值在顶栏。 */
+function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: Run }) {
+  const [naming, setNaming] = useState(false);
+  const mine = view.you === seat;
+  const list = view.trackers.filter((t) => t.owner === seat && !PRESET_TRACKERS.has(t.id));
+  if (!mine && list.length === 0) return null;
+  return (
+    <div className="trackers">
+      {list.map((t) => (
+        <TrackerChip key={t.id} tracker={t} editable={mine} removable={mine} run={run} />
+      ))}
+      {mine &&
+        (naming ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
+              if (name) void run({ type: "tracker.create", name, owner: seat, value: 0 });
+              setNaming(false);
+            }}
+          >
+            <input name="name" autoFocus maxLength={20} placeholder="名称" onBlur={() => setNaming(false)} />
+          </form>
+        ) : (
+          <button className="ghost add-tracker" onClick={() => setNaming(true)}>
+            + 计数器
+          </button>
+        ))}
+    </div>
+  );
+}
+
 // ---------- 日志 ----------
 
-function Log({ view }: { view: TableView }) {
+/** 日志和聊天按时间排在一起，聊天行带昵称。 */
+function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void }) {
   const endRef = useRef<HTMLLIElement>(null);
+  const [text, setText] = useState("");
+  const items = useMemo(
+    () =>
+      [
+        ...view.log.map((l) => ({ at: Date.parse(l.at), node: <li key={`l${l.seq}`} className={[l.seat ?? "", l.undone ? "undone" : ""].join(" ")}>{l.text}</li> })),
+        ...view.chat.map((c, i) => ({
+          at: Date.parse(c.at),
+          node: (
+            <li key={`c${c.at}${i}`} className={`chat ${c.seat ?? ""}`}>
+              <b>{c.nickname}</b>
+              {c.text}
+            </li>
+          ),
+        })),
+      ].sort((a, b) => a.at - b.at),
+    [view.log, view.chat],
+  );
   // 新版浏览器的 scrollIntoView 会返回 Promise，不能直接当 effect 的返回值。
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [view.log.length]);
+  }, [items.length]);
   return (
-    <ol className="log">
-      {view.log.map((l) => (
-        <li key={l.seq} className={[l.seat ?? "", l.undone ? "undone" : ""].join(" ")}>
-          {l.text}
-        </li>
-      ))}
-      <li ref={endRef} />
-    </ol>
+    <div className="log-box">
+      <ol className="log">
+        {items.map((it) => it.node)}
+        <li ref={endRef} />
+      </ol>
+      <form
+        className="chat-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          onChat(text.trim());
+          setText("");
+        }}
+      >
+        <input value={text} maxLength={300} placeholder="聊天" onChange={(e) => setText(e.target.value)} />
+      </form>
+    </div>
   );
 }

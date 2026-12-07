@@ -21,6 +21,8 @@ type Props = {
   reach: ReachCell[] | null;
   losLines: [number, number, number, number][] | null;
   pings: Ping[];
+  /** 场景的部署区。开局还没人上图、或正从备战区拖棋子时显示。 */
+  deployZones: { seat: Seat; cells: [number, number][] }[];
   /** 有板块贴图时，地形和墙是否画成半透明标注。 */
   overlay: boolean;
   onSelectFigure: (figureId: string | null, e: { altKey: boolean; shiftKey: boolean }) => void;
@@ -177,6 +179,7 @@ export function MapView(props: Props) {
           {map.images?.map((img, i) => <TileImage key={i} image={img} />)}
           {artMode ? showMarks && <TerrainMarks map={map} /> : <Terrain map={map} />}
           {!artMode && <Lighting map={map} />}
+          {(ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
           {props.reach && <Reach cells={props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
           {props.tokens.map((t) => (
@@ -198,7 +201,7 @@ export function MapView(props: Props) {
           {props.losLines?.map(([x1, y1, x2, y2], i) => (
             <line key={i} className="los" x1={x1 * CELL} y1={y1 * CELL} x2={x2 * CELL} y2={y2 * CELL} />
           ))}
-          {ghost && <rect className="ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
+          {ghost && <rect className="drop-ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
           {props.pings.map((p) => (
             <circle key={p.id} className={`ping ${p.seat ?? ""}`} cx={(p.x + 0.5) * CELL} cy={(p.y + 0.5) * CELL} r={CELL / 2} />
           ))}
@@ -364,6 +367,16 @@ export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
     <g pointerEvents="none">
       {shadows}
       {bodies}
+    </g>
+  );
+}
+
+function DeployZones({ zones }: { zones: { seat: Seat; cells: [number, number][] }[] }) {
+  return (
+    <g className="deploy-zones">
+      {zones.map((z) => (
+        <path key={z.seat} className={`deploy-zone ${z.seat}`} d={z.cells.map(([x, y]) => `M${x * CELL + 2} ${y * CELL + 2}h${CELL - 4}v${CELL - 4}h${-(CELL - 4)}z`).join("")} />
+      ))}
     </g>
   );
 }
