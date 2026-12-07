@@ -191,7 +191,7 @@ export function MapView(props: Props) {
 const isVoid = (map: MapDef, x: number, y: number) => (map.terrain[y]?.[x] ?? "_") === "_";
 
 /** 板块的厚度：每个非空格子下方垫一块深色，露出来的就是地图边缘的侧面，看起来像摆在桌上的实体板块。 */
-function TileBase({ map }: { map: MapDef }) {
+export function TileBase({ map }: { map: MapDef }) {
   const rects: React.ReactNode[] = [];
   for (let y = 0; y < map.height; y++)
     for (let x = 0; x < map.width; x++) {
@@ -202,7 +202,7 @@ function TileBase({ map }: { map: MapDef }) {
   return <g pointerEvents="none">{rects}</g>;
 }
 
-function TileImage({ image }: { image: MapImage }) {
+export function TileImage({ image }: { image: MapImage }) {
   const w = image.w * CELL;
   const h = image.h * CELL;
   const cx = image.x * CELL + w / 2;
@@ -233,7 +233,7 @@ const plateVariant = (x: number, y: number) => {
   return v === 0 ? "floor-vent" : v === 1 ? "floor-grate" : "floor";
 };
 
-function Terrain({ map }: { map: MapDef }) {
+export function Terrain({ map }: { map: MapDef }) {
   const cells: React.ReactNode[] = [];
   map.terrain.forEach((row, y) => {
     for (let x = 0; x < map.width; x++) {
@@ -251,7 +251,7 @@ function Terrain({ map }: { map: MapDef }) {
 }
 
 /** 演示贴图是平铺的，整张图盖一层中间亮、四周暗的光，看起来更有纵深。 */
-function Lighting({ map }: { map: MapDef }) {
+export function Lighting({ map }: { map: MapDef }) {
   const cells: React.ReactNode[] = [];
   for (let y = 0; y < map.height; y++)
     for (let x = 0; x < map.width; x++)
@@ -265,7 +265,7 @@ function Lighting({ map }: { map: MapDef }) {
 }
 
 /** 有板块贴图时只画半透明标注：格线、困难、阻挡、不可通行。 */
-function TerrainMarks({ map }: { map: MapDef }) {
+export function TerrainMarks({ map }: { map: MapDef }) {
   const cells: React.ReactNode[] = [];
   map.terrain.forEach((row, y) => {
     for (let x = 0; x < map.width; x++) {
@@ -287,7 +287,7 @@ export function edgeSegment(id: string): [number, number, number, number] | null
   return m[1] === "h" ? [x, y, x + 1, y] : [x, y, x, y + 1];
 }
 
-function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
+export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
   const shadows: React.ReactNode[] = [];
   const bodies: React.ReactNode[] = [];
   for (const e of map.edges) {

@@ -53,8 +53,46 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
         </ul>
       </section>
       {packages.length > 0 && <CreateRoom packages={packages} onCreated={onEnter} />}
+      <section>
+        <h2>内容包</h2>
+        <ul className="packages">
+          {packages.map((p) => (
+            <li key={p.id}>
+              <a href={`#/content/${encodeURIComponent(p.id)}`}>
+                <strong>{p.name}</strong>
+                <span className="muted">v{p.version}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <button className="ghost" onClick={() => void newPackage(packages).then((id) => (location.hash = `#/content/${encodeURIComponent(id)}`), (e) => setFailure(`新建失败：${e.message}`))}>
+          + 新建内容包
+        </button>
+      </section>
     </div>
   );
+}
+
+/** 新内容包先存一份空壳（上传图片要求内容包已存在），骰子和状态从第一个内容包抄一份当起点。 */
+async function newPackage(packages: PackageSummary[]) {
+  const base = packages[0] ? await api.package(packages[0].id) : null;
+  const id = `pkg-${Date.now().toString(36)}`;
+  const pkg: ContentPackage = {
+    id,
+    name: "我的内容包",
+    version: 1,
+    settings: base?.settings,
+    dice: base?.dice ?? [],
+    conditions: base?.conditions ?? [],
+    units: [],
+    cards: [],
+    tokens: [],
+    tiles: [],
+    maps: [],
+    scenarios: [],
+  };
+  await api.savePackage(pkg);
+  return id;
 }
 
 function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCreated: (roomId: string) => void }) {
