@@ -90,6 +90,8 @@
 
 `Measure = {distance: number | null, adjacent: boolean, los: boolean, losLines: [[x1,y1,x2,y2], [x1,y1,x2,y2]] | null}`。`distance` 为 null 表示数不过去；`losLines` 是格点坐标，供前端画线。
 
+断线会保留座位，`connected` 表示这个玩家当前在该房间有连接。用相同的 `playerId` 再次调用 `JoinRoom` 会恢复座位。一个玩家在同一房间只能坐一个座位，换到空位会释放原位。
+
 ### 服务器推送
 
 | 事件 | 内容 |
