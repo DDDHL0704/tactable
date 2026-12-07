@@ -5,7 +5,17 @@ namespace Tactable.Server.Tests;
 
 public sealed class TactableApp : WebApplicationFactory<Program>
 {
-    public string DataPath { get; } = Path.Combine(Path.GetTempPath(), "tactable-tests", Guid.NewGuid().ToString("N"));
+    private readonly bool ownsDirectory;
+
+    public TactableApp() : this(null) { }
+
+    internal TactableApp(string? dataPath)
+    {
+        ownsDirectory = dataPath is null;
+        DataPath = dataPath ?? Path.Combine(Path.GetTempPath(), "tactable-tests", Guid.NewGuid().ToString("N"));
+    }
+
+    public string DataPath { get; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder
         .UseEnvironment("Development")
@@ -14,7 +24,7 @@ public sealed class TactableApp : WebApplicationFactory<Program>
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
-        if (Directory.Exists(DataPath))
+        if (ownsDirectory && Directory.Exists(DataPath))
         {
             Directory.Delete(DataPath, recursive: true);
         }
