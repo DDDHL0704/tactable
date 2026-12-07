@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using Tactable.Server.Content;
 
 namespace Tactable.Server.Tests;
@@ -16,6 +17,8 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         using var client = app.CreateClient();
         var demo = await client.GetFromJsonAsync<PackageDef>("/api/packages/demo");
         Assert.NotNull(demo);
+        Assert.Empty(demo.Tiles);
+        Assert.All(demo.Maps, map => Assert.Empty(map.Images));
         Assert.Equal(3, demo.Dice.Length);
         Assert.Equal(2, demo.Scenarios.Length);
         Assert.All(demo.Units.GroupBy(unit => unit.Side), side => Assert.Equal(4, side.Count()));
@@ -31,6 +34,30 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
     }
 
     [Fact]
+    public async Task PutAndGetPreserveTileLibraryAndMapImages()
+    {
+        using var client = app.CreateClient();
+        var package = (await client.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
+        package["id"] = "mapped-tiles";
+        package["tiles"] = JsonNode.Parse("""
+            [{"id":"tile-1","name":"装卸区","assetId":"cab1","w":4.5,"h":3}]
+            """);
+        var images = JsonNode.Parse("""
+            [
+              {"assetId":"cab1","x":-0.25,"y":2.5,"w":4.5,"h":3,"rotation":270,"opacity":0.6},
+              {"assetId":"cab1","x":5,"y":1,"w":2,"h":2}
+            ]
+            """);
+        package["maps"]![0]!["images"] = images;
+
+        using var saved = await client.PutAsJsonAsync("/api/packages/mapped-tiles", package);
+        saved.EnsureSuccessStatusCode();
+        var loaded = (await client.GetFromJsonAsync<JsonObject>("/api/packages/mapped-tiles"))!;
+        Assert.True(JsonNode.DeepEquals(package["tiles"], loaded["tiles"]));
+        Assert.True(JsonNode.DeepEquals(images, loaded["maps"]![0]!["images"]));
+    }
+
+    [Fact]
     public async Task ImportsImagesAndServesFilesWithStableCacheHeaders()
     {
         using var client = app.CreateClient();
@@ -39,7 +66,12 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         {
             Id = "imported",
             Units = [demo.Units[0] with { Image = "assets/figure.png" }],
-            Maps = [demo.Maps[0] with { Background = new("assets/figure.png", 0, 0, 12, 10, 1) }]
+            Tiles = [new("tile-1", "装卸区", "assets/figure.png", 3, 4)],
+            Maps = [demo.Maps[0] with
+            {
+                Background = new("assets/figure.png", 0, 0, 12, 10, 1),
+                Images = [new("assets/figure.png", 1, 2, 4, 3, 90, 0.5)]
+            }]
         };
 
         using var archiveBytes = new MemoryStream();
@@ -62,6 +94,8 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         var assetId = imported.Units[0].Image;
         Assert.NotNull(assetId);
         Assert.Equal(assetId, imported.Maps[0].Background!.AssetId);
+        Assert.Equal(package.Tiles[0] with { AssetId = assetId }, Assert.Single(imported.Tiles));
+        Assert.Equal(package.Maps[0].Images[0] with { AssetId = assetId }, Assert.Single(imported.Maps[0].Images));
 
         using var imageForm = Form(Image, "figure.png");
         using var upload = await client.PostAsync("/api/packages/imported/assets", imageForm);

@@ -32,6 +32,11 @@ internal static partial class PackageValidation
         Ids(package.Maps, map => map.Id);
         Ids(package.Scenarios, scenario => scenario.Id);
 
+        var tileIds = new HashSet<string>(StringComparer.Ordinal);
+        Require(package.Tiles is not null && package.Tiles.All(tile =>
+                tile is { W: > 0, H: > 0 } && tileIds.Add(tile.Id)),
+            "板块贴图库的编号不能重复，宽和高必须大于 0");
+
         foreach (var die in package.Dice)
         {
             Require(die.Pool is "attack" or "defense" && die.Faces is { Length: 6 }
@@ -55,6 +60,9 @@ internal static partial class PackageValidation
                 && map.Terrain is not null && map.Terrain.Length == map.Height
                 && map.Terrain.All(row => row?.Length == map.Width && row.All(cell => ".~#x_".Contains(cell))),
                 $"地图 {map.Id} 的尺寸或地形无效");
+            Require(map.Images is not null && map.Images.All(image =>
+                    image is { W: > 0, H: > 0, Rotation: null or 0 or 90 or 180 or 270 }),
+                $"地图 {map.Id} 的贴图宽和高必须大于 0，旋转只支持 0、90、180、270 度");
             Ids(map.Edges, edge => edge.Id);
             Require(map.Edges.All(edge => ValidEdge(edge, map)), $"地图 {map.Id} 的边无效");
         }
