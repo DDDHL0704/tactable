@@ -10,18 +10,24 @@ internal sealed class TableSession : IAsyncDisposable
     private readonly HubConnection connection;
     private readonly Channel<TableView> views = Channel.CreateUnbounded<TableView>();
 
-    public TableSession(TactableApp app)
+    public TableSession(TactableApp app, string? playerId = null)
     {
+        PlayerId = playerId ?? Guid.NewGuid().ToString();
         connection = TableClient.ConnectTo(app);
         connection.On<TableView>("View", view => views.Writer.TryWrite(view));
     }
 
-    public string PlayerId { get; } = Guid.NewGuid().ToString();
+    public string PlayerId { get; }
+
+    public async Task<TableView> Connect(string roomId, string nickname, CancellationToken token)
+    {
+        await connection.StartAsync(token);
+        return await connection.InvokeAsync<TableView>("JoinRoom", roomId, PlayerId, nickname, token);
+    }
 
     public async Task<TableView> Join(string roomId, string nickname, string seat, CancellationToken token)
     {
-        await connection.StartAsync(token);
-        await connection.InvokeAsync<TableView>("JoinRoom", roomId, PlayerId, nickname, token);
+        await Connect(roomId, nickname, token);
         Assert.True((await connection.InvokeAsync<TableResult>("TakeSeat", seat, token)).Ok);
         return await View(view => view.You == seat, token);
     }
