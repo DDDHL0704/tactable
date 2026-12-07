@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
+  CampaignSides,
   ContentPackage,
   Figure,
   Group,
@@ -17,10 +18,12 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconUndo } from "../ui/icons";
+import { SettleModal } from "../campaign/SettleModal";
 import { CardArea } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo } from "./labels";
 import { MapView, type Ping } from "./MapView";
+import { PlanBuilder } from "./PlanBuilder";
 
 export type TableActions = {
   do: (op: Op) => Promise<Result>;
@@ -39,14 +42,19 @@ type Props = {
   pings: Ping[];
 };
 
-type Run = (op: Op) => Promise<void>;
+/** 发一个操作；失败时弹提示，返回是否成功。 */
+type Run = (op: Op) => Promise<boolean>;
 
 /** 遭遇战的胜利分。 */
 const VICTORY = 40;
 /** 模式预设的计数器，显示在顶栏；其余自建计数器显示在各自座位面板里。 */
 const PRESET_TRACKERS = new Set(["vp-p1", "vp-p2", "threat", "threat-level"]);
 
-export function Table({ view, pkg, actions, connection, pings }: Props) {
+export function Table({ view: live, pkg, actions, connection, pings }: Props) {
+  // 战役任务结算后桌面只读：按旁观者渲染，所有操作入口都藏起来；聊天和标点照常。
+  const settled = live.campaignTaskStatus === "settled";
+  const view = useMemo(() => (settled ? { ...live, you: null } : live), [live, settled]);
+  const [settling, setSettling] = useState(false);
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
@@ -60,7 +68,7 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated).map((g) => g.id)), [view.groups]);
-  const me: Seat = view.you ?? "p1";
+  const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
   const artMode = Boolean(view.map.images?.length || view.map.background);
   const deployZones = useMemo(() => pkg.scenarios.find((s) => s.id === view.scenarioId)?.zones ?? [], [pkg, view.scenarioId]);
@@ -84,8 +92,20 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
     try {
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功");
+      return r.ok;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  };
+
+  /** 结算要在弹窗里显示失败原因，所以单独返回错误文字，成功返回 null。 */
+  const settle = async (sides: CampaignSides, notes: string | null) => {
+    try {
+      const r = await actions.do({ type: "campaign.settle", sides, notes });
+      return r.ok ? null : (r.error ?? "结算没有成功");
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
     }
   };
 
@@ -138,6 +158,8 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
     <div className="table">
       <TopBar
         view={view}
+        onSettle={view.campaignId && view.campaignTaskStatus === "active" ? () => setSettling(true) : undefined}
+        locked={settled}
         me={me}
         connection={connection}
         actions={actions}
@@ -176,9 +198,15 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
             else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
             else select(null);
           }}
-          onFigureDrop={(figureId, x, y) => void run({ type: "figure.move", figureId, x, y })}
-          onTokenDrop={(tokenId, x, y) => void run({ type: "token.move", tokenId, x, y })}
+          onFigureDrop={(figureId, x, y) => view.you && void run({ type: "figure.move", figureId, x, y })}
+          onTokenDrop={(tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y })}
         />
+        {settled && live.campaignId && (
+          <a className="settled-banner" href={`#/campaign/${encodeURIComponent(live.campaignId)}`}>
+            任务已结算 · 回战役
+          </a>
+        )}
+        {settling && live.campaignId && <SettleModal campaignId={live.campaignId} onSettle={settle} onClose={() => setSettling(false)} />}
         {winner && winner !== winSeen && (
           <div className={`victory ${winner}`} onClick={() => setWinSeen(winner)}>
             {view.seats[winner].label} 达到 {VICTORY} 分
@@ -240,6 +268,9 @@ function TopBar(p: {
   artMode: boolean;
   overlay: boolean;
   onOverlay: () => void;
+  /** 战役任务房间里入座的玩家才有：打开结算弹窗。 */
+  onSettle?: () => void;
+  locked: boolean;
 }) {
   const { view } = p;
   const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
@@ -308,6 +339,7 @@ function TopBar(p: {
         </button>
       )}
       {view.you === null &&
+        !p.locked &&
         freeSeats.map((s) => (
           <button key={s} className={`seat-btn ${s}`} onClick={() => void p.actions.takeSeat(s)}>
             坐{view.seats[s].label}
@@ -318,6 +350,7 @@ function TopBar(p: {
           <button className="icon" title="撤销" onClick={() => void p.run({ type: "undo" })}>
             <IconUndo size={16} />
           </button>
+          {p.onSettle && <button onClick={p.onSettle}>结算任务</button>}
           <button className="primary" onClick={() => void p.run({ type: "round.end" })}>
             结束回合
           </button>
@@ -387,6 +420,8 @@ function SeatPanel(p: {
   const groups = view.groups.filter((g) => g.owner === seat);
   const mine = view.you === seat;
   const [picking, setPicking] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
   const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0);
   // 本方能用的单位：没标阵营的，或者阵营和座位一致的。
   const roster = pkg.units.filter((u) => !u.side || u.side === seat);
@@ -429,12 +464,20 @@ function SeatPanel(p: {
             </button>
           </div>
         ) : (
-          <button className="ghost add-group" onClick={() => setPicking(true)} disabled={roster.length === 0}>
-            + 部署组
-          </button>
+          <div className="seat-actions">
+            <button className="ghost" onClick={() => setPicking(true)} disabled={roster.length === 0}>
+              + 部署组
+            </button>
+            {deck && (
+              <button className="ghost" onClick={() => setPlanning(true)}>
+                开局方案
+              </button>
+            )}
+          </div>
         ))}
       <SeatTrackers view={view} seat={seat} run={p.run} />
       <CardArea view={view} pkg={pkg} seat={seat} run={p.run} />
+      {planning && deck && <PlanBuilder pkg={pkg} seat={seat} deckId={deck.id} run={p.run} onClose={() => setPlanning(false)} />}
     </aside>
   );
 }

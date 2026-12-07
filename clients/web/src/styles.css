@@ -48,6 +48,11 @@ body {
   --seat-soft: var(--p2-soft);
 }
 
+/* 横排里把后面的按钮推到最右。 */
+.spacer {
+  flex: 1;
+}
+
 button,
 input,
 select {
@@ -227,10 +232,6 @@ select {
 }
 .topbar > * {
   flex-shrink: 0;
-}
-.topbar .spacer {
-  flex: 1;
-  flex-shrink: 1;
 }
 .topbar > .brand {
   display: flex;
@@ -1564,9 +1565,6 @@ button.initiative:hover {
   align-items: center;
   gap: 3px;
 }
-.tally .spacer {
-  flex: 1;
-}
 .s-damage {
   color: #ff8a6a;
 }
@@ -1632,9 +1630,6 @@ button.initiative:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.roll-actions .spacer {
-  flex: 1;
 }
 .applied {
   justify-self: end;
@@ -1758,9 +1753,9 @@ button.initiative:hover {
   color: #1b1405;
   background: var(--accent);
 }
-.add-group {
-  justify-self: start;
-  align-self: flex-start;
+.seat-actions {
+  display: flex;
+  gap: 6px;
 }
 .roster {
   display: grid;
@@ -1804,4 +1799,325 @@ button.initiative:hover {
 }
 .remove-group:hover {
   color: var(--danger);
+}
+
+/* ---- 战役存档页 ---- */
+
+a.button {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  color: inherit;
+  text-decoration: none;
+}
+a.button.primary {
+  background: linear-gradient(180deg, #f2c063, #d99c33);
+  border-color: #f2c063;
+  color: #1b1405;
+  font-weight: 650;
+}
+.cp-live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3fae7a;
+  box-shadow: 0 0 6px #3fae7a;
+}
+.new-campaign {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.campaign-page {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 18px 20px 48px;
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  min-height: 100%;
+}
+.cp-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cp-bar .ed-title {
+  min-width: 0;
+  width: min(420px, 60%);
+  background: transparent;
+  border-color: transparent;
+}
+.cp-bar .ed-title:hover:not(:disabled),
+.cp-bar .ed-title:focus {
+  border-color: var(--line-2);
+}
+.cp-notice {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cp-notice.bad {
+  color: var(--danger);
+}
+.cp-mission {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.cp-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+.cp-side {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--seat);
+}
+.cp-side h3,
+.cp-history h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.cp-side h3 {
+  color: var(--seat);
+}
+.cp-history ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.cp-history li {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 4px;
+}
+.cp-history li.abandoned {
+  opacity: 0.6;
+}
+.cp-history header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.cp-history p {
+  margin: 0;
+  font-size: 13px;
+  color: #b9c0cc;
+}
+.cp-changes b {
+  margin-right: 8px;
+  color: var(--seat);
+  font-weight: 600;
+}
+.cp-tag {
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  color: var(--muted);
+}
+.cp-delete {
+  justify-self: start;
+}
+
+/* ---- 战役资料编辑 ---- */
+
+.side-editor {
+  display: grid;
+  gap: 10px;
+}
+.side-group {
+  display: grid;
+  gap: 6px;
+}
+.side-group + .side-group {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.side-group h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.side-group .group-name {
+  justify-self: start;
+  width: 160px;
+  font-weight: 600;
+}
+.side-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.side-group li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.side-group li input:not(.num) {
+  flex: 1;
+  min-width: 0;
+}
+.side-group li .num {
+  width: 64px;
+}
+.side-group li b {
+  margin-left: auto;
+  font: 700 15px/1 var(--font-num);
+}
+.side-group li small {
+  color: var(--muted);
+}
+.side-group li.ci span:first-child::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  border-radius: 2px;
+  background: var(--seat, var(--muted));
+  vertical-align: middle;
+}
+.times {
+  color: var(--muted);
+}
+.row-remove {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.row-remove:hover:not(:disabled) {
+  color: var(--danger);
+}
+.side-add {
+  display: flex;
+  gap: 6px;
+}
+.add-side-group {
+  justify-self: start;
+}
+
+/* ---- 桌面：结算 ---- */
+
+.settle-modal {
+  width: min(900px, calc(100vw - 40px));
+  max-height: calc(100vh - 60px);
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.settle-modal textarea {
+  width: 100%;
+  resize: vertical;
+}
+.settle-modal footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settled-banner {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 8px 20px;
+  border-radius: 12px;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  background: rgba(31, 35, 44, 0.95);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+/* ---- 开局方案 ---- */
+
+.pb-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 16px 0;
+}
+.pb-tab.on {
+  border-color: var(--seat);
+  color: var(--text);
+  background: var(--seat-soft);
+}
+.pb-name {
+  justify-self: start;
+  width: 240px;
+  font-weight: 600;
+}
+.pb-units {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.pb-unit {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  cursor: pointer;
+}
+.pb-unit.picked {
+  border-color: var(--seat);
+  box-shadow: 0 0 0 1px var(--seat);
+}
+.pb-art {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 7px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--seat) 45%, #1b1f27);
+}
+.pb-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pb-unit-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pb-unit .db-count {
+  top: -8px;
+  right: -8px;
 }

@@ -3,7 +3,7 @@ import { assetUrl } from "../api/rest";
 import type { CardDef, CardInstance, ContentPackage, Op, Seat, TableView, Zone } from "../api/types";
 import { IconShuffle } from "../ui/icons";
 
-type Run = (op: Op) => Promise<void>;
+type Run = (op: Op) => Promise<unknown>;
 type Kind = Zone["kind"];
 type Shown = Exclude<Kind, "deck">;
 
@@ -28,7 +28,6 @@ const moves: Record<Shown, { label: string; to: Kind; toTop?: boolean }[]> = {
 export function CardArea({ view, pkg, seat, run }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run }) {
   const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
   const [showDiscard, setShowDiscard] = useState(false);
-  const [building, setBuilding] = useState(false);
   const zone = (k: Kind) => view.zones.find((z) => z.owner === seat && z.kind === k);
   const deck = zone("deck");
   const hand = zone("hand");
@@ -92,20 +91,13 @@ export function CardArea({ view, pkg, seat, run }: { view: TableView; pkg: Conte
             <b>{discard.count}</b>
           </button>
         )}
-        <span className="spacer" />
-        {mine && deck && (
-          <button className="ghost" onClick={() => setBuilding(true)}>
-            组卡组
-          </button>
-        )}
       </div>
       {showDiscard && row("discard", discard)}
-      {building && deck && <DeckBuilder pkg={pkg} seat={seat} deckId={deck.id} run={run} onClose={() => setBuilding(false)} />}
     </div>
   );
 }
 
-function CardFace({ def }: { def: CardDef | undefined }) {
+export function CardFace({ def }: { def: CardDef | undefined }) {
   return (
     <>
       {def?.image && <img src={assetUrl(def.image)} alt="" />}
@@ -170,74 +162,6 @@ function CardPeek({ def, rect, seat }: { def: CardDef; rect: DOMRect; seat: Seat
   return (
     <div className={`card-peek mini-card ${seat}`} style={{ left, top, width: w }}>
       <CardFace def={def} />
-    </div>
-  );
-}
-
-/** 组卡组：点卡加一张，点右上角减一张，确定后一次放进牌库并洗牌。 */
-function DeckBuilder({ pkg, seat, deckId, run, onClose }: { pkg: ContentPackage; seat: Seat; deckId: string; run: Run; onClose: () => void }) {
-  const pool = pkg.cards.filter((c) => !c.side || c.side === seat);
-  const decks = [...new Set(pool.map((c) => c.deck))];
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [busy, setBusy] = useState(false);
-  const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const cost = pool.reduce((sum, c) => sum + (counts[c.id] ?? 0) * (c.cost ?? 0), 0);
-  const add = (id: string, d: number) => setCounts((m) => ({ ...m, [id]: Math.max(0, (m[id] ?? 0) + d) }));
-
-  const submit = async () => {
-    setBusy(true);
-    // 一种卡一次 card.add，全部加完再洗一次。
-    for (const [defId, count] of Object.entries(counts)) if (count > 0) await run({ type: "card.add", defId, zoneId: deckId, count });
-    await run({ type: "card.shuffle", zoneId: deckId });
-    onClose();
-  };
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className={`deck-builder ${seat}`} onClick={(e) => e.stopPropagation()}>
-        <div className="db-body">
-          {pool.length === 0 && <p className="muted">内容包里没有这一方能用的卡</p>}
-          {decks.map((d) => (
-            <section key={d}>
-              {decks.length > 1 && <h4>{d}</h4>}
-              <ul className="db-grid">
-                {pool
-                  .filter((c) => c.deck === d)
-                  .map((c) => {
-                    const n = counts[c.id] ?? 0;
-                    return (
-                      <li key={c.id} className={n ? `mini-card ${seat} picked` : `mini-card ${seat}`} onClick={() => add(c.id, 1)}>
-                        <CardFace def={c} />
-                        {n > 0 && (
-                          <button
-                            className="db-count"
-                            title="减一张"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              add(c.id, -1);
-                            }}
-                          >
-                            {n}
-                          </button>
-                        )}
-                      </li>
-                    );
-                  })}
-              </ul>
-            </section>
-          ))}
-        </div>
-        <footer>
-          <span>
-            <b>{total}</b> 张 · 费用 <b>{cost}</b>
-          </span>
-          <span className="spacer" />
-          <button onClick={onClose}>取消</button>
-          <button className="primary" disabled={total === 0 || busy} onClick={() => void submit()}>
-            放进牌库
-          </button>
-        </footer>
-      </div>
     </div>
   );
 }

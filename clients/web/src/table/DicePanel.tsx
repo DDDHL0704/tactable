@@ -7,7 +7,7 @@ type Props = {
   view: TableView;
   pkg: ContentPackage;
   units: Map<string, UnitDef>;
-  run: (op: Op) => Promise<void>;
+  run: (op: Op) => Promise<unknown>;
 };
 
 /** 骰面上的符号，用小图标加数量画出来；有 label 的直接显示 label。 */

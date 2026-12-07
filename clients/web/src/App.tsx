@@ -1,17 +1,25 @@
 import { useEffect, useState } from "react";
+import { CampaignPage } from "./campaign/CampaignPage";
 import { Editor } from "./editor/Editor";
 import { FixtureTable } from "./table/FixtureTable";
 import { LiveTable } from "./table/LiveTable";
 import { Lobby } from "./ui/Lobby";
 
-// 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/fixture 本地样例。
-type Route = { page: "lobby" } | { page: "room"; roomId: string } | { page: "content"; packageId: string } | { page: "fixture" };
+// 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/campaign/<id> 战役存档，#/fixture 本地样例。
+type Route =
+  | { page: "lobby" }
+  | { page: "room"; roomId: string }
+  | { page: "content"; packageId: string }
+  | { page: "campaign"; campaignId: string }
+  | { page: "fixture" };
 
 function parse(hash: string): Route {
   const room = /^#\/room\/([^/]+)$/.exec(hash);
   if (room) return { page: "room", roomId: decodeURIComponent(room[1]) };
   const content = /^#\/content\/([^/]+)$/.exec(hash);
   if (content) return { page: "content", packageId: decodeURIComponent(content[1]) };
+  const campaign = /^#\/campaign\/([^/]+)$/.exec(hash);
+  if (campaign) return { page: "campaign", campaignId: decodeURIComponent(campaign[1]) };
   if (hash === "#/fixture") return { page: "fixture" };
   return { page: "lobby" };
 }
@@ -26,6 +34,7 @@ export function App() {
 
   if (route.page === "fixture") return <FixtureTable />;
   if (route.page === "content") return <Editor key={route.packageId} packageId={route.packageId} />;
+  if (route.page === "campaign") return <CampaignPage key={route.campaignId} campaignId={route.campaignId} />;
   if (route.page === "room") return <LiveTable key={route.roomId} roomId={route.roomId} />;
   return <Lobby onEnter={(id) => (location.hash = `#/room/${encodeURIComponent(id)}`)} />;
 }
