@@ -1,0 +1,24 @@
+name: 后端 CI
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: backend-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore Tactable.slnx -m:1
+      - run: dotnet build Tactable.slnx --configuration Release --no-restore -m:1
+      - run: dotnet test Tactable.slnx --configuration Release --no-build -m:1

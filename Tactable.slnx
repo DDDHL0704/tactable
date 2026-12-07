@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Tactable.Server/Tactable.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Tactable.Server.Tests/Tactable.Server.Tests.csproj" />
+  </Folder>
+</Solution>
