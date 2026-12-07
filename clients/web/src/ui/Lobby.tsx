@@ -1,0 +1,122 @@
+import { useEffect, useState } from "react";
+import { api } from "../api/rest";
+import type { ContentPackage, Mode, PackageSummary, RoomSummary } from "../api/types";
+import { getIdentity, setNickname } from "../identity";
+
+const modeText: Record<Mode, string> = { skirmish: "遭遇战", campaign: "战役" };
+
+export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
+  const [nickname, setNick] = useState(getIdentity().nickname);
+  const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
+  const [packages, setPackages] = useState<PackageSummary[]>([]);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const reload = () => {
+    api.rooms().then(setRooms, (e) => setFailure(`连不上服务器：${e.message}`));
+    api.packages().then(setPackages, () => undefined);
+  };
+  useEffect(reload, []);
+
+  return (
+    <div className="lobby">
+      <h1>tactable</h1>
+      <input
+        className="nickname"
+        placeholder="你的昵称"
+        value={nickname}
+        maxLength={16}
+        onChange={(e) => {
+          setNick(e.target.value);
+          setNickname(e.target.value.trim());
+        }}
+      />
+      {failure && <p className="error">{failure}</p>}
+      <section>
+        <h2>房间</h2>
+        {rooms?.length === 0 && <p className="muted">还没有房间</p>}
+        <ul className="rooms">
+          {rooms?.map((r) => (
+            <li key={r.roomId}>
+              <button className="room" onClick={() => onEnter(r.roomId)}>
+                <strong>{r.name}</strong>
+                <span className="muted">{modeText[r.mode]}</span>
+                <span className="seats">
+                  {(["p1", "p2"] as const).map((s) => (
+                    <span key={s} className={`seat ${s} ${r.seats[s].connected ? "on" : ""}`}>
+                      {r.seats[s].nickname ?? r.seats[s].label}
+                    </span>
+                  ))}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {packages.length > 0 && <CreateRoom packages={packages} onCreated={onEnter} />}
+    </div>
+  );
+}
+
+function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCreated: (roomId: string) => void }) {
+  const [name, setName] = useState("");
+  const [mode, setMode] = useState<Mode>("skirmish");
+  const [packageId, setPackageId] = useState(packages[0].id);
+  const [pkg, setPkg] = useState<ContentPackage | null>(null);
+  const [scenarioId, setScenarioId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.package(packageId).then((p) => {
+      setPkg(p);
+      setScenarioId(p.scenarios[0]?.id ?? "");
+    }, (e) => setFailure(e.message));
+  }, [packageId]);
+
+  const create = async () => {
+    setBusy(true);
+    try {
+      const r = await api.createRoom({ name: name.trim() || "新对局", mode, packageId, scenarioId });
+      onCreated(r.roomId);
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="create">
+      <h2>新对局</h2>
+      <input placeholder="对局名称" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />
+      <div className="segmented">
+        {(Object.keys(modeText) as Mode[]).map((m) => (
+          <button key={m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
+            {modeText[m]}
+          </button>
+        ))}
+      </div>
+      {packages.length > 1 && (
+        <select value={packageId} onChange={(e) => setPackageId(e.target.value)}>
+          {packages.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {pkg && (
+        <select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)}>
+          {pkg.scenarios.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {failure && <p className="error">{failure}</p>}
+      <button className="primary" disabled={busy || !scenarioId} onClick={() => void create()}>
+        开房间
+      </button>
+    </section>
+  );
+}
