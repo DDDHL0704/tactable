@@ -8,7 +8,7 @@
 - [x] TA-2 内容包：模型、演示内容包 `samples/demo/`（原创占位内容）、`/api/packages` 读写、资源上传和读取、zip 导入
 - [x] TA-3 房间和座位：建房、列表、归档、`JoinRoom`、`TakeSeat`、`LeaveSeat`、断线重连、按座位过滤的 `TableView` 推送、SQLite 持久化（重启不丢）
 - [x] TA-4 操作：契约第 7 节除掷骰外的全部操作、中文日志、撤销（至少 50 步）
-- [ ] TA-5 掷骰：服务器随机数、`dice.roll`、`attack.roll`、重掷、加减骰、修正、`attack.apply`、攻击汇总
+- [x] TA-5 掷骰：服务器随机数、`dice.roll`、`attack.roll`、重掷、加减骰、修正、`attack.apply`、攻击汇总
 - [ ] TA-6 模式预设和 `round.end`
 - [ ] TA-7 接入 TB 的几何库：`QueryReach`、`QueryMeasure`，`attack.roll` 附带测量结果
 - [ ] TA-8 端到端冒烟：两个 SignalR 客户端从建房打到一方 40 分的脚本化测试
