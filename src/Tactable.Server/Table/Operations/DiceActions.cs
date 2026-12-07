@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Tactable.Server.Content;
+using Tactable.Geometry;
 
 namespace Tactable.Server.Table;
 
@@ -20,7 +21,9 @@ internal sealed partial class BoardActions
             attacker = Find(board.Figures, input.Text("attackerFigureId"), figure => figure.Id, "攻击棋子");
             target = Find(board.Figures, input.Text("targetFigureId"), figure => figure.Id, "目标棋子");
             var unit = Find(room.Package.Units, attacker.UnitDefId, def => def.Id, "单位");
-            measure = new(null, false, unit.Attack.Type == "ranged");
+            var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+            var measured = geometry.Measure(MeasureTarget.ForFigure(attacker.Id), MeasureTarget.ForFigure(target.Id));
+            measure = new(measured.Distance, measured.Los, unit.Attack.Type == "ranged");
             dice = [.. Cast("attackDice", "attack"), .. Cast("defenseDice", "defense")];
             label ??= $"{attacker.Label} 攻击 {target.Label}";
         }
