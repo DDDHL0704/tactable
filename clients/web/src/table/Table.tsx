@@ -16,6 +16,8 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconUndo } from "../ui/icons";
+import { DicePanel } from "./DicePanel";
+import { figureName, figureNo } from "./labels";
 import { MapView, type Ping } from "./MapView";
 
 export type TableActions = {
@@ -45,6 +47,8 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
   const [measure, setMeasure] = useState<{ to: string; result: Measure } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState(true);
+  // 发起攻击时先选攻击方，再在地图上点目标。
+  const [targeting, setTargeting] = useState<string | null>(null);
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated).map((g) => g.id)), [view.groups]);
@@ -69,6 +73,27 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  useEffect(() => {
+    if (!targeting) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTargeting(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [targeting]);
+
+  const attack = (attackerId: string, targetId: string) => {
+    const a = view.figures.find((f) => f.id === attackerId);
+    const t = view.figures.find((f) => f.id === targetId);
+    if (!a || !t) return;
+    setTargeting(null);
+    void run({
+      type: "attack.roll",
+      attackerFigureId: a.id,
+      targetFigureId: t.id,
+      attackDice: units.get(a.unitDefId)?.attack.dice ?? [],
+      defenseDice: units.get(t.unitDefId)?.defense ?? [],
+    });
   };
 
   const select = (id: string | null) => {
@@ -123,9 +148,12 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
           pings={pings}
           overlay={overlay}
           onSelectFigure={(id, e) => {
-            if (id && e.shiftKey && selected && id !== selected.id) {
+            if (targeting) {
+              if (id && id !== targeting) attack(targeting, id);
+              else setTargeting(null);
+            } else if (id && e.shiftKey && selected && id !== selected.id) {
               const f = view.figures.find((x) => x.id === id);
-              void measureTo({ figureId: id }, f ? `${units.get(f.unitDefId)?.name ?? "?"} ${f.label}` : "目标");
+              void measureTo({ figureId: id }, figureName(f, units));
             } else select(id);
           }}
           onCellClick={(x, y, e) => {
@@ -136,19 +164,30 @@ export function Table({ view, pkg, actions, connection, pings }: Props) {
           onFigureDrop={(figureId, x, y) => void run({ type: "figure.move", figureId, x, y })}
           onTokenDrop={(tokenId, x, y) => void run({ type: "token.move", tokenId, x, y })}
         />
-        {selected && (
-          <Inspector
-            figure={selected}
-            view={view}
-            pkg={pkg}
-            unit={units.get(selected.unitDefId)}
-            reachOn={reach !== null}
-            measure={measure}
-            onReach={() => void showReach(selected)}
-            onClose={() => select(null)}
-            run={run}
-          />
+        {targeting && (
+          <div className="targeting" onClick={() => setTargeting(null)}>
+            点目标棋子 · Esc 取消
+          </div>
         )}
+        {/* 棋子详情和掷骰面板共用底部一条：宽时左右并排，窄时掷骰面板换到详情上面，不互相遮挡。 */}
+        <div className="board-dock">
+          {selected && (
+            <Inspector
+              figure={selected}
+              view={view}
+              pkg={pkg}
+              unit={units.get(selected.unitDefId)}
+              reachOn={reach !== null}
+              measure={measure}
+              onReach={() => void showReach(selected)}
+              onClose={() => select(null)}
+              onAttack={view.you ? () => setTargeting(selected.id) : undefined}
+              targeting={targeting === selected.id}
+              run={run}
+            />
+          )}
+          <DicePanel view={view} pkg={pkg} units={units} run={run} />
+        </div>
         {error && (
           <div className="toast" role="alert" onClick={() => setError(null)}>
             {error}
@@ -312,18 +351,53 @@ function SeatPanel(p: {
   const hand = view.zones.find((z) => z.owner === seat && z.kind === "hand");
   const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
   const mine = view.you === seat;
+  const [picking, setPicking] = useState(false);
+  const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0);
+  // 本方能用的单位：没标阵营的，或者阵营和座位一致的。
+  const roster = pkg.units.filter((u) => !u.side || u.side === seat);
   return (
     <aside className={`seat-panel ${seat}`}>
       <div className="seat-head">
         <span className={`seat-dot ${info.connected ? "on" : ""}`} />
         <strong>{info.label}</strong>
         <span className="muted">{info.nickname ?? "空座"}</span>
+        {groups.length > 0 && (
+          <span className="army-cost" title="军队费用合计">
+            {armyCost}
+          </span>
+        )}
       </div>
       <ul className="unit-cards">
         {groups.map((g) => (
           <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} />
         ))}
       </ul>
+      {mine &&
+        (picking ? (
+          <div className="roster">
+            {roster.map((u) => (
+              <button
+                key={u.id}
+                className="roster-item"
+                onClick={() => {
+                  setPicking(false);
+                  void p.run({ type: "group.create", unitDefId: u.id, owner: seat });
+                }}
+              >
+                <UnitArt unit={u} seat={seat} size="s" />
+                <span>{u.name}</span>
+                <span className="unit-cost">{u.cost}</span>
+              </button>
+            ))}
+            <button className="ghost" onClick={() => setPicking(false)}>
+              收起
+            </button>
+          </div>
+        ) : (
+          <button className="ghost add-group" onClick={() => setPicking(true)} disabled={roster.length === 0}>
+            + 部署组
+          </button>
+        ))}
       <div className="card-zone">
         {mine && hand && hand.cards.length > 0 ? (
           <ul className="hand">
@@ -384,8 +458,18 @@ function UnitCard(p: {
             const ratio = unit ? Math.max(0, unit.health - f.damage) / unit.health : 1;
             const cls = ["chip", f.defeated && "defeated", f.x === null && !f.defeated && "reserve", p.selectedId === id && "selected"].filter(Boolean).join(" ");
             return (
-              <button key={id} className={cls} onClick={() => p.onSelect(id)} title={f.x === null && !f.defeated ? "备战区" : undefined}>
-                {f.label}
+              <button
+                key={id}
+                className={cls}
+                onClick={() => p.onSelect(id)}
+                title={f.x === null && !f.defeated ? "备战区，拖到地图上部署" : undefined}
+                draggable={p.mine && f.x === null && !f.defeated}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/x-figure", id);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+              >
+                {figureNo(f, unit)}
                 {!f.defeated && (
                   <i className="chip-hp">
                     <b style={{ width: `${ratio * 100}%` }} />
@@ -396,6 +480,11 @@ function UnitCard(p: {
           })}
         </div>
       </div>
+      {p.mine && (
+        <button className="remove-group" title="删除这个部署组" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
+          ×
+        </button>
+      )}
       <button
         className="activate"
         title={g.activated ? "已激活" : "未激活"}
@@ -417,6 +506,8 @@ function Inspector(p: {
   measure: { to: string; result: Measure } | null;
   onReach: () => void;
   onClose: () => void;
+  onAttack?: () => void;
+  targeting: boolean;
   run: Run;
 }) {
   const { figure, unit, pkg } = p;
@@ -428,7 +519,7 @@ function Inspector(p: {
       <div className="inspector-body">
         <header>
           <strong>
-            {unit?.name ?? "?"} <span className="muted">{figure.label}</span>
+            {unit?.name ?? "?"} <span className="muted">{figureNo(figure, unit)}</span>
           </strong>
           <button className="close" onClick={p.onClose} title="关闭">
             ×
@@ -472,15 +563,24 @@ function Inspector(p: {
           </div>
         )}
         <div className="actions">
+          {p.onAttack && (
+            <button className={p.targeting ? "primary" : ""} onClick={p.onAttack} disabled={figure.x === null || figure.defeated}>
+              攻击
+            </button>
+          )}
           <button className={p.reachOn ? "on" : ""} onClick={p.onReach} disabled={figure.x === null}>
             移动范围
           </button>
           <button onClick={() => void p.run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
             放回备战区
           </button>
-          <button className="danger" onClick={() => void p.run({ type: "figure.defeat", figureId: figure.id })}>
-            击败
-          </button>
+          {figure.defeated ? (
+            <button onClick={() => void p.run({ type: "figure.restore", figureId: figure.id })}>恢复</button>
+          ) : (
+            <button className="danger" onClick={() => void p.run({ type: "figure.defeat", figureId: figure.id })}>
+              击败
+            </button>
+          )}
         </div>
         <p className="hint muted">Shift 点另一个棋子或格子测量 · Alt 点格子标点</p>
       </div>
