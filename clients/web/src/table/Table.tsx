@@ -477,7 +477,17 @@ function SeatPanel(p: {
         ))}
       <SeatTrackers view={view} seat={seat} run={p.run} />
       <CardArea view={view} pkg={pkg} seat={seat} run={p.run} />
-      {planning && deck && <PlanBuilder pkg={pkg} seat={seat} deckId={deck.id} run={p.run} onClose={() => setPlanning(false)} />}
+      {planning && deck && (
+        <PlanBuilder
+          pkg={pkg}
+          seat={seat}
+          deck={deck}
+          play={view.zones.find((z) => z.owner === seat && z.kind === "play") ?? null}
+          campaign={view.mode === "campaign"}
+          run={p.run}
+          onClose={() => setPlanning(false)}
+        />
+      )}
     </aside>
   );
 }

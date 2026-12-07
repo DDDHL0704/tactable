@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
-import type { ContentPackage, Op, Plan, Seat } from "../api/types";
+import type { ContentPackage, Op, Plan, Seat, Zone } from "../api/types";
 import { CardFace } from "./CardArea";
 
 /** 返回操作是否成功：载入失败时不洗牌、不关窗。 */
@@ -11,8 +11,10 @@ const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "�
 /**
  * 开局方案：挑部署组和卡牌，存成方案（只有自己看得到），放到桌面时由服务器一次载入，
  * 一次撤销就能整批撤掉。点单位或卡加一份，点右上角的数字减一份。
+ * 卡有两种放法：洗进牌库（遭遇战的指令卡），或者直接摆到场上（战役的职业卡、物品）。
  */
-export function PlanBuilder({ pkg, seat, deckId, run, onClose }: { pkg: ContentPackage; seat: Seat; deckId: string; run: Run; onClose: () => void }) {
+export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; play: Zone | null; campaign: boolean; run: Run; onClose: () => void }) {
+  const { pkg, seat, deck, play, run, onClose } = p;
   const units = pkg.units.filter((u) => !u.side || u.side === seat);
   const cards = pkg.cards.filter((c) => !c.side || c.side === seat);
   const decks = [...new Set(cards.map((c) => c.deck))];
@@ -73,14 +75,17 @@ export function PlanBuilder({ pkg, seat, deckId, run, onClose }: { pkg: ContentP
     setPlan(stored);
     return stored;
   };
-  const apply = () =>
+  // 载入总是把卡按方案顺序追加到牌库底。洗进牌库就紧接着洗一次；
+  // 摆到场上就从牌库顶抽同样张数到场上，所以要求载入前牌库是空的，否则会抽到原来的牌。
+  const apply = (to: "deck" | "play") =>
     guard(async () => {
       const stored = await save();
-      // 载入只把卡按方案顺序放进牌库，紧接着洗一次。
       if (!(await run({ type: "plan.apply", planId: stored.id }))) return;
-      if (totalCards > 0) await run({ type: "card.shuffle", zoneId: deckId });
+      if (totalCards > 0 && to === "deck") await run({ type: "card.shuffle", zoneId: deck.id });
+      if (totalCards > 0 && to === "play" && play) await run({ type: "card.draw", fromZoneId: deck.id, toZoneId: play.id, count: totalCards });
       onClose();
     });
+  const canPlay = play !== null && deck.count === 0;
   const remove = () => {
     if (!confirm(`删除方案「${plan.name}」？`)) return;
     void guard(async () => {
@@ -112,7 +117,7 @@ export function PlanBuilder({ pkg, seat, deckId, run, onClose }: { pkg: ContentP
                 const n = groupCount(u.id);
                 return (
                   <li key={u.id} className={n ? `pb-unit ${seat} picked` : `pb-unit ${seat}`} onClick={() => addGroup(u.id, 1)}>
-                    <span className="pb-art">{u.image ? <img src={assetUrl(u.image)} alt="" /> : u.name.slice(0, 1)}</span>
+                    <span className="pb-art">{u.image ? <img src={assetUrl(u.image)} alt="" loading="lazy" /> : u.name.slice(0, 1)}</span>
                     <span className="pb-unit-name">{u.name}</span>
                     <span className="unit-cost">{u.cost}</span>
                     {n > 0 && (
@@ -176,9 +181,20 @@ export function PlanBuilder({ pkg, seat, deckId, run, onClose }: { pkg: ContentP
           <button disabled={busy || empty} onClick={() => void guard(async () => void (await save()))}>
             保存
           </button>
-          <button className="primary" disabled={busy || empty} onClick={() => void apply()}>
-            放到桌面
-          </button>
+          {totalCards === 0 ? (
+            <button className="primary" disabled={busy || empty} onClick={() => void apply("deck")}>
+              放到桌面
+            </button>
+          ) : (
+            <>
+              <button className={p.campaign ? "" : "primary"} disabled={busy} onClick={() => void apply("deck")}>
+                洗进牌库
+              </button>
+              <button className={p.campaign ? "primary" : ""} disabled={busy || !canPlay} title={canPlay ? undefined : "牌库里还有牌"} onClick={() => void apply("play")}>
+                摆到场上
+              </button>
+            </>
+          )}
         </footer>
       </div>
     </div>

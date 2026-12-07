@@ -56,14 +56,56 @@ function resize(map: MapDef, width: number, height: number): MapDef {
 }
 
 /** 板块盖到的格子设为普通（已经刷过的保留），没盖到的设为地图外。 */
-function terrainFromTiles(map: MapDef): string[] {
-  const covered = new Set<string>();
-  for (const img of map.images ?? [])
-    for (let y = Math.max(0, Math.floor(img.y)); y < Math.min(map.height, Math.ceil(img.y + img.h)); y++)
-      for (let x = Math.max(0, Math.floor(img.x)); x < Math.min(map.width, Math.ceil(img.x + img.w)); x++) covered.add(`${x},${y}`);
+async function terrainFromTiles(map: MapDef): Promise<string[]> {
+  const covered = await coveredCells(map);
   return map.terrain.map((row, y) =>
     Array.from(row, (c, x) => (covered.has(`${x},${y}`) ? (c === "_" ? "." : c) : "_")).join(""),
   );
+}
+
+/** 每格采样 8×8 个点。 */
+const SAMPLES = 8;
+
+const loadImage = (src: string) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`板块图载入失败：${src}`));
+    img.src = src;
+  });
+
+/**
+ * 按贴图的不透明像素算覆盖：异形板块的外框里，透明的缺角不算盖住。
+ * 所有板块按地图上的摆法画到同一张小画布上（和 TileImage 的旋转规则一致），
+ * 一格里超过一半采样点不透明才算盖住。JPG 没有透明，整块都算盖住。
+ */
+async function coveredCells(map: MapDef): Promise<Set<string>> {
+  const canvas = document.createElement("canvas");
+  canvas.width = map.width * SAMPLES;
+  canvas.height = map.height * SAMPLES;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const images = map.images ?? [];
+  const loaded = await Promise.all(images.map((img) => loadImage(assetUrl(img.assetId))));
+  images.forEach((img, i) => {
+    const quarter = img.rotation === 90 || img.rotation === 270;
+    const iw = (quarter ? img.h : img.w) * SAMPLES;
+    const ih = (quarter ? img.w : img.h) * SAMPLES;
+    ctx.save();
+    ctx.translate((img.x + img.w / 2) * SAMPLES, (img.y + img.h / 2) * SAMPLES);
+    ctx.rotate(((img.rotation ?? 0) * Math.PI) / 180);
+    ctx.drawImage(loaded[i], -iw / 2, -ih / 2, iw, ih);
+    ctx.restore();
+  });
+  const alpha = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  const covered = new Set<string>();
+  for (let y = 0; y < map.height; y++)
+    for (let x = 0; x < map.width; x++) {
+      let solid = 0;
+      for (let j = 0; j < SAMPLES; j++)
+        for (let i = 0; i < SAMPLES; i++) if (alpha[((y * SAMPLES + j) * canvas.width + x * SAMPLES + i) * 4 + 3] > 127) solid++;
+      if (solid * 2 > SAMPLES * SAMPLES) covered.add(`${x},${y}`);
+    }
+  return covered;
 }
 
 export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDef[]; onChange: (m: MapDef) => void }) {
@@ -74,6 +116,16 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
   const [sel, setSel] = useState<number | null>(null);
   const [hover, setHover] = useState<{ cell?: [number, number]; edge?: string } | null>(null);
   const [overlay, setOverlay] = useState(true);
+  // 按板块生成地形要先载入所有板块图，期间按钮禁用；载入失败把原因显示在按钮旁边。
+  const [filling, setFilling] = useState(false);
+  const [fillError, setFillError] = useState<string | null>(null);
+  const fillFromTiles = () => {
+    setFilling(true);
+    setFillError(null);
+    terrainFromTiles(map)
+      .then((terrain) => onChange({ ...map, terrain }), (e) => setFillError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setFilling(false));
+  };
   const drag = useRef<{ index: number; from: Pt; x: number; y: number } | null>(null);
   // 拖动和连续刷的时候 map 会变，回调里读最新的。
   const mapRef = useRef(map);
@@ -152,10 +204,11 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
         {tool === "terrain" && <Seg value={brush} onChange={setBrush} options={brushes.map(([b, l]) => [b, <span key={b} className={`brush b${".~#x_".indexOf(b)}`}>{l}</span>])} />}
         {tool === "edge" && <Seg value={edgeBrush} onChange={setEdgeBrush} options={edgeBrushes} />}
         {tool === "tile" && images.length > 0 && (
-          <button onClick={() => onChange({ ...map, terrain: terrainFromTiles(map) })} title="板块盖到的格子设为地面，其余设为地图外">
+          <button onClick={fillFromTiles} disabled={filling} title="板块盖到的格子设为地面，其余设为地图外">
             按板块生成地形
           </button>
         )}
+        {fillError && <span className="error">{fillError}</span>}
         {art && tool === "tile" && (
           <button className={overlay ? "on" : ""} onClick={() => setOverlay((v) => !v)}>
             标注
@@ -177,7 +230,7 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
                 }}
                 title={`${t.name} · ${t.w}×${t.h}`}
               >
-                <img src={assetUrl(t.assetId)} alt="" style={{ aspectRatio: `${t.w} / ${t.h}` }} draggable={false} />
+                <img src={assetUrl(t.assetId)} alt="" loading="lazy" style={{ aspectRatio: `${t.w} / ${t.h}` }} draggable={false} />
                 <span>{t.name}</span>
               </div>
             ))}
