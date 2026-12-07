@@ -45,7 +45,17 @@ internal sealed partial class RoomService
                 // 从独立副本执行，失败的操作不会改动当前桌面。
                 board = JsonSerializer.Deserialize<BoardState>(
                     JsonSerializer.SerializeToUtf8Bytes(previous, Database.Json), Database.Json)!;
-                text = new BoardActions(room, board, seat, input).Apply(type);
+                var actions = new BoardActions(room, board, seat, input);
+                if (type == "plan.apply")
+                {
+                    if (!Guid.TryParse(input.Text("planId"), out var planId) || Plans.Get(client.PlayerId, planId) is not { } plan)
+                        throw new OperationError("找不到方案");
+                    text = actions.ApplyPlan(plan);
+                }
+                else
+                {
+                    text = actions.Apply(type);
+                }
             }
         }
         catch (OperationError exception)

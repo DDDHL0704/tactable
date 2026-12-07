@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Content;
 
 namespace Tactable.Server.Table;
 
@@ -45,13 +46,18 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var def = Find(room.Package.Units, input.Text("unitDefId"), unit => unit.Id, "单位");
         var owner = Seat(input.Text("owner"));
         var label = input.OptionalText("label") ?? def.Name;
+        AddGroup(def, owner!, label);
+        return $"建立部署组 {label}，共 {def.Figures} 个棋子";
+    }
+
+    private void AddGroup(UnitDef def, string owner, string label)
+    {
         var groupId = RoomState.NewId();
         var figures = Enumerable.Range(1, def.Figures)
-            .Select(index => new FigureView(RoomState.NewId(), groupId, owner!, def.Id, $"{label} {index}", null, null,
+            .Select(index => new FigureView(RoomState.NewId(), groupId, owner, def.Id, $"{label} {index}", null, null,
                 def.Size.W, def.Size.H, 0, 0, [], [], false)).ToArray();
-        board.Groups.Add(new(groupId, owner!, def.Id, label, false, figures.Select(figure => figure.Id).ToArray()));
+        board.Groups.Add(new(groupId, owner, def.Id, label, false, figures.Select(figure => figure.Id).ToArray()));
         board.Figures.AddRange(figures);
-        return $"建立部署组 {label}，共 {figures.Length} 个棋子";
     }
 
     private string Group(string verb, bool remove)

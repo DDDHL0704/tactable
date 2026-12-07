@@ -32,3 +32,11 @@ CREATE TABLE IF NOT EXISTS campaigns (
     updated_at TEXT NOT NULL,
     document TEXT NOT NULL
 );
+
+-- 玩家保存的开局方案。可以重复执行。
+CREATE TABLE IF NOT EXISTS plans (
+    id TEXT PRIMARY KEY,
+    player_id TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    document TEXT NOT NULL
+);

@@ -1,0 +1,44 @@
+using Tactable.Server.Plans;
+
+namespace Tactable.Server.Table;
+
+internal sealed partial class BoardActions
+{
+    public string ApplyPlan(Plan plan)
+    {
+        if (plan.PackageId != room.Package.Id)
+            throw new OperationError("方案与房间的内容包不一致");
+
+        // 用开房时的快照校验，内容编辑器之后的改动只会影响新房间。
+        var groups = plan.Groups.Select(group =>
+        {
+            var unit = Find(room.Package.Units, group.UnitDefId, def => def.Id, "单位");
+            if (!string.IsNullOrEmpty(unit.Side) && unit.Side != seat)
+                throw new OperationError($"单位 {unit.Name} 不属于当前座位");
+            return (Unit: unit, group.Count, Label: group.Label ?? unit.Name);
+        }).ToArray();
+
+        foreach (var card in plan.Cards)
+        {
+            Find(room.Package.Cards, card.CardDefId, def => def.Id, "卡牌定义");
+        }
+
+        var groupCount = groups.Sum(group => group.Count);
+        var cardCount = plan.Cards.Sum(card => card.Count);
+        foreach (var group in groups)
+        {
+            for (var i = 0; i < group.Count; i++)
+            {
+                AddGroup(group.Unit, seat, group.Label);
+            }
+        }
+
+        var deck = board.Zones.Single(zone => zone.Owner == seat && zone.Kind == "deck");
+        foreach (var card in plan.Cards)
+        {
+            AppendCards(deck, card.CardDefId, card.Count);
+        }
+
+        return $"载入开局方案，增加 {groupCount} 个部署组和 {cardCount} 张牌";
+    }
+}
