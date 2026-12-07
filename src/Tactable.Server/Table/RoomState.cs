@@ -16,6 +16,7 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
 
 internal sealed record BoardState(MapDef Map, int Round, string Initiative)
 {
+    public int Round { get; set; } = Round;
     public string Initiative { get; set; } = Initiative;
     public List<GroupView> Groups { get; init; } = [];
     public List<FigureView> Figures { get; init; } = [];
@@ -57,6 +58,7 @@ internal sealed record RoomState(
         var board = new BoardState(package.Maps.Single(map => map.Id == scenario.MapId), 1, campaign ? "p2" : "p1")
         {
             Zones = CreateZones(),
+            Trackers = ModePreset.Trackers(request.Mode),
             Tokens = scenario.Tokens.Select(token =>
             {
                 var definition = definitions[token.DefId];

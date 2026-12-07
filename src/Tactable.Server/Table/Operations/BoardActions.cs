@@ -29,6 +29,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "tracker.adjust" => ChangeTracker("调整"),
         "tracker.remove" => ChangeTracker("移除"),
         "initiative.set" => SetInitiative(),
+        "round.end" => EndRound(),
         "dice.roll" => CreateRoll(false),
         "attack.roll" => CreateRoll(true),
         "roll.reroll" => Reroll(),
@@ -209,6 +210,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var tracker = board.Trackers[index];
         if (verb == "移除")
         {
+            if (ModePreset.IsPresetTracker(tracker.Id))
+                throw new OperationError("预设计数器只能调整数值");
             board.Trackers.RemoveAt(index);
             return $"移除计数器 {tracker.Name}";
         }
@@ -218,9 +221,14 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         return $"{verb}计数器 {tracker.Name}，{tracker.Value} → {value}";
     }
 
+    private string EndRound() => ModePreset.EndRound(board, room.Mode, room.Seats);
+
     private string SetInitiative()
     {
-        board.Initiative = Seat(input.Text("seat"))!;
+        var initiative = Seat(input.Text("seat"))!;
+        if (room.Mode == "campaign" && initiative != "p2")
+            throw new OperationError("战役固定由英雄方先手");
+        board.Initiative = initiative;
         return $"把先手设为 {room.Seats[board.Initiative].Label}";
     }
 

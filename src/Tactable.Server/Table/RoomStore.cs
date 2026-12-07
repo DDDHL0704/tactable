@@ -14,7 +14,7 @@ internal sealed class RoomStore(Database database)
         var rooms = new List<RoomState>();
         while (reader.Read())
         {
-            rooms.Add(JsonSerializer.Deserialize<RoomState>(reader.GetString(0), Database.Json)!);
+            rooms.Add(ModePreset.EnsureTrackers(JsonSerializer.Deserialize<RoomState>(reader.GetString(0), Database.Json)!));
         }
 
         return rooms;
