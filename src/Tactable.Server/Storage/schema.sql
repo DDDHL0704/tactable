@@ -13,3 +13,15 @@ CREATE TABLE IF NOT EXISTS rooms (
     archived INTEGER NOT NULL DEFAULT 0,
     snapshot TEXT NOT NULL
 );
+
+-- 桌面操作明细。撤销也占一条，undone_seq 指向被撤销的操作。
+CREATE TABLE IF NOT EXISTS room_operations (
+    room_id TEXT NOT NULL REFERENCES rooms(id),
+    seq INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    seat TEXT NOT NULL,
+    type TEXT NOT NULL,
+    text TEXT NOT NULL,
+    undone_seq INTEGER,
+    PRIMARY KEY (room_id, seq)
+);

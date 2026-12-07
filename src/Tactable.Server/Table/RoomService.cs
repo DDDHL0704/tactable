@@ -5,13 +5,14 @@ using Tactable.Server.Hubs;
 
 namespace Tactable.Server.Table;
 
-internal sealed class RoomService(
+internal sealed partial class RoomService(
     RoomStore store, PackageStore packages, IHubContext<TableHub> hub, ILogger<RoomService> logger)
 {
     private readonly Dictionary<string, RoomState> rooms = store.LoadActive().ToDictionary(room => room.RoomId);
     private readonly Dictionary<string, Client> clients = [];
     // 状态写入和推送一起串行，两个操作的桌面不会倒序到达。
     private readonly SemaphoreSlim gate = new(1);
+    private IHubClients HubClients => hub.Clients;
 
     public Task<RoomState> Create(CreateRoom request) => Locked(() =>
     {
@@ -46,6 +47,7 @@ internal sealed class RoomService(
             return Task.FromResult(false);
         store.Archive(id);
         rooms.Remove(id);
+        undo.Remove(id);
         foreach (var (connectionId, _) in clients.Where(pair => pair.Value.RoomId == id).ToArray())
         {
             clients.Remove(connectionId);
@@ -120,10 +122,10 @@ internal sealed class RoomService(
         return true;
     });
 
-    private RoomState Save(RoomState room)
+    private RoomState Save(RoomState room, string? operation = null, long? undoneSeq = null)
     {
         room = room with { UpdatedAt = DateTimeOffset.UtcNow };
-        store.Save(room);
+        store.Save(room, operation, undoneSeq);
         rooms[room.RoomId] = room;
         return room;
     }

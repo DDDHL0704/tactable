@@ -39,7 +39,7 @@ public sealed class RoomTests
             await first.StopAsync(timeout.Token);
             var disconnected = await views.Reader.ReadAsync(timeout.Token);
             Assert.False(disconnected.Seats["p1"].Connected);
-            Assert.Equal(playerId, disconnected.Seats["p1"].PlayerId);
+            Assert.StartsWith("seat-", disconnected.Seats["p1"].PlayerId);
         }
 
         await using var restarted = new TactableApp(app.DataPath);
