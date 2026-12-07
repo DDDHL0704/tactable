@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Table;
 
@@ -13,6 +14,10 @@ internal static class RoomEndpoints
             {
                 var room = await rooms.Create(request);
                 return Results.Ok(new { room.RoomId, room.Code });
+            }
+            catch (CampaignException exception)
+            {
+                return CampaignEndpoints.Error(exception);
             }
             catch (HubException exception)
             {

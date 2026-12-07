@@ -25,3 +25,10 @@ CREATE TABLE IF NOT EXISTS room_operations (
     undone_seq INTEGER,
     PRIMARY KEY (room_id, seq)
 );
+
+-- 战役资料和任务历史随存档一起保存。可以重复执行，旧房间无需迁移。
+CREATE TABLE IF NOT EXISTS campaigns (
+    id TEXT PRIMARY KEY,
+    updated_at TEXT NOT NULL,
+    document TEXT NOT NULL
+);
