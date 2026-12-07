@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Storage;
+using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Table;
 
@@ -24,6 +25,8 @@ internal sealed class RoomStore(Database database)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
+        using var transaction = connection.BeginTransaction();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO rooms (id, code, snapshot) VALUES ($id, $code, $snapshot)
             ON CONFLICT (code) DO NOTHING
@@ -31,10 +34,18 @@ internal sealed class RoomStore(Database database)
         command.Parameters.AddWithValue("$code", state.Code);
         command.Parameters.AddWithValue("$id", state.RoomId);
         command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(state, Database.Json));
-        return command.ExecuteNonQuery() == 1;
+        if (command.ExecuteNonQuery() == 0)
+            return false;
+
+        // 房间和活跃任务关联一起提交，防止两个请求同时开启任务。
+        if (state.CampaignId is not null)
+            CampaignStore.Attach(transaction, state);
+        transaction.Commit();
+        return true;
     }
 
-    public void Save(RoomState state, string? operation = null, long? undoneSeq = null)
+    public void Save(RoomState state, string? operation = null, long? undoneSeq = null,
+        CampaignSettlement? settlement = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -63,15 +74,22 @@ internal sealed class RoomStore(Database database)
             command.ExecuteNonQuery();
         }
 
+        if (settlement is not null)
+            CampaignStore.Complete(transaction, state, settlement);
         transaction.Commit();
     }
 
-    public void Archive(string id)
+    public void Archive(RoomState room)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
+        using var transaction = connection.BeginTransaction();
+        command.Transaction = transaction;
         command.CommandText = "UPDATE rooms SET archived = 1 WHERE id = $id";
-        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$id", room.RoomId);
         command.ExecuteNonQuery();
+        if (room.CampaignTaskStatus == RoomState.ActiveTask)
+            CampaignStore.Complete(transaction, room, null);
+        transaction.Commit();
     }
 }

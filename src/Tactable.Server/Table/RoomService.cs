@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Content;
+using Tactable.Server.Campaigns;
 using Tactable.Server.Hubs;
 
 namespace Tactable.Server.Table;
@@ -20,6 +21,8 @@ internal sealed partial class RoomService(
             throw Error("房间名称须为 1 到 80 字");
         if (request.Mode is not ("skirmish" or "campaign"))
             throw Error("未知游戏模式");
+        if (request.CampaignId is not null && request.Mode != "campaign")
+            throw Error("关联战役存档须使用战役模式");
         var package = request.PackageId is null ? null : packages.Get(request.PackageId);
         var scenario = package?.Scenarios.FirstOrDefault(item => item.Id == request.ScenarioId);
         if (package is null || scenario is null)
@@ -37,15 +40,16 @@ internal sealed partial class RoomService(
     });
 
     public Task<RoomSummary[]> List() => Locked(() => Task.FromResult(
-        rooms.Values.OrderByDescending(room => room.UpdatedAt)
+        rooms.Values.Where(room => room.CampaignTaskStatus != RoomState.SettledTask)
+            .OrderByDescending(room => room.UpdatedAt)
             .Select(room => new RoomSummary(room.RoomId, room.Code, room.Name, room.Mode, room.Package.Id,
-                room.SeatViews(Connected(room.RoomId)), room.UpdatedAt)).ToArray()));
+                room.SeatViews(Connected(room.RoomId)), room.UpdatedAt, room.CampaignId, room.CampaignTaskStatus)).ToArray()));
 
     public Task<bool> Archive(string id) => Locked(() =>
     {
         if (!rooms.TryGetValue(id, out var room))
             return Task.FromResult(false);
-        store.Archive(id);
+        store.Archive(room with { UpdatedAt = DateTimeOffset.UtcNow });
         rooms.Remove(id);
         undo.Remove(id);
         foreach (var (connectionId, _) in clients.Where(pair => pair.Value.RoomId == id).ToArray())
@@ -53,7 +57,7 @@ internal sealed partial class RoomService(
             clients.Remove(connectionId);
         }
 
-        Log(room, null, "room.archive");
+        Log(room, null, room.CampaignTaskStatus == RoomState.ActiveTask ? "campaign.abandon" : "room.archive");
         return Task.FromResult(true);
     });
 
@@ -122,10 +126,11 @@ internal sealed partial class RoomService(
         return true;
     });
 
-    private RoomState Save(RoomState room, string? operation = null, long? undoneSeq = null)
+    private RoomState Save(RoomState room, string? operation = null, long? undoneSeq = null,
+        CampaignSettlement? settlement = null)
     {
         room = room with { UpdatedAt = DateTimeOffset.UtcNow };
-        store.Save(room, operation, undoneSeq);
+        store.Save(room, operation, undoneSeq, settlement);
         rooms[room.RoomId] = room;
         return room;
     }

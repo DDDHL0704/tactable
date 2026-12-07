@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 
 namespace Tactable.Server.Table;
@@ -31,6 +32,11 @@ internal sealed record RoomState(
     DateTimeOffset UpdatedAt, Dictionary<string, SeatState> Seats, BoardState Board)
 {
     public BoardState Board { get; init; } = Board.Zones.Count == 0 ? Board with { Zones = CreateZones() } : Board;
+    public const string ActiveTask = "active";
+    public const string SettledTask = "settled";
+
+    public string? CampaignId { get; init; }
+    public string? CampaignTaskStatus { get; init; }
     public long Seq { get; init; }
     public List<LogEntry> Log { get; init; } = [];
     public List<ChatEntry> Chat { get; init; } = [];
@@ -42,7 +48,7 @@ internal sealed record RoomState(
         var seat = SeatOf(player);
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), Board.Map, Board.Groups, Board.Figures, Board.Tokens,
-            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, Board.Rolls, Log, Chat);
+            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, Board.Rolls, Log, Chat, CampaignId, CampaignTaskStatus);
     }
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>
@@ -71,7 +77,11 @@ internal sealed record RoomState(
             {
                 ["p1"] = new(campaign ? "指挥官" : "红方"),
                 ["p2"] = new(campaign ? "英雄方" : "蓝方")
-            }, board);
+            }, board)
+        {
+            CampaignId = request.CampaignId,
+            CampaignTaskStatus = request.CampaignId is null ? null : ActiveTask
+        };
     }
 
     internal static List<ZoneState> CreateZones() =>
@@ -83,7 +93,9 @@ internal sealed record RoomState(
     public static string NewId() => Guid.NewGuid().ToString("N");
 }
 
-internal sealed record CreateRoom(string Name, string Mode, string PackageId, string ScenarioId);
+internal sealed record CreateRoom(string Name, string Mode, string PackageId, string ScenarioId, string? CampaignId = null);
 internal sealed record RoomSummary(
     string RoomId, string Code, string Name, string Mode, string PackageId,
-    Dictionary<string, SeatView> Seats, DateTimeOffset UpdatedAt);
+    Dictionary<string, SeatView> Seats, DateTimeOffset UpdatedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignTaskStatus);

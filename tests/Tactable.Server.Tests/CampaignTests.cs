@@ -1,0 +1,152 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+
+namespace Tactable.Server.Tests;
+
+public sealed class CampaignTests
+{
+    [Fact]
+    public async Task SettlementRestoresHistoryAndRoomAfterRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var player = Guid.NewGuid().ToString();
+        string campaignId;
+        string roomId;
+
+        await using (var server = new TactableApp(storage.DataPath))
+        {
+            using var http = server.CreateClient();
+            campaignId = await CreateCampaign(http);
+            using var wrongMode = await http.PostAsJsonAsync("/api/rooms", Room(campaignId, mode: "skirmish"), token);
+            Assert.Equal(HttpStatusCode.BadRequest, wrongMode.StatusCode);
+            roomId = await CreateRoom(http, campaignId);
+            using var duplicate = await http.PostAsJsonAsync("/api/rooms", Room(campaignId), token);
+            Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+            using var blockedUpdate = await http.PutAsJsonAsync($"/api/campaigns/{campaignId}", Update(3), token);
+            Assert.Equal(HttpStatusCode.Conflict, blockedUpdate.StatusCode);
+            using var blockedDelete = await http.DeleteAsync($"/api/campaigns/{campaignId}", token);
+            Assert.Equal(HttpStatusCode.Conflict, blockedDelete.StatusCode);
+
+            var rooms = (await http.GetFromJsonAsync<JsonArray>("/api/rooms", token))!;
+            var listed = Assert.Single(rooms)!;
+            Assert.Equal(campaignId, (string?)listed["campaignId"]);
+            Assert.Equal("active", (string?)listed["campaignTaskStatus"]);
+        }
+
+        await using (var server = new TactableApp(storage.DataPath))
+        {
+            using var http = server.CreateClient();
+            var active = await ReadCampaign(http, campaignId);
+            Assert.Equal(roomId, (string?)active["activeRoomId"]);
+            await using var first = new TableSession(server, player);
+            await using var second = new TableSession(server);
+            var room = await first.Join(roomId, "小红", "p1", token);
+            await second.Join(roomId, "小蓝", "p2", token);
+            Assert.Equal(campaignId, room.CampaignId);
+            Assert.Equal("active", room.CampaignTaskStatus);
+            Assert.False((await first.Do(new { type = "campaign.settle", sides = new { p1 = new { } } }, token)).Ok);
+
+            var settled = await first.Apply(new { type = "campaign.settle", sides = Sides(6), notes = "运完补给" }, token);
+            Assert.Equal(room.Seq + 1, settled.Seq);
+            Assert.Equal("settled", settled.CampaignTaskStatus);
+            Assert.Contains("结算战役任务", settled.Log[^1].Text);
+            Assert.Equal("settled", (await second.View(view => view.Seq == settled.Seq, token)).CampaignTaskStatus);
+            Assert.Equal("任务已结算", (await second.Do(new { type = "campaign.settle", sides = Sides(9) }, token)).Error);
+            Assert.Equal("任务已结算", (await first.Do(new { type = "undo" }, token)).Error);
+            await first.Invoke<object?>("Ping", [0, 0], token);
+            await first.Invoke<object?>("Chat", ["任务结束"], token);
+            await second.View(view => view.Chat.Any(item => item.Text == "任务结束"), token);
+            Assert.Empty((await http.GetFromJsonAsync<JsonArray>("/api/rooms", token))!);
+        }
+
+        await using (var server = new TactableApp(storage.DataPath))
+        {
+            using var http = server.CreateClient();
+            await using var rejoined = new TableSession(server, player);
+            var room = await rejoined.Connect(roomId, "小红", token);
+            Assert.Equal("p1", room.You);
+            Assert.Equal("settled", room.CampaignTaskStatus);
+
+            var campaign = await ReadCampaign(http, campaignId);
+            Assert.Null(campaign["activeRoomId"]);
+            var task = Assert.Single((JsonArray)campaign["tasks"]!)!;
+            Assert.Equal("settled", (string?)task["status"]);
+            Assert.Equal(roomId, (string?)task["roomId"]);
+            Assert.Equal("运完补给", (string?)task["notes"]);
+            Assert.Equal(2, Experience(task["before"]));
+            Assert.Equal(6, Experience(task["after"]));
+            Assert.Equal(6, Experience(campaign["sides"]));
+            Assert.Equal("领队", (string?)campaign["sides"]?["p1"]?["values"]?[0]?["group"]);
+        }
+    }
+
+    [Fact]
+    public async Task AbandonReleasesCampaignAndAllowsEditingOrDeleting()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var campaignId = await CreateCampaign(http);
+        var roomId = await CreateRoom(http, campaignId);
+        using var archive = await http.PostAsync($"/api/rooms/{roomId}/archive", null);
+        Assert.Equal(HttpStatusCode.NoContent, archive.StatusCode);
+
+        using var updated = await http.PutAsJsonAsync($"/api/campaigns/{campaignId}", Update(1));
+        updated.EnsureSuccessStatusCode();
+        var campaign = (await updated.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("更新后的行动", (string?)campaign["name"]);
+        Assert.Equal(1, Experience(campaign["sides"]));
+        Assert.Null(campaign["activeRoomId"]);
+        var abandoned = Assert.Single((JsonArray)campaign["tasks"]!)!;
+        Assert.Equal("abandoned", (string?)abandoned["status"]);
+        Assert.True(JsonNode.DeepEquals(abandoned["before"], abandoned["after"]));
+        Assert.Equal(2, Experience(abandoned["after"]));
+        var summary = Assert.Single((await http.GetFromJsonAsync<JsonArray>("/api/campaigns"))!)!;
+        Assert.Equal(campaignId, (string?)summary["id"]);
+        Assert.False(((JsonObject)summary).ContainsKey("tasks"));
+
+        using var deleted = await http.DeleteAsync($"/api/campaigns/{campaignId}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        using var missing = await http.GetAsync($"/api/campaigns/{campaignId}");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    private static async Task<string> CreateCampaign(HttpClient http)
+    {
+        using var created = await http.PostAsJsonAsync("/api/campaigns", new
+        {
+            name = "货运站行动", packageId = "demo", sides = Sides(2)
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        return (string)(await created.Content.ReadFromJsonAsync<JsonObject>())!["id"]!;
+    }
+
+    private static async Task<string> CreateRoom(HttpClient http, string campaignId)
+    {
+        using var created = await http.PostAsJsonAsync("/api/rooms", Room(campaignId));
+        created.EnsureSuccessStatusCode();
+        return (string)(await created.Content.ReadFromJsonAsync<JsonObject>())!["roomId"]!;
+    }
+
+    private static async Task<JsonObject> ReadCampaign(HttpClient http, string id) =>
+        (await http.GetFromJsonAsync<JsonObject>($"/api/campaigns/{id}"))!;
+
+    private static object Room(string campaignId, string mode = "campaign") =>
+        new { name = "任务房间", mode, packageId = "demo", scenarioId = "supplies", campaignId };
+
+    private static object Update(int experience) => new { name = "更新后的行动", sides = Sides(experience) };
+
+    private static object Sides(int experience) => new
+    {
+        p1 = new { values = new[] { new { name = "经验", value = experience, group = "领队" } }, items = Array.Empty<object>() },
+        p2 = new
+        {
+            values = Array.Empty<object>(),
+            items = new[] { new { name = "工具箱", count = 1, cardDefId = "p2-card-01", group = (string?)null } }
+        }
+    };
+
+    private static double? Experience(JsonNode? sides) => (double?)sides?["p1"]?["values"]?[0]?["value"];
+}
