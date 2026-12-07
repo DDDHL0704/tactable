@@ -409,13 +409,6 @@ textarea {
   flex: 1;
   min-width: 80px;
 }
-button.ghost {
-  justify-self: start;
-  background: transparent;
-  border-style: dashed;
-  color: var(--muted);
-  font-size: 12px;
-}
 .faces {
   border-collapse: collapse;
 }
