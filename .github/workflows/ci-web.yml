@@ -1,0 +1,29 @@
+name: web
+
+on:
+  pull_request:
+    paths: ["clients/web/**", ".github/workflows/ci-web.yml"]
+  push:
+    branches: [main]
+    paths: ["clients/web/**", ".github/workflows/ci-web.yml"]
+
+# 私有仓库有分钟数额度：同一分支的新提交会取消还在跑的旧运行。
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/web/package-lock.json
+      - run: npm ci
+      - run: npm run build

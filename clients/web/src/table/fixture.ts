@@ -1,0 +1,208 @@
+// 本地样例：没有后端时（#/fixture）用来看桌面界面。内容全部是原创占位，不对应任何现成游戏。
+// 本地只模拟少数几个操作，真实规则和日志以后端为准。
+
+import type { ContentPackage, Op, Result, TableView } from "../api/types";
+
+export const fixturePackage: ContentPackage = {
+  id: "demo",
+  name: "演示内容",
+  version: 1,
+  dice: [
+    { id: "atk-heavy", name: "重击", color: "#c4473a", pool: "attack",
+      faces: [{ damage: 1 }, { damage: 2 }, { damage: 2, surge: 1 }, { damage: 3 }, { damage: 1, surge: 1 }, { damage: 2 }] },
+    { id: "atk-precise", name: "精准", color: "#3d7fd1", pool: "attack",
+      faces: [{ accuracy: 2, damage: 1 }, { accuracy: 3 }, { accuracy: 4, surge: 1 }, { accuracy: 5, damage: 1 }, { accuracy: 3, damage: 1 }, { accuracy: 2, surge: 1 }] },
+    { id: "def-armor", name: "护甲", color: "#5b6270", pool: "defense",
+      faces: [{ block: 1 }, { block: 1 }, { block: 2 }, { evade: 1 }, {}, { block: 1, evade: 1 }] },
+    { id: "def-agile", name: "灵巧", color: "#d6d8dc", pool: "defense",
+      faces: [{ evade: 1 }, {}, { block: 1 }, { dodge: 1 }, { evade: 1 }, { block: 1 }] },
+  ],
+  conditions: [
+    { id: "stun", name: "眩晕", color: "#8e6bd1" },
+    { id: "weak", name: "虚弱", color: "#c98b3a" },
+    { id: "bleed", name: "流血", color: "#c4473a" },
+    { id: "focus", name: "专注", color: "#3fae7a" },
+    { id: "hidden", name: "隐匿", color: "#6b7a90" },
+  ],
+  units: [
+    { id: "u-assault", name: "突击兵", side: "p1", figures: 3, size: { w: 1, h: 1 }, health: 4, speed: 4,
+      defense: ["def-armor"], attack: { type: "ranged", dice: ["atk-precise", "atk-heavy"] },
+      surges: [{ cost: 1, damage: 1 }, { cost: 1, accuracy: 2 }], cost: 6 },
+    { id: "u-heavy", name: "重装兵", side: "p1", figures: 1, size: { w: 1, h: 1 }, health: 9, speed: 3,
+      defense: ["def-armor"], attack: { type: "melee", dice: ["atk-heavy", "atk-heavy"] },
+      surges: [{ cost: 1, pierce: 2 }, { cost: 1, text: "附加眩晕" }], cost: 8 },
+    { id: "u-raider", name: "游击手", side: "p2", figures: 2, size: { w: 1, h: 1 }, health: 5, speed: 5,
+      defense: ["def-agile"], attack: { type: "ranged", dice: ["atk-precise", "atk-precise"] },
+      surges: [{ cost: 1, damage: 1 }], cost: 7 },
+    { id: "u-scout", name: "侦察兵", side: "p2", figures: 2, size: { w: 1, h: 1 }, health: 3, speed: 5,
+      defense: ["def-agile"], attack: { type: "ranged", dice: ["atk-precise"] },
+      surges: [{ cost: 1, text: "附加专注" }], cost: 4 },
+  ],
+  cards: [
+    { id: "c-rush", name: "快速推进", deck: "command", cost: 1, text: "一名友方棋子获得 2 点移动。" },
+    { id: "c-cover", name: "掩护射击", deck: "command", cost: 2, text: "下一次攻击加 1 颗防御骰。" },
+  ],
+  tokens: [
+    { id: "t-crate", name: "补给箱", color: "#e8b14a" },
+    { id: "t-terminal", name: "终端", color: "#4fc1c9" },
+  ],
+  maps: [],
+  scenarios: [],
+};
+
+const map = {
+  id: "demo-map-1",
+  name: "演示地图",
+  width: 16,
+  height: 11,
+  terrain: [
+    "..........______",
+    "..........______",
+    "...##.....______",
+    "...##..~~.......",
+    "......~~~.......",
+    "x.............##",
+    "x.......##....##",
+    "........##......",
+    ".....~~.........",
+    "______.....~~...",
+    "______..........",
+  ],
+  edges: [
+    { id: "v:10,3", kind: "wall" as const },
+    { id: "v:10,4", kind: "door" as const, open: false },
+    { id: "v:10,5", kind: "wall" as const },
+    { id: "v:10,6", kind: "wall" as const },
+    { id: "h:2,6", kind: "wall" as const },
+    { id: "h:3,6", kind: "wall" as const },
+    { id: "h:4,6", kind: "wall" as const },
+    { id: "h:12,8", kind: "blocking" as const },
+    { id: "h:13,8", kind: "blocking" as const },
+  ],
+};
+fixturePackage.maps.push(map);
+fixturePackage.scenarios.push({ id: "s1", name: "演示场景", mapId: map.id });
+
+const fig = (id: string, groupId: string, owner: "p1" | "p2", unitDefId: string, label: string, x: number | null, y: number | null, damage = 0) => ({
+  id, groupId, owner, unitDefId, label, x, y, w: 1, h: 1, damage, strain: 0, conditions: [] as string[], flags: {}, defeated: false,
+});
+
+export const fixtureView: TableView = {
+  roomId: "fixture",
+  code: "DEMO",
+  name: "本地样例",
+  mode: "skirmish",
+  packageId: "demo",
+  scenarioId: "s1",
+  seq: 3,
+  round: 2,
+  initiative: "p1",
+  you: "p1",
+  seats: {
+    p1: { label: "红方", playerId: "me", nickname: "我", connected: true },
+    p2: { label: "蓝方", playerId: "friend", nickname: "朋友", connected: true },
+  },
+  map,
+  groups: [
+    { id: "g1", owner: "p1", unitDefId: "u-assault", label: "突击兵", activated: false, figureIds: ["f1", "f2", "f3"] },
+    { id: "g2", owner: "p1", unitDefId: "u-heavy", label: "重装兵", activated: true, figureIds: ["f4"] },
+    { id: "g3", owner: "p2", unitDefId: "u-raider", label: "游击手", activated: false, figureIds: ["f5", "f6"] },
+    { id: "g4", owner: "p2", unitDefId: "u-scout", label: "侦察兵", activated: false, figureIds: ["f7", "f8"] },
+  ],
+  figures: [
+    fig("f1", "g1", "p1", "u-assault", "1", 1, 1),
+    fig("f2", "g1", "p1", "u-assault", "2", 2, 1, 2),
+    fig("f3", "g1", "p1", "u-assault", "3", null, null),
+    fig("f4", "g2", "p1", "u-heavy", "1", 3, 8, 3),
+    fig("f5", "g3", "p2", "u-raider", "1", 13, 8),
+    fig("f6", "g3", "p2", "u-raider", "2", 14, 9, 1),
+    fig("f7", "g4", "p2", "u-scout", "1", 12, 3),
+    fig("f8", "g4", "p2", "u-scout", "2", 14, 4),
+  ],
+  tokens: [
+    { id: "k1", defId: "t-crate", label: "补给箱", color: "#e8b14a", x: 7, y: 5, faceUp: true, owner: null },
+    { id: "k2", defId: "t-terminal", label: "终端", color: "#4fc1c9", x: 12, y: 9, faceUp: true, owner: null },
+  ],
+  zones: [
+    { id: "z-p1-deck", owner: "p1", kind: "deck", name: "牌库", visibility: "none", count: 11, cards: [] },
+    { id: "z-p1-hand", owner: "p1", kind: "hand", name: "手牌", visibility: "owner", count: 2,
+      cards: [{ id: "c1", defId: "c-rush", faceUp: true, exhausted: false }, { id: "c2", defId: "c-cover", faceUp: true, exhausted: false }] },
+    { id: "z-p2-deck", owner: "p2", kind: "deck", name: "牌库", visibility: "none", count: 12, cards: [] },
+    { id: "z-p2-hand", owner: "p2", kind: "hand", name: "手牌", visibility: "owner", count: 3,
+      cards: [{ id: "c3", defId: null, faceUp: false, exhausted: false }, { id: "c4", defId: null, faceUp: false, exhausted: false }, { id: "c5", defId: null, faceUp: false, exhausted: false }] },
+  ],
+  trackers: [
+    { id: "vp-p1", name: "胜利点", owner: "p1", value: 7 },
+    { id: "vp-p2", name: "胜利点", owner: "p2", value: 4 },
+  ],
+  rolls: [],
+  log: [
+    { seq: 1, at: "2026-12-07T19:00:00+08:00", seat: "p1", text: "红方 移动 突击兵 1 到 (1,1)，花费 3 点", undone: false },
+    { seq: 2, at: "2026-12-07T19:01:00+08:00", seat: "p2", text: "蓝方 对 重装兵 1 造成 3 点伤害", undone: false },
+    { seq: 3, at: "2026-12-07T19:02:00+08:00", seat: "p1", text: "红方 标记 重装兵 已激活", undone: false },
+  ],
+  chat: [],
+};
+
+/** 本地样例里的极简操作，只为看界面反馈；不校验规则。 */
+export function applyFixtureOp(view: TableView, op: Op): { view: TableView; result: Result } {
+  const v: TableView = structuredClone(view);
+  const seatLabel = v.you ? v.seats[v.you].label : "旁观";
+  const log = (text: string) => {
+    v.seq += 1;
+    v.log = [...v.log, { seq: v.seq, at: new Date().toISOString(), seat: v.you, text: `${seatLabel} ${text}`, undone: false }];
+  };
+  const figure = (id: unknown) => v.figures.find((f) => f.id === id);
+  switch (op.type) {
+    case "figure.move": {
+      const f = figure(op.figureId);
+      if (!f) break;
+      f.x = op.x as number | null;
+      f.y = op.y as number | null;
+      log(f.x === null ? `把 ${f.label} 放回备战区` : `移动 ${f.label} 到 (${f.x},${f.y})`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "figure.adjust": {
+      const f = figure(op.figureId);
+      if (!f) break;
+      f.damage = Math.max(0, f.damage + ((op.damage as number) ?? 0));
+      f.strain = Math.max(0, f.strain + ((op.strain as number) ?? 0));
+      const add = (op.conditionsAdd as string[] | undefined) ?? [];
+      const remove = (op.conditionsRemove as string[] | undefined) ?? [];
+      f.conditions = [...f.conditions.filter((c) => !remove.includes(c)), ...add.filter((c) => !f.conditions.includes(c))];
+      log(`调整 ${f.label}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "figure.defeat": {
+      const f = figure(op.figureId);
+      if (!f) break;
+      f.defeated = true;
+      f.x = null;
+      f.y = null;
+      log(`击败 ${f.label}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "group.setActivated": {
+      const g = v.groups.find((x) => x.id === op.groupId);
+      if (!g) break;
+      g.activated = op.activated as boolean;
+      log(`标记 ${g.label} ${g.activated ? "已激活" : "未激活"}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "tracker.adjust": {
+      const t = v.trackers.find((x) => x.id === op.trackerId);
+      if (!t) break;
+      t.value += op.delta as number;
+      log(`${t.name} ${(op.delta as number) > 0 ? "+" : ""}${op.delta}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "round.end": {
+      v.groups.forEach((g) => (g.activated = false));
+      v.round += 1;
+      v.initiative = v.initiative === "p1" ? "p2" : "p1";
+      log(`结束回合，进入第 ${v.round} 回合`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+  }
+  return { view, result: { ok: false, error: "本地样例不支持这个操作" } };
+}

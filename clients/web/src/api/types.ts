@@ -1,0 +1,202 @@
+// 前后端契约的前端类型，字段和 docs/CONTRACT.md 一一对应。改契约时两边一起改。
+
+export type Seat = "p1" | "p2";
+export type Mode = "skirmish" | "campaign";
+
+// ---- 内容包（CONTRACT 第 6 节） ----
+
+export type EdgeKind = "wall" | "door" | "blocking";
+export type MapEdge = { id: string; kind: EdgeKind; open?: boolean };
+export type MapBackground = { assetId: string; x: number; y: number; w: number; h: number; opacity?: number };
+export type MapDef = {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  /** 每行一个字符串，每个字符一格：. 普通 ~ 困难 # 阻挡 x 不可通行 _ 地图外 */
+  terrain: string[];
+  edges: MapEdge[];
+  background?: MapBackground | null;
+};
+
+export type DieFace = {
+  damage?: number;
+  surge?: number;
+  accuracy?: number;
+  block?: number;
+  evade?: number;
+  dodge?: number;
+  label?: string;
+};
+export type DieDef = { id: string; name: string; color: string; pool: "attack" | "defense"; faces: DieFace[] };
+export type ConditionDef = { id: string; name: string; color: string };
+export type SurgeOption = { cost: number; damage?: number; pierce?: number; accuracy?: number; text?: string };
+export type UnitDef = {
+  id: string;
+  name: string;
+  side?: Seat | null;
+  image?: string | null;
+  figures: number;
+  size: { w: number; h: number };
+  health: number;
+  strain?: number | null;
+  speed: number;
+  defense: string[];
+  attack: { type: "melee" | "ranged"; dice: string[] };
+  surges?: SurgeOption[];
+  cost: number;
+  notes?: string;
+};
+export type CardDef = { id: string; name: string; deck: string; cost?: number; image?: string | null; text?: string };
+export type TokenDef = { id: string; name: string; color?: string | null; image?: string | null };
+export type ScenarioDef = {
+  id: string;
+  name: string;
+  mapId: string;
+  tokens?: { defId: string; x: number; y: number }[];
+  zones?: { seat: Seat; name: string; cells: [number, number][] }[];
+  notes?: string;
+};
+export type ContentPackage = {
+  id: string;
+  name: string;
+  version: number;
+  settings?: Record<string, unknown>;
+  dice: DieDef[];
+  conditions: ConditionDef[];
+  units: UnitDef[];
+  cards: CardDef[];
+  tokens: TokenDef[];
+  maps: MapDef[];
+  scenarios: ScenarioDef[];
+};
+export type PackageSummary = { id: string; name: string; version: number };
+
+// ---- 房间（CONTRACT 第 4 节） ----
+
+export type SeatInfo = { label: string; playerId: string | null; nickname: string | null; connected: boolean };
+export type RoomSummary = {
+  roomId: string;
+  code: string;
+  name: string;
+  mode: Mode;
+  packageId: string;
+  seats: Record<Seat, SeatInfo>;
+  updatedAt: string;
+};
+
+// ---- 桌面状态（CONTRACT 第 8 节） ----
+
+export type Group = { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean; figureIds: string[] };
+export type Figure = {
+  id: string;
+  groupId: string;
+  owner: Seat;
+  unitDefId: string;
+  label: string;
+  x: number | null;
+  y: number | null;
+  w: number;
+  h: number;
+  damage: number;
+  strain: number;
+  conditions: string[];
+  flags: Record<string, boolean>;
+  defeated: boolean;
+};
+export type Token = {
+  id: string;
+  defId: string | null;
+  label: string;
+  color: string | null;
+  x: number;
+  y: number;
+  faceUp: boolean;
+  owner: Seat | null;
+};
+export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean };
+export type Zone = {
+  id: string;
+  owner: Seat | null;
+  kind: "deck" | "hand" | "discard" | "play";
+  name: string;
+  visibility: "none" | "owner" | "all";
+  count: number;
+  cards: CardInstance[];
+};
+export type Tracker = { id: string; name: string; owner: Seat | null; value: number };
+export type RollDie = { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean };
+export type Roll = {
+  id: string;
+  seq: number;
+  seat: Seat;
+  kind: "free" | "attack";
+  label: string | null;
+  attackerFigureId: string | null;
+  targetFigureId: string | null;
+  measure: { distance: number | null; los: boolean; ranged: boolean } | null;
+  dice: RollDie[];
+  modifiers: {
+    damage: number;
+    surge: number;
+    accuracy: number;
+    block: number;
+    evade: number;
+    pierce: number;
+    surgeSpent: number;
+    notes: string[];
+  };
+  tally: {
+    damage: number;
+    surge: number;
+    accuracy: number;
+    block: number;
+    evade: number;
+    dodge: number;
+    netSurge: number;
+    netDamage: number;
+    hit: boolean | null;
+  } | null;
+  applied: boolean;
+};
+export type LogEntry = { seq: number; at: string; seat: Seat | null; text: string; undone: boolean };
+export type ChatEntry = { at: string; seat: Seat | null; nickname: string; text: string };
+
+export type TableView = {
+  roomId: string;
+  code: string;
+  name: string;
+  mode: Mode;
+  packageId: string;
+  scenarioId: string;
+  seq: number;
+  round: number;
+  initiative: Seat;
+  you: Seat | null;
+  seats: Record<Seat, SeatInfo>;
+  map: MapDef;
+  groups: Group[];
+  figures: Figure[];
+  tokens: Token[];
+  zones: Zone[];
+  trackers: Tracker[];
+  rolls: Roll[];
+  log: LogEntry[];
+  chat: ChatEntry[];
+};
+
+// ---- Hub 调用 ----
+
+/** 所有状态改动都是一个带 type 的操作，字段见 CONTRACT 第 7 节。 */
+export type Op = { type: string } & Record<string, unknown>;
+export type Result = { ok: boolean; error?: string; seq?: number };
+export type ReachCell = { x: number; y: number; cost: number; canEnd: boolean };
+export type MeasureTarget = { figureId: string } | { x: number; y: number };
+export type Measure = {
+  distance: number | null;
+  adjacent: boolean;
+  los: boolean;
+  losLines: [number, number, number, number][] | null;
+};
+
+export const otherSeat = (s: Seat): Seat => (s === "p1" ? "p2" : "p1");
