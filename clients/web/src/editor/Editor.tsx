@@ -102,18 +102,9 @@ export function Editor({ packageId }: { packageId: string }) {
     try {
       await api.savePackage(next);
       const back = normalize(await api.package(pkg.id));
-      // 后端还没支持的字段会被丢掉：这种情况下保留本地编辑，提示别关页面。
-      const lostTiles = next.tiles.length > 0 && back.tiles.length === 0;
-      const lostImages = next.maps.some((m) => (m.images?.length ?? 0) > 0) && back.maps.every((m) => (m.images?.length ?? 0) === 0);
-      if (lostTiles || lostImages) {
-        setPkg({ ...pkg, version: back.version });
-        setSaved(snapshot(back));
-        setNotice({ text: "其他内容已保存；板块库和地图贴图后端暂时存不下（后端正在补），先别关这个页面", bad: true });
-      } else {
-        setPkg(back);
-        setSaved(snapshot(back));
-        setNotice({ text: "已保存" });
-      }
+      setPkg(back);
+      setSaved(snapshot(back));
+      setNotice({ text: "已保存" });
     } catch (e) {
       setNotice({ text: `保存失败：${e instanceof Error ? e.message : String(e)}`, bad: true });
     } finally {

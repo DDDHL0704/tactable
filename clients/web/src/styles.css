@@ -675,6 +675,7 @@ select {
 
 .board {
   position: relative;
+  container-type: size;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -949,13 +950,32 @@ select {
   }
 }
 
+/* ---- 底部停靠：棋子详情在左，掷骰在右 ---- */
+
+.board-dock {
+  position: absolute;
+  inset: 14px;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: end;
+  align-items: end;
+  gap: 10px;
+  pointer-events: none;
+}
+.board-dock > * {
+  pointer-events: auto;
+}
+/* 并排放不下时掷骰面板换到详情上面，给详情留出高度。 */
+@container (max-width: 818px) {
+  .board-dock:has(.inspector) .dice-panel {
+    max-height: calc(100% - 210px);
+  }
+}
+
 /* ---- 选中棋子 ---- */
 
 .inspector {
-  position: absolute;
-  left: 14px;
-  bottom: 14px;
-  width: min(430px, calc(100% - 28px));
+  width: min(430px, 100%);
   padding: 12px;
   display: grid;
   grid-template-columns: 68px 1fr;
@@ -1067,4 +1087,416 @@ select {
   color: #fff;
   cursor: pointer;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+/* ---- 掷骰 ---- */
+
+.dice-dock {
+  margin-left: auto;
+}
+.dice-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+}
+.dice-panel {
+  margin-left: auto;
+  width: min(350px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(37, 42, 53, 0.97), rgba(24, 27, 34, 0.97));
+  border: 1px solid #363d4b;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+}
+.seat-tick {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--seat);
+  flex: none;
+}
+.roll-card {
+  display: grid;
+  gap: 8px;
+  position: relative;
+}
+.roll-card header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.roll-card header strong {
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.roll-measure {
+  margin-left: auto;
+  font: 600 12px var(--font-num);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.roll-pool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+}
+.roll-pool.defense {
+  background: rgba(79, 143, 224, 0.08);
+}
+.die-face {
+  position: relative;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 4px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--die) 92%, #fff), color-mix(in srgb, var(--die) 70%, #000));
+  border: 1px solid color-mix(in srgb, var(--die) 50%, #000);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 4px rgba(0, 0, 0, 0.4);
+  color: #fff;
+  animation: die-in 0.35s ease-out;
+}
+.die-face.rerolled {
+  outline: 2px dashed rgba(255, 255, 255, 0.5);
+  outline-offset: 1px;
+}
+@keyframes die-in {
+  from {
+    transform: rotate(-25deg) scale(0.6);
+    opacity: 0;
+  }
+}
+.die-symbols {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1px;
+  max-width: 44px;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6));
+}
+.die-symbols i {
+  display: inline-flex;
+}
+.die-symbols .acc {
+  font: 700 13px/1 var(--font-num);
+  margin-right: 2px;
+}
+.face-blank {
+  opacity: 0.6;
+}
+.face-label-text {
+  font: 700 11px/1.1 var(--font-num);
+  text-align: center;
+}
+.die-tools {
+  position: absolute;
+  inset: 0;
+  display: none;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.6);
+}
+.die-face:hover .die-tools {
+  display: flex;
+}
+.die-tools button {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 14px;
+}
+.die-tools button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.add-die {
+  position: relative;
+}
+.die-plus {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-style: dashed;
+  background: transparent;
+  color: var(--muted);
+}
+.add-menu {
+  position: absolute;
+  bottom: 36px;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 8px;
+  background: #1c2028;
+  border: 1px solid var(--line-2);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+.tally {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 14px var(--font-num);
+}
+.tally > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.tally .spacer {
+  flex: 1;
+}
+.s-damage {
+  color: #ff8a6a;
+}
+.s-surge {
+  color: #f3c64e;
+}
+.s-block {
+  color: #79a9ea;
+}
+.s-evade {
+  color: #8fd3c4;
+}
+.s-dodge {
+  color: #ff6f6f;
+}
+.tally .acc {
+  color: #d9dde5;
+  font-size: 13px;
+}
+.tally .acc small {
+  color: var(--muted);
+}
+.tally .acc.short {
+  color: #ff6f6f;
+}
+.verdict {
+  font-size: 22px;
+  color: #ffb08a;
+}
+.verdict small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.verdict.miss {
+  font-size: 15px;
+  color: #ff6f6f;
+}
+.verdict.unknown {
+  opacity: 0.8;
+}
+.surge-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.surge-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  padding: 3px 8px;
+}
+.surge-buttons .s-surge {
+  display: inline-flex;
+  align-items: center;
+  font: 700 12px var(--font-num);
+}
+.roll-notes {
+  margin: 0;
+  font-size: 12px;
+}
+.roll-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.roll-actions .spacer {
+  flex: 1;
+}
+.applied {
+  justify-self: end;
+  font-size: 12px;
+  padding: 1px 10px;
+  border-radius: 10px;
+  color: #8fe0b0;
+  background: rgba(63, 174, 122, 0.15);
+}
+.modifiers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.mod {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 3px;
+  font: 600 12px var(--font-num);
+}
+.mod small {
+  color: var(--muted);
+}
+.mod button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  line-height: 1;
+}
+.mod b {
+  min-width: 20px;
+  text-align: center;
+}
+.roll-history {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 2px;
+}
+.roll-history button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  text-align: left;
+}
+.roll-history button:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.roll-history b {
+  margin-left: auto;
+  font: 700 12px var(--font-num);
+  color: #ffb08a;
+}
+.tray {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.tray > .dice-toggle {
+  justify-self: start;
+}
+.tray-pool,
+.tray-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tray-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.die-chip {
+  padding: 2px 9px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--die) 55%, #15171c);
+  border-color: color-mix(in srgb, var(--die) 80%, #000);
+}
+.die-add {
+  padding: 1px 8px;
+  font-size: 11px;
+  background: transparent;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--die) 60%, transparent);
+  color: color-mix(in srgb, var(--die) 70%, #fff);
+}
+.targeting {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: rgba(232, 177, 74, 0.92);
+  color: #1b1405;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+/* ---- 部署组 ---- */
+
+.army-cost {
+  margin-left: 6px;
+  font: 700 12px/18px var(--font-num);
+  min-width: 22px;
+  padding: 0 5px;
+  text-align: center;
+  border-radius: 4px;
+  color: #1b1405;
+  background: var(--accent);
+}
+.add-group {
+  justify-self: start;
+  align-self: flex-start;
+}
+.roster {
+  display: grid;
+  gap: 4px;
+}
+.roster-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 4px;
+  text-align: left;
+  background: var(--panel-2);
+}
+.roster-item .unit-art.s {
+  width: 30px;
+  height: 30px;
+  font-size: 14px;
+}
+.roster-item span:nth-of-type(1) {
+  flex: 1;
+}
+.chip[draggable="true"] {
+  cursor: grab;
+}
+.remove-group {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+}
+.unit-card:hover .remove-group {
+  opacity: 1;
+}
+.remove-group:hover {
+  color: var(--danger);
 }
