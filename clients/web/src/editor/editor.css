@@ -17,9 +17,6 @@
   z-index: 2;
   min-width: 0;
 }
-.ed-top .spacer {
-  flex: 1;
-}
 .ed-back {
   color: var(--muted);
   text-decoration: none;
@@ -112,9 +109,6 @@
   gap: 6px;
   padding: 10px;
   border-bottom: 1px solid var(--line);
-}
-.ed-list-head .spacer {
-  flex: 1;
 }
 .ed-list-head .segmented button {
   padding: 2px 8px;

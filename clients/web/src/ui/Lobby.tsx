@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import type { ContentPackage, Mode, PackageSummary, RoomSummary } from "../api/types";
+import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary } from "../api/types";
+import { emptySides } from "../campaign/SideEditor";
 import { getIdentity, setNickname } from "../identity";
 
 const modeText: Record<Mode, string> = { skirmish: "遭遇战", campaign: "战役" };
@@ -9,11 +10,13 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   const [nickname, setNick] = useState(getIdentity().nickname);
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
   const [packages, setPackages] = useState<PackageSummary[]>([]);
+  const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
 
   const reload = () => {
     api.rooms().then(setRooms, (e) => setFailure(`连不上服务器：${e.message}`));
     api.packages().then(setPackages, () => undefined);
+    api.campaigns().then(setCampaigns, () => undefined);
   };
   useEffect(reload, []);
 
@@ -53,6 +56,23 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
         </ul>
       </section>
       {packages.length > 0 && <CreateRoom packages={packages} onCreated={onEnter} />}
+      {packages.length > 0 && (
+        <section>
+          <h2>战役</h2>
+          <ul className="packages">
+            {campaigns.map((c) => (
+              <li key={c.id}>
+                <a href={`#/campaign/${encodeURIComponent(c.id)}`}>
+                  <strong>{c.name}</strong>
+                  {c.activeRoomId && <span className="cp-live" title="任务进行中" />}
+                  <span className="muted">{packages.find((p) => p.id === c.packageId)?.name}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <NewCampaign packages={packages} onFailure={setFailure} />
+        </section>
+      )}
       <section>
         <h2>内容包</h2>
         <ul className="packages">
@@ -69,6 +89,38 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
           + 新建内容包
         </button>
       </section>
+    </div>
+  );
+}
+
+/** 新战役先用默认名字建出来，进战役页再改名、填资料。内容包多于一个时先选。 */
+function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFailure: (text: string) => void }) {
+  const [packageId, setPackageId] = useState(packages[0].id);
+  const [busy, setBusy] = useState(false);
+  const create = () => {
+    setBusy(true);
+    api.createCampaign({ name: "新战役", packageId, sides: emptySides() }).then(
+      (c) => (location.hash = `#/campaign/${encodeURIComponent(c.id)}`),
+      (e) => {
+        setBusy(false);
+        onFailure(`新建失败：${e.message}`);
+      },
+    );
+  };
+  return (
+    <div className="new-campaign">
+      {packages.length > 1 && (
+        <select value={packageId} onChange={(e) => setPackageId(e.target.value)}>
+          {packages.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <button className="ghost" disabled={busy} onClick={create}>
+        + 新建战役
+      </button>
     </div>
   );
 }
