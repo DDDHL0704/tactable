@@ -48,3 +48,10 @@ export const IconLayers = ({ size }: P) => (
     <path d="m2 8.5 6 3 6-3M2 11.5l6 3 6-3" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
   </svg>
 );
+
+export const IconShuffle = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M2 4.5h2.5c3.5 0 3.5 7 7 7H14M2 11.5h2.5c1.4 0 2.2-1.1 2.8-2.4M9 6.6c.6-1.1 1.4-2.1 2.5-2.1H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <path d="m12 2.5 2 2-2 2M12 9.5l2 2-2 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);

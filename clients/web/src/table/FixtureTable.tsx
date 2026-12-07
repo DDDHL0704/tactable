@@ -21,6 +21,7 @@ export function FixtureTable() {
       setPings((list) => [...list, { id, x, y, seat: view.you }]);
       setTimeout(() => setPings((list) => list.filter((p) => p.id !== id)), 2200);
     },
+    chat: (text) => setView((v) => ({ ...v, chat: [...v.chat, { at: new Date().toISOString(), seat: v.you, nickname: "我", text }] })),
   };
   return <Table view={view} pkg={fixturePackage} actions={actions} connection="online" pings={pings} />;
 }

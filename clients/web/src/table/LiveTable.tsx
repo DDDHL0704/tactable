@@ -55,6 +55,7 @@ export function LiveTable({ roomId }: { roomId: string }) {
     queryReach: (id, mp) => client.queryReach(id, mp),
     queryMeasure: (from, to) => client.queryMeasure(from, to),
     ping: (x, y) => void client.ping(x, y),
+    chat: (text) => void client.chat(text),
   };
   return <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} />;
 }
