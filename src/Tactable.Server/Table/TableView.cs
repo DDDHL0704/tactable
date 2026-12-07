@@ -7,7 +7,7 @@ public sealed record TableView(
     long Seq, int Round, string Initiative, string? You, Dictionary<string, SeatView> Seats,
     MapDef Map, IReadOnlyList<GroupView> Groups, IReadOnlyList<FigureView> Figures,
     IReadOnlyList<TokenView> Tokens, IReadOnlyList<ZoneView> Zones, IReadOnlyList<TrackerView> Trackers,
-    IReadOnlyList<object> Rolls, IReadOnlyList<LogEntry> Log, IReadOnlyList<ChatEntry> Chat);
+    IReadOnlyList<RollView> Rolls, IReadOnlyList<LogEntry> Log, IReadOnlyList<ChatEntry> Chat);
 
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);
 public sealed record GroupView(string Id, string Owner, string UnitDefId, string Label, bool Activated, string[] FigureIds);

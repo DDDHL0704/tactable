@@ -22,6 +22,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public List<TokenView> Tokens { get; init; } = [];
     public List<ZoneState> Zones { get; init; } = [];
     public List<TrackerView> Trackers { get; init; } = [];
+    public List<RollView> Rolls { get; init; } = [];
 }
 
 internal sealed record RoomState(
@@ -40,7 +41,7 @@ internal sealed record RoomState(
         var seat = SeatOf(player);
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), Board.Map, Board.Groups, Board.Figures, Board.Tokens,
-            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, [], Log, Chat);
+            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, Board.Rolls, Log, Chat);
     }
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>
