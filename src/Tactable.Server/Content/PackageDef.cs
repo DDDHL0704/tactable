@@ -1,0 +1,31 @@
+namespace Tactable.Server.Content;
+
+public sealed record PackageDef(
+    string Id, string Name, int Version, PackageSettings? Settings,
+    DieDef[] Dice, ConditionDef[] Conditions, UnitDef[] Units, CardDef[] Cards,
+    TokenDef[] Tokens, MapDef[] Maps, ScenarioDef[] Scenarios);
+
+public sealed record PackageSettings(GeometrySettings? Geometry);
+public sealed record GeometrySettings(string? Diagonal);
+public sealed record DieDef(string Id, string Name, string Color, string Pool, DieFace[] Faces);
+public sealed record DieFace(
+    int Damage, int Surge, int Accuracy, int Block, int Evade, int Dodge, string? Label);
+public sealed record ConditionDef(string Id, string Name, string Color);
+public sealed record UnitDef(
+    string Id, string Name, string Side, string? Image, int Figures, UnitSize Size,
+    int Health, int? Strain, int Speed, string[] Defense, AttackDef Attack,
+    SurgeDef[] Surges, int Cost, string? Notes);
+public sealed record UnitSize(int W, int H);
+public sealed record AttackDef(string Type, string[] Dice);
+public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text);
+public sealed record CardDef(
+    string Id, string Name, string Deck, int Cost, string? Image, string? Text, string? Side);
+public sealed record TokenDef(string Id, string Name, string? Color, string? Image);
+public sealed record MapDef(
+    string Id, string Name, int Width, int Height, string[] Terrain, EdgeDef[] Edges, BackgroundDef? Background);
+public sealed record EdgeDef(string Id, string Kind, bool Open);
+public sealed record BackgroundDef(string AssetId, double X, double Y, double W, double H, double Opacity);
+public sealed record ScenarioDef(
+    string Id, string Name, string MapId, ScenarioToken[] Tokens, ScenarioZone[] Zones, string? Notes);
+public sealed record ScenarioToken(string DefId, int X, int Y);
+public sealed record ScenarioZone(string Seat, string Name, int[][] Cells);

@@ -1,8 +1,15 @@
 using System.Reflection;
+using System.Text.Json;
+using Tactable.Server.Content;
 using Tactable.Server.Hubs;
+using Tactable.Server.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSignalR();
+builder.Services.AddSingleton<Database>();
+builder.Services.AddSingleton<PackageStore>();
+builder.Services.AddSingleton<AssetStore>();
+builder.Services.AddSingleton<PackageFiles>();
 
 var app = builder.Build();
 
@@ -14,6 +21,16 @@ app.MapGet("/api/health", () => new
     Version = information[0],
     Commit = information.Length == 2 ? information[1] : "unknown"
 });
+var packages = app.Services.GetRequiredService<PackageStore>();
+if (app.Environment.IsDevelopment() && packages.Get("demo") is null)
+{
+    var path = Path.Combine(AppContext.BaseDirectory, "samples", "demo", "package.json");
+    var package = JsonSerializer.Deserialize<PackageDef>(File.ReadAllText(path), Database.Json)!;
+    PackageValidation.Validate(package);
+    packages.Save(package, seed: true);
+}
+
+app.MapPackageEndpoints();
 app.MapHub<TableHub>("/hubs/table");
 
 app.Run();

@@ -69,6 +69,8 @@
 
 `mode` 是 `skirmish`（遭遇战）或 `campaign`（战役）。
 
+上传和导入用 `multipart/form-data`，包含一个文件。资源支持 PNG、JPEG、GIF 和 WebP，单图上限 8 MiB。zip 上限 24 MiB，解开后上限 48 MiB。写入和导入都会整体替换同 id 的内容包。
+
 ## 5. SignalR：`/hubs/table`
 
 ### 客户端调用
@@ -125,6 +127,7 @@
 }
 ```
 
+- 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
 - `surges` 是该单位可花涌动买的效果，`cost` 是花几点涌动；带数值的字段会进攻击修正，只有 `text` 的只记日志。
