@@ -1,0 +1,93 @@
+using System.Security.Cryptography;
+
+namespace Tactable.Server.Table;
+
+internal sealed partial class BoardActions
+{
+    private string AddCards()
+    {
+        var def = Find(room.Package.Cards, input.Text("defId"), card => card.Id, "卡牌定义");
+        var zone = Zone("zoneId");
+        var count = Count(input.OptionalInt("count") ?? 1);
+        for (var i = 0; i < count; i++)
+        {
+            zone.Cards.Add(new(RoomState.NewId(), def.Id, zone.Visibility == "all", false));
+        }
+
+        return $"向 {zone.Name} 加入 {count} 张牌";
+    }
+
+    private string DrawCards()
+    {
+        var from = Zone("fromZoneId");
+        var to = Zone("toZoneId");
+        var count = Count(input.Int("count"));
+        if (from == to || from.Cards.Count < count)
+            throw new OperationError("抽牌区域或张数无效");
+
+        var drawn = from.Cards.GetRange(0, count);
+        from.Cards.RemoveRange(0, count);
+        to.Cards.AddRange(drawn.Select(card => card with { FaceUp = to.Visibility == "all", Exhausted = false }));
+        return $"从 {from.Name} 抽 {count} 张牌到 {to.Name}";
+    }
+
+    private string MoveCard()
+    {
+        var (from, index, card) = Card();
+        var to = Zone("toZoneId");
+        from.Cards.RemoveAt(index);
+        var moved = card with { FaceUp = input.OptionalBool("faceUp") ?? to.Visibility == "all" };
+        to.Cards.Insert(input.OptionalBool("toTop") == true ? 0 : to.Cards.Count, moved);
+        return $"从 {from.Name} 移动 1 张牌到 {to.Name}";
+    }
+
+    private string ChangeCard(string verb)
+    {
+        var (zone, index, card) = Card();
+        if (verb == "移除")
+            zone.Cards.RemoveAt(index);
+        else
+            zone.Cards[index] = card with { Exhausted = input.Bool("exhausted") };
+        return $"{verb} {zone.Name} 的 1 张牌";
+    }
+
+    private string Shuffle()
+    {
+        var zone = Zone("zoneId");
+        for (var i = zone.Cards.Count - 1; i > 0; i--)
+        {
+            var j = RandomNumberGenerator.GetInt32(i + 1);
+            (zone.Cards[i], zone.Cards[j]) = (zone.Cards[j], zone.Cards[i]);
+        }
+
+        return $"洗匀 {zone.Name} 的 {zone.Cards.Count} 张牌";
+    }
+
+    private (ZoneState Zone, int Index, CardView Card) Card()
+    {
+        var id = input.Text("cardId");
+        foreach (var zone in board.Zones)
+        {
+            var index = zone.Cards.FindIndex(card => card.Id == id);
+            if (index < 0)
+                continue;
+            // 牌库只支持整区操作，已知实例 id 也不能操作牌库中的单张牌。
+            if (zone.Visibility == "none" || (zone.Visibility == "owner" && zone.Owner != seat))
+                break;
+            return (zone, index, zone.Cards[index]);
+        }
+
+        throw new OperationError("找不到可操作的卡牌");
+    }
+
+    private ZoneState Zone(string key)
+    {
+        var zone = Find(board.Zones, input.Text(key), zone => zone.Id, "卡区");
+        if (zone.Visibility != "all" && zone.Owner != seat)
+            throw new OperationError("只能操作自己的暗区");
+        return zone;
+    }
+
+    private static int Count(int count) => count is > 0 and <= 200
+        ? count : throw new OperationError("牌数须为 1 到 200");
+}

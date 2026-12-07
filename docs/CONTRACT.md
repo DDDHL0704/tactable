@@ -136,14 +136,14 @@
 
 ## 7. 操作（`Do(op)`）
 
-`op` 是带 `type` 的对象。服务器做最基本的校验（对象存不存在、暗区的牌是不是自己的），不做规则校验。每个成功的操作写一条中文日志，`seq` 加一。
+`op` 是带 `type` 的对象。服务器做最基本的校验（对象存不存在、暗区的牌是不是自己的），不做规则校验。每个成功的操作写一条中文日志，`seq` 加一。只有入座的连接能调用 `Do` 和 `Ping`。
 
 | type | 字段 | 说明 |
 |---|---|---|
 | `group.create` | `unitDefId, owner, label?` | 建部署组，按单位卡的 `figures` 生成棋子，放在备战区（坐标为 null） |
 | `group.remove` | `groupId` | 删组和它的棋子 |
 | `group.setActivated` | `groupId, activated` | 标记已激活 |
-| `figure.move` | `figureId, x, y, path?` | 放到格子；`x`、`y` 为 null 表示放回备战区。给了 `path` 就在日志里写花了几点 |
+| `figure.move` | `figureId, x, y, path?` | 放到格子；`x`、`y` 为 null 表示放回备战区。`path` 可给经过的 `[{x,y}]`，按进入的格子记花费 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 伤害、体力是增减量；`flags` 如 `{wounded: true}` |
 | `figure.defeat` | `figureId` | 击败：移出地图，标记 `defeated` |
 | `figure.restore` | `figureId` | 取消击败，回备战区 |
@@ -172,6 +172,8 @@
 | `initiative.set` | `seat` | |
 | `round.end` | 无 | 按模式预设：复位部署组和卡牌、回合加一、先手交换或计数器自动增加 |
 | `undo` | 无 | 撤销最近一个还没撤销的操作（任何一方都可以），本身也记日志；至少能连续撤 50 步 |
+
+牌库最前面是顶牌。暗区只允许所属座位操作，牌库只能按区加牌、抽牌或洗牌。对外隐藏真实实例 id，避免追踪暗牌。
 
 ### 攻击汇总规则
 
@@ -221,6 +223,8 @@ type Roll = {
   applied: boolean;
 };
 ```
+
+`seats[*].playerId` 在房间列表和桌面里是不可用于入房的公开占位标识，空位为 null。当前座位由 `you` 表示。浏览器本地的 UUID 只用于自己调用 `JoinRoom`。
 
 暗牌的过滤：
 

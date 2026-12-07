@@ -6,7 +6,7 @@
 
 - [x] TA-1 解决方案骨架：`Tactable.slnx`、`src/Tactable.Server`、`tests/Tactable.Server.Tests`、`/api/health`、GitHub Actions（后端构建加测试）、`.editorconfig`
 - [x] TA-2 内容包：模型、演示内容包 `samples/demo/`（原创占位内容）、`/api/packages` 读写、资源上传和读取、zip 导入
-- [ ] TA-3 房间和座位：建房、列表、归档、`JoinRoom`、`TakeSeat`、`LeaveSeat`、断线重连、按座位过滤的 `TableView` 推送、SQLite 持久化（重启不丢）
+- [x] TA-3 房间和座位：建房、列表、归档、`JoinRoom`、`TakeSeat`、`LeaveSeat`、断线重连、按座位过滤的 `TableView` 推送、SQLite 持久化（重启不丢）
 - [ ] TA-4 操作：契约第 7 节除掷骰外的全部操作、中文日志、撤销（至少 50 步）
 - [ ] TA-5 掷骰：服务器随机数、`dice.roll`、`attack.roll`、重掷、加减骰、修正、`attack.apply`、攻击汇总
 - [ ] TA-6 模式预设和 `round.end`

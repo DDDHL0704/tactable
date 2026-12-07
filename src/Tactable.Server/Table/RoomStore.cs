@@ -34,14 +34,36 @@ internal sealed class RoomStore(Database database)
         return command.ExecuteNonQuery() == 1;
     }
 
-    public void Save(RoomState state)
+    public void Save(RoomState state, string? operation = null, long? undoneSeq = null)
     {
         using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "UPDATE rooms SET snapshot = $snapshot WHERE id = $id";
         command.Parameters.AddWithValue("$id", state.RoomId);
         command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(state, Database.Json));
         command.ExecuteNonQuery();
+
+        if (operation is not null)
+        {
+            var entry = state.Log[^1];
+            command.Parameters.Clear();
+            command.CommandText = """
+                INSERT INTO room_operations (room_id, seq, at, seat, type, text, undone_seq)
+                VALUES ($id, $seq, $at, $seat, $type, $text, $undone)
+                """;
+            command.Parameters.AddWithValue("$id", state.RoomId);
+            command.Parameters.AddWithValue("$seq", entry.Seq);
+            command.Parameters.AddWithValue("$at", entry.At);
+            command.Parameters.AddWithValue("$seat", entry.Seat!);
+            command.Parameters.AddWithValue("$type", operation);
+            command.Parameters.AddWithValue("$text", entry.Text);
+            command.Parameters.AddWithValue("$undone", (object?)undoneSeq ?? DBNull.Value);
+            command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
     }
 
     public void Archive(string id)

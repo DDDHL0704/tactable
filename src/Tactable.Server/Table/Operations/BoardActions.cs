@@ -1,0 +1,245 @@
+using System.Text.Json;
+
+namespace Tactable.Server.Table;
+
+internal sealed partial class BoardActions(RoomState room, BoardState board, string seat, OperationInput input)
+{
+    public string Apply(string type) => type switch
+    {
+        "group.create" => CreateGroup(),
+        "group.remove" => Group("移除", remove: true),
+        "group.setActivated" => Group(input.Bool("activated") ? "激活" : "复位", remove: false),
+        "figure.move" => MoveFigure(),
+        "figure.adjust" => AdjustFigure(),
+        "figure.defeat" => DefeatFigure(true),
+        "figure.restore" => DefeatFigure(false),
+        "token.place" => PlaceToken(),
+        "token.move" => Token("移动"),
+        "token.flip" => Token("翻面"),
+        "token.remove" => Token("移除"),
+        "door.toggle" => ToggleDoor(),
+        "card.add" => AddCards(),
+        "card.removeInstance" => ChangeCard("移除"),
+        "card.draw" => DrawCards(),
+        "card.move" => MoveCard(),
+        "card.shuffle" => Shuffle(),
+        "card.setExhausted" => ChangeCard(input.Bool("exhausted") ? "横置" : "复位"),
+        "tracker.create" => CreateTracker(),
+        "tracker.set" => ChangeTracker("设置"),
+        "tracker.adjust" => ChangeTracker("调整"),
+        "tracker.remove" => ChangeTracker("移除"),
+        "initiative.set" => SetInitiative(),
+        _ => throw new OperationError("未知桌面操作")
+    };
+
+    private string CreateGroup()
+    {
+        var def = Find(room.Package.Units, input.Text("unitDefId"), unit => unit.Id, "单位");
+        var owner = Seat(input.Text("owner"));
+        var label = input.OptionalText("label") ?? def.Name;
+        var groupId = RoomState.NewId();
+        var figures = Enumerable.Range(1, def.Figures)
+            .Select(index => new FigureView(RoomState.NewId(), groupId, owner!, def.Id, $"{label} {index}", null, null,
+                def.Size.W, def.Size.H, 0, 0, [], [], false)).ToArray();
+        board.Groups.Add(new(groupId, owner!, def.Id, label, false, figures.Select(figure => figure.Id).ToArray()));
+        board.Figures.AddRange(figures);
+        return $"建立部署组 {label}，共 {figures.Length} 个棋子";
+    }
+
+    private string Group(string verb, bool remove)
+    {
+        var index = Index(board.Groups, input.Text("groupId"), group => group.Id, "部署组");
+        var group = board.Groups[index];
+        if (remove)
+        {
+            board.Groups.RemoveAt(index);
+            board.Figures.RemoveAll(figure => figure.GroupId == group.Id);
+        }
+        else
+        {
+            board.Groups[index] = group with { Activated = input.Bool("activated") };
+        }
+
+        return $"{verb}部署组 {group.Label}";
+    }
+
+    private string MoveFigure()
+    {
+        var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
+        var figure = board.Figures[index];
+        var x = input.OptionalInt("x");
+        var y = input.OptionalInt("y");
+        if ((x is null) != (y is null))
+            throw new OperationError("横纵坐标必须一起提供");
+        if (x is { } mapX && y is { } mapY)
+            CheckCell(mapX, mapY);
+
+        var destination = x is null ? "备战区" : $"({x},{y})";
+        var path = input.Property("path");
+        var cost = path.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            ? "" : $"，花费 {PathCost(path, figure)} 点";
+        board.Figures[index] = figure with { X = x, Y = y };
+        return $"移动 {figure.Label} 到 {destination}{cost}";
+    }
+
+    private int PathCost(JsonElement path, FigureView figure)
+    {
+        var cost = 0;
+        int? previousX = figure.X;
+        int? previousY = figure.Y;
+        foreach (var element in OperationInput.Elements(path, "path"))
+        {
+            var cell = new OperationInput(element);
+            var x = cell.Int("x");
+            var y = cell.Int("y");
+            CheckCell(x, y);
+            if (previousX != x || previousY != y)
+            {
+                cost = checked(cost + 1 + (board.Map.Terrain[y][x] == '~' ? 1 : 0)
+                    + (board.Figures.Any(other => other.Owner != figure.Owner && !other.Defeated
+                        && other.X is { } left && other.Y is { } top
+                        && x >= left && y >= top && x < (long)left + other.W && y < (long)top + other.H) ? 1 : 0));
+            }
+
+            previousX = x;
+            previousY = y;
+        }
+
+        return cost;
+    }
+
+    private string AdjustFigure()
+    {
+        var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
+        var figure = board.Figures[index];
+        var damage = Math.Max(0, checked(figure.Damage + (input.OptionalInt("damage") ?? 0)));
+        var strain = Math.Max(0, checked(figure.Strain + (input.OptionalInt("strain") ?? 0)));
+        var added = input.TextArray("conditionsAdd") ?? [];
+        var removed = input.TextArray("conditionsRemove") ?? [];
+        var conditions = figure.Conditions.Union(added).Except(removed).ToArray();
+        var flags = new Dictionary<string, bool>(figure.Flags);
+        var flagChanges = input.Property("flags");
+        if (flagChanges.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+        {
+            if (flagChanges.ValueKind != JsonValueKind.Object)
+                throw OperationInput.Missing("flags");
+            foreach (var flag in flagChanges.EnumerateObject())
+            {
+                if (flag.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw OperationInput.Missing("flags");
+                flags[flag.Name] = flag.Value.GetBoolean();
+            }
+        }
+
+        board.Figures[index] = figure with { Damage = damage, Strain = strain, Conditions = conditions, Flags = flags };
+        return $"调整 {figure.Label}，伤害 {figure.Damage} → {damage}，体力 {figure.Strain} → {strain}"
+            + (added.Length == 0 ? "" : $"，添加状态 {string.Join("、", added)}")
+            + (removed.Length == 0 ? "" : $"，移除状态 {string.Join("、", removed)}")
+            + (flagChanges.ValueKind != JsonValueKind.Object ? "" : $"，标记 {string.Join("、",
+                flagChanges.EnumerateObject().Select(flag => $"{flag.Name}={flag.Value}"))}");
+    }
+
+    private string DefeatFigure(bool defeated)
+    {
+        var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
+        var figure = board.Figures[index];
+        board.Figures[index] = figure with { Defeated = defeated, X = null, Y = null };
+        return defeated ? $"击败 {figure.Label}，移出地图" : $"恢复 {figure.Label} 到备战区";
+    }
+
+    private string PlaceToken()
+    {
+        var defId = input.OptionalText("defId");
+        var def = defId is null ? null : Find(room.Package.Tokens, defId, token => token.Id, "标记物定义");
+        var (x, y) = Cell();
+        var label = input.OptionalText("label") ?? def?.Name ?? "标记物";
+        var token = new TokenView(RoomState.NewId(), defId, label, input.OptionalText("color") ?? def?.Color,
+            x, y, input.OptionalBool("faceUp") ?? true, Seat(input.OptionalText("owner")));
+        board.Tokens.Add(token);
+        return $"放置 {label} 到 ({x},{y})";
+    }
+
+    private string Token(string verb)
+    {
+        var index = Index(board.Tokens, input.Text("tokenId"), token => token.Id, "标记物");
+        var token = board.Tokens[index];
+        if (verb == "移除")
+            board.Tokens.RemoveAt(index);
+        else if (verb == "翻面")
+            board.Tokens[index] = token with { FaceUp = !token.FaceUp };
+        else
+        {
+            var (x, y) = Cell();
+            board.Tokens[index] = token with { X = x, Y = y };
+            return $"移动 {token.Label} 到 ({x},{y})";
+        }
+
+        return $"{verb}标记物 {token.Label}";
+    }
+
+    private string ToggleDoor()
+    {
+        var id = input.Text("edgeId");
+        var index = Array.FindIndex(board.Map.Edges, edge => edge.Id == id && edge.Kind == "door");
+        if (index < 0)
+            throw new OperationError("找不到门");
+        var edge = board.Map.Edges[index];
+        board.Map.Edges[index] = edge with { Open = !edge.Open };
+        return $"{(edge.Open ? "关闭" : "打开")}门 {id}";
+    }
+
+    private string CreateTracker()
+    {
+        var name = input.Text("name");
+        var value = input.Int("value");
+        board.Trackers.Add(new(RoomState.NewId(), name, Seat(input.OptionalText("owner")), value));
+        return $"建立计数器 {name}，初始值 {value}";
+    }
+
+    private string ChangeTracker(string verb)
+    {
+        var index = Index(board.Trackers, input.Text("trackerId"), tracker => tracker.Id, "计数器");
+        var tracker = board.Trackers[index];
+        if (verb == "移除")
+        {
+            board.Trackers.RemoveAt(index);
+            return $"移除计数器 {tracker.Name}";
+        }
+
+        var value = verb == "设置" ? input.Int("value") : checked(tracker.Value + input.Int("delta"));
+        board.Trackers[index] = tracker with { Value = value };
+        return $"{verb}计数器 {tracker.Name}，{tracker.Value} → {value}";
+    }
+
+    private string SetInitiative()
+    {
+        board.Initiative = Seat(input.Text("seat"))!;
+        return $"把先手设为 {room.Seats[board.Initiative].Label}";
+    }
+
+    private (int X, int Y) Cell()
+    {
+        var x = input.Int("x");
+        var y = input.Int("y");
+        CheckCell(x, y);
+        return (x, y);
+    }
+
+    private void CheckCell(int x, int y)
+    {
+        if (x < 0 || x >= board.Map.Width || y < 0 || y >= board.Map.Height)
+            throw new OperationError("坐标超出地图范围");
+    }
+
+    private static string? Seat(string? seat) =>
+        seat is null or "p1" or "p2" ? seat : throw new OperationError("座位无效");
+
+    private static int Index<T>(List<T> list, string id, Func<T, string> key, string kind)
+    {
+        var index = list.FindIndex(item => key(item) == id);
+        return index >= 0 ? index : throw new OperationError($"找不到{kind}");
+    }
+
+    private static T Find<T>(IEnumerable<T> items, string id, Func<T, string> key, string kind) where T : class =>
+        items.FirstOrDefault(item => key(item) == id) ?? throw new OperationError($"找不到{kind}");
+}
