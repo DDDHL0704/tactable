@@ -255,3 +255,91 @@ type Roll = {
 | 回合结束 | 复位部署组和卡牌，回合加一，交换先手 | 复位部署组和卡牌，回合加一，威胁值加威胁等级 |
 
 遭遇战胜利点用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
+
+## 10. M2 战役存档与开局方案
+
+战役存档跨任务保留双方资料。玩家在任务结束时手动填写结算后的数值和物品。军队与卡组方案可以保存成一份，也可以各存一份。桌面操作继续走 `Do`，独立存档和方案的读写走 REST。
+
+### 接口
+
+| 方法 | 路径或调用 | 请求与结果 |
+|---|---|---|
+| GET | `/api/campaigns` | 返回存档列表，每项含 `id, name, packageId, activeRoomId, updatedAt` |
+| POST | `/api/campaigns` | 提交 `{name, packageId, sides}`，返回新存档，初始 `tasks: []` |
+| GET | `/api/campaigns/{id}` | 返回存档详情，包括历次任务记录 |
+| PUT | `/api/campaigns/{id}` | 提交 `{name, sides}` 覆盖资料并返回更新后的存档。任务进行中时返回 HTTP 409 |
+| DELETE | `/api/campaigns/{id}` | 删除存档及任务记录，成功返回 HTTP 204。任务进行中时返回 HTTP 409 |
+| POST | `/api/rooms` | 建房可加 `campaignId`，返回仍为 `{roomId, code}` |
+| GET | `/api/plans?packageId={id}` | 返回当前玩家在该内容包下的方案列表 |
+| GET | `/api/plans/{id}` | 返回一份方案 |
+| PUT | `/api/plans/{id}` | 提交 `{name, packageId, groups, cards}` 并返回保存后的方案。新方案的 `id` 由客户端生成 UUID |
+| DELETE | `/api/plans/{id}` | 删除自己的方案，成功返回 HTTP 204 |
+| SignalR | `Do({type: "campaign.settle", sides, notes?})` | 提交双方最终资料，返回 `Result` |
+| SignalR | `Do({type: "plan.apply", planId})` | 将自己的方案载入当前座位，返回 `Result` |
+
+存档资料供同一服务器上的双方查看，房间暗区沿用第 8 节的过滤。方案接口用 `X-Player-Id` 传浏览器已有的 UUID。方案只对创建它的玩家可读写，载入时用当前 SignalR 连接的玩家身份查找方案。其他连接的桌面只收到载入后的公开部署组以及按座位过滤的卡区。
+
+### 战役存档和任务记录
+
+```json
+{
+  "id": "campaign-1",
+  "name": "货运站行动",
+  "packageId": "demo",
+  "activeRoomId": null,
+  "updatedAt": "2026-12-07T12:00:00Z",
+  "sides": {
+    "p1": {
+      "values": [{"name": "经验", "value": 4}, {"name": "影响力", "value": 2}],
+      "items": [{"name": "侦察方案", "count": 1, "cardDefId": "p1-card-01"}]
+    },
+    "p2": {
+      "values": [{"name": "经验", "value": 5}, {"name": "金钱", "value": 30}],
+      "items": [{"name": "备用工具", "count": 2}, {"name": "救援训练", "count": 1, "cardDefId": "p2-card-01", "group": "巡线员"}]
+    }
+  },
+  "tasks": []
+}
+```
+
+每个座位都有自填的 `values` 和 `items`，可以用空数组。数值提交绝对值，物品写数量，可选的 `cardDefId` 指向本内容包的卡牌定义。每个数值和物品可以加 `group`，例如角色名字，前端按组展示。省略或填 null 表示全队共用。内容包改动后，历史记录仍可按保存的名称展示。任务之间用 PUT 修改名称和资料，原任务记录保留。每次任务追加一条按结束时间排列的记录，结构如下。
+
+```ts
+type CampaignSide = {
+  values: { name: string; value: number; group?: string | null }[];
+  items: { name: string; count: number; cardDefId?: string; group?: string | null }[];
+};
+type CampaignTask = {
+  roomId: string;
+  scenarioId: string;
+  status: "settled" | "abandoned";
+  endedAt: string;
+  notes: string | null;
+  before: Record<Seat, CampaignSide>;
+  after: Record<Seat, CampaignSide>;
+};
+```
+
+- 带 `campaignId` 建房时，`mode` 必须是 `campaign`，`packageId` 须与存档一致，`scenarioId` 由玩家选择。每份存档同时有一个进行中的任务房间。上一间还在进行时，建房返回 HTTP 409。
+- 房间列表项和 `TableView` 加可选的 `campaignId` 和 `campaignTaskStatus`（`active` 或 `settled`）。前端通过存档详情读取上一任务结算后的资料。
+- 任一座玩家可提交双方的完整 `sides`。结算用一笔 SQLite 事务写入任务记录、保存双方新资料、清除 `activeRoomId` 并将房间标记为已结算。结算记一条桌面日志并递增 `seq`。已结算房间退出活跃列表，当前连接收到最终 `View`，归档前仍可回看桌面。
+- 玩家也可以直接归档进行中的任务房间。服务器记录一次 `abandoned` 任务，`before` 和 `after` 都是任务开始时的资料，并释放存档的活跃房间。
+
+### 军队和卡组方案
+
+```json
+{
+  "id": "062accea-f110-4087-adbe-ebecf480687e",
+  "name": "补给队开局",
+  "packageId": "demo",
+  "groups": [{"unitDefId": "p1-unit-1", "count": 1, "label": "补给队"}],
+  "cards": [{"cardDefId": "p1-card-01", "count": 2}]
+}
+```
+
+`groups` 和 `cards` 各可用空数组，至少有一项。每项数量为正整数。`groups[].label` 可省略。开局载入时，服务器按房间所用内容包快照检查单位与卡牌引用。引用有误，或单位的 `side` 非空且与当前座位不同时，整次载入失败。成功时给当前座位追加备战区部署组和牌库卡牌，每组和每张卡使用房间内新生成的实例 id。玩家可用现有操作自行部署、洗牌和抽牌。
+
+### 撤销和重启
+
+- `plan.apply` 将一次载入作为一个桌面操作记日志和递增 `seq`。桌面 `undo` 可以一次撤销这批组和卡。前端防止连续点击载入。战役结算是任务结束点，结算后的桌面拒绝所有 `Do`，返回“任务已结算”。`Chat` 和 `Ping` 照常。战役存档、历史任务和保存的方案独立写入 SQLite，房间 `undo` 只作用于桌面。
+- 服务重启后，存档、任务记录、保存的方案、活跃房间关联和最后的桌面快照都能恢复，玩家用原 UUID 重连。房间内存撤销栈从空开始。
