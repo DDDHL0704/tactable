@@ -3,17 +3,19 @@ using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Content;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Hubs;
+using Tactable.Server.Plans;
 
 namespace Tactable.Server.Table;
 
 internal sealed partial class RoomService(
-    RoomStore store, PackageStore packages, IHubContext<TableHub> hub, ILogger<RoomService> logger)
+    RoomStore store, PackageStore packages, PlanStore plans, IHubContext<TableHub> hub, ILogger<RoomService> logger)
 {
     private readonly Dictionary<string, RoomState> rooms = store.LoadActive().ToDictionary(room => room.RoomId);
     private readonly Dictionary<string, Client> clients = [];
     // 状态写入和推送一起串行，两个操作的桌面不会倒序到达。
     private readonly SemaphoreSlim gate = new(1);
     private IHubClients HubClients => hub.Clients;
+    private PlanStore Plans => plans;
 
     public Task<RoomState> Create(CreateRoom request) => Locked(() =>
     {

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Hubs;
+using Tactable.Server.Plans;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
 
@@ -13,6 +14,7 @@ builder.Services.AddSingleton<PackageStore>();
 builder.Services.AddSingleton<AssetStore>();
 builder.Services.AddSingleton<PackageFiles>();
 builder.Services.AddSingleton<CampaignStore>();
+builder.Services.AddSingleton<PlanStore>();
 builder.Services.AddSingleton<RoomStore>();
 builder.Services.AddSingleton<RoomService>();
 
@@ -38,6 +40,7 @@ if (app.Environment.IsDevelopment() && packages.Get("demo") is null)
 app.MapPackageEndpoints();
 app.MapRoomEndpoints();
 app.MapCampaignEndpoints();
+app.MapPlanEndpoints();
 app.MapHub<TableHub>("/hubs/table");
 
 app.Run();

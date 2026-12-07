@@ -47,7 +47,7 @@ internal static partial class PackageValidation
 
         foreach (var unit in package.Units)
         {
-            Require(unit.Side is "p1" or "p2" && unit.Figures is > 0 and <= 200
+            Require(unit.Side is null or "" or "p1" or "p2" && unit.Figures is > 0 and <= 200
                 && unit.Size is { W: > 0, H: > 0 } && unit.Attack?.Type is "melee" or "ranged"
                 && unit.Attack.Dice is not null && unit.Attack.Dice.All(dice.Contains)
                 && unit.Defense is not null && unit.Defense.All(dice.Contains) && unit.Surges is not null,
