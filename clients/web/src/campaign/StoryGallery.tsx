@@ -4,7 +4,7 @@ import { api } from "../api/rest";
 import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../api/types";
 import { Table, type TableActions } from "../table/Table";
 import { zhName } from "../table/labels";
-import { BookPicker, Journey } from "./StoryCampaign";
+import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
 import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
 import { rewardLines, type Storybook } from "./story";
 import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
@@ -21,6 +21,7 @@ import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewOb
 
 const SCREENS = [
   ["shelf", "选书"],
+  ["setup", "选英雄"],
   ["journey", "星图"],
   ["brief", "简报"],
   ["round", "回合"],
@@ -167,7 +168,7 @@ export function StoryGallery() {
   };
   localStorage.setItem(`story-brief:${view.roomId}:${view.story?.missionId ?? view.scenarioId}`, "1");
 
-  const page = screen === "shelf" || screen === "journey";
+  const page = screen === "shelf" || screen === "setup" || screen === "journey";
   const inBoard = (
     <>
       {screen === "round" && <RoundBanner book={book} seat={seat} round={3} threat={{ from: 5, to: 7 }} hold />}
@@ -181,7 +182,11 @@ export function StoryGallery() {
         <div className="story-page">
           {screen === "shelf" ? (
             <div className="story-veil book-veil">
-              <BookPicker books={books} onPick={() => go({ s: "journey" })} onFree={() => {}} />
+              <BookPicker books={books} onPick={() => go({ s: "setup" })} onFree={() => {}} />
+            </div>
+          ) : screen === "setup" ? (
+            <div className="story-veil book-veil">
+              <BookSetup book={book} units={pkg.units} onBack={() => go({ s: "shelf" })} onCreate={() => go({ s: "journey" })} />
             </div>
           ) : (
             <Journey
