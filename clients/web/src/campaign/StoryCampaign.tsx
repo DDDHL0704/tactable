@@ -225,6 +225,8 @@ function CopyLink() {
  * 登记过以后双方都能放宽回全部（提交空列表）。主线选关（候选全是主线）不登记，直接在候选里选。
  * 可选任务能跳过时，只有有权跳过的那一方看到“跳过这个可选任务”，点两下确认。
  * hold 是暂时不能开任务的原因（整备书没做开局设置、整备没做完）：这时不给开任务和跳过，在下一站写这句话。
+ * 指挥官议程加进来的支线（agendaSideMissionIds）也在 next 里，但不是选关的候选：从星图里拿出来单独列在下面，
+ * 由英雄方开房；强制任务确认后就是 next 里唯一的一关，照常显示。
  */
 export function Journey(props: {
   book: Storybook;
@@ -238,7 +240,9 @@ export function Journey(props: {
   onSkip?: (stepId: string) => void;
   hold?: string | null;
 }) {
-  const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold } = props;
+  const { book, progress: full, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold } = props;
+  const agendaSides = full.agendaSideMissionIds ?? [];
+  const progress = agendaSides.length ? { ...full, next: full.next.filter((id) => !agendaSides.includes(id)) } : full;
   const { armed, press } = useArm();
   // 登记翻开的支线：null 是没在登记，否则是勾上的任务。
   const [picking, setPicking] = useState<Set<string> | null>(null);
@@ -252,7 +256,7 @@ export function Journey(props: {
   const registered = progress.sideChoices ?? null;
   const chooser = progress.choicesBy ?? null;
   // 选关这一步可打的都没了（登记的打不了、或者能跳过的可选任务没有候选）也还没打完：还有人要选或跳过。
-  const finished = !activeRoomId && !chooser && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
+  const finished = !activeRoomId && !chooser && progress.next.length === 0 && agendaSides.length === 0 && progress.played.some((p) => p.status === "settled");
   const firstNext = stops.find((st) => !st.done);
   const mayStart = (!chooser || chooser === progress.you) && !hold;
   // 不能开任务时下一站写的话：整备没做完优先，其次是等对方选关。
@@ -399,6 +403,29 @@ export function Journey(props: {
             );
           })}
         </ul>
+      )}
+      {agendaSides.length > 0 && !activeRoomId && (
+        <section className="jr-agenda">
+          <p className="jr-note">
+            {sideName(book, "p1")}议程加进来的支线，由{sideName(book, "p2")}开房
+          </p>
+          <ul className="jr-choices">
+            {agendaSides.map((id) => (
+              <li key={id} className="jr-choice side">
+                <span className="jr-name" title={origName(scenario(id))}>
+                  {title(id)}
+                </span>
+                {progress.you === "p2" && !hold && !picking && (
+                  <span className="jr-act">
+                    <button className="story-quiet" disabled={busy || !scenario(id)} onClick={() => onStart(id)}>
+                      开始任务
+                    </button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {finished && <p className="jr-end">{progress.campaignWinner ? `战役结束，${sideName(book, progress.campaignWinner)}胜利` : "战役完成"}</p>}
     </section>

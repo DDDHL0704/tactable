@@ -216,6 +216,10 @@ export type CampaignStory = {
   you: Seat;
   packageVersion: number;
   heroes: CampaignHero[];
+  /** 指挥官议程加进来的支线：也在 next 里，但由英雄方（p2）开房；没有时不发。 */
+  agendaSideMissionIds?: string[] | null;
+  /** 已确认加入任务的议程牌（持有牌实例 ID），只含本座位看得到的。 */
+  resolvedAgendaCardIds?: string[] | null;
 };
 
 /**

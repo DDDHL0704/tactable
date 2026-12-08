@@ -407,6 +407,8 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
                   busy={busy}
                   onSell={(ownedCardId) => void prepare("sell", { ownedCardId })}
                   onAdjust={(body: AdjustBody) => prepare("adjust", body)}
+                  resolved={campaign.story?.resolvedAgendaCardIds}
+                  onResolve={seat === "p1" && you === "p1" && !active && !campaign.story?.campaignWinner ? (ownedCardId) => void prepare("resolve-agenda", { ownedCardId }) : undefined}
                 />
               )}
               <SideEditor

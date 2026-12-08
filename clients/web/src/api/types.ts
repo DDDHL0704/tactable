@@ -93,6 +93,8 @@ export type CardPreparation = {
   sellUnpriced?: boolean | null;
   agendaKind?: "secret" | "ongoing" | "sideMission" | "forcedMission" | null;
   missionId?: string | null;
+  /** 只用于部署选择的奖励，开任务时不上桌。 */
+  deploymentOnly?: boolean | null;
 };
 export type TokenDef = {
   id: string;
@@ -179,7 +181,8 @@ export type Token = {
   health?: number | null;
   damage?: number;
 };
-export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean };
+/** ownedCardId：开任务时按战役持有牌自动摆上的实例，指向存档里那张牌。 */
+export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; ownedCardId?: string | null };
 export type Zone = {
   id: string;
   owner: Seat | null;

@@ -26,7 +26,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName } from "../campaign/story";
-import { CardArea } from "./CardArea";
+import { CardArea, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, origName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
@@ -184,6 +184,27 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     }
   };
 
+  /**
+   * 战役议程（公开、移出）带存档版本。战役页在别处改过存档时，桌面上的版本还是旧的：服务器拒绝并给最新存档，
+   * 这里记下最新版本，提示一句，玩家再点一次就用新版本提交。
+   */
+  const agendaVersion = useRef(0);
+  const agenda = async (ownedCardId: string, action: AgendaAction) => {
+    const campaignVersion = Math.max(live.campaignVersion ?? 0, agendaVersion.current);
+    try {
+      const r = await actions.do({ type: "campaign.useAgenda", campaignVersion, ownedCardId, action });
+      if (r.ok) return;
+      if (r.code === "campaign_version_conflict" && r.campaign) {
+        agendaVersion.current = r.campaign.version ?? agendaVersion.current;
+        const kept = r.campaign.ownedCards?.some((o) => o.id === ownedCardId);
+        setError(kept ? "战役存档刚在别处更新过，已换成最新版本，再点一次即可" : "战役存档已更新，这张议程已经不在存档里");
+      } else setError(r.error ?? "操作没有成功");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const onAgenda = live.campaignId ? agenda : undefined;
+
   useEffect(() => {
     if (!targeting) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTargeting(null);
@@ -257,7 +278,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         threeD={threeD}
         onThreeD={toggle3d}
       />
-      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} story={<StoryControls view={live} pkg={pkg} actions={actions} />} />
+      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} story={<StoryControls view={live} pkg={pkg} actions={actions} />} />
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
@@ -404,7 +425,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         )}
       </main>
       <aside className="right">
-        <SeatPanel view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} />
+        <SeatPanel view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
         <Log view={view} onChat={actions.chat} />
       </aside>
     </div>
@@ -598,6 +619,7 @@ function SeatPanel(p: {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   run: Run;
+  onAgenda?: (ownedCardId: string, action: AgendaAction) => void;
   /** 战役剧本放在本方侧栏里的东西（指挥官的待触发事件），在单位卡上面。 */
   story?: ReactNode;
 }) {
@@ -665,7 +687,7 @@ function SeatPanel(p: {
           </div>
         ))}
       <SeatTrackers view={view} seat={seat} run={p.run} />
-      <CardArea view={view} pkg={pkg} seat={seat} run={p.run} />
+      <CardArea view={view} pkg={pkg} seat={seat} run={p.run} onAgenda={p.onAgenda} />
       {planning && deck && (
         <PlanBuilder
           pkg={pkg}
