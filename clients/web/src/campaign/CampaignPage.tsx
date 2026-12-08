@@ -1,50 +1,131 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api/rest";
-import type { Campaign, CampaignSides, CampaignTask, ContentPackage, Seat } from "../api/types";
+import { api, ApiError, conflictCampaign } from "../api/rest";
+import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
 import { sideName } from "./story";
 
+const SEATS: Seat[] = ["p1", "p2"];
+/** 两个人各开一页，对方开任务、结算、改资料都要自己冒出来；存档很小，几秒读一次就够。 */
+const POLL_MS = 4000;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** 草稿和它依据的存档。base 是开始改时存档的样子，用来分清哪部分是自己改的。 */
+type Edit = { name: string; sides: CampaignSides; base: { name: string; sides: CampaignSides } };
+const fresh = (c: Campaign): Edit => ({ name: c.name, sides: c.sides, base: { name: c.name, sides: c.sides } });
+/** 对方在自己改着的那一方上动过的地方（比如结算了任务），按座位记下改了什么。 */
+type Clash = Partial<Record<Seat, string[]>>;
+
+/**
+ * 把草稿挪到最新存档上：自己没动的部分跟着最新的走，动过的留着。
+ * 动过的一方在存档里也被改了，就记进 clash，草稿照留、base 换成最新的，玩家核对完再存一次就按自己的存。
+ */
+function rebase(e: Edit, c: Campaign): { edit: Edit; clash: Clash } {
+  const clash: Clash = {};
+  const sides = { ...e.sides };
+  for (const seat of SEATS) {
+    if (same(e.sides[seat], e.base.sides[seat])) sides[seat] = c.sides[seat];
+    else if (!same(c.sides[seat], e.base.sides[seat])) clash[seat] = sideChanges(e.base.sides[seat], c.sides[seat]);
+  }
+  return { edit: { name: e.name === e.base.name ? c.name : e.name, sides, base: { name: c.name, sides: c.sides } }, clash };
+}
+
 /**
  * 战役存档页：两方资料（任务之间可以改）、开下一个任务、任务记录。
  * 任务进行中时资料只读，结算在桌面上做。
- * 按故事书走的战役，开任务的地方换成任务旅程，两方用书里的叫法。
+ * 按故事书走的战役，开任务的地方换成任务旅程，两方用书里的叫法，每人只改自己这一方。
+ * 页面开着时几秒读一次存档，对方开了任务或改了资料会自己更新；没存的草稿不被冲掉。
+ * 还没入座的人打开链接会被后端挡住（403），这时等对方开任务，房间一出现就给进房间的按钮。
  */
 export function CampaignPage({ campaignId }: { campaignId: string }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
-  const [draft, setDraft] = useState<{ name: string; sides: CampaignSides } | null>(null);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [clash, setClash] = useState<Clash>({});
+  // 读存档被挡住时是这个战役正开着的房间（可能还没有），否则是 null。
+  const [waiting, setWaiting] = useState<RoomSummary[] | null>(null);
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
   const [scenarioId, setScenarioId] = useState("");
   const [busy, setBusy] = useState(false);
   // 连点"开始任务"会建出两个房间；busy 要等重渲染，用 ref 当场挡住。
   const lock = useRef(false);
+  // 本页每写一次加一；写之前发出的轮询结果作废，免得把刚存的又盖回旧的。
+  const epoch = useRef(0);
+  // 轮询在定时器里跑，读当前的存档和草稿要走 ref。
+  const now = useRef({ campaign, edit });
+  now.current = { campaign, edit };
   // 只放出错信息；保存成功看按钮上的"已保存"。
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
 
+  /** 收下一份最新存档：草稿按 rebase 跟上，对方动了自己正改着的那一方就标出来。 */
+  const adopt = (c: Campaign) => {
+    const cur = now.current;
+    setWaiting(null);
+    if (cur.campaign && same(c, cur.campaign)) return;
+    setCampaign(c);
+    if (!cur.edit) return setEdit(fresh(c));
+    const r = rebase(cur.edit, c);
+    setEdit(r.edit);
+    if (Object.keys(r.clash).length) setClash((k) => ({ ...k, ...r.clash }));
+  };
+  const adoptRef = useRef(adopt);
+  adoptRef.current = adopt;
+
   useEffect(() => {
-    api.campaign(campaignId).then(
-      (c) => {
-        setCampaign(c);
-        setDraft({ name: c.name, sides: c.sides });
-        api.package(c.packageId).then((p) => {
-          setPkg(p);
-          setScenarioId(p.scenarios[0]?.id ?? "");
-        }, (e) => setNotice({ text: e.message, bad: true }));
-      },
-      (e) => setNotice({ text: `读不到战役：${e.message}`, bad: true }),
-    );
+    let live = true;
+    const tick = async () => {
+      if (document.hidden || lock.current) return;
+      const at = epoch.current;
+      try {
+        const c = await api.campaign(campaignId);
+        if (live && at === epoch.current && !lock.current) adoptRef.current(c);
+      } catch (e) {
+        if (!live) return;
+        if (e instanceof ApiError && e.status === 403) {
+          // 还没入座：首次绑定发生在对方开的任务房间里入座时（契约第 11 节），这里只能等房间出现。
+          const rooms = await api.rooms().catch(() => null);
+          if (live) setWaiting((w) => (rooms ? rooms.filter((r) => r.campaignId === campaignId) : (w ?? [])));
+        } else if (!now.current.campaign) setNotice({ text: `读不到战役：${e instanceof Error ? e.message : String(e)}`, bad: true });
+        // 读到过以后偶尔读不到（断网一下）不提示，下一轮再读。
+      }
+    };
+    void tick();
+    const timer = setInterval(() => void tick(), POLL_MS);
+    const wake = () => void tick();
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("focus", wake);
+    };
   }, [campaignId]);
+
+  const packageId = campaign?.packageId;
+  useEffect(() => {
+    if (!packageId) return;
+    api.package(packageId).then(
+      (p) => {
+        setPkg(p);
+        setScenarioId(p.scenarios[0]?.id ?? "");
+      },
+      (e) => setNotice({ text: e.message, bad: true }),
+    );
+  }, [packageId]);
 
   const book = campaign?.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
   useSeatPalette(book);
 
-  if (!campaign || !draft) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
+  if (waiting) return <JoinWait rooms={waiting} />;
+  if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
+  // 故事书战役两方各是一个人，只改自己这一方；对方那一方跟着存档走。
+  const you = campaign.story?.you ?? null;
   const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
-  const dirty = JSON.stringify(draft) !== JSON.stringify({ name: campaign.name, sides: campaign.sides });
+  const dirty = edit.name !== edit.base.name || !same(edit.sides, edit.base.sides);
   // 任务记录：最新的在上面。跳过的可选任务按 afterTasks（跳过时已有几条记录）插到对应位置。
   type HistoryItem = { kind: "task"; task: CampaignTask } | { kind: "skip"; stepId: string; by: Seat };
   const history: HistoryItem[] = [];
@@ -63,28 +144,70 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
   const guard = async (f: () => Promise<void>) => {
     if (lock.current) return;
     lock.current = true;
+    epoch.current++;
     setBusy(true);
     try {
       await f();
     } catch (e) {
+      // 版本冲突的回应里带着最新存档，先收下再提示后端的原话。
+      const latest = conflictCampaign(e);
+      if (latest) adopt(latest);
       setNotice({ text: e instanceof Error ? e.message : String(e), bad: true });
     } finally {
       lock.current = false;
       setBusy(false);
     }
   };
+  /**
+   * 存草稿：先读一次最新存档，只把自己动过的部分换上去，带上读到的版本（契约第 12 节）。
+   * 对方刚好也动了自己改着的那一方就先不存，标出来让玩家核对；读完到写入之间又被改了（409）就按新的再合一次。
+   */
+  const persist = async (): Promise<Campaign | null> => {
+    let e = now.current.edit!;
+    let latest = await api.campaign(campaign.id);
+    for (let tries = 0; tries < 3; tries++) {
+      const r = rebase(e, latest);
+      if (Object.keys(r.clash).length) {
+        setCampaign(latest);
+        setEdit(r.edit);
+        setClash((k) => ({ ...k, ...r.clash }));
+        setNotice({ text: "存档刚被改过，核对后再保存", bad: true });
+        return null;
+      }
+      try {
+        return await api.saveCampaign(campaign.id, { name: r.edit.name.trim() || latest.name, sides: cleanSides(r.edit.sides), version: latest.version });
+      } catch (err) {
+        const fresher = conflictCampaign(err);
+        if (!fresher) throw err;
+        e = r.edit;
+        latest = fresher;
+      }
+    }
+    throw new Error("存档一直在变，稍后再存");
+  };
+  const saved = (c: Campaign) => {
+    setCampaign(c);
+    setEdit(fresh(c));
+    setClash({});
+    setNotice(null);
+  };
   const save = () =>
     guard(async () => {
-      const c = await api.saveCampaign(campaign.id, { name: draft.name.trim() || campaign.name, sides: cleanSides(draft.sides) });
-      setCampaign(c);
-      setDraft({ name: c.name, sides: c.sides });
-      setNotice(null);
+      const c = await persist();
+      if (c) saved(c);
     });
   const start = (sid: string, missionId?: string) =>
     guard(async () => {
       // 没保存的资料先存上，任务开始时后端会记下这一刻的资料。
-      if (dirty) await api.saveCampaign(campaign.id, { name: draft.name.trim() || campaign.name, sides: cleanSides(draft.sides) });
-      const r = await api.createRoom({ name: `${draft.name.trim() || campaign.name} · ${scenarioName(sid)}`, mode: "campaign", packageId: campaign.packageId, scenarioId: sid, campaignId: campaign.id, missionId });
+      let version = campaign.version;
+      if (dirty) {
+        const c = await persist();
+        if (!c) return;
+        saved(c);
+        version = c.version;
+      }
+      const name = `${edit.name.trim() || campaign.name} · ${scenarioName(sid)}`;
+      const r = await api.createRoom({ name, mode: "campaign", packageId: campaign.packageId, scenarioId: sid, campaignId: campaign.id, missionId, version });
       location.hash = `#/room/${encodeURIComponent(r.roomId)}`;
     });
   const startMission = (missionId: string) => {
@@ -95,33 +218,35 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
     if (!confirm("放弃这次任务？房间会归档，存档资料保持任务开始时的样子。")) return;
     void guard(async () => {
       await api.archiveRoom(campaign.activeRoomId!);
-      const c = await api.campaign(campaign.id);
-      setCampaign(c);
-      setDraft({ name: c.name, sides: c.sides });
+      adopt(await api.campaign(campaign.id));
     });
   };
   // 跳过失败（409 流程已推进、有房间在打、强制任务没清完；403 座位不对）：提示后端的原话，再按最新存档重画。
   const skip = (stepId: string) =>
     void guard(async () => {
       try {
-        setCampaign(await api.skipStep(campaign.id, stepId));
+        adopt(await api.skipStep(campaign.id, stepId, campaign.version));
         setNotice(null);
       } catch (e) {
-        setCampaign(await api.campaign(campaign.id));
+        if (!conflictCampaign(e)) adopt(await api.campaign(campaign.id));
         throw e;
       }
     });
   const registerChoices = (missionIds: string[]) =>
     void guard(async () => {
-      const c = await api.sideChoices(campaign.id, missionIds);
-      setCampaign(c);
+      adopt(await api.sideChoices(campaign.id, missionIds, campaign.version));
     });
   const remove = () => {
     if (!confirm(`删除战役「${campaign.name}」和全部任务记录？删掉后找不回来。`)) return;
     void guard(async () => {
-      await api.deleteCampaign(campaign.id);
+      await api.deleteCampaign(campaign.id, campaign.version);
       location.hash = "#/";
     });
+  };
+  // 放弃自己这一方的改动，换回现在存的。
+  const takeSaved = (seat: Seat) => {
+    setEdit({ ...edit, sides: { ...edit.sides, [seat]: edit.base.sides[seat] } });
+    setClash(({ [seat]: _, ...rest }) => rest);
   };
 
   return (
@@ -130,7 +255,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
         <a className="ed-back" href="#/" title="回大厅" onClick={(e) => dirty && !confirm("还有没保存的改动，确定离开？") && e.preventDefault()}>
           ←
         </a>
-        <input className="ed-title" value={draft.name} maxLength={40} disabled={active} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+        <input className="ed-title" value={edit.name} maxLength={40} disabled={active} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
         <span className="spacer" />
         {notice && <span className={notice.bad ? "cp-notice bad" : "cp-notice"}>{notice.text}</span>}
         {!active && (
@@ -191,12 +316,28 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
       )}
 
       <div className="cp-sides">
-        {(["p1", "p2"] as Seat[]).map((seat) => (
-          <section key={seat} className={`cp-side ${seat}`}>
-            <h3>{seatName(seat)}</h3>
-            <SideEditor side={draft.sides[seat]} readOnly={active} onChange={(s) => setDraft({ ...draft, sides: { ...draft.sides, [seat]: s } })} />
-          </section>
-        ))}
+        {SEATS.map((seat) => {
+          // 自己改着的这一方在存档里也被改了：写出改了什么，草稿照留，可以换回现在存的。
+          const changed = clash[seat] && !same(edit.sides[seat], edit.base.sides[seat]) ? clash[seat] : null;
+          return (
+            <section key={seat} className={`cp-side ${seat}`}>
+              <h3>{seatName(seat)}</h3>
+              {changed && (
+                <p className="cp-clash">
+                  <span>刚被改过：{changed.length ? changed.join("，") : "资料有变"}</span>
+                  <button className="ghost" onClick={() => takeSaved(seat)}>
+                    用现在存的
+                  </button>
+                </p>
+              )}
+              <SideEditor
+                side={edit.sides[seat]}
+                readOnly={active || (you !== null && seat !== you)}
+                onChange={(s) => setEdit({ ...edit, sides: { ...edit.sides, [seat]: s } })}
+              />
+            </section>
+          );
+        })}
       </div>
 
       {history.length > 0 && (
@@ -241,6 +382,36 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
           删除战役
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * 还没入座的人打开战役链接：后端只给入座的两个人看存档，第二个人要在对方开的任务房间里入座才算加入。
+ * 所以这里等房间出现（外面几秒读一次），出现了就给进房间的按钮；入座以后这页自己就能打开。
+ */
+function JoinWait({ rooms }: { rooms: RoomSummary[] }) {
+  return (
+    <div className="campaign-page">
+      <header className="cp-bar">
+        <a className="ed-back" href="#/" title="回大厅">
+          ←
+        </a>
+      </header>
+      <section className="cp-join">
+        {rooms.length === 0 ? (
+          <p>
+            <span className="cp-live" />
+            这个战役还没有你的座位。对方开了任务，这里会出现房间，进去入座就加入了。
+          </p>
+        ) : (
+          rooms.map((r) => (
+            <a key={r.roomId} className="button primary" href={`#/room/${encodeURIComponent(r.roomId)}`}>
+              进房间入座：{r.name}
+            </a>
+          ))
+        )}
+      </section>
     </div>
   );
 }

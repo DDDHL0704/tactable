@@ -2138,6 +2138,51 @@ a.button.primary {
   background: var(--panel);
   border: 1px solid var(--line);
 }
+/* 没入座的人打开战役链接时：一句话等房间，房间出现后换成进房间的按钮。 */
+.cp-join {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.cp-join p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+.cp-join .cp-live {
+  animation: cp-wait 1.6s ease-in-out infinite;
+}
+@keyframes cp-wait {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-join .cp-live {
+    animation: none;
+  }
+}
+/* 自己改着的一方在存档里也被改了：写出改了什么，旁边给换回现在存的。 */
+.cp-clash {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.cp-clash span {
+  flex: 1;
+}
 .cp-sides {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));

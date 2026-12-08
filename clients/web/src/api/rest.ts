@@ -1,18 +1,33 @@
 import { getIdentity } from "../identity";
 import type { Campaign, CampaignSides, CampaignSummary, ContentPackage, Mode, NewCampaign, PackageSummary, Plan, RoomSummary } from "./types";
 
+/** 后端的错误：message 是给人看的那句话，另外留着状态码和响应体（存档版本冲突时里面带最新存档）。 */
+export class ApiError extends Error {
+  status: number;
+  body: { error?: string; code?: string; campaign?: Campaign } | null;
+  constructor(message: string, status: number, body: ApiError["body"]) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** 存档版本冲突时后端给的最新存档；别的错误返回 null。 */
+export const conflictCampaign = (e: unknown): Campaign | null =>
+  e instanceof ApiError && e.status === 409 && e.body?.code === "campaign_version_conflict" ? (e.body.campaign ?? null) : null;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
     // 后端的业务错误是 {error: "中文短句"}，取出来直接给人看。
     const text = await res.text().catch(() => "");
-    let message = text;
+    let body: ApiError["body"] = null;
     try {
-      message = (JSON.parse(text) as { error?: string }).error ?? text;
+      body = JSON.parse(text) as ApiError["body"];
     } catch {
       // 不是 JSON 就原样显示
     }
-    throw new Error(message || `${res.status} ${res.statusText}`);
+    throw new ApiError(body?.error ?? (text || `${res.status} ${res.statusText}`), res.status, body);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
@@ -46,20 +61,23 @@ export const api = {
   },
   rooms: () => request<RoomSummary[]>("/api/rooms"),
   /** 故事书战役开房要认人：后端按存档绑定的座位检查谁能选关。 */
-  createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string; missionId?: string }) =>
+  createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string; missionId?: string; version?: number }) =>
     request<{ roomId: string; code: string }>("/api/rooms", player(json(body))),
   archiveRoom: (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}/archive`, player({ method: "POST" })),
 
   // 故事书战役只对绑定了座位的两个人可见，所以存档接口一律带 playerId。
+  // 写存档的接口带上读到的 version（后端还没有版本时是 undefined，JSON 里就不出现）；被别人先改了返回 409。
   campaigns: () => request<CampaignSummary[]>("/api/campaigns", player()),
   campaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, player()),
   createCampaign: (body: NewCampaign) => request<Campaign>("/api/campaigns", player(json(body))),
-  saveCampaign: (id: string, body: { name: string; sides: CampaignSides }) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, player(json(body, "PUT"))),
-  deleteCampaign: (id: string) => request<void>(`/api/campaigns/${encodeURIComponent(id)}`, player({ method: "DELETE" })),
+  saveCampaign: (id: string, body: { name: string; sides: CampaignSides; version?: number }) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, player(json(body, "PUT"))),
+  deleteCampaign: (id: string, version?: number) =>
+    request<void>(`/api/campaigns/${encodeURIComponent(id)}`, player({ method: "DELETE", headers: version === undefined ? {} : { "If-Match": `"${version}"` } })),
   /** 选关前登记翻开的支线候选，下一步只在这几个里选。 */
-  sideChoices: (id: string, missionIds: string[]) =>
-    request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/side-choices`, player(json({ missionIds }, "PUT"))),
-  skipStep: (id: string, stepId: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/skip`, player(json({ stepId }))),
+  sideChoices: (id: string, missionIds: string[], version?: number) =>
+    request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/side-choices`, player(json({ missionIds, version }, "PUT"))),
+  skipStep: (id: string, stepId: string, version?: number) =>
+    request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/skip`, player(json({ stepId, version }))),
 
   plans: (packageId: string) => request<Plan[]>(`/api/plans?packageId=${encodeURIComponent(packageId)}`, player()),
   savePlan: (plan: Plan) => {
