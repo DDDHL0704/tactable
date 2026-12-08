@@ -20,6 +20,7 @@ internal static class StoryValidation
                 && mission.Kind is "intro" or "story" or "side" or "forced" or "finale"),
                 $"故事书 {book.Id} 有无效的任务或场景");
             var flow = book.Flow!;
+            Require(book.Opening is null || ValidText(book.Opening.Text), $"故事书 {book.Id} 的开场正文无效");
             var steps = Ids(flow.Steps, step => step.Id);
             Require(steps.Contains(flow.Start), $"故事书 {book.Id} 找不到起始节点");
             foreach (var step in flow.Steps)
@@ -52,8 +53,29 @@ internal static class StoryValidation
         var tokens = package.Tokens.Select(token => token.Id).ToHashSet();
         var conditions = package.Conditions.Select(condition => condition.Id).ToHashSet();
         var cards = package.Cards.Select(card => card.Id).ToHashSet();
-        foreach (var scenario in scenarios.Values)
-            new ScriptValidation(scenario, maps[scenario.MapId], units, tokens, conditions, cards, books).Validate();
+        var validators = scenarios.ToDictionary(pair => pair.Key, pair =>
+            new ScriptValidation(pair.Value, maps[pair.Value.MapId], units, tokens, conditions, cards, books));
+        foreach (var validator in validators.Values)
+            validator.Validate();
+        foreach (var book in package.Storybooks)
+        {
+            var flow = book.Flow!;
+            foreach (var step in flow.Steps)
+            {
+                var missions = step.Kind == "mission" ? [step.MissionId!] : step.MissionIds!;
+                foreach (var mission in book.Missions.Where(item => missions.Contains(item.Id)))
+                {
+                    var validator = validators[mission.ScenarioId];
+                    if (step.Id == flow.Start)
+                        validator.ValidateRewards(book.Opening?.Rewards);
+                    foreach (var (id, route) in step.ByResult ?? [])
+                    {
+                        if (scenarios[mission.ScenarioId].Script!.Results.Any(result => result.Id == id))
+                            validator.ValidateRewards(route.Rewards);
+                    }
+                }
+            }
+        }
     }
 
     internal static bool IsSeat(string? value) => value is "p1" or "p2";
@@ -146,9 +168,11 @@ internal static class StoryValidation
             CheckEventCycles();
         }
 
-        private void ValidateRewards(Reward[]? rewards) =>
+        public void ValidateRewards(Reward[]? rewards) =>
             Require((rewards ?? []).All(reward => reward is not null && IsSeat(reward.Seat)
+                && !string.IsNullOrWhiteSpace(reward.Name)
                 && reward.Kind is "value" or "item" or "note"
+                && (reward.Kind == "note" || reward.Amount is not null)
                 && (reward.CardDefId is null || cards.Contains(reward.CardDefId))
                 && reward.Unit is null or "fixed" or "perHero" or "eachHero" or "perTrackerStep"
                 && (reward.Unit != "perTrackerStep" || reward.Step > 0 && reward.TrackerId is not null && trackers.Contains(reward.TrackerId))

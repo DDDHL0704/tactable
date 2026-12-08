@@ -53,7 +53,7 @@ internal sealed partial class RoomService
                 board = JsonSerializer.Deserialize<BoardState>(
                     JsonSerializer.SerializeToUtf8Bytes(previous, Database.Json), Database.Json)!;
                 if (board.Story is not null)
-                    engine = new(room, board, room.Seq + 1);
+                    engine = new(room, board, room.Seq + 1, campaigns.CampaignForRoom(room));
                 (text, audience) = ApplyOperation(room, board, seat, client, type, input, engine);
 
             }
@@ -171,7 +171,7 @@ internal sealed partial class RoomService
     {
         if (room.CampaignId is null)
             return new TableResult(false, "房间未关联战役存档");
-        if (room.MissionId is not null)
+        if (room.MissionId is not null && room.Board.Story?.ResultId is null)
             return new TableResult(false, "任务结束后才能结算");
 
         CampaignSides? sides;
@@ -187,6 +187,14 @@ internal sealed partial class RoomService
 
         if (!CampaignValidation.ValidSides(sides))
             return new TableResult(false, "请填写双方有效的数值和物品");
+
+        if (room.Board.Story is { ResultId: { } resultId, Resolution: null } story)
+        {
+            // 升级前已经结束的剧本房间也能继续确认结算。
+            var board = room.Board with { Story = story with { } };
+            board.Story!.Resolution = new StoryEngine(room, board, room.Seq, campaigns.CampaignForRoom(room)).Resolve(resultId);
+            room = room with { Board = board };
+        }
 
         const string operation = "campaign.settle";
         room = RecordOperation(room with { CampaignTaskStatus = RoomState.SettledTask }, seat, "结算战役任务");

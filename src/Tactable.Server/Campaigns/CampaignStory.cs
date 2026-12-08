@@ -14,6 +14,7 @@ internal sealed record CampaignStory(
     public ForcedMission[] Forced { get; init; } = [];
     public string? ActiveMissionId { get; init; }
     public string? CampaignWinner { get; init; }
+    public string? PendingWinner { get; init; }
 
     [JsonIgnore]
     public Storybook Book => Package.Storybooks.Single(book => book.Id == StorybookId);
