@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
 import { figureNo, zhName } from "./labels";
@@ -155,6 +155,9 @@ export function MapView(props: MapViewProps) {
   };
 
   const dragging = drag.current && drag.current.kind !== "pan" ? drag.current.id : null;
+  // 大单位先画，小棋子叠在上面也看得见、点得到；同格的小棋子按 stackLayout 散开。
+  const byArea = useMemo(() => [...props.figures].sort((a, b) => b.w * b.h - a.w * a.h), [props.figures]);
+  const stack = useMemo(() => stackLayout(props.figures), [props.figures]);
   const showMarks = !artMode || props.overlay;
 
   return (
@@ -195,7 +198,7 @@ export function MapView(props: MapViewProps) {
           {props.tokens.map((t) => (
             <TokenMark key={t.id} token={t} def={t.defId ? props.tokenDefs.get(t.defId) : undefined} faded={dragging === t.id} />
           ))}
-          {props.figures.map((f) =>
+          {byArea.map((f) =>
             f.x === null || f.y === null || f.defeated ? null : (
               <FigureMark
                 key={f.id}
@@ -205,6 +208,7 @@ export function MapView(props: MapViewProps) {
                 activated={props.groupsActivated.has(f.groupId)}
                 selected={props.selectedId === f.id}
                 faded={dragging === f.id}
+                place={stack.get(f.id)}
               />
             ),
           )}
@@ -478,6 +482,31 @@ function hpColor(ratio: number) {
   return "var(--hp-low)";
 }
 
+/**
+ * 同一格上叠着的 1×1 棋子（开放落点允许叠放）：缩小后在格子里散开，每个都看得见、点得到。
+ * 返回要挪的棋子相对格子中心的偏移和缩放（格子单位），没叠的不在表里。2D、3D 共用。
+ */
+export function stackLayout(figures: Figure[]) {
+  const cells = new Map<string, Figure[]>();
+  for (const f of figures) {
+    if (f.x === null || f.y === null || f.defeated || f.w !== 1 || f.h !== 1) continue;
+    const key = `${f.x},${f.y}`;
+    cells.set(key, [...(cells.get(key) ?? []), f]);
+  }
+  const out = new Map<string, { dx: number; dy: number; s: number }>();
+  for (const group of cells.values()) {
+    if (group.length === 2) {
+      // 两个沿对角线错开，比左右并排留得大一点。
+      out.set(group[0].id, { dx: -0.2, dy: -0.2, s: 0.6 });
+      out.set(group[1].id, { dx: 0.2, dy: 0.2, s: 0.6 });
+    } else if (group.length > 2) {
+      const n = Math.ceil(Math.sqrt(group.length));
+      group.forEach((f, i) => out.set(f.id, { dx: ((i % n) + 0.5) / n - 0.5, dy: (Math.floor(i / n) + 0.5) / n - 0.5, s: 1.1 / n }));
+    }
+  }
+  return out;
+}
+
 function FigureMark(p: {
   figure: Figure;
   unit: UnitDef | undefined;
@@ -485,6 +514,8 @@ function FigureMark(p: {
   activated: boolean;
   selected: boolean;
   faded: boolean;
+  /** 同格叠放时的偏移和缩放（见 stackLayout）。 */
+  place?: { dx: number; dy: number; s: number };
 }) {
   const f = p.figure;
   const w = f.w * CELL;
@@ -504,8 +535,10 @@ function FigureMark(p: {
     : { el: "rect" as const, attrs: { x: cx - w / 2 + 6, y: cy - h / 2 + 6, width: w - 12, height: h - 12, rx: 10 } };
   const Base = (extra: React.SVGProps<SVGCircleElement & SVGRectElement>) =>
     base.el === "circle" ? <circle {...base.attrs} {...extra} /> : <rect {...base.attrs} {...extra} />;
+  const pl = p.place;
+  const transform = pl ? `translate(${cx + pl.dx * CELL} ${cy + pl.dy * CELL}) scale(${pl.s}) translate(${-cx} ${-cy})` : undefined;
   return (
-    <g className={cls} data-figure={f.id}>
+    <g className={cls} data-figure={f.id} transform={transform}>
       <ellipse className="figure-shadow" cx={cx + 2} cy={cy + 5} rx={round ? r + 2 : w / 2 - 4} ry={round ? r : h / 2 - 6} />
       {p.selected && round && <circle className="select-ring" cx={cx} cy={cy} r={r + 8} />}
       <Base className="figure-base" fill={`url(#g-base-${f.owner})`} />

@@ -6,7 +6,7 @@ import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, To
 import { IconRecenter } from "../ui/icons";
 import { figureNo, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { edgeSegment, isVoid, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
+import { edgeSegment, isVoid, stackLayout, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
 
 /*
  * 3D 桌面：板块图平铺成桌面，单位和标记物用内容包里的 glTF 模型立在上面，没有模型的贴图代替。
@@ -232,6 +232,7 @@ class Board3D {
   private map: MapDef | null = null;
   /** 从侧栏备战区拖棋子进来时，React 外壳打开这个开关，部署区跟着显示。 */
   externalDrag = false;
+  private stack = new Map<string, { dx: number; dy: number; s: number }>();
 
   constructor(
     private box: HTMLDivElement,
@@ -503,6 +504,8 @@ class Board3D {
   setPieces(p: MapViewProps) {
     const alive = new Set<string>();
     const colors = seatColors(this.box);
+    // 同格叠放的棋子和 2D 一样缩小散开；选中环跟着用（setMarks）。
+    this.stack = stackLayout(p.figures);
     for (const f of p.figures) {
       if (f.x === null || f.y === null) continue;
       const unit = p.units.get(f.unitDefId);
@@ -519,7 +522,9 @@ class Board3D {
         this.pieceKeys.set(f.id, key);
         this.pieceLayer.add(g);
       }
-      if (this.down?.pick?.id !== f.id) g.position.set(f.x + f.w / 2, FLOOR, f.y + f.h / 2);
+      const st = this.stack.get(f.id);
+      if (this.down?.pick?.id !== f.id) g.position.set(f.x + f.w / 2 + (st?.dx ?? 0), FLOOR, f.y + f.h / 2 + (st?.dy ?? 0));
+      g.scale.setScalar(st?.s ?? 1);
     }
     for (const t of p.tokens) {
       const def = t.defId ? p.tokenDefs.get(t.defId) : undefined;
@@ -653,8 +658,10 @@ class Board3D {
       const r = Math.min(sel.w, sel.h) * 0.5;
       const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.12, 48), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.95, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
-      ring.scale.set(sel.w / Math.min(sel.w, sel.h), sel.h / Math.min(sel.w, sel.h), 1);
-      ring.position.set(sel.x! + sel.w / 2, 0.065, sel.y! + sel.h / 2);
+      const st = this.stack.get(sel.id);
+      const k = st?.s ?? 1;
+      ring.scale.set((k * sel.w) / Math.min(sel.w, sel.h), (k * sel.h) / Math.min(sel.w, sel.h), 1);
+      ring.position.set(sel.x! + sel.w / 2 + (st?.dx ?? 0), 0.065, sel.y! + sel.h / 2 + (st?.dy ?? 0));
       this.markLayer.add(ring);
     }
   }
