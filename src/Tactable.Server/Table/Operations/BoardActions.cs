@@ -149,11 +149,43 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
 
         var adjusted = ApplyFigureAdjustment(figure, input.OptionalInt("damage") ?? 0, input.OptionalInt("strain") ?? 0, added, removed, flags);
         board.Figures[index] = adjusted;
-        return $"调整 {figure.Label}，伤害 {figure.Damage} → {adjusted.Damage}，体力 {figure.Strain} → {adjusted.Strain}"
-            + (added.Length == 0 ? "" : $"，添加状态 {ConditionNames(added)}")
-            + (removed.Length == 0 ? "" : $"，移除状态 {ConditionNames(removed)}")
-            + (flagChanges.ValueKind != JsonValueKind.Object ? "" : $"，标记 {string.Join("、",
-                flagChanges.EnumerateObject().Select(flag => $"{flag.Name}={flag.Value}"))}");
+        var changes = new List<string> { $"调整 {figure.Label}" };
+        if (adjusted.Damage != figure.Damage)
+            changes.Add($"伤害 {figure.Damage} → {adjusted.Damage}");
+        if (adjusted.Strain != figure.Strain)
+            changes.Add($"疲劳 {figure.Strain} → {adjusted.Strain}");
+
+        var addedConditions = adjusted.Conditions.Except(figure.Conditions).ToArray();
+        var removedConditions = figure.Conditions.Except(adjusted.Conditions).ToArray();
+        if (addedConditions.Length > 0)
+            changes.Add($"添加状态 {ConditionNames(addedConditions)}");
+        if (removedConditions.Length > 0)
+            changes.Add($"移除状态 {ConditionNames(removedConditions)}");
+
+        var otherFlags = new List<string>();
+        foreach (var (name, value) in flags)
+        {
+            var existed = figure.Flags.TryGetValue(name, out var previousValue);
+            if (value == previousValue && (existed || name is "wounded" or "withdrawn"))
+                continue;
+
+            switch (name)
+            {
+                case "wounded":
+                    changes.Add(value ? "负伤" : "取消负伤");
+                    break;
+                case "withdrawn":
+                    changes.Add(value ? "退出任务" : "取消退出任务");
+                    break;
+                default:
+                    otherFlags.Add($"{name}={value}");
+                    break;
+            }
+        }
+        if (otherFlags.Count > 0)
+            changes.Add($"标记 {string.Join("、", otherFlags)}");
+
+        return string.Join("，", changes);
     }
 
     internal static FigureView ApplyFigureAdjustment(FigureView figure, int damage, int strain, string[] added,
