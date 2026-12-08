@@ -106,6 +106,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const t = setTimeout(() => setNotice(null), 5000);
     return () => clearTimeout(t);
   }, [notice]);
+  // 撤销到公开议程那一步：牌留在公开区（对方已经看过，后端有意不收回），日志只写“撤销第 N 步”。
+  // 按契约公开议程记“公开议程「牌名」”（前面是座位名）；新变成已撤销的有这种条目就提示，谁点的撤销双方都看到。进房时已撤销的不算。
+  const undoneReveals = live.log.filter((l) => l.undone && l.text.includes("公开议程「")).map((l) => l.seq);
+  const undoneKey = undoneReveals.join(",");
+  const knownUndone = useRef(new Set(undoneReveals));
+  useEffect(() => {
+    const fresh = undoneReveals.some((seq) => !knownUndone.current.has(seq));
+    knownUndone.current = new Set(undoneReveals);
+    if (fresh) setNotice("公开过的议程撤销后仍保持公开");
+  }, [undoneKey]); // undoneKey 就是这组序号，变了才比
   const [overlay, setOverlay] = useState(true);
   // 默认 3D；玩家切回过 2D 就记住。
   const [threeD, setThreeD] = useState(() => HAS_WEBGL && localStorage.getItem(THREE_D_KEY) !== "0");
