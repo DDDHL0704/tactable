@@ -15,6 +15,12 @@ export const IconSpeed = ({ size }: P) => (
   </svg>
 );
 
+export const IconStrain = ({ size }: P) => (
+  <svg {...box(size)}>
+    <path d="M9.2 1.5 3.5 9h4.1l-.9 5.5L12.5 7H8.4l.8-5.5Z" fill="currentColor" />
+  </svg>
+);
+
 export const IconRanged = ({ size }: P) => (
   <svg {...box(size)}>
     <circle cx="8" cy="8" r="5" stroke="currentColor" strokeWidth="1.5" />

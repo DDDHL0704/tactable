@@ -556,6 +556,10 @@ select {
 .st-speed svg {
   color: #7cc7a0;
 }
+.st-strain svg,
+.hp-control .strain svg {
+  color: #7fb2e5;
+}
 .st-attack svg {
   color: var(--accent);
 }
@@ -611,9 +615,17 @@ select {
   border-style: dashed;
   color: var(--muted);
 }
-.chip.defeated {
+.chip.defeated,
+.chip.withdrawn {
   text-decoration: line-through;
   opacity: 0.4;
+}
+/* 负伤的英雄：编号和血条换成警示色，双方在侧栏一眼能看出来 */
+.chip.wounded {
+  color: var(--danger);
+}
+.chip.wounded .chip-hp b {
+  background: var(--danger);
 }
 /* 激活灯：亮着表示本回合还没激活 */
 .activate {
@@ -1475,6 +1487,10 @@ button.initiative:hover {
 .hp-control b {
   font: 700 26px/1 var(--font-num);
 }
+/* 疲劳那组和生命隔开一点 */
+.hp-control > button + button {
+  margin-left: 10px;
+}
 .hp-control small {
   font: 600 13px var(--font-num);
   color: var(--muted);
@@ -1496,6 +1512,13 @@ button.initiative:hover {
   border-color: var(--c);
   color: var(--text);
   background: color-mix(in srgb, var(--c) 30%, transparent);
+}
+/* 负伤、退出任务排在状态前面，用警示色，和状态之间多空一点 */
+.cond.flag {
+  --c: var(--danger);
+}
+.cond.flag + .cond:not(.flag) {
+  margin-left: 8px;
 }
 .measure {
   font-size: 13px;

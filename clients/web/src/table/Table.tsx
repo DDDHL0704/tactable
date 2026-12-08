@@ -19,7 +19,7 @@ import type {
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
-import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconUndo } from "../ui/icons";
+import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconStrain, IconUndo } from "../ui/icons";
 import { SettleModal } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
@@ -506,6 +506,7 @@ function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
   );
 }
 
+/** health=false 时不显示生命和耐力：详情里另有可增减的计数。 */
 function UnitStats({ unit, pkg, health = true }: { unit: UnitDef; pkg: ContentPackage; health?: boolean }) {
   return (
     <div className="unit-stats">
@@ -513,6 +514,12 @@ function UnitStats({ unit, pkg, health = true }: { unit: UnitDef; pkg: ContentPa
         <span className="st-health" title="生命">
           <IconHeart size={12} />
           {unit.health}
+        </span>
+      )}
+      {health && unit.strain != null && (
+        <span className="st-strain" title="耐力">
+          <IconStrain size={12} />
+          {unit.strain}
         </span>
       )}
       <span className="st-speed" title="速度">
@@ -648,7 +655,16 @@ function UnitCard(p: {
             const f = p.view.figures.find((x) => x.id === id);
             if (!f) return null;
             const ratio = unit ? Math.max(0, unit.health - f.damage) / unit.health : 1;
-            const cls = ["chip", f.defeated && "defeated", f.x === null && !f.defeated && "reserve", p.selectedId === id && "selected"].filter(Boolean).join(" ");
+            const cls = [
+              "chip",
+              f.defeated && "defeated",
+              f.x === null && !f.defeated && "reserve",
+              f.flags.wounded && "wounded",
+              f.flags.withdrawn && "withdrawn",
+              p.selectedId === id && "selected",
+            ]
+              .filter(Boolean)
+              .join(" ");
             return (
               <button
                 key={id}
@@ -788,6 +804,10 @@ function Inspector(p: {
   const { figure, unit, pkg } = p;
   const adjust = (patch: Record<string, unknown>) => void p.run({ type: "figure.adjust", figureId: figure.id, ...patch });
   const hp = unit ? Math.max(0, unit.health - figure.damage) : null;
+  // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
+  const endurance = unit?.strain ?? null;
+  const wounded = Boolean(figure.flags.wounded);
+  const withdrawn = Boolean(figure.flags.withdrawn);
   const unitPeek = useUnitPeek();
   return (
     <section className={`inspector ${figure.owner}`}>
@@ -815,10 +835,36 @@ function Inspector(p: {
             <button onClick={() => adjust({ damage: -1 })} title="恢复 1 点">
               +
             </button>
+            {endurance !== null && (
+              <>
+                <button onClick={() => adjust({ strain: -1 })} disabled={figure.strain === 0} title="恢复 1 点疲劳">
+                  −
+                </button>
+                <span className="strain" title="疲劳 / 耐力">
+                  <IconStrain size={14} />
+                  <b>{figure.strain}</b>
+                  <small>/{endurance}</small>
+                </span>
+                <button onClick={() => adjust({ strain: 1 })} disabled={figure.strain >= endurance} title="受到 1 点疲劳">
+                  +
+                </button>
+              </>
+            )}
           </div>
         )}
+
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
         <div className="conditions">
+          {endurance !== null && (
+            <button className={wounded ? "cond flag on" : "cond flag"} aria-pressed={wounded} onClick={() => adjust({ flags: { wounded: !wounded } })}>
+              负伤
+            </button>
+          )}
+          {endurance !== null && (wounded || withdrawn) && (
+            <button className={withdrawn ? "cond flag on" : "cond flag"} aria-pressed={withdrawn} onClick={() => adjust({ flags: { withdrawn: !withdrawn } })}>
+              退出任务
+            </button>
+          )}
           {pkg.conditions.map((c) => {
             const on = figure.conditions.includes(c.id);
             return (
