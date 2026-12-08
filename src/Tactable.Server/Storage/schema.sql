@@ -17,6 +17,21 @@ CREATE TABLE IF NOT EXISTS rooms (
     snapshot TEXT NOT NULL
 );
 
+-- 开房时的内容包单独保存，桌面操作只更新 rooms.snapshot。
+CREATE TABLE IF NOT EXISTS room_packages (
+    room_id TEXT PRIMARY KEY REFERENCES rooms(id),
+    document TEXT NOT NULL
+);
+
+-- 把旧的活跃房间从内嵌快照升级，整个迁移可重复执行。
+BEGIN;
+INSERT INTO room_packages (room_id, document)
+SELECT id, json_extract(snapshot, '$.package') FROM rooms
+WHERE archived = 0 AND NOT EXISTS (SELECT 1 FROM room_packages WHERE room_id = rooms.id);
+UPDATE rooms SET snapshot = json_remove(snapshot, '$.package')
+WHERE archived = 0 AND json_type(snapshot, '$.package') = 'object';
+COMMIT;
+
 -- 桌面操作明细。撤销也占一条，undone_seq 指向被撤销的操作。
 CREATE TABLE IF NOT EXISTS room_operations (
     room_id TEXT NOT NULL REFERENCES rooms(id),

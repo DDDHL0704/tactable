@@ -9,7 +9,12 @@ using Tactable.Server.Table;
 
 var exporting = args is ["export-package", _, _, ..];
 var builder = WebApplication.CreateBuilder(exporting ? args[3..] : args);
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(options =>
+{
+    // 浏览器的 serverTimeoutInMilliseconds 配 15000，keepAliveIntervalInMilliseconds 配 5000。
+    options.KeepAliveInterval = TimeSpan.FromSeconds(5);
+    options.ClientTimeoutInterval = TimeSpan.FromSeconds(15);
+});
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;

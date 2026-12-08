@@ -5,7 +5,7 @@ using Tactable.Server.Table;
 
 namespace Tactable.Server.Stories;
 
-internal sealed partial class StoryEngine(RoomState room, BoardState board, long seq, Campaign? campaign = null)
+internal sealed partial class StoryEngine(RoomState room, BoardState board, long seq, Func<Campaign?>? loadCampaign = null)
 {
     private readonly MissionScript script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
     private readonly StoryState state = board.Story!;
@@ -34,7 +34,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         if (!campaign.Tasks.Any(task => task.Status == "settled"))
             board.Story!.Opening = flow.Book.Opening?.Text;
         CampaignCards.Initialize(board, campaign);
-        var engine = new StoryEngine(room, board, 0, campaign);
+        var engine = new StoryEngine(room, board, 0, () => campaign);
         engine.Setup(flow);
         var log = engine.Logs.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
@@ -247,7 +247,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private CampaignResolution Resolve(StoryResultDef result)
     {
-        var active = campaign ?? throw new OperationError("找不到任务存档");
+        var active = loadCampaign?.Invoke() ?? throw new OperationError("找不到任务存档");
         return CampaignResolution.Build(active, board, result, rewards =>
             (rewards ?? []).Where(reward => reward.When is null || Matches(reward.When, timing: null)));
     }

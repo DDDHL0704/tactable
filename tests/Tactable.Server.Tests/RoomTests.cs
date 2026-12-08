@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Data.Sqlite;
+using Tactable.Server.Content;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
@@ -55,6 +57,70 @@ public sealed class RoomTests
         using var archive = await after.PostAsync($"/api/rooms/{room.RoomId}/archive", null);
         archive.EnsureSuccessStatusCode();
         Assert.Empty((await after.GetFromJsonAsync<CreatedRoom[]>("/api/rooms"))!);
+    }
+
+    [Fact]
+    public async Task LegacyRoomKeepsItsPackageAfterUpdatesAndRestart()
+    {
+        await using var storage = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        var player = Guid.NewGuid().ToString();
+        string roomId;
+        UnitDef unit;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+            unit = package.Units.First(item => item.Side == "p1");
+            roomId = await TableSession.Create(http, token);
+            await using var session = new TableSession(app, player);
+            await session.Join(roomId, "小红", "p1", token);
+            await session.Apply(new { type = "round.end" }, token);
+            var replacement = package with
+            {
+                Units = package.Units.Select(item => item.Id == unit.Id
+                    ? item with { Name = "新版步兵", NameZh = "新版步兵" } : item).ToArray()
+            };
+            using var response = await http.PutAsJsonAsync("/api/packages/demo", replacement, token);
+            response.EnsureSuccessStatusCode();
+        }
+
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(storage.DataPath, "tactable.db")
+        }.ToString());
+        await connection.OpenAsync(token);
+        await using var command = connection.CreateCommand();
+        // 模拟升级前的存储格式，把原有快照装回房间 JSON。
+        command.CommandText = """
+            UPDATE rooms
+            SET snapshot = json_set(snapshot, '$.package', json((SELECT document FROM room_packages WHERE room_id = $id)))
+            WHERE id = $id;
+            DELETE FROM room_packages WHERE room_id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", roomId);
+        await command.ExecuteNonQueryAsync(token);
+
+        await using (var app = new TactableApp(storage.DataPath))
+        await using (var session = new TableSession(app, player))
+        {
+            var view = await session.Connect(roomId, "小红", token);
+            Assert.Equal(1, view.Seq);
+            Assert.Equal(2, view.Round);
+            view = await session.Apply(new { type = "group.create", owner = "p1", unitDefId = unit.Id }, token);
+            Assert.Equal(unit.NameZh ?? unit.Name, Assert.Single(view.Groups).Label);
+        }
+
+        command.CommandText = "SELECT json_type(snapshot, '$.package') FROM rooms WHERE id = $id";
+        Assert.Equal(DBNull.Value, await command.ExecuteScalarAsync(token));
+        await using (var app = new TactableApp(storage.DataPath))
+        await using (var session = new TableSession(app, player))
+        {
+            var view = await session.Connect(roomId, "小红", token);
+            Assert.Equal(2, view.Seq);
+            Assert.Equal(unit.NameZh ?? unit.Name, Assert.Single(view.Groups).Label);
+        }
     }
 
     private sealed record CreatedRoom(string RoomId, string Code);

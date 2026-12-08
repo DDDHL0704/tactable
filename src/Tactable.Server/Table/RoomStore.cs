@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
@@ -9,16 +10,37 @@ namespace Tactable.Server.Table;
 
 internal sealed class RoomStore(Database database, PackageStore packages)
 {
+    private static readonly JsonSerializerOptions SnapshotJson = new(Database.Json)
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                type =>
+                {
+                    if (type.Type == typeof(RoomState))
+                        type.Properties.Single(property => property.Name == "package").ShouldSerialize = (_, _) => false;
+                }
+            }
+        }
+    };
+
     public List<RoomState> LoadActive()
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT snapshot FROM rooms WHERE archived = 0";
+        command.CommandText = """
+            SELECT rooms.snapshot, room_packages.document
+            FROM rooms JOIN room_packages ON rooms.id = room_packages.room_id
+            WHERE rooms.archived = 0
+            """;
         using var reader = command.ExecuteReader();
         var rooms = new List<RoomState>();
         while (reader.Read())
         {
-            rooms.Add(ModePreset.EnsureTrackers(JsonSerializer.Deserialize<RoomState>(reader.GetString(0), Database.Json)!));
+            var snapshot = JsonSerializer.Deserialize<RoomState>(reader.GetString(0), SnapshotJson)!;
+            var package = JsonSerializer.Deserialize<PackageDef>(reader.GetString(1), Database.Json)!;
+            rooms.Add(ModePreset.EnsureTrackers(snapshot with { Package = package }));
         }
 
         return rooms;
@@ -46,9 +68,16 @@ internal sealed class RoomStore(Database database, PackageStore packages)
             """;
         command.Parameters.AddWithValue("$code", state.Code);
         command.Parameters.AddWithValue("$id", state.RoomId);
-        command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(state, Database.Json));
+        command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(state, SnapshotJson));
         if (command.ExecuteNonQuery() == 0)
             return null;
+
+        // 房间始终使用开房时的内容。每步写入的快照只记录会变的桌面。
+        command.Parameters.Clear();
+        command.CommandText = "INSERT INTO room_packages (room_id, document) VALUES ($id, $document)";
+        command.Parameters.AddWithValue("$id", state.RoomId);
+        command.Parameters.AddWithValue("$document", JsonSerializer.Serialize(state.Package, Database.Json));
+        command.ExecuteNonQuery();
 
         SaveStoryActions(transaction, state, state.InitialStoryLogs);
         transaction.Commit();
@@ -95,7 +124,7 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         command.Transaction = transaction;
         command.CommandText = "UPDATE rooms SET snapshot = $snapshot WHERE id = $id";
         command.Parameters.AddWithValue("$id", state.RoomId);
-        command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(state, Database.Json));
+        command.Parameters.AddWithValue("$snapshot", JsonSerializer.Serialize(state, SnapshotJson));
         command.ExecuteNonQuery();
 
         if (operation is not null)
