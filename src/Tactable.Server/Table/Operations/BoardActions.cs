@@ -45,7 +45,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var def = Find(room.Package.Units, input.Text("unitDefId"), unit => unit.Id, "单位");
         var owner = Seat(input.Text("owner"));
-        var label = input.OptionalText("label") ?? def.Name;
+        var label = input.OptionalText("label") ?? ContentName.Display(def.Name, def.NameZh);
         AddGroup(def, owner!, label);
         return $"建立部署组 {label}，共 {def.Figures} 个棋子";
     }
@@ -147,11 +147,17 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
 
         board.Figures[index] = figure with { Damage = damage, Strain = strain, Conditions = conditions, Flags = flags };
         return $"调整 {figure.Label}，伤害 {figure.Damage} → {damage}，体力 {figure.Strain} → {strain}"
-            + (added.Length == 0 ? "" : $"，添加状态 {string.Join("、", added)}")
-            + (removed.Length == 0 ? "" : $"，移除状态 {string.Join("、", removed)}")
+            + (added.Length == 0 ? "" : $"，添加状态 {ConditionNames(added)}")
+            + (removed.Length == 0 ? "" : $"，移除状态 {ConditionNames(removed)}")
             + (flagChanges.ValueKind != JsonValueKind.Object ? "" : $"，标记 {string.Join("、",
                 flagChanges.EnumerateObject().Select(flag => $"{flag.Name}={flag.Value}"))}");
     }
+
+    private string ConditionNames(string[] ids) => string.Join("、", ids.Select(id =>
+    {
+        var def = room.Package.Conditions.FirstOrDefault(condition => condition.Id == id);
+        return def is null ? id : ContentName.Display(def.Name, def.NameZh);
+    }));
 
     private string DefeatFigure(bool defeated)
     {
@@ -166,7 +172,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var defId = input.OptionalText("defId");
         var def = defId is null ? null : Find(room.Package.Tokens, defId, token => token.Id, "标记物定义");
         var (x, y) = Cell();
-        var label = input.OptionalText("label") ?? def?.Name ?? "标记物";
+        var label = input.OptionalText("label") ?? (def is null ? "标记物" : ContentName.Display(def.Name, def.NameZh));
         var token = new TokenView(RoomState.NewId(), defId, label, input.OptionalText("color") ?? def?.Color,
             x, y, input.OptionalBool("faceUp") ?? true, Seat(input.OptionalText("owner")));
         board.Tokens.Add(token);

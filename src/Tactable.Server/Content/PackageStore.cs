@@ -1,9 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Tactable.Server.Storage;
 
 namespace Tactable.Server.Content;
 
-internal sealed record PackageSummary(string Id, string Name, int Version);
+internal sealed record PackageSummary(
+    string Id, string Name, int Version,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NameZh);
 
 internal sealed class PackageStore(Database database)
 {
@@ -11,12 +14,14 @@ internal sealed class PackageStore(Database database)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, name, version FROM packages ORDER BY id";
+        command.CommandText = "SELECT id, name, version, json_extract(document, '$.nameZh') FROM packages ORDER BY id";
         using var reader = command.ExecuteReader();
         var packages = new List<PackageSummary>();
         while (reader.Read())
         {
-            packages.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)));
+            var nameZh = reader.IsDBNull(3) ? null : reader.GetString(3);
+            packages.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2),
+                string.IsNullOrWhiteSpace(nameZh) ? null : nameZh));
         }
 
         return packages;

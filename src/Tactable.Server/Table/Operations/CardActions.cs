@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Tactable.Server.Content;
 
 namespace Tactable.Server.Table;
 
@@ -10,7 +11,8 @@ internal sealed partial class BoardActions
         var zone = Zone("zoneId");
         var count = Count(input.OptionalInt("count") ?? 1);
         AppendCards(zone, def.Id, count);
-        return $"向 {zone.Name} 加入 {count} 张牌";
+        var name = zone.Visibility == "all" ? $"（{ContentName.Display(def.Name, def.NameZh)}）" : "";
+        return $"向 {zone.Name} 加入 {count} 张牌{name}";
     }
 
     private static void AppendCards(ZoneState zone, string defId, int count)
@@ -42,7 +44,8 @@ internal sealed partial class BoardActions
         from.Cards.RemoveAt(index);
         var moved = card with { FaceUp = input.OptionalBool("faceUp") ?? to.Visibility == "all" };
         to.Cards.Insert(input.OptionalBool("toTop") == true ? 0 : to.Cards.Count, moved);
-        return $"从 {from.Name} 移动 1 张牌到 {to.Name}";
+        var label = PublicCardName(to, moved) ?? "1 张牌";
+        return $"从 {from.Name} 移动 {label} 到 {to.Name}";
     }
 
     private string ChangeCard(string verb)
@@ -52,7 +55,18 @@ internal sealed partial class BoardActions
             zone.Cards.RemoveAt(index);
         else
             zone.Cards[index] = card with { Exhausted = input.Bool("exhausted") };
-        return $"{verb} {zone.Name} 的 1 张牌";
+        var label = PublicCardName(zone, card) ?? "1 张牌";
+        return $"{verb} {zone.Name} 的 {label}";
+    }
+
+    private string? PublicCardName(ZoneState zone, CardView card)
+    {
+        // 操作日志对双方可见，只有公开区的正面牌可以记名字。
+        if (zone.Visibility != "all" || !card.FaceUp)
+            return null;
+
+        var def = room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+        return def is null ? null : ContentName.Display(def.Name, def.NameZh);
     }
 
     private string Shuffle()
