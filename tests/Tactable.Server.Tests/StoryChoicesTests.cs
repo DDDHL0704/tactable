@@ -72,21 +72,38 @@ public sealed class StoryChoicesTests
         using var active = await Skip(http, path, "optional-first", token);
         Assert.Equal(HttpStatusCode.Conflict, active.StatusCode);
         var inProgress = (await http.GetFromJsonAsync<JsonObject>(path, token))!;
+        Assert.Equal(2, (int)inProgress["version"]!);
         Assert.False(inProgress["story"]!.AsObject().ContainsKey("skippableStepId"));
         using var archived = await http.PostAsync($"/api/rooms/{roomId}/archive", null, token);
         archived.EnsureSuccessStatusCode();
 
         using var deniedSkip = await Skip(otherHttp, path, "optional-first", token);
         Assert.Equal(HttpStatusCode.Forbidden, deniedSkip.StatusCode);
-        using var registered = await otherHttp.PutAsJsonAsync($"{path}/story/side-choices", new { missionIds = new[] { "unavailable" } }, token);
+        using var registered = await otherHttp.PutAsJsonAsync($"{path}/story/side-choices",
+            new { missionIds = new[] { "unavailable" }, version = 3 }, token);
         registered.EnsureSuccessStatusCode();
         var beforeSkip = (await registered.Content.ReadFromJsonAsync<JsonObject>(token))!;
+        Assert.Equal(4, (int)beforeSkip["version"]!);
         Assert.Equal("abandoned", (string?)Assert.Single(beforeSkip["tasks"]!.AsArray())!["status"]);
         Assert.Empty(beforeSkip["story"]!["sideChoices"]!.AsArray());
         Assert.Empty(beforeSkip["story"]!["next"]!.AsArray());
         Assert.False(beforeSkip["story"]!.AsObject().ContainsKey("skippableStepId"));
 
-        using var firstSkip = await Skip(http, path, "optional-first", token);
+        foreach (var (client, seat) in new[] { (http, chooser), (otherHttp, otherSeat) })
+        {
+            using var conflict = await Skip(client, path, "optional-first", token, version: 3);
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+            var error = (await conflict.Content.ReadFromJsonAsync<JsonObject>(token))!;
+            Assert.Equal("campaign_version_conflict", (string?)error["code"]);
+            Assert.Equal(4, (int)error["campaign"]!["version"]!);
+            var visible = error["campaign"]!["story"]!;
+            Assert.Equal(seat, (string?)visible["you"]);
+            Assert.Equal(seat == chooser ? "optional-first" : null, (string?)visible["skippableStepId"]);
+            Assert.DoesNotContain(player.PlayerId, error.ToJsonString());
+            Assert.DoesNotContain(other.PlayerId, error.ToJsonString());
+        }
+
+        using var firstSkip = await Skip(http, path, "optional-first", token, version: 4);
         firstSkip.EnsureSuccessStatusCode();
         var afterFirstSkip = (await firstSkip.Content.ReadFromJsonAsync<JsonObject>(token))!["story"]!;
         Assert.False(afterFirstSkip.AsObject().ContainsKey("sideChoices"));
@@ -105,6 +122,7 @@ public sealed class StoryChoicesTests
         var otherView = (await otherHttp.GetFromJsonAsync<JsonObject>(path, token))!;
         foreach (var view in new[] { updated, otherView })
         {
+            Assert.Equal(6, (int)view["version"]!);
             var story = view["story"]!;
             Assert.Equal(new[] { ("optional-first", chooser, 1), ("optional-second", chooser, 1) },
                 story["skipped"]!.AsArray().Select(item => ((string)item!["stepId"]!, (string)item["by"]!, (int)item["afterTasks"]!)));
@@ -148,12 +166,17 @@ public sealed class StoryChoicesTests
         var id = (string)campaign["id"]!;
         var path = $"/api/campaigns/{id}";
 
-        var opening = Task.Run(() => Open(http, id, "side", token), token);
-        var skipping = Task.Run(() => Skip(http, path, "optional-first", token), token);
+        var opening = Task.Run(() => Open(http, id, "side", token, version: 0), token);
+        var skipping = Task.Run(() => Skip(http, path, "optional-first", token, version: 0), token);
         await Task.WhenAll(opening, skipping);
         using var opened = await opening;
         using var skipped = await skipping;
         var stored = (await http.GetFromJsonAsync<JsonObject>(path, token))!;
+        Assert.Equal(1, (int)stored["version"]!);
+        var failed = opened.IsSuccessStatusCode ? skipped : opened;
+        var error = (await failed.Content.ReadFromJsonAsync<JsonObject>(token))!;
+        Assert.Equal("campaign_version_conflict", (string?)error["code"]);
+        Assert.True(JsonNode.DeepEquals(stored, error["campaign"]));
         if (opened.StatusCode == HttpStatusCode.OK)
         {
             Assert.Equal(HttpStatusCode.Conflict, skipped.StatusCode);
@@ -210,9 +233,11 @@ public sealed class StoryChoicesTests
         return (await created.Content.ReadFromJsonAsync<JsonObject>(token))!;
     }
 
-    private static Task<HttpResponseMessage> Open(HttpClient http, string campaignId, string missionId, CancellationToken token) =>
-        http.PostAsJsonAsync("/api/rooms", new { name = "补给任务", mode = "campaign", campaignId, missionId }, token);
+    private static Task<HttpResponseMessage> Open(HttpClient http, string campaignId, string missionId,
+        CancellationToken token, int? version = null) =>
+        http.PostAsJsonAsync("/api/rooms", new { name = "补给任务", mode = "campaign", campaignId, missionId, version }, token);
 
-    private static Task<HttpResponseMessage> Skip(HttpClient http, string path, string stepId, CancellationToken token) =>
-        http.PostAsJsonAsync($"{path}/story/skip", new { stepId }, token);
+    private static Task<HttpResponseMessage> Skip(HttpClient http, string path, string stepId,
+        CancellationToken token, int? version = null) =>
+        http.PostAsJsonAsync($"{path}/story/skip", new { stepId, version }, token);
 }

@@ -1,3 +1,6 @@
+using System.Globalization;
+using Microsoft.Net.Http.Headers;
+
 namespace Tactable.Server.Campaigns;
 
 internal static class CampaignEndpoints
@@ -34,7 +37,7 @@ internal static class CampaignEndpoints
         }));
         endpoints.MapDelete("/{id}", (string id, HttpRequest http, CampaignStore store) => Run(() =>
         {
-            store.Delete(id, Player(http));
+            store.Delete(id, Player(http), DeleteVersion(http));
             return Results.NoContent();
         }));
     }
@@ -42,8 +45,20 @@ internal static class CampaignEndpoints
     internal static Guid? Player(HttpRequest request) => Guid.TryParse(request.Headers["X-Player-Id"], out var player)
         && player != Guid.Empty ? player : null;
 
-    public static IResult Error(CampaignException exception) =>
-        Results.Json(new { error = exception.Message }, statusCode: exception.StatusCode);
+    public static IResult Error(CampaignException exception) => exception.Latest is { } campaign
+        ? Results.Conflict(new { code = CampaignException.VersionConflict, error = exception.Message, campaign })
+        : Results.Json(new { error = exception.Message }, statusCode: exception.StatusCode);
+
+    private static int? DeleteVersion(HttpRequest request)
+    {
+        if (!request.Headers.TryGetValue(HeaderNames.IfMatch, out var values))
+            return null;
+        var tag = values.ToString().Trim();
+        if (tag.Length >= 3 && tag[0] == '"' && tag[^1] == '"'
+            && int.TryParse(tag.AsSpan(1, tag.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version))
+            return version;
+        throw new CampaignException(StatusCodes.Status400BadRequest, "If-Match 须填写带引号的存档版本");
+    }
 
     private static IResult Run(Func<IResult> action)
     {

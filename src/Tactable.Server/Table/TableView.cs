@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
 
@@ -12,7 +13,8 @@ public sealed record TableView(
     IReadOnlyList<RollView> Rolls, IReadOnlyList<LogEntry> Log, IReadOnlyList<ChatEntry> Chat,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignTaskStatus = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryView? Story = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryView? Story = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CampaignVersion = null);
 
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);
 public sealed record GroupView(string Id, string Owner, string UnitDefId, string Label, bool Activated, string[] FigureIds);
@@ -36,4 +38,6 @@ public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string 
     public string? Audience { get; init; }
 }
 public sealed record ChatEntry(DateTimeOffset At, string? Seat, string Nickname, string Text);
-public sealed record TableResult(bool Ok, string? Error = null, long? Seq = null);
+internal sealed record TableResult(bool Ok, string? Error = null, long? Seq = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Code = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CampaignView? Campaign = null);
