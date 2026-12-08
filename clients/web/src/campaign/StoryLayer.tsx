@@ -23,12 +23,8 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
   const key = `${view.roomId}:${story?.missionId ?? view.scenarioId}`;
 
   const [brief, setBrief] = useState(() => !settled && !localStorage.getItem(`story-brief:${key}`));
-  const closeBrief = () => {
-    localStorage.setItem(`story-brief:${key}`, "1");
-    setBrief(false);
-  };
 
-  // 回合横幅：回合数变大才出（撤销结束回合不出）。威胁值取结束回合前后两次推送的差。
+  // 回合横幅：回合数变大才出（撤销结束回合不出），开局那一回合在关简报时出。威胁值取结束回合前后两次推送的差。
   const threat = view.trackers.find((t) => t.id === "threat")?.value ?? null;
   const last = useRef({ round: view.round, threat });
   const [banner, setBanner] = useState<{ round: number; threat: { from: number; to: number } | null } | null>(null);
@@ -37,6 +33,13 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
     if (view.round > prev.round) setBanner({ round: view.round, threat: prev.threat !== null && threat !== null ? { from: prev.threat, to: threat } : null });
     last.current = { round: view.round, threat };
   }, [view.round, threat]);
+
+  const closeBrief = () => {
+    // 第一次关简报就是开局，补出当前回合的横幅；之后从顶栏重开简报再关，不再出。
+    if (!localStorage.getItem(`story-brief:${key}`)) setBanner({ round: view.round, threat: null });
+    localStorage.setItem(`story-brief:${key}`, "1");
+    setBrief(false);
+  };
 
   // 剧情事件：比本机读到的最大序号新的才弹。第一次进房间时，之前发生过的算已读，不补放。
   const seenKey = `story-seen:${key}`;
