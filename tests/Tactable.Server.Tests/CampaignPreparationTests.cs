@@ -6,6 +6,51 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignPreparationTests
 {
+    [Fact]
+    public async Task DeckDisplayNamesRoundTripThroughImportAndPublicEdit()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string path = "/api/packages/story-test";
+        var package = await PreparationPackage(http);
+        var decks = package["storybooks"]![0]!["preparation"]!["decks"]!;
+        decks[0]!["name"] = " Patrol Command ";
+        decks[0]!["nameZh"] = "巡查指挥";
+        decks[2]!["nameZh"] = "工具架";
+        decks[3]!["name"] = "Supply Watch";
+
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        var visible = (await http.GetFromJsonAsync<JsonObject>(path))!;
+        var book = visible["storybooks"]![0]!.AsObject();
+        Assert.False(book.ContainsKey("flow"));
+        var preparation = book["preparation"]!;
+        var publicDecks = preparation["decks"]!.AsArray();
+        Assert.Equal(" Patrol Command ", (string?)publicDecks[0]!["name"]);
+        Assert.Equal("巡查指挥", (string?)publicDecks[0]!["nameZh"]);
+        Assert.False(publicDecks[1]!.AsObject().ContainsKey("name"));
+        Assert.False(publicDecks[1]!.AsObject().ContainsKey("nameZh"));
+        Assert.Equal("工具架", (string?)publicDecks[2]!["nameZh"]);
+        Assert.Equal("Supply Watch", (string?)publicDecks[3]!["name"]);
+
+        var agenda = publicDecks[3]!.DeepClone();
+        agenda["name"] = null;
+        agenda["nameZh"] = "补给警戒";
+        agenda["cardIds"] = new JsonArray("shop-item");
+        preparation["decks"] = new JsonArray(agenda);
+        using var updated = await http.PutAsJsonAsync(path, visible);
+        updated.EnsureSuccessStatusCode();
+
+        var reloaded = (await http.GetFromJsonAsync<JsonObject>(path))!;
+        var savedDecks = reloaded["storybooks"]![0]!["preparation"]!["decks"]!.AsArray();
+        Assert.Equal(4, savedDecks.Count);
+        Assert.Equal("巡查指挥", (string?)savedDecks[0]!["nameZh"]);
+        Assert.False(savedDecks[3]!.AsObject().ContainsKey("name"));
+        Assert.Equal("补给警戒", (string?)savedDecks[3]!["nameZh"]);
+        Assert.Equal("secret-agenda", (string?)Assert.Single(savedDecks[3]!["cardIds"]!.AsArray()));
+    }
+
     [Theory]
     [InlineData("cardIds")]
     [InlineData("shopTiers")]

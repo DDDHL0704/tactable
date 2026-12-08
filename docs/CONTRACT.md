@@ -689,11 +689,12 @@ type StoryMapMoves = {
 故事书可加 `preparation`。配置随书和内容包版本一起固定在存档中。启用的牌堆只列本书允许使用的卡。已有 `cards[].deck` 继续用于目录分组，允许同一目录混有多本书的卡。
 
 ```ts
-type PreparationDeck =
-  | { id: string; kind: "heroClass"; unitDefId: string; currency: "xp"; cardIds: string[]; startingCardIds: string[] }
-  | { id: string; kind: "commanderClass"; currency: "xp"; cardIds: string[]; startingCardIds: string[] }
-  | { id: string; kind: "shop"; tier: string; currency: "credits"; cardIds: string[] }
-  | { id: string; kind: "agenda"; currency: "influence"; cardIds: string[] };
+type PreparationDeck = { id: string; name?: string; nameZh?: string } & (
+  | { kind: "heroClass"; unitDefId: string; currency: "xp"; cardIds: string[]; startingCardIds: string[] }
+  | { kind: "commanderClass"; currency: "xp"; cardIds: string[]; startingCardIds: string[] }
+  | { kind: "shop"; tier: string; currency: "credits"; cardIds: string[] }
+  | { kind: "agenda"; currency: "influence"; cardIds: string[] }
+);
 type StoryPreparation = {
   decks: PreparationDeck[];
   agenda?: { setsToChoose: number; cardsPerSet: number; draw: number };
@@ -709,6 +710,7 @@ type OwnedCard = {
 };
 ```
 
+- 牌堆可填写显示名 `name` 和 `nameZh`。内容包 GET 在 `storybooks[].preparation.decks` 返回显示名。PUT 按书和牌堆 ID 更新已存在的牌堆的显示名。在提交的牌堆中省略某个名字或传 `null` 会清除该名字。牌堆成员和整备规则通过 ZIP 更新。
 - 四类牌堆使用第 6 节卡定义的 `cost`，单位由牌堆决定。价格为非负整数，起始牌显式列入 `startingCardIds`，自动发放且退出待售列表。目录里的旧卡只有经内容作者核价并加入该书 `cardIds` 后才参与整备，零价可表示实际免费。导入检查卡、英雄、档位和起始牌引用，以及同一本书内各可购牌的归属。不同档位的同名卡按不同卡 ID 记录。
 - 卡定义可加 `preparation: {sellable?, sellUnpriced?, agendaKind?, missionId?, deploymentOnly?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。部署选择奖励用 `deploymentOnly: true` 标记，保留持有记录，开任务时由玩家按需选用。
 - 存档新增 `ownedCards: OwnedCard[]`。同一卡定义的多份奖励各有一个持有实例。英雄个人牌用开局登记的 `heroId`，团队牌省略 `heroId`。原有 `sides.*.items` 继续记录文字物品，含旧的可选卡定义引用。它们可以照常读取和编辑。旧存档按原模式继续，持有卡从显式发放、交易或手动修正产生。
@@ -720,7 +722,7 @@ type OwnedCard = {
 - 启用整备的故事书由指挥官方建档，沿用 `seat: "p1"` 绑定创建者，并记录已选英雄。绑定的 `p1` 在战役页选职业组和议程套组。服务器检查套组和数量，一次写入初始余额、起始牌、人数奖励及议程牌库。完成设置后才能开第一关。存档保留选择和发放状态，重复设置请求或重开首关都只发一次。房间按第 11 节初始化及绑定另一座位。依据《入门规则书》第 10 页、《规则参考手册》第 4、7、8 页。
 - `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。只有有 `preparationAfter` 的节点会开启整备。跳过、放弃及战役结束不新开整备。剧情强制任务沿用第 11 节的队列与威胁等级。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
 - 普通任务结算时，服务器洗出并保存本轮整备的商店和议程候选，重连或刷新继续使用同一批。商店按 `shopTiers` 每档各抽 `drawPerTier` 张，基础战役各六张，候选双方公开。议程从已选套组组成的牌库秘密抽取，基础战役开局选六组三张，每次抽四张，只给 `p1`。可抽牌不足时翻剩余牌。抽牌依据《入门规则书》第 13–14 页、《规则参考手册》第 4、14、21 页。
-- 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前向 `p1` 返回可选的职业组 `commanderDeckIds` 和议程套组 `agendaSetIds`。整备期间返回 `status: Record<Seat, "inProgress" | "finished">`、公开的 `shopOffers: {tier, cardDefIds}[]`，以及只向本人返回的 `availableCardIds`，用于展示职业牌及议程候选。双方可同时交易，各自决定购买、出售的顺序。每方点完成后，未购候选洗回各自牌库。双方都完成后照第 11 节开启下一任务。
+- 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前向 `p1` 返回可选的职业组 `commanderDeckIds` 和议程套组 `agendaSetIds`。前端用这些 ID 在内容包的书配置中查找显示名，优先用 `nameZh`，其次用 `name`，两项都缺省时沿用原显示方式。整备期间返回 `status: Record<Seat, "inProgress" | "finished">`、公开的 `shopOffers: {tier, cardDefIds}[]`，以及只向本人返回的 `availableCardIds`，用于展示职业牌及议程候选。双方可同时交易，各自决定购买、出售的顺序。每方点完成后，未购候选洗回各自牌库。双方都完成后照第 11 节开启下一任务。
 - 任务型议程买下时公开，`p1` 可按牌面确认。支线进入可打候选，强制任务排入队列，成为必须先打的下一关，沿用上一场已结算任务的威胁等级。补入原节点的支线和强制任务都在结算后恢复原选关。已在原节点配置的支线按该节点的登记和结算规则处理。存档的 `story.agendaSideMissionIds?` 列出 `story.next` 中额外加入、由 `p2` 开房的支线。已确认且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。确认任务和购买牌面效果由玩家处理。任务型议程无需确认也可完成整备。规则出处见《规则参考手册》第 4、17–18 页。
 
 #### 整备接口
