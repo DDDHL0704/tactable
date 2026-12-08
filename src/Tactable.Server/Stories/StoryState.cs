@@ -1,0 +1,24 @@
+namespace Tactable.Server.Stories;
+
+internal sealed record StoryState(string StorybookId, string MissionId, int MissionNo)
+{
+    public Dictionary<string, string> Groups { get; init; } = [];
+    public HashSet<string> HeroGroups { get; init; } = [];
+    public Dictionary<string, StoryToken> Tokens { get; init; } = [];
+    public HashSet<string> ActiveRegions { get; init; } = [];
+    public HashSet<string> OpenedDoors { get; init; } = [];
+    public Dictionary<string, StoryTokenRemoval> RemovedTokens { get; init; } = [];
+    public Dictionary<string, int> LastTriggered { get; init; } = [];
+    public HashSet<string> Skipped { get; init; } = [];
+    public HashSet<string> Queued { get; init; } = [];
+    public HashSet<string> Matched { get; set; } = [];
+    public List<Objective> Objectives { get; init; } = [];
+    public List<StoryReveal> Events { get; init; } = [];
+    public List<string> SetupNotes { get; init; } = [];
+    public string? ResultId { get; set; }
+}
+
+internal sealed record StoryToken(string? Ref, string? Audience);
+internal sealed record StoryTokenRemoval(string Reason, string? Seat);
+internal sealed record StoryReveal(string Id, long Seq, List<StoryLog> Actions);
+internal sealed record StoryLog(string Type, string Text, string? Audience = null);

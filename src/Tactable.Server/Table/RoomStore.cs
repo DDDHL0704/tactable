@@ -2,6 +2,8 @@ using System.Text.Json;
 using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
+using Tactable.Server.Stories;
+using Microsoft.Data.Sqlite;
 
 namespace Tactable.Server.Table;
 
@@ -43,6 +45,7 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         // 房间和活跃任务关联一起提交，防止两个请求同时开启任务。
         if (campaign is not null)
             CampaignStore.Attach(transaction, campaign, state);
+        SaveStoryActions(transaction, state, state.InitialStoryLogs);
         transaction.Commit();
         return state;
     }
@@ -56,13 +59,22 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         var scenario = package?.Scenarios.FirstOrDefault(item => item.Id == scenarioId);
         if (package is null || scenario is null)
             throw new CampaignException(StatusCodes.Status400BadRequest, "找不到内容包或场景");
-        if (scenario.Script is not null && story is null)
-            throw new CampaignException(StatusCodes.Status400BadRequest, "含剧本的场景须从故事书存档开启");
-        return RoomState.Create(request, package, scenario, code, story);
+        var state = RoomState.Create(request, package, scenario, code, story);
+        if (story is null)
+            return state;
+        try
+        {
+            return StoryEngine.Initialize(state, campaign!);
+        }
+        catch (Exception exception) when (exception is OperationError or OverflowException)
+        {
+            throw new CampaignException(StatusCodes.Status400BadRequest, "任务开局布置失败");
+        }
     }
 
     public void Save(RoomState state, string? operation = null, long? undoneSeq = null,
-        CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null)
+        CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
+        IReadOnlyList<StoryLog>? storyActions = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -75,7 +87,7 @@ internal sealed class RoomStore(Database database, PackageStore packages)
 
         if (operation is not null)
         {
-            var entry = state.Log[^1];
+            var entry = state.Log.First(item => item.Seq == state.Seq);
             command.Parameters.Clear();
             command.CommandText = """
                 INSERT INTO room_operations (room_id, seq, at, seat, type, text, undone_seq)
@@ -91,11 +103,37 @@ internal sealed class RoomStore(Database database, PackageStore packages)
             command.ExecuteNonQuery();
         }
 
+        if (storyActions is not null)
+            SaveStoryActions(transaction, state, storyActions);
         if (binding is { } bind)
             CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player);
         if (settlement is not null)
             CampaignStore.Complete(transaction, state, settlement);
         transaction.Commit();
+    }
+
+    private static void SaveStoryActions(SqliteTransaction transaction, RoomState state, IReadOnlyList<StoryLog> actions)
+    {
+        using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO room_story_actions (room_id, seq, position, type, text, audience)
+            VALUES ($id, $seq, $position, $type, $text, $audience)
+            """;
+        command.Parameters.AddWithValue("$id", state.RoomId);
+        command.Parameters.AddWithValue("$seq", state.Seq);
+        var position = command.Parameters.Add("$position", SqliteType.Integer);
+        var type = command.Parameters.Add("$type", SqliteType.Text);
+        var text = command.Parameters.Add("$text", SqliteType.Text);
+        var audience = command.Parameters.Add("$audience", SqliteType.Text);
+        for (var i = 0; i < actions.Count; i++)
+        {
+            position.Value = i;
+            type.Value = actions[i].Type;
+            text.Value = actions[i].Text;
+            audience.Value = (object?)actions[i].Audience ?? DBNull.Value;
+            command.ExecuteNonQuery();
+        }
     }
 
     public void Archive(RoomState room, Guid? player)

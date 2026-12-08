@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Hubs;
 using Tactable.Server.Plans;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table;
 
@@ -154,10 +155,11 @@ internal sealed partial class RoomService(
     });
 
     private RoomState Save(RoomState room, string? operation = null, long? undoneSeq = null,
-        CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null)
+        CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
+        IReadOnlyList<StoryLog>? storyActions = null)
     {
         room = room with { UpdatedAt = DateTimeOffset.UtcNow };
-        store.Save(room, operation, undoneSeq, settlement, binding);
+        store.Save(room, operation, undoneSeq, settlement, binding, storyActions);
         rooms[room.RoomId] = room;
         return room;
     }

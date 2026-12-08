@@ -26,8 +26,10 @@ public sealed class StoryDataTests
         Assert.False(book.ContainsKey("opening"));
         var scenario = visible["scenarios"]![0]!.AsObject();
         Assert.False(scenario.ContainsKey("script"));
-        Assert.Single(scenario["tokens"]!.AsArray());
+        Assert.Equal(2, scenario["tokens"]!.AsArray().Count);
         Assert.Null(scenario["tokens"]?[0]?["ref"]);
+        Assert.Null(scenario["tokens"]?[0]?["defId"]);
+        Assert.False((bool)scenario["tokens"]![0]!["faceUp"]!);
         Assert.NotEmpty(visible["maps"]!.AsArray());
         Assert.EndsWith(".png", (string?)book["sides"]?["p1"]?["emblem"]);
         visible["name"] = "更新后的补给点";

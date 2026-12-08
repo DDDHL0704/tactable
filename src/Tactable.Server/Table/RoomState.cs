@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Server.Campaigns;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table;
 
@@ -18,6 +19,8 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
 
 internal sealed record BoardState(MapDef Map, int Round, string Initiative)
 {
+    public MapDef Map { get; set; } = Map;
+    public StoryState? Story { get; init; }
     public int Round { get; set; } = Round;
     public string Initiative { get; set; } = Initiative;
     public List<GroupView> Groups { get; init; } = [];
@@ -40,6 +43,8 @@ internal sealed record RoomState(
     public string? CampaignTaskStatus { get; init; }
     public string? MissionId { get; init; }
     public long Seq { get; init; }
+    [JsonIgnore]
+    public StoryLog[] InitialStoryLogs { get; init; } = [];
     public List<LogEntry> Log { get; init; } = [];
     public List<ChatEntry> Chat { get; init; } = [];
 
@@ -48,9 +53,12 @@ internal sealed record RoomState(
     public TableView View(Guid player, HashSet<Guid> connected)
     {
         var seat = SeatOf(player);
+        IReadOnlyList<TokenView> tokens = Board.Story is null ? Board.Tokens : StoryVisibility.Tokens(Board, seat);
+        var log = Board.Story is null ? Log : Log.Where(item => StoryVisibility.Allows(item.Audience, seat))
+            .Select(item => item with { Audience = null }).ToList();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
-            seat, SeatViews(connected), Board.Map, Board.Groups, Board.Figures, Board.Tokens,
-            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, Board.Rolls, Log, Chat, CampaignId, CampaignTaskStatus);
+            seat, SeatViews(connected), Board.Map, Board.Groups, Board.Figures, tokens,
+            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, Board.Rolls, log, Chat, CampaignId, CampaignTaskStatus);
     }
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>
@@ -63,7 +71,8 @@ internal sealed record RoomState(
     {
         var campaign = request.Mode == "campaign";
         var definitions = package.Tokens.ToDictionary(token => token.Id);
-        var board = new BoardState(package.Maps.Single(map => map.Id == scenario.MapId), 1, campaign ? "p2" : "p1")
+        var map = package.Maps.Single(map => map.Id == scenario.MapId);
+        var board = new BoardState(map with { Edges = [.. map.Edges] }, 1, campaign ? "p2" : "p1")
         {
             Zones = CreateZones(),
             Trackers = ModePreset.Trackers(request.Mode),

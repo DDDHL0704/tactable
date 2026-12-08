@@ -24,9 +24,10 @@ internal static class ModePreset
         return room;
     }
 
-    public static string EndRound(BoardState board, string mode, Dictionary<string, SeatState> seats)
+    public static string EndRound(BoardState board, string mode, Dictionary<string, SeatState> seats, bool advance = true)
     {
-        board.Round = checked(board.Round + 1);
+        if (advance)
+            board.Round = checked(board.Round + 1);
         for (var i = 0; i < board.Groups.Count; i++)
         {
             board.Groups[i] = board.Groups[i] with { Activated = false };
@@ -48,7 +49,8 @@ internal static class ModePreset
             var threat = board.Trackers[index];
             var updated = checked(threat.Value + level);
             board.Trackers[index] = threat with { Value = updated };
-            return $"结束回合，进入第 {board.Round} 回合，复位部署组和卡牌，英雄方先手，威胁值 {threat.Value} → {updated}";
+            var transition = advance ? $"结束回合，进入第 {board.Round} 回合" : $"结束第 {board.Round} 回合";
+            return $"{transition}，复位部署组和卡牌，英雄方先手，威胁值 {threat.Value} → {updated}";
         }
 
         board.Initiative = board.Initiative == "p1" ? "p2" : "p1";
