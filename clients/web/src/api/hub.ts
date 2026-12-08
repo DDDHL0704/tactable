@@ -1,11 +1,29 @@
 import * as signalR from "@microsoft/signalr";
 import type { Measure, MeasureTarget, Op, ReachCell, Result, Seat, TableView } from "./types";
 
+/** offline 只在进房被服务器拒绝（房间没了、身份无效）时出现，原因在 failure 里；网络问题一直重试。 */
 export type ConnectionState = "connecting" | "online" | "reconnecting" | "offline";
+
+// 两个人隔着外网玩，断线后要能自己接上：一直重试，间隔逐步拉长到 10 秒。
+const RETRY = [0, 1000, 3000, 5000];
+const retryDelay = (n: number) => RETRY[n] ?? 10_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const Connected = signalR.HubConnectionState.Connected;
+
+/** 服务器抛的 HubException 带一长串英文前缀，只留后面的中文原因。 */
+function reason(e: unknown) {
+  const text = e instanceof Error ? e.message : String(e);
+  return text.replace(/^.*HubException:\s*/s, "");
+}
+
+/** 发出后断线、不知道服务器做没做的操作。base 是发出时已知的最大序号。 */
+type Unsure = { op: Op; base: number; resolve: (r: Result) => void; reject: (e: unknown) => void };
 
 /**
  * 一个房间的 SignalR 连接。服务器每次状态变化都推一份完整的 TableView，
  * 前端只负责显示和发操作，不在本地推算状态。
+ *
+ * 断线后用同一玩家 ID 重新进房，拿到最新桌面、核对完断线时没回音的操作，才回到 online 开放操作。
  */
 export class TableClient {
   private conn: signalR.HubConnection;
@@ -13,6 +31,13 @@ export class TableClient {
   private pingListeners = new Set<(p: { seat: Seat | null; x: number; y: number }) => void>();
   private stateListeners = new Set<(s: ConnectionState) => void>();
   state: ConnectionState = "connecting";
+  /** 进房被拒的原因。 */
+  failure: string | null = null;
+  private last: TableView | null = null;
+  /** 自己已确认生效的操作里最大的序号；推送可能还没到，所以单独记。 */
+  private acked = -1;
+  private unsure: Unsure[] = [];
+  private stopped = false;
 
   constructor(
     private readonly roomId: string,
@@ -21,37 +46,119 @@ export class TableClient {
   ) {
     this.conn = new signalR.HubConnectionBuilder()
       .withUrl("/hubs/table")
-      .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
+      .withAutomaticReconnect({ nextRetryDelayInMilliseconds: (c) => retryDelay(c.previousRetryCount) })
       .build();
-    this.conn.on("View", (v: TableView) => this.viewListeners.forEach((f) => f(v)));
+    this.conn.on("View", (v: TableView) => this.show(v));
     this.conn.on("Pinged", (p: { seat: Seat | null; x: number; y: number }) => this.pingListeners.forEach((f) => f(p)));
     this.conn.onreconnecting(() => this.setState("reconnecting"));
-    // 重连后连接 id 变了，要重新 JoinRoom，服务器按 playerId 恢复座位并推最新状态。
-    this.conn.onreconnected(() => {
-      void this.join().then(() => this.setState("online"));
+    // 重连后连接 id 变了，要重新 JoinRoom，服务器按 playerId 恢复座位并给最新桌面。
+    this.conn.onreconnected(() => void this.enter());
+    // 服务器不让自动重连的断开（比如推送积压被踢的慢连接）走到这里：从头再连。
+    this.conn.onclose(() => {
+      if (!this.stopped) void this.connect();
     });
-    this.conn.onclose(() => this.setState("offline"));
   }
 
-  async start(): Promise<TableView> {
-    this.setState("connecting");
-    await this.conn.start();
-    const view = await this.join();
-    this.setState("online");
-    return view;
+  start() {
+    void this.connect();
   }
 
   stop() {
+    this.stopped = true;
     void this.conn.stop();
   }
 
-  private async join(): Promise<TableView> {
-    const view = await this.conn.invoke<TableView>("JoinRoom", this.roomId, this.playerId, this.nickname);
-    this.viewListeners.forEach((f) => f(view));
-    return view;
+  /** 建连接再进房。服务器没起来、网络不通时按间隔一直试。 */
+  private async connect() {
+    for (let n = 0; !this.stopped; n++) {
+      this.setState(this.last || n > 0 ? "reconnecting" : "connecting");
+      try {
+        await this.conn.start();
+      } catch {
+        if (this.stopped) return;
+        await sleep(retryDelay(n));
+        continue;
+      }
+      await this.enter();
+      return;
+    }
+  }
+
+  private async enter() {
+    let view: TableView;
+    try {
+      view = await this.conn.invoke<TableView>("JoinRoom", this.roomId, this.playerId, this.nickname);
+    } catch (e) {
+      // 进房途中又断了：自动重连成功后会再进一次。
+      if (this.conn.state !== Connected || this.stopped) return;
+      this.fail(reason(e));
+      return;
+    }
+    console.info(`[tactable] 房间 ${this.roomId} 进房 座位 ${view.you ?? "旁观"} 序号 ${view.seq}`);
+    this.show(view);
+    if (await this.settleUnsure()) this.setState("online");
+  }
+
+  private fail(message: string) {
+    console.warn(`[tactable] 房间 ${this.roomId} 进房失败：${message}`);
+    this.failure = message;
+    this.unsure.splice(0).forEach((u) => u.reject(new Error(message)));
+    this.setState("offline");
+    this.stop();
+  }
+
+  private show(v: TableView) {
+    // 序号只增不减。进房响应可能比之后的推送晚到，序号小的是旧桌面，丢掉；
+    // 同序号的照收：在线状态、聊天、座位这些变化不加序号。
+    if (this.last && v.seq < this.last.seq) return;
+    this.last = v;
+    this.viewListeners.forEach((f) => f(v));
+  }
+
+  /**
+   * 断线时没回音的操作，按刚拿到的桌面判断：每个生效的操作都会以自己的座位记一条新序号的日志
+   * （剧本跟着的动作同一序号），数一下自己生效了几步。没生效的，如果桌面在那之后没人动过，
+   * 补发就等于晚到一会儿，直接补发；有人动过就不补，交给玩家看过桌面再决定。
+   * 返回 false 表示补发途中又断了。
+   */
+  private async settleUnsure() {
+    if (!this.unsure.length || !this.last) return true;
+    const view = this.last;
+    let list = this.unsure.splice(0);
+    const from = Math.max(list[0].base, this.acked);
+    const mine = [...new Set(view.log.filter((l) => l.seq > from && l.seat === view.you).map((l) => l.seq))].sort((a, b) => a - b);
+    list.slice(0, mine.length).forEach((u, i) => u.resolve({ ok: true, seq: mine[i] }));
+    list = list.slice(mine.length);
+    if (!list.length) return true;
+    console.info(`[tactable] 房间 ${this.roomId} 断线时 ${mine.length} 步已生效，${list.length} 步没生效`);
+    if (view.seq > (mine.at(-1) ?? from)) {
+      list.forEach((u) => u.resolve({ ok: false, error: "断线时这步没有生效，桌面已经有变化，看一眼再重做" }));
+      return true;
+    }
+    for (const [i, u] of list.entries()) {
+      try {
+        u.resolve(await this.invokeDo(u.op));
+      } catch (e) {
+        if (this.conn.state === Connected) {
+          u.reject(e);
+          continue;
+        }
+        const base = Math.max(view.seq, this.acked);
+        this.unsure.push(...list.slice(i).map((x) => ({ ...x, base })));
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private async invokeDo(op: Op) {
+    const r = await this.conn.invoke<Result>("Do", op);
+    if (r.ok && r.seq != null) this.acked = Math.max(this.acked, r.seq);
+    return r;
   }
 
   private setState(s: ConnectionState) {
+    if (s === this.state) return;
     this.state = s;
     this.stateListeners.forEach((f) => f(s));
   }
@@ -69,8 +176,18 @@ export class TableClient {
     return () => this.stateListeners.delete(f);
   }
 
-  do(op: Op) {
-    return this.conn.invoke<Result>("Do", op);
+  async do(op: Op): Promise<Result> {
+    // 恢复完之前不发：界面这时是锁着的，这里挡住快捷键之类漏过来的。
+    if (this.state !== "online") return { ok: false, error: "正在重新连接，这步没有发出" };
+    const base = Math.max(this.last?.seq ?? -1, this.acked);
+    try {
+      return await this.invokeDo(op);
+    } catch (e) {
+      if (this.conn.state === Connected) throw e;
+      // 发出去后断线，服务器可能已经做了：先挂着，进房拿到最新桌面再判断。
+      console.info(`[tactable] 房间 ${this.roomId} 操作 ${op.type} 断线时没有回音，等恢复后核对`);
+      return new Promise<Result>((resolve, reject) => this.unsure.push({ op, base, resolve, reject }));
+    }
   }
   takeSeat(seat: Seat) {
     return this.conn.invoke<Result>("TakeSeat", seat);
@@ -85,9 +202,9 @@ export class TableClient {
     return this.conn.invoke<Measure>("QueryMeasure", from, to);
   }
   ping(x: number, y: number) {
-    return this.conn.send("Ping", x, y);
+    if (this.state === "online") void this.conn.send("Ping", x, y).catch(() => {});
   }
   chat(text: string) {
-    return this.conn.send("Chat", text);
+    if (this.state === "online") void this.conn.send("Chat", text).catch(() => {});
   }
 }
