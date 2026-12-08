@@ -90,7 +90,7 @@ function St({ t }: { t: StoryText }) {
 }
 
 /** Esc 关掉一层；输入框里不响应。 */
-function useEsc(onClose: () => void) {
+export function useEsc(onClose: () => void) {
   const ref = useRef(onClose);
   ref.current = onClose;
   useEffect(() => {
@@ -104,7 +104,7 @@ function useEsc(onClose: () => void) {
 }
 
 /** 盖满整屏的一层挂到 body 上：桌面的地图区域有尺寸隔离，fixed 定位会被限制在地图里。 */
-const toBody = (node: ReactNode) => createPortal(node, document.body);
+export const toBody = (node: ReactNode) => createPortal(node, document.body);
 
 /**
  * 任务简报：进入任务房间时盖在桌面上。左边是全息地图，右边是简报和双方目标。
@@ -274,12 +274,15 @@ export function StoryCommand(props: {
   book?: Storybook | null;
   notes: string[];
   pending: PendingEvent[];
+  /** 换图事件：按钮改成“换图”，点了打开换图规划，不用点两下。 */
+  switches?: Set<string>;
   results: MissionScript["results"];
   note?: string | null;
   onTrigger: (eventId: string) => void;
+  onSwitch?: (eventId: string) => void;
   onEnd: (resultId: string) => void;
 }) {
-  const { book, notes, pending, results, note, onTrigger, onEnd } = props;
+  const { book, notes, pending, switches, results, note, onTrigger, onSwitch, onEnd } = props;
   const { armed, press } = useArm();
   if (!notes.length && !pending.length && !results.length) return null;
   const s = skin(book, "p1", "story-pending sk-panel");
@@ -307,9 +310,13 @@ export function StoryCommand(props: {
                     <St t={p.hint} />
                   </span>
                 </div>
-                <button className={armed === `e:${p.id}` ? "armed" : undefined} onClick={() => press(`e:${p.id}`, () => onTrigger(p.id))}>
-                  {armed === `e:${p.id}` ? "确认触发" : "触发"}
-                </button>
+                {switches?.has(p.id) && onSwitch ? (
+                  <button onClick={() => onSwitch(p.id)}>换图</button>
+                ) : (
+                  <button className={armed === `e:${p.id}` ? "armed" : undefined} onClick={() => press(`e:${p.id}`, () => onTrigger(p.id))}>
+                    {armed === `e:${p.id}` ? "确认触发" : "触发"}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

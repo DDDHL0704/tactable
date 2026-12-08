@@ -1,7 +1,7 @@
 // 战役剧本（故事书）前端用的数据形状，对应 docs/CONTRACT.md 第 11 节。
 // 前端只用到展示和操作需要的字段；触发条件、动作、流程由后端执行，这里不建模。
 
-import type { CampaignSide, Seat } from "../api/types";
+import type { CampaignSide, MapDef, Seat } from "../api/types";
 
 /** 剧情类文字：原文加可选中文，显示中文、悬停看原文，和内容包其他中文字段一样。 */
 export type StoryText = { text: string; textZh?: string | null };
@@ -33,10 +33,18 @@ export type Objective = StoryText & { id: string; seat: Seat; audience?: "all" |
 /** 剧本里的门：一扇门可以占几条门边，开关时整扇一起动。 */
 export type StoryDoor = { id: string; edgeIds: string[] };
 
-/** 指挥官方收到的完整剧本里，前端用到的部分：结束条件（人工裁定用）和开局提示。 */
+/** 一次任务里换上来的整张地图（第 11 节扩展书补充）。开局阶段固定叫 initial，用场景本身的地图。 */
+export type StoryMapStage = { id: string; map: MapDef; regions?: unknown[] | null; doors?: StoryDoor[] | null };
+
+/**
+ * 指挥官方收到的完整剧本里，前端用到的部分：结束条件（人工裁定用）、开局提示，
+ * 以及换图要用的事件动作和后续地图（第一个动作是 map.switch 的手动事件就是换图事件）。
+ */
 export type MissionScript = {
   results: { id: string; winner: Seat | null; story: StoryText; mode?: "auto" | "manual" | null }[];
   setup?: { instructions?: StoryText | null } | null;
+  events?: { id: string; actions?: { type: string; stageId?: string | null; reset?: boolean | null }[] | null }[] | null;
+  mapStages?: StoryMapStage[] | null;
 };
 
 /** 一条已经揭示的剧情事件：标题、剧情文字和这次自动做了什么。 */
@@ -88,6 +96,8 @@ export type StoryState = {
   /** 开局摆不下、要指挥官方手动处理的说明。 */
   setupNotes?: string[] | null;
   activeRegions?: string[] | null;
+  /** 有地图阶段的任务才发：当前是哪个阶段，双方都有。 */
+  mapStageId?: string | null;
 };
 
 export type CampaignHero = { id: string; unitDefId: string; name: string; nameZh?: string | null };
