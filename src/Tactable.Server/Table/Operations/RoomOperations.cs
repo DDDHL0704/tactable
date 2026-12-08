@@ -221,10 +221,14 @@ internal sealed partial class RoomService
             return new TableResult(false, "任务结束后才能结算");
 
         CampaignSides? sides;
+        RewardRecipient[]? cardRecipients;
+        RewardRecipient[]? resourceRecipients;
         try
         {
             var value = input.Property("sides");
             sides = value.ValueKind == JsonValueKind.Object ? value.Deserialize<CampaignSides>(Database.Json) : null;
+            cardRecipients = ReadRecipients("cardRecipients");
+            resourceRecipients = ReadRecipients("resourceRecipients");
         }
         catch (JsonException)
         {
@@ -244,11 +248,17 @@ internal sealed partial class RoomService
 
         const string operation = "campaign.settle";
         room = RecordOperation(room with { CampaignTaskStatus = RoomState.SettledTask }, seat, "结算战役任务");
-        room = Save(room, operation, settlement: new(sides!, input.OptionalText("notes"), version, player));
+        room = Save(room, operation, settlement: new(sides!, input.OptionalText("notes"), version, player, cardRecipients, resourceRecipients));
         undo.Remove(room.RoomId);
         Log(room, seat, operation);
         Broadcast(room);
         return new TableResult(true, Seq: room.Seq);
+
+        RewardRecipient[]? ReadRecipients(string field)
+        {
+            var value = input.Property(field);
+            return value.ValueKind == JsonValueKind.Undefined ? null : value.Deserialize<RewardRecipient[]>(Database.Json);
+        }
     }
 
     public Task Ping(string connectionId, int x, int y) => Locked(() =>

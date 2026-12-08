@@ -712,15 +712,15 @@ type OwnedCard = {
 - 四类牌堆使用第 6 节卡定义的 `cost`，单位由牌堆决定。价格为非负整数，起始牌显式列入 `startingCardIds`，自动发放且退出待售列表。目录里的旧卡只有经内容作者核价并加入该书 `cardIds` 后才参与整备，零价可表示实际免费。导入检查卡、英雄、档位和起始牌引用，以及同一本书内各可购牌的归属。不同档位的同名卡按不同卡 ID 记录。
 - 卡定义可加 `preparation: {sellable?, sellUnpriced?, agendaKind?, missionId?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。
 - 存档新增 `ownedCards: OwnedCard[]`。同一卡定义的多份奖励各有一个持有实例。英雄个人牌用开局登记的 `heroId`，团队牌省略 `heroId`。原有 `sides.*.items` 继续记录文字物品，含旧的可选卡定义引用。它们可以照常读取和编辑。旧存档按原模式继续，持有卡从显式发放、交易或手动修正产生。
-- 统一使用 `sides.*.values` 记账，每行可加稳定的 `resource: "xp" | "credits" | "influence"` 与 `heroId?`。按座位、资源和英雄 ID 找唯一一行，`name`、`group` 用于展示。英雄经验值每名英雄一行，信用点只记英雄方团队一行，指挥官方的经验值和影响力各记一行。整备自动维护这些行，旧账本的无资源键行照常手填。启用整备的书可在第 11 节数值奖励加 `resource`。服务器用同一账行预填和确认奖励。`eachHero` 按英雄 ID 展开，需要现场选人的奖励在结算时指定英雄 ID。
-- 奖励有 `cardDefId` 时，启用整备的存档在 `rewardPreview` 另给 `cardGrants`，每项包含 `id, cardDefId, count, seat, heroId?, chooseHero?`。固定奖励由服务器列出，需选英雄的项由提交者选人。结算用 `campaign.settle` 的 `cardRecipients?: {grantId, heroId}[]` 确认分配，到账时只生成 `ownedCards` 实例。重复预填或重试不会再次发同笔奖励。`Reward.kind: "item"` 无卡引用时仍走旧账本。首关开场奖励仍按第 11 节结算，起始牌和起始余额由开局配置发放。
+- 统一使用 `sides.*.values` 记账，每行可加稳定的 `resource: "xp" | "credits" | "influence"` 与 `heroId?`。按座位、资源和英雄 ID 找唯一一行，`name`、`group` 用于展示。英雄经验值每名英雄一行，信用点只记英雄方团队一行，指挥官方的经验值和影响力各记一行。整备自动维护这些行，旧账本的无资源键行照常手填。启用整备的书可在第 11 节数值奖励加 `resource`。服务器用同一账行预填和确认奖励。`eachHero` 按英雄 ID 展开。单个英雄的奖励可带 `heroId`，或用 `chooseHero: true` 让玩家在结算时选择。数值奖励的 `resourceGrants` 项含 `id, resource, amount, seat, heroId?, chooseHero?`。需要选人的项通过 `resourceRecipients?: {grantId, heroId}[]` 提交。
+- 奖励有 `cardDefId` 时，启用整备的存档在 `rewardPreview` 另给 `cardGrants`，每项包含 `id, cardDefId, count, seat, heroId?, chooseHero?`。固定奖励由服务器列出。个人卡奖励可带 `heroId` 或 `chooseHero: true`，也可用 `eachHero` 给每名英雄各发一份。结算用 `campaign.settle` 的 `cardRecipients?: {grantId, heroId}[]` 确认分配，到账时只生成 `ownedCards` 实例。重复预填或重试不会再次发同笔奖励。`Reward.kind: "item"` 无卡引用时仍走旧账本。首关开场奖励仍按第 11 节结算，起始牌和起始余额由开局配置发放。
 
 #### 开局与阶段
 
 - 启用整备的故事书由指挥官方建档，沿用 `seat: "p1"` 绑定创建者，并记录已选英雄。绑定的 `p1` 在战役页选职业组和议程套组。服务器检查套组和数量，一次写入初始余额、起始牌、人数奖励及议程牌库。完成设置后才能开第一关。存档保留选择和发放状态，重复设置请求或重开首关都只发一次。房间按第 11 节初始化及绑定另一座位。依据《入门规则书》第 10 页、《规则参考手册》第 4、7、8 页。
-- `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。跳过、放弃及战役结束不新开整备。剧情强制任务沿用第 11 节的队列与威胁等级。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
+- `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。只有有 `preparationAfter` 的节点会开启整备。跳过、放弃及战役结束不新开整备。剧情强制任务沿用第 11 节的队列与威胁等级。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
 - 普通任务结算时，服务器洗出并保存本轮整备的商店和议程候选，重连或刷新继续使用同一批。商店按 `shopTiers` 每档各抽 `drawPerTier` 张，基础战役各六张，候选双方公开。议程从已选套组组成的牌库秘密抽取，基础战役开局选六组三张，每次抽四张，只给 `p1`。可抽牌不足时翻剩余牌。抽牌依据《入门规则书》第 13–14 页、《规则参考手册》第 4、14、21 页。
-- 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前向 `p1` 返回可选的职业组和议程套组 ID。整备期间返回 `status: Record<Seat, "inProgress" | "finished">`、公开的 `shopOffers: {tier, cardDefIds}[]`，以及只向本人返回的 `availableCardIds`，用于展示职业牌及议程候选。双方可同时交易，各自决定购买、出售的顺序。每方点完成后，未购候选洗回各自牌库。双方都完成后照第 11 节开启下一任务。
+- 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前向 `p1` 返回可选的职业组 `commanderDeckIds` 和议程套组 `agendaSetIds`。整备期间返回 `status: Record<Seat, "inProgress" | "finished">`、公开的 `shopOffers: {tier, cardDefIds}[]`，以及只向本人返回的 `availableCardIds`，用于展示职业牌及议程候选。双方可同时交易，各自决定购买、出售的顺序。每方点完成后，未购候选洗回各自牌库。双方都完成后照第 11 节开启下一任务。
 - 任务型议程买下时公开，`p1` 可按牌面确认。支线进入可打候选，强制任务排入队列，成为必须先打的下一关。打完强制队列后恢复原选关。确认任务和购买牌面效果由玩家处理。任务型议程无需确认也可完成整备。规则出处见《规则参考手册》第 4、17–18 页。
 
 #### 整备接口
