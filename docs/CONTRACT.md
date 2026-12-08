@@ -222,7 +222,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 - `netBlock = max(0, block - pierce)`
 - `netDamage = max(0, damage - netBlock)`
 - `hit`：有 `dodge` → false；远程攻击且 `accuracy < distance` → false；距离未知 → null；否则 true。
-- `attack.apply` 只在 `hit` 不为 false 时把 `netDamage` 加到目标的 `damage` 上。
+- `attack.apply` 只在 `hit` 不为 false 时把 `netDamage` 加到目标的 `damage` 上。标记物和门的攻击见第 12 节。
 
 ## 8. TableView
 
@@ -308,6 +308,8 @@ type Roll = {
 存档资料供同一服务器上的双方查看，房间暗区沿用第 8 节的过滤。方案接口用 `X-Player-Id` 传浏览器已有的 UUID。方案只对创建它的玩家可读写，载入时用当前 SignalR 连接的玩家身份查找方案。其他连接的桌面只收到载入后的公开部署组以及按座位过滤的卡区。
 
 ### 战役存档和任务记录
+
+存档写入版本和冲突响应见第 12 节。
 
 ```json
 {
@@ -516,6 +518,8 @@ type StoryResultDef = {
 
 ### 存档和奖励预填
 
+角色起始牌、任务间整备及结算卡牌奖励见第 12 节。
+
 - `POST /api/campaigns` 启用故事书时加 `storybookId, seat, heroes: [{id, unitDefId, name, nameZh?}]`。服务器把请求头 `X-Player-Id` 中的创建者 UUID 绑定到所选座位。固定 `p1` 为指挥官方，`p2` 为英雄方。另一座位在该存档的房间内第一次有人成功 `TakeSeat` 时绑定。服务器校验两人不同，并把检查和首次绑定作为一次写入。
 - 存档房间按绑定自动恢复本人座位。两座绑定后，`TakeSeat` 只允许回到本人座位。`LeaveSeat` 和断线保留存档的绑定。服务器保存内容包版本和书的快照。对外只发座位占用及本人座位，沿用第 8 节的公开标识。战役存档的剧本状态由已绑定的参与者用 `X-Player-Id` 读取和写入。
 - `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, sideChoices?: string[], campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
@@ -671,3 +675,89 @@ type StoryMapMoves = {
 - 同名普通组、精英组和重复预备组用各自的 `ref`。固定位置的增援、部署区开关、首开门、标记翻面或拿取、固定轮次的威胁增减和组合目标沿用已有动作与条件。依阶段失效的截止条件可加 `mapStage` 或 `not(event)`。玩家确认选项后，可触发各自的手动事件，只揭示选中的正文。
 - 按携带者位置撤离、临时改变激活和视线、动态跨区连接、按单位算费用、同伴时点、控制权或身份变化用手动提示。控制权改变后可由新操控方接手，也可重建对应座位的棋子并手填状态。原实例与剧本引用有联动时，用手动事件确认后续目标。可领取的门可收去原边，再用普通标记物表示领走或重摆的门，玩家裁定阻挡及再次开门。两个固定的独立区域可放在同一地图，以地图外格隔开。
 - 玩家按书管理牌堆、抽取、时代限制和隐藏候选，再登记当次公开的支线候选。下一任务需要的跨关物品可记入存档。开局费用换算、跨任务计数、位置或队伍状况产生的可变奖励、下次升级的限制和选人，可用提示、预设计数器、奖励备注和可编辑的结算预填处理。
+
+## 12. 战役整备、场景物件受击与存档版本
+
+### 战役整备
+
+故事书可加 `preparation`。配置随书和内容包版本一起固定在存档中。启用的牌堆只列本书允许使用的卡。已有 `cards[].deck` 继续用于目录分组，允许同一目录混有多本书的卡。
+
+```ts
+type PreparationDeck =
+  | { id: string; kind: "heroClass"; unitDefId: string; currency: "xp"; cardIds: string[]; startingCardIds: string[] }
+  | { id: string; kind: "commanderClass"; currency: "xp"; cardIds: string[]; startingCardIds: string[] }
+  | { id: string; kind: "shop"; tier: string; currency: "credits"; cardIds: string[] }
+  | { id: string; kind: "agenda"; currency: "influence"; cardIds: string[] };
+type StoryPreparation = {
+  decks: PreparationDeck[];
+  agenda?: { setsToChoose: number; cardsPerSet: number; draw: number };
+  shop?: { drawPerTier: number; sellRoundUpTo: number; sellUnpricedFor: number };
+  startingBalances: { heroXp: number; commanderXp: number; credits: number; influence: number };
+  startingAwards?: { heroCount: number; eachHeroCardIds: string[] }[];
+};
+type OwnedCard = {
+  id: string; cardDefId: string;
+  seat: Seat; heroId?: string;
+  source: "starting" | "purchase" | "reward";
+  visibility: "all" | "owner";
+};
+```
+
+- 四类牌堆使用第 6 节卡定义的 `cost`，单位由牌堆决定。价格为非负整数，起始牌显式列入 `startingCardIds`，自动发放且退出待售列表。目录里的旧卡只有经内容作者核价并加入该书 `cardIds` 后才参与整备，零价可表示实际免费。导入检查卡、英雄、档位和起始牌引用，以及同一本书内各可购牌的归属。不同档位的同名卡按不同卡 ID 记录。
+- 卡定义可加 `preparation: {sellable?, sellUnpriced?, agendaKind?, missionId?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。
+- 存档新增 `ownedCards: OwnedCard[]`。同一卡定义的多份奖励各有一个持有实例。英雄个人牌用开局登记的 `heroId`，团队牌省略 `heroId`。原有 `sides.*.items` 继续记录文字物品，含旧的可选卡定义引用。它们可以照常读取和编辑。旧存档按原模式继续，持有卡从显式发放或交易产生。
+- 统一使用 `sides.*.values` 记账，每行可加稳定的 `resource: "xp" | "credits" | "influence"` 与 `heroId?`。按座位、资源和英雄 ID 找唯一一行，`name`、`group` 用于展示。英雄经验值每名英雄一行，信用点只记英雄方团队一行，指挥官方的经验值和影响力各记一行。整备自动维护这些行，旧账本的无资源键行照常手填。启用整备的书可在第 11 节数值奖励加 `resource`。服务器用同一账行预填和确认奖励。`eachHero` 按英雄 ID 展开，需要现场选人的奖励在结算时指定英雄 ID。
+- 奖励有 `cardDefId` 时，启用整备的存档在 `rewardPreview` 另给 `cardGrants`，每项包含 `id, cardDefId, count, seat, heroId?, chooseHero?`。固定奖励由服务器列出，需选英雄的项由提交者选人。结算用 `campaign.settle` 的 `cardRecipients?: {grantId, heroId}[]` 确认分配，到账时只生成 `ownedCards` 实例。重复预填或重试不会再次发同笔奖励。`Reward.kind: "item"` 无卡引用时仍走旧账本。首关开场奖励仍按第 11 节结算，起始牌和起始余额由开局配置发放。
+
+#### 开局与阶段
+
+- 建档记录已选英雄。启用整备的首关房间可以按原接口创建并完成座位绑定，选组发牌前房间只供入座和查看开局选项，桌面在发牌后初始化。绑定的 `p1` 在房内调用 `Do({type: "campaign.setup", campaignVersion, commanderDeckId, agendaSetIds?})` 选职业组和议程套组。服务器检查允许的套组和数量，为两方一次写入初始余额、起始牌及人数奖励，洗议程牌库，再布置桌面、触发首轮。该步骤可在复连后继续。存档保留所选牌组及已发放状态，首关中止后重开沿用，避免重复发牌。依据《入门规则书》第 10 页、《规则参考手册》第 4、7、8 页。
+- `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。跳过、放弃及战役结束不新开整备。流程配置的强制任务先结算，回到该节点的整备，强制任务自身不加一次整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
+- 普通任务结算完成后进入整备。英雄方先花各英雄的经验值，再用信用点。然后指挥官方先花本方经验值，再花影响力。升级顺序按《规则参考手册》第 14、21 页。服务器在相应步骤开始时洗牌并保存当次候选，重连或刷新继续使用同一批。商店按 `shopTiers` 每档各抽 `drawPerTier` 张，基础战役各六张，候选双方公开。议程从已选套组组成的牌库秘密抽取，基础战役开局选六组三张，每次抽四张。可抽牌不足时翻剩余牌。阶段结束时未购候选洗回各自牌库。依据《入门规则书》第 13–14 页、《规则参考手册》第 4、14、21 页。
+- 存档详情加 `preparation`，包含 `step`（`setup`、`heroClass`、`shop`、`commanderClass`、`agenda`、`ready` 或 `paused`）、`by?: Seat`、`shopOffers?: {tier, cardDefIds}[]` 和 `availableCardIds?: string[]`。公开商店候选按档列出，职业与议程可购项只给当前购买方。开局房间另给 `p1` 可选的职业和议程套组 ID。双方依次确认升级完成后，照第 11 节选择并开启下一任务。买下任务型议程时公开该卡，由指挥官方按牌面确认启用任务后才继续整备。支线进入可打候选，强制任务使用第 11 节队列并暂停当前整备，结算后从原整备步骤继续。牌面触发、使用时点和实际效果由玩家确认，平台处理已确认的状态记录。依据《规则参考手册》第 4、17–18 页。
+
+#### 整备接口
+
+使用存档绑定验证 `X-Player-Id`。以下接口都在 `/api/campaigns/{id}/preparation` 下，使用第 12 节的版本校验。成功返回按请求座位投影的存档。买卖仅限当前整备步骤和本人座位，服务端读牌价和余额，一笔事务更新余额、持有卡和当次候选。
+
+| 方法与相对路径 | 请求 | 判定与效果 |
+|---|---|---|
+| `POST /buy` | `{version, cardDefId, heroId?}` | 核对可购候选或已选职业组中的未购卡、付费人和余额。英雄职业牌给对应英雄，商店物品由英雄方指定接收英雄。扣款并按牌种登记持有。 |
+| `POST /sell` | `{version, ownedCardId}` | 英雄方在当轮商店首次购买前可出售自己持有的可售物品，价值为原价一半向上取整至指定倍数。基础战役为 25 的倍数，可售无标价物品得 50。售出移出本战役并增加团队信用点。 |
+| `POST /undo` | `{version}` | 撤销当前步骤最后一笔由请求方完成且仍可逆的交易。原子恢复余额、持有卡和候选。完成步骤、揭示原本保密的牌或确认牌面引发的流程后，相应交易不能撤销。 |
+| `POST /finish` | `{version}` | 当前座位确认该购买步骤结束，由服务器归还未购牌并推进整备。 |
+| `POST /resolve-agenda` | `{version, ownedCardId}` | `p1` 按公开任务型议程的牌面确认任务，服务器把对应的任务加入流程。同一张牌只确认一次。 |
+
+出售依据《规则参考手册》第 21–22 页。牌的去向按该手册第 2 页的规则优先顺序采用第 21 页的做法。待售候选会随整备状态保存在存档中。桌面 `undo` 只撤桌面操作，整备交易用上表接口撤销。
+
+#### 公开范围与自动摆卡
+
+- 拥有的职业牌、装备、奖励、公开议程和已启用的任务公开。未翻牌库、议程候选、未打出的秘密议程按《规则参考手册》第 4、13–14 页过滤。对另一方和观战者省略秘密牌条目及其交易明细。保存的牌和历史按同一规则投影，包括存档详情、任务前后快照、奖励预填、冲突响应和日志。双方仍可看到公开的总余额。普通内容目录可以显示卡定义，抽取和持有状态由存档和房间按座位提供。
+- 每次开启任务用存档持有牌初始化桌面。英雄职业牌、装备和可摆放的奖励进该英雄的公开场上区，团队牌进英雄方公开区。指挥官方职业牌、公开奖励及持续议程进己方公开区，秘密议程进 `visibility: "owner"` 的己方手牌。已启用的任务型议程随任务候选显示。与部署选择相关的奖励仅供选用。依据《入门规则书》第 10–11、13–14 页、《规则参考手册》第 4、13、18 页。
+- 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。桌面与跨关状态同批写入并按可见性记日志。普通卡区操作只改当局，持有的秘密议程要进公开区时使用上述揭示操作。撤销可恢复移出的卡，已公开的议程仍为公开。强制任务牌在对应任务结算后移出，持续和支线任务牌按牌面由玩家处理。其他卡的桌面操作沿用原接口和结算。
+
+### 可攻击的标记物和门
+
+依据《规则参考手册》第 6、11、20 页，任务规则指定哪类物件能受攻击、生命值和防御。标记物和同格棋子是两个目标。关闭的门仍挡移动、数格和视线。锁门是否打开由任务规则决定。
+
+- 第 6 节标记物定义及第 2 节门边可加 `attackable: {health}`，`health` 为正整数。场景初始标记、剧本 `token.place` 与 `script.doors[]` 可覆盖为同一结构或用 `null` 关闭攻击能力。门边、门组可加 `locked?: boolean`，默认未锁。一个门组以整扇门记录状态。组有配置时优先用组配置，组未配置时各引用边须使用一致的初值。初始伤害为零。
+- 第 11 节加剧本动作 `object.set {target, attackable?, locked?}`，`target` 用 `{kind: "token", ref}` 或 `{kind: "door", doorId}`，`locked` 只用于门。它可在事件中改变物件生命或锁定，保留已有伤害。剧本 `door.set` 仍按任务规则开门、关门或拆除。玩家 `door.toggle` 开锁门时返回“门已锁”，走旧 `edgeId` 也判整扇门的锁定状态。前端给开门和攻击各自入口。切换地图沿用第 11 节的门状态保留条件，保留同一扇门时一并保留锁定和伤害，重置或换成新门时按新初值布置。
+- `attack.roll` 可提交 `target: {kind: "figure" | "token" | "door", id}`，一次只传 `target` 或旧的 `targetFigureId`。门用第 11 节组 ID，无组的门用边 ID。`Roll` 加可选 `target`，非棋子目标的旧 `targetFigureId` 为 null。服务器只接受在场、可见且可攻击的对象。已打开或已拆除的门不能攻击。防御骰和固定格挡继续由玩家按任务规则填入骰池和修正值，无防御骰可传空数组。
+- 标记物测量用所在格，目标格内的棋子与标记物可分别选择。门的测量候选为所占边相邻的有效空格。远程从有视线的候选取最近距离，无视线时返回现有的无视线结果。近战可判断攻击者是否与门共享边，延伸攻击等特殊能力由玩家裁定。现有骰池、修正和命中判定继续适用。相关规则见《规则参考手册》第 6 页。
+- `attack.apply` 把净伤害加到本次记录的目标实例。目标已离场或被替换时拒绝结算。`Do({type: "object.adjust", target, damage})` 可手动增减标记物或门的伤害，伤害下限为零。攻击和调整日志用对象的可见名称，未揭示的标记物用公开标签。当前可攻击物件在 `TableView.tokens[]`、`story.doors[]` 或无组的 `map.edges[]` 返回 `health`、`damage`。所有门均可返回 `locked`，缺省为未锁。沿用第 8、11 节的暗面投影。
+- 达到生命值后由玩家确认摧毁。标记物沿用 `token.remove` 的 `reason: "destroyed"`，门用 `Do({type: "door.destroy", target})`，确认后移除门，并按规则产生开门信号及保留拆除状态。剧本可用 `{type: "objectDamage", target, op: "eq" | "gte" | "lte", value}` 读在场物件当前伤害，`target` 用上述剧本引用。还可用 `{type: "objectDamage", target, op: "gte", value: "health"}` 判断达到生命值。需要等玩家确认摧毁的目标用既有的标记物移除原因或门 `removed` 条件。攻击写入、确认摧毁与各自触发的事件沿用第 11 节批次和撤销。
+
+### 存档版本与冲突
+
+采用递增版本。选关、结算和整备会读写双方共用的流程与账目，按座位提交仍可能基于过期状态推进流程。用同一个版本让所有入口看到同一份已保存状态。
+
+- 存档详情新增整数 `version`，新建及旧档首次读取从 0 开始。更新资料、结算、整备、发起任务、绑定、归档、跳关和登记支线每次成功写入递增一次。服务器先验证访问权限，再用同一事务核对版本、写入存档和相关房间变化。撤销可撤回的跨关改动时同样递增版本，房间内普通动作继续用桌面 `seq`。
+- `PUT /api/campaigns/{id}`、登记支线、跳关和带存档的 `POST /api/rooms` 在原请求体加 `version`。整备 REST 写入同样带 `version`。删除存档用 `If-Match: "<version>"`。房间归档及首次座位绑定使用事务内的当前版本，校验目标仍是活跃房间，并只更新其负责的字段。
+- `campaign.settle`、`campaign.setup` 和 `campaign.useAgenda` 带 `campaignVersion`，房间视图发当前 `campaignVersion`。结算预填记录生成时的版本，前端以开始编辑时所用的版本提交。启用整备后，结算的货币调整按已确认奖励和稳定资源键处理，秘密持有信息由服务器保管，客户端提交的旧 `sides` 只写可编辑账目。仍按原接口接受普通战役的整份 `sides`。
+- 请求版本和存档当前版本不相等时，REST 返回 HTTP 409 及 `{code: "campaign_version_conflict", error, campaign}`。SignalR 返回 `{ok: false, code: "campaign_version_conflict", error, campaign}`。其中 `campaign` 为按本人权限过滤的最新存档。其它 409 继续用原含义。客户端展示已保存的新状态，保留本地草稿供玩家核对并重新提交。
+- **需要前后端同时切换的请求**。上述需要版本的已有写入接口把版本字段改为必填，缺版本返回参数错误。旧客户端须升级后才能写入。原有字段及存档记录保留。旧书未配置 `preparation` 时沿用现有手动整备，原对象未配置生命值时沿用现有桌面操作。
+
+### 实现拆分
+
+- 后端三个 PR。第一个给存档写入和结算加版本与冲突响应。第二个实现整备内容配置、账本、交易、可见性和开局摆卡，接第一个 PR 的版本规则。第三个实现标记物及门的攻击、地图与剧本兼容，可和前两个并行。
+- 前端三块。先接版本字段和冲突恢复，再接整备选择、购买、出售及公开桌面区。攻击对象的选择、锁门、伤害和摧毁界面可并行。整备和攻击分别用原创占位内容联调，再在玩家本机验证完整战役。
