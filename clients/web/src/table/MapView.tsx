@@ -26,6 +26,8 @@ export type MapViewProps = {
   zonesPinned?: boolean;
   /** 有板块贴图时，地形和墙是否画成半透明标注。 */
   overlay: boolean;
+  /** 给了就把玩家拖动、缩放过的 2D 视角按它和地图存在本标签页，刷新后恢复（传房间号）。 */
+  viewKey?: string;
   onSelectFigure: (figureId: string | null, e: { altKey: boolean; shiftKey: boolean }) => void;
   onCellClick: (x: number, y: number, e: { altKey: boolean; shiftKey: boolean }) => void;
   onFigureDrop: (figureId: string, x: number, y: number) => void;
@@ -53,11 +55,23 @@ export function MapView(props: MapViewProps) {
   // 玩家手动拖动或缩放过之后，就不再自动适配，免得窗口一变视角就跳。
   const userMoved = useRef(false);
 
-  // 换地图或容器尺寸变化时把整张图放进视口（底部多留一点给板块厚度）。
+  const saveKey = props.viewKey ? `map-view:${props.viewKey}:${map.id}` : null;
+  const saveRef = useRef(saveKey);
+  saveRef.current = saveKey;
+  // 玩家拖动、缩放：之后不再自动适配，并把视角记下来（只在这里写，免得初次渲染的默认视角盖掉存的）。
+  const moveView = (v: { k: number; tx: number; ty: number }) => {
+    userMoved.current = true;
+    setView(v);
+    if (saveRef.current) sessionStorage.setItem(saveRef.current, JSON.stringify(v));
+  };
+
+  // 换地图或容器尺寸变化时把整张图放进视口（底部多留一点给板块厚度）。存过视角的（刷新前拖动、缩放过）照存的来。
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    userMoved.current = false;
+    const saved = saveKey ? sessionStorage.getItem(saveKey) : null;
+    userMoved.current = saved !== null;
+    if (saved) setView(JSON.parse(saved));
     const fit = () => {
       if (userMoved.current) return;
       const { width, height } = box.getBoundingClientRect();
@@ -71,7 +85,8 @@ export function MapView(props: MapViewProps) {
     const ro = new ResizeObserver(fit);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [map.id, map.width, map.height]);
+  }, [map.id, map.width, map.height, saveKey]);
+
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {
@@ -84,8 +99,7 @@ export function MapView(props: MapViewProps) {
       const py = e.clientY - rect.top;
       const { k, tx, ty } = viewRef.current;
       const nk = Math.min(4, Math.max(0.25, k * Math.exp(-e.deltaY * 0.0015)));
-      userMoved.current = true;
-      setView({ k: nk, tx: px - ((px - tx) * nk) / k, ty: py - ((py - ty) * nk) / k });
+      moveView({ k: nk, tx: px - ((px - tx) * nk) / k, ty: py - ((py - ty) * nk) / k });
     };
     box.addEventListener("wheel", onWheel, { passive: false });
     return () => box.removeEventListener("wheel", onWheel);
@@ -122,8 +136,7 @@ export function MapView(props: MapViewProps) {
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
     d.moved = true;
     if (d.kind === "pan") {
-      userMoved.current = true;
-      setView((v) => ({ ...v, tx: d.tx + dx, ty: d.ty + dy }));
+      moveView({ ...viewRef.current, tx: d.tx + dx, ty: d.ty + dy });
     } else {
       d.cell = cellAt(e.clientX, e.clientY);
       setGhost(d.cell);

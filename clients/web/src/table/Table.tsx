@@ -80,7 +80,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // 选中的棋子存在本标签页，刷新后还选着；棋子不在了 selected 自然是空。
+  const selKey = `table-sel:${live.roomId}`;
+  const [selectedId, setSelectedId] = useState<string | null>(() => sessionStorage.getItem(selKey));
+  useEffect(() => {
+    if (selectedId) sessionStorage.setItem(selKey, selectedId);
+    else sessionStorage.removeItem(selKey);
+  }, [selKey, selectedId]);
   const [tokenId, setTokenId] = useState<string | null>(null);
   // 最近选过的自己的棋子：点标记物互动时默认用它。
   const lastFigure = useRef<string | null>(null);
@@ -246,6 +252,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
+            viewKey: live.roomId,
             zonesPinned: storyZones !== null,
             overlay,
             onSelectFigure: (id, e) => {
