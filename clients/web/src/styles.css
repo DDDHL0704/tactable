@@ -708,6 +708,27 @@ select {
   background: var(--seat-soft);
   border: 1px dashed color-mix(in srgb, var(--seat) 50%, transparent);
 }
+/* 英雄个人公开区：同样的场上底色，英雄名压在虚线框上，像一组单独的物品栏。 */
+.card-hero {
+  position: relative;
+  margin-top: 6px;
+}
+.card-hero h5 {
+  position: absolute;
+  top: -7px;
+  left: 10px;
+  z-index: 1;
+  margin: 0;
+  padding: 0 5px;
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--panel);
+}
+.card-hero .card-row.play {
+  padding-top: 10px;
+}
 .card-row.discard {
   padding: 6px;
   border-radius: 9px;
@@ -836,6 +857,11 @@ select {
   border-radius: 4px;
   border: 1px solid var(--card-line);
   background: linear-gradient(170deg, var(--card-top), var(--card-base));
+}
+/* 只有自己看得到的秘密议程：虚线边，和战役页持有牌里的秘密牌同一个写法。 */
+.mini-card.secret {
+  border-style: dashed;
+  border-color: var(--seat);
 }
 .mini-card.exhausted {
   filter: grayscale(0.7) brightness(0.65);
@@ -2521,6 +2547,14 @@ a.button.primary {
 .prep-owned li.gone span {
   opacity: 0.45;
   text-decoration: line-through;
+}
+/* 已确认加入任务的议程。 */
+.prep-owned li.joined {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-2));
+}
+.prep-joined {
+  font-size: 11px;
+  color: var(--accent);
 }
 .prep-owned li.added {
   border-color: var(--accent);

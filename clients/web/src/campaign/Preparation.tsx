@@ -257,8 +257,12 @@ export function Holdings(props: {
   busy: boolean;
   onSell: (ownedCardId: string) => void;
   onAdjust: (body: AdjustBody) => Promise<boolean>;
+  /** 已确认加入任务的议程牌（story.resolvedAgendaCardIds）。 */
+  resolved?: string[] | null;
+  /** 给任务型议程“加入任务”：只有指挥官方、没有进行中的任务时给。 */
+  onResolve?: (ownedCardId: string) => void;
 }) {
-  const { seat, side, owned, heroes, config, cards, editable, selling, busy, onSell, onAdjust } = props;
+  const { seat, side, owned, heroes, config, cards, editable, selling, busy, onSell, onAdjust, resolved, onResolve } = props;
   const [fix, setFix] = useState<Fix | null>(null);
   const [adding, setAdding] = useState<{ cardDefId: string; heroId: string | null }>({ cardDefId: "", heroId: null });
 
@@ -346,9 +350,19 @@ export function Holdings(props: {
               {g.cards.map((o) => {
                 const gone = fix?.remove.includes(o.id);
                 const price = selling && !fix ? sellPrice(cards.get(o.cardDefId), config) : null;
+                // 任务型议程（支线、强制任务）要确认后才进任务流程；确认过的标“已加入”。
+                const agendaKind = cards.get(o.cardDefId)?.preparation?.agendaKind;
+                const mission = agendaKind === "sideMission" || agendaKind === "forcedMission";
+                const joined = mission && Boolean(resolved?.includes(o.id));
                 return (
-                  <li key={o.id} className={[o.visibility === "owner" ? "secret" : "", gone ? "gone" : ""].filter(Boolean).join(" ") || undefined}>
+                  <li key={o.id} className={[o.visibility === "owner" ? "secret" : "", gone ? "gone" : "", joined ? "joined" : ""].filter(Boolean).join(" ") || undefined}>
                     <span title={[cardTip(cards, o.cardDefId), o.visibility === "owner" ? "对方看不到" : ""].filter(Boolean).join("\n") || undefined}>{cardName(cards, o.cardDefId)}</span>
+                    {joined && !fix && <small className="prep-joined">已加入</small>}
+                    {mission && !joined && onResolve && !fix && price === null && (
+                      <button className="prep-sell" disabled={busy} onClick={() => onResolve(o.id)}>
+                        加入任务
+                      </button>
+                    )}
                     {price !== null && (
                       <button className="prep-sell" disabled={busy} onClick={() => onSell(o.id)}>
                         卖 +{price}
