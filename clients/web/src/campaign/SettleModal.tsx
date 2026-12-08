@@ -10,7 +10,7 @@ import type { RewardPreview } from "./story";
  * 按剧本打完的任务带后端算好的预填（preview.sides 是结算后的完整资料），直接放进来，双方看过再提交；
  * preview.notes 是要玩家自己定的事，列在备注上面。seatNames 换成故事书里的两方叫法。
  *
- * 提交时带开始编辑时的存档版本（version，来自桌面；没预填时用读到的存档）。存档在这期间被别处改过，
+ * 提交时带草稿依据的存档版本：有预填用预填算出时的版本，否则用读到的存档（桌面上的版本兜底）。存档在这期间被别处改过，
  * 服务器拒绝并给最新存档：弹窗上方列出现在存的，草稿原样留着，版本换成新的，玩家核对后再交。
  */
 export function SettleModal({ campaignId, version: openedAt, preview, seatNames, onSettle, onClose }: {
@@ -25,7 +25,7 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [version, setVersion] = useState(openedAt);
+  const [version, setVersion] = useState(preview?.campaignVersion ?? openedAt);
   const [latest, setLatest] = useState<Campaign | null>(null);
 
   useEffect(() => {

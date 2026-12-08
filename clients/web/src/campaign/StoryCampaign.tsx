@@ -114,11 +114,15 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
   );
 }
 
-type Stop = { id: string; kind: StoryMissionKind; done: boolean; winner?: Seat | null; abandoned?: boolean; x: number; y: number; no: string; beside?: boolean };
+type Stop = { id: string; kind: StoryMissionKind; done: boolean; winner?: Seat | null; abandoned?: boolean; x: number; y: number; no: string; beside?: boolean; fork?: number };
+
+/** 下一步的候选多于这个数时，一列排不开（标签和按钮会互相压住），改成星图上一个分岔点、候选列在星图下面。 */
+const CROWD = 4;
 
 /**
  * 按打过的任务和下一步排出星图上的据点。主线沿一条起伏的航线往右走，支线挂在航线上下；
- * 下一步有几个可选时，它们在同一列上下均匀排开，标签放到据点左边免得互相压住，都从最后一个打过的据点连过去。坐标是百分比。
+ * 下一步有几个可选时，它们在同一列上下均匀排开，标签放到据点左边免得互相压住，都从最后一个打过的据点连过去。
+ * 候选太多（首关后翻出十几个支线）时只放一个分岔点（fork 是候选个数），候选本身由 Journey 列在星图下面。坐标是百分比。
  */
 function layout(book: Storybook, progress: CampaignStory): { stops: Stop[]; lines: [Stop, Stop, boolean][] } {
   const kind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
@@ -146,17 +150,47 @@ function layout(book: Storybook, progress: CampaignStory): { stops: Stop[]; line
   const col = progress.played.length;
   const many = next.length > 1;
   const gap = many ? Math.min(30, 76 / (next.length - 1)) : 0;
-  next.forEach((id, i) => {
-    const k = kind(id);
-    const y = many ? 50 + (i - (next.length - 1) / 2) * gap : wave(col);
-    stops.push({ id, kind: k, done: false, x: xAt(col), y, no: k === "side" ? "" : `任务${cn(chapter + 1)}`, beside: many });
-  });
+  if (next.length > CROWD) stops.push({ id: "", kind: "story", done: false, x: xAt(col), y: wave(col), no: "", fork: next.length });
+  else
+    next.forEach((id, i) => {
+      const k = kind(id);
+      const y = many ? 50 + (i - (next.length - 1) / 2) * gap : wave(col);
+      stops.push({ id, kind: k, done: false, x: xAt(col), y, no: k === "side" ? "" : `任务${cn(chapter + 1)}`, beside: many });
+    });
   const lines: [Stop, Stop, boolean][] = [];
   const played = stops.filter((s) => s.done);
   for (let i = 1; i < played.length; i++) lines.push([played[i - 1], played[i], false]);
   const from = played[played.length - 1];
   if (from) for (const s of stops.filter((x) => !x.done)) lines.push([from, s, true]);
   return { stops, lines };
+}
+
+/** 复制当前页的链接。局域网的 http 地址没有 navigator.clipboard，退回老办法，再不行就弹出来让人自己复制。 */
+function CopyLink() {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    const url = location.href;
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(url);
+      ok = true;
+    } catch {
+      const box = document.createElement("textarea");
+      box.value = url;
+      document.body.append(box);
+      box.select();
+      ok = document.execCommand("copy");
+      box.remove();
+    }
+    if (!ok) return void prompt("复制这个链接发给对方", url);
+    setDone(true);
+    setTimeout(() => setDone(false), 2000);
+  };
+  return (
+    <button className="story-quiet jr-copy" onClick={() => void copy()}>
+      {done ? "已复制" : "复制链接"}
+    </button>
+  );
 }
 
 /**
@@ -211,13 +245,32 @@ export function Journey(props: {
       else next.add(id);
       return next;
     });
+  // 候选太多时排在星图下面（见 layout）；任务进行中只有一站，不会走到这里。
+  const missionKind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
+  const crowd = stops.some((st) => st.fork) ? [...progress.next].sort((a, b) => Number(missionKind(a) === "side") - Number(missionKind(b) === "side")) : null;
+  /** 一个候选下面的按钮：登记时是翻开，能开任务的一方是开始任务，否则不放。 */
+  const choiceAct = (id: string, kind: StoryMissionKind) =>
+    picking ? (
+      <button className={picking.has(id) ? "story-go" : "story-quiet"} aria-pressed={picking.has(id)} onClick={() => toggle(id)}>
+        {picking.has(id) ? "已翻开" : "翻开"}
+      </button>
+    ) : mayStart ? (
+      <button className={kind === "side" ? "story-quiet" : "story-go"} disabled={busy || !scenario(id)} onClick={() => onStart(id)}>
+        开始任务
+      </button>
+    ) : null;
   return (
     <section className="journey" style={skin(book, progress.you).style}>
       <header className="jr-head">
         <h2>{bookName(book)}</h2>
         <Sides book={book} />
         {book.intro && <p className="jr-intro">{storyZh(book.intro)}</p>}
-        {!progress.seats[foe] && <p className="jr-hint">{sideName(book, foe)}还没加入：开任务后把房间号发给对方，对方入座就会加入这个战役。</p>}
+        {!progress.seats[foe] && (
+          <p className="jr-hint">
+            {sideName(book, foe)}还没加入：把这页的链接发给对方，你开了任务，对方那页就会出现进房间的按钮。
+            <CopyLink />
+          </p>
+        )}
       </header>
       <div className="jr-map">
         <svg className="jr-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
@@ -235,10 +288,17 @@ export function Journey(props: {
                 <span className="jr-dot">{st.done && st.winner && !st.abandoned && <Emblem book={book} seat={st.winner} className="jr-emblem" />}</span>
                 <div className="jr-label">
                   {st.no && <span className="jr-no">{st.no}</span>}
-                  <span className="jr-name" title={origName(scenario(st.id))}>
-                    {title(st.id)}
-                  </span>
-                  {st.done ? (
+                  {st.fork ? (
+                    <>
+                      <span className="jr-name">{st.fork} 个可选任务</span>
+                      {!mayStart && !picking && <span className="jr-result">等{sideName(book, chooser!)}选择</span>}
+                    </>
+                  ) : (
+                    <span className="jr-name" title={origName(scenario(st.id))}>
+                      {title(st.id)}
+                    </span>
+                  )}
+                  {st.fork ? null : st.done ? (
                     <span className="jr-result">{st.abandoned ? "放弃" : st.winner ? `${sideName(book, st.winner)}胜` : "结束"}</span>
                   ) : activeRoomId ? (
                     st === firstNext && (
@@ -253,18 +313,8 @@ export function Journey(props: {
                         )}
                       </span>
                     )
-                  ) : picking ? (
-                    <span className="jr-act">
-                      <button className={picking.has(st.id) ? "story-go" : "story-quiet"} aria-pressed={picking.has(st.id)} onClick={() => toggle(st.id)}>
-                        {picking.has(st.id) ? "已翻开" : "翻开"}
-                      </button>
-                    </span>
-                  ) : mayStart ? (
-                    <span className="jr-act">
-                      <button className={st.kind === "side" ? "story-quiet" : "story-go"} disabled={busy || !scenario(st.id)} onClick={() => onStart(st.id)}>
-                        开始任务
-                      </button>
-                    </span>
+                  ) : picking || mayStart ? (
+                    <span className="jr-act">{choiceAct(st.id, st.kind)}</span>
                   ) : (
                     st === firstNext && <span className="jr-result">等{sideName(book, chooser!)}选择</span>
                   )}
@@ -305,6 +355,22 @@ export function Journey(props: {
           </div>
         )}
       </div>
+      {crowd && (
+        <ul className="jr-choices">
+          {crowd.map((id) => {
+            const k = missionKind(id);
+            const act = choiceAct(id, k);
+            return (
+              <li key={id} className={`jr-choice ${k}${picking?.has(id) ? " picked" : ""}`}>
+                <span className="jr-name" title={origName(scenario(id))}>
+                  {title(id)}
+                </span>
+                {act && <span className="jr-act">{act}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {finished && <p className="jr-end">{progress.campaignWinner ? `战役结束，${sideName(book, progress.campaignWinner)}胜利` : "战役完成"}</p>}
     </section>
   );

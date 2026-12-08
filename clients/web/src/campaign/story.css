@@ -1182,6 +1182,11 @@
   color: var(--text-2);
 }
 
+.jr-copy {
+  margin-left: 10px;
+  vertical-align: baseline;
+}
+
 .jr-tools {
   position: absolute;
   left: 16px;
@@ -1194,6 +1199,45 @@
 .jr-note {
   font-size: 13px;
   color: var(--text-2);
+}
+
+/* 候选太多时列在星图下面：一个候选一格，名字和按钮各占各的位置，再多也点得到。 */
+.jr-choices {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.jr-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 7px 8px 7px 14px;
+  border-radius: 8px;
+  background: rgba(10, 14, 20, 0.6);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.jr-choice .jr-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.jr-choice.side .jr-name {
+  font-weight: 400;
+  font-size: 14px;
+}
+
+.jr-choice .jr-act {
+  margin-top: 0;
+}
+
+.jr-choice.picked {
+  box-shadow: inset 0 0 0 1px #e8edf2;
 }
 
 /* 战役结束的一句放在星图下面，不和最后一站的标签挤在一起。 */
