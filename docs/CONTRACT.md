@@ -361,3 +361,241 @@ type CampaignTask = {
 
 - `plan.apply` 将一次载入作为一个桌面操作记日志和递增 `seq`。桌面 `undo` 可以一次撤销这批组和卡。前端防止连续点击载入。战役结算是任务结束点，结算后的桌面拒绝所有 `Do`，返回“任务已结算”。`Chat` 和 `Ping` 照常。战役存档、历史任务和保存的方案独立写入 SQLite，房间 `undo` 只作用于桌面。
 - 服务重启后，存档、任务记录、保存的方案、活跃房间关联和最后的桌面快照都能恢复，玩家用原 UUID 重连。房间内存撤销栈从空开始。
+
+## 11. 战役剧本（方案待审）
+
+故事书和任务剧本来自内容包。平台记录桌上发生的事并执行固定类型的剧情动作。攻击、移动和检定是否符合游戏规则仍由玩家判断。第 6、7、8、9、10 节在启用故事书时按本节补充。
+
+### 故事书与路径
+
+内容包可加 `storybooks: Storybook[]`，缺省为空。场景可加 `script: MissionScript`。新增文字沿用第 6 节的中文优先规则。标题使用 `name/nameZh`，简报、目标、剧情、提示、尾声和奖励说明使用 `text/textZh`，原文供悬停查看。
+
+```ts
+type StoryText = { text: string; textZh?: string };
+type StoryName = { name: string; nameZh?: string };
+type StorySide = StoryName & { color?: string; emblem?: string; background?: string };
+type Storybook = StoryName & {
+  id: string;
+  intro: StoryText;
+  sides: Record<Seat, StorySide>;
+  background?: string;
+  opening?: { text: StoryText; rewards?: Reward[] };
+  missions: { id: string; scenarioId: string; kind: "intro" | "story" | "side" | "forced" | "finale" }[];
+  flow: { start: string; steps: StoryStep[] };
+};
+type StoryStep = {
+  id: string;
+  kind: "mission" | "choice";
+  missionId?: string;
+  missionIds?: string[];
+  chooseBy?: Seat;
+  threatLevel?: number;
+  after?: StoryText;
+  next?: string | null;
+  byResult?: Record<string, StoryRoute>;
+};
+type StoryRoute = {
+  next?: string | null;
+  forced?: string[];
+  epilogue?: StoryText;
+  rewards?: Reward[];
+  campaignWinner?: Seat;
+};
+```
+
+- `missions[].id` 在书内唯一，`scenarioId` 指向同一个包里有剧本的场景。同一个场景可以被多本书引用。书的开场和尾声可为同一任务提供额外剧情与奖励。场景结果可用 `storybookId` 条件限制到一本书。
+- `flow.start` 指向一个流程节点。普通节点填 `missionId`，选关节点填 `missionIds` 和 `chooseBy`。英雄方从该步允许且尚未结算的支线里选。按牌堆抽取的流程可由玩家登记已翻开的候选，服务器取它们与该步允许任务的交集。固定节点可按 `resultId` 查 `byResult`。几条路线可以指到同一节点。没有命中时用节点默认的 `next`，空值代表战役结束。若分支或支线之间还要打一场，给中间任务单独建节点。
+- `forced` 按序插在下一节点之前。插入的任务沿用刚结束任务的威胁等级，结算完一项就出队。完成这些任务后回到先前选定的路径。节点的 `after` 可写升级和购买提示。`epilogue` 与本次结果一起揭示，奖励与任务结算合并。
+- `color` 用 `#RRGGBB`。`emblem` 与 `background` 是现有图片资源编号，ZIP 中按第 6 节规则用资源路径。各座位的战役界面使用自己阵营的颜色、徽记和背景。缺背景时用书的公共背景，再缺时用通用主题。选书页可展示公共背景和双方徽记。
+
+### 地图引用和布置
+
+- `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
+- `script.doors[]` 使用 `{id, edgeIds: string[]}`。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
+- `script.setup` 写 `{groups, openGroupCount?, round?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
+- 初始布置在第一个房间快照提交前完成。正文指定选兵、随机藏标记、付费部署、特殊初始位置时，可在 `instructions` 给指挥官方操作提示。若全组放不下，留下待处理说明及所在区域，由指挥官方摆放。已有场景的地图、门和标记物仍可作为默认布置。
+
+### 任务结构与有限条件
+
+```ts
+type Objective = StoryText & { id: string; seat: Seat; audience?: "all" | Seat };
+type MissionScript = {
+  briefing: StoryText;
+  objectives: Objective[];
+  regions?: StoryRegion[];
+  doors?: StoryDoor[];
+  setup?: StorySetup;
+  events: StoryEventDef[];
+  results: StoryResultDef[];
+  rewards?: Reward[];
+};
+type StoryEventDef = StoryName & {
+  id: string;
+  when: StoryCondition;
+  repeat?: "once" | "perRound" | "eachMatch";
+  mode?: "auto" | "manual";
+  audience?: "all" | Seat;
+  story?: StoryText;
+  hint?: StoryText;
+  actions?: StoryAction[];
+};
+type StoryResultDef = {
+  id: string;
+  when: StoryCondition;
+  mode?: "auto" | "manual";
+  winner: Seat | null;
+  story: StoryText;
+  rewards?: Reward[];
+};
+```
+
+`StoryRegion`、`StoryDoor` 和 `StorySetup` 用上一小节结构。`winner: null` 可写无单一胜方的共同结局。事件默认为一次性自动触发。手动事件需有 `hint`，写明时点、选项和人工操作。服务器可按可见前置条件缩小待触发范围。条件本身完全靠人判断时用 `manual`。结束条件也可设 `mode: "manual"`，由指挥官方提交。
+
+| 条件 `type` | 字段与判定 |
+|---|---|
+| `all`、`any`、`not` | `conditions` 或 `condition`。组合触发和当前状态。 |
+| `round` | `timing: "start" \| "end" \| "statusStart"`，可加 `rounds: number[]`。省略轮次表示每轮。 |
+| `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
+| `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
+| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "entered" \| "inside"`，区域状态还要 `regionId`。 |
+| `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
+| `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
+| `result` | `resultId`。供奖励引用已选结果。 |
+| `storybook` | `storybookId`，用于同场景在不同战役中的结果或奖励。 |
+| `manual` | 指挥官方确认才成立。可与可机读的前置条件组合。 |
+
+`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}` 或 `{heroes: true}`，加 `match: "any" | "all"`，默认 `any`。全体条件须有已登记的非空集合。击败和退出分别按实例状态判断，默认以操作记录为准。`entered` 从区域外到内，检查这次操作的移动终点。需要判断未记录的中途路径、携带关系、支付费用或检定结果时由玩家确认。
+
+`opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。轮末按当前轮号发出 `statusStart`、执行原战役轮末处理，再发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。原有威胁增加和复位仍只执行一次。初始布置之后发出第一轮 `start`。
+
+### 动作与撤销
+
+| 动作 `type` | 字段与效果 |
+|---|---|
+| `deploy` | `groupRef, regionId?, cells?`。放入预备组或按配置部署已定义的组。 |
+| `region.setActive` | `regionId, active`，更新部署点是否启用。 |
+| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`。移除用 `ref, reason?`。翻面用 `ref`。 |
+| `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
+| `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。 |
+| `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
+| `group.setActivated` | `groupRef, activated`。 |
+| `objective.set`、`objective.remove` | 增改用 `objective`，移除用 `objectiveId`。 |
+| `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
+| `mission.end` | `resultId`。按指定结果结束任务。 |
+
+事件自带 `story` 时一并揭示。持续规则可以写在剧情或目标里。如果达不到全自动条件，编为 `manual`，可先执行能固定表达的动作，再由玩家按提示处理。摆放和攻击等桌面操作继续使用第 7 节。增援、条件性强制行动和临时修改单位定义可写提示。事件需要解释后再选的选项，由指挥官方确认后只宣读实际选项。
+
+服务器在房间串行处理一次 `Do`。成功操作后按事件数组顺序找匹配，结束条件按结果数组顺序比较。同一时点先执行事件及其连锁，再按第一项成立的结果结束。动作引发的变化也参加检查。每条事件本批至多执行一次，`perRound` 同轮至多一次，`eachMatch` 可在之后的匹配再次执行。导入时检查引用和显式调用环。手动触发或连锁指向已触发的一次性事件时跳过已完成项。若由门动作替代了某个事件，先登记同批的 `event.skip`，再检查开门触发。
+
+发起操作、事件动作、结局和预填作为同一个桌面批次写入。每个动作记一条中文日志并共享这次 `seq`，用数组顺序展示。提交前失败则整批回退，双方只收到提交后的 `View`。一次 `undo` 撤销整个批次，包括标记、事件记录、已揭示目标和未确认的结算。重启保存已触发项、轮次、待触发项和已揭示结果，仍按第 10 节恢复桌面。玩家后来手工操作的每一步沿用现有撤销粒度。
+
+### 房间操作和可见范围
+
+| 操作 | 调用方 | 字段和行为 |
+|---|---|---|
+| `story.trigger` | 指挥官方 | `eventId`。执行当前列为待触发的一项，服务器检查前置条件和重复限制。 |
+| `token.interact` | 标记物已揭示给本座位且棋子属于该座位 | `tokenId, figureId`。记下互动对象、座位和棋子，供条件匹配。玩家确定行动是否合规。 |
+| `story.end` | 指挥官方 | `resultId`。按当前任务的指定结束结果收场，便于人工裁定。 |
+
+`token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，省略当 `removed`。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。
+
+`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是可公开的动作摘要。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。`result` 在结束时才出现，带 `id, winner, story, epilogue?, rewardPreview?`。
+
+- `p1` 另外收到当前任务的 `script`、`pending: [{id, title, hint}]` 和当前所需的私有设置。英雄方只收到公开或已向自己揭示的剧情、对象、结果和候选任务。未入座连接只获公开信息。未揭示的图标、暗标记颜色和实例对应关系也要过滤掉，桌面、日志、错误和推送都用同一投影。
+- 普通内容包 GET 发送书的目录字段与公开主题图片，省略 `flow`、场景 `script` 和仅供剧本的对象设置。剧本专用场景的地图、备注、初始对象随战役房间按揭示状态投影，不能从普通内容包响应或自由建房读回隐藏布置。只用于该剧本的地图或资源同样按可见范围返回。完整原包由服务器管理端导入或导出。
+- 剧本房间按存档绑定入座。`TakeSeat` 只能恢复本人的座位。书的主持资格由服务器的内容管理权限控制，防止英雄通过新建房间取得同一本书的私有剧本。主持资格的授予方式见本方案待定项。
+
+### 存档和奖励预填
+
+- `POST /api/campaigns` 可加 `storybookId, players: Record<Seat, string>, heroes: [{id, unitDefId, name, nameZh?}]`。固定 `p1` 指挥官方、`p2` 英雄方，校验两人不同。服务器保存内容包版本和书的快照。对外只发座位占用及本人座位，沿用第 8 节的公开标识。战役存档只允许已绑定的参与者读取其剧本状态和写入，使用浏览器已有的 `X-Player-Id`。
+- `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
+- `PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由指挥官方在无活跃房间时登记。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
+- `Reward` 为 `{seat, kind: "value" | "item" | "note", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, group?, when?, text?, textZh?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。物品引用已有卡定义。需要选接收者或产生延后效果时用 `note`，待玩家确认。
+- 结束时服务器按当前快照计算通用奖励、结果奖励及实际尾声的增加值，生成 `rewardPreview: {sides, notes}`，其中 `sides` 是可直接编辑的双方结算后资料。重复推送仍发同一份预填。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。跳过剧本的普通战役继续用第 10 节的手动结算。
+
+### 示例
+
+书里的仓库巡视开北门后增援。英雄清走补给箱即胜。这里省略包里已有的地图、单位及标记物定义。
+
+```json
+{
+  "id": "depot-patrol",
+  "name": "Depot Patrol",
+  "nameZh": "仓库巡视",
+  "mapId": "depot",
+  "script": {
+    "briefing": { "text": "Recover the supply crate.", "textZh": "回收补给箱。" },
+    "objectives": [
+      { "id": "hold", "seat": "p1", "text": "Hold the depot.", "textZh": "守住仓库。" },
+      { "id": "retrieve", "seat": "p2", "text": "Take the crate.", "textZh": "拿走补给箱。" }
+    ],
+    "regions": [
+      { "id": "north", "name": "North Entrance", "nameZh": "北门入口", "cells": [[0, 0]], "deployment": { "seat": "p1", "active": true } }
+    ],
+    "doors": [{ "id": "north-door", "edgeIds": ["v:1,0"] }],
+    "setup": {
+      "groups": [{ "ref": "reserve", "unitDefId": "u-infantry", "seat": "p1", "reserve": true }],
+      "actions": [{ "type": "token.place", "ref": "crate", "defId": "t-supply", "x": 1, "y": 0, "faceUp": true }]
+    },
+    "events": [{
+      "id": "reinforcements",
+      "name": "Reinforcements",
+      "nameZh": "步兵增援",
+      "when": { "type": "door", "doorId": "north-door", "state": "opened" },
+      "story": { "text": "Infantry arrive at the north entrance.", "textZh": "步兵抵达北门入口。" },
+      "actions": [{ "type": "deploy", "groupRef": "reserve", "regionId": "north" }]
+    }],
+    "results": [{
+      "id": "supplies-recovered",
+      "when": { "type": "token", "refs": ["crate"], "state": "removed", "reason": "claimed" },
+      "winner": "p2",
+      "story": { "text": "The crew recovers the supplies.", "textZh": "小队拿回了补给。" },
+      "rewards": [{ "seat": "p2", "kind": "value", "name": "Credits", "nameZh": "信用点", "amount": 20 }]
+    }, {
+      "id": "depot-held",
+      "when": { "type": "round", "timing": "end", "rounds": [5] },
+      "winner": "p1",
+      "story": { "text": "The infantry hold the depot.", "textZh": "步兵守住了仓库。" }
+    }]
+  }
+}
+```
+
+```json
+{
+  "id": "freight-route",
+  "name": "Freight Route",
+  "nameZh": "货运路线",
+  "intro": { "text": "A crew investigates a missing shipment.", "textZh": "一支小队调查失踪的货物。" },
+  "sides": {
+    "p1": { "name": "Depot Guard", "nameZh": "仓库守卫", "color": "#87483F", "emblem": "demo-guard-emblem", "background": "demo-guard-background" },
+    "p2": { "name": "Recovery Crew", "nameZh": "回收小队", "color": "#35636C", "emblem": "demo-crew-emblem" }
+  },
+  "background": "demo-depot-background",
+  "missions": [{ "id": "patrol", "scenarioId": "depot-patrol", "kind": "intro" }],
+  "flow": {
+    "start": "opening",
+    "steps": [{
+      "id": "opening",
+      "kind": "mission",
+      "missionId": "patrol",
+      "byResult": {
+        "supplies-recovered": { "next": null, "campaignWinner": "p2" },
+        "depot-held": { "next": null, "campaignWinner": "p1" }
+      }
+    }]
+  }
+}
+```
+
+### 扩展书补充
+
+- 小战役的开局奖励和升级提示，以及结算前的尾声，用 `opening`、`StoryRoute` 和结果条件表示。胜负后由不同座位选关，用不同结果路由接不同 `chooseBy` 节点。同一个任务作普通支线或小战役任务时，场景和地图共用，结果与奖励按书及所走的路径选择。
+- 变化的部署点、拾取后撤离、条件奖励可以用状态和待触发提示组合。剧本开局可设轮数。跨关道具走结算物品，附加升级规则走节点提示或奖励备注。
+- 动态地图、滚动板块、连接多个地图、转移控制权或按规则移动实体，需要能让玩家手动执行并继续当前任务。待审时确定首版地图阶段切换的桌面能力。多区域地图在英雄方未揭示前须隐去后来出现的板块和资源引用。
+- 扩展书本地机制说明到齐后补齐覆盖范围和示例走查。需要新增的动作和状态在同一评审中定稿。
+
+### 待定
+
+- 内容服务器如何授予主持权限，以及作者工具如何读取完整剧本。先确认现有玩家标识可覆盖的范围。
+- 状态阶段内复杂机制、动态地图、未建地图的任务和人物包插入任务的首版支持范围。
