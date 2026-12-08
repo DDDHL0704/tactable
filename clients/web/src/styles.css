@@ -1260,8 +1260,14 @@ button.initiative:hover {
   transition: opacity 0.2s, filter 0.2s;
 }
 .figure text {
-  pointer-events: none;
   text-anchor: middle;
+}
+/* 只有底座接点击：选中环、血条、阴影会伸出格子，压住门的点击区（门在棋子下面画） */
+.figure > * {
+  pointer-events: none;
+}
+.figure > .figure-base {
+  pointer-events: auto;
 }
 .figure.activated {
   filter: grayscale(0.7) brightness(0.8);
