@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tactable.Server.Content;
 
@@ -31,6 +32,49 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         replace.EnsureSuccessStatusCode();
         var listed = await client.GetFromJsonAsync<PackageDef>("/api/packages/example");
         Assert.Equal("新名称", listed?.Name);
+    }
+
+    [Fact]
+    public async Task PutAndGetPreserveAllChineseFields()
+    {
+        using var client = app.CreateClient();
+        var package = (await client.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
+        package["id"] = "localized-put";
+        AddChineseFields(package);
+
+        using var saved = await client.PutAsJsonAsync("/api/packages/localized-put", package);
+        saved.EnsureSuccessStatusCode();
+        var loaded = (await client.GetFromJsonAsync<JsonObject>("/api/packages/localized-put"))!;
+        AssertChineseFields(loaded);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetOmitsMissingAndNullChineseFields(bool writeNull)
+    {
+        using var client = app.CreateClient();
+        var package = (await client.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
+        package["id"] = "legacy-package";
+        foreach (var (definition, property, _) in ChineseFields(package))
+        {
+            if (writeNull)
+            {
+                definition[property] = null;
+            }
+            else
+            {
+                definition.Remove(property);
+            }
+        }
+
+        using var saved = await client.PutAsJsonAsync("/api/packages/legacy-package", package);
+        saved.EnsureSuccessStatusCode();
+        var loaded = (await client.GetFromJsonAsync<JsonObject>("/api/packages/legacy-package"))!;
+        foreach (var (definition, property, _) in ChineseFields(loaded))
+        {
+            Assert.False(definition.ContainsKey(property));
+        }
     }
 
     [Fact]
@@ -73,14 +117,17 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
                 Images = [new("assets/figure.png", 1, 2, 4, 3, 90, 0.5)]
             }]
         };
+        var document = JsonSerializer.SerializeToNode(package, JsonSerializerOptions.Web)!.AsObject();
+        AddChineseFields(document);
+        document["cards"]![0]!["image"] = "assets/figure.png";
+        document["tokens"]![0]!["image"] = "assets/figure.png";
 
         using var archiveBytes = new MemoryStream();
         using (var archive = new ZipArchive(archiveBytes, ZipArchiveMode.Create, leaveOpen: true))
         {
-            await using (var document = archive.CreateEntry("package.json").Open())
+            await using (var entry = archive.CreateEntry("package.json").Open())
             {
-                await System.Text.Json.JsonSerializer.SerializeAsync(document, package,
-                    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+                await JsonSerializer.SerializeAsync(entry, document, JsonSerializerOptions.Web);
             }
 
             await using var image = archive.CreateEntry("assets/figure.png").Open();
@@ -90,9 +137,13 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         using var archiveForm = Form(archiveBytes.ToArray(), "package.zip");
         using var import = await client.PostAsync("/api/packages/import", archiveForm);
         import.EnsureSuccessStatusCode();
-        var imported = (await client.GetFromJsonAsync<PackageDef>("/api/packages/imported"))!;
+        var loaded = (await client.GetFromJsonAsync<JsonObject>("/api/packages/imported"))!;
+        AssertChineseFields(loaded);
+        var imported = loaded.Deserialize<PackageDef>(JsonSerializerOptions.Web)!;
         var assetId = imported.Units[0].Image;
         Assert.NotNull(assetId);
+        Assert.Equal(assetId, imported.Cards[0].Image);
+        Assert.Equal(assetId, imported.Tokens[0].Image);
         Assert.Equal(assetId, imported.Maps[0].Background!.AssetId);
         Assert.Equal(package.Tiles[0] with { AssetId = assetId }, Assert.Single(imported.Tiles));
         Assert.Equal(package.Maps[0].Images[0] with { AssetId = assetId }, Assert.Single(imported.Maps[0].Images));
@@ -117,6 +168,38 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var missing = await client.GetAsync("/api/assets/not-an-id");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    private static (JsonObject Definition, string Property, string Value)[] ChineseFields(JsonObject package) =>
+    [
+        (package, "nameZh", "巡逻任务包"),
+        (package["dice"]![0]!.AsObject(), "nameZh", "攻击骰"),
+        (package["conditions"]![0]!.AsObject(), "nameZh", "整备中"),
+        (package["conditions"]![0]!.AsObject(), "textZh", "回合结束时移除此状态。"),
+        (package["units"]![0]!.AsObject(), "nameZh", "巡逻员"),
+        (package["units"]![0]!.AsObject(), "textZh", "巡逻员可以移动一格。"),
+        (package["units"]![0]!["surges"]![0]!.AsObject(), "textZh", "恢复一点体力。"),
+        (package["cards"]![0]!.AsObject(), "nameZh", "紧急补给"),
+        (package["cards"]![0]!.AsObject(), "textZh", "选择一名友方单位。\n该单位恢复一点体力。"),
+        (package["tokens"]![0]!.AsObject(), "nameZh", "急救箱"),
+        (package["maps"]![0]!.AsObject(), "nameZh", "前哨仓库"),
+        (package["scenarios"]![0]!.AsObject(), "nameZh", "仓库巡视")
+    ];
+
+    private static void AddChineseFields(JsonObject package)
+    {
+        foreach (var (definition, property, value) in ChineseFields(package))
+        {
+            definition[property] = value;
+        }
+    }
+
+    private static void AssertChineseFields(JsonObject package)
+    {
+        foreach (var (definition, property, value) in ChineseFields(package))
+        {
+            Assert.Equal(value, definition[property]?.GetValue<string>());
+        }
     }
 
     private static MultipartFormDataContent Form(byte[] bytes, string name)

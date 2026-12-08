@@ -109,33 +109,41 @@
 
 ```json
 {
-  "id": "demo", "name": "演示内容", "version": 1,
+  "id": "demo", "name": "Demo Pack", "nameZh": "演示内容", "version": 1,
   "settings": { "geometry": { "diagonal": "oneRoute", "blockLosCorners": true, "allowLosGrazing": true } },
   "dice": [
-    { "id": "atk-a", "name": "攻击 A", "color": "#c0392b", "pool": "attack",
+    { "id": "atk-a", "name": "Attack A", "nameZh": "攻击 A", "color": "#c0392b", "pool": "attack",
       "faces": [ { "damage": 1, "surge": 1 }, { "damage": 2 }, { "accuracy": 2, "damage": 1 }, {}, {}, {} ] }
   ],
-  "conditions": [ { "id": "stun", "name": "眩晕", "color": "#8e44ad" } ],
+  "conditions": [ { "id": "stun", "name": "Stun", "nameZh": "眩晕", "textZh": "回合结束时移除此状态。", "color": "#8e44ad" } ],
   "units": [
-    { "id": "u-trooper", "name": "步兵", "side": "p1", "image": "assetId 或空",
+    { "id": "u-trooper", "name": "Infantry", "nameZh": "步兵", "textZh": "步兵可以移动一格。", "side": "p1", "image": "assetId 或空",
       "figures": 3, "size": { "w": 1, "h": 1 }, "health": 3, "strain": null, "speed": 4,
       "defense": ["def-a"], "attack": { "type": "ranged", "dice": ["atk-a", "atk-b"] },
-      "surges": [ { "cost": 1, "damage": 1 }, { "cost": 1, "pierce": 1 }, { "cost": 1, "text": "附加眩晕" } ],
+      "surges": [ { "cost": 1, "damage": 1 }, { "cost": 1, "pierce": 1 }, { "cost": 1, "text": "Apply stun.", "textZh": "附加眩晕。" } ],
       "cost": 6, "notes": "" }
   ],
-  "cards": [ { "id": "c-move", "name": "快速推进", "deck": "command", "cost": 1, "image": null, "text": "…" } ],
-  "tokens": [ { "id": "t-crate", "name": "补给箱", "color": "#f1c40f", "image": null } ],
+  "cards": [
+    { "id": "c-move", "name": "Quick Advance", "nameZh": "快速推进", "deck": "command", "cost": 1, "image": null,
+      "text": "Move one space.", "textZh": "移动一格。" }
+  ],
+  "tokens": [ { "id": "t-crate", "name": "Supply Crate", "nameZh": "补给箱", "color": "#f1c40f", "image": null } ],
   "tiles": [ { "id": "tile-01", "name": "板块 01", "assetId": "c3d4", "w": 4, "h": 4 } ],
-  "maps": [ "第 2 节的地图对象" ],
+  "maps": [
+    { "id": "demo-map-1", "name": "Depot", "nameZh": "仓库", "width": 2, "height": 2, "terrain": ["..", ".."], "edges": [] }
+  ],
   "scenarios": [
-    { "id": "s1", "name": "场景一", "mapId": "demo-map-1",
-      "tokens": [ { "defId": "t-crate", "x": 5, "y": 5 } ],
+    { "id": "s1", "name": "Depot Patrol", "nameZh": "仓库巡视", "mapId": "demo-map-1",
+      "tokens": [ { "defId": "t-crate", "x": 1, "y": 1 } ],
       "zones": [ { "seat": "p1", "name": "部署区", "cells": [[0,0],[1,0]] } ],
       "notes": "胜利条件、特殊规则等，玩家自己写" }
   ]
 }
 ```
 
+- 内容包本身和 `dice[]`、`conditions[]`、`units[]`、`cards[]`、`tokens[]`、`maps[]`、`scenarios[]` 可带 `nameZh`。前端有 `nameZh` 时优先显示中文名，悬停提示原名。
+- `conditions[]`、`units[]`、`units[].surges[]` 和 `cards[]` 可带 `textZh`，分别填写状态说明、单位能力说明、涌动效果说明和整张卡的中文文字。前端在放大预览里显示 `textZh`。
+- `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
