@@ -68,7 +68,8 @@ internal sealed record RoomState(
             Tokens = scenario.Tokens.Select(token =>
             {
                 var definition = definitions[token.DefId];
-                return new TokenView(NewId(), definition.Id, definition.Name, definition.Color, token.X, token.Y, true, null);
+                var label = ContentName.Display(definition.Name, definition.NameZh);
+                return new TokenView(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null);
             }).ToList()
         };
 

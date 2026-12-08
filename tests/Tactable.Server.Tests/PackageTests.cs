@@ -49,6 +49,29 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
     }
 
     [Theory]
+    [InlineData("巡逻任务包")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t ")]
+    public async Task ListIncludesOnlyNonBlankChineseNames(string? nameZh)
+    {
+        using var client = app.CreateClient();
+        var demo = (await client.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var package = demo with { Id = "list-test", Name = "Patrol Pack", NameZh = nameZh };
+        using var saved = await client.PutAsJsonAsync("/api/packages/list-test", package);
+        saved.EnsureSuccessStatusCode();
+
+        var packages = (await client.GetFromJsonAsync<JsonObject[]>("/api/packages"))!;
+        var listed = Assert.Single(packages, item => item["id"]!.GetValue<string>() == package.Id);
+        Assert.Equal(package.Name, listed["name"]!.GetValue<string>());
+        Assert.Equal(package.Version, listed["version"]!.GetValue<int>());
+        if (string.IsNullOrWhiteSpace(nameZh))
+            Assert.False(listed.ContainsKey("nameZh"));
+        else
+            Assert.Equal(nameZh, listed["nameZh"]?.GetValue<string>());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task GetOmitsMissingAndNullChineseFields(bool writeNull)

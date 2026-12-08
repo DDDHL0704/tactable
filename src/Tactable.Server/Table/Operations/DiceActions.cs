@@ -166,7 +166,11 @@ internal sealed partial class BoardActions
     private DieFace Face(RollDie die) => Definition(die.DieId).Faces[die.Face];
 
     private string DiceText(RollDie[] dice) => dice.Length == 0 ? "无骰子" :
-        string.Join("、", dice.Select(die => $"{Definition(die.DieId).Name} 第 {die.Face + 1} 面"));
+        string.Join("、", dice.Select(die =>
+        {
+            var def = Definition(die.DieId);
+            return $"{ContentName.Display(def.Name, def.NameZh)} 第 {die.Face + 1} 面";
+        }));
 
     private static string RollLabel(RollView roll) => roll.Label ?? $"第 {roll.Seq} 步掷骰";
     private int Adjust(string field, int previous) => checked(previous + (input.OptionalInt(field) ?? 0));

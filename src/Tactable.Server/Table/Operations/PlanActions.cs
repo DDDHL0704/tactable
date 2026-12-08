@@ -1,3 +1,4 @@
+using Tactable.Server.Content;
 using Tactable.Server.Plans;
 
 namespace Tactable.Server.Table;
@@ -13,9 +14,10 @@ internal sealed partial class BoardActions
         var groups = plan.Groups.Select(group =>
         {
             var unit = Find(room.Package.Units, group.UnitDefId, def => def.Id, "单位");
+            var name = ContentName.Display(unit.Name, unit.NameZh);
             if (!string.IsNullOrEmpty(unit.Side) && unit.Side != seat)
-                throw new OperationError($"单位 {unit.Name} 不属于当前座位");
-            return (Unit: unit, group.Count, Label: group.Label ?? unit.Name);
+                throw new OperationError($"单位 {name} 不属于当前座位");
+            return (Unit: unit, group.Count, Label: group.Label ?? name);
         }).ToArray();
 
         foreach (var card in plan.Cards)

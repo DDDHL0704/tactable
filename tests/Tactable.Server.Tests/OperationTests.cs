@@ -1,7 +1,98 @@
+using System.Net.Http.Json;
+using Tactable.Server.Content;
+
 namespace Tactable.Server.Tests;
 
 public sealed class OperationTests(TactableApp app) : IClassFixture<TactableApp>
 {
+    [Theory]
+    [InlineData("  巡线队\t", "  急救箱\t", "巡线队", "急救箱")]
+    [InlineData(null, null, "Patrol", "Crate")]
+    [InlineData(" \t ", "　", "Patrol", "Crate")]
+    public async Task NewGroupAndTokenLabelsAndLogsPreferChineseNames(
+        string? unitZh, string? tokenZh, string unitLabel, string tokenLabel)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var unit = demo.Units[0] with { Name = "Patrol", NameZh = unitZh };
+        var tokenDef = demo.Tokens[0] with { Name = "Crate", NameZh = tokenZh };
+        var package = demo with
+        {
+            Id = "localized-table",
+            Units = [unit],
+            Tokens = [tokenDef, .. demo.Tokens.Skip(1)]
+        };
+        using var saved = await http.PutAsJsonAsync("/api/packages/localized-table", package, token);
+        saved.EnsureSuccessStatusCode();
+
+        var roomId = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        var initial = await red.Join(roomId, "小红", "p1", token);
+        var scenarioTokens = initial.Tokens.Where(item => item.DefId == tokenDef.Id).ToArray();
+        Assert.NotEmpty(scenarioTokens);
+        Assert.All(scenarioTokens, item => Assert.Equal(tokenLabel, item.Label));
+
+        var created = await red.Apply(new { type = "group.create", unitDefId = unit.Id, owner = "p1" }, token);
+        Assert.Equal(unitLabel, Assert.Single(created.Groups).Label);
+        Assert.Equal(Enumerable.Range(1, unit.Figures).Select(index => $"{unitLabel} {index}"),
+            created.Figures.Select(figure => figure.Label));
+        Assert.Equal($"红方 建立部署组 {unitLabel}，共 {unit.Figures} 个棋子", created.Log[^1].Text);
+
+        var placed = await red.Apply(new { type = "token.place", defId = tokenDef.Id, x = 0, y = 0 }, token);
+        Assert.Equal(tokenLabel, Assert.Single(placed.Tokens, item => item.X == 0 && item.Y == 0).Label);
+        Assert.Equal($"红方 放置 {tokenLabel} 到 (0,0)", placed.Log[^1].Text);
+
+        var custom = await red.Apply(new { type = "token.place", defId = tokenDef.Id, label = "备用物资", x = 0, y = 1 }, token);
+        Assert.Equal("备用物资", Assert.Single(custom.Tokens, item => item.X == 0 && item.Y == 1).Label);
+    }
+
+    [Fact]
+    public async Task LogsLocalizeStatesDiceAndPublicCards()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var condition = demo.Conditions[0] with { Name = "Resting", NameZh = "休整" };
+        var die = demo.Dice[0] with { Name = "Scout Die", NameZh = "侦察骰" };
+        var card = demo.Cards[0] with { Name = "Rations", NameZh = "口粮" };
+        var package = demo with
+        {
+            Id = "localized-log",
+            Conditions = [condition],
+            Dice = [die, .. demo.Dice.Skip(1)],
+            Cards = [card]
+        };
+        using var saved = await http.PutAsJsonAsync("/api/packages/localized-log", package, token);
+        saved.EnsureSuccessStatusCode();
+
+        var roomId = await TableSession.Create(http, token, packageId: package.Id);
+        await using var red = new TableSession(app);
+        await red.Join(roomId, "小红", "p1", token);
+        var created = await red.Apply(new { type = "group.create", unitDefId = demo.Units[0].Id, owner = "p1" }, token);
+        var figureId = created.Figures[0].Id;
+        var adjusted = await red.Apply(new
+        {
+            type = "figure.adjust", figureId, conditionsAdd = new[] { condition.Id }, conditionsRemove = new[] { "自填状态" }
+        }, token);
+        Assert.Equal(condition.Id, Assert.Single(adjusted.Figures[0].Conditions));
+        Assert.Contains("添加状态 休整，移除状态 自填状态", adjusted.Log[^1].Text);
+
+        var rolled = await red.Apply(new { type = "dice.roll", dice = new[] { die.Id } }, token);
+        Assert.Contains("侦察骰 第", rolled.Log[^1].Text);
+
+        await red.Apply(new { type = "card.add", defId = card.Id, zoneId = "p1-deck" }, token);
+        var drawn = await red.Apply(new { type = "card.draw", fromZoneId = "p1-deck", toZoneId = "p1-hand", count = 1 }, token);
+        Assert.DoesNotContain(drawn.Log, entry => entry.Text.Contains("口粮") || entry.Text.Contains("Rations"));
+        var cardId = Assert.Single(drawn.Zones.Single(zone => zone.Id == "p1-hand").Cards).Id;
+        var faceDown = await red.Apply(new { type = "card.move", cardId, toZoneId = "p1-play", faceUp = false }, token);
+        Assert.Equal("红方 从 手牌 移动 1 张牌 到 场上", faceDown.Log[^1].Text);
+        var revealed = await red.Apply(new { type = "card.move", cardId, toZoneId = "p1-discard" }, token);
+        Assert.Equal("红方 从 场上 移动 口粮 到 弃牌堆", revealed.Log[^1].Text);
+    }
+
     [Fact]
     public async Task HandsAndDecksStayPrivateAndUndoRestoresBothViews()
     {

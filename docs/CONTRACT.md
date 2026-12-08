@@ -61,7 +61,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 健康检查，返回版本号和提交号 |
-| GET | `/api/packages` | `[{id, name, version}]` |
+| GET | `/api/packages` | `[{id, name, nameZh?, version}]`，中文名为空时省略 `nameZh` |
 | GET | `/api/packages/{id}` | 内容包 JSON（第 6 节） |
 | PUT | `/api/packages/{id}` | 新建或整体替换内容包 |
 | POST | `/api/packages/{id}/assets` | multipart 上传一个文件，返回 `{assetId, url}` |
@@ -141,7 +141,7 @@
 }
 ```
 
-- 内容包本身和 `dice[]`、`conditions[]`、`units[]`、`cards[]`、`tokens[]`、`maps[]`、`scenarios[]` 可带 `nameZh`。前端有 `nameZh` 时优先显示中文名，悬停提示原名。
+- 内容包本身和 `dice[]`、`conditions[]`、`units[]`、`cards[]`、`tokens[]`、`maps[]`、`scenarios[]` 可带 `nameZh`。前端有 `nameZh` 时优先显示中文名，悬停提示原名。服务器从定义生成标签和日志时也优先用去掉首尾空白的中文名，中文名为空时用原名。
 - `conditions[]`、`units[]`、`units[].surges[]` 和 `cards[]` 可带 `textZh`，分别填写状态说明、单位能力说明、涌动效果说明和整张卡的中文文字。前端在放大预览里显示 `textZh`。
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
