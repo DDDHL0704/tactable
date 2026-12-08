@@ -41,6 +41,7 @@ internal sealed record RoomState(
     public const string SettledTask = "settled";
 
     public string? CampaignId { get; init; }
+    public int? CampaignVersion { get; init; }
     public string? CampaignTaskStatus { get; init; }
     public string? MissionId { get; init; }
     public long Seq { get; init; }
@@ -65,7 +66,8 @@ internal sealed record RoomState(
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures, tokens,
-            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat));
+            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
+            CampaignVersion ?? (CampaignId is null ? null : 0));
     }
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>
@@ -115,7 +117,8 @@ internal sealed record RoomState(
     public static string NewId() => Guid.NewGuid().ToString("N");
 }
 
-internal sealed record CreateRoom(string Name, string Mode, string? PackageId, string? ScenarioId, string? CampaignId = null, string? MissionId = null);
+internal sealed record CreateRoom(string Name, string Mode, string? PackageId, string? ScenarioId,
+    string? CampaignId = null, string? MissionId = null, int? Version = null);
 internal sealed record RoomSummary(
     string RoomId, string Code, string Name, string Mode, string PackageId,
     Dictionary<string, SeatView> Seats, DateTimeOffset UpdatedAt,

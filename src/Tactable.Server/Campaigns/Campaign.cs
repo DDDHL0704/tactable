@@ -6,16 +6,17 @@ internal sealed record Campaign(
     string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt,
     CampaignSides Sides, CampaignTask[] Tasks)
 {
+    public int Version { get; init; }
     public CampaignStory? Story { get; init; }
 }
 
 internal sealed record CampaignView(string Id, string Name, string PackageId, string? ActiveRoomId,
-    DateTimeOffset UpdatedAt, CampaignSides Sides, CampaignTask[] Tasks,
+    DateTimeOffset UpdatedAt, CampaignSides Sides, CampaignTask[] Tasks, int Version,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CampaignStoryView? Story)
 {
     public static CampaignView Create(Campaign campaign, Guid? player) =>
         new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt,
-            campaign.Sides, campaign.Tasks, CampaignStoryView.Create(campaign, player));
+            campaign.Sides, campaign.Tasks, campaign.Version, CampaignStoryView.Create(campaign, player));
 }
 
 internal sealed record CampaignSummary(string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt);
@@ -46,12 +47,14 @@ internal sealed record CampaignTask(
 
 internal sealed record CreateCampaign(
     string Name, string PackageId, CampaignSides Sides, string? StorybookId, string? Seat, CampaignHero[]? Heroes);
-internal sealed record UpdateCampaign(string Name, CampaignSides Sides);
-internal sealed record CampaignSettlement(CampaignSides Sides, string? Notes);
+internal sealed record UpdateCampaign(string Name, CampaignSides Sides, int? Version = null);
+internal sealed record CampaignSettlement(CampaignSides Sides, string? Notes, int? Version, Guid Player);
 
-internal sealed class CampaignException(int statusCode, string message) : Exception(message)
+internal sealed class CampaignException(int statusCode, string message, CampaignView? latest = null) : Exception(message)
 {
+    public const string VersionConflict = "campaign_version_conflict";
     public int StatusCode => statusCode;
+    public CampaignView? Latest => latest;
 }
 
 internal static class CampaignValidation

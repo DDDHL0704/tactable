@@ -95,7 +95,7 @@ internal sealed partial class RoomService(
         }
 
         Log(room, seat, "room.join");
-        Broadcast(room, connectionId);
+        room = Broadcast(room, connectionId);
         return (room.View(player, Connected(roomId)), push.Pending);
     }
 
@@ -165,7 +165,7 @@ internal sealed partial class RoomService(
         IReadOnlyList<StoryLog>? storyActions = null)
     {
         room = room with { UpdatedAt = DateTimeOffset.UtcNow };
-        store.Save(room, operation, undoneSeq, settlement, binding, storyActions);
+        room = store.Save(room, operation, undoneSeq, settlement, binding, storyActions);
         rooms[room.RoomId] = room;
         return room;
     }
@@ -178,14 +178,18 @@ internal sealed partial class RoomService(
         return false;
     }
 
-    private void Broadcast(RoomState room, string? exclude = null)
+    private RoomState Broadcast(RoomState room, string? exclude = null)
     {
+        // 已结算房间还可回看，这时存档可能已经推进到另一关。
+        if (room.CampaignTaskStatus == RoomState.SettledTask)
+            room = room with { CampaignVersion = campaigns.CurrentVersion(room) };
         var connected = Connected(room.RoomId);
         foreach (var (id, client) in clients)
         {
             if (id != exclude && client.RoomId == room.RoomId)
                 client.Push.Send(room.RoomId, room.SeatOf(client.PlayerId), "View", room.View(client.PlayerId, connected));
         }
+        return room;
     }
 
     private HashSet<Guid> Connected(string roomId) =>

@@ -33,7 +33,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         room = room with { Board = board };
         if (!campaign.Tasks.Any(task => task.Status == "settled"))
             board.Story!.Opening = flow.Book.Opening?.Text;
-        var engine = new StoryEngine(room, board, 0, campaign with { Story = flow with { ActiveMissionId = room.MissionId } });
+        var engine = new StoryEngine(room, board, 0, campaign);
         engine.Setup(flow);
         var log = engine.Logs.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {

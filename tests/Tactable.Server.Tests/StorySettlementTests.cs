@@ -74,6 +74,7 @@ public sealed class StorySettlementTests
         var roomId = await Start("first");
         var first = await hero.Connect(roomId, "英雄", token);
         await officer.Join(roomId, "指挥官", "p1", token);
+        Assert.Equal(1, first.CampaignVersion);
         Assert.Equal("集合", first.Story?.Opening?.Text);
         Assert.False((await hero.Do(new { type = "campaign.settle", sides = new { p1 = side, p2 = side } }, token)).Ok);
         var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
@@ -81,6 +82,8 @@ public sealed class StorySettlementTests
         Assert.Equal("补给抵达", result.Epilogue?.Text);
         Assert.Equal("补充装备", result.After?.Text);
         var preview = Assert.IsType<Campaigns.RewardPreview>(result.RewardPreview);
+        Assert.Equal(2, preview.CampaignVersion);
+        Assert.Equal(2, ended.CampaignVersion);
         Assert.Equal(5, preview.Sides.P1.Values.Single(value => value.Name == "经验").Value);
         Assert.Equal(8, preview.Sides.P1.Values.Single(value => value.Name == "威胁奖励").Value);
         Assert.Equal("巡线员", preview.Sides.P2.Values.Single(value => value.Name == "经验").Group);
@@ -89,7 +92,21 @@ public sealed class StorySettlementTests
         Assert.NotNull((await Load())["activeRoomId"]);
         Assert.Null((await hero.Apply(new { type = "undo" }, token)).Story?.Result);
         ended = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
-        await hero.Apply(new { type = "campaign.settle", sides = ended.Story!.Result!.RewardPreview!.Sides, notes = "确认" }, token);
+        var before = await Load();
+        var sides = ended.Story!.Result!.RewardPreview!.Sides;
+        var rejected = await hero.Do(new { type = "campaign.settle", sides, campaignVersion = 1 }, token);
+        Assert.False(rejected.Ok);
+        Assert.Equal("campaign_version_conflict", rejected.Code);
+        Assert.Equal(2, rejected.Campaign?.Version);
+        Assert.Equal("p2", rejected.Campaign?.Story?.You);
+        Assert.True(JsonNode.DeepEquals(before, await Load()));
+        var settled = await hero.Apply(new { type = "campaign.settle", sides, campaignVersion = 2, notes = "确认" }, token);
+        Assert.Equal(ended.Seq + 1, settled.Seq);
+        Assert.Equal(3, settled.CampaignVersion);
+        Assert.Equal(2, settled.Story?.Result?.RewardPreview?.CampaignVersion);
+        var duplicate = await hero.Do(new { type = "campaign.settle", sides, campaignVersion = 2 }, token);
+        Assert.Equal("campaign_version_conflict", duplicate.Code);
+        Assert.Equal(3, duplicate.Campaign?.Version);
 
         var progressed = await Load();
         Assert.Equal("forced", (string?)progressed["story"]?["next"]?[0]);
