@@ -112,6 +112,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null)
     {
         before = previous;
+        // 自动布置放不下时，指挥官可以手动部署。首个棋子进场后整组公开。
+        foreach (var figure in board.Figures.Where(IsDeployed))
+            state.UnrevealedReserveGroups.Remove(figure.GroupId);
         foreach (var door in script.Doors ?? [])
         {
             if (DoorOpen(door, board) && !DoorOpen(door, previous))
@@ -154,7 +157,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public void Trigger(string id)
     {
-        var item = Pending().FirstOrDefault(item => item.Id == id) ?? throw new OperationError("没有可触发的事件");
+        var item = Pending().FirstOrDefault(item => item.Id == id && Matches(item.When, null, manual: true)) ?? throw new OperationError("没有可触发的事件");
         RunEvent(item);
         Check();
     }

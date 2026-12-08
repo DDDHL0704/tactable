@@ -41,12 +41,17 @@ if (exporting)
     return;
 }
 
-if (app.Environment.IsDevelopment() && packages.Get("demo") is null)
+if (app.Environment.IsDevelopment())
 {
-    var path = Path.Combine(AppContext.BaseDirectory, "samples", "demo", "package.json");
-    var package = JsonSerializer.Deserialize<PackageDef>(File.ReadAllText(path), Database.Json)!;
-    PackageValidation.Validate(package);
-    packages.Save(package, seed: true);
+    foreach (var id in new[] { "demo", "story-demo" })
+    {
+        if (packages.Get(id) is not null)
+            continue;
+        var path = Path.Combine(AppContext.BaseDirectory, "samples", id, "package.json");
+        var package = JsonSerializer.Deserialize<PackageDef>(File.ReadAllText(path), Database.Json)!;
+        PackageValidation.Validate(package);
+        packages.Save(package, seed: true);
+    }
 }
 
 app.MapPackageEndpoints();

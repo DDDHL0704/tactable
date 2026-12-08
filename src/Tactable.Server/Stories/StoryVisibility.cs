@@ -19,6 +19,12 @@ internal static class StoryVisibility
     public static bool CanSeeToken(StoryState story, string tokenId, string? seat) =>
         Allows(story.Tokens.GetValueOrDefault(tokenId)?.Audience, seat);
 
+    public static bool CanSeeGroup(BoardState board, string groupId, string? seat) =>
+        seat == "p1" || board.Story?.UnrevealedReserveGroups.ContainsKey(groupId) != true;
+
+    public static bool CanSeeFigure(BoardState board, string figureId, string? seat) =>
+        seat == "p1" || board.Story?.UnrevealedReserveGroups.Values.Any(ids => ids.Contains(figureId)) != true;
+
     public static TokenView RequireToken(BoardState board, string tokenId, string seat)
     {
         var token = board.Tokens.Find(token => token.Id == tokenId);
