@@ -102,6 +102,11 @@ export type CampaignStory = {
   /** 下一步能开的任务；选关时是几个，由 choicesBy 那方开。 */
   next: string[];
   choicesBy?: Seat | null;
+  /**
+   * 登记过的支线候选：没登记时不发；登记了 next 就只剩这几个。
+   * 登记的都不能打了时是空数组，和“没登记”不一样，要能放宽回全部。
+   */
+  sideChoices?: string[] | null;
   campaignWinner?: Seat | null;
   /** 两个座位有没有人绑定。 */
   seats: Record<Seat, boolean>;

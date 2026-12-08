@@ -1187,7 +1187,13 @@
   left: 16px;
   bottom: 14px;
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
+}
+
+.jr-note {
+  font-size: 13px;
+  color: var(--text-2);
 }
 
 /* 战役结束的一句放在星图下面，不和最后一站的标签挤在一起。 */
