@@ -29,6 +29,8 @@ export type MapViewProps = {
   onCellClick: (x: number, y: number, e: { altKey: boolean; shiftKey: boolean }) => void;
   onFigureDrop: (figureId: string, x: number, y: number) => void;
   onTokenDrop: (tokenId: string, x: number, y: number) => void;
+  /** 点一下标记物（没拖动）：看详情、翻面、移除、互动。 */
+  onSelectToken?: (tokenId: string, e: { altKey: boolean; shiftKey: boolean }) => void;
   /** 点门开关门；没入座（或桌面只读）时不传，门就点不动。 */
   onDoorToggle?: (edgeId: string) => void;
 };
@@ -140,6 +142,7 @@ export function MapView(props: MapViewProps) {
     }
     if (!d.moved) {
       if (d.kind === "figure") props.onSelectFigure(d.id, mods);
+      else props.onSelectToken?.(d.id, mods);
       return;
     }
     if (!d.cell) return;

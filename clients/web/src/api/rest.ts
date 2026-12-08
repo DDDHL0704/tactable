@@ -1,5 +1,5 @@
 import { getIdentity } from "../identity";
-import type { Campaign, CampaignSides, CampaignSummary, ContentPackage, Mode, PackageSummary, Plan, RoomSummary } from "./types";
+import type { Campaign, CampaignSides, CampaignSummary, ContentPackage, Mode, NewCampaign, PackageSummary, Plan, RoomSummary } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -22,7 +22,7 @@ const json = (body: unknown, method = "POST"): RequestInit => ({
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
-/** 开局方案只给创建者读写，用浏览器本地的 playerId 认人。 */
+/** 开局方案、故事书战役只给本人读写，用浏览器本地的 playerId 认人。 */
 const player = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { ...init.headers, "X-Player-Id": getIdentity().playerId } });
 
 export const api = {
@@ -45,16 +45,20 @@ export const api = {
     });
   },
   rooms: () => request<RoomSummary[]>("/api/rooms"),
+  /** 故事书战役开房要认人：后端按存档绑定的座位检查谁能选关。 */
   createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string; missionId?: string }) =>
-    request<{ roomId: string; code: string }>("/api/rooms", json(body)),
-  archiveRoom: (roomId: string) =>
-    fetch(`/api/rooms/${encodeURIComponent(roomId)}/archive`, { method: "POST" }).then(() => undefined),
+    request<{ roomId: string; code: string }>("/api/rooms", player(json(body))),
+  archiveRoom: (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}/archive`, player({ method: "POST" })),
 
-  campaigns: () => request<CampaignSummary[]>("/api/campaigns"),
-  campaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`),
-  createCampaign: (body: { name: string; packageId: string; sides: CampaignSides; storybookId?: string }) => request<Campaign>("/api/campaigns", json(body)),
-  saveCampaign: (id: string, body: { name: string; sides: CampaignSides }) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, json(body, "PUT")),
-  deleteCampaign: (id: string) => request<void>(`/api/campaigns/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  // 故事书战役只对绑定了座位的两个人可见，所以存档接口一律带 playerId。
+  campaigns: () => request<CampaignSummary[]>("/api/campaigns", player()),
+  campaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, player()),
+  createCampaign: (body: NewCampaign) => request<Campaign>("/api/campaigns", player(json(body))),
+  saveCampaign: (id: string, body: { name: string; sides: CampaignSides }) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, player(json(body, "PUT"))),
+  deleteCampaign: (id: string) => request<void>(`/api/campaigns/${encodeURIComponent(id)}`, player({ method: "DELETE" })),
+  /** 选关前登记翻开的支线候选，下一步只在这几个里选。 */
+  sideChoices: (id: string, missionIds: string[]) =>
+    request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/side-choices`, player(json({ missionIds }, "PUT"))),
 
   plans: (packageId: string) => request<Plan[]>(`/api/plans?packageId=${encodeURIComponent(packageId)}`, player()),
   savePlan: (plan: Plan) => {

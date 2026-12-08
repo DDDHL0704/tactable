@@ -87,6 +87,11 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
       setDraft({ name: c.name, sides: c.sides });
     });
   };
+  const registerChoices = (missionIds: string[]) =>
+    void guard(async () => {
+      const c = await api.sideChoices(campaign.id, missionIds);
+      setCampaign(c);
+    });
   const remove = () => {
     if (!confirm(`删除战役「${campaign.name}」和全部任务记录？删掉后找不回来。`)) return;
     void guard(async () => {
@@ -111,8 +116,20 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
         )}
       </header>
 
-      {book && campaign.story ? (
-        <Journey book={book} progress={campaign.story} pkg={pkg} activeRoomId={campaign.activeRoomId} busy={busy} onStart={startMission} onAbandon={abandon} />
+      {/* 按故事书走的战役等内容包读到再画星图，免得先闪出自由开任务的选择框。 */}
+      {campaign.story ? (
+        book && (
+        <Journey
+          book={book}
+          progress={campaign.story}
+          pkg={pkg}
+          activeRoomId={campaign.activeRoomId}
+          busy={busy}
+          onStart={startMission}
+          onAbandon={abandon}
+          onChoices={registerChoices}
+        />
+        )
       ) : (
         <section className="cp-mission">
           {active ? (
@@ -167,6 +184,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
                   <strong>{scenarioName(t.scenarioId)}</strong>
                   <span className="muted">{new Date(t.endedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
                   {t.status === "abandoned" && <span className="cp-tag">放弃</span>}
+                  {t.status === "settled" && t.winner && <span className={`cp-tag ${t.winner}`}>{seatName(t.winner)}胜</span>}
                 </header>
                 {t.notes && <p>{t.notes}</p>}
                 {t.status === "settled" &&
