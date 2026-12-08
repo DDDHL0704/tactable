@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary, Seat } from "../api/types";
+import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary, ScenarioDef, Seat } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { BookPicker, BookSetup } from "../campaign/StoryCampaign";
 import type { CampaignHero, Storybook } from "../campaign/story";
@@ -198,6 +198,17 @@ async function newPackage(packages: PackageSummary[]) {
   return id;
 }
 
+/**
+ * 按模式列场景。故事书里用到的场景是战役任务：遭遇战不列它们，战役把它们排在前面。
+ * 遭遇战筛完一个不剩（包里只有战役任务）时列全部，不挡着开房。
+ */
+function scenariosFor(pkg: ContentPackage, mode: Mode): ScenarioDef[] {
+  const inBooks = new Set((pkg.storybooks ?? []).flatMap((b) => b.missions.map((m) => m.scenarioId)));
+  if (mode === "campaign") return [...pkg.scenarios].sort((a, b) => Number(inBooks.has(b.id)) - Number(inBooks.has(a.id)));
+  const free = pkg.scenarios.filter((s) => !inBooks.has(s.id));
+  return free.length ? free : pkg.scenarios;
+}
+
 function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCreated: (roomId: string) => void }) {
   const [name, setName] = useState("");
   const [mode, setMode] = useState<Mode>("skirmish");
@@ -208,11 +219,12 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
-    api.package(packageId).then((p) => {
-      setPkg(p);
-      setScenarioId(p.scenarios[0]?.id ?? "");
-    }, (e) => setFailure(e.message));
+    api.package(packageId).then(setPkg, (e) => setFailure(e.message));
   }, [packageId]);
+  // 换内容包或切模式都重选默认场景：取这个模式下排第一的。
+  const list = pkg ? scenariosFor(pkg, mode) : [];
+  const first = list[0]?.id ?? "";
+  useEffect(() => setScenarioId(first), [first, mode, pkg]);
 
   const create = async () => {
     setBusy(true);
@@ -250,7 +262,7 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
       )}
       {pkg && (
         <select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)}>
-          {pkg.scenarios.map((s) => (
+          {list.map((s) => (
             <option key={s.id} value={s.id} title={origName(s)}>
               {zhName(s)}
             </option>
