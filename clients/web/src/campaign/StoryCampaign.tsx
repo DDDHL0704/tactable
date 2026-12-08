@@ -61,6 +61,16 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
   const eligible = units.filter((u) => !u.side || u.side === "p2");
   const heroes = eligible.filter((u) => u.strain);
   const pool = everyone || heroes.length === 0 ? eligible : heroes;
+  // 按出处分组：和这本书同出处的一组排第一（基础书就是基础盒的英雄），其余按出现顺序，没标出处的放最后。
+  const groups: { source: string | null; units: UnitDef[] }[] = [];
+  for (const u of pool) {
+    const source = u.source?.trim() || null;
+    const g = groups.find((x) => x.source === source);
+    if (g) g.units.push(u);
+    else groups.push({ source, units: [u] });
+  }
+  const rank = (source: string | null) => (source === null ? 2 : source === book.source?.trim() ? 0 : 1);
+  groups.sort((a, b) => rank(a.source) - rank(b.source));
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const create = () =>
     onCreate(
@@ -90,16 +100,22 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
         ))}
       </div>
       <h3>英雄</h3>
-      <ul className="bs-heroes">
-        {pool.map((u) => (
-          <li key={u.id}>
-            <button aria-pressed={picked.includes(u.id)} title={origName(u)} onClick={() => toggle(u.id)}>
-              {u.image ? <img src={assetUrl(u.image)} alt="" draggable={false} /> : <i />}
-              <span>{zhName(u)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {groups.map((g) => (
+        <section key={g.source ?? ""} className="bs-group">
+          {/* 只有一组时不写出处，和以前一样。 */}
+          {groups.length > 1 && <h4>{g.source ?? "其他"}</h4>}
+          <ul className="bs-heroes">
+            {g.units.map((u) => (
+              <li key={u.id}>
+                <button aria-pressed={picked.includes(u.id)} title={origName(u)} onClick={() => toggle(u.id)}>
+                  {u.image ? <img src={assetUrl(u.image)} alt="" draggable={false} /> : <i />}
+                  <span>{zhName(u)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       {heroes.length > 0 && heroes.length < eligible.length && (
         <button className="story-quiet bs-more" onClick={() => setEveryone((v) => !v)}>
           {everyone ? "只看英雄" : "列出全部单位"}

@@ -19,6 +19,8 @@ export type Storybook = {
   id: string;
   name: string;
   nameZh?: string | null;
+  /** 中文出处名；选英雄时和它同出处的单位排在最前。 */
+  source?: string | null;
   intro: StoryText;
   /** p1 固定是指挥官方，p2 是英雄方。 */
   sides: Record<Seat, StorySide>;
