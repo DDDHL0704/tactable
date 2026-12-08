@@ -139,6 +139,7 @@ public sealed class StoryMapStageTests
         Assert.Equal(2, initial.Story.Script!.MapStages!.Length);
         var prepared = await officer.Apply(new { type = "story.trigger", eventId = "prepare" }, cancellation);
         Assert.Empty(prepared.Story!.ActiveRegions!);
+        Assert.Empty(prepared.Story.DeployRegions!);
         await officer.Apply(new { type = "door.toggle", doorId = "hinge" }, cancellation);
         await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, cancellation);
@@ -363,18 +364,26 @@ public sealed class StoryMapStageTests
             await hero.StartAsync(cancellation);
             var initial = await hero.InvokeAsync<JsonElement>("JoinRoom", roomId, heroId, "运输队", cancellation);
             AssertPrivate(initial);
+            var startingRegion = Assert.Single(initial.GetProperty("story").GetProperty("deployRegions").EnumerateArray());
+            Assert.Equal("depot", startingRegion.GetProperty("id").GetString());
+            Assert.DoesNotContain("PrivateRegion", initial.GetRawText());
             Assert.DoesNotContain("east-storage", initial.GetRawText());
 
             await using var officer = new TableSession(app, officerId);
             var p1 = await officer.Join(roomId, "守卫", "p1", cancellation);
             Assert.Equal("east-storage", p1.Story?.Script?.MapStages?[0].Id);
-            Assert.Contains(p1.Story!.Pending!, item => item.Hint.Text == "PrivateLandingHint");
+            Assert.Equal("depot", Assert.Single(p1.Story!.DeployRegions!).Id);
+            Assert.Contains(p1.Story.Script!.Regions!, region => region.Name == "PrivateRegion");
+            Assert.Contains(p1.Story.Pending!, item => item.Hint.Text == "PrivateLandingHint");
             var denied = await hero.InvokeAsync<JsonElement>("Do", new { type = "story.trigger", eventId = "reveal" }, cancellation);
             var missing = await hero.InvokeAsync<JsonElement>("Do", new { type = "story.trigger", eventId = "missing" }, cancellation);
             Assert.Equal(missing.GetRawText(), denied.GetRawText());
 
             var switched = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, cancellation);
             stageSeq = switched.Seq;
+            var landing = Assert.Single(switched.Story!.DeployRegions!, region => region.Id == "landing");
+            Assert.Equal("卸货点", landing.NameZh);
+            Assert.Equal([4, 3], Assert.Single(landing.Cells));
             Assert.All(p1.Tokens, token => Assert.Contains(token, switched.Tokens));
             while (true)
             {
@@ -382,6 +391,13 @@ public sealed class StoryMapStageTests
                 AssertPrivate(view);
                 if (view.GetProperty("seq").GetInt64() == stageSeq)
                 {
+                    var zones = view.GetProperty("story").GetProperty("deployRegions");
+                    Assert.Equal(["depot", "landing"], zones.EnumerateArray().Select(zone => zone.GetProperty("id").GetString()));
+                    var heroLanding = zones[1];
+                    Assert.Equal("卸货点", heroLanding.GetProperty("nameZh").GetString());
+                    Assert.Equal([4, 3], heroLanding.GetProperty("cells")[0].EnumerateArray().Select(cell => cell.GetInt32()));
+                    Assert.Equal("p1", heroLanding.GetProperty("deployment").GetProperty("seat").GetString());
+                    Assert.DoesNotContain("PrivateRegion", view.GetRawText());
                     Assert.Equal("east-storage", view.GetProperty("map").GetProperty("id").GetString());
                     Assert.Contains(view.GetProperty("log").EnumerateArray(), entry =>
                         entry.GetProperty("text").GetString() == "切换到地图「东侧货仓」");
@@ -456,6 +472,7 @@ public sealed class StoryMapStageTests
             map["edges"]!.AsArray().Add(new JsonObject { ["id"] = edge, ["kind"] = "door", ["open"] = false });
         var script = package["scenarios"]![0]!["script"]!;
         script["regions"]![0]!["deployment"] = JsonNode.Parse("""{"seat":"p1","active":true}""");
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"private-area","name":"PrivateRegion","cells":[[1,2]]}"""));
         script["doors"] = JsonNode.Parse("""
             [
               {"id":"hinge","edgeIds":["v:6,4"]},
@@ -474,7 +491,7 @@ public sealed class StoryMapStageTests
                 "background":{"assetId":"assets/guard.png","x":0,"y":0,"w":9,"h":8,"opacity":1},
                 "images":[{"assetId":"assets/guard.png","x":0,"y":0,"w":1,"h":1}]},
               "regions":[{"id":"depot","name":"仓库","cells":[[1,1]],"deployment":{"seat":"p1","active":true}},
-                {"id":"landing","name":"卸货点","cells":[[4,3]],"deployment":{"seat":"p1","active":true}}],
+                {"id":"landing","name":"Landing","nameZh":"卸货点","cells":[[4,3]],"deployment":{"seat":"p1","active":true}}],
               "doors":[{"id":"hinge","edgeIds":["v:6,4"]},{"id":"removed-door","edgeIds":["v:5,5","v:5,4"]},
                 {"id":"moving","name":"新闸门","edgeIds":["v:4,3"]}]
             },{
