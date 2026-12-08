@@ -8,9 +8,11 @@ export type ConnectionState = "connecting" | "online" | "reconnecting" | "offlin
 const RETRY = [0, 1000, 3000, 5000];
 const retryDelay = (n: number) => RETRY[n] ?? 10_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-// 客户端每 5 秒给服务端发一次心跳，服务端的 ClientTimeoutInterval 要至少是它的两倍。
-// 客户端等服务端消息的超时（serverTimeout）沿用默认 30 秒：它必须至少是服务端 KeepAliveInterval 的两倍，
-// 服务端现在是默认 15 秒心跳，调短这里会让空闲连接每隔十几秒被误判断线一次。
+// 心跳和服务端配对（#84）：服务端每 5 秒发心跳（KeepAliveInterval），客户端 12 秒收不到任何消息就算断线，
+// 至少留两次心跳的余量，网络悄悄断掉（系统没报离线）时十几秒内发现。
+// 客户端每 5 秒给服务端发心跳，服务端 ClientTimeoutInterval 是 15 秒。
+// 两边改任何一个都要同时看另一边：超时短于对方心跳的两倍，空闲连接会被误判断线。
+const SERVER_TIMEOUT = 12_000;
 const KEEP_ALIVE = 5_000;
 const Connected = signalR.HubConnectionState.Connected;
 
@@ -51,6 +53,7 @@ export class TableClient {
     this.conn = new signalR.HubConnectionBuilder()
       .withUrl("/hubs/table")
       .withAutomaticReconnect({ nextRetryDelayInMilliseconds: (c) => retryDelay(c.previousRetryCount) })
+      .withServerTimeout(SERVER_TIMEOUT)
       .withKeepAliveInterval(KEEP_ALIVE)
       .build();
     this.conn.on("View", (v: TableView) => this.show(v));
