@@ -34,16 +34,17 @@ internal sealed class PackageFiles(AssetStore assets)
             ?? throw new InvalidDataException("内容包不能为空");
 
         PackageValidation.Validate(package);
-        var imported = new Dictionary<string, string>(StringComparer.Ordinal);
+        var imported = new Dictionary<(string Path, AssetKind Kind), string>();
         // zip 中的路径只用于索引，不用于文件系统。
-        async Task<string?> ImportImage(string? path)
+        async Task<string?> ImportAsset(string? path, AssetKind kind = AssetKind.Image)
         {
             if (string.IsNullOrEmpty(path))
             {
-                return path;
+                return kind == AssetKind.Model ? null : path;
             }
 
-            if (!imported.TryGetValue(path, out var id))
+            var key = (path, kind);
+            if (!imported.TryGetValue(key, out var id))
             {
                 if (!path.StartsWith("assets/", StringComparison.Ordinal)
                     || path.Split('/').Any(segment => segment is "." or ".." or "")
@@ -53,8 +54,8 @@ internal sealed class PackageFiles(AssetStore assets)
                 }
 
                 await using var assetStream = asset.Open();
-                id = await assets.Save(assetStream, asset.Length, cancellationToken);
-                imported.Add(path, id);
+                id = await assets.Save(assetStream, asset.Length, cancellationToken, kind);
+                imported.Add(key, id);
             }
 
             return id;
@@ -63,25 +64,33 @@ internal sealed class PackageFiles(AssetStore assets)
         for (var i = 0; i < package.Units.Length; i++)
         {
             var unit = package.Units[i];
-            package.Units[i] = unit with { Image = await ImportImage(unit.Image) };
+            package.Units[i] = unit with
+            {
+                Image = await ImportAsset(unit.Image),
+                Model = await ImportAsset(unit.Model, AssetKind.Model)
+            };
         }
 
         for (var i = 0; i < package.Cards.Length; i++)
         {
             var card = package.Cards[i];
-            package.Cards[i] = card with { Image = await ImportImage(card.Image) };
+            package.Cards[i] = card with { Image = await ImportAsset(card.Image) };
         }
 
         for (var i = 0; i < package.Tokens.Length; i++)
         {
             var token = package.Tokens[i];
-            package.Tokens[i] = token with { Image = await ImportImage(token.Image) };
+            package.Tokens[i] = token with
+            {
+                Image = await ImportAsset(token.Image),
+                Model = await ImportAsset(token.Model, AssetKind.Model)
+            };
         }
 
         for (var i = 0; i < package.Tiles.Length; i++)
         {
             var tile = package.Tiles[i];
-            var id = await ImportImage(tile.AssetId);
+            var id = await ImportAsset(tile.AssetId);
             PackageValidation.Require(!string.IsNullOrEmpty(id), "板块贴图库缺少图片路径");
             package.Tiles[i] = tile with { AssetId = id! };
         }
@@ -92,14 +101,14 @@ internal sealed class PackageFiles(AssetStore assets)
             for (var imageIndex = 0; imageIndex < map.Images.Length; imageIndex++)
             {
                 var image = map.Images[imageIndex];
-                var id = await ImportImage(image.AssetId);
+                var id = await ImportAsset(image.AssetId);
                 PackageValidation.Require(!string.IsNullOrEmpty(id), "地图贴图缺少图片路径");
                 map.Images[imageIndex] = image with { AssetId = id! };
             }
 
             if (map.Background is { } background)
             {
-                var id = await ImportImage(background.AssetId);
+                var id = await ImportAsset(background.AssetId);
                 PackageValidation.Require(!string.IsNullOrEmpty(id), "地图背景缺少图片路径");
                 package.Maps[i] = map with { Background = background with { AssetId = id! } };
             }
