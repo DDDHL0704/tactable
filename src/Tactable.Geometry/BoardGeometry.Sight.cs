@@ -3,7 +3,8 @@ namespace Tactable.Geometry;
 public sealed partial class BoardGeometry
 {
     private int[][]? FindSightLines(
-        IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, string? sourceId, string? targetId)
+        IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, string? sourceId, string? targetId,
+        bool ignoreTargetCellOccupants)
     {
         if (sourceId is not null && sourceId == targetId)
         {
@@ -38,7 +39,8 @@ public sealed partial class BoardGeometry
                             continue;
                         }
 
-                        if (SightIsClear(new(start, first, second), source, target, sourceId, targetId))
+                        if (SightIsClear(new(start, first, second), source, target, sourceId, targetId,
+                                ignoreTargetCellOccupants))
                         {
                             return [[start.X, start.Y, first.X, first.Y], [start.X, start.Y, second.X, second.Y]];
                         }
@@ -50,7 +52,8 @@ public sealed partial class BoardGeometry
         return null;
     }
 
-    private bool SightIsClear(SightTriangle sight, Cell source, Cell target, string? sourceId, string? targetId)
+    private bool SightIsClear(SightTriangle sight, Cell source, Cell target, string? sourceId, string? targetId,
+        bool ignoreTargetCellOccupants)
     {
         if (_settings.BlockLosCorners &&
             (!CornersAreOpen(sight.Start, sight.First, source, target) ||
@@ -79,8 +82,9 @@ public sealed partial class BoardGeometry
             for (var x = minX; x <= maxX; x++)
             {
                 var cell = new Cell(x, y);
-                if ((BlocksStep(cell, moving: false) ||
-                     _occupants[cell].Any(figure => figure.Id != sourceId && figure.Id != targetId)) &&
+                var figureBlocks = !(ignoreTargetCellOccupants && cell == target) &&
+                    _occupants[cell].Any(figure => figure.Id != sourceId && figure.Id != targetId);
+                if ((BlocksStep(cell, moving: false) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))
                 {
                     return false;

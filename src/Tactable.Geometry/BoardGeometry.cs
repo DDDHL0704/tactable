@@ -121,12 +121,12 @@ public sealed partial class BoardGeometry
 
     public bool IsAdjacent(MeasureTarget from, MeasureTarget to) => Distance(from, to) == 1;
 
-    public MeasureResult Measure(MeasureTarget from, MeasureTarget to)
+    public MeasureResult Measure(MeasureTarget from, MeasureTarget to, bool ignoreTargetCellOccupants = false)
     {
         var sources = Resolve(from);
         var targets = Resolve(to);
         var distance = CountSpaces(sources, targets);
-        var lines = FindSightLines(sources, targets, from.FigureId, to.FigureId);
+        var lines = FindSightLines(sources, targets, from.FigureId, to.FigureId, ignoreTargetCellOccupants);
         return new(distance, distance == 1, lines is not null, lines);
     }
 
