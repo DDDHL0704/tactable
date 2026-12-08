@@ -11,6 +11,7 @@ internal sealed record CampaignStory(
     string StorybookId, PackageDef Package, Dictionary<string, Guid> Players, CampaignHero[] Heroes, string? StepId)
 {
     public string[]? SideChoices { get; init; }
+    public string[] SkippedSteps { get; init; } = [];
     public ForcedMission[] Forced { get; init; } = [];
     public string? ActiveMissionId { get; init; }
     public string? CampaignWinner { get; init; }
@@ -20,6 +21,10 @@ internal sealed record CampaignStory(
     public Storybook Book => Package.Storybooks.Single(book => book.Id == StorybookId);
     [JsonIgnore]
     public StoryStep? Step => Book.Flow!.Steps.FirstOrDefault(step => step.Id == StepId);
+    [JsonIgnore]
+    public bool CanRegisterSideChoices => Forced.Length == 0 && Step is { Kind: "choice" } choice && IsSideChoice(choice);
+    [JsonIgnore]
+    public StoryStep? SkippableStep => Forced.Length == 0 && Step is { SkipTo: not null } step ? step : null;
 
     public string? SeatOf(Guid? player) => player is null ? null : Players.FirstOrDefault(pair => pair.Value == player).Key;
 
@@ -31,11 +36,17 @@ internal sealed record CampaignStory(
             return ([step.MissionId!], null);
         if (Step is not { Kind: "choice" } choice)
             return ([], null);
+        if (!IsSideChoice(choice))
+            return (choice.MissionIds!, choice.ChooseBy);
 
         var settled = tasks.Where(task => task.Status == "settled").Select(task => task.MissionId).ToHashSet();
         return (choice.MissionIds!.Where(id => !settled.Contains(id) && (SideChoices is null || SideChoices.Contains(id))).ToArray(),
             choice.ChooseBy);
     }
+
+    // 导入校验保证同一个选关节点的候选全部属于同一类。
+    private bool IsSideChoice(StoryStep choice) =>
+        Book.Missions.Any(mission => mission.Id == choice.MissionIds![0] && mission.Kind == "side");
 }
 
 internal sealed record CampaignStoryView(
@@ -45,6 +56,10 @@ internal sealed record CampaignStoryView(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? SideChoices { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SkippedSteps { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SkippableStepId { get; init; }
 
     public static CampaignStoryView? Create(Campaign campaign, Guid? player)
     {
@@ -56,9 +71,16 @@ internal sealed record CampaignStoryView(
                 .Select(task => new CampaignPlayedMission(task.MissionId!, task.Winner, task.Status)).ToArray(),
             story.ActiveMissionId is null ? next : [], story.ActiveMissionId is null ? chooseBy : null,
             story.CampaignWinner, new() { ["p1"] = story.Players.ContainsKey("p1"), ["p2"] = story.Players.ContainsKey("p2") },
-            seat, story.Package.Version, story.Heroes) { SideChoices = story.SideChoices };
+            seat, story.Package.Version, story.Heroes)
+        {
+            SideChoices = story.SideChoices,
+            SkippedSteps = story.SkippedSteps.Length == 0 ? null : story.SkippedSteps,
+            SkippableStepId = campaign.ActiveRoomId is null && story.SkippableStep is { } step && step.ChooseBy == seat
+                ? step.Id : null
+        };
     }
 }
 
 internal sealed record CampaignPlayedMission(string MissionId, string? Winner, string Status);
 internal sealed record SideChoicesRequest(string[] MissionIds);
+internal sealed record SkipStoryStepRequest(string StepId);

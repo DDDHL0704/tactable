@@ -15,26 +15,32 @@ internal static class StoryValidation
             Require(book.Sides is { P1: not null, P2: not null } && ValidText(book.Intro)
                 && ValidSide(book.Sides.P1) && ValidSide(book.Sides.P2) && book.Flow is not null
                 && !string.IsNullOrWhiteSpace(book.Name), $"故事书 {book.Id} 缺少名称、简介、阵营或流程");
-            var missions = Ids(book.Missions, mission => mission.Id);
+            Ids(book.Missions, mission => mission.Id);
             Require(book.Missions.All(mission => mission.ScenarioId is not null && scenarios.ContainsKey(mission.ScenarioId)
                 && mission.Kind is "intro" or "story" or "side" or "forced" or "finale"),
                 $"故事书 {book.Id} 有无效的任务或场景");
+            var missions = book.Missions.ToDictionary(mission => mission.Id);
             var flow = book.Flow!;
             Require(book.Opening is null || ValidText(book.Opening.Text), $"故事书 {book.Id} 的开场正文无效");
             var steps = Ids(flow.Steps, step => step.Id);
             Require(steps.Contains(flow.Start), $"故事书 {book.Id} 找不到起始节点");
             foreach (var step in flow.Steps)
             {
+                var sideChoice = step.Kind == "choice" && step.MissionIds is { Length: > 0 } candidates
+                    && candidates.All(id => id is not null && missions.GetValueOrDefault(id)?.Kind == "side");
                 var valid = step.Kind switch
                 {
-                    "mission" => step.MissionId is not null && missions.Contains(step.MissionId),
+                    "mission" => step.MissionId is not null && missions.ContainsKey(step.MissionId),
                     "choice" => IsSeat(step.ChooseBy) && step.MissionIds is { Length: > 0 }
                         && step.MissionIds.Distinct().Count() == step.MissionIds.Length
-                        && step.MissionIds.All(id => book.Missions.Any(mission => mission.Id == id && mission.Kind == "side")),
+                        && (sideChoice || step.MissionIds.All(id => id is not null
+                            && missions.GetValueOrDefault(id)?.Kind is "story" or "finale")),
                     _ => false
                 };
                 Require(valid && (step.Next is null || steps.Contains(step.Next)) && step.ThreatLevel is null or >= 0,
                     $"故事书 {book.Id} 的流程节点 {step.Id} 无效");
+                Require(step.SkipTo is null || sideChoice && steps.Contains(step.SkipTo),
+                    $"故事书 {book.Id} 的流程节点 {step.Id} 的跳过目标无效");
                 var stepMissions = step.MissionIds ?? [step.MissionId!];
                 foreach (var (resultId, route) in step.ByResult ?? [])
                 {
@@ -47,6 +53,7 @@ internal static class StoryValidation
                         $"故事书 {book.Id} 的结果路线 {resultId} 无效");
                 }
             }
+            CheckSkipCycles(book, flow);
         }
 
         var units = package.Units.ToDictionary(unit => unit.Id);
@@ -75,6 +82,23 @@ internal static class StoryValidation
                     }
                 }
             }
+        }
+    }
+
+    private static void CheckSkipCycles(Storybook book, StoryFlow flow)
+    {
+        var links = flow.Steps.Where(step => step.SkipTo is not null).ToDictionary(step => step.Id, step => step.SkipTo!);
+        var checkedSteps = new HashSet<string>();
+        foreach (var start in links.Keys)
+        {
+            var path = new HashSet<string>();
+            var id = start;
+            while (!checkedSteps.Contains(id) && links.TryGetValue(id, out var next))
+            {
+                Require(path.Add(id), $"故事书 {book.Id} 的流程节点 {id} 有循环跳过链接");
+                id = next;
+            }
+            checkedSteps.UnionWith(path);
         }
     }
 

@@ -19,7 +19,8 @@ public sealed class StorySettlementTests
             [{"id":"first","scenarioId":"supplies","kind":"intro"},
              {"id":"forced","scenarioId":"supplies","kind":"forced"},
              {"id":"side-a","scenarioId":"supplies","kind":"side"},
-             {"id":"side-b","scenarioId":"supplies","kind":"side"}]
+             {"id":"side-b","scenarioId":"supplies","kind":"side"},
+             {"id":"last","scenarioId":"supplies","kind":"finale"}]
             """);
         book["opening"] = JsonNode.Parse("""
             {"text":{"text":"集合"},"rewards":[{"seat":"p1","kind":"value","name":"经验","amount":2}]}
@@ -31,7 +32,8 @@ public sealed class StorySettlementTests
                 "done":{"next":"branches","forced":["forced"],"epilogue":{"text":"补给抵达"},
                 "rewards":[{"seat":"p1","kind":"value","name":"经验","amount":3}]} }},
               {"id":"branches","kind":"choice","chooseBy":"p2","missionIds":["side-a","side-b"],
-               "byResult":{"done":{"campaignWinner":"p2"}}}
+               "skipTo":"after-branch","byResult":{"done":{"campaignWinner":"p2"}}},
+              {"id":"after-branch","kind":"mission","missionId":"last"}
             ]}
             """);
         var script = package["scenarios"]![0]!["script"]!;
@@ -92,6 +94,9 @@ public sealed class StorySettlementTests
         var progressed = await Load();
         Assert.Equal("forced", (string?)progressed["story"]?["next"]?[0]);
         Assert.Equal("branches", (string?)progressed["tasks"]?[0]?["nextStepId"]);
+        Assert.False(progressed["story"]!.AsObject().ContainsKey("skippableStepId"));
+        using var forcedSkip = await http.PostAsJsonAsync($"{path}/story/skip", new { stepId = "branches" }, token);
+        Assert.Equal(HttpStatusCode.Conflict, forcedSkip.StatusCode);
         var forcedRoomId = await Start("forced");
         var forcedView = await hero.Invoke<Table.TableView>("JoinRoom", [forcedRoomId, hero.PlayerId, "英雄"], token);
         await officer.Invoke<Table.TableView>("JoinRoom", [forcedRoomId, officer.PlayerId, "指挥官"], token);
@@ -110,6 +115,7 @@ public sealed class StorySettlementTests
         var restored = (await Load())["story"]!;
         Assert.False(restored.AsObject().ContainsKey("sideChoices"));
         Assert.Equal(new[] { "side-a", "side-b" }, restored["next"]!.AsArray().Select(id => (string?)id));
+        Assert.Equal("branches", (string?)restored["skippableStepId"]);
         using var officerHttp = app.CreateClient();
         officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
         using var denied = await officerHttp.PostAsJsonAsync("/api/rooms",

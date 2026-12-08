@@ -27,6 +27,11 @@ internal static class CampaignEndpoints
             var player = Player(http);
             return Results.Ok(CampaignView.Create(store.RegisterChoices(id, request, player), player));
         }));
+        endpoints.MapPost("/{id}/story/skip", (string id, SkipStoryStepRequest request, HttpRequest http, CampaignStore store) => Run(() =>
+        {
+            var player = Player(http);
+            return Results.Ok(CampaignView.Create(store.SkipStep(id, request, player), player));
+        }));
         endpoints.MapDelete("/{id}", (string id, HttpRequest http, CampaignStore store) => Run(() =>
         {
             store.Delete(id, Player(http));
