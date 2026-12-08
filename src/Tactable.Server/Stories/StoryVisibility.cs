@@ -46,7 +46,9 @@ internal static class StoryVisibility
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
         return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, script.Doors ?? [])
         {
-            Result = result is null ? null : new(result.Id, result.Winner, result.Story),
+            Opening = story.Opening,
+            Result = result is null ? null : new(result.Id, result.Winner, result.Story,
+                story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview),
             Script = seat == "p1" ? script : null,
             Pending = seat == "p1" ? StoryEngine.Pending(room)
                 .Select(item => new StoryPending(item.Id, new(item.Name, item.NameZh), item.Hint!)).ToArray() : null,

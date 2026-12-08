@@ -4,7 +4,7 @@ using Tactable.Server.Table;
 
 namespace Tactable.Server.Stories;
 
-internal sealed partial class StoryEngine(RoomState room, BoardState board, long seq)
+internal sealed partial class StoryEngine(RoomState room, BoardState board, long seq, Campaign? campaign = null)
 {
     private readonly MissionScript script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
     private readonly StoryState state = board.Story!;
@@ -26,7 +26,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             Story = new(flow.StorybookId, room.MissionId!, campaign.Tasks.Count(task => task.Status == "settled") + 1)
         };
         room = room with { Board = board };
-        var engine = new StoryEngine(room, board, 0);
+        if (!campaign.Tasks.Any(task => task.Status == "settled"))
+            board.Story!.Opening = flow.Book.Opening?.Text;
+        var engine = new StoryEngine(room, board, 0, campaign with { Story = flow with { ActiveMissionId = room.MissionId } });
         engine.Setup(flow);
         var log = engine.Logs.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
@@ -218,9 +220,19 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
     }
 
+    public CampaignResolution Resolve(string resultId) => Resolve(script.Results.Single(result => result.Id == resultId));
+
+    private CampaignResolution Resolve(StoryResultDef result)
+    {
+        var active = campaign ?? throw new OperationError("找不到任务存档");
+        return CampaignResolution.Build(active, board, result, rewards =>
+            (rewards ?? []).Where(reward => reward.When is null || Matches(reward.When, timing: null)));
+    }
+
     private StoryLog EndMission(StoryResultDef result)
     {
         state.ResultId = result.Id;
+        state.Resolution = Resolve(result);
         var winner = result.Winner is null ? "共同结局" : $"{room.Seats[result.Winner].Label}获胜";
         return new("mission.end", $"任务结束，{winner}");
     }
