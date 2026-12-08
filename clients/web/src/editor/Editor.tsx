@@ -3,7 +3,7 @@ import { api, assetUrl } from "../api/rest";
 import type { CardDef, ConditionDef, ContentPackage, DieDef, DieFace, MapDef, ScenarioDef, Seat, TileDef, TokenDef, UnitDef } from "../api/types";
 import { IconHeart, IconMelee, IconRanged, IconShield, IconSpeed } from "../ui/icons";
 import { origName, zhName } from "../table/labels";
-import { DicePicker, ImageBox, Num, Row, Seg, ZhInput } from "./fields";
+import { DicePicker, ImageBox, ModelBox, Num, Row, Seg, ZhInput } from "./fields";
 import { baseName, filesFromDrop, filesFromInput, imageSize, newId } from "./importFiles";
 import { MapEditor } from "./MapEditor";
 import { ScenarioEditor } from "./ScenarioEditor";
@@ -73,6 +73,15 @@ export function Editor({ packageId }: { packageId: string }) {
   const select = (t: Tab, id: string | undefined) => setSelected((s) => ({ ...s, [t]: id }));
 
   const upload = async (file: File) => (await api.uploadAsset(pkg.id, file)).assetId;
+  /** 上传 .glb；后端拒收（格式不对、太大）时提示原因，返回 null。 */
+  const uploadModel = async (file: File) => {
+    try {
+      return await upload(file);
+    } catch (e) {
+      setNotice({ text: `模型上传失败：${e instanceof Error ? e.message : String(e)}`, bad: true });
+      return null;
+    }
+  };
 
   /** 逐张上传，全部传完再一次性加进列表；失败的跳过并报个数。 */
   async function runImport<K extends ListKey>(key: K, tabKey: Tab, files: File[], make: (file: File, assetId: string) => Promise<Lists[K][number]> | Lists[K][number]) {
@@ -124,7 +133,7 @@ export function Editor({ packageId }: { packageId: string }) {
     conditions: pkg.conditions.length,
   };
 
-  const common = { pkg, selectedId: selected[tab], onSelect: (id: string | undefined) => select(tab, id), patch, setList, runImport, upload, setNotice };
+  const common = { pkg, selectedId: selected[tab], onSelect: (id: string | undefined) => select(tab, id), patch, setList, runImport, upload, uploadModel, setNotice };
 
   return (
     <div className="editor">
@@ -180,6 +189,7 @@ type Common = {
   setList: <K extends ListKey>(key: K, fn: (items: Lists[K]) => Lists[K]) => void;
   runImport: <K extends ListKey>(key: K, tab: Tab, files: File[], make: (file: File, assetId: string) => Promise<Lists[K][number]> | Lists[K][number]) => Promise<void>;
   upload: (file: File) => Promise<string>;
+  uploadModel: (file: File) => Promise<string | null>;
   setNotice: (n: { text: string; bad?: boolean } | null) => void;
 };
 
@@ -291,6 +301,8 @@ const Thumb = ({ assetId, glyph, color }: { assetId?: string | null; glyph: stri
   </span>
 );
 
+/** 模型预览底座用的颜色（three.js 读不了 CSS 变量，和桌面上的本方颜色一致）。 */
+const SEAT_HEX: Record<Seat, string> = { p1: "#e3625b", p2: "#5b95ec" };
 const seatColor = (s: Seat | null | undefined) => (s === "p1" ? "var(--p1)" : s === "p2" ? "var(--p2)" : "var(--line-2)");
 
 function useSideFilter() {
@@ -344,7 +356,17 @@ function UnitsTab(c: Common) {
         const set = (change: Partial<UnitDef>) => c.patch("units", u.id, change);
         return (
           <div className="ed-form two">
-            <ImageBox assetId={u.image} aspect="5 / 7" onReplace={async (f) => set({ image: await c.upload(f) })} />
+            <div className="ed-media">
+              <ImageBox assetId={u.image} aspect="5 / 7" onReplace={async (f) => set({ image: await c.upload(f) })} />
+              <ModelBox
+                assetId={u.model}
+                w={u.size.w}
+                h={u.size.h}
+                color={SEAT_HEX[u.side ?? "p1"]}
+                onReplace={(f) => void c.uploadModel(f).then((model) => model && set({ model }))}
+                onRemove={() => set({ model: null })}
+              />
+            </div>
             <div className="ed-fields">
               <input className="ed-title" value={u.name} onChange={(e) => set({ name: e.target.value })} />
               <ZhInput value={u.nameZh} onChange={(v) => set({ nameZh: v })} />
@@ -494,7 +516,16 @@ function TokensTab(c: Common) {
         const set = (change: Partial<TokenDef>) => c.patch("tokens", t.id, change);
         return (
           <div className="ed-form two">
-            <ImageBox assetId={t.image} aspect="1" onReplace={async (f) => set({ image: await c.upload(f) })} />
+            <div className="ed-media">
+              <ImageBox assetId={t.image} aspect="1" onReplace={async (f) => set({ image: await c.upload(f) })} />
+              <ModelBox
+                assetId={t.model}
+                token
+                color={t.color ?? "#e8b14a"}
+                onReplace={(f) => void c.uploadModel(f).then((model) => model && set({ model }))}
+                onRemove={() => set({ model: null })}
+              />
+            </div>
             <div className="ed-fields">
               <input className="ed-title" value={t.name} onChange={(e) => set({ name: e.target.value })} />
               <ZhInput value={t.nameZh} onChange={(v) => set({ nameZh: v })} />

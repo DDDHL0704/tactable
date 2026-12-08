@@ -1,0 +1,908 @@
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { assetUrl } from "../api/rest";
+import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
+import { IconRecenter } from "../ui/icons";
+import { figureNo, zhName } from "./labels";
+import { loadModel, placeModel, placeTokenModel } from "./model3d";
+import { edgeSegment, isVoid, type MapViewProps, type Ping } from "./MapView";
+
+/*
+ * 3D 桌面：板块图平铺成桌面，单位和标记物用内容包里的 glTF 模型立在上面，没有模型的贴图代替。
+ * 坐标：一格 = 1 个世界单位，格子 (x, y) 占 X∈[x, x+1]、Z∈[y, y+1]，Y 朝上。
+ * 操作：左键拖空白处平移，右键拖旋转，滚轮缩放；左键点棋子选中，按住拖到别的格子就是移动；点门开关门。
+ * 模型约定见 docs/CONTRACT.md 第 6 节（1 单位 = 1 格，最低点在 y=0，正面朝 +Z）。
+ */
+
+type Pick = { kind: "figure" | "token"; id: string } | { kind: "door"; id: string };
+
+const SEAT_COLOR: Record<Seat, number> = { p1: 0xe3625b, p2: 0x5b95ec };
+const ACCENT = 0xd8b169;
+/** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
+const FLOOR = 0.03;
+
+// ---------- 贴图和模型缓存（跨挂载复用，切回 2D 再切回来不用重下） ----------
+
+const texLoader = new THREE.TextureLoader();
+const texCache = new Map<string, THREE.Texture>();
+/** 图还没下载完时就复制出去的贴图（见 coverFace）；下载完要通知它们重新上传。 */
+const texWaiters = new Map<THREE.Texture, THREE.Texture[]>();
+function texture(url: string) {
+  let t = texCache.get(url);
+  if (!t) {
+    t = texLoader.load(url, (done) => {
+      for (const c of texWaiters.get(done) ?? []) c.needsUpdate = true;
+      texWaiters.delete(done);
+    });
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    texCache.set(url, t);
+  }
+  return t;
+}
+
+function canvasTexture(c: HTMLCanvasElement) {
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** 没有图的圆片：底色加首字。 */
+/** 没图时的顶面：底色加名字首字。w、h 是占格，画布按同样比例画，大单位的椭圆底座上字不变形。 */
+function glyphFace(color: string, label: string, ink = "rgba(0,0,0,0.72)", w = 1, h = 1) {
+  const k = 128 / Math.min(w, h);
+  const c = document.createElement("canvas");
+  c.width = w * k;
+  c.height = h * k;
+  const g = c.getContext("2d")!;
+  g.fillStyle = color;
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = ink;
+  g.font = "bold 64px -apple-system, 'PingFang SC', sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(label.slice(0, 1), c.width / 2, c.height / 2 + 4);
+  return canvasTexture(c);
+}
+
+/** 头顶小牌在屏幕上固定大小，不随镜头远近缩放；画布按 2 倍分辨率画。badgeUnit 是一个屏幕像素对应的缩放值，窗口大小变了重算。 */
+let badgeUnit = 0.001;
+function sizeBadge(s: THREE.Sprite) {
+  const [w, h] = s.userData.px as [number, number];
+  s.scale.set(w * badgeUnit, h * badgeUnit, 1);
+}
+
+/** 头顶小牌：本方颜色圆里写编号，右边剩余生命（按比例变色），下面一排身上状态的色点。永远朝向镜头。 */
+function badge(no: string, seat: Seat, hp: number | null, max: number, conds: string[]) {
+  const pillH = 44;
+  const pillW = hp === null ? 44 : 92;
+  const W = Math.max(pillW, conds.length * 18 + 8);
+  const H = conds.length ? pillH + 20 : pillH;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d")!;
+  const x0 = (W - pillW) / 2;
+  g.fillStyle = "rgba(10,14,19,0.86)";
+  g.beginPath();
+  g.roundRect(x0, 0, pillW, pillH, pillH / 2);
+  g.fill();
+  g.fillStyle = seat === "p1" ? "#e3625b" : "#5b95ec";
+  g.beginPath();
+  g.arc(x0 + 22, 22, 18, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#fff";
+  g.font = "bold 22px 'DIN Alternate', -apple-system, sans-serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(no, x0 + 22, 23);
+  if (hp !== null) {
+    const ratio = max > 0 ? hp / max : 1;
+    g.fillStyle = ratio > 0.6 ? "#5fc98b" : ratio > 0.3 ? "#e8b14a" : "#e0574f";
+    g.font = "bold 30px 'DIN Alternate', -apple-system, sans-serif";
+    g.fillText(String(hp), x0 + 66, 24);
+  }
+  conds.forEach((color, i) => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(W / 2 - ((conds.length - 1) * 18) / 2 + i * 18, pillH + 11, 7, 0, Math.PI * 2);
+    g.fill();
+  });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false }));
+  s.userData.px = [W / 2, H / 2];
+  sizeBadge(s);
+  s.center.set(0.5, 0);
+  s.renderOrder = 10;
+  return s;
+}
+
+function flatSquare(x: number, y: number, w: number, h: number, color: number, opacity: number, lift: number) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x + w / 2, lift, y + h / 2);
+  return m;
+}
+
+/** 两点之间的一根细圆管（WebGL 的线宽固定 1 像素，视线线太细看不清）。 */
+/**
+ * 大单位底座是椭圆，方图直接贴会被拉长；裁掉长边方向以外的部分（像 CSS 的 cover）。
+ * 贴图缓存是共用的，要裁就复制一份（共用同一张图片，不多占内存）。
+ */
+function coverFace(tex: THREE.Texture, w: number, h: number) {
+  if (w === h) return tex;
+  const t = tex.clone();
+  if (!tex.image) texWaiters.set(tex, [...(texWaiters.get(tex) ?? []), t]);
+  // 转 90° 之后贴图的 u 沿东西、v 沿南北。
+  if (w > h) {
+    t.repeat.set(1, h / w);
+    t.offset.set(0, (1 - h / w) / 2);
+  } else {
+    t.repeat.set(w / h, 1);
+    t.offset.set((1 - w / h) / 2, 0);
+  }
+  t.userData.cover = true;
+  return t;
+}
+
+/** 两点之间的细管。onTop 时画在所有东西上面（视线线不能被棋子挡住）。 */
+function tube(a: THREE.Vector3, b: THREE.Vector3, radius: number, color: number, onTop = false) {
+  const len = a.distanceTo(b);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 8), new THREE.MeshBasicMaterial({ color, depthTest: !onTop, transparent: onTop }));
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  if (onTop) m.renderOrder = 9;
+  return m;
+}
+
+/**
+ * 棋子和标记物的点击范围：一个不可见的圆柱，罩住底座和模型。
+ * 只对它做射线检测，不碰高面数的模型本身：几十个模型时鼠标移动也不卡，点模型的缝隙也算点中。
+ */
+const hitGeo = new THREE.CylinderGeometry(1, 1, 1, 16);
+const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+function hitBox(group: THREE.Group, rx: number, rz: number, height: number) {
+  const m = new THREE.Mesh(hitGeo, hitMat);
+  m.userData.shared = true;
+  m.scale.set(rx, height, rz);
+  m.position.y = height / 2;
+  group.userData.hit = m;
+  group.add(m);
+  return m;
+}
+
+/** 清掉一组物体并释放它们自己建的几何体和材质；模型克隆共用缓存里的几何体，不动。 */
+function clearGroup(group: THREE.Object3D) {
+  for (const child of [...group.children]) {
+    child.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry && !isShared(o)) m.geometry.dispose();
+      const mats = (m as THREE.Mesh).material;
+      if (mats && !isShared(o))
+        for (const mat of Array.isArray(mats) ? mats : [mats]) {
+          // 缓存里的贴图（板块、单位图）留着复用，只释放画布贴图和裁剪用的副本。
+          const map = (mat as THREE.MeshBasicMaterial).map;
+          if (map && ((map as THREE.CanvasTexture).isCanvasTexture || map.userData.cover)) map.dispose();
+          mat.dispose();
+        }
+    });
+    group.remove(child);
+  }
+}
+function isShared(o: THREE.Object3D) {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p.userData.shared) return true;
+  return false;
+}
+
+// ---------- 场景 ----------
+
+type Latest = { current: MapViewProps };
+
+class Board3D {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(32, 1, 0.1, 400);
+  private controls: OrbitControls;
+  private sun = new THREE.DirectionalLight(0xfff3e0, 1.25);
+  private mapLayer = new THREE.Group();
+  private doorLayer = new THREE.Group();
+  private overlayLayer = new THREE.Group();
+  private pieceLayer = new THREE.Group();
+  private markLayer = new THREE.Group();
+  private zoneLayer = new THREE.Group();
+  private pingLayer = new THREE.Group();
+  private pieces = new Map<string, THREE.Group>();
+  private pieceKeys = new Map<string, string>();
+  private pingStart = new Map<number, number>();
+  private ghost: THREE.Mesh;
+  private ray = new THREE.Raycaster();
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private ro: ResizeObserver;
+  /** 玩家动过镜头没有；没动过时窗口大小一变就重新取景，动过就不打扰。 */
+  private viewTouched = false;
+  private down: { x: number; y: number; pick: Pick | null; moved: boolean; cell: [number, number] | null } | null = null;
+  private hoverQueued = false;
+  private mapKey = "";
+  private map: MapDef | null = null;
+  /** 从侧栏备战区拖棋子进来时，React 外壳打开这个开关，部署区跟着显示。 */
+  externalDrag = false;
+
+  constructor(
+    private box: HTMLDivElement,
+    private latest: Latest,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    box.appendChild(this.renderer.domElement);
+
+    this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2622, 0.55));
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.02;
+    this.mapLayer.add(this.doorLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.markLayer, this.pingLayer);
+
+    this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
+    this.ghost.visible = false;
+    this.scene.add(this.ghost);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.screenSpacePanning = false;
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.maxPolarAngle = 1.25;
+    this.controls.zoomToCursor = true;
+    this.controls.minDistance = 3;
+    this.controls.maxDistance = 90;
+    this.controls.addEventListener("start", () => (this.viewTouched = true));
+
+    // 捕获阶段先于 OrbitControls 拿到按下事件：点在棋子或门上就暂停镜头，改成拖棋子或点门。
+    box.addEventListener("pointerdown", this.onDown, { capture: true });
+    box.addEventListener("pointermove", this.onMove);
+    box.addEventListener("pointerup", this.onUp);
+    box.addEventListener("contextmenu", this.onContext);
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(box);
+    this.resize();
+    this.renderer.setAnimationLoop(this.frame);
+  }
+
+  dispose() {
+    this.renderer.setAnimationLoop(null);
+    this.ro.disconnect();
+    this.controls.dispose();
+    this.box.removeEventListener("pointerdown", this.onDown, { capture: true });
+    this.box.removeEventListener("pointermove", this.onMove);
+    this.box.removeEventListener("pointerup", this.onUp);
+    this.box.removeEventListener("contextmenu", this.onContext);
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.markLayer, this.pingLayer]) clearGroup(layer);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  private onContext = (e: Event) => e.preventDefault();
+
+  private frame = (now: number) => {
+    this.animatePings(now);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private resize() {
+    const { width, height } = this.box.getBoundingClientRect();
+    if (width === 0 || height === 0) return;
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    // 不随远近缩放的精灵：屏幕上的像素 = 缩放 × 投影矩阵 [1][1] × 画布高 / 2。
+    badgeUnit = 2 / (this.camera.projectionMatrix.elements[5] * height);
+    this.pieceLayer.traverse((o) => {
+      if (o.userData.px) sizeBadge(o as THREE.Sprite);
+    });
+    if (!this.viewTouched) this.resetView();
+  }
+
+  // ---- 地图 ----
+
+  setMap(map: MapDef, key: string) {
+    if (key === this.mapKey) return;
+    const first = this.map?.id !== map.id;
+    this.mapKey = key;
+    this.map = map;
+    clearGroup(this.doorLayer);
+    for (const child of [...this.mapLayer.children]) if (child !== this.doorLayer) clearGroup(wrapOne(this.mapLayer, child));
+    const art = Boolean(map.background || map.images?.length);
+    if (art) {
+      if (map.background) this.mapLayer.add(...this.tile({ ...map.background, rotation: 0 }));
+      map.images?.forEach((img) => this.mapLayer.add(...this.tile(img)));
+    } else {
+      this.mapLayer.add(this.terrain(map), this.walls(map));
+    }
+    this.mapLayer.add(this.grid(map));
+    this.doors(map);
+
+    if (first) {
+      // 光照和阴影范围跟着地图走。
+      const cx = map.width / 2;
+      const cz = map.height / 2;
+      const span = Math.max(map.width, map.height);
+      this.sun.position.set(cx - span * 0.35, span * 0.9, cz + span * 0.25);
+      this.sun.target.position.set(cx, 0, cz);
+      const sc = this.sun.shadow.camera;
+      sc.left = sc.bottom = -span * 0.75;
+      sc.right = sc.top = span * 0.75;
+      sc.far = span * 3;
+      sc.updateProjectionMatrix();
+      this.resetView();
+    }
+  }
+
+  /** 镜头从南边斜 50° 看过去，距离按视角算到整张图刚好放下，再留一点边。 */
+  resetView() {
+    const map = this.map;
+    if (!map) return;
+    const tilt = 0.87;
+    const vHalf = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const hHalf = Math.atan(Math.tan(vHalf) * this.camera.aspect);
+    // 斜着看时离镜头最近的南边显得最宽，按南边算横向能不能放下。
+    const dw = map.width / 2 / Math.tan(hHalf) + (map.height / 2) * Math.sin(tilt);
+    const dh = ((map.height / 2) * Math.cos(tilt)) / Math.tan(vHalf) + (map.height / 2) * Math.sin(tilt);
+    const d = Math.max(dw, dh) * 1.06;
+    this.controls.target.set(map.width / 2, 0, map.height / 2);
+    this.camera.position.set(map.width / 2, Math.cos(tilt) * d, map.height / 2 + Math.sin(tilt) * d);
+    this.controls.update();
+    this.viewTouched = false;
+  }
+
+  /** 一块板块贴图：本体加一层压暗的错位副本当板块厚度和投影。 */
+  private tile(img: MapImage): THREE.Object3D[] {
+    const quarter = img.rotation === 90 || img.rotation === 270;
+    const iw = quarter ? img.h : img.w;
+    const ih = quarter ? img.w : img.h;
+    const tex = texture(assetUrl(img.assetId));
+    const geo = new THREE.PlaneGeometry(iw, ih);
+    geo.rotateX(-Math.PI / 2);
+    const place = (m: THREE.Mesh, dx: number, y: number, dz: number) => {
+      m.position.set(img.x + img.w / 2 + dx, y, img.y + img.h / 2 + dz);
+      // SVG 里顺时针转 θ，俯视 XZ 平面时等于绕 Y 轴转 -θ。
+      m.rotation.y = -((img.rotation ?? 0) * Math.PI) / 180;
+      return m;
+    };
+    const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, roughness: 0.92, metalness: 0, transparent: (img.opacity ?? 1) < 1, opacity: img.opacity ?? 1 }));
+    body.receiveShadow = true;
+    const edge = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
+    return [place(edge, 0.05, 0.002, 0.09), place(body, 0, FLOOR, 0)];
+  }
+
+  /** 没有板块贴图的地图（演示包）按地形字符立体化：普通地板、困难地面略高、阻挡格立成箱块、不可通行下沉。 */
+  private terrain(map: MapDef) {
+    const g = new THREE.Group();
+    const mats = {
+      ".": new THREE.MeshStandardMaterial({ color: 0x3a4350, roughness: 0.9 }),
+      "~": new THREE.MeshStandardMaterial({ color: 0x5a5236, roughness: 1 }),
+      "#": new THREE.MeshStandardMaterial({ color: 0x6b5a3e, roughness: 0.75 }),
+      x: new THREE.MeshStandardMaterial({ color: 0x0f1114, roughness: 1 }),
+    };
+    const shape: Record<string, [number, number]> = { ".": [0.06, 0], "~": [0.1, 0.02], "#": [0.5, 0.22], x: [0.02, -0.03] };
+    map.terrain.forEach((row, y) =>
+      [...row].forEach((ch, x) => {
+        if (ch === "_") return;
+        const key = (ch in shape ? ch : ".") as keyof typeof mats;
+        const [h, lift] = shape[key];
+        const m = new THREE.Mesh(new THREE.BoxGeometry(key === "#" ? 0.86 : 0.98, h, key === "#" ? 0.86 : 0.98), mats[key]);
+        m.position.set(x + 0.5, lift, y + 0.5);
+        m.receiveShadow = true;
+        m.castShadow = key === "#";
+        g.add(m);
+      }),
+    );
+    return g;
+  }
+
+  /** 演示地图的墙和矮障碍立起来；有板块图的地图墙画在图上，不另立。 */
+  private walls(map: MapDef) {
+    const g = new THREE.Group();
+    const wall = new THREE.MeshStandardMaterial({ color: 0x59636f, roughness: 0.5, metalness: 0.4 });
+    for (const e of map.edges) {
+      if (e.kind === "door") continue;
+      const s = edgeSegment(e.id);
+      if (!s) continue;
+      const [x1, y1, x2, y2] = s;
+      const horizontal = y1 === y2;
+      const h = e.kind === "wall" ? 0.6 : 0.3;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(horizontal ? 1.04 : 0.1, h, horizontal ? 0.1 : 1.04), wall);
+      m.position.set((x1 + x2) / 2, h / 2, (y1 + y2) / 2);
+      m.castShadow = true;
+      g.add(m);
+    }
+    return g;
+  }
+
+  private grid(map: MapDef) {
+    const pts: number[] = [];
+    const seen = new Set<string>();
+    const seg = (x1: number, z1: number, x2: number, z2: number) => {
+      const k = `${x1},${z1},${x2},${z2}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      pts.push(x1, 0.04, z1, x2, 0.04, z2);
+    };
+    for (let y = 0; y < map.height; y++)
+      for (let x = 0; x < map.width; x++) {
+        if (isVoid(map, x, y)) continue;
+        seg(x, y, x + 1, y);
+        seg(x, y + 1, x + 1, y + 1);
+        seg(x, y, x, y + 1);
+        seg(x + 1, y, x + 1, y + 1);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.13, depthWrite: false }));
+  }
+
+  /** 关着的门立成一道门板；开着的门板降到地面只露一条边，还能点它关上。 */
+  private doors(map: MapDef) {
+    for (const e of map.edges) {
+      if (e.kind !== "door") continue;
+      const s = edgeSegment(e.id);
+      if (!s) continue;
+      const [x1, y1, x2, y2] = s;
+      const horizontal = y1 === y2;
+      // 和 2D 一样用铜色：关着是一块立起来的门板，开着只在地上留一条细条。
+      const h = e.open ? 0.03 : 0.5;
+      const t = e.open ? 0.06 : 0.12;
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(horizontal ? 0.94 : t, h, horizontal ? t : 0.94),
+        new THREE.MeshStandardMaterial({ color: e.open ? 0x7a5426 : 0xb8722a, roughness: 0.45, metalness: 0.35 }),
+      );
+      m.position.set((x1 + x2) / 2, FLOOR + h / 2, (y1 + y2) / 2);
+      m.castShadow = !e.open;
+      this.doorLayer.add(m);
+      // 点击范围不跟门板走：开着的门只剩地上一条细条，单靠它很难点中。
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(horizontal ? 0.94 : 0.3, 0.5, horizontal ? 0.3 : 0.94), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.set((x1 + x2) / 2, FLOOR + 0.25, (y1 + y2) / 2);
+      hit.userData.pick = { kind: "door", id: e.id } satisfies Pick;
+      this.doorLayer.add(hit);
+    }
+  }
+
+  /** 有板块图时的地形标注（顶栏的地形开关）：困难、阻挡、不可通行半透明色块，墙和障碍画成细线。 */
+  setOverlay(map: MapDef, on: boolean) {
+    clearGroup(this.overlayLayer);
+    const art = Boolean(map.background || map.images?.length);
+    if (!art || !on) return;
+    const color: Record<string, [number, number]> = { "~": [0xe8b14a, 0.22], "#": [0xe0574f, 0.28], x: [0x000000, 0.45] };
+    map.terrain.forEach((row, y) =>
+      [...row].forEach((ch, x) => {
+        const c = color[ch];
+        if (c) this.overlayLayer.add(flatSquare(x, y, 1, 1, c[0], c[1], 0.042));
+      }),
+    );
+    for (const e of map.edges) {
+      if (e.kind === "door") continue;
+      const s = edgeSegment(e.id);
+      if (!s) continue;
+      const [x1, y1, x2, y2] = s;
+      this.overlayLayer.add(tube(new THREE.Vector3(x1, 0.06, y1), new THREE.Vector3(x2, 0.06, y2), 0.025, e.kind === "wall" ? 0xe0574f : 0xe8b14a));
+    }
+  }
+
+  // ---- 棋子和标记物 ----
+
+  setPieces(p: MapViewProps) {
+    const alive = new Set<string>();
+    for (const f of p.figures) {
+      if (f.x === null || f.y === null) continue;
+      const unit = p.units.get(f.unitDefId);
+      const hp = Math.max(0, (unit?.health ?? 0) - f.damage);
+      const active = p.groupsActivated.has(f.groupId);
+      // 外观相关的字段变了才重建，只是挪位置就直接改坐标。
+      const key = [f.w, f.h, f.owner, f.defeated, active, hp, f.unitDefId, f.label, f.conditions.join(","), unit?.model ?? "", unit?.image ?? ""].join("|");
+      alive.add(f.id);
+      let g = this.pieces.get(f.id);
+      if (!g || this.pieceKeys.get(f.id) !== key) {
+        if (g) clearGroup(wrapOne(this.pieceLayer, g));
+        g = this.figure(f, unit, hp, active, p.conditions);
+        this.pieces.set(f.id, g);
+        this.pieceKeys.set(f.id, key);
+        this.pieceLayer.add(g);
+      }
+      if (this.down?.pick?.id !== f.id) g.position.set(f.x + f.w / 2, FLOOR, f.y + f.h / 2);
+    }
+    for (const t of p.tokens) {
+      const def = t.defId ? p.tokenDefs.get(t.defId) : undefined;
+      const key = [t.faceUp, t.color, t.label, t.defId, def?.model ?? "", def?.image ?? ""].join("|");
+      alive.add(t.id);
+      let g = this.pieces.get(t.id);
+      if (!g || this.pieceKeys.get(t.id) !== key) {
+        if (g) clearGroup(wrapOne(this.pieceLayer, g));
+        g = this.token(t, def);
+        this.pieces.set(t.id, g);
+        this.pieceKeys.set(t.id, key);
+        this.pieceLayer.add(g);
+      }
+      if (this.down?.pick?.id !== t.id) g.position.set(t.x + 0.5, FLOOR, t.y + 0.5);
+    }
+    for (const [id, g] of this.pieces)
+      if (!alive.has(id)) {
+        clearGroup(wrapOne(this.pieceLayer, g));
+        this.pieces.delete(id);
+        this.pieceKeys.delete(id);
+      }
+    this.updateZones();
+  }
+
+  private figure(f: Figure, unit: UnitDef | undefined, hp: number, activated: boolean, conditions: Map<string, ConditionDef>) {
+    const g = new THREE.Group();
+    g.userData.pick = { kind: "figure", id: f.id } satisfies Pick;
+    const seat = new THREE.Color(SEAT_COLOR[f.owner]);
+    // 已激活的组底座变暗，一眼看出这回合谁动过了。
+    if (activated) seat.lerp(new THREE.Color(0x3a3f47), 0.65);
+    // 底座：本方颜色的圆台，大单位压成椭圆；没模型时顶面贴单位图（没图贴首字）。
+    const glyph = (label: string) => glyphFace("#232a33", label, "#c9d1db", f.w, f.h);
+    const faceOf = (u: UnitDef) => (u.image ? coverFace(texture(assetUrl(u.image)), f.w, f.h) : glyph(zhName(u)));
+    const face = unit?.model ? null : unit ? faceOf(unit) : glyph("?");
+    const rim = new THREE.MeshStandardMaterial({ color: seat, roughness: 0.4, metalness: 0.25 });
+    const top = new THREE.MeshStandardMaterial({ color: face ? 0xffffff : 0x1b2028, roughness: 0.8, map: face });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.03, 0.06, 48), [rim, top, rim]);
+    // 圆柱顶面贴图默认朝右，转 90° 让图朝北（和 2D 一致）。缩放先于旋转生效，
+    // 所以本地 z 轴才是转完后的东西方向：宽放 z、高放 x。
+    base.scale.set(f.h * 0.46, 1, f.w * 0.46);
+    base.rotation.y = Math.PI / 2;
+    base.position.y = 0.03;
+    base.castShadow = true;
+    g.add(base);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 48), new THREE.MeshBasicMaterial({ color: seat }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.scale.set(f.w * 0.46, f.h * 0.46, 1);
+    ring.position.y = 0.062;
+    g.add(ring);
+    const body = new THREE.Group();
+    body.position.y = 0.06;
+    g.add(body);
+    const hit = hitBox(g, f.w * 0.48, f.h * 0.48, 0.3);
+    /** 头顶小牌挂在模型头顶上方一点；height 是模型在底座上露出的高度。 */
+    const tag = (height: number) => {
+      hit.scale.y = Math.max(0.3, height + 0.06);
+      hit.position.y = hit.scale.y / 2;
+      if (f.defeated) return;
+      const colors = f.conditions.map((c) => conditions.get(c)?.color ?? "#999999");
+      const s = badge(figureNo(f, unit), f.owner, unit && unit.health > 0 ? hp : null, unit?.health ?? 0, colors);
+      s.position.y = Math.max(0.2, height + 0.12);
+      body.add(s);
+    };
+    if (unit?.model)
+      void loadModel(unit.model).then((proto) => {
+        if (proto) {
+          const m = proto.clone();
+          placeModel(m, f.w, f.h);
+          body.add(m);
+          return tag((m.userData.size as THREE.Vector3).y * m.scale.y + m.position.y);
+        } else {
+          top.map = faceOf(unit);
+          top.color.set(0xffffff);
+          top.needsUpdate = true;
+        }
+        tag(0.1);
+      });
+    else tag(0.1);
+    // 被击败的放倒在格子里，一眼能看出来又不挡路。
+    if (f.defeated) {
+      body.rotation.z = Math.PI / 2;
+      body.position.set(0.25, 0.2, 0);
+      base.visible = false;
+      ring.visible = false;
+    }
+    return g;
+  }
+
+  private token(t: Token, def: TokenDef | undefined) {
+    const g = new THREE.Group();
+    g.userData.pick = { kind: "token", id: t.id } satisfies Pick;
+    const color = t.color ?? def?.color ?? "#aaaaaa";
+    const label = def && t.label === def.name ? zhName(def) : t.label;
+    const hit = hitBox(g, 0.36, 0.36, 0.2);
+    const disc = () => {
+      const face = t.faceUp && def?.image ? texture(assetUrl(def.image)) : glyphFace(color, t.faceUp ? label : "?");
+      const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 0.6 });
+      const top = new THREE.MeshStandardMaterial({ map: face, roughness: 0.6 });
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.07, 6), [side, top, side]);
+      // 圆柱顶面的贴图默认朝右，转 90° 让字和图朝上（朝地图北边）。
+      m.rotation.y = Math.PI / 2;
+      m.position.y = 0.035;
+      m.castShadow = true;
+      g.add(m);
+    };
+    if (def?.model && t.faceUp)
+      void loadModel(def.model).then((proto) => {
+        if (!proto) return disc();
+        const m = proto.clone();
+        placeTokenModel(m);
+        g.add(m);
+        hit.scale.y = Math.max(0.2, (m.userData.size as THREE.Vector3).y * m.scale.y);
+        hit.position.y = hit.scale.y / 2;
+      });
+    else disc();
+    return g;
+  }
+
+  // ---- 选中、移动范围、视线、部署区、标点 ----
+
+  setMarks(selectedId: string | null, reach: ReachCell[] | null, los: [number, number, number, number][] | null, figures: Figure[]) {
+    clearGroup(this.markLayer);
+    for (const c of reach ?? []) this.markLayer.add(flatSquare(c.x + 0.06, c.y + 0.06, 0.88, 0.88, c.canEnd ? 0x5fc98b : 0xe8b14a, 0.3, 0.05));
+    for (const [x1, y1, x2, y2] of los ?? []) {
+      const a = new THREE.Vector3(x1, 0.42, y1);
+      const b = new THREE.Vector3(x2, 0.42, y2);
+      this.markLayer.add(tube(a, b, 0.022, 0xffe08a, true));
+    }
+    const sel = figures.find((f) => f.id === selectedId && f.x !== null);
+    if (sel) {
+      const r = Math.min(sel.w, sel.h) * 0.5;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.98, r * 1.12, 48), new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.95, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.scale.set(sel.w / Math.min(sel.w, sel.h), sel.h / Math.min(sel.w, sel.h), 1);
+      ring.position.set(sel.x! + sel.w / 2, 0.065, sel.y! + sel.h / 2);
+      this.markLayer.add(ring);
+    }
+  }
+
+  /** 部署区和 2D 一样：开局还没人上图、或者正拖着棋子时才显示。 */
+  updateZones() {
+    const p = this.latest.current;
+    const show = this.externalDrag || Boolean(this.down?.moved && this.down.pick?.kind === "figure") || p.figures.every((f) => f.x === null);
+    const key = show ? JSON.stringify(p.deployZones) : "";
+    if (this.zoneLayer.userData.key === key) return;
+    this.zoneLayer.userData.key = key;
+    clearGroup(this.zoneLayer);
+    if (!show) return;
+    for (const z of p.deployZones) for (const [x, y] of z.cells) this.zoneLayer.add(flatSquare(x + 0.04, y + 0.04, 0.92, 0.92, SEAT_COLOR[z.seat], 0.24, 0.045));
+  }
+
+  /** Alt 点格子标点：在格子上放一圈从小到大扩散、渐隐的光环。 */
+  setPings(pings: Ping[]) {
+    const ids = new Set(pings.map((p) => p.id));
+    for (const p of pings) {
+      if (this.pingStart.has(p.id)) continue;
+      this.pingStart.set(p.id, performance.now());
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.5, 48), new THREE.MeshBasicMaterial({ color: p.seat ? SEAT_COLOR[p.seat] : ACCENT, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(p.x + 0.5, 0.08, p.y + 0.5);
+      m.userData.ping = p.id;
+      this.pingLayer.add(m);
+    }
+    for (const id of [...this.pingStart.keys()]) if (!ids.has(id)) this.pingStart.delete(id);
+  }
+
+  private animatePings(now: number) {
+    for (const m of [...this.pingLayer.children] as THREE.Mesh[]) {
+      const start = this.pingStart.get(m.userData.ping as number);
+      // 一次扩散 1.2 秒，重复两次后消失；标点从列表里移除时也一起消失。
+      const t = start === undefined ? 3 : (now - start) / 1200;
+      if (t >= 2) {
+        this.pingLayer.remove(m);
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+        continue;
+      }
+      const k = t % 1;
+      m.scale.setScalar(0.4 + k * 1.4);
+      (m.material as THREE.MeshBasicMaterial).opacity = 1 - k;
+    }
+  }
+
+  // ---- 指针 ----
+
+  private ndc(e: { clientX: number; clientY: number }) {
+    const r = this.box.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+
+  private pick(e: { clientX: number; clientY: number }): Pick | null {
+    this.ray.setFromCamera(this.ndc(e), this.camera);
+    const boxes = this.pieceLayer.children.map((g) => g.userData.hit as THREE.Object3D).filter(Boolean);
+    const hit = this.ray.intersectObjects(boxes, false)[0];
+    if (hit?.object.parent?.userData.pick) return hit.object.parent.userData.pick as Pick;
+    if (this.latest.current.onDoorToggle) {
+      const door = this.ray.intersectObjects(this.doorLayer.children, false).find((h) => h.object.userData.pick);
+      if (door) return door.object.userData.pick as Pick;
+    }
+    return null;
+  }
+
+  /** 屏幕坐标落在哪一格；不在地图上返回 null。 */
+  cellAt(e: { clientX: number; clientY: number }): [number, number] | null {
+    this.ray.setFromCamera(this.ndc(e), this.camera);
+    const p = this.ray.ray.intersectPlane(this.groundPlane, new THREE.Vector3());
+    const map = this.latest.current.map;
+    if (!p) return null;
+    const x = Math.floor(p.x);
+    const y = Math.floor(p.z);
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height) return null;
+    return [x, y];
+  }
+
+  showGhost(cell: [number, number] | null, w = 1, h = 1) {
+    this.ghost.visible = cell !== null;
+    if (!cell) return;
+    this.ghost.scale.set(w, h, 1);
+    this.ghost.position.set(cell[0] + w / 2, 0.06, cell[1] + h / 2);
+  }
+
+  private onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const pick = this.pick(e);
+    this.down = { x: e.clientX, y: e.clientY, pick, moved: false, cell: null };
+    if (pick) {
+      this.controls.enabled = false;
+      this.box.setPointerCapture(e.pointerId);
+    }
+  };
+
+  private onMove = (e: PointerEvent) => {
+    const d = this.down;
+    if (!d) return this.queueHover(e);
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
+    if (!d.moved) {
+      d.moved = true;
+      this.updateZones();
+    }
+    if (!d.pick || d.pick.kind === "door") return;
+    d.cell = this.cellAt(e);
+    const f = this.latest.current.figures.find((x) => x.id === d.pick!.id);
+    const w = f?.w ?? 1;
+    const h = f?.h ?? 1;
+    this.showGhost(d.cell, w, h);
+    const g = this.pieces.get(d.pick.id);
+    if (g && d.cell) g.position.set(d.cell[0] + w / 2, 0.25, d.cell[1] + h / 2);
+  };
+
+  /** 鼠标停在棋子上显示抓手、停在门上显示手指，提示这里能操作。每帧最多算一次。 */
+  private queueHover(e: PointerEvent) {
+    if (this.hoverQueued) return;
+    this.hoverQueued = true;
+    const at = { clientX: e.clientX, clientY: e.clientY };
+    requestAnimationFrame(() => {
+      this.hoverQueued = false;
+      if (this.down) return;
+      const pick = this.pick(at);
+      this.box.style.cursor = pick ? (pick.kind === "door" ? "pointer" : "grab") : "";
+    });
+  }
+
+  private onUp = (e: PointerEvent) => {
+    const d = this.down;
+    this.down = null;
+    this.controls.enabled = true;
+    this.showGhost(null);
+    this.updateZones();
+    if (!d) return;
+    const p = this.latest.current;
+    const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
+    if (!d.pick) {
+      if (d.moved) return;
+      const cell = this.cellAt(e);
+      if (cell) p.onCellClick(cell[0], cell[1], mods);
+      else p.onSelectFigure(null, mods);
+      return;
+    }
+    if (d.pick.kind === "door") {
+      if (!d.moved) p.onDoorToggle?.(d.pick.id);
+      return;
+    }
+    if (!d.moved) {
+      if (d.pick.kind === "figure") p.onSelectFigure(d.pick.id, mods);
+      return;
+    }
+    if (d.cell) {
+      if (d.pick.kind === "figure") p.onFigureDrop(d.pick.id, d.cell[0], d.cell[1]);
+      else p.onTokenDrop(d.pick.id, d.cell[0], d.cell[1]);
+    }
+    // 服务器不接受这一步时位置不会变，过一会儿按最新状态摆回去。
+    const id = d.pick.id;
+    window.setTimeout(() => {
+      const f = this.latest.current.figures.find((x) => x.id === id);
+      const t = this.latest.current.tokens.find((x) => x.id === id);
+      const g = this.pieces.get(id);
+      if (g && f && f.x !== null && f.y !== null) g.position.set(f.x + f.w / 2, FLOOR, f.y + f.h / 2);
+      if (g && t) g.position.set(t.x + 0.5, FLOOR, t.y + 0.5);
+    }, 1200);
+  };
+}
+
+/** clearGroup 按"组的子物体"清理；只清一个物体时先把它包进临时组。 */
+function wrapOne(parent: THREE.Object3D, child: THREE.Object3D) {
+  parent.remove(child);
+  const tmp = new THREE.Group();
+  tmp.add(child);
+  return tmp;
+}
+
+// ---------- React 外壳 ----------
+
+export function MapView3D(props: MapViewProps) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<Board3D | null>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const b = new Board3D(boxRef.current!, latest);
+    boardRef.current = b;
+    setReady(true);
+    return () => {
+      b.dispose();
+      boardRef.current = null;
+    };
+  }, []);
+
+  const { map } = props;
+  // 服务器每次推状态都是新对象；只有换图或开关门时才重建地图层。
+  const mapKey = `${map.id}:${map.edges
+    .filter((e) => e.open)
+    .map((e) => e.id)
+    .join(",")}`;
+  useEffect(() => {
+    if (ready) boardRef.current?.setMap(latest.current.map, mapKey);
+  }, [ready, mapKey]);
+
+  useEffect(() => {
+    if (ready) boardRef.current?.setOverlay(latest.current.map, props.overlay);
+  }, [ready, mapKey, props.overlay]);
+
+  useEffect(() => {
+    if (ready) boardRef.current?.setPieces(latest.current);
+  }, [ready, props.figures, props.tokens, props.units, props.tokenDefs, props.groupsActivated, props.conditions, props.deployZones]);
+
+  useEffect(() => {
+    if (ready) boardRef.current?.setMarks(props.selectedId, props.reach, props.losLines, props.figures);
+  }, [ready, props.selectedId, props.reach, props.losLines, props.figures]);
+
+  useEffect(() => {
+    if (ready) boardRef.current?.setPings(props.pings);
+  }, [ready, props.pings]);
+
+  const setExternalDrag = (on: boolean) => {
+    const b = boardRef.current;
+    if (!b || b.externalDrag === on) return;
+    b.externalDrag = on;
+    b.updateZones();
+  };
+
+  return (
+    <div
+      className="map map-3d"
+      ref={boxRef}
+      // 从侧栏备战区把棋子拖进地图（HTML 拖放）。
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("text/x-figure")) return;
+        e.preventDefault();
+        setExternalDrag(true);
+        boardRef.current?.showGhost(boardRef.current.cellAt(e));
+      }}
+      onDragLeave={() => {
+        setExternalDrag(false);
+        boardRef.current?.showGhost(null);
+      }}
+      onDrop={(e) => {
+        const id = e.dataTransfer.getData("text/x-figure");
+        setExternalDrag(false);
+        boardRef.current?.showGhost(null);
+        if (!id) return;
+        e.preventDefault();
+        const cell = boardRef.current?.cellAt(e);
+        if (cell) props.onFigureDrop(id, cell[0], cell[1]);
+      }}
+    >
+      <button className="map-tool" title="复位视角（右键拖动旋转，滚轮缩放）" onClick={() => boardRef.current?.resetView()}>
+        <IconRecenter size={16} />
+      </button>
+    </div>
+  );
+}
