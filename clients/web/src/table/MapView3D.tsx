@@ -17,7 +17,13 @@ import { edgeSegment, isVoid, type MapViewProps, type Ping } from "./MapView";
 
 type Pick = { kind: "figure" | "token"; id: string } | { kind: "door"; id: string };
 
-const SEAT_COLOR: Record<Seat, number> = { p1: 0xe3625b, p2: 0x5b95ec };
+/** 座位色取页面上的 --p1 / --p2（故事书战役里换成阵营色，见 StoryParts.useSeatPalette），读不到用默认色。 */
+const SEAT_DEFAULT: Record<Seat, string> = { p1: "#e3625b", p2: "#5b95ec" };
+function seatColors(el: Element): Record<Seat, string> {
+  const cs = getComputedStyle(el);
+  const pick = (s: Seat) => cs.getPropertyValue(`--${s}`).trim() || SEAT_DEFAULT[s];
+  return { p1: pick("p1"), p2: pick("p2") };
+}
 const ACCENT = 0xd8b169;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
 const FLOOR = 0.03;
@@ -74,7 +80,7 @@ function sizeBadge(s: THREE.Sprite) {
 }
 
 /** 头顶小牌：本方颜色圆里写编号，右边剩余生命（按比例变色），下面一排身上状态的色点。永远朝向镜头。 */
-function badge(no: string, seat: Seat, hp: number | null, max: number, conds: string[]) {
+function badge(no: string, seatColor: string, hp: number | null, max: number, conds: string[]) {
   const pillH = 44;
   const pillW = hp === null ? 44 : 92;
   const W = Math.max(pillW, conds.length * 18 + 8);
@@ -88,7 +94,7 @@ function badge(no: string, seat: Seat, hp: number | null, max: number, conds: st
   g.beginPath();
   g.roundRect(x0, 0, pillW, pillH, pillH / 2);
   g.fill();
-  g.fillStyle = seat === "p1" ? "#e3625b" : "#5b95ec";
+  g.fillStyle = seatColor;
   g.beginPath();
   g.arc(x0 + 22, 22, 18, 0, Math.PI * 2);
   g.fill();
@@ -117,7 +123,7 @@ function badge(no: string, seat: Seat, hp: number | null, max: number, conds: st
   return s;
 }
 
-function flatSquare(x: number, y: number, w: number, h: number, color: number, opacity: number, lift: number) {
+function flatSquare(x: number, y: number, w: number, h: number, color: THREE.ColorRepresentation, opacity: number, lift: number) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
   m.position.set(x + w / 2, lift, y + h / 2);
@@ -496,18 +502,19 @@ class Board3D {
 
   setPieces(p: MapViewProps) {
     const alive = new Set<string>();
+    const colors = seatColors(this.box);
     for (const f of p.figures) {
       if (f.x === null || f.y === null) continue;
       const unit = p.units.get(f.unitDefId);
       const hp = Math.max(0, (unit?.health ?? 0) - f.damage);
       const active = p.groupsActivated.has(f.groupId);
       // 外观相关的字段变了才重建，只是挪位置就直接改坐标。
-      const key = [f.w, f.h, f.owner, f.defeated, active, hp, f.unitDefId, f.label, f.conditions.join(","), unit?.model ?? "", unit?.image ?? ""].join("|");
+      const key = [f.w, f.h, f.owner, colors[f.owner], f.defeated, active, hp, f.unitDefId, f.label, f.conditions.join(","), unit?.model ?? "", unit?.image ?? ""].join("|");
       alive.add(f.id);
       let g = this.pieces.get(f.id);
       if (!g || this.pieceKeys.get(f.id) !== key) {
         if (g) clearGroup(wrapOne(this.pieceLayer, g));
-        g = this.figure(f, unit, hp, active, p.conditions);
+        g = this.figure(f, unit, hp, active, p.conditions, colors[f.owner]);
         this.pieces.set(f.id, g);
         this.pieceKeys.set(f.id, key);
         this.pieceLayer.add(g);
@@ -537,10 +544,10 @@ class Board3D {
     this.updateZones();
   }
 
-  private figure(f: Figure, unit: UnitDef | undefined, hp: number, activated: boolean, conditions: Map<string, ConditionDef>) {
+  private figure(f: Figure, unit: UnitDef | undefined, hp: number, activated: boolean, conditions: Map<string, ConditionDef>, seatColor: string) {
     const g = new THREE.Group();
     g.userData.pick = { kind: "figure", id: f.id } satisfies Pick;
-    const seat = new THREE.Color(SEAT_COLOR[f.owner]);
+    const seat = new THREE.Color(seatColor);
     // 已激活的组底座变暗，一眼看出这回合谁动过了。
     if (activated) seat.lerp(new THREE.Color(0x3a3f47), 0.65);
     // 底座：本方颜色的圆台，大单位压成椭圆；没模型时顶面贴单位图（没图贴首字）。
@@ -572,7 +579,7 @@ class Board3D {
       hit.position.y = hit.scale.y / 2;
       if (f.defeated) return;
       const colors = f.conditions.map((c) => conditions.get(c)?.color ?? "#999999");
-      const s = badge(figureNo(f, unit), f.owner, unit && unit.health > 0 ? hp : null, unit?.health ?? 0, colors);
+      const s = badge(figureNo(f, unit), seatColor, unit && unit.health > 0 ? hp : null, unit?.health ?? 0, colors);
       s.position.y = Math.max(0.2, height + 0.12);
       body.add(s);
     };
@@ -661,7 +668,8 @@ class Board3D {
     this.zoneLayer.userData.key = key;
     clearGroup(this.zoneLayer);
     if (!show) return;
-    for (const z of p.deployZones) for (const [x, y] of z.cells) this.zoneLayer.add(flatSquare(x + 0.04, y + 0.04, 0.92, 0.92, SEAT_COLOR[z.seat], 0.24, 0.045));
+    const colors = seatColors(this.box);
+    for (const z of p.deployZones) for (const [x, y] of z.cells) this.zoneLayer.add(flatSquare(x + 0.04, y + 0.04, 0.92, 0.92, colors[z.seat], 0.24, 0.045));
   }
 
   /** Alt 点格子标点：在格子上放一圈从小到大扩散、渐隐的光环。 */
@@ -670,7 +678,7 @@ class Board3D {
     for (const p of pings) {
       if (this.pingStart.has(p.id)) continue;
       this.pingStart.set(p.id, performance.now());
-      const m = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.5, 48), new THREE.MeshBasicMaterial({ color: p.seat ? SEAT_COLOR[p.seat] : ACCENT, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.5, 48), new THREE.MeshBasicMaterial({ color: p.seat ? seatColors(this.box)[p.seat] : ACCENT, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
       m.rotation.x = -Math.PI / 2;
       m.position.set(p.x + 0.5, 0.08, p.y + 0.5);
       m.userData.ping = p.id;

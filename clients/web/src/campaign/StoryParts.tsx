@@ -5,7 +5,7 @@
 // 阵营颜色、徽记、背景图来自内容包（故事书的 sides / background），没有时用默认色、不画徽记。
 // 数据形状见 story.ts（CONTRACT 第 11 节）。
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
 import type { MapDef, ScenarioDef, Seat } from "../api/types";
@@ -38,6 +38,32 @@ export function skin(book: Storybook | null | undefined, seat: Seat | null, extr
   const bg = (seat && book?.sides[seat].background) || book?.background;
   if (bg) style["--story-bg"] = `url("${assetUrl(bg)}")`;
   return { className: `story-skin skin-${seat ?? "p2"} ${extra}`.trim(), style: style as CSSProperties };
+}
+
+/**
+ * 故事书战役里座位色改用阵营色：在根节点覆盖 --p1 / --p2，侧栏、顶栏、地图、弹出层和 3D 底座都跟着变，离开页面还原。
+ * 用 layout effect：它在所有子组件的普通 effect 之前跑，3D 桌面第一次建棋子时读到的已经是阵营色。
+ * 书里没写颜色的一方保持默认座位色。
+ */
+export function useSeatPalette(book: Storybook | null | undefined) {
+  const c1 = book?.sides.p1.color?.trim() ?? "";
+  const c2 = book?.sides.p2.color?.trim() ?? "";
+  useLayoutEffect(() => {
+    const root = document.documentElement.style;
+    const set: [string, string][] = [];
+    if (c1) set.push(["p1", c1]);
+    if (c2) set.push(["p2", c2]);
+    for (const [s, c] of set) {
+      root.setProperty(`--${s}`, c);
+      root.setProperty(`--${s}-soft`, `color-mix(in srgb, ${c} 12%, transparent)`);
+    }
+    return () => {
+      for (const [s] of set) {
+        root.removeProperty(`--${s}`);
+        root.removeProperty(`--${s}-soft`);
+      }
+    };
+  }, [c1, c2]);
 }
 
 export function Emblem({ book, seat, className }: { book?: Storybook | null; seat: Seat; className: string }) {
