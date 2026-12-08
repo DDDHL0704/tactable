@@ -4,7 +4,7 @@ import { useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
-import { Emblem, skin } from "./StoryParts";
+import { Emblem, skin, useArm } from "./StoryParts";
 import { bookName, cn, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
 
@@ -163,7 +163,8 @@ function layout(book: Storybook, progress: CampaignStory): { stops: Stop[]; line
  * 战役星图：打过的任务是星图上的据点，标着胜方的颜色（有徽记就用徽记）；
  * 后面只露出下一步能开的任务，还没走到的不剧透。任务进行中时，下一站换成“回到任务”。
  * 选关时只有 choicesBy 那方能开；按牌堆翻支线的书，可以先登记翻开的几个，下一步就只在这几个里选。
- * 登记过以后双方都能放宽回全部（提交空列表）。
+ * 登记过以后双方都能放宽回全部（提交空列表）。主线选关（候选全是主线）不登记，直接在候选里选。
+ * 可选任务能跳过时，只有有权跳过的那一方看到“跳过这个可选任务”，点两下确认。
  */
 export function Journey(props: {
   book: Storybook;
@@ -174,8 +175,10 @@ export function Journey(props: {
   onStart: (missionId: string) => void;
   onAbandon?: () => void;
   onChoices?: (missionIds: string[]) => void;
+  onSkip?: (stepId: string) => void;
 }) {
-  const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices } = props;
+  const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip } = props;
+  const { armed, press } = useArm();
   // 登记翻开的支线：null 是没在登记，否则是勾上的任务。
   const [picking, setPicking] = useState<Set<string> | null>(null);
   const scenario = (id: string) => pkg?.scenarios.find((s) => s.id === book.missions.find((m) => m.id === id)?.scenarioId);
@@ -186,13 +189,17 @@ export function Journey(props: {
   const { stops, lines } = layout(book, progress);
   // 登记的支线都不能打了时 next 也是空的，那不是战役打完了。
   const registered = progress.sideChoices ?? null;
-  const finished = !activeRoomId && !registered && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
-  const firstNext = stops.find((st) => !st.done);
   const chooser = progress.choicesBy ?? null;
+  // 选关这一步可打的都没了（登记的打不了、或者能跳过的可选任务没有候选）也还没打完：还有人要选或跳过。
+  const finished = !activeRoomId && !chooser && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
+  const firstNext = stops.find((st) => !st.done);
   const mayStart = !chooser || chooser === progress.you;
   // 登记和放宽都是选关这一步、没有进行中的任务时，任一方都能做。
   const choosing = Boolean(onChoices) && !activeRoomId && Boolean(chooser);
-  const canRegister = choosing && !registered && progress.next.length > 1;
+  // 登记只用于支线选关；主线选关的候选全是主线，书上没有翻牌这一步。
+  const sideChoice = progress.next.every((id) => book.missions.find((m) => m.id === id)?.kind === "side");
+  const canRegister = choosing && !registered && sideChoice && progress.next.length > 1;
+  const skipId = onSkip && !activeRoomId && !picking ? (progress.skippableStepId ?? null) : null;
   const canWiden = choosing && Boolean(registered);
   const foe: Seat = progress.you === "p1" ? "p2" : "p1";
   const toggle = (id: string) =>
@@ -264,6 +271,18 @@ export function Journey(props: {
             );
           })}
         </ol>
+        {chooser && !activeRoomId && progress.next.length === 0 && !registered && (
+          <div className="jr-tools">
+            <span className="jr-note">{chooser === progress.you ? "没有能打的可选任务" : `等${sideName(book, chooser)}选择`}</span>
+          </div>
+        )}
+        {skipId && (
+          <div className="jr-tools">
+            <button className="story-quiet" disabled={busy} onClick={() => press("skip", () => onSkip!(skipId))}>
+              {armed === "skip" ? "再点一次确认跳过" : "跳过这个可选任务"}
+            </button>
+          </div>
+        )}
         {canWiden && (
           <div className="jr-tools">
             {progress.next.length === 0 && <span className="jr-note">登记的支线都不能打了</span>}

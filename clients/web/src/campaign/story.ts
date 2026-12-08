@@ -117,6 +117,10 @@ export type CampaignStory = {
    * 登记的都不能打了时是空数组，和“没登记”不一样，要能放宽回全部。
    */
   sideChoices?: string[] | null;
+  /** 已跳过的可选任务节点 ID，按发生顺序。没跳过时不发。 */
+  skippedSteps?: string[] | null;
+  /** 当前能跳过的节点：只发给有权跳过的那一方，提交 story/skip 时原样带上。 */
+  skippableStepId?: string | null;
   campaignWinner?: Seat | null;
   /** 两个座位有没有人绑定。 */
   seats: Record<Seat, boolean>;

@@ -247,7 +247,7 @@ export function StoryComm(props: { events: StoryEvent[]; objectives?: Objective[
 }
 
 /** 两下确认：第一下变成“确认…”，3 秒内再点才生效。 */
-function useArm() {
+export function useArm() {
   const [armed, setArmed] = useState<string | null>(null);
   useEffect(() => {
     if (!armed) return;

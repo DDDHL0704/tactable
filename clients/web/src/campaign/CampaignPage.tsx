@@ -90,6 +90,11 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
       setDraft({ name: c.name, sides: c.sides });
     });
   };
+  const skip = (stepId: string) =>
+    void guard(async () => {
+      setCampaign(await api.skipStep(campaign.id, stepId));
+      setNotice(null);
+    });
   const registerChoices = (missionIds: string[]) =>
     void guard(async () => {
       const c = await api.sideChoices(campaign.id, missionIds);
@@ -131,6 +136,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
           onStart={startMission}
           onAbandon={abandon}
           onChoices={registerChoices}
+          onSkip={skip}
         />
         )
       ) : (
