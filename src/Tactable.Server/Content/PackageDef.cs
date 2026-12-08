@@ -67,8 +67,13 @@ public sealed record CardDef(
     public string? TextZh { get; init; }
 }
 
+public sealed record AttackableDef(int Health);
+
 public sealed record TokenDef(string Id, string Name, string? Color, string? Image)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackableDef? Attackable { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Model { get; init; }
 
@@ -90,7 +95,17 @@ public sealed record MapImageDef(
     string AssetId, double X, double Y, double W, double H,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Rotation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Opacity = null);
-public sealed record EdgeDef(string Id, string Kind, bool Open);
+public sealed record EdgeDef(string Id, string Kind, bool Open)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackableDef? Attackable { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Locked { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Health { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Damage { get; init; }
+}
 public sealed record BackgroundDef(string AssetId, double X, double Y, double W, double H, double Opacity);
 public sealed record ScenarioDef(
     string Id, string Name, string MapId, ScenarioToken[] Tokens, ScenarioZone[] Zones, string? Notes)
@@ -104,6 +119,9 @@ public sealed record ScenarioDef(
 
 public sealed record ScenarioToken(string DefId, int X, int Y)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public System.Text.Json.JsonElement Attackable { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Ref { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

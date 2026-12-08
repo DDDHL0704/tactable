@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Tactable.Server.Stories;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Content;
 
@@ -30,6 +31,7 @@ internal static partial class PackageValidation
         Ids(package.Units, unit => unit.Id);
         Ids(package.Cards, card => card.Id);
         var tokens = Ids(package.Tokens, token => token.Id);
+        Require(package.Tokens.All(token => token.Attackable is null or { Health: > 0 }), "标记物生命值必须大于零");
         Ids(package.Maps, map => map.Id);
         Ids(package.Scenarios, scenario => scenario.Id);
 
@@ -68,7 +70,8 @@ internal static partial class PackageValidation
             }
 
             Require(scenario.Tokens is not null && scenario.Tokens.All(token =>
-                    token is not null && tokens.Contains(token.DefId) && InMap(map, token.X, token.Y))
+                    token is not null && tokens.Contains(token.DefId) && InMap(map, token.X, token.Y)
+                    && AttackableOptions.Valid(token.Attackable))
                 && scenario.Zones is not null && scenario.Zones.All(zone => zone?.Seat is "p1" or "p2"
                     && zone.Cells is not null && zone.Cells.All(cell =>
                         cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
@@ -117,6 +120,9 @@ internal static partial class PackageValidation
         {
             return false;
         }
+
+        if (edge.Kind == "door" ? edge.Attackable is { Health: <= 0 } : edge.Attackable is not null || edge.Locked is not null)
+            return false;
 
         return match.Groups[1].Value == "h" ? x < map.Width && y <= map.Height : x <= map.Width && y < map.Height;
     }

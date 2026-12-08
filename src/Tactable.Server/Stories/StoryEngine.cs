@@ -9,7 +9,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 {
     private readonly MissionScript script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
     private readonly StoryState state = board.Story!;
-    private StoryMapStage CurrentStage => script.FindMapStage(state.MapStageId, board.Map)!;
+    private StoryMapStage CurrentStage => script.FindMapStage(state.MapStageId, room.Package.Maps.Single(map =>
+        map.Id == room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).MapId))!;
     private StoryRegion[] Regions => CurrentStage.Regions ?? [];
     private StoryDoor[] Doors => CurrentStage.Doors ?? [];
     private readonly HashSet<string> triggered = [];
@@ -44,9 +45,10 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private void Setup(CampaignStory campaign)
     {
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
+        DoorObjects.Initialize(board, Doors);
         board.Tokens.Clear();
         foreach (var token in scenario.Tokens)
-            PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience);
+            PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience, token.Attackable);
         state.Objectives.AddRange(script.Objectives);
         foreach (var region in Regions)
         {
@@ -113,9 +115,17 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         before = null;
     }
 
-    public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null)
+    public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
     {
         before = previous;
+        if (destroyedDoor is not null)
+            Opened(destroyedDoor);
+        foreach (var edge in board.Map.Edges.Where(edge => edge.Kind == "door" && edge.Open
+            && !Doors.Any(door => door.EdgeIds.Contains(edge.Id))))
+        {
+            if (previous.Map.Edges.Any(old => old.Id == edge.Id && !old.Open))
+                Opened(edge.Id);
+        }
         // 自动布置放不下时，指挥官可以手动部署。首个棋子进场后整组公开。
         foreach (var figure in board.Figures.Where(IsDeployed))
             state.UnrevealedReserveGroups.Remove(figure.GroupId);
@@ -151,7 +161,10 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     {
         var door = Doors.FirstOrDefault(item => item.Id == id && DoorExists(item, board))
             ?? throw new OperationError("找不到门");
-        var entry = SetDoor(id, DoorOpen(door, board) ? "closed" : "open");
+        var open = DoorOpen(door, board);
+        if (!open && board.DoorObjects.GetValueOrDefault(id)?.Locked == true)
+            throw new OperationError("门已锁");
+        var entry = SetDoor(id, open ? "closed" : "open");
         Check();
         return entry.Text;
     }
@@ -184,10 +197,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             if (match is null)
                 break;
 
-            // 先记录这一时点的真假，后续动作引起的变化才算新的匹配。
-            var persistent = PersistentMatches();
+            // 保留已有的持续匹配，让同批新满足的其他事件也能依次触发。
+            state.Matched.IntersectWith(PersistentMatches());
             RunEvent(match);
-            state.Matched = persistent;
         }
 
         state.Matched = PersistentMatches();

@@ -46,7 +46,18 @@ public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][]
 public sealed record StoryDeployment(string Seat, bool Active);
 public sealed record StoryDoor(string Id, string[] EdgeIds,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NameZh = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NameZh = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Attackable { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Locked { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Health { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Damage { get; init; }
+}
+public sealed record StoryObjectTarget(string Kind, string? Ref, string? DoorId);
 public sealed record StorySetup(
     StoryGroup[] Groups, int? OpenGroupCount, int? Round, StoryTracker[]? Trackers,
     StoryAction[]? Actions, StoryText? Instructions);
@@ -74,7 +85,12 @@ public sealed record StoryCondition(string Type)
     public string? RegionId { get; init; }
     public string? Id { get; init; }
     public string? Op { get; init; }
-    public int? Value { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Value { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryObjectTarget? Target { get; init; }
+    internal int? Number => Value.ValueKind == JsonValueKind.Number && Value.TryGetInt32(out var number) ? number : null;
+    internal bool UsesHealth => Value.ValueKind == JsonValueKind.String && Value.GetString() == "health";
     public string? EventId { get; init; }
     public string? ResultId { get; init; }
     public string? StorybookId { get; init; }
@@ -86,6 +102,13 @@ public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDe
 
 public sealed record StoryAction(string Type)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryObjectTarget? Target { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Attackable { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Locked { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StageId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
