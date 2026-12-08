@@ -63,7 +63,11 @@ internal sealed partial class RoomService
                 else
                 {
                     if (board.Story is not null)
-                        engine = new(room, board, room.Seq + 1, campaigns.CampaignForRoom(room));
+                    {
+                        // 只有计算任务结局才需要读取整份战役存档。
+                        var storyRoom = room;
+                        engine = new(room, board, room.Seq + 1, () => campaigns.CampaignForRoom(storyRoom));
+                    }
                     (text, audience) = ApplyOperation(room, board, seat, client, type, input, engine);
                 }
             }
@@ -257,7 +261,7 @@ internal sealed partial class RoomService
         {
             // 升级前已经结束的剧本房间也能继续确认结算。
             var board = room.Board with { Story = story with { } };
-            board.Story!.Resolution = new StoryEngine(room, board, room.Seq, campaigns.CampaignForRoom(room)).Resolve(resultId);
+            board.Story!.Resolution = new StoryEngine(room, board, room.Seq, () => campaigns.CampaignForRoom(room)).Resolve(resultId);
             room = room with { Board = board };
         }
 
