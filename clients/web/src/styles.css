@@ -2065,6 +2065,15 @@ a.button.primary {
 .cp-history li.abandoned {
   opacity: 0.6;
 }
+/* 跳过的可选任务没有房间和奖励，只占一行，虚线框区别于打过的任务。 */
+.cp-history li.skipped {
+  background: transparent;
+  border-style: dashed;
+}
+.cp-history li.skipped strong {
+  font-weight: 500;
+  color: var(--text-2);
+}
 .cp-history header {
   display: flex;
   align-items: baseline;
