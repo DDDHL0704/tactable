@@ -153,7 +153,7 @@ function CardRow(p: {
 }
 
 /** 悬停时在卡旁边放大显示，玩家导入的卡图上的字才看得清。 */
-function CardPeek({ def, rect, seat }: { def: CardDef; rect: DOMRect; seat: Seat }) {
+export function CardPeek({ def, rect, seat }: { def: CardDef; rect: DOMRect; seat: Seat }) {
   const w = 220;
   const h = (w * 7) / 5;
   const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
