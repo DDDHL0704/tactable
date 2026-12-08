@@ -1,0 +1,213 @@
+using Tactable.Server.Campaigns;
+using Tactable.Server.Content;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+internal sealed partial class StoryEngine(RoomState room, BoardState board, long seq)
+{
+    private readonly MissionScript script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
+    private readonly StoryState state = board.Story!;
+    private readonly HashSet<string> triggered = [];
+    private readonly List<StoryLog> logs = [];
+    private readonly HashSet<string> opened = [];
+    private readonly Dictionary<string, string?> flipped = [];
+    private BoardState? before;
+    private string? interacted;
+    private string? interactionSeat;
+
+    public IReadOnlyList<StoryLog> Logs => logs;
+
+    public static RoomState Initialize(RoomState room, Campaign campaign)
+    {
+        var flow = campaign.Story!;
+        var board = room.Board with
+        {
+            Story = new(flow.StorybookId, room.MissionId!, campaign.Tasks.Count(task => task.Status == "settled") + 1)
+        };
+        room = room with { Board = board };
+        var engine = new StoryEngine(room, board, 0);
+        engine.Setup(flow);
+        var log = engine.Logs.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
+        {
+            Audience = entry.Audience
+        }).ToList();
+        return room with { Log = log, InitialStoryLogs = engine.Logs.ToArray() };
+    }
+
+    private void Setup(CampaignStory campaign)
+    {
+        var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
+        board.Tokens.Clear();
+        foreach (var token in scenario.Tokens)
+            PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience);
+        state.Objectives.AddRange(script.Objectives);
+        foreach (var region in script.Regions ?? [])
+        {
+            if (region.Deployment?.Active == true)
+                state.ActiveRegions.Add(region.Id);
+        }
+
+        if (script.Setup is { } setup)
+        {
+            board.Round = setup.Round ?? board.Round;
+            foreach (var tracker in setup.Trackers ?? [])
+            {
+                board.Trackers.RemoveAll(item => item.Id == tracker.Id);
+                board.Trackers.Add(new(tracker.Id, ContentName.Display(tracker.Name, tracker.NameZh), tracker.Owner, tracker.Value));
+            }
+            foreach (var group in setup.Groups.Where(group => !group.Reserve))
+                logs.Add(Deploy(group.Ref));
+        }
+
+        var level = campaign.Forced.FirstOrDefault()?.ThreatLevel ?? campaign.Step?.ThreatLevel;
+        if (level is { } threatLevel)
+            SetTracker("threat-level", threatLevel, false);
+        var heroCells = (script.Regions ?? []).Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id))
+            .SelectMany(region => region.Cells).ToArray();
+        if (heroCells.Length == 0)
+            heroCells = scenario.Zones.Where(zone => zone.Seat == "p2").SelectMany(zone => zone.Cells).ToArray();
+        foreach (var hero in campaign.Heroes)
+        {
+            var name = ContentName.Display(hero.Name, hero.NameZh);
+            var group = BoardActions.AddGroup(board, room.Package.Units.Single(unit => unit.Id == hero.UnitDefId), "p2", name);
+            state.HeroGroups.Add(group.Id);
+            logs.Add(PlaceGroup(group, heroCells, "英雄方部署区"));
+        }
+
+        RunActions(script.Setup?.Actions, null, logs);
+        Check("start");
+    }
+
+    public static StoryEventDef[] Pending(RoomState room) => new StoryEngine(room, room.Board, room.Seq).Pending().ToArray();
+
+    public string EndRound()
+    {
+        Check("statusStart");
+        if (state.ResultId is not null)
+            return $"结束第 {board.Round} 回合";
+        ClearSignals();
+        var text = ModePreset.EndRound(board, room.Mode, room.Seats, advance: false);
+        Check("end");
+        if (state.ResultId is null)
+        {
+            board.Round = checked(board.Round + 1);
+            ClearSignals();
+            Check("start");
+            text += $"，进入第 {board.Round} 回合";
+        }
+        return text;
+    }
+
+    private void ClearSignals()
+    {
+        opened.Clear();
+        firstOpenCounts.Clear();
+        flipped.Clear();
+        before = null;
+    }
+
+    public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null)
+    {
+        before = previous;
+        foreach (var door in script.Doors ?? [])
+        {
+            if (DoorOpen(door, board) && !DoorOpen(door, previous))
+                Opened(door.Id);
+        }
+        foreach (var token in previous.Tokens)
+        {
+            var current = board.Tokens.Find(item => item.Id == token.Id);
+            if (current is null)
+                RecordRemoval(token.Id, token.Id == tokenId ? reason ?? "removed" : "removed", seat);
+            else if (current.FaceUp != token.FaceUp)
+                flipped[token.Id] = seat;
+        }
+        Check();
+    }
+
+    public void Interact(string tokenId, string seat)
+    {
+        interacted = tokenId;
+        interactionSeat = seat;
+        Check();
+    }
+
+    public IEnumerable<StoryEventDef> Pending() => script.Events.Where(item =>
+        item.Mode == "manual" && CanRun(item) && (state.Queued.Contains(item.Id) || Matches(item.When, null, manual: true)));
+
+    public void Trigger(string id)
+    {
+        var item = Pending().FirstOrDefault(item => item.Id == id) ?? throw new OperationError("没有可触发的事件");
+        RunEvent(item);
+        Check();
+    }
+
+    public void End(string id)
+    {
+        var result = script.Results.FirstOrDefault(result => result.Id == id) ?? throw new OperationError("找不到任务结果");
+        var entry = EndMission(result);
+        logs.Add(entry);
+    }
+
+    private void Check(string? timing = null)
+    {
+        while (state.ResultId is null)
+        {
+            var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item)
+                && Matches(item.When, timing) && (!Matches(item.When, null, includeSignals: false) || !state.Matched.Contains(item.Id)));
+            if (match is null)
+                break;
+
+            // 先记录这一时点的真假，后续动作引起的变化才算新的匹配。
+            var persistent = PersistentMatches();
+            RunEvent(match);
+            state.Matched = persistent;
+        }
+
+        state.Matched = PersistentMatches();
+        if (state.ResultId is null && script.Results.FirstOrDefault(result =>
+                result.Mode != "manual" && Matches(result.When, timing)) is { } result)
+            logs.Add(EndMission(result));
+    }
+
+    private HashSet<string> PersistentMatches() => script.Events
+        .Where(item => Matches(item.When, null, includeSignals: false)).Select(item => item.Id).ToHashSet();
+
+    private bool CanRun(StoryEventDef item) => !triggered.Contains(item.Id) && !state.Skipped.Contains(item.Id)
+        && (!state.LastTriggered.TryGetValue(item.Id, out var round) || item.Repeat == "eachMatch"
+            || item.Repeat == "perRound" && round != board.Round);
+
+    private void RunEvent(StoryEventDef item)
+    {
+        triggered.Add(item.Id);
+        state.Queued.Remove(item.Id);
+        state.LastTriggered[item.Id] = board.Round;
+        var details = new List<StoryLog>();
+        state.Events.Add(new(item.Id, seq, details));
+        logs.Add(new("event", $"触发剧情「{ContentName.Display(item.Name, item.NameZh)}」", item.Audience));
+        RunActions(item.Actions, item.Audience, details);
+    }
+
+    private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details)
+    {
+        foreach (var action in actions ?? [])
+        {
+            if (state.ResultId is not null)
+                break;
+            var entry = Apply(action);
+            var restricted = StoryVisibility.Intersect(entry.Audience, audience);
+            entry = entry with { Audience = restricted };
+            logs.Add(entry);
+            if (!ReferenceEquals(details, logs))
+                details.Add(entry);
+        }
+    }
+
+    private StoryLog EndMission(StoryResultDef result)
+    {
+        state.ResultId = result.Id;
+        var winner = result.Winner is null ? "共同结局" : $"{room.Seats[result.Winner].Label}获胜";
+        return new("mission.end", $"任务结束，{winner}");
+    }
+}

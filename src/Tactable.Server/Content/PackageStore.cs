@@ -59,7 +59,7 @@ internal sealed class PackageStore(Database database)
         {
             Storybooks = previous?.Storybooks ?? [],
             Scenarios = package.Scenarios!.Select(scenario => scenario is not null && scripts.TryGetValue(scenario.Id ?? "", out var saved)
-                ? scenario with { Script = saved.Script, Notes = saved.Notes, Tokens = saved.Tokens }
+                ? scenario with { Script = saved.Script, Tokens = saved.Tokens }
                 : scenario is null ? null! : scenario with { Script = null }).ToArray()
         };
         PackageValidation.Validate(package);

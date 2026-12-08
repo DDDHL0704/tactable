@@ -92,8 +92,8 @@ internal static class PackageEndpoints
         Scenarios = package.Scenarios.Select(scenario => scenario.Script is null ? scenario : scenario with
         {
             Script = null,
-            Notes = null,
-            Tokens = scenario.Tokens.Where(IsPublicToken).Select(token => token with { Ref = null }).ToArray()
+            Tokens = scenario.Tokens.Where(token => token.Audience is null or "all")
+                .Select(token => token.FaceUp == false ? token with { DefId = null!, Ref = null } : token with { Ref = null }).ToArray()
         }).ToArray()
     };
 

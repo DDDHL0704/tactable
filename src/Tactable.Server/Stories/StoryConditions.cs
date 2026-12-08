@@ -1,0 +1,106 @@
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+internal sealed partial class StoryEngine
+{
+    private bool Matches(StoryCondition condition, string? timing, bool manual = false, bool includeSignals = true) => condition.Type switch
+    {
+        "all" => condition.Conditions!.All(item => Matches(item, timing, manual, includeSignals)),
+        "any" => condition.Conditions!.Any(item => Matches(item, timing, manual, includeSignals)),
+        "not" => !Matches(condition.Condition!, timing, manual, includeSignals),
+        "round" => includeSignals && timing == condition.Timing && (condition.Rounds?.Contains(board.Round) ?? true),
+        "door" => MatchDoor(condition, includeSignals),
+        "token" => MatchToken(condition, includeSignals),
+        "figure" => MatchFigures(condition, includeSignals),
+        "tracker" => board.Trackers.Find(item => item.Id == condition.Id) is { } tracker && (condition.Op switch
+        {
+            "eq" => tracker.Value == condition.Value,
+            "gte" => tracker.Value >= condition.Value,
+            "lte" => tracker.Value <= condition.Value,
+            _ => false
+        }),
+        "event" => condition.Timing == "now" ? includeSignals && triggered.Contains(condition.EventId!)
+            : state.LastTriggered.TryGetValue(condition.EventId!, out var round) && (condition.Timing != "thisRound" || round == board.Round),
+        "result" => state.ResultId == condition.ResultId,
+        "storybook" => state.StorybookId == condition.StorybookId,
+        "manual" => manual,
+        _ => false
+    };
+
+    private bool MatchDoor(StoryCondition condition, bool includeSignals)
+    {
+        var doors = (script.Doors ?? []).Where(door => condition.DoorId is null || condition.DoorId == door.Id);
+        return condition.State switch
+        {
+            "opened" => includeSignals && doors.Any(door => opened.Contains(door.Id)
+                && (condition.Count is null || firstOpenCounts.TryGetValue(door.Id, out var count) && count == condition.Count.Value)),
+            "open" => doors.Any(door => DoorOpen(door, board)),
+            "closed" => doors.Any(door => !DoorOpen(door, board) && DoorExists(door, board)),
+            "removed" => doors.Any(door => !DoorExists(door, board)),
+            _ => false
+        };
+    }
+
+    private readonly Dictionary<string, int> firstOpenCounts = [];
+    private void Opened(string id)
+    {
+        opened.Add(id);
+        if (state.OpenedDoors.Add(id))
+            firstOpenCounts.Add(id, state.OpenedDoors.Count);
+    }
+
+    private static bool DoorExists(StoryDoor door, BoardState map) =>
+        door.EdgeIds.Any(id => map.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door"));
+
+    private static bool DoorOpen(StoryDoor door, BoardState map) =>
+        door.EdgeIds.All(id => map.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door" && edge.Open));
+
+    private bool MatchToken(StoryCondition condition, bool includeSignals) =>
+        condition.Refs!.Distinct().Count(reference => condition.State switch
+        {
+            "interacted" => includeSignals && interacted is not null && state.Tokens.GetValueOrDefault(interacted)?.Ref == reference
+                && (condition.Seat is null || condition.Seat == interactionSeat),
+            "flipped" => includeSignals && flipped.Any(item => state.Tokens.GetValueOrDefault(item.Key)?.Ref == reference
+                && (condition.Seat is null || condition.Seat == item.Value)),
+            "removed" => state.RemovedTokens.TryGetValue(reference, out var removal)
+                && (condition.Reason is null || condition.Reason == removal.Reason)
+                && (condition.Seat is null || condition.Seat == removal.Seat),
+            "present" => board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference),
+            "faceUp" => board.Tokens.Any(token => token.FaceUp && state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference),
+            _ => false
+        }) >= (condition.MinCount ?? 1);
+
+    private bool MatchFigures(StoryCondition condition, bool includeSignals)
+    {
+        var selector = condition.Selector!;
+        var figures = board.Figures.Where(figure => selector switch
+        {
+            { GroupRef: { } groupRef } => state.Groups.GetValueOrDefault(groupRef) == figure.GroupId
+                && (selector.Index is null || board.Groups.Find(group => group.Id == figure.GroupId)?.FigureIds[selector.Index.Value - 1] == figure.Id),
+            { Heroes: true } => state.HeroGroups.Contains(figure.GroupId),
+            _ => selector.UnitDefId == figure.UnitDefId && (selector.Seat is null || selector.Seat == figure.Owner)
+        });
+        var region = script.Regions?.FirstOrDefault(item => item.Id == condition.RegionId);
+        bool Match(FigureView figure) => condition.State switch
+        {
+            "deployed" => IsDeployed(figure),
+            "defeated" => figure.Defeated,
+            "wounded" => figure.Flags.GetValueOrDefault("wounded"),
+            "withdrawn" => figure.Flags.GetValueOrDefault("withdrawn"),
+            "inside" => InRegion(figure, region!),
+            "entered" => includeSignals && before is not null && InRegion(figure, region!)
+                && !InRegion(before.Figures.Find(item => item.Id == figure.Id), region!),
+            _ => false
+        };
+        return selector.Match == "all" ? figures.Any() && figures.All(Match) : figures.Any(Match);
+    }
+
+    private static bool IsDeployed(FigureView figure) => figure.X is not null && figure.Y is not null
+        && !figure.Defeated && !figure.Flags.GetValueOrDefault("withdrawn");
+
+    private static bool InRegion(FigureView? figure, StoryRegion region) =>
+        figure is not null && IsDeployed(figure) && region.Cells.Any(cell =>
+            cell[0] >= figure.X && cell[0] < (long)figure.X!.Value + figure.W
+            && cell[1] >= figure.Y && cell[1] < (long)figure.Y!.Value + figure.H);
+}

@@ -1,0 +1,232 @@
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+internal sealed partial class StoryEngine
+{
+    private StoryLog Apply(StoryAction action) => action.Type switch
+    {
+        "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
+        "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
+        "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience),
+        "token.remove" or "token.flip" => ChangeToken(action.Ref!, action.Type, action.Reason),
+        "door.set" => SetDoor(action.DoorId!, action.State!),
+        "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
+        "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
+        "figure.adjust" => AdjustFigures(action),
+        "group.setActivated" => SetActivated(action.GroupRef!, action.Activated!.Value),
+        "objective.set" => SetObjective(action.Objective!),
+        "objective.remove" => RemoveObjective(action.ObjectiveId!),
+        "event.run" or "event.skip" => FollowEvent(action.EventId!, action.Type),
+        "mission.end" => EndMission(script.Results.Single(result => result.Id == action.ResultId)),
+        _ => throw new OperationError("未知剧本动作")
+    };
+
+    private StoryLog Deploy(string reference, string? regionId = null, int[][]? cells = null)
+    {
+        var definition = script.Setup!.Groups.Single(group => group.Ref == reference);
+        var unit = room.Package.Units.Single(unit => unit.Id == definition.UnitDefId);
+        var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(reference));
+        if (group is null)
+        {
+            group = BoardActions.AddGroup(board, unit, definition.Seat, ContentName.Display(unit.Name, unit.NameZh));
+            state.Groups[reference] = group.Id;
+        }
+
+        var region = script.Regions?.FirstOrDefault(item => item.Id == (regionId ?? definition.RegionId));
+        var destination = region is null ? "指定位置" : ContentName.Display(region.Name, region.NameZh);
+        return PlaceGroup(group, cells ?? (regionId is null ? definition.Cells : null) ?? region?.Cells ?? [], destination);
+    }
+
+    private StoryLog PlaceGroup(GroupView group, int[][] cells, string destination)
+    {
+        var figures = board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated).ToArray();
+        var occupied = board.Figures.Where(figure => figure.GroupId != group.Id && IsDeployed(figure))
+            .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
+        var placements = new List<FigureView>();
+        foreach (var figure in figures)
+        {
+            var cell = cells.FirstOrDefault(cell => Footprint(figure, cell[0], cell[1]).All(point =>
+                PackageValidation.InMap(board.Map, point.X, point.Y) && board.Map.Terrain[point.Y][point.X] != '_'
+                && !occupied.Contains(point)));
+            if (cell is null)
+            {
+                var note = $"部署组 {group.Label} 无法完整放入{destination}，请手动摆放";
+                state.SetupNotes.Add(note);
+                return new("deploy", note, "p1");
+            }
+            occupied.UnionWith(Footprint(figure, cell[0], cell[1]));
+            placements.Add(figure with { X = cell[0], Y = cell[1] });
+        }
+
+        foreach (var figure in placements)
+            board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
+        return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");
+    }
+
+    private static IEnumerable<(int X, int Y)> Footprint(FigureView figure, int x, int y)
+    {
+        for (var dy = 0; dy < figure.H; dy++)
+        for (var dx = 0; dx < figure.W; dx++)
+            yield return (checked(x + dx), checked(y + dy));
+    }
+
+    private StoryLog SetRegion(string id, bool active)
+    {
+        if (active)
+            state.ActiveRegions.Add(id);
+        else
+            state.ActiveRegions.Remove(id);
+        var region = script.Regions!.Single(item => item.Id == id);
+        return new("region.setActive", $"{(active ? "启用" : "停用")}部署区 {ContentName.Display(region.Name, region.NameZh)}");
+    }
+
+    private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience)
+    {
+        if (reference is not null && board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference))
+            throw new OperationError("标记物已在桌上");
+        var definition = room.Package.Tokens.Single(token => token.Id == defId);
+        var id = RoomState.NewId();
+        var label = ContentName.Display(definition.Name, definition.NameZh);
+        board.Tokens.Add(new(id, definition.Id, label, definition.Color, x, y, faceUp, null));
+        state.Tokens.Add(id, new(reference, audience));
+        if (reference is not null)
+            state.RemovedTokens.Remove(reference);
+        return new("token.place", $"放置{(faceUp ? label : "暗面标记")}到 ({x},{y})", audience);
+    }
+
+    private StoryLog ChangeToken(string reference, string action, string? reason)
+    {
+        var index = board.Tokens.FindIndex(item => state.Tokens.GetValueOrDefault(item.Id)?.Ref == reference);
+        if (index < 0)
+            return new(action, "标记物当前不在桌上", "p1");
+        var token = board.Tokens[index];
+        var audience = state.Tokens[token.Id].Audience;
+        var label = token.FaceUp ? token.Label : "暗面标记";
+        if (action == "token.remove")
+        {
+            board.Tokens.RemoveAt(index);
+            RecordRemoval(token.Id, reason ?? "removed", null);
+            return new(action, $"移除标记物 {label}", audience);
+        }
+
+        board.Tokens[index] = token with { FaceUp = !token.FaceUp };
+        flipped[token.Id] = null;
+        return new(action, $"翻面标记物 {label}", audience);
+    }
+
+    private void RecordRemoval(string id, string reason, string? seat)
+    {
+        if (state.Tokens.GetValueOrDefault(id)?.Ref is { } reference)
+            state.RemovedTokens[reference] = new(reason, seat);
+    }
+
+    private StoryLog SetDoor(string id, string target)
+    {
+        var door = script.Doors!.Single(item => item.Id == id);
+        var edges = board.Map.Edges;
+        var wasOpen = DoorOpen(door, board);
+        if (target == "removed")
+            board.Map = board.Map with { Edges = edges.Where(edge => !door.EdgeIds.Contains(edge.Id)).ToArray() };
+        else
+        {
+            for (var i = 0; i < edges.Length; i++)
+            {
+                if (door.EdgeIds.Contains(edges[i].Id))
+                    edges[i] = edges[i] with { Open = target == "open" };
+            }
+            if (!wasOpen && DoorOpen(door, board))
+                Opened(door.Id);
+        }
+
+        var verb = target switch { "open" => "打开", "closed" => "关闭", _ => "拆除" };
+        return new("door.set", $"{verb}门 {DoorLabel(door)}");
+    }
+
+    private static string DoorLabel(StoryDoor door) => string.Join("、", door.EdgeIds.Select(edge =>
+    {
+        var coordinates = edge[2..].Split(',');
+        return $"({coordinates[0]},{coordinates[1]}){(edge[0] == 'v' ? "纵边" : "横边")}";
+    }));
+
+    private int Amount(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetInt32()
+        : checked(Tracker(value.GetProperty("trackerId").GetString()!).Value * value.GetProperty("multiplier").GetInt32());
+
+    private TrackerView Tracker(string id) => board.Trackers.Find(tracker => tracker.Id == id)
+        ?? throw new OperationError("找不到剧本计数器");
+
+    private StoryLog SetTracker(string id, int amount, bool adjust)
+    {
+        var tracker = Tracker(id);
+        var value = adjust ? checked(tracker.Value + amount) : amount;
+        board.Trackers[board.Trackers.IndexOf(tracker)] = tracker with { Value = value };
+        return new(adjust ? "tracker.adjust" : "tracker.set", $"调整计数器 {tracker.Name}，{tracker.Value} → {value}");
+    }
+
+    private StoryLog AdjustFigures(StoryAction action)
+    {
+        var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(action.GroupRef!));
+        if (group is null)
+            return new(action.Type, "部署组当前不在桌上", "p1");
+
+        var ids = action.Index is { } index ? [group.FigureIds[index - 1]] : group.FigureIds;
+        foreach (var id in ids)
+        {
+            var position = board.Figures.FindIndex(figure => figure.Id == id);
+            if (position < 0)
+                continue;
+            var figure = board.Figures[position];
+            board.Figures[position] = BoardActions.ApplyFigureAdjustment(figure, action.Damage ?? 0, action.Strain ?? 0,
+                action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], figure.Flags);
+        }
+        var target = action.Index is { } number ? $"{group.Label} {number}" : group.Label;
+        return new(action.Type, $"调整 {target} 的伤害、体力或状态");
+    }
+
+    private StoryLog SetActivated(string reference, bool active)
+    {
+        var index = board.Groups.FindIndex(group => group.Id == state.Groups.GetValueOrDefault(reference));
+        if (index < 0)
+            return new("group.setActivated", "部署组当前不在桌上", "p1");
+        var group = board.Groups[index];
+        board.Groups[index] = group with { Activated = active };
+        return new("group.setActivated", $"{(active ? "激活" : "复位")}部署组 {group.Label}");
+    }
+
+    private StoryLog SetObjective(Objective objective)
+    {
+        state.Objectives.RemoveAll(item => item.Id == objective.Id);
+        state.Objectives.Add(objective);
+        return new("objective.set", "更新任务目标", objective.Audience ?? objective.Seat);
+    }
+
+    private StoryLog RemoveObjective(string id)
+    {
+        var objective = state.Objectives.Find(item => item.Id == id);
+        if (objective is null)
+            return new("objective.remove", "目标当前未启用", "p1");
+        state.Objectives.Remove(objective);
+        return new("objective.remove", "移除任务目标", objective.Audience ?? objective.Seat);
+    }
+
+    private StoryLog FollowEvent(string id, string type)
+    {
+        var item = script.Events.Single(item => item.Id == id);
+        if (type == "event.skip")
+        {
+            if (!state.LastTriggered.ContainsKey(id))
+                state.Skipped.Add(id);
+            return new(type, "跳过后续剧情", "p1");
+        }
+        if (CanRun(item))
+        {
+            if (item.Mode == "manual")
+                state.Queued.Add(id);
+            else
+                RunEvent(item);
+        }
+        return new(type, "检查后续剧情", "p1");
+    }
+}

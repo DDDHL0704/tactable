@@ -22,6 +22,10 @@ public sealed record TokenView(
 public sealed record ZoneView(string Id, string? Owner, string Kind, string Name, string Visibility, int Count, CardView[] Cards);
 public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhausted);
 public sealed record TrackerView(string Id, string Name, string? Owner, int Value);
-public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone);
+public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Audience { get; init; }
+}
 public sealed record ChatEntry(DateTimeOffset At, string? Seat, string Nickname, string Text);
 public sealed record TableResult(bool Ok, string? Error = null, long? Seq = null);

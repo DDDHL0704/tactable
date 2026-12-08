@@ -26,6 +26,17 @@ CREATE TABLE IF NOT EXISTS room_operations (
     PRIMARY KEY (room_id, seq)
 );
 
+-- 剧本动作在原操作下按位置保存，开局布置使用 seq 0。可以重复执行。
+CREATE TABLE IF NOT EXISTS room_story_actions (
+    room_id TEXT NOT NULL REFERENCES rooms(id),
+    seq INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    text TEXT NOT NULL,
+    audience TEXT,
+    PRIMARY KEY (room_id, seq, position)
+);
+
 -- 战役资料和任务历史随存档一起保存。可以重复执行，旧房间无需迁移。
 CREATE TABLE IF NOT EXISTS campaigns (
     id TEXT PRIMARY KEY,
