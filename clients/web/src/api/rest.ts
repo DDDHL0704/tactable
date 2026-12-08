@@ -59,6 +59,7 @@ export const api = {
   /** 选关前登记翻开的支线候选，下一步只在这几个里选。 */
   sideChoices: (id: string, missionIds: string[]) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/side-choices`, player(json({ missionIds }, "PUT"))),
+  skipStep: (id: string, stepId: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/skip`, player(json({ stepId }))),
 
   plans: (packageId: string) => request<Plan[]>(`/api/plans?packageId=${encodeURIComponent(packageId)}`, player()),
   savePlan: (plan: Plan) => {
