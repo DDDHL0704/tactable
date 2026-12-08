@@ -116,17 +116,27 @@ internal sealed class PackageFiles(AssetStore assets)
             Emblem = await Image(side.Emblem), Background = await Image(side.Background)
         };
 
+        async Task<MapDef> ResolveMap(MapDef map) => map with
+        {
+            Images = await Map(map.Images, async image => image with { AssetId = await RequiredImage(image.AssetId) }),
+            Background = map.Background is { } background ? background with { AssetId = await RequiredImage(background.AssetId) } : null
+        };
+
         return package with
         {
             Units = await Map(package.Units, async unit => unit with { Image = await Image(unit.Image), Model = await Model(unit.Model) }),
             Cards = await Map(package.Cards, async card => card with { Image = await Image(card.Image) }),
             Tokens = await Map(package.Tokens, async token => token with { Image = await Image(token.Image), Model = await Model(token.Model) }),
             Tiles = await Map(package.Tiles, async tile => tile with { AssetId = await RequiredImage(tile.AssetId) }),
-            Maps = await Map(package.Maps, async map => map with
-            {
-                Images = await Map(map.Images, async image => image with { AssetId = await RequiredImage(image.AssetId) }),
-                Background = map.Background is { } background ? background with { AssetId = await RequiredImage(background.AssetId) } : null
-            }),
+            Maps = await Map(package.Maps, ResolveMap),
+            Scenarios = await Map(package.Scenarios, async scenario =>
+                scenario.Script is { MapStages: { } stages } script ? scenario with
+                {
+                    Script = script with
+                    {
+                        MapStages = await Map(stages, async stage => stage with { Map = await ResolveMap(stage.Map) })
+                    }
+                } : scenario),
             Storybooks = await Map(package.Storybooks, async book => book with
             {
                 Background = await Image(book.Background),

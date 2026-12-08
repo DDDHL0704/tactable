@@ -226,8 +226,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             throw new OperationError("找不到门");
         var edge = board.Map.Edges[index];
         board.Map.Edges[index] = edge with { Open = !edge.Open };
-        var door = board.Story is null ? null : room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
-            .Script?.Doors?.FirstOrDefault(door => door.EdgeIds.Contains(id));
+        var door = board.Story is { } story ? room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
+            .Script?.FindMapStage(story.MapStageId, board.Map)?.Doors?.FirstOrDefault(door => door.EdgeIds.Contains(id)) : null;
         return $"{(edge.Open ? "关闭" : "打开")}{DoorLabel.For(board.Map, id, door)}";
     }
 

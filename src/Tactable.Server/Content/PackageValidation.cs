@@ -56,17 +56,7 @@ internal static partial class PackageValidation
         }
 
         foreach (var map in package.Maps)
-        {
-            Require(map.Width is > 0 and <= 256 && map.Height is > 0 and <= 256
-                && map.Terrain is not null && map.Terrain.Length == map.Height
-                && map.Terrain.All(row => row?.Length == map.Width && row.All(cell => ".~#x_".Contains(cell))),
-                $"地图 {map.Id} 的尺寸或地形无效");
-            Require(map.Images is not null && map.Images.All(image =>
-                    image is { W: > 0, H: > 0, Rotation: null or 0 or 90 or 180 or 270 }),
-                $"地图 {map.Id} 的贴图宽和高必须大于 0，旋转只支持 0、90、180、270 度");
-            Ids(map.Edges, edge => edge.Id);
-            Require(map.Edges.All(edge => ValidEdge(edge, map)), $"地图 {map.Id} 的边无效");
-        }
+            ValidateMap(map, $"地图 {map.Id}");
 
         var maps = package.Maps.ToDictionary(map => map.Id);
         foreach (var scenario in package.Scenarios)
@@ -86,6 +76,19 @@ internal static partial class PackageValidation
         }
 
         StoryValidation.Validate(package, maps);
+    }
+
+    internal static void ValidateMap(MapDef map, string label)
+    {
+        Require(map.Width is > 0 and <= 256 && map.Height is > 0 and <= 256
+            && map.Terrain is not null && map.Terrain.Length == map.Height
+            && map.Terrain.All(row => row?.Length == map.Width && row.All(cell => ".~#x_".Contains(cell))),
+            $"{label} 的尺寸或地形无效");
+        Require(map.Images is not null && map.Images.All(image =>
+                image is { W: > 0, H: > 0, Rotation: null or 0 or 90 or 180 or 270 }),
+            $"{label} 的贴图宽和高必须大于 0，旋转只支持 0、90、180、270 度");
+        Ids(map.Edges, edge => edge.Id);
+        Require(map.Edges.All(edge => ValidEdge(edge, map)), $"{label} 的边无效");
     }
 
     internal static HashSet<string> Ids<T>(T[] items, Func<T, string> getId)
@@ -117,6 +120,8 @@ internal static partial class PackageValidation
 
         return match.Groups[1].Value == "h" ? x < map.Width && y <= map.Height : x <= map.Width && y < map.Height;
     }
+
+    internal static bool IsPlayableCell(MapDef map, int x, int y) => InMap(map, x, y) && map.Terrain[y][x] != '_';
 
     internal static bool InMap(MapDef map, int x, int y) => x >= 0 && y >= 0 && x < map.Width && y < map.Height;
 }

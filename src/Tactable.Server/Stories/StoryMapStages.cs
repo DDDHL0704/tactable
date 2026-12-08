@@ -1,0 +1,121 @@
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+internal sealed partial class StoryEngine
+{
+    private const string InvalidLanding = "有棋子或标记物在新地图外，请指定位置或收起";
+
+    private StoryLog SwitchMap(string id, bool reset, JsonElement mapMoves)
+    {
+        if (id == state.MapStageId)
+            throw new OperationError("已经在这个地图阶段");
+
+        var target = id == StoryMapStage.Initial
+            ? script.FindMapStage(id, room.Package.Maps.Single(map => map.Id ==
+                room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).MapId))!
+            : script.FindMapStage(id, board.Map) ?? throw new OperationError("找不到地图阶段");
+
+        var moves = new OperationInput(mapMoves);
+        if (mapMoves.ValueKind != JsonValueKind.Undefined)
+        {
+            var expected = moves.Property("seq");
+            if (expected.ValueKind != JsonValueKind.Number || !expected.TryGetInt64(out var value))
+                throw OperationInput.Missing("mapMoves.seq");
+            if (value != room.Seq)
+                throw new OperationError("桌面已更新，请重新指定落点");
+        }
+
+        var placedFigures = board.Figures.Where(figure => figure.X is not null && figure.Y is not null).ToArray();
+        var figureMoves = ReadMoves(moves, "figures", "figureId", placedFigures.Select(figure => figure.Id).ToHashSet(), "棋子");
+        var tokenMoves = ReadMoves(moves, "tokens", "tokenId", board.Tokens.Select(token => token.Id).ToHashSet(), "标记物");
+
+        foreach (var figure in placedFigures)
+        {
+            var cell = figureMoves.TryGetValue(figure.Id, out var move) ? move
+                : reset ? null : (figure.X!.Value, figure.Y!.Value);
+            if (cell is { } point && (!PackageValidation.IsPlayableCell(target.Map, point.X, point.Y)
+                || figure.W > target.Map.Width - point.X || figure.H > target.Map.Height - point.Y
+                || !Footprint(figure, point.X, point.Y).All(p => PackageValidation.IsPlayableCell(target.Map, p.X, p.Y))))
+                throw new OperationError(InvalidLanding);
+
+            board.Figures[board.Figures.IndexOf(figure)] = figure with { X = cell?.X, Y = cell?.Y };
+        }
+
+        for (var i = board.Tokens.Count - 1; i >= 0; i--)
+        {
+            var token = board.Tokens[i];
+            var cell = tokenMoves.TryGetValue(token.Id, out var move) ? move : reset ? null : (token.X, token.Y);
+            if (cell is null)
+            {
+                // 收起只改变布置，避免被剧情当作已拿取或摧毁的标记物。
+                board.Tokens.RemoveAt(i);
+                state.Tokens.Remove(token.Id);
+                continue;
+            }
+            var (x, y) = cell.Value;
+            if (!PackageValidation.IsPlayableCell(target.Map, x, y))
+                throw new OperationError(InvalidLanding);
+            board.Tokens[i] = token with { X = x, Y = y };
+        }
+
+        var previousRegions = Regions;
+        var activeRegions = (target.Regions ?? []).Where(region => !reset && region.Deployment is not null
+                && previousRegions.Any(previous => previous.Id == region.Id && previous.Deployment is not null)
+                ? state.ActiveRegions.Contains(region.Id) : region.Deployment?.Active == true)
+            .Select(region => region.Id).ToArray();
+        state.ActiveRegions.Clear();
+        state.ActiveRegions.UnionWith(activeRegions);
+
+        board.Map = target.Map with { Edges = SwitchEdges(target, reset) };
+        state.MapStageId = id;
+        ClearSignals();
+        return new("map.switch", $"切换到地图「{ContentName.Display(target.Map.Name, target.Map.NameZh)}」");
+    }
+
+    private EdgeDef[] SwitchEdges(StoryMapStage target, bool reset)
+    {
+        if (reset)
+            return [.. target.Map.Edges];
+
+        var previousDoors = Doors;
+        var kept = (target.Doors ?? []).Where(door => previousDoors.Any(previous => previous.Id == door.Id
+            && previous.EdgeIds.ToHashSet().SetEquals(door.EdgeIds))).SelectMany(door => door.EdgeIds).ToHashSet();
+        var previousEdges = board.Map.Edges.ToDictionary(edge => edge.Id);
+        // 旧地图中已拆除的门边不在快照里，切换后也保持拆除。
+        return target.Map.Edges.Select(edge => kept.Contains(edge.Id) ? previousEdges.GetValueOrDefault(edge.Id) : edge)
+            .OfType<EdgeDef>().ToArray();
+    }
+
+    private static Dictionary<string, (int X, int Y)?> ReadMoves(OperationInput moves, string field, string idField,
+        HashSet<string> placed, string label)
+    {
+        var value = moves.Property(field);
+        var result = new Dictionary<string, (int X, int Y)?>();
+        if (value.ValueKind == JsonValueKind.Undefined)
+            return result;
+        foreach (var entry in OperationInput.Elements(value, field))
+        {
+            var input = new OperationInput(entry);
+            var id = input.Text(idField);
+            if (!placed.Contains(id))
+                throw new OperationError($"找不到地图上的{label}");
+
+            var cell = input.Property("cell");
+            (int, int)? destination = null;
+            if (cell.ValueKind != JsonValueKind.Null)
+            {
+                if (cell.ValueKind != JsonValueKind.Array || cell.GetArrayLength() != 2
+                    || cell[0].ValueKind != JsonValueKind.Number || !cell[0].TryGetInt32(out var x)
+                    || cell[1].ValueKind != JsonValueKind.Number || !cell[1].TryGetInt32(out var y))
+                    throw OperationInput.Missing("cell");
+                destination = (x, y);
+            }
+            if (!result.TryAdd(id, destination))
+                throw new OperationError($"同一{label}只能指定一次落点");
+        }
+        return result;
+    }
+}
