@@ -33,10 +33,12 @@ const cardTip = (cards: CardIndex, id: string) => {
 };
 
 /**
- * 牌堆在界面上的叫法：牌堆本身只有 id，组里的卡都在同一个目录（cards[].deck）而且别的同类牌堆不用这个目录时用目录名；
- * 分不出来（比如议程套组都在“议程”目录）就不写名字，只列组里的牌。牌堆有自己的名字字段以前先这样。
+ * 牌堆在界面上的叫法：先用牌堆自己的显示名（nameZh、name）；都没有时，组里的卡都在同一个目录（cards[].deck）
+ * 而且别的同类牌堆不用这个目录就用目录名；还分不出来就不写名字，只列组里的牌。
  */
 function deckTitle(deck: PreparationDeck, decks: PreparationDeck[], cards: CardIndex) {
+  const own = deck.nameZh?.trim() || deck.name?.trim();
+  if (own) return own;
   const dirs = deck.cardIds.map((id) => cards.get(id)?.deck?.trim()).filter(Boolean);
   const common = dirs.length > 0 && dirs.every((d) => d === dirs[0]) ? dirs[0] : null;
   const shared = common && decks.some((d) => d !== deck && d.kind === deck.kind && d.cardIds.some((id) => cards.get(id)?.deck?.trim() === common));
@@ -66,7 +68,8 @@ export function PrepSetup(props: { book: Storybook; prep: PreparationState; card
   const agendas = pick(prep.agendaSetIds);
   const need = book.preparation?.agenda?.setsToChoose ?? 0;
   const [deck, setDeck] = useState<string | null>(commanders.length === 1 ? commanders[0].id : null);
-  const [sets, setSets] = useState<string[]>([]);
+  // 要选的套数不少于可选的（基础战役六选六）时默认全选，不用一套套点。
+  const [sets, setSets] = useState<string[]>(() => (need > 0 && need >= agendas.length ? agendas.map((d) => d.id) : []));
   if (you !== "p1")
     return (
       <section className="prep-panel">
