@@ -65,7 +65,7 @@ public sealed class PlanTests
         http.DefaultRequestHeaders.Add("X-Player-Id", red.PlayerId);
 
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
-        var neutral = demo.Units[0] with { Id = "neutral", Side = null };
+        var neutral = demo.Units[0] with { Id = "neutral", Side = null, Name = "Patrol", NameZh = "巡线队" };
         var snapshot = demo with { Units = [.. demo.Units, neutral] };
         using var saveSnapshot = await http.PutAsJsonAsync("/api/packages/demo", snapshot, token);
         saveSnapshot.EnsureSuccessStatusCode();
@@ -78,7 +78,7 @@ public sealed class PlanTests
         var planId = Guid.NewGuid().ToString();
         var ownGroup = new { unitDefId = "p1-unit-1", count = 1, label = "补给队" };
         var foreignGroup = new { unitDefId = "p2-unit-1", count = 1, label = "护卫队" };
-        var neutralGroup = new { unitDefId = "neutral", count = 2, label = "巡线队" };
+        var neutralGroup = new { unitDefId = "neutral", count = 2 };
         var card = new { cardDefId = "p1-card-01", count = 3 };
         await Save(http, planId, Payload([ownGroup, foreignGroup], [card]));
         var wrongSide = await red.Do(new { type = "plan.apply", planId }, token);
@@ -99,6 +99,8 @@ public sealed class PlanTests
         Assert.Equal(original.Seq + 1, applied.Seq);
         Assert.Equal(3, applied.Groups.Count);
         Assert.Equal(3, applied.Groups.Select(group => group.Id).Distinct().Count());
+        Assert.Equal(2, applied.Groups.Count(group => group is { UnitDefId: "neutral", Label: "巡线队" }));
+        Assert.Contains(applied.Groups, group => group.Label == "补给队");
         Assert.All(applied.Figures, figure =>
         {
             Assert.Equal("p1", figure.Owner);
