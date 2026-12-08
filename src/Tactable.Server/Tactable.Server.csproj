@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Tactable.Server.Tests" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <ProjectReference Include="../Tactable.Geometry/Tactable.Geometry.csproj" />
     <EmbeddedResource Include="Storage/schema.sql" />

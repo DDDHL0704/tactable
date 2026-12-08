@@ -7,7 +7,8 @@ using Tactable.Server.Plans;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
 
-var builder = WebApplication.CreateBuilder(args);
+var exporting = args is ["export-package", _, _, ..];
+var builder = WebApplication.CreateBuilder(exporting ? args[3..] : args);
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<PackageStore>();
@@ -29,6 +30,17 @@ app.MapGet("/api/health", () => new
     Commit = information.Length == 2 ? information[1] : "unknown"
 });
 var packages = app.Services.GetRequiredService<PackageStore>();
+if (exporting)
+{
+    var package = packages.Get(args[1]) ?? throw new InvalidDataException("找不到内容包");
+    using var output = new MemoryStream();
+    await app.Services.GetRequiredService<PackageFiles>().Export(package, output, CancellationToken.None);
+    await using var file = File.Create(args[2]);
+    output.Position = 0;
+    await output.CopyToAsync(file);
+    return;
+}
+
 if (app.Environment.IsDevelopment() && packages.Get("demo") is null)
 {
     var path = Path.Combine(AppContext.BaseDirectory, "samples", "demo", "package.json");

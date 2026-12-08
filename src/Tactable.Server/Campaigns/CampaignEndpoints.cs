@@ -5,22 +5,37 @@ internal static class CampaignEndpoints
     public static void MapCampaignEndpoints(this WebApplication app)
     {
         var endpoints = app.MapGroup("/api/campaigns");
-        endpoints.MapGet("", (CampaignStore store) => store.List());
-        endpoints.MapGet("/{id}", (string id, CampaignStore store) =>
-            store.Get(id) is { } campaign ? Results.Ok(campaign) : Results.NotFound());
-        endpoints.MapPost("", (CreateCampaign request, CampaignStore store) => Run(() =>
+        endpoints.MapGet("", (HttpRequest http, CampaignStore store) => store.List(Player(http)));
+        endpoints.MapGet("/{id}", (string id, HttpRequest http, CampaignStore store) => Run(() =>
         {
-            var campaign = store.Create(request);
-            return Results.Created($"/api/campaigns/{campaign.Id}", campaign);
+            var player = Player(http);
+            return store.Get(id, player) is { } campaign ? Results.Ok(CampaignView.Create(campaign, player)) : Results.NotFound();
         }));
-        endpoints.MapPut("/{id}", (string id, UpdateCampaign request, CampaignStore store) =>
-            Run(() => Results.Ok(store.Update(id, request))));
-        endpoints.MapDelete("/{id}", (string id, CampaignStore store) => Run(() =>
+        endpoints.MapPost("", (CreateCampaign request, HttpRequest http, CampaignStore store) => Run(() =>
         {
-            store.Delete(id);
+            var player = Player(http);
+            var campaign = store.Create(request, player);
+            return Results.Created($"/api/campaigns/{campaign.Id}", CampaignView.Create(campaign, player));
+        }));
+        endpoints.MapPut("/{id}", (string id, UpdateCampaign request, HttpRequest http, CampaignStore store) => Run(() =>
+        {
+            var player = Player(http);
+            return Results.Ok(CampaignView.Create(store.Update(id, request, player), player));
+        }));
+        endpoints.MapPut("/{id}/story/side-choices", (string id, SideChoicesRequest request, HttpRequest http, CampaignStore store) => Run(() =>
+        {
+            var player = Player(http);
+            return Results.Ok(CampaignView.Create(store.RegisterChoices(id, request, player), player));
+        }));
+        endpoints.MapDelete("/{id}", (string id, HttpRequest http, CampaignStore store) => Run(() =>
+        {
+            store.Delete(id, Player(http));
             return Results.NoContent();
         }));
     }
+
+    internal static Guid? Player(HttpRequest request) => Guid.TryParse(request.Headers["X-Player-Id"], out var player)
+        && player != Guid.Empty ? player : null;
 
     public static IResult Error(CampaignException exception) =>
         Results.Json(new { error = exception.Message }, statusCode: exception.StatusCode);

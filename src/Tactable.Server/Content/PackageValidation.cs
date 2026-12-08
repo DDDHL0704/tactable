@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Content;
 
@@ -83,9 +84,11 @@ internal static partial class PackageValidation
                         cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
                 $"场景 {scenario.Id} 的标记物或部署区无效");
         }
+
+        StoryValidation.Validate(package, maps);
     }
 
-    private static HashSet<string> Ids<T>(T[] items, Func<T, string> getId)
+    internal static HashSet<string> Ids<T>(T[] items, Func<T, string> getId)
     {
         if (items is null)
         {
@@ -115,5 +118,5 @@ internal static partial class PackageValidation
         return match.Groups[1].Value == "h" ? x < map.Width && y <= map.Height : x <= map.Width && y < map.Height;
     }
 
-    private static bool InMap(MapDef map, int x, int y) => x >= 0 && y >= 0 && x < map.Width && y < map.Height;
+    internal static bool InMap(MapDef map, int x, int y) => x >= 0 && y >= 0 && x < map.Width && y < map.Height;
 }
