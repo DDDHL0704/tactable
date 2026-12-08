@@ -215,7 +215,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   };
 
   return (
-    <div className="table">
+    // 没连上（重连中、进房被拒）时整桌只看不能点：这时发的操作结果没法确认。
+    <div className="table" inert={connection !== "online"}>
       <TopBar
         view={view}
         // 剧本任务要等有结局才能结算（后端会拒），没结局前不给这个入口；要提前收场由指挥官在侧栏“结束任务”里选结局。
