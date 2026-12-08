@@ -1385,6 +1385,17 @@
   object-fit: contain;
 }
 
+/* 英雄按出处分组：组名小一号压在组上面，组与组之间留出空隙。 */
+.bs-group h4 {
+  margin: 4px 0 8px;
+  font: 500 13px/1.4 var(--font-ui);
+  color: var(--sk-text-2);
+}
+
+.bs-group + .bs-group {
+  margin-top: 6px;
+}
+
 .bs-heroes {
   list-style: none;
   margin: 0;

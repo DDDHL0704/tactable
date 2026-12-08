@@ -63,12 +63,27 @@ const extraSides = ["盐仓暗哨", "渔市的口信", "废弃船坞", "信号�
 );
 storyPackage.scenarios.push(...extraSides);
 
+/** 选英雄的样例：两个出处的英雄（有疲劳值的才算英雄），没标出处的放最后。 */
+const hero = (id: string, name: string, source?: string) => ({
+  id, name, source, side: "p2" as const, figures: 1, size: { w: 1, h: 1 }, health: 10, strain: 4, speed: 5,
+  defense: ["def-agile"], attack: { type: "ranged" as const, dice: ["atk-precise"] }, cost: 0,
+});
+storyPackage.units.push(
+  hero("h-docker", "码头工", "灰港基础盒"),
+  hero("h-pilot", "领航员", "雾港扩展"),
+  hero("h-medic", "随船医生", "灰港基础盒"),
+  hero("h-keeper", "守夜人", "雾港扩展"),
+  hero("h-runner", "信使", "灰港基础盒"),
+  hero("h-stray", "流浪的水手"),
+);
+
 const t = (text: string) => ({ text });
 
 export const storybooks: Storybook[] = [
   {
     id: "grey-harbor",
     name: "灰港戒严",
+    source: "灰港基础盒",
     intro: t("灯塔熄了三天，港口也封了三天。说是在查走私，其实谁都知道，大家在等一艘不挂旗的船。"),
     sides: { p1: { name: "守备军" }, p2: { name: "游击队" } },
     missions: [
