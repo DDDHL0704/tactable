@@ -130,7 +130,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         var campaign = RequireIdle(transaction, id, player, request.Version);
         if (campaign.Story is not { CanRegisterSideChoices: true } story)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前没有可登记的支线任务");
-        var (eligible, _) = (story with { SideChoices = null }).Available(campaign.Tasks);
+        var (eligible, _) = (story with { SideChoices = null }).FlowAvailable(campaign.Tasks);
         if (request.MissionIds is null || request.MissionIds.Any(string.IsNullOrWhiteSpace))
             throw new CampaignException(StatusCodes.Status400BadRequest, "含有当前不可选的支线任务");
         // 空请求清掉筛选。非空请求即使没有交集，也保留已登记的空候选。
@@ -186,6 +186,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             var (next, chooseBy) = story.Available(campaign.Tasks);
             if (!next.Contains(request.MissionId))
                 throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能开启这个任务");
+            if (story.IsAgendaSide(request.MissionId))
+                chooseBy = "p2";
             if (chooseBy is not null && story.SeatOf(player) != chooseBy)
                 throw new CampaignException(StatusCodes.Status403Forbidden, "请选择任务的座位开房");
             var mission = story.Book.Missions.Single(mission => mission.Id == request.MissionId);
@@ -197,7 +199,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
 
     public static Campaign Attach(SqliteTransaction transaction, Campaign campaign, RoomState room)
     {
-        var story = campaign.Story is { } current ? current with { ActiveMissionId = room.MissionId } : null;
+        var story = campaign.Story is { } current ? current with
+        {
+            ActiveMissionId = room.MissionId,
+            ActiveAgendaSide = current.IsAgendaSide(room.MissionId)
+        } : null;
         return Save(transaction, campaign with { ActiveRoomId = room.RoomId, Story = story, UpdatedAt = room.UpdatedAt });
     }
 
@@ -239,6 +245,25 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             RequireParticipant(campaign, player);
     }
 
+    public static int ChangeAgenda(SqliteTransaction transaction, RoomState room, AgendaChange change)
+    {
+        var campaign = room.CampaignId is { } id ? Read(transaction.Connection!, id, transaction) : null;
+        if (campaign is null || campaign.Preparation is null)
+            throw PreparationRules.Conflict("此房间没有可用的战役议程");
+        CheckVersion(campaign, change.Version, change.Player);
+        if (campaign.ActiveRoomId != room.RoomId)
+            throw PreparationRules.Conflict("战役存档的活跃房间已变更");
+
+        var owned = change.Action switch
+        {
+            "reveal" => campaign.OwnedCards.Select(card => card.Id == change.Card.Id ? card with { Visibility = "all" } : card).ToArray(),
+            "discard" => campaign.OwnedCards.Where(card => card.Id != change.Card.Id).ToArray(),
+            _ => campaign.OwnedCards.Any(card => card.Id == change.Card.Id)
+                ? campaign.OwnedCards : [.. campaign.OwnedCards, change.Card]
+        };
+        return Save(transaction, campaign with { OwnedCards = owned, UpdatedAt = room.UpdatedAt }).Version;
+    }
+
     public static int Complete(SqliteTransaction transaction, RoomState room, CampaignSettlement? settlement)
     {
         var campaign = Read(transaction.Connection!, room.CampaignId!, transaction);
@@ -250,17 +275,26 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         var before = campaign.Sides;
         var after = settlement?.Sides ?? before;
         var round = default(PreparationAfter);
-        if (campaign.Preparation is not null && settlement is not null)
+        if (campaign is { Preparation: { } preparation, Story: { } currentStory } && settlement is not null)
         {
             var resolution = room.Board.Story!.Resolution!;
             campaign = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview);
             after = campaign.Sides;
-            if (resolution.NextStepId is not null && resolution.CampaignWinner is null)
-                round = campaign.Story!.Forced.Length == 0 ? campaign.Story.Step?.PreparationAfter : null;
+            if (resolution.StepId is not null && resolution.NextStepId is not null && resolution.CampaignWinner is null)
+                round = currentStory.Step?.PreparationAfter;
+            if (currentStory.Forced.FirstOrDefault()?.AgendaCardId is { } used)
+                campaign = campaign with { OwnedCards = campaign.OwnedCards.Where(card => card.Id != used).ToArray() };
+            campaign = campaign with
+            {
+                Preparation = preparation with
+                {
+                    LastThreatLevel = room.Board.Trackers.Single(tracker => tracker.Id == "threat-level").Value
+                }
+            };
         }
         var task = new CampaignTask(room.RoomId, room.ScenarioId, settlement is null ? "abandoned" : "settled",
             room.UpdatedAt, settlement?.Notes, before, after) { MissionId = room.MissionId };
-        var story = campaign.Story is { } current ? current with { ActiveMissionId = null } : null;
+        var story = campaign.Story is { } current ? current with { ActiveMissionId = null, ActiveAgendaSide = false } : null;
         if (story is not null && settlement is not null)
         {
             var resolved = room.Board.Story?.Resolution
@@ -274,6 +308,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             {
                 StepId = resolved.NextStepId,
                 Forced = resolved.Forced,
+                AgendaSides = story.AgendaSides.Where(task => task.MissionId != room.MissionId).ToArray(),
                 SideChoices = resolved.StepId is null ? story.SideChoices : null,
                 PendingWinner = resolved.CampaignWinner,
                 CampaignWinner = resolved.NextStepId is null && resolved.Forced.Length == 0 ? resolved.CampaignWinner : null

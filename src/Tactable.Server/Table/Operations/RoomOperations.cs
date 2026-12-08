@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Stories;
+using Tactable.Server.Content;
 
 namespace Tactable.Server.Table;
 
@@ -27,6 +28,8 @@ internal sealed partial class RoomService
         BoardState board;
         StoryEngine? engine = null;
         string? audience = null;
+        AgendaChange? agenda = null;
+        IReadOnlyList<StoryLog>? storyActions;
         try
         {
             type = input.Text("type");
@@ -39,6 +42,9 @@ internal sealed partial class RoomService
                 var step = history?.Last?.Value ?? throw new OperationError("没有可撤销的操作");
                 undoneSeq = step.Seq;
                 board = step.Board;
+                audience = step.Audience;
+                if (step.DiscardedAgenda is { } card)
+                    agenda = new(client.PlayerId, card, "restore", null);
                 text = $"撤销第 {step.Seq} 步";
             }
             else
@@ -50,11 +56,20 @@ internal sealed partial class RoomService
                 // 从独立副本执行，失败的操作不会改动当前桌面。
                 board = JsonSerializer.Deserialize<BoardState>(
                     JsonSerializer.SerializeToUtf8Bytes(previous, Database.Json), Database.Json)!;
-                if (board.Story is not null)
-                    engine = new(room, board, room.Seq + 1, campaigns.CampaignForRoom(room));
-                (text, audience) = ApplyOperation(room, board, seat, client, type, input, engine);
-
+                if (type == "campaign.useAgenda")
+                {
+                    (agenda, text) = UseAgenda(room, board, seat, client.PlayerId, input);
+                }
+                else
+                {
+                    if (board.Story is not null)
+                        engine = new(room, board, room.Seq + 1, campaigns.CampaignForRoom(room));
+                    (text, audience) = ApplyOperation(room, board, seat, client, type, input, engine);
+                }
             }
+            storyActions = engine?.Logs;
+            var recorded = RecordOperation(room with { Board = board }, seat, text, undoneSeq, storyActions, audience);
+            room = Save(recorded, type, undoneSeq, storyActions: storyActions, agenda: agenda);
         }
         catch (OperationError exception)
         {
@@ -71,10 +86,6 @@ internal sealed partial class RoomService
             return new TableResult(false, "数值超出范围");
         }
 
-        var storyActions = engine?.Logs;
-        var recorded = RecordOperation(room with { Board = board }, seat, text, undoneSeq, storyActions, audience);
-        room = Save(recorded, type, undoneSeq, storyActions: storyActions);
-
         if (undoneSeq is not null)
         {
             history!.RemoveLast();
@@ -83,7 +94,11 @@ internal sealed partial class RoomService
         {
             if (history is null)
                 undo[room.RoomId] = history = new();
-            history.AddLast(new UndoStep(room.Seq, previous));
+            history.AddLast(new UndoStep(room.Seq, previous, audience, agenda is { Action: "discard" } ? agenda.Card : null));
+            // 揭示后的公开信息也保留在更早的桌面快照中。
+            if (agenda is { Action: "reveal" })
+                foreach (var step in history)
+                    CampaignCards.Reveal(step.Board, agenda.Card, placeIfMissing: false);
             if (history.Count > UndoLimit)
                 history.RemoveFirst();
         }
@@ -155,7 +170,7 @@ internal sealed partial class RoomService
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
         engine?.AfterOperation(room.Board, seat, tokenTarget, reason, destroyedDoor);
-        return (description, audience);
+        return (description, actions.CardAudience ?? audience);
     }
 
     private static string? StoryTargetAudience(BoardState board, string type, OperationInput input, string seat)
@@ -293,5 +308,33 @@ internal sealed partial class RoomService
         return true;
     });
 
-    private sealed record UndoStep(long Seq, BoardState Board);
+    private (AgendaChange Change, string Text) UseAgenda(RoomState room, BoardState board, string seat, Guid player,
+        OperationInput input)
+    {
+        if (campaigns.CampaignForRoom(room) is not { Preparation: not null, Story: { } story } campaign)
+            throw new OperationError("此房间没有可用的战役议程");
+        var version = input.Int("campaignVersion");
+        CampaignStore.CheckVersion(campaign, version, player);
+        var card = PreparationRules.RequireOwned(campaign, seat, input.Text("ownedCardId"));
+        var definition = story.Package.Cards.Single(item => item.Id == card.CardDefId);
+        if (definition.Preparation?.AgendaKind is null)
+            throw new OperationError("请选择本方持有的议程");
+
+        var action = input.Text("action");
+        var label = ContentName.Display(definition.Name, definition.NameZh);
+        var change = new AgendaChange(player, card, action, version);
+        switch (action)
+        {
+            case "reveal" when card.Visibility == "owner":
+                CampaignCards.Reveal(board, card, placeIfMissing: true);
+                return (change, $"公开议程「{label}」");
+            case "discard" when card.Visibility == "all":
+                CampaignCards.Remove(board, card.Id);
+                return (change, $"移除议程「{label}」");
+            default:
+                throw new OperationError("议程当前无法公开或移除");
+        }
+    }
+
+    private sealed record UndoStep(long Seq, BoardState Board, string? Audience, OwnedCard? DiscardedAgenda);
 }

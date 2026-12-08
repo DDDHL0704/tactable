@@ -5,7 +5,8 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Campaigns;
 
 internal sealed record CampaignHero(string Id, string UnitDefId, string Name, string? NameZh);
-internal sealed record ForcedMission(string MissionId, int? ThreatLevel);
+internal sealed record ForcedMission(string MissionId, int? ThreatLevel, string? AgendaCardId = null);
+internal sealed record AgendaSideMission(string MissionId, string OwnedCardId);
 internal sealed record CampaignSkippedStep(string StepId, string By, int AfterTasks);
 
 internal sealed record CampaignStory(
@@ -14,6 +15,8 @@ internal sealed record CampaignStory(
     public string[]? SideChoices { get; init; }
     public CampaignSkippedStep[] Skipped { get; init; } = [];
     public ForcedMission[] Forced { get; init; } = [];
+    public AgendaSideMission[] AgendaSides { get; init; } = [];
+    public bool ActiveAgendaSide { get; init; }
     public string? ActiveMissionId { get; init; }
     public string? CampaignWinner { get; init; }
     public string? PendingWinner { get; init; }
@@ -29,7 +32,25 @@ internal sealed record CampaignStory(
 
     public string? SeatOf(Guid? player) => player is null ? null : Players.FirstOrDefault(pair => pair.Value == player).Key;
 
+    public bool IsAgendaSide(string? missionId) => Forced.Length == 0 && Step is { } step
+        && step.MissionId != missionId && step.MissionIds?.Contains(missionId) != true
+        && AgendaSides.Any(task => task.MissionId == missionId);
+
+    public CampaignStory RemoveAgendaMission(string ownedCardId) => this with
+    {
+        Forced = Forced.Where(task => task.AgendaCardId != ownedCardId).ToArray(),
+        AgendaSides = AgendaSides.Where(task => task.OwnedCardId != ownedCardId).ToArray()
+    };
+
     public (string[] Next, string? ChooseBy) Available(CampaignTask[] tasks)
+    {
+        var (next, chooser) = FlowAvailable(tasks);
+        if (AgendaSides.Length > 0)
+            next = [.. next, .. AgendaSides.Select(task => task.MissionId).Where(IsAgendaSide)];
+        return (next, chooser);
+    }
+
+    public (string[] Next, string? ChooseBy) FlowAvailable(CampaignTask[] tasks)
     {
         if (Forced.FirstOrDefault() is { } forced)
             return ([forced.MissionId], null);
@@ -61,6 +82,10 @@ internal sealed record CampaignStoryView(
     public CampaignSkippedStep[]? Skipped { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SkippableStepId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AgendaSideMissionIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ResolvedAgendaCardIds { get; init; }
 
     public static CampaignStoryView? Create(Campaign campaign, Guid? player)
     {
@@ -75,6 +100,12 @@ internal sealed record CampaignStoryView(
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
+            AgendaSideMissionIds = story.ActiveMissionId is null && story.Forced.Length == 0 && story.AgendaSides.Length > 0
+                ? story.AgendaSides.Where(task => story.IsAgendaSide(task.MissionId))
+                    .Select(task => task.MissionId).ToArray() : null,
+            ResolvedAgendaCardIds = campaign.Preparation is { } preparation
+                ? campaign.OwnedCards.Where(card => card.VisibleTo(seat) && preparation.ResolvedAgendaCards.Contains(card.Id))
+                    .Select(card => card.Id).ToArray() : null,
             Skipped = story.Skipped.Length == 0 ? null : story.Skipped,
             SkippableStepId = campaign.ActiveRoomId is null && story.SkippableStep is { } step && step.ChooseBy == seat
                 ? step.Id : null
