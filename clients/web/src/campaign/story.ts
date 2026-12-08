@@ -37,6 +37,9 @@ export type Storybook = {
  */
 export type PreparationDeck = {
   id: string;
+  /** 牌堆显示名，可缺省；显示时 nameZh 优先。 */
+  name?: string | null;
+  nameZh?: string | null;
   kind: "heroClass" | "commanderClass" | "shop" | "agenda";
   currency: Resource;
   cardIds: string[];

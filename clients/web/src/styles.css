@@ -726,8 +726,28 @@ select {
   color: var(--text-2);
   background: var(--panel);
 }
+/* 英雄多、每人几张牌时一人一行三张太占地方：英雄区一行放四张，小卡只留图和名字，细节看悬停放大。 */
 .card-hero .card-row.play {
   padding-top: 10px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.card-hero .mini-card {
+  padding: 15px 4px 4px;
+}
+.card-hero .mini-card strong {
+  font-size: 10px;
+}
+.card-hero .mini-card small {
+  display: none;
+}
+.card-hero .card-tools {
+  padding: 3px;
+  gap: 3px;
+}
+.card-hero .card-tools button {
+  padding: 2px 1px;
+  font-size: 10px;
 }
 .card-row.discard {
   padding: 6px;
