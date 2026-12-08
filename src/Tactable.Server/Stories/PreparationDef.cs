@@ -6,7 +6,14 @@ public sealed record StoryPreparation(PreparationDeck[] Decks, PreparationAgenda
     PreparationBalances StartingBalances, PreparationAward[]? StartingAwards);
 
 public sealed record PreparationDeck(string Id, string Kind, string Currency, string[] CardIds,
-    string? UnitDefId, string? Tier, string[]? StartingCardIds);
+    string? UnitDefId, string? Tier, string[]? StartingCardIds)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+}
 
 public sealed record PreparationAgenda(
     [property: JsonRequired] int SetsToChoose, [property: JsonRequired] int CardsPerSet, [property: JsonRequired] int Draw);
