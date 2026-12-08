@@ -61,7 +61,9 @@ internal static class StoryVisibility
             Pending = seat == "p1" ? StoryEngine.Pending(room)
                 .Select(item => new StoryPending(item.Id, new(item.Name, item.NameZh), item.Hint!)).ToArray() : null,
             SetupNotes = seat == "p1" ? story.SetupNotes.ToArray() : null,
-            ActiveRegions = seat == "p1" ? story.ActiveRegions.ToArray() : null
+            ActiveRegions = seat == "p1" ? story.ActiveRegions.ToArray() : null,
+            DeployRegions = (stage.Regions ?? [])
+                .Where(region => region.Deployment is not null && story.ActiveRegions.Contains(region.Id)).ToArray()
         };
     }
 
