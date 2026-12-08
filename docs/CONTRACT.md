@@ -145,6 +145,7 @@
 - 内容包本身和 `dice[]`、`conditions[]`、`units[]`、`cards[]`、`tokens[]`、`maps[]`、`scenarios[]` 可带 `nameZh`。前端有 `nameZh` 时优先显示中文名，悬停提示原名。服务器从定义生成标签和日志时也优先用去掉首尾空白的中文名，中文名为空时用原名。
 - `conditions[]`、`units[]`、`units[].surges[]` 和 `cards[]` 可带 `textZh`，分别填写状态说明、单位能力说明、涌动效果说明和整张卡的中文文字。前端在放大预览里显示 `textZh`。
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
+- 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
@@ -160,7 +161,7 @@
 dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 ```
 
-普通 JSON PUT 保留已导入的故事书，以及剧本场景的剧本和初始标记。需要改这些内容时导出 ZIP，修改后重新导入。
+普通 JSON PUT 可按 ID 修改已导入故事书的 `source`。PUT 保留书的其他字段、剧本场景的剧本和初始标记。改这些内容时导出 ZIP，修改后重新导入。
 
 ### 模型约定
 
@@ -382,12 +383,16 @@ type CampaignTask = {
 
 内容包可加 `storybooks: Storybook[]`，缺省为空。场景可加 `script: MissionScript`。新增文字沿用第 6 节的中文优先规则。标题使用 `name/nameZh`，简报、目标、剧情、提示、尾声和奖励说明使用 `text/textZh`，原文供悬停查看。
 
+
+故事书的 `source` 填中文出处名，与同出处单位的 `source` 使用同一个字符串。前端按出处分组，当前故事书的出处组排在首位。GET 省略空值。PUT 中出现的书按 ID 更新出处，传 `null` 或留空可清除出处。
+
 ```ts
 type StoryText = { text: string; textZh?: string };
 type StoryName = { name: string; nameZh?: string };
 type StorySide = StoryName & { color?: string; emblem?: string; background?: string };
 type Storybook = StoryName & {
   id: string;
+  source?: string;
   intro: StoryText;
   sides: Record<Seat, StorySide>;
   background?: string;
