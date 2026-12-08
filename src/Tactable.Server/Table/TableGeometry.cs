@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Geometry;
+using Tactable.Server.Stories;
 using Settings = Tactable.Server.Content.GeometrySettings;
 
 namespace Tactable.Server.Table;
@@ -19,7 +20,7 @@ internal static class TableGeometry
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
     }
 
-    public static MeasureTarget Target(BoardState board, JsonElement value)
+    public static MeasureTarget Target(BoardState board, JsonElement value, string? seat)
     {
         var input = new OperationInput(value);
         var figureId = input.OptionalText("figureId");
@@ -27,7 +28,7 @@ internal static class TableGeometry
         var y = input.OptionalInt("y");
         if (figureId is not null && x is null && y is null)
         {
-            if (board.Figures.All(figure => figure.Id != figureId))
+            if (board.Figures.All(figure => figure.Id != figureId || !StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)))
                 throw new OperationError("找不到棋子");
             return MeasureTarget.ForFigure(figureId);
         }

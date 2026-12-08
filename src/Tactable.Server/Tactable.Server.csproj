@@ -12,6 +12,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <ProjectReference Include="../Tactable.Geometry/Tactable.Geometry.csproj" />
     <EmbeddedResource Include="Storage/schema.sql" />
+    <Content Include="../../samples/story-demo/package.json" Link="samples/story-demo/package.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../samples/demo/package.json" Link="samples/demo/package.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

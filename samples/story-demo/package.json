@@ -1,0 +1,227 @@
+{
+  "id": "story-demo",
+  "name": "Depot Missions",
+  "nameZh": "补给站剧本",
+  "version": 1,
+  "dice": [],
+  "conditions": [
+    { "id": "slowed", "name": "Slowed", "nameZh": "迟缓", "color": "#8e674d" }
+  ],
+  "units": [
+    {
+      "id": "infantry", "name": "Infantry", "nameZh": "步兵", "side": "p1",
+      "figures": 2, "size": { "w": 1, "h": 1 }, "health": 3, "speed": 4,
+      "defense": [], "attack": { "type": "ranged", "dice": [] }, "surges": []
+    },
+    {
+      "id": "heavy", "name": "Heavy Infantry", "nameZh": "重装兵", "side": "p1",
+      "figures": 1, "size": { "w": 1, "h": 1 }, "health": 5, "speed": 3,
+      "defense": [], "attack": { "type": "ranged", "dice": [] }, "surges": []
+    },
+    {
+      "id": "scout", "name": "Scout", "nameZh": "侦察员", "side": "p2",
+      "figures": 1, "size": { "w": 1, "h": 1 }, "health": 4, "speed": 5,
+      "defense": [], "attack": { "type": "ranged", "dice": [] }, "surges": []
+    }
+  ],
+  "cards": [],
+  "tokens": [
+    { "id": "crate", "name": "Supply Crate", "nameZh": "补给箱", "color": "#d6ac69" },
+    { "id": "beacon", "name": "Beacon", "nameZh": "信标", "color": "#41a694" }
+  ],
+  "maps": [
+    {
+      "id": "depot-map", "name": "Depot", "nameZh": "补给站", "width": 7, "height": 5,
+      "terrain": [".......", ".......", "....~..", ".......", "......."],
+      "edges": [
+        { "id": "v:3,0", "kind": "wall" },
+        { "id": "v:3,1", "kind": "door", "open": false },
+        { "id": "v:3,2", "kind": "door", "open": false },
+        { "id": "v:3,3", "kind": "wall" },
+        { "id": "v:3,4", "kind": "wall" }
+      ]
+    },
+    {
+      "id": "relay-map", "name": "Relay", "nameZh": "中继站", "width": 4, "height": 3,
+      "terrain": ["....", ".~..", "...."],
+      "edges": []
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "recover", "name": "Recover the Supplies", "nameZh": "找回补给", "mapId": "depot-map",
+      "tokens": [{ "defId": "crate", "ref": "supply", "x": 4, "y": 1, "faceUp": false }],
+      "zones": [{ "seat": "p2", "name": "入口", "cells": [[0, 2], [0, 3]] }],
+      "script": {
+        "briefing": { "text": "Find the missing crate at the depot.", "textZh": "到补给站找回遗失的补给箱。" },
+        "objectives": [
+          { "id": "recover", "seat": "p2", "audience": "all", "text": "Recover the crate.", "textZh": "带回补给箱。" },
+          { "id": "guard", "seat": "p1", "text": "Hold the north door.", "textZh": "守住北门。" }
+        ],
+        "regions": [
+          { "id": "guard-post", "name": "Guard Post", "nameZh": "岗哨", "cells": [[1, 1], [2, 1]] },
+          { "id": "north-post", "name": "North Door", "nameZh": "北门", "cells": [[5, 1]], "deployment": { "seat": "p1", "active": false } },
+          { "id": "entrance", "name": "Entrance", "nameZh": "入口", "cells": [[0, 2], [0, 3]], "deployment": { "seat": "p2", "active": true } },
+          { "id": "exit", "name": "Exit", "nameZh": "撤离点", "cells": [[6, 3], [6, 4]] }
+        ],
+        "doors": [{ "id": "north", "edgeIds": ["v:3,1", "v:3,2"] }],
+        "setup": {
+          "groups": [
+            { "ref": "guard", "unitDefId": "infantry", "seat": "p1", "regionId": "guard-post" },
+            { "ref": "reserve", "unitDefId": "heavy", "seat": "p1", "reserve": true, "regionId": "north-post" }
+          ],
+          "trackers": [{ "id": "signal", "name": "Signal", "nameZh": "信号", "value": 0 }],
+          "actions": [{ "type": "door.set", "doorId": "north", "state": "closed" }],
+          "instructions": { "text": "Check whether the area is clear when prompted.", "textZh": "收到巡查提示时确认周围是否安全。" }
+        },
+        "events": [
+          {
+            "id": "north-open", "name": "North Door Opened", "nameZh": "北门开启",
+            "when": { "type": "door", "doorId": "north", "state": "opened", "count": 1 },
+            "story": { "text": "A reserve group arrives at the depot.", "textZh": "一组预备队赶到了补给站。" },
+            "actions": [
+              { "type": "region.setActive", "regionId": "north-post", "active": true },
+              { "type": "deploy", "groupRef": "reserve" },
+              { "type": "token.flip", "ref": "supply" },
+              { "type": "token.place", "ref": "relay", "defId": "beacon", "x": 5, "y": 2 },
+              { "type": "tracker.adjust", "id": "signal", "delta": { "trackerId": "threat-level", "multiplier": 1 } },
+              { "type": "objective.set", "objective": { "id": "relay", "seat": "p2", "audience": "all", "text": "Use the beacon.", "textZh": "与信标互动。" } },
+              { "type": "event.skip", "eventId": "silent-alarm" },
+              { "type": "event.run", "eventId": "inspection" }
+            ]
+          },
+          {
+            "id": "silent-alarm", "name": "Silent Alarm", "nameZh": "静默警报",
+            "when": { "type": "door", "doorId": "north", "state": "opened" },
+            "story": { "text": "The alarm has gone off.", "textZh": "警报响了。" }
+          },
+          {
+            "id": "inspection", "name": "Inspect the Approach", "nameZh": "巡查通道", "mode": "manual",
+            "when": { "type": "all", "conditions": [{ "type": "manual" }, { "type": "door", "doorId": "north", "state": "open" }] },
+            "hint": { "text": "Confirm that the approach is clear.", "textZh": "请确认通道安全，再点触发。" },
+            "story": { "text": "The approach is clear.", "textZh": "通道安全，可以继续。" }
+          },
+          {
+            "id": "shift", "name": "Change of Watch", "nameZh": "岗哨交接",
+            "when": { "type": "all", "conditions": [
+              { "type": "event", "eventId": "north-open", "timing": "now" },
+              { "type": "not", "condition": { "type": "door", "doorId": "north", "state": "removed" } }
+            ] },
+            "actions": [
+              { "type": "figure.adjust", "groupRef": "guard", "index": 1, "strain": 1, "conditionsAdd": ["slowed"] },
+              { "type": "group.setActivated", "groupRef": "guard", "activated": true }
+            ]
+          },
+          {
+            "id": "beacon-used", "name": "Signal Received", "nameZh": "收到信号",
+            "when": { "type": "token", "refs": ["relay"], "state": "interacted", "seat": "p2" },
+            "story": { "text": "The relay station answers.", "textZh": "中继站收到了呼叫。" },
+            "actions": [
+              { "type": "tracker.set", "id": "signal", "value": 3 },
+              { "type": "token.remove", "ref": "relay", "reason": "disarmed" },
+              { "type": "objective.remove", "objectiveId": "relay" },
+              { "type": "door.set", "doorId": "north", "state": "removed" }
+            ]
+          },
+          {
+            "id": "exit-reached", "name": "Exit Reached", "nameZh": "抵达撤离点",
+            "when": { "type": "all", "conditions": [
+              { "type": "figure", "selector": { "heroes": true }, "state": "entered", "regionId": "exit" },
+              { "type": "token", "refs": ["supply"], "state": "removed", "reason": "claimed", "seat": "p2" },
+              { "type": "tracker", "id": "signal", "op": "gte", "value": 3 }
+            ] },
+            "actions": [{ "type": "mission.end", "resultId": "recovered" }]
+          }
+        ],
+        "results": [
+          {
+            "id": "recovered", "mode": "manual", "when": { "type": "manual" }, "winner": "p2",
+            "story": { "text": "The supplies are safe.", "textZh": "补给已经安全送回。" }
+          },
+          {
+            "id": "held", "when": { "type": "any", "conditions": [
+              { "type": "figure", "selector": { "heroes": true, "match": "all" }, "state": "defeated" },
+              { "type": "round", "timing": "end", "rounds": [3] }
+            ] }, "winner": "p1",
+            "story": { "text": "The guards hold the depot.", "textZh": "守卫保住了补给站。" }
+          }
+        ],
+        "rewards": [
+          { "seat": "p2", "kind": "value", "name": "Experience", "nameZh": "经验", "amount": 1, "unit": "eachHero",
+            "when": { "type": "all", "conditions": [
+              { "type": "result", "resultId": "recovered" },
+              { "type": "storybook", "storybookId": "supply-route" }
+            ] } }
+        ]
+      }
+    },
+    {
+      "id": "relay", "name": "Restore the Relay", "nameZh": "恢复中继站", "mapId": "relay-map",
+      "tokens": [{ "defId": "beacon", "ref": "antenna", "x": 2, "y": 1 }],
+      "zones": [{ "seat": "p2", "name": "入口", "cells": [[0, 0], [0, 1]] }],
+      "script": {
+        "briefing": { "text": "Restore the relay before the end of the round.", "textZh": "在本回合结束前恢复中继站。" },
+        "objectives": [
+          { "id": "restart", "seat": "p2", "audience": "all", "text": "Start the beacon.", "textZh": "启动信标。" }
+        ],
+        "setup": { "groups": [], "trackers": [{ "id": "signal", "name": "Signal", "nameZh": "信号", "value": 0 }] },
+        "events": [
+          {
+            "id": "restart", "name": "Relay Restored", "nameZh": "中继站恢复",
+            "when": { "type": "token", "refs": ["antenna"], "state": "interacted", "seat": "p2" },
+            "actions": [{ "type": "tracker.set", "id": "signal", "value": 1 }]
+          }
+        ],
+        "results": [
+          {
+            "id": "online", "when": { "type": "all", "conditions": [
+              { "type": "round", "timing": "end", "rounds": [1] },
+              { "type": "tracker", "id": "signal", "op": "eq", "value": 1 }
+            ] }, "winner": "p2",
+            "story": { "text": "The relay is back online.", "textZh": "中继站重新上线。" }
+          },
+          {
+            "id": "offline", "when": { "type": "round", "timing": "end", "rounds": [1] }, "winner": "p1",
+            "story": { "text": "The relay remains offline.", "textZh": "中继站仍然离线。" }
+          }
+        ]
+      }
+    }
+  ],
+  "storybooks": [
+    {
+      "id": "supply-route",
+      "name": "Supply Route",
+      "nameZh": "补给路线",
+      "intro": { "text": "A crew follows a missing crate through the depot.", "textZh": "运输队追查一箱遗失的补给。" },
+      "opening": { "text": { "text": "The depot missed its last delivery.", "textZh": "上一批补给在途中丢失了。" } },
+      "sides": {
+        "p1": { "name": "Depot Guard", "nameZh": "仓库守卫", "color": "#87483F" },
+        "p2": { "name": "Recovery Crew", "nameZh": "运输队", "color": "#35636C" }
+      },
+      "missions": [
+        { "id": "recover", "scenarioId": "recover", "kind": "intro" },
+        { "id": "relay", "scenarioId": "relay", "kind": "side" }
+      ],
+      "flow": {
+        "start": "depot",
+        "steps": [
+          {
+            "id": "depot", "kind": "mission", "missionId": "recover", "threatLevel": 2,
+            "byResult": {
+              "recovered": { "next": "choose-relay" },
+              "held": { "next": null, "campaignWinner": "p1", "epilogue": { "text": "The depot is closed.", "textZh": "补给站关闭了。" } }
+            }
+          },
+          {
+            "id": "choose-relay", "kind": "choice", "missionIds": ["relay"], "chooseBy": "p2",
+            "byResult": {
+              "online": { "next": null, "campaignWinner": "p2", "epilogue": { "text": "The route is open again.", "textZh": "补给路线恢复了。" } },
+              "offline": { "next": null, "campaignWinner": "p1" }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

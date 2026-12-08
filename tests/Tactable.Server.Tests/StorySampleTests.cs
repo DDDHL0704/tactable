@@ -1,0 +1,138 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class StorySampleTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SampleRunsFromBriefingToCampaignWinner(bool recover)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        using var officerHttp = app.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
+        officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        var catalog = (await http.GetFromJsonAsync<JsonObject>("/api/packages/story-demo", token))!;
+        Assert.Equal("补给路线", (string?)catalog["storybooks"]?[0]?["nameZh"]);
+        Assert.Null(catalog["storybooks"]?[0]?["flow"]);
+        Assert.Equal(2, catalog["maps"]!.AsArray().Count);
+
+        var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+        using var created = await http.PostAsJsonAsync("/api/campaigns", new
+        {
+            name = "补给路线", packageId = "story-demo", storybookId = "supply-route", seat = "p2",
+            sides = new { p1 = side, p2 = side },
+            heroes = new[] { new { id = "scout", unitDefId = "scout", name = "侦察员" } }
+        }, token);
+        created.EnsureSuccessStatusCode();
+        var campaign = (await created.Content.ReadFromJsonAsync<JsonObject>(token))!;
+        var campaignId = (string)campaign["id"]!;
+        var path = $"/api/campaigns/{campaignId}";
+        async Task<string> Open(string missionId)
+        {
+            using var opened = await http.PostAsJsonAsync("/api/rooms",
+                new { name = "补给路线", mode = "campaign", campaignId, missionId }, token);
+            opened.EnsureSuccessStatusCode();
+            return (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        }
+        async Task Confirm(TableView view)
+        {
+            var result = view.Story!.Result!;
+            var settled = await hero.Apply(new { type = "campaign.settle", sides = result.RewardPreview!.Sides }, token);
+            Assert.Equal("settled", settled.CampaignTaskStatus);
+        }
+
+        var roomId = await Open("recover");
+        var joined = await hero.Connect(roomId, "运输队", token);
+        await officer.Join(roomId, "守卫", "p1", token);
+        Assert.Equal("到补给站找回遗失的补给箱。", joined.Story?.Briefing.TextZh);
+        Assert.Equal("暗面标记", Assert.Single(joined.Tokens).Label);
+        Assert.Equal(2, joined.Groups.Count);
+        var scout = joined.Figures.Single(figure => figure.Owner == "p2");
+        Assert.Equal((0, 2), (scout.X, scout.Y));
+        Assert.DoesNotContain(joined.Groups, group => group.UnitDefId == "heavy");
+
+        if (recover)
+        {
+            var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+            Assert.All(opened.Map.Edges.Where(edge => edge.Kind == "door"), edge => Assert.True(edge.Open));
+            Assert.DoesNotContain(opened.Story!.Events, item => item.Id == "silent-alarm");
+            Assert.Equal(2, opened.Trackers.Single(tracker => tracker.Id == "signal").Value);
+            Assert.Contains(opened.Groups, group => group.UnitDefId == "infantry" && group.Activated);
+            Assert.Contains(opened.Figures, figure => figure.UnitDefId == "infantry" && figure.Conditions.Contains("slowed"));
+            Assert.Contains(opened.Groups, group => group.UnitDefId == "heavy");
+            Assert.Contains(opened.Story.Objectives, item => item.Id == "relay");
+
+            var undone = await hero.Apply(new { type = "undo" }, token);
+            Assert.Equal(joined.Tokens, undone.Tokens);
+            Assert.Equal(joined.Groups.Count, undone.Groups.Count);
+            Assert.Empty(undone.Story!.Events);
+            await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 1 }, token);
+            var blocked = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+            var officerBlocked = await officer.View(view => view.Seq == blocked.Seq, token);
+            var waiting = Assert.Single(officerBlocked.Figures, figure => figure.UnitDefId == "heavy");
+            Assert.DoesNotContain(blocked.Groups, group => group.UnitDefId == "heavy");
+            Assert.DoesNotContain(blocked.Figures, figure => figure.Id == waiting.Id);
+            Assert.False((await hero.Do(new { type = "figure.move", figureId = waiting.Id, x = 4, y = 1 }, token)).Ok);
+            var deployed = await officer.Apply(new { type = "figure.move", figureId = waiting.Id, x = 4, y = 1 }, token);
+            Assert.Contains((await hero.View(view => view.Seq == deployed.Seq, token)).Figures, figure => figure.Id == waiting.Id);
+            await hero.Apply(new { type = "undo" }, token);
+            await hero.Apply(new { type = "undo" }, token);
+            await hero.Apply(new { type = "undo" }, token);
+            opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+            await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+            Assert.False((await officer.Do(new { type = "story.trigger", eventId = "inspection" }, token)).Ok);
+            await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+            await officer.Apply(new { type = "story.trigger", eventId = "inspection" }, token);
+            var signaled = await hero.Apply(new
+            {
+                type = "token.interact", tokenId = opened.Tokens.Single(item => item.DefId == "beacon").Id, figureId = scout.Id
+            }, token);
+            Assert.DoesNotContain(signaled.Map.Edges, edge => edge.Kind == "door");
+            Assert.DoesNotContain(signaled.Story!.Objectives, item => item.Id == "relay");
+            var crate = Assert.Single(signaled.Tokens);
+            await hero.Apply(new { type = "token.remove", tokenId = crate.Id, reason = "claimed" }, token);
+            var ended = await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 6, y = 3 }, token);
+            Assert.Equal("recovered", ended.Story?.Result?.Id);
+            Assert.Equal(1, Assert.Single(ended.Story!.Result!.RewardPreview!.Sides.P2.Values).Value);
+            await Confirm(ended);
+
+            using var candidates = await officerHttp.PutAsJsonAsync($"{path}/story/side-choices", new { missionIds = new[] { "relay" } }, token);
+            candidates.EnsureSuccessStatusCode();
+            var secondRoom = await Open("relay");
+            var sideStart = await hero.Invoke<TableView>("JoinRoom", [secondRoom, hero.PlayerId, "运输队"], token);
+            var sideOfficer = await officer.Invoke<TableView>("JoinRoom", [secondRoom, officer.PlayerId, "守卫"], token);
+            Assert.Equal("p1", sideOfficer.You);
+            Assert.Equal("p2", sideStart.You);
+            Assert.Equal(2, sideStart.Story?.MissionNo);
+            await hero.Apply(new { type = "token.interact", tokenId = Assert.Single(sideStart.Tokens).Id, figureId = Assert.Single(sideStart.Figures).Id }, token);
+            var sideEnd = await hero.Apply(new { type = "round.end" }, token);
+            Assert.Equal("online", sideEnd.Story?.Result?.Id);
+            Assert.Equal("补给路线恢复了。", sideEnd.Story?.Result?.Epilogue?.TextZh);
+            await Confirm(sideEnd);
+        }
+        else
+        {
+            var held = await officer.Apply(new { type = "figure.defeat", figureId = scout.Id }, token);
+            Assert.Equal("held", held.Story?.Result?.Id);
+            await Confirm(held);
+            using var denied = await http.PostAsJsonAsync("/api/rooms",
+                new { name = "中继站", mode = "campaign", campaignId, missionId = "relay" }, token);
+            Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+        }
+
+        var finished = (await http.GetFromJsonAsync<JsonObject>(path, token))!;
+        Assert.Equal(recover ? "p2" : "p1", (string?)finished["story"]?["campaignWinner"]);
+        Assert.Empty(finished["story"]!["next"]!.AsArray());
+        Assert.Equal(recover ? 2 : 1, finished["tasks"]!.AsArray().Count);
+    }
+}

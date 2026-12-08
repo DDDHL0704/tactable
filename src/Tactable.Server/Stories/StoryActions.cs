@@ -33,6 +33,8 @@ internal sealed partial class StoryEngine
         {
             group = BoardActions.AddGroup(board, unit, definition.Seat, ContentName.Display(unit.Name, unit.NameZh));
             state.Groups[reference] = group.Id;
+            if (definition.Reserve)
+                state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         }
 
         var region = script.Regions?.FirstOrDefault(item => item.Id == (regionId ?? definition.RegionId));
@@ -63,6 +65,7 @@ internal sealed partial class StoryEngine
 
         foreach (var figure in placements)
             board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
+        state.UnrevealedReserveGroups.Remove(group.Id);
         return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");
     }
 
@@ -182,7 +185,8 @@ internal sealed partial class StoryEngine
                 action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], figure.Flags);
         }
         var target = action.Index is { } number ? $"{group.Label} {number}" : group.Label;
-        return new(action.Type, $"调整 {target} 的伤害、体力或状态");
+        return new(action.Type, $"调整 {target} 的伤害、体力或状态",
+            state.UnrevealedReserveGroups.ContainsKey(group.Id) ? "p1" : null);
     }
 
     private StoryLog SetActivated(string reference, bool active)
@@ -192,7 +196,8 @@ internal sealed partial class StoryEngine
             return new("group.setActivated", "部署组当前不在桌上", "p1");
         var group = board.Groups[index];
         board.Groups[index] = group with { Activated = active };
-        return new("group.setActivated", $"{(active ? "激活" : "复位")}部署组 {group.Label}");
+        return new("group.setActivated", $"{(active ? "激活" : "复位")}部署组 {group.Label}",
+            state.UnrevealedReserveGroups.ContainsKey(group.Id) ? "p1" : null);
     }
 
     private StoryLog SetObjective(Objective objective)
