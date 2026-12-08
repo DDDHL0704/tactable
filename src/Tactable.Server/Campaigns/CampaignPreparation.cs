@@ -15,6 +15,8 @@ internal sealed record CampaignPreparation(
     string CommanderDeckId, string[] AgendaSetIds, List<string> AgendaPool, HashSet<string> SoldShopCards)
 {
     public PreparationRound? Round { get; init; }
+    public int? LastThreatLevel { get; init; }
+    public HashSet<string> ResolvedAgendaCards { get; init; } = [];
     public List<PreparationLog> Log { get; init; } = [];
 }
 
@@ -85,6 +87,7 @@ internal sealed record SetupPreparation(int? Version, string? CommanderDeckId, s
 internal sealed record BuyPreparation(int? Version, string? CardDefId, string? HeroId);
 internal sealed record SellPreparation(int? Version, string? OwnedCardId);
 internal sealed record VersionPreparation(int? Version);
+internal sealed record ResolveAgendaPreparation(int? Version, string? OwnedCardId);
 internal sealed record AdjustPreparation(int? Version, PreparationValueEdit[]? Values,
     PreparationCardEdit[]? AddCards, string[]? RemoveCardIds);
 internal sealed record PreparationValueEdit(string Resource, string? HeroId, [property: JsonRequired] double Value);
@@ -249,6 +252,8 @@ internal static class PreparationRules
         if (trade.RemovedFromShop)
             prep.SoldShopCards.Remove(card.CardDefId);
         var cards = trade.Bought ? campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray() : [.. campaign.OwnedCards, card];
+        if (trade.Bought && prep.ResolvedAgendaCards.Remove(card.Id))
+            campaign = campaign with { Story = campaign.Story!.RemoveAgendaMission(card.Id) };
         var definition = campaign.Story!.Package.Cards.Single(item => item.Id == card.CardDefId);
         Note(campaign, seat, $"撤销{(trade.Bought ? "购买" : "出售")}「{ContentName.Display(definition.Name, definition.NameZh)}」", card);
         return campaign with { Sides = sides, OwnedCards = cards };
@@ -270,6 +275,32 @@ internal static class PreparationRules
         round.Finished.Add(seat);
         Note(campaign, seat, "完成整备");
         return campaign with { Preparation = prep with { Round = round.InProgress ? round : null } };
+    }
+
+    public static Campaign ResolveAgenda(Campaign campaign, string seat, ResolveAgendaPreparation request)
+    {
+        if (seat != "p1")
+            throw Forbidden("仅指挥官方可以确认议程");
+        var story = campaign.Story!;
+        if (campaign.Preparation is not { } prep || campaign.ActiveRoomId is not null
+            || (story.Step is null && story.Forced.Length == 0))
+            throw Conflict("当前不能加入议程任务");
+        var card = RequireOwned(campaign, seat, request.OwnedCardId);
+        var definition = story.Package.Cards.Single(item => item.Id == card.CardDefId);
+        var agenda = definition.Preparation;
+        if (agenda is not { AgendaKind: "sideMission" or "forcedMission", MissionId: { } id })
+            throw BadRequest("这张议程没有任务");
+        if (prep.ResolvedAgendaCards.Contains(card.Id) || story.Forced.Any(task => task.MissionId == id)
+            || story.AgendaSides.Any(task => task.MissionId == id)
+            || campaign.Tasks.Any(task => task.MissionId == id && task.Status == "settled"))
+            throw Conflict("该议程任务已经登记或完成");
+
+        prep.ResolvedAgendaCards.Add(card.Id);
+        story = agenda.AgendaKind == "forcedMission"
+            ? story with { Forced = [.. story.Forced, new(id, prep.LastThreatLevel ?? story.Step?.ThreatLevel, card.Id)] }
+            : story with { AgendaSides = [.. story.AgendaSides, new(id, card.Id)] };
+        Note(campaign, seat, $"确认议程任务「{ContentName.Display(definition.Name, definition.NameZh)}」");
+        return campaign with { Story = story };
     }
 
     public static Campaign Adjust(Campaign campaign, string seat, AdjustPreparation request)
@@ -334,7 +365,7 @@ internal static class PreparationRules
             throw BadRequest("找不到接收英雄");
     }
 
-    private static OwnedCard RequireOwned(Campaign campaign, string seat, string? id) =>
+    internal static OwnedCard RequireOwned(Campaign campaign, string seat, string? id) =>
         campaign.OwnedCards.SingleOrDefault(card => card.Id == id && card.Seat == seat)
         ?? throw BadRequest("找不到本方持有的卡牌");
 

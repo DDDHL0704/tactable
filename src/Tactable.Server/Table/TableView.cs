@@ -30,7 +30,13 @@ public sealed record TokenView(
     public int? Damage { get; init; }
 }
 public sealed record ZoneView(string Id, string? Owner, string Kind, string Name, string Visibility, int Count, CardView[] Cards);
-public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhausted);
+public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhausted)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OwnedCardId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SecretOwner { get; init; }
+}
 public sealed record TrackerView(string Id, string Name, string? Owner, int Value);
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
 {

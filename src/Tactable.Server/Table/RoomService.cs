@@ -162,10 +162,10 @@ internal sealed partial class RoomService(
 
     private RoomState Save(RoomState room, string? operation = null, long? undoneSeq = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
-        IReadOnlyList<StoryLog>? storyActions = null)
+        IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null)
     {
         room = room with { UpdatedAt = DateTimeOffset.UtcNow };
-        room = store.Save(room, operation, undoneSeq, settlement, binding, storyActions);
+        room = store.Save(room, operation, undoneSeq, settlement, binding, storyActions, agenda);
         rooms[room.RoomId] = room;
         return room;
     }

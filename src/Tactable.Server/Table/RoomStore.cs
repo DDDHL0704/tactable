@@ -81,7 +81,7 @@ internal sealed class RoomStore(Database database, PackageStore packages)
 
     public RoomState Save(RoomState state, string? operation = null, long? undoneSeq = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
-        IReadOnlyList<StoryLog>? storyActions = null)
+        IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -89,6 +89,8 @@ internal sealed class RoomStore(Database database, PackageStore packages)
             state = state with { CampaignVersion = CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player) };
         if (settlement is not null)
             state = state with { CampaignVersion = CampaignStore.Complete(transaction, state, settlement) };
+        if (agenda is not null)
+            state = state with { CampaignVersion = CampaignStore.ChangeAgenda(transaction, state, agenda) };
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE rooms SET snapshot = $snapshot WHERE id = $id";

@@ -5,6 +5,8 @@ namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions
 {
+    public string? CardAudience { get; private set; }
+
     private string AddCards()
     {
         var def = Find(room.Package.Cards, input.Text("defId"), card => card.Id, "卡牌定义");
@@ -32,6 +34,8 @@ internal sealed partial class BoardActions
             throw new OperationError("抽牌区域或张数无效");
 
         var drawn = from.Cards.GetRange(0, count);
+        foreach (var card in drawn)
+            ValidateSecretDestination(card, to);
         from.Cards.RemoveRange(0, count);
         to.Cards.AddRange(drawn.Select(card => card with { FaceUp = to.Visibility == "all", Exhausted = false }));
         return $"从 {from.Name} 抽 {count} 张牌到 {to.Name}";
@@ -41,6 +45,7 @@ internal sealed partial class BoardActions
     {
         var (from, index, card) = Card();
         var to = Zone("toZoneId");
+        ValidateSecretDestination(card, to);
         from.Cards.RemoveAt(index);
         var moved = card with { FaceUp = input.OptionalBool("faceUp") ?? to.Visibility == "all" };
         to.Cards.Insert(input.OptionalBool("toTop") == true ? 0 : to.Cards.Count, moved);
@@ -72,6 +77,8 @@ internal sealed partial class BoardActions
     private string Shuffle()
     {
         var zone = Zone("zoneId");
+        if (zone.Cards.Any(card => card.SecretOwner == seat))
+            CardAudience = seat;
         for (var i = zone.Cards.Count - 1; i > 0; i--)
         {
             var j = RandomNumberGenerator.GetInt32(i + 1);
@@ -92,10 +99,23 @@ internal sealed partial class BoardActions
             // 牌库只支持整区操作，已知实例 id 也不能操作牌库中的单张牌。
             if (zone.Visibility == "none" || (zone.Visibility == "owner" && zone.Owner != seat))
                 break;
-            return (zone, index, zone.Cards[index]);
+            var card = zone.Cards[index];
+            if (card.SecretOwner is { } secretOwner && secretOwner != seat)
+                break;
+            CardAudience = card.SecretOwner;
+            return (zone, index, card);
         }
 
         throw new OperationError("找不到可操作的卡牌");
+    }
+
+    private void ValidateSecretDestination(CardView card, ZoneState to)
+    {
+        if (card.SecretOwner is not { } owner)
+            return;
+        if (to.Owner != owner || to.Visibility == "all")
+            throw new OperationError("请用议程操作公开秘密牌");
+        CardAudience = owner;
     }
 
     private ZoneState Zone(string key)

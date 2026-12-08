@@ -11,7 +11,7 @@ internal sealed record CampaignResolution(
         Func<Reward[]?, IEnumerable<Reward>> eligible)
     {
         var flow = campaign.Story!;
-        var step = flow.Forced.Length == 0 ? flow.Step : null;
+        var step = flow.Forced.Length == 0 && !flow.ActiveAgendaSide ? flow.Step : null;
         var route = step?.ByResult?.GetValueOrDefault(result.Id);
         // 强制任务只出队，主线的去向在触发它的任务结算时已经确定。
         var next = step is null ? flow.StepId : route is null ? step.Next : route.Next;

@@ -1,0 +1,296 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class CampaignAgendaTests
+{
+    [Fact]
+    public async Task PlacesHeldCardsAndKeepsSecretAgendaPrivateUntilRevealed()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup();
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            addCards = new[] { new { cardDefId = "secret-agenda" }, new { cardDefId = "deployment-award" } }
+        });
+        var secretId = OwnedId(adjusted, "secret-agenda");
+
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var observer = new TableSession(app);
+        var roomId = await game.Open("first");
+        await officer.Connect(roomId, "守卫", game.Token);
+        var joined = await hero.Join(roomId, "运输队", "p2", game.Token);
+        var view = await officer.View(view => view.CampaignVersion == joined.CampaignVersion, game.Token);
+        Assert.Equal(2, Cards(view, "p2-hero-scout").Length);
+        Assert.Equal(new[] { "guide-start", "reward" }, Cards(view, "p2-hero-guide").Select(card => card.DefId));
+        Assert.Equal("class-start", Assert.Single(Cards(view, "p1-play")).DefId);
+        Assert.DoesNotContain(view.Zones.SelectMany(zone => zone.Cards), card => card.DefId == "deployment-award");
+        var secret = Assert.Single(Cards(view, "p1-hand"));
+        Assert.Equal(secretId, secret.OwnedCardId);
+
+        AssertPrivate(joined);
+        AssertPrivate(await observer.Connect(roomId, "观战者", game.Token));
+        await using (var reconnect = new TableSession(app, game.OfficerId))
+        {
+            var snapshot = await reconnect.Connect(roomId, "守卫", game.Token);
+            Assert.Equal(secret.Id, Assert.Single(Cards(snapshot, "p1-hand")).Id);
+        }
+
+        var rejected = await officer.Do(new { type = "card.move", cardId = secret.Id, toZoneId = "p1-play" }, game.Token);
+        Assert.False(rejected.Ok);
+        Assert.Contains("议程操作", rejected.Error);
+        var shuffled = await officer.Apply(new { type = "card.shuffle", zoneId = "p1-hand" }, game.Token);
+        AssertPrivate(await hero.View(item => item.Seq == shuffled.Seq, game.Token));
+
+        var stale = await hero.Do(new
+        {
+            type = "campaign.useAgenda", campaignVersion = 0, ownedCardId = secretId, action = "reveal"
+        }, game.Token);
+        Assert.False(stale.Ok);
+        Assert.Equal("campaign_version_conflict", stale.Code);
+        Assert.DoesNotContain(secretId, JsonSerializer.Serialize(stale.Campaign));
+        var denied = await hero.Do(new
+        {
+            type = "campaign.useAgenda", campaignVersion = view.CampaignVersion, ownedCardId = secretId, action = "reveal"
+        }, game.Token);
+        Assert.False(denied.Ok);
+
+        var revealed = await officer.Apply(new
+        {
+            type = "campaign.useAgenda", campaignVersion = view.CampaignVersion, ownedCardId = secretId, action = "reveal"
+        }, game.Token);
+        Assert.Equal(view.CampaignVersion + 1, revealed.CampaignVersion);
+        var publicView = await hero.View(item => item.Seq == revealed.Seq, game.Token);
+        AssertPublic(publicView);
+        Assert.Contains(publicView.Log, line => line.Text.Contains("公开议程「保密巡查」"));
+        AssertPublic(await observer.View(item => item.Seq == revealed.Seq, game.Token));
+
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(revealed.CampaignVersion, undone.CampaignVersion);
+        AssertPublic(undone);
+        AssertPublic(await officer.Apply(new { type = "undo" }, game.Token));
+
+        var discarded = await officer.Apply(new
+        {
+            type = "campaign.useAgenda", campaignVersion = undone.CampaignVersion, ownedCardId = secretId, action = "discard"
+        }, game.Token);
+        Assert.Equal(undone.CampaignVersion + 1, discarded.CampaignVersion);
+        Assert.DoesNotContain(Cards(discarded, "p1-play"), card => card.OwnedCardId == secretId);
+        Assert.DoesNotContain(secretId, (await game.Read(game.HeroHttp))["ownedCards"]!.ToJsonString());
+        var restored = await hero.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(discarded.CampaignVersion + 1, restored.CampaignVersion);
+        AssertPublic(restored);
+        Assert.Equal(secretId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
+
+        var settled = await game.Settle(officer);
+        game.Version = settled.CampaignVersion!.Value;
+        await game.Change(game.OfficerHttp, "finish");
+        await game.Change(game.HeroHttp, "finish");
+        var nextId = await game.Open("next");
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var returned = new TableSession(restarted, game.HeroId);
+        var next = await returned.Connect(nextId, "运输队", game.Token);
+        AssertPublic(next);
+        Assert.Equal(restored.Zones.Single(zone => zone.Id == "p2-hero-scout").Count,
+            next.Zones.Single(zone => zone.Id == "p2-hero-scout").Count);
+
+        void AssertPublic(TableView table)
+        {
+            var card = Assert.Single(Cards(table, "p1-play"), item => item.OwnedCardId == secretId);
+            Assert.Equal("secret-agenda", card.DefId);
+            Assert.True(card.FaceUp);
+        }
+
+        void AssertPrivate(TableView table)
+        {
+            Assert.Equal(0, table.Zones.Single(zone => zone.Id == "p1-hand").Count);
+            var serialized = JsonSerializer.Serialize(table);
+            Assert.DoesNotContain(secretId, serialized);
+            Assert.DoesNotContain("secret-agenda", serialized);
+            Assert.DoesNotContain("保密巡查", serialized);
+            Assert.DoesNotContain("洗匀", serialized);
+        }
+    }
+
+    [Fact]
+    public async Task AgendaTasksEnterFlowAndPreserveTheOriginalNextMission()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup();
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var roomId = await game.Open("first");
+        await officer.Connect(roomId, "守卫", game.Token);
+        await hero.Join(roomId, "运输队", "p2", game.Token);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 4 }, game.Token);
+        game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+
+        var manuallyAdded = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            addCards = new[] { new { cardDefId = "side-agenda" } }
+        });
+        var sideId = OwnedId(manuallyAdded, "side-agenda");
+        using var denied = await game.Post(game.HeroHttp, "resolve-agenda", new { ownedCardId = sideId });
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        var sideAdded = await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = sideId });
+        Assert.Equal("extra", (string?)Assert.Single(sideAdded["story"]!["agendaSideMissionIds"]!.AsArray()));
+        Assert.Equal(sideId, (string?)Assert.Single(sideAdded["story"]!["resolvedAgendaCardIds"]!.AsArray()));
+        using var duplicate = await game.Post(game.OfficerHttp, "resolve-agenda", new { ownedCardId = sideId });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+
+        var bought = await game.Change(game.OfficerHttp, "buy", new { cardDefId = "forced-agenda" });
+        var forcedId = OwnedId(bought, "forced-agenda");
+        var queued = await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = forcedId });
+        Assert.Equal("urgent", (string?)Assert.Single(queued["story"]!["next"]!.AsArray()));
+        var undone = await game.Change(game.OfficerHttp, "undo");
+        Assert.DoesNotContain("urgent", undone["story"]!["next"]!.ToJsonString());
+        Assert.DoesNotContain(forcedId, undone["ownedCards"]!.ToJsonString());
+
+        bought = await game.Change(game.OfficerHttp, "buy", new { cardDefId = "forced-agenda" });
+        forcedId = OwnedId(bought, "forced-agenda");
+        await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = forcedId });
+        await game.Change(game.OfficerHttp, "finish");
+        await game.Change(game.HeroHttp, "finish");
+        using var blocked = await game.TryOpen(game.HeroHttp, "extra");
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+
+        var urgentId = await game.Open("urgent");
+        await using var urgent = new TableSession(app, game.OfficerId);
+        var urgentView = await urgent.Connect(urgentId, "守卫", game.Token);
+        Assert.Equal(4, urgentView.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+        game.Version = (await game.Settle(urgent)).CampaignVersion!.Value;
+        var afterUrgent = await game.Read(game.HeroHttp);
+        Assert.DoesNotContain(forcedId, afterUrgent["ownedCards"]!.ToJsonString());
+        Assert.Contains("next", afterUrgent["story"]!["next"]!.ToJsonString());
+        Assert.Equal("extra", (string?)Assert.Single(afterUrgent["story"]!["agendaSideMissionIds"]!.AsArray()));
+
+        using var wrongChooser = await game.TryOpen(game.OfficerHttp, "extra");
+        Assert.Equal(HttpStatusCode.Forbidden, wrongChooser.StatusCode);
+        var extraId = await game.Open("extra", game.HeroHttp);
+        await using var extra = new TableSession(app, game.OfficerId);
+        await extra.Connect(extraId, "守卫", game.Token);
+        game.Version = (await game.Settle(extra)).CampaignVersion!.Value;
+        var afterExtra = await game.Read(game.HeroHttp);
+        Assert.Equal("next", (string?)Assert.Single(afterExtra["story"]!["next"]!.AsArray()));
+        Assert.Equal(sideId, OwnedId(afterExtra, "side-agenda"));
+        using var repeat = await game.TryOpen(game.HeroHttp, "extra");
+        Assert.Equal(HttpStatusCode.Conflict, repeat.StatusCode);
+    }
+
+    private static CardView[] Cards(TableView view, string zoneId) => view.Zones.Single(zone => zone.Id == zoneId).Cards;
+
+    private static string OwnedId(JsonObject campaign, string definitionId) =>
+        (string)campaign["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == definitionId)!["id"]!;
+
+    private sealed class PreparationGame(TactableApp app) : IDisposable
+    {
+        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        private string id = "";
+        public CancellationToken Token => timeout.Token;
+        public string OfficerId { get; } = Guid.NewGuid().ToString();
+        public string HeroId { get; } = Guid.NewGuid().ToString();
+        public HttpClient OfficerHttp { get; } = app.CreateClient();
+        public HttpClient HeroHttp { get; } = app.CreateClient();
+        public int Version { get; set; }
+        private string Path => $"/api/campaigns/{id}";
+
+        public async Task Setup()
+        {
+            OfficerHttp.DefaultRequestHeaders.Add("X-Player-Id", OfficerId);
+            HeroHttp.DefaultRequestHeaders.Add("X-Player-Id", HeroId);
+            var package = await CampaignPreparationTests.PreparationPackage(OfficerHttp);
+            var book = package["storybooks"]![0]!;
+            var config = book["preparation"]!;
+            var decks = config["decks"]!.AsArray();
+            var secondHero = decks[1]!.DeepClone();
+            secondHero["id"] = "guide-class";
+            secondHero["unitDefId"] = "p2-unit-1";
+            secondHero["cardIds"] = new JsonArray("guide-start");
+            secondHero["startingCardIds"] = new JsonArray("guide-start");
+            decks.Add(secondHero);
+            config["startingAwards"]![0]!["heroCount"] = 2;
+            config["agenda"]!["cardsPerSet"] = 2;
+            config["agenda"]!["draw"] = 2;
+            decks[3]!["cardIds"] = new JsonArray("secret-agenda", "forced-agenda");
+            var cards = package["cards"]!.AsArray();
+            foreach (var card in JsonNode.Parse("""
+                [
+                  {"id":"guide-start","name":"路线笔记","deck":"英雄职业","cost":0,"side":"p2"},
+                  {"id":"deployment-award","name":"集结口令","deck":"奖励","side":"p1","preparation":{"deploymentOnly":true}},
+                  {"id":"side-agenda","name":"巡查站点","deck":"议程","cost":1,"side":"p1","preparation":{"agendaKind":"sideMission","missionId":"extra"}},
+                  {"id":"forced-agenda","name":"紧急调度","deck":"议程","cost":2,"side":"p1","preparation":{"agendaKind":"forcedMission","missionId":"urgent"}}
+                ]
+                """)!.AsArray())
+                cards.Add(card!.DeepClone());
+            var missions = book["missions"]!.AsArray();
+            missions.Add(JsonNode.Parse("""{"id":"extra","scenarioId":"supplies","kind":"side"}"""));
+            missions.Add(JsonNode.Parse("""{"id":"urgent","scenarioId":"supplies","kind":"forced"}"""));
+            package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = new JsonArray();
+            using var imported = await StoryDataTests.Import(OfficerHttp, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(Token));
+
+            var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+            using var response = await OfficerHttp.PostAsJsonAsync("/api/campaigns", new
+            {
+                name = "补给行动", packageId = "story-test", storybookId = "depot", seat = "p1", sides = new { p1 = side, p2 = side },
+                heroes = new[]
+                {
+                    new { id = "scout", unitDefId = "p2-unit-3", name = "巡线员" },
+                    new { id = "guide", unitDefId = "p2-unit-1", name = "引路人" }
+                }
+            }, Token);
+            response.EnsureSuccessStatusCode();
+            id = (string)(await response.Content.ReadFromJsonAsync<JsonObject>(Token))!["id"]!;
+            await Change(OfficerHttp, "setup", new { commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } });
+        }
+
+        public Task<HttpResponseMessage> TryOpen(HttpClient client, string missionId) => client.PostAsJsonAsync("/api/rooms",
+            new { name = "补给点", mode = "campaign", campaignId = id, missionId, version = Version }, Token);
+
+        public async Task<string> Open(string missionId, HttpClient? client = null)
+        {
+            using var response = await TryOpen(client ?? OfficerHttp, missionId);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+            return (string)(await response.Content.ReadFromJsonAsync<JsonObject>(Token))!["roomId"]!;
+        }
+
+        public Task<HttpResponseMessage> Post(HttpClient client, string action, object? body = null)
+        {
+            var request = body is null ? new JsonObject() : JsonSerializer.SerializeToNode(body)!.AsObject();
+            request["version"] = Version;
+            return client.PostAsJsonAsync($"{Path}/preparation/{action}", request, Token);
+        }
+
+        public async Task<JsonObject> Read(HttpClient client) => (await client.GetFromJsonAsync<JsonObject>(Path, Token))!;
+
+        public async Task<JsonObject> Change(HttpClient client, string action, object? body = null)
+        {
+            using var response = await Post(client, action, body);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+            var campaign = (await response.Content.ReadFromJsonAsync<JsonObject>(Token))!;
+            Assert.Equal(++Version, (int)campaign["version"]!);
+            return campaign;
+        }
+
+        public async Task<TableView> Settle(TableSession officer)
+        {
+            var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, Token);
+            var preview = ended.Story!.Result!.RewardPreview!;
+            return await officer.Apply(new { type = "campaign.settle", campaignVersion = ended.CampaignVersion, sides = preview.Sides }, Token);
+        }
+
+        public void Dispose()
+        {
+            OfficerHttp.Dispose();
+            HeroHttp.Dispose();
+            timeout.Dispose();
+        }
+    }
+}

@@ -12,8 +12,10 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
     public ZoneView View(string? seat)
     {
         var visible = Visibility == "all" || (Visibility == "owner" && seat is not null && seat == Owner);
-        return new(Id, Owner, Kind, Name, Visibility, Cards.Count,
-            Cards.Select((card, index) => visible ? card : new CardView(index.ToString(), null, false, false)).ToArray());
+        var cards = Cards.Where(card => card.SecretOwner is null || card.SecretOwner == seat)
+            .Select((card, index) => visible ? card with { SecretOwner = null } : new CardView(index.ToString(), null, false, false))
+            .ToArray();
+        return new(Id, Owner, Kind, Name, Visibility, cards.Length, cards);
     }
 }
 
