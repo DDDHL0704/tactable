@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
 import { rewardLines, storyZh } from "./story";
+import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
 
 /** 顶栏要它重新打开简报或结局时传进来；n 每次不同，同一个请求点两次也能再开。 */
@@ -121,11 +122,27 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
 /**
  * 指挥官方的剧本控制：放在指挥官自己的侧栏里，不占地图。
  * 只有绑定在指挥官座位的人收到完整剧本和待触发事件；任务结束或结算后不再显示。
+ * 换图事件不直接触发：先打开换图规划，看新地图、定落点，再带 mapMoves 触发。
  */
 export function StoryControls({ view, pkg, actions }: { view: TableView; pkg: ContentPackage; actions: TableActions }) {
   const [failure, setFailure] = useState<string | null>(null);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
+  const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
   const story = view.story ?? null;
   if (view.mode !== "campaign" || view.you !== "p1" || view.campaignTaskStatus === "settled" || !story || story.result) return null;
+  const pending = story.pending ?? [];
+  const switches = new Set(pending.filter((p) => mapSwitchOf(story, p.id, pkg, view.scenarioId)).map((p) => p.id));
+  const plan = switching ? pending.find((p) => p.id === switching) : undefined;
+  const target = plan ? mapSwitchOf(story, plan.id, pkg, view.scenarioId) : null;
+  const switchMap = async (eventId: string, mapMoves: MapMoves | undefined) => {
+    try {
+      const r = await actions.do({ type: "story.trigger", eventId, ...(mapMoves ? { mapMoves } : {}) });
+      return r.ok ? null : (r.error ?? "换图没有成功");
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
+  };
   const book = pkg.storybooks?.find((b) => b.id === story.storybookId) ?? null;
   const instructions = story.script?.setup?.instructions;
   const notes = [...(instructions ? [storyZh(instructions)] : []), ...(story.setupNotes ?? [])];
@@ -134,14 +151,30 @@ export function StoryControls({ view, pkg, actions }: { view: TableView; pkg: Co
     setFailure(r.ok ? null : (r.error ?? fallback));
   };
   return (
-    <StoryCommand
-      book={book}
-      notes={notes}
-      pending={story.pending ?? []}
-      results={story.script?.results ?? []}
-      note={failure}
-      onTrigger={(eventId) => void run({ type: "story.trigger", eventId }, "触发没有成功")}
-      onEnd={(resultId) => void run({ type: "story.end", resultId }, "结束没有成功")}
-    />
+    <>
+      <StoryCommand
+        book={book}
+        notes={notes}
+        pending={pending}
+        switches={switches}
+        results={story.script?.results ?? []}
+        note={failure}
+        onTrigger={(eventId) => void run({ type: "story.trigger", eventId }, "触发没有成功")}
+        onSwitch={setSwitching}
+        onEnd={(resultId) => void run({ type: "story.end", resultId }, "结束没有成功")}
+      />
+      {plan && target && (
+        <MapSwitchPlan
+          book={book}
+          title={plan.title}
+          target={target}
+          view={view}
+          units={units}
+          tokenDefs={tokenDefs}
+          onSubmit={(moves) => switchMap(plan.id, moves)}
+          onClose={() => setSwitching(null)}
+        />
+      )}
+    </>
   );
 }

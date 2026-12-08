@@ -1473,3 +1473,195 @@
     to { opacity: 0; }
   }
 }
+
+/* ---------- 换图规划（指挥官方） ---------- */
+
+.ms-plan {
+  width: min(1080px, 100%);
+  max-height: calc(100vh - 64px);
+  padding: 26px 30px 22px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 18px;
+}
+
+.ms-head {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--sk-line);
+}
+
+.ms-head h2 {
+  font: 500 24px/1.2 var(--font-ui);
+  letter-spacing: 0.12em;
+}
+
+.ms-head p {
+  margin-top: 6px;
+  color: var(--sk-text-2);
+}
+
+.ms-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr);
+  gap: 24px;
+  min-height: 0;
+}
+
+.ms-map {
+  width: 100%;
+  height: 100%;
+  max-height: 62vh;
+  min-height: 0;
+}
+
+.ms-cell {
+  fill: transparent;
+  stroke: color-mix(in srgb, var(--sk-holo) 22%, transparent);
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.ms-cell:hover {
+  fill: color-mix(in srgb, var(--sk-holo) 28%, transparent);
+}
+
+.ms-piece {
+  cursor: pointer;
+}
+
+.ms-piece rect {
+  fill: var(--seat, var(--sk-text-2));
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 2;
+}
+
+.ms-piece.token rect {
+  fill: var(--accent);
+}
+
+.ms-piece.moved rect {
+  stroke: var(--sk-text);
+  stroke-dasharray: 5 3;
+}
+
+.ms-piece.picked rect {
+  stroke: var(--sk-holo);
+  stroke-width: 4;
+  stroke-dasharray: none;
+}
+
+.ms-piece text {
+  fill: #fff;
+  font: 700 16px/1 var(--font-num);
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.ms-piece.token text {
+  fill: #1b1306;
+  font: 600 13px/1 var(--font-ui);
+}
+
+.ms-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+
+.ms-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--sk-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-row:hover:not(:disabled),
+.ms-list li.picked .ms-row {
+  background: var(--sk-panel-2);
+}
+
+.ms-row i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--seat, var(--sk-text-2));
+}
+
+.ms-row i.token {
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.ms-row span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-row em {
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--sk-text-2);
+}
+
+.ms-list li.bad .ms-row em {
+  color: var(--danger);
+}
+
+.ms-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 10px 32px;
+  background: var(--sk-panel-2);
+}
+
+.ms-acts span {
+  flex: 1;
+  font-size: 12.5px;
+  color: var(--sk-text-2);
+}
+
+.ms-acts .story-quiet {
+  padding: 6px 12px;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+}
+
+.ms-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--sk-line);
+}
+
+.ms-foot .error {
+  color: var(--danger);
+}
+
+.ms-foot .story-go,
+.ms-foot .story-quiet {
+  padding: 11px 20px;
+}
+
+@media (max-width: 760px) {
+  .ms-body {
+    grid-template-columns: 1fr;
+  }
+}
