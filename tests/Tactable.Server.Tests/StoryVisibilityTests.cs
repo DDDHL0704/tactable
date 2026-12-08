@@ -135,5 +135,17 @@ public sealed class StoryVisibilityTests
         await hero.Apply(new { type = "undo" }, token);
         var claimed = await hero.Apply(new { type = "token.remove", tokenId, reason = "claimed" }, token);
         Assert.Equal("claimed", Assert.Single(claimed.Story!.Events).Id);
+        // 暗面操作日志仅指挥官方可见。
+        await using var officer = new TableSession(app);
+        var p1 = await officer.Join(roomId, "指挥官", "p1", token);
+        Assert.Contains(p1.Log, entry => entry.Seq == claimed.Seq && entry.Text.Contains("拿取标记物"));
+        Assert.DoesNotContain(claimed.Log, entry => entry.Text.Contains("拿取标记物"));
+        foreach (var (reason, verb) in new[] { ("removed", "移除"), ("destroyed", "摧毁"), ("disarmed", "拆除") })
+        {
+            await hero.Apply(new { type = "undo" }, token);
+            var result = await hero.Apply(new { type = "token.remove", tokenId, reason }, token);
+            var officerView = await officer.View(view => view.Seq == result.Seq, token);
+            Assert.Contains(officerView.Log, entry => entry.Seq == result.Seq && entry.Text.Contains($"{verb}标记物"));
+        }
     }
 }

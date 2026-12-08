@@ -43,6 +43,9 @@ internal sealed record CampaignStoryView(
     string? ChoicesBy, string? CampaignWinner, Dictionary<string, bool> Seats, string You, int PackageVersion,
     CampaignHero[] Heroes)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SideChoices { get; init; }
+
     public static CampaignStoryView? Create(Campaign campaign, Guid? player)
     {
         if (campaign.Story is not { } story || story.SeatOf(player) is not { } seat)
@@ -53,7 +56,7 @@ internal sealed record CampaignStoryView(
                 .Select(task => new CampaignPlayedMission(task.MissionId!, task.Winner, task.Status)).ToArray(),
             story.ActiveMissionId is null ? next : [], story.ActiveMissionId is null ? chooseBy : null,
             story.CampaignWinner, new() { ["p1"] = story.Players.ContainsKey("p1"), ["p2"] = story.Players.ContainsKey("p2") },
-            seat, story.Package.Version, story.Heroes);
+            seat, story.Package.Version, story.Heroes) { SideChoices = story.SideChoices };
     }
 }
 

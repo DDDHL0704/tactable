@@ -193,7 +193,11 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var index = Index(board.Tokens, input.Text("tokenId"), token => token.Id, "标记物");
         var token = board.Tokens[index];
         if (verb == "移除")
+        {
             board.Tokens.RemoveAt(index);
+            if (board.Story is not null)
+                verb = TokenRemovalVerb(input.OptionalText("reason"));
+        }
         else if (verb == "翻面")
             board.Tokens[index] = token with { FaceUp = !token.FaceUp };
         else
@@ -205,6 +209,14 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
 
         return $"{verb}标记物 {token.Label}";
     }
+
+    internal static string TokenRemovalVerb(string? reason) => reason switch
+    {
+        "claimed" => "拿取",
+        "disarmed" => "拆除",
+        "destroyed" => "摧毁",
+        _ => "移除"
+    };
 
     private string ToggleDoor()
     {
