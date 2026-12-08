@@ -52,35 +52,10 @@ internal sealed partial class RoomService
                 // 从独立副本执行，失败的操作不会改动当前桌面。
                 board = JsonSerializer.Deserialize<BoardState>(
                     JsonSerializer.SerializeToUtf8Bytes(previous, Database.Json), Database.Json)!;
-                var actions = new BoardActions(room, board, seat, input);
                 if (board.Story is not null)
                     engine = new(room, board, room.Seq + 1);
-                if (type == "plan.apply")
-                {
-                    if (!Guid.TryParse(input.Text("planId"), out var planId) || Plans.Get(client.PlayerId, planId) is not { } plan)
-                        throw new OperationError("找不到方案");
-                    text = actions.ApplyPlan(plan);
-                }
-                else if (engine is not null && type == "round.end")
-                {
-                    text = engine.EndRound();
-                }
-                else
-                {
-                    if (board.Story is not null && type is "token.move" or "token.flip" or "token.remove")
-                    {
-                        var tokenId = input.Text("tokenId");
-                        if (!StoryVisibility.CanSeeToken(board.Story, tokenId, seat))
-                            throw new OperationError("找不到标记物");
-                        var token = board.Tokens.Find(item => item.Id == tokenId);
-                        audience = token?.FaceUp == false ? "p1" : board.Story.Tokens.GetValueOrDefault(tokenId)?.Audience;
-                    }
-                    text = actions.Apply(type);
-                    if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
-                        audience = "p1";
-                }
-                if (type != "round.end")
-                    engine?.AfterOperation(previous, seat);
+                (text, audience) = ApplyOperation(room, board, seat, client, type, input, engine);
+
             }
         }
         catch (OperationError exception)
@@ -117,6 +92,68 @@ internal sealed partial class RoomService
         await Broadcast(room);
         return new TableResult(true, Seq: room.Seq);
     });
+
+    private (string Text, string? Audience) ApplyOperation(RoomState room, BoardState board, string seat,
+        Client client, string type, OperationInput input, StoryEngine? engine)
+    {
+        if (type is "story.trigger" or "story.end")
+        {
+            if (engine is null || seat != "p1")
+                throw new OperationError("仅指挥官可执行此操作");
+            if (type == "story.trigger")
+            {
+                engine.Trigger(input.Text("eventId"));
+                return ("手动触发剧情", "p1");
+            }
+            engine.End(input.Text("resultId"));
+            return ("手动结束任务", null);
+        }
+
+        if (engine is not null)
+        {
+            if (type == "round.end")
+                return (engine.EndRound(), null);
+            if (type == "door.toggle" && input.OptionalText("doorId") is { } doorId)
+                return (engine.ToggleDoor(doorId), null);
+            if (type == "token.interact")
+            {
+                var tokenId = input.Text("tokenId");
+                var text = engine.Interact(tokenId, input.Text("figureId"), seat);
+                return (text, board.Story!.Tokens.GetValueOrDefault(tokenId)?.Audience);
+            }
+        }
+
+        var actions = new BoardActions(room, board, seat, input);
+        if (type == "plan.apply")
+        {
+            if (!Guid.TryParse(input.Text("planId"), out var planId) || Plans.Get(client.PlayerId, planId) is not { } plan)
+                throw new OperationError("找不到方案");
+            var text = actions.ApplyPlan(plan);
+            engine?.AfterOperation(room.Board, seat);
+            return (text, null);
+        }
+
+        string? audience = null;
+        string? tokenTarget = null;
+        string? reason = null;
+        if (board.Story is { } story && type is "token.move" or "token.flip" or "token.remove")
+        {
+            tokenTarget = input.Text("tokenId");
+            var token = StoryVisibility.RequireToken(board, tokenTarget, seat);
+            audience = token.FaceUp ? story.Tokens.GetValueOrDefault(tokenTarget)?.Audience : "p1";
+            if (type == "token.remove")
+            {
+                reason = input.OptionalText("reason");
+                if (!StoryValidation.ValidReason(reason))
+                    throw new OperationError("移除原因无效");
+            }
+        }
+        var description = actions.Apply(type);
+        if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
+            audience = "p1";
+        engine?.AfterOperation(room.Board, seat, tokenTarget, reason);
+        return (description, audience);
+    }
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
         IReadOnlyList<StoryLog>? storyActions = null, string? audience = null)

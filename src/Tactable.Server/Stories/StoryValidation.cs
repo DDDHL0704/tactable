@@ -62,6 +62,8 @@ internal static class StoryValidation
     private static bool ValidSide(StorySide side) => !string.IsNullOrWhiteSpace(side.Name)
         && (side.Color is null || side.Color.Length == 7 && side.Color[0] == '#' && side.Color.Skip(1).All(Uri.IsHexDigit));
 
+    internal static bool ValidReason(string? reason) => reason is null or "removed" or "destroyed" or "disarmed" or "claimed";
+
     private sealed class ScriptValidation(ScenarioDef scenario, MapDef map, Dictionary<string, UnitDef> units,
         HashSet<string> tokenDefs, HashSet<string> conditionDefs, HashSet<string> cards, HashSet<string> books)
     {
@@ -233,7 +235,6 @@ internal static class StoryValidation
         };
 
         private static bool Has(HashSet<string> ids, string? id) => id is not null && ids.Contains(id);
-        private static bool ValidReason(string? reason) => reason is null or "removed" or "destroyed" or "disarmed" or "claimed";
 
         private void CheckEventCycles()
         {

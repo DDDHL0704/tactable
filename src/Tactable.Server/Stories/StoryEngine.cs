@@ -126,15 +126,29 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         Check();
     }
 
-    public void Interact(string tokenId, string seat)
+    public string Interact(string tokenId, string figureId, string seat)
     {
+        var token = StoryVisibility.RequireToken(board, tokenId, seat);
+        var figure = board.Figures.Find(item => item.Id == figureId && item.Owner == seat)
+            ?? throw new OperationError("找不到本座位的棋子");
         interacted = tokenId;
         interactionSeat = seat;
+        var label = token.FaceUp ? token.Label : "暗面标记";
         Check();
+        return $"{figure.Label} 与 {label} 互动";
+    }
+
+    public string ToggleDoor(string id)
+    {
+        var door = script.Doors?.FirstOrDefault(item => item.Id == id && DoorExists(item, board))
+            ?? throw new OperationError("找不到门");
+        var entry = SetDoor(id, DoorOpen(door, board) ? "closed" : "open");
+        Check();
+        return entry.Text;
     }
 
     public IEnumerable<StoryEventDef> Pending() => script.Events.Where(item =>
-        item.Mode == "manual" && CanRun(item) && (state.Queued.Contains(item.Id) || Matches(item.When, null, manual: true)));
+        state.ResultId is null && item.Mode == "manual" && CanRun(item) && (state.Queued.Contains(item.Id) || Matches(item.When, null, manual: true)));
 
     public void Trigger(string id)
     {
