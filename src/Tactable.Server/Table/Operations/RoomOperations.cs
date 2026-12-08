@@ -104,6 +104,8 @@ internal sealed partial class RoomService
     {
         if (room.CampaignId is null)
             return new TableResult(false, "房间未关联战役存档");
+        if (room.MissionId is not null)
+            return new TableResult(false, "任务结束后才能结算");
 
         CampaignSides? sides;
         try

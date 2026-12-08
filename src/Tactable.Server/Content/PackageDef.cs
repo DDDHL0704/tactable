@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Content;
 
@@ -8,6 +9,7 @@ public sealed record PackageDef(
     TokenDef[] Tokens, MapDef[] Maps, ScenarioDef[] Scenarios)
 {
     public TileDef[] Tiles { get; init; } = [];
+    public Storybook[] Storybooks { get; init; } = [];
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
@@ -95,7 +97,18 @@ public sealed record ScenarioDef(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MissionScript? Script { get; init; }
 }
 
-public sealed record ScenarioToken(string DefId, int X, int Y);
+public sealed record ScenarioToken(string DefId, int X, int Y)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ref { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Audience { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? FaceUp { get; init; }
+}
 public sealed record ScenarioZone(string Seat, string Name, int[][] Cells);

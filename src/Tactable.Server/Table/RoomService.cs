@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.SignalR;
-using Tactable.Server.Content;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Hubs;
 using Tactable.Server.Plans;
@@ -8,7 +7,7 @@ using Tactable.Server.Plans;
 namespace Tactable.Server.Table;
 
 internal sealed partial class RoomService(
-    RoomStore store, PackageStore packages, PlanStore plans, IHubContext<TableHub> hub, ILogger<RoomService> logger)
+    RoomStore store, CampaignStore campaigns, PlanStore plans, IHubContext<TableHub> hub, ILogger<RoomService> logger)
 {
     private readonly Dictionary<string, RoomState> rooms = store.LoadActive().ToDictionary(room => room.RoomId);
     private readonly Dictionary<string, Client> clients = [];
@@ -17,7 +16,7 @@ internal sealed partial class RoomService(
     private IHubClients HubClients => hub.Clients;
     private PlanStore Plans => plans;
 
-    public Task<RoomState> Create(CreateRoom request) => Locked(() =>
+    public Task<RoomState> Create(CreateRoom request, Guid? player) => Locked(() =>
     {
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 80)
             throw Error("房间名称须为 1 到 80 字");
@@ -25,16 +24,14 @@ internal sealed partial class RoomService(
             throw Error("未知游戏模式");
         if (request.CampaignId is not null && request.Mode != "campaign")
             throw Error("关联战役存档须使用战役模式");
-        var package = request.PackageId is null ? null : packages.Get(request.PackageId);
-        var scenario = package?.Scenarios.FirstOrDefault(item => item.Id == request.ScenarioId);
-        if (package is null || scenario is null)
-            throw Error("找不到内容包或场景");
+        if (request.MissionId is not null && request.CampaignId is null)
+            throw Error("请选择故事书战役存档");
 
-        RoomState room;
+        RoomState? room;
         do
         {
-            room = RoomState.Create(request, package, scenario, RandomNumberGenerator.GetHexString(6));
-        } while (!store.Insert(room));
+            room = store.Insert(request, player, RandomNumberGenerator.GetHexString(6));
+        } while (room is null);
 
         rooms.Add(room.RoomId, room);
         Log(room, null, "room.create");
@@ -47,11 +44,11 @@ internal sealed partial class RoomService(
             .Select(room => new RoomSummary(room.RoomId, room.Code, room.Name, room.Mode, room.Package.Id,
                 room.SeatViews(Connected(room.RoomId)), room.UpdatedAt, room.CampaignId, room.CampaignTaskStatus)).ToArray()));
 
-    public Task<bool> Archive(string id) => Locked(() =>
+    public Task<bool> Archive(string id, Guid? player) => Locked(() =>
     {
         if (!rooms.TryGetValue(id, out var room))
             return Task.FromResult(false);
-        store.Archive(room with { UpdatedAt = DateTimeOffset.UtcNow });
+        store.Archive(room with { UpdatedAt = DateTimeOffset.UtcNow }, player);
         rooms.Remove(id);
         undo.Remove(id);
         foreach (var (connectionId, _) in clients.Where(pair => pair.Value.RoomId == id).ToArray())
@@ -73,10 +70,13 @@ internal sealed partial class RoomService(
             throw Error("昵称须为 1 到 40 字");
 
         nickname = nickname.Trim();
-        var seat = room.SeatOf(player);
-        if (seat is not null && room.Seats[seat].Nickname != nickname)
+        var seat = campaigns.StoryForRoom(room)?.SeatOf(player) ?? room.SeatOf(player);
+        if (seat is not null && (room.Seats[seat].Nickname != nickname || room.Seats[seat].PlayerId != player))
         {
-            var seats = new Dictionary<string, SeatState>(room.Seats) { [seat] = room.Seats[seat] with { Nickname = nickname } };
+            var seats = new Dictionary<string, SeatState>(room.Seats)
+            {
+                [seat] = new(room.Seats[seat].Label, player, nickname)
+            };
             room = Save(room with { Seats = seats });
         }
 
@@ -105,13 +105,38 @@ internal sealed partial class RoomService(
         if (requestedSeat is not null && room.Seats[requestedSeat].PlayerId is not null)
             return new TableResult(false, "座位已被占用");
 
+        (string Seat, Guid Player)? binding = null;
+        if (requestedSeat is not null && room.MissionId is not null)
+        {
+            var story = campaigns.StoryForRoom(room);
+            if (story?.SeatOf(client.PlayerId) is { } bound)
+            {
+                if (bound != requestedSeat)
+                    return new TableResult(false, "只能回到存档绑定的座位");
+            }
+            else
+            {
+                if (story is null || room.CampaignTaskStatus != RoomState.ActiveTask || story.Players.ContainsKey(requestedSeat))
+                    return new TableResult(false, "座位已绑定");
+                binding = (requestedSeat, client.PlayerId);
+            }
+        }
+
         var seats = new Dictionary<string, SeatState>(room.Seats);
         if (current is not null)
             seats[current] = new(seats[current].Label);
         if (requestedSeat is not null)
             seats[requestedSeat] = new(seats[requestedSeat].Label, client.PlayerId, client.Nickname);
 
-        room = Save(room with { Seats = seats });
+        try
+        {
+            room = Save(room with { Seats = seats }, binding: binding);
+        }
+        catch (CampaignException exception)
+        {
+            return new TableResult(false, exception.Message);
+        }
+
         Log(room, requestedSeat ?? current, requestedSeat is null ? "seat.leave" : "seat.take");
         await Broadcast(room);
         return new TableResult(true);
@@ -129,10 +154,10 @@ internal sealed partial class RoomService(
     });
 
     private RoomState Save(RoomState room, string? operation = null, long? undoneSeq = null,
-        CampaignSettlement? settlement = null)
+        CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null)
     {
         room = room with { UpdatedAt = DateTimeOffset.UtcNow };
-        store.Save(room, operation, undoneSeq, settlement);
+        store.Save(room, operation, undoneSeq, settlement, binding);
         rooms[room.RoomId] = room;
         return room;
     }

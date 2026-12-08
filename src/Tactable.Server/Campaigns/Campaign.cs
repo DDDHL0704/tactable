@@ -4,7 +4,19 @@ namespace Tactable.Server.Campaigns;
 
 internal sealed record Campaign(
     string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt,
-    CampaignSides Sides, CampaignTask[] Tasks);
+    CampaignSides Sides, CampaignTask[] Tasks)
+{
+    public CampaignStory? Story { get; init; }
+}
+
+internal sealed record CampaignView(string Id, string Name, string PackageId, string? ActiveRoomId,
+    DateTimeOffset UpdatedAt, CampaignSides Sides, CampaignTask[] Tasks,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CampaignStoryView? Story)
+{
+    public static CampaignView Create(Campaign campaign, Guid? player) =>
+        new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt,
+            campaign.Sides, campaign.Tasks, CampaignStoryView.Create(campaign, player));
+}
 
 internal sealed record CampaignSummary(string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt);
 
@@ -15,9 +27,16 @@ internal sealed record CampaignItem(string Name, [property: JsonRequired] int Co
 
 internal sealed record CampaignTask(
     string RoomId, string ScenarioId, string Status, DateTimeOffset EndedAt, string? Notes,
-    CampaignSides Before, CampaignSides After);
+    CampaignSides Before, CampaignSides After)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MissionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Winner { get; init; }
+}
 
-internal sealed record CreateCampaign(string Name, string PackageId, CampaignSides Sides);
+internal sealed record CreateCampaign(
+    string Name, string PackageId, CampaignSides Sides, string? StorybookId, string? Seat, CampaignHero[]? Heroes);
 internal sealed record UpdateCampaign(string Name, CampaignSides Sides);
 internal sealed record CampaignSettlement(CampaignSides Sides, string? Notes);
 

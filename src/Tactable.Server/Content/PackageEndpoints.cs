@@ -10,7 +10,7 @@ internal static class PackageEndpoints
     {
         app.MapGet("/api/packages", (PackageStore store) => store.List());
         app.MapGet("/api/packages/{id}", (string id, PackageStore store) =>
-            store.Get(id) is { } package ? Results.Ok(package) : Results.NotFound());
+            store.Get(id) is { } package ? Results.Ok(PublicPackage(package)) : Results.NotFound());
 
         app.MapPut("/api/packages/{id}", async (string id, HttpRequest request, PackageStore store) =>
         {
@@ -23,8 +23,7 @@ internal static class PackageEndpoints
                     return Error("路径和内容包编号必须一致");
                 }
 
-                PackageValidation.Validate(package);
-                store.Save(package);
+                store.SavePublicEdit(package);
                 return Results.Ok(new { package.Id });
             }
             catch (JsonException)
@@ -86,6 +85,19 @@ internal static class PackageEndpoints
             return Results.File(asset.Path, asset.ContentType);
         });
     }
+
+    internal static PackageDef PublicPackage(PackageDef package) => package with
+    {
+        Storybooks = package.Storybooks.Select(book => book with { Flow = null, Opening = null }).ToArray(),
+        Scenarios = package.Scenarios.Select(scenario => scenario.Script is null ? scenario : scenario with
+        {
+            Script = null,
+            Notes = null,
+            Tokens = scenario.Tokens.Where(IsPublicToken).Select(token => token with { Ref = null }).ToArray()
+        }).ToArray()
+    };
+
+    internal static bool IsPublicToken(ScenarioToken token) => token.FaceUp != false && token.Audience is null or "all";
 
     private static async Task<IFormFile> ReadUpload(HttpRequest request, int maxBytes)
     {

@@ -2,13 +2,14 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
 
 internal sealed class CampaignStore(Database database, PackageStore packages)
 {
-    public List<CampaignSummary> List()
+    public List<CampaignSummary> List(Guid? player)
     {
         using var connection = database.Open();
         using var command = connection.CreateCommand();
@@ -18,26 +19,47 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         while (reader.Read())
         {
             var campaign = JsonSerializer.Deserialize<Campaign>(reader.GetString(0), Database.Json)!;
+            if (campaign.Story is { } story && story.SeatOf(player) is null)
+                continue;
             result.Add(new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt));
         }
 
         return result;
     }
 
-    public Campaign? Get(string id)
+    public Campaign? Get(string id, Guid? player)
     {
         using var connection = database.Open();
-        return Read(connection, id);
+        var campaign = Read(connection, id);
+        if (campaign is not null)
+            RequireParticipant(campaign, player);
+        return campaign;
     }
 
-    public Campaign Create(CreateCampaign request)
+    public Campaign Create(CreateCampaign request, Guid? player)
     {
         Validate(request.Name, request.Sides);
-        if (string.IsNullOrEmpty(request.PackageId) || packages.Get(request.PackageId) is null)
+        if (string.IsNullOrEmpty(request.PackageId) || packages.Get(request.PackageId) is not { } package)
             throw new CampaignException(StatusCodes.Status400BadRequest, "找不到内容包");
 
         var campaign = new Campaign(RoomState.NewId(), request.Name.Trim(), request.PackageId, null, DateTimeOffset.UtcNow,
             request.Sides, []);
+        if (request.StorybookId is not null)
+        {
+            if (player is null || !StoryValidation.IsSeat(request.Seat))
+                throw new CampaignException(StatusCodes.Status400BadRequest, "请选择座位，并用 X-Player-Id 提交玩家 UUID");
+            var book = package.Storybooks.FirstOrDefault(item => item.Id == request.StorybookId)
+                ?? throw new CampaignException(StatusCodes.Status400BadRequest, "找不到故事书");
+            var heroes = request.Heroes ?? [];
+            if (heroes.Any(hero => hero is null || string.IsNullOrWhiteSpace(hero.Id) || string.IsNullOrWhiteSpace(hero.Name)
+                || !package.Units.Any(unit => unit.Id == hero.UnitDefId && unit.Side is null or "" or "p2"))
+                || heroes.Select(hero => hero.Id).Distinct().Count() != heroes.Length)
+                throw new CampaignException(StatusCodes.Status400BadRequest, "英雄编号、名称或单位无效");
+            campaign = campaign with
+            {
+                Story = new(book.Id, package, new() { [request.Seat!] = player.Value }, heroes, book.Flow!.Start)
+            };
+        }
         using var connection = database.Open();
         using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO campaigns (id, updated_at, document) VALUES ($id, $updatedAt, $document)";
@@ -46,11 +68,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         return campaign;
     }
 
-    public Campaign Update(string id, UpdateCampaign request)
+    public Campaign Update(string id, UpdateCampaign request, Guid? player)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        var campaign = RequireIdle(transaction, id);
+        var campaign = RequireIdle(transaction, id, player);
         Validate(request.Name, request.Sides);
         campaign = campaign with { Name = request.Name.Trim(), Sides = request.Sides, UpdatedAt = DateTimeOffset.UtcNow };
         Save(transaction, campaign);
@@ -58,11 +80,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         return campaign;
     }
 
-    public void Delete(string id)
+    public void Delete(string id, Guid? player)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        RequireIdle(transaction, id);
+        RequireIdle(transaction, id, player);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "DELETE FROM campaigns WHERE id = $id";
@@ -71,13 +93,77 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         transaction.Commit();
     }
 
-    public static void Attach(SqliteTransaction transaction, RoomState room)
+    public Campaign RegisterChoices(string id, SideChoicesRequest request, Guid? player)
     {
-        var campaign = RequireIdle(transaction, room.CampaignId!);
-        if (campaign.PackageId != room.Package.Id)
-            throw new CampaignException(StatusCodes.Status400BadRequest, "内容包与战役存档不一致");
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var campaign = RequireIdle(transaction, id, player);
+        if (campaign.Story is not { Step.Kind: "choice", Forced.Length: 0 } story)
+            throw new CampaignException(StatusCodes.Status409Conflict, "当前没有可登记的支线任务");
+        var (eligible, _) = (story with { SideChoices = null }).Available(campaign.Tasks);
+        if (request.MissionIds is null || request.MissionIds.Any(id => !eligible.Contains(id)))
+            throw new CampaignException(StatusCodes.Status400BadRequest, "含有当前不可选的支线任务");
+        campaign = campaign with
+        {
+            Story = story with { SideChoices = request.MissionIds.Distinct().ToArray() },
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        Save(transaction, campaign);
+        transaction.Commit();
+        return campaign;
+    }
 
-        Save(transaction, campaign with { ActiveRoomId = room.RoomId, UpdatedAt = room.UpdatedAt });
+    public static Campaign? ForRoom(SqliteTransaction transaction, CreateRoom request, Guid? player)
+    {
+        if (request.CampaignId is null)
+            return null;
+
+        var campaign = RequireIdle(transaction, request.CampaignId, player);
+        if (request.PackageId is not null && request.PackageId != campaign.PackageId)
+            throw new CampaignException(StatusCodes.Status400BadRequest, "内容包与战役存档不一致");
+        if (campaign.Story is { } story)
+        {
+            var (next, chooseBy) = story.Available(campaign.Tasks);
+            if (!next.Contains(request.MissionId))
+                throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能开启这个任务");
+            if (chooseBy is not null && story.SeatOf(player) != chooseBy)
+                throw new CampaignException(StatusCodes.Status403Forbidden, "请选择任务的座位开房");
+            var mission = story.Book.Missions.Single(mission => mission.Id == request.MissionId);
+            if (request.ScenarioId is not null && request.ScenarioId != mission.ScenarioId)
+                throw new CampaignException(StatusCodes.Status400BadRequest, "场景与故事书任务不一致");
+        }
+        return campaign;
+    }
+
+    public static void Attach(SqliteTransaction transaction, Campaign campaign, RoomState room)
+    {
+        var story = campaign.Story is { } current ? current with { ActiveMissionId = room.MissionId } : null;
+        Save(transaction, campaign with { ActiveRoomId = room.RoomId, Story = story, UpdatedAt = room.UpdatedAt });
+    }
+
+    public CampaignStory? StoryForRoom(RoomState room)
+    {
+        if (room.MissionId is null)
+            return null;
+        using var connection = database.Open();
+        return Read(connection, room.CampaignId!)?.Story;
+    }
+
+    public static void BindSeat(SqliteTransaction transaction, RoomState room, string seat, Guid player)
+    {
+        var campaign = Read(transaction.Connection!, room.CampaignId!, transaction);
+        if (campaign?.Story is not { } story || campaign.ActiveRoomId != room.RoomId)
+            throw new CampaignException(StatusCodes.Status409Conflict, "当前房间不能绑定座位");
+        if (story.Players.ContainsKey(seat) || story.SeatOf(player) is not null)
+            throw new CampaignException(StatusCodes.Status409Conflict, "座位已绑定");
+        story.Players.Add(seat, player);
+        Save(transaction, campaign with { UpdatedAt = room.UpdatedAt });
+    }
+
+    public static void AuthorizeArchive(SqliteTransaction transaction, RoomState room, Guid? player)
+    {
+        if (room.MissionId is not null && Read(transaction.Connection!, room.CampaignId!, transaction) is { } campaign)
+            RequireParticipant(campaign, player);
     }
 
     public static void Complete(SqliteTransaction transaction, RoomState room, CampaignSettlement? settlement)
@@ -88,23 +174,31 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
 
         var after = settlement?.Sides ?? campaign.Sides;
         var task = new CampaignTask(room.RoomId, room.ScenarioId, settlement is null ? "abandoned" : "settled",
-            room.UpdatedAt, settlement?.Notes, campaign.Sides, after);
+            room.UpdatedAt, settlement?.Notes, campaign.Sides, after) { MissionId = room.MissionId };
         Save(transaction, campaign with
         {
             ActiveRoomId = null,
+            Story = campaign.Story is { } story ? story with { ActiveMissionId = null } : null,
             UpdatedAt = task.EndedAt,
             Sides = after,
             Tasks = [.. campaign.Tasks, task]
         });
     }
 
-    private static Campaign RequireIdle(SqliteTransaction transaction, string id)
+    private static Campaign RequireIdle(SqliteTransaction transaction, string id, Guid? player)
     {
         var campaign = Read(transaction.Connection!, id, transaction)
             ?? throw new CampaignException(StatusCodes.Status404NotFound, "找不到战役存档");
+        RequireParticipant(campaign, player);
         if (campaign.ActiveRoomId is not null)
             throw new CampaignException(StatusCodes.Status409Conflict, "战役已有进行中的任务房间");
         return campaign;
+    }
+
+    private static void RequireParticipant(Campaign campaign, Guid? player)
+    {
+        if (campaign.Story is { } story && story.SeatOf(player) is null)
+            throw new CampaignException(StatusCodes.Status403Forbidden, "仅存档参与者可访问");
     }
 
     private static Campaign? Read(SqliteConnection connection, string id, SqliteTransaction? transaction = null)

@@ -61,60 +61,78 @@ internal sealed class PackageFiles(AssetStore assets)
             return id;
         }
 
-        for (var i = 0; i < package.Units.Length; i++)
+        return await MapAssets(package, ImportAsset, cancellationToken);
+    }
+
+    public async Task Export(PackageDef package, Stream output, CancellationToken cancellationToken)
+    {
+        using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+        var exported = new HashSet<string>();
+        async Task<string?> ExportAsset(string? id, AssetKind kind)
         {
-            var unit = package.Units[i];
-            package.Units[i] = unit with
+            if (string.IsNullOrEmpty(id))
+                return id;
+            var path = $"assets/{id}";
+            if (exported.Add(id))
             {
-                Image = await ImportAsset(unit.Image),
-                Model = await ImportAsset(unit.Model, AssetKind.Model)
-            };
-        }
-
-        for (var i = 0; i < package.Cards.Length; i++)
-        {
-            var card = package.Cards[i];
-            package.Cards[i] = card with { Image = await ImportAsset(card.Image) };
-        }
-
-        for (var i = 0; i < package.Tokens.Length; i++)
-        {
-            var token = package.Tokens[i];
-            package.Tokens[i] = token with
-            {
-                Image = await ImportAsset(token.Image),
-                Model = await ImportAsset(token.Model, AssetKind.Model)
-            };
-        }
-
-        for (var i = 0; i < package.Tiles.Length; i++)
-        {
-            var tile = package.Tiles[i];
-            var id = await ImportAsset(tile.AssetId);
-            PackageValidation.Require(!string.IsNullOrEmpty(id), "板块贴图库缺少图片路径");
-            package.Tiles[i] = tile with { AssetId = id! };
-        }
-
-        for (var i = 0; i < package.Maps.Length; i++)
-        {
-            var map = package.Maps[i];
-            for (var imageIndex = 0; imageIndex < map.Images.Length; imageIndex++)
-            {
-                var image = map.Images[imageIndex];
-                var id = await ImportAsset(image.AssetId);
-                PackageValidation.Require(!string.IsNullOrEmpty(id), "地图贴图缺少图片路径");
-                map.Images[imageIndex] = image with { AssetId = id! };
+                var asset = assets.Find(id) ?? throw new InvalidDataException($"找不到资源 {id}");
+                await using var source = File.OpenRead(asset.Path);
+                await using var target = archive.CreateEntry(path).Open();
+                await source.CopyToAsync(target, cancellationToken);
             }
 
-            if (map.Background is { } background)
-            {
-                var id = await ImportAsset(background.AssetId);
-                PackageValidation.Require(!string.IsNullOrEmpty(id), "地图背景缺少图片路径");
-                package.Maps[i] = map with { Background = background with { AssetId = id! } };
-            }
+            return path;
         }
 
-        return package;
+        var document = await MapAssets(package, ExportAsset, cancellationToken);
+        await using var stream = archive.CreateEntry("package.json").Open();
+        await JsonSerializer.SerializeAsync(stream, document, Database.Json, cancellationToken);
+    }
+
+    private static async Task<PackageDef> MapAssets(PackageDef package,
+        Func<string?, AssetKind, Task<string?>> resolve, CancellationToken cancellationToken)
+    {
+        Task<string?> Image(string? path) => resolve(path, AssetKind.Image);
+        async Task<string> RequiredImage(string path)
+        {
+            var id = await Image(path);
+            PackageValidation.Require(!string.IsNullOrEmpty(id), "地图或板块缺少图片");
+            return id!;
+        }
+        Task<string?> Model(string? path) => resolve(path, AssetKind.Model);
+        async Task<T[]> Map<T>(T[] source, Func<T, Task<T>> convert)
+        {
+            var result = new T[source.Length];
+            for (var i = 0; i < source.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                result[i] = await convert(source[i]);
+            }
+            return result;
+        }
+
+        async Task<Stories.StorySide> Side(Stories.StorySide side) => side with
+        {
+            Emblem = await Image(side.Emblem), Background = await Image(side.Background)
+        };
+
+        return package with
+        {
+            Units = await Map(package.Units, async unit => unit with { Image = await Image(unit.Image), Model = await Model(unit.Model) }),
+            Cards = await Map(package.Cards, async card => card with { Image = await Image(card.Image) }),
+            Tokens = await Map(package.Tokens, async token => token with { Image = await Image(token.Image), Model = await Model(token.Model) }),
+            Tiles = await Map(package.Tiles, async tile => tile with { AssetId = await RequiredImage(tile.AssetId) }),
+            Maps = await Map(package.Maps, async map => map with
+            {
+                Images = await Map(map.Images, async image => image with { AssetId = await RequiredImage(image.AssetId) }),
+                Background = map.Background is { } background ? background with { AssetId = await RequiredImage(background.AssetId) } : null
+            }),
+            Storybooks = await Map(package.Storybooks, async book => book with
+            {
+                Background = await Image(book.Background),
+                Sides = new(await Side(book.Sides.P1), await Side(book.Sides.P2))
+            })
+        };
     }
 
     internal static async Task<byte[]> Read(Stream stream, long length, int maxBytes, CancellationToken cancellationToken)

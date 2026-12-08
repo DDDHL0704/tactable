@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using Tactable.Server.Content;
+using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Table;
 
@@ -37,6 +38,7 @@ internal sealed record RoomState(
 
     public string? CampaignId { get; init; }
     public string? CampaignTaskStatus { get; init; }
+    public string? MissionId { get; init; }
     public long Seq { get; init; }
     public List<LogEntry> Log { get; init; } = [];
     public List<ChatEntry> Chat { get; init; } = [];
@@ -57,7 +59,7 @@ internal sealed record RoomState(
             pair.Value.Nickname,
             pair.Value.PlayerId is { } player && connected.Contains(player)));
 
-    public static RoomState Create(CreateRoom request, PackageDef package, ScenarioDef scenario, string code)
+    public static RoomState Create(CreateRoom request, PackageDef package, ScenarioDef scenario, string code, CampaignStory? story)
     {
         var campaign = request.Mode == "campaign";
         var definitions = package.Tokens.ToDictionary(token => token.Id);
@@ -65,7 +67,7 @@ internal sealed record RoomState(
         {
             Zones = CreateZones(),
             Trackers = ModePreset.Trackers(request.Mode),
-            Tokens = scenario.Tokens.Select(token =>
+            Tokens = scenario.Tokens.Where(PackageEndpoints.IsPublicToken).Select(token =>
             {
                 var definition = definitions[token.DefId];
                 var label = ContentName.Display(definition.Name, definition.NameZh);
@@ -76,11 +78,12 @@ internal sealed record RoomState(
         return new(NewId(), code, request.Name.Trim(), request.Mode, package, scenario.Id, DateTimeOffset.UtcNow,
             new()
             {
-                ["p1"] = new(campaign ? "指挥官" : "红方"),
-                ["p2"] = new(campaign ? "英雄方" : "蓝方")
+                ["p1"] = new(story is null ? campaign ? "指挥官" : "红方" : ContentName.Display(story.Book.Sides.P1.Name, story.Book.Sides.P1.NameZh)),
+                ["p2"] = new(story is null ? campaign ? "英雄方" : "蓝方" : ContentName.Display(story.Book.Sides.P2.Name, story.Book.Sides.P2.NameZh))
             }, board)
         {
             CampaignId = request.CampaignId,
+            MissionId = story is null ? null : request.MissionId,
             CampaignTaskStatus = request.CampaignId is null ? null : ActiveTask
         };
     }
@@ -94,7 +97,7 @@ internal sealed record RoomState(
     public static string NewId() => Guid.NewGuid().ToString("N");
 }
 
-internal sealed record CreateRoom(string Name, string Mode, string PackageId, string ScenarioId, string? CampaignId = null);
+internal sealed record CreateRoom(string Name, string Mode, string? PackageId, string? ScenarioId, string? CampaignId = null, string? MissionId = null);
 internal sealed record RoomSummary(
     string RoomId, string Code, string Name, string Mode, string PackageId,
     Dictionary<string, SeatView> Seats, DateTimeOffset UpdatedAt,
