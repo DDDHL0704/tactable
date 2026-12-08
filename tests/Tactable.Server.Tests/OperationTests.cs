@@ -76,13 +76,16 @@ public sealed class OperationTests(TactableApp app) : IClassFixture<TactableApp>
         await using var red = new TableSession(app);
         await red.Join(roomId, "小红", "p1", token);
         var created = await red.Apply(new { type = "group.create", unitDefId = demo.Units[0].Id, owner = "p1" }, token);
-        var figureId = created.Figures[0].Id;
+        var figure = created.Figures[0];
+        var figureId = figure.Id;
+        await red.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "自填状态" } }, token);
         var adjusted = await red.Apply(new
         {
-            type = "figure.adjust", figureId, conditionsAdd = new[] { condition.Id }, conditionsRemove = new[] { "自填状态" }
+            type = "figure.adjust", figureId,
+            conditionsAdd = new[] { condition.Id }, conditionsRemove = new[] { "自填状态", "未添加的状态" }
         }, token);
         Assert.Equal(condition.Id, Assert.Single(adjusted.Figures[0].Conditions));
-        Assert.Contains("添加状态 休整，移除状态 自填状态", adjusted.Log[^1].Text);
+        Assert.Equal($"红方 调整 {figure.Label}，添加状态 休整，移除状态 自填状态", adjusted.Log[^1].Text);
 
         var rolled = await red.Apply(new { type = "dice.roll", dice = new[] { die.Id } }, token);
         Assert.Contains("侦察骰 第", rolled.Log[^1].Text);
@@ -95,6 +98,36 @@ public sealed class OperationTests(TactableApp app) : IClassFixture<TactableApp>
         Assert.Equal("红方 从 手牌 移动 1 张牌 到 场上", faceDown.Log[^1].Text);
         var revealed = await red.Apply(new { type = "card.move", cardId, toZoneId = "p1-discard" }, token);
         Assert.Equal("红方 从 场上 移动 口粮 到 弃牌堆", revealed.Log[^1].Text);
+    }
+
+    [Fact]
+    public async Task FigureAdjustmentLogsOnlyChangedValues()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var roomId = await TableSession.Create(http, token);
+        await using var red = new TableSession(app);
+        await red.Join(roomId, "小红", "p1", token);
+        var created = await red.Apply(new { type = "group.create", unitDefId = demo.Units[0].Id, owner = "p1" }, token);
+        var figure = created.Figures[0];
+        var figureId = figure.Id;
+        var logPrefix = $"红方 调整 {figure.Label}";
+
+        var fatigued = await red.Apply(new { type = "figure.adjust", figureId, damage = -1, strain = 1 }, token);
+        Assert.Equal($"{logPrefix}，疲劳 0 → 1", fatigued.Log[^1].Text);
+
+        var wounded = await red.Apply(new { type = "figure.adjust", figureId, flags = new { wounded = true, withdrawn = false } }, token);
+        Assert.Equal($"{logPrefix}，负伤", wounded.Log[^1].Text);
+
+        var withdrawn = await red.Apply(new { type = "figure.adjust", figureId, damage = 2,
+            flags = new { wounded = true, withdrawn = true, marked = true } }, token);
+        Assert.Equal($"{logPrefix}，伤害 0 → 2，退出任务，标记 marked=True", withdrawn.Log[^1].Text);
+
+        var restored = await red.Apply(new { type = "figure.adjust", figureId,
+            flags = new { wounded = false, withdrawn = false, marked = true } }, token);
+        Assert.Equal($"{logPrefix}，取消负伤，取消退出任务", restored.Log[^1].Text);
     }
 
     [Fact]
