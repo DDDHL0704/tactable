@@ -152,6 +152,16 @@
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
 - `surges` 是该单位可花涌动买的效果，`cost` 是花几点涌动；带数值的字段会进攻击修正，只有 `text` 的只记日志。
 
+### 完整内容包导出
+
+在服务器上运行以下命令导出已保存的内容包。ZIP 包含完整的 `package.json` 和引用的资源，可通过 `POST /api/packages/import` 重新导入。
+
+```sh
+dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
+```
+
+普通 JSON PUT 保留已导入的故事书，以及剧本场景的剧本、备注和初始标记。需要改这些内容时导出 ZIP，修改后重新导入。
+
 ### 模型约定
 
 - `units[].model` 和 `tokens[].model` 是可选的 GLB 2.0 资源编号，用法和 `image` 一样。缺省或为 `null` 时 GET 省略该字段。ZIP 包里使用 `assets/` 下的相对路径。贴图嵌在 GLB 内，最长边 1024 像素。

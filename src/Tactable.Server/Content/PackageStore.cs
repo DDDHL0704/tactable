@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
 using Tactable.Server.Storage;
 
 namespace Tactable.Server.Content;
@@ -30,7 +31,13 @@ internal sealed class PackageStore(Database database)
     public PackageDef? Get(string id)
     {
         using var connection = database.Open();
+        return Get(connection, id);
+    }
+
+    private static PackageDef? Get(SqliteConnection connection, string id, SqliteTransaction? transaction = null)
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT document FROM packages WHERE id = $id";
         command.Parameters.AddWithValue("$id", id);
         return command.ExecuteScalar() is string json
@@ -38,10 +45,38 @@ internal sealed class PackageStore(Database database)
             : null;
     }
 
+    public void SavePublicEdit(PackageDef package)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var previous = Get(connection, package.Id, transaction);
+        // 编辑器保存的是公开版本。剧本场景的布置和正文由 ZIP 更新。
+        PackageValidation.Require(package.Scenarios is not null, "内容包缺少场景列表");
+        var scripts = (previous?.Scenarios ?? []).Where(scenario => scenario.Script is not null).ToDictionary(scenario => scenario.Id);
+        PackageValidation.Require(scripts.Keys.All(id => package.Scenarios!.Any(scenario => scenario?.Id == id)),
+            "含剧本的场景只能通过 ZIP 移除");
+        package = package with
+        {
+            Storybooks = previous?.Storybooks ?? [],
+            Scenarios = package.Scenarios!.Select(scenario => scenario is not null && scripts.TryGetValue(scenario.Id ?? "", out var saved)
+                ? scenario with { Script = saved.Script, Notes = saved.Notes, Tokens = saved.Tokens }
+                : scenario is null ? null! : scenario with { Script = null }).ToArray()
+        };
+        PackageValidation.Validate(package);
+        Save(connection, package, seed: false, transaction);
+        transaction.Commit();
+    }
+
     public void Save(PackageDef package, bool seed = false)
     {
         using var connection = database.Open();
+        Save(connection, package, seed);
+    }
+
+    private static void Save(SqliteConnection connection, PackageDef package, bool seed, SqliteTransaction? transaction = null)
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO packages (id, name, version, document) VALUES ($id, $name, $version, $document)
             ON CONFLICT (id)

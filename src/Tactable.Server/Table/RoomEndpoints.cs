@@ -8,11 +8,11 @@ internal static class RoomEndpoints
     public static void MapRoomEndpoints(this WebApplication app)
     {
         app.MapGet("/api/rooms", (RoomService rooms) => rooms.List());
-        app.MapPost("/api/rooms", async (CreateRoom request, RoomService rooms) =>
+        app.MapPost("/api/rooms", async (CreateRoom request, HttpRequest http, RoomService rooms) =>
         {
             try
             {
-                var room = await rooms.Create(request);
+                var room = await rooms.Create(request, CampaignEndpoints.Player(http));
                 return Results.Ok(new { room.RoomId, room.Code });
             }
             catch (CampaignException exception)
@@ -24,7 +24,16 @@ internal static class RoomEndpoints
                 return Results.BadRequest(new { error = exception.Message });
             }
         });
-        app.MapPost("/api/rooms/{roomId}/archive", async (string roomId, RoomService rooms) =>
-            await rooms.Archive(roomId) ? Results.NoContent() : Results.NotFound());
+        app.MapPost("/api/rooms/{roomId}/archive", async (string roomId, HttpRequest http, RoomService rooms) =>
+        {
+            try
+            {
+                return await rooms.Archive(roomId, CampaignEndpoints.Player(http)) ? Results.NoContent() : Results.NotFound();
+            }
+            catch (CampaignException exception)
+            {
+                return CampaignEndpoints.Error(exception);
+            }
+        });
     }
 }

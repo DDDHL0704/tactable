@@ -1,0 +1,103 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Tactable.Server.Stories;
+
+public sealed record StoryText(string Text, string? TextZh);
+public sealed record StorySides(StorySide P1, StorySide P2);
+public sealed record StorySide(string Name, string? NameZh, string? Color, string? Emblem, string? Background);
+public sealed record StoryOpening(StoryText Text, Reward[]? Rewards);
+public sealed record StoryMission(string Id, string ScenarioId, string Kind);
+public sealed record Storybook(
+    string Id, string Name, string? NameZh, StoryText Intro, StorySides Sides,
+    string? Background, StoryMission[] Missions, StoryFlow? Flow, StoryOpening? Opening)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryFlow? Flow { get; init; } = Flow;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryOpening? Opening { get; init; } = Opening;
+}
+public sealed record StoryFlow(string Start, StoryStep[] Steps);
+public sealed record StoryStep(
+    string Id, string Kind, string? MissionId, string[]? MissionIds, string? ChooseBy, int? ThreatLevel,
+    StoryText? After, string? Next, Dictionary<string, StoryRoute>? ByResult);
+public sealed record StoryRoute(string? Next, string[]? Forced, StoryText? Epilogue, Reward[]? Rewards, string? CampaignWinner);
+
+public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh);
+public sealed record MissionScript(
+    StoryText Briefing, Objective[] Objectives, StoryRegion[]? Regions, StoryDoor[]? Doors, StorySetup? Setup,
+    StoryEventDef[] Events, StoryResultDef[] Results, Reward[]? Rewards);
+public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][] Cells, StoryDeployment? Deployment);
+public sealed record StoryDeployment(string Seat, bool Active);
+public sealed record StoryDoor(string Id, string[] EdgeIds);
+public sealed record StorySetup(
+    StoryGroup[] Groups, int? OpenGroupCount, int? Round, StoryTracker[]? Trackers,
+    StoryAction[]? Actions, StoryText? Instructions);
+public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool Reserve, string? RegionId, int[][]? Cells);
+public sealed record StoryTracker(string Id, string Name, string? NameZh, string? Owner, int Value);
+public sealed record StoryEventDef(
+    string Id, string Name, string? NameZh, StoryCondition When, string? Repeat, string? Mode,
+    string? Audience, StoryText? Story, StoryText? Hint, StoryAction[]? Actions);
+public sealed record StoryResultDef(string Id, StoryCondition When, string? Mode, string? Winner, StoryText Story, Reward[]? Rewards);
+
+public sealed record StoryCondition(string Type)
+{
+    public StoryCondition[]? Conditions { get; init; }
+    public StoryCondition? Condition { get; init; }
+    public string? Timing { get; init; }
+    public int[]? Rounds { get; init; }
+    public string? DoorId { get; init; }
+    public string? State { get; init; }
+    public int? Count { get; init; }
+    public string[]? Refs { get; init; }
+    public string? Reason { get; init; }
+    public string? Seat { get; init; }
+    public int? MinCount { get; init; }
+    public FigureSelector? Selector { get; init; }
+    public string? RegionId { get; init; }
+    public string? Id { get; init; }
+    public string? Op { get; init; }
+    public int? Value { get; init; }
+    public string? EventId { get; init; }
+    public string? ResultId { get; init; }
+    public string? StorybookId { get; init; }
+}
+
+public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDefId, string? Seat, bool? Heroes, string? Match);
+
+public sealed record StoryAction(string Type)
+{
+    public string? GroupRef { get; init; }
+    public string? RegionId { get; init; }
+    public int[][]? Cells { get; init; }
+    public bool? Active { get; init; }
+    public string? Ref { get; init; }
+    public string? DefId { get; init; }
+    public int? X { get; init; }
+    public int? Y { get; init; }
+    public bool? FaceUp { get; init; }
+    public string? Audience { get; init; }
+    public string? Reason { get; init; }
+    public string? DoorId { get; init; }
+    public string? State { get; init; }
+    public string? Id { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Value { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Delta { get; init; }
+    public int? Index { get; init; }
+    public int? Damage { get; init; }
+    public int? Strain { get; init; }
+    public string[]? ConditionsAdd { get; init; }
+    public string[]? ConditionsRemove { get; init; }
+    public bool? Activated { get; init; }
+    public Objective? Objective { get; init; }
+    public string? ObjectiveId { get; init; }
+    public string? EventId { get; init; }
+    public string? ResultId { get; init; }
+}
+
+public sealed record Reward(
+    string Seat, string Kind, string Name, string? NameZh, int? Amount, string? Unit, string? TrackerId, int? Step,
+    string? CardDefId, string? Group, StoryCondition? When, string? Text, string? TextZh);
