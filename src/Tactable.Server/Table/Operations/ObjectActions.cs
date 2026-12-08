@@ -80,11 +80,11 @@ internal sealed partial class BoardActions
         static bool Occupies(FigureView figure, Cell cell) => !figure.Defeated && figure.X is { } x && figure.Y is { } y
             && cell.X >= x && cell.X - x < figure.W && cell.Y >= y && cell.Y - y < figure.H;
 
-        if (!ranged && adjacent.Any(cell => Occupies(attacker, cell)))
-            return new(1, true, false);
+        // 和门共边时直接测门，避免按同格目标测出距离 0 且无视线。
+        if (adjacent.Any(cell => Occupies(attacker, cell)))
+            return new(1, true, ranged);
         var from = MeasureTarget.ForFigure(attacker.Id);
-        var nearest = adjacent.Where(cell => !board.Figures.Any(figure => Occupies(figure, cell)))
-            .Select(cell => geometry.Measure(from, MeasureTarget.At(cell)))
+        var nearest = adjacent.Select(cell => geometry.Measure(from, MeasureTarget.At(cell), ignoreTargetCellOccupants: true))
             .Where(result => result.Los && result.Distance is not null)
             .OrderBy(result => result.Distance).FirstOrDefault();
         return new(nearest?.Distance, nearest is not null, ranged);

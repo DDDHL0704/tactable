@@ -1,9 +1,47 @@
 using System.Text.Json.Nodes;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 
 public sealed class AttackableObjectsTests
 {
+    [Theory]
+    [InlineData("melee", 5, null, 1)]
+    [InlineData("ranged", 5, null, 1)]
+    [InlineData("ranged", 4, null, 1)]
+    [InlineData("ranged", 4, 5, 1)]
+    [InlineData("ranged", 3, 4, null)]
+    public async Task DoorAttackMeasuresFromAttackerToDoor(string attackType, int attackerX, int? otherX, int? distance)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+        unit["attack"]!["type"] = attackType;
+        package["scenarios"]![0]!["script"]!["doors"] = JsonNode.Parse("""
+            [{"id":"north","edgeIds":["v:6,4"],"attackable":{"health":2}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "英雄", token);
+        var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var figures = view.Figures.Where(figure => figure.Owner == "p2").ToArray();
+        var attackerFigureId = figures[0].Id;
+        await hero.Apply(new { type = "figure.move", figureId = attackerFigureId, x = attackerX, y = 4 }, token);
+        if (otherX is { } x)
+            await hero.Apply(new { type = "figure.move", figureId = figures[1].Id, x, y = 4 }, token);
+
+        view = await hero.Apply(new { type = "attack.roll", attackerFigureId, target = new { kind = "door", id = "north" },
+            attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        Assert.Equal(new AttackMeasure(distance, distance.HasValue, attackType == "ranged"),
+            Assert.Single(view.Rolls).Measure);
+    }
+
     [Fact]
     public async Task LockedDoorTakesDamageAndOnlyExplicitDestructionOpensIt()
     {
