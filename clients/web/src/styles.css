@@ -339,6 +339,46 @@ select {
 .conn.offline {
   background: var(--danger);
 }
+/* 断线时桌面锁住变暗，加一句说明。一闪就好的短断线不打扰：都推迟一点才出现。 */
+.table[inert] {
+  animation: conn-dim 0.3s 0.8s both;
+}
+@keyframes conn-dim {
+  to {
+    filter: saturate(0.4) brightness(0.7);
+  }
+}
+/* 放在屏幕正中：桌面这时锁着，挡住也无妨，也不和棋盘顶上的报错条撞在一起。 */
+.conn-note {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 50;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  animation: conn-show 0.2s 0.8s both;
+}
+@keyframes conn-show {
+  from {
+    opacity: 0;
+  }
+}
+.conn-note.refused {
+  border-color: var(--danger);
+  animation: none;
+}
+.center-note > .conn-note {
+  position: static;
+  transform: none;
+}
+.conn-note a {
+  margin-left: 14px;
+  color: var(--accent);
+}
 .round-box {
   white-space: nowrap;
   display: inline-flex;

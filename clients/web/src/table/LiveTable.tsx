@@ -12,6 +12,8 @@ export function LiveTable({ roomId }: { roomId: string }) {
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [failure, setFailure] = useState<string | null>(null);
+  /** 进房被服务器拒绝的原因（房间已归档等），这时不再重连。 */
+  const [refused, setRefused] = useState<string | null>(null);
   const [pings, setPings] = useState<Ping[]>([]);
   const clientRef = useRef<TableClient | null>(null);
 
@@ -20,18 +22,18 @@ export function LiveTable({ roomId }: { roomId: string }) {
     const client = new TableClient(roomId, playerId, nickname || "玩家");
     clientRef.current = client;
     const offView = client.onView(setView);
-    const offState = client.onState(setConnection);
+    const offState = client.onState((s) => {
+      setConnection(s);
+      setRefused(client.failure);
+    });
     let pingId = 0;
     const offPing = client.onPing((p) => {
       const id = ++pingId;
       setPings((list) => [...list, { id, ...p }]);
       setTimeout(() => setPings((list) => list.filter((x) => x.id !== id)), 2200);
     });
-    // 开发模式下 effect 会先挂载再卸载一次，被卸载掉的那次连接报的错不用管。
-    let alive = true;
-    client.start().catch((e) => alive && setFailure(e instanceof Error ? e.message : String(e)));
+    client.start();
     return () => {
-      alive = false;
       offView();
       offState();
       offPing();
@@ -46,7 +48,8 @@ export function LiveTable({ roomId }: { roomId: string }) {
   }, [packageId]);
 
   if (failure) return <div className="center-note">{failure}</div>;
-  if (!view || !pkg) return <div className="center-note muted">连接中…</div>;
+  if (!view && refused) return <div className="center-note"><Refused reason={refused} /></div>;
+  if (!view || !pkg) return <div className="center-note muted">{connection === "reconnecting" ? "连不上服务器，正在重试…" : "连接中…"}</div>;
 
   const client = clientRef.current!;
   const actions: TableActions = {
@@ -57,5 +60,24 @@ export function LiveTable({ roomId }: { roomId: string }) {
     ping: (x, y) => void client.ping(x, y),
     chat: (text) => void client.chat(text),
   };
-  return <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} />;
+  return (
+    <>
+      <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} />
+      {refused ? (
+        <Refused reason={refused} />
+      ) : (
+        connection !== "online" && <div className="conn-note">连接断开，正在重新连接…</div>
+      )}
+    </>
+  );
+}
+
+/** 进不了房间（房间已归档、身份无效）：说明原因，给回大厅的路。 */
+function Refused({ reason }: { reason: string }) {
+  return (
+    <div className="conn-note refused" role="alert">
+      {reason}
+      <a href="#/">回大厅</a>
+    </div>
+  );
 }
