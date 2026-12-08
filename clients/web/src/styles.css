@@ -808,13 +808,61 @@ select {
   font-size: 11px;
   line-height: 1.3;
 }
-.card-peek {
+/* 悬停放大层：卡牌或单位图在上，中文译文在下 */
+.peek {
   position: fixed;
   z-index: 50;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+.card-peek {
   padding: 30px 14px 14px;
   border-radius: 12px;
-  pointer-events: none;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
+}
+.unit-peek {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--float-line);
+  border-top: 3px solid var(--seat);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
+  background: var(--panel-2);
+}
+.unit-peek img {
+  display: block;
+  width: 100%;
+}
+.peek-zh {
+  padding: 10px 12px 11px;
+  border-radius: 10px;
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  box-shadow: var(--float-shadow);
+}
+.peek-zh header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.peek-zh strong {
+  font-family: var(--font-display);
+  font-size: 15px;
+}
+.peek-zh small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.peek-zh p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-2);
+  white-space: pre-line;
+}
+.peek-zh header + p {
+  margin-top: 6px;
 }
 .card-peek .mini-cost {
   top: 8px;

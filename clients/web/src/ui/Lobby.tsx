@@ -3,6 +3,7 @@ import { api } from "../api/rest";
 import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { getIdentity, setNickname } from "../identity";
+import { origName, zhName } from "../table/labels";
 import { MapThumb } from "../table/MapThumb";
 
 const modeText: Record<Mode, string> = { skirmish: "遭遇战", campaign: "战役" };
@@ -11,6 +12,10 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   const [nickname, setNick] = useState(getIdentity().nickname);
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
   const [packages, setPackages] = useState<PackageSummary[]>([]);
+  const packageName = (id: string) => {
+    const p = packages.find((x) => x.id === id);
+    return p ? zhName(p) : id;
+  };
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -69,7 +74,7 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
                     <a href={`#/campaign/${encodeURIComponent(c.id)}`}>
                       <strong>{c.name}</strong>
                       {c.activeRoomId && <span className="cp-live" title="任务进行中" />}
-                      <span className="muted">{packages.find((p) => p.id === c.packageId)?.name}</span>
+                      <span className="muted">{packageName(c.packageId)}</span>
                     </a>
                   </li>
                 ))}
@@ -83,7 +88,7 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
               {packages.map((p) => (
                 <li key={p.id}>
                   <a href={`#/content/${encodeURIComponent(p.id)}`}>
-                    <strong>{p.name}</strong>
+                    <strong title={origName(p)}>{zhName(p)}</strong>
                     <span className="muted">v{p.version}</span>
                   </a>
                 </li>
@@ -119,8 +124,8 @@ function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFa
       {packages.length > 1 && (
         <select value={packageId} onChange={(e) => setPackageId(e.target.value)}>
           {packages.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
+            <option key={p.id} value={p.id} title={origName(p)}>
+              {zhName(p)}
             </option>
           ))}
         </select>
@@ -198,8 +203,8 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
       {packages.length > 1 && (
         <select value={packageId} onChange={(e) => setPackageId(e.target.value)}>
           {packages.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
+            <option key={p.id} value={p.id} title={origName(p)}>
+              {zhName(p)}
             </option>
           ))}
         </select>
@@ -207,8 +212,8 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
       {pkg && (
         <select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)}>
           {pkg.scenarios.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
+            <option key={s.id} value={s.id} title={origName(s)}>
+              {zhName(s)}
             </option>
           ))}
         </select>

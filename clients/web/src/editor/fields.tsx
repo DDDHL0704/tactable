@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { DieDef } from "../api/types";
+import { zhName } from "../table/labels";
 
 /** 整数输入：清空时先不改值，离开输入框再恢复显示。 */
 export function Num(p: { value: number; onChange: (v: number) => void; min?: number; max?: number; title?: string; wide?: boolean }) {
@@ -53,7 +54,7 @@ export function DicePicker({ dice, value, onChange }: { dice: DieDef[]; value: s
           const d = byId.get(id);
           return (
             <button key={i} className="die-chip" style={{ ["--die" as string]: d?.color ?? "#888" }} title="去掉" onClick={() => onChange(value.filter((_, j) => j !== i))}>
-              {d?.name ?? id}
+              {d ? zhName(d) : id}
             </button>
           );
         })}
@@ -61,7 +62,7 @@ export function DicePicker({ dice, value, onChange }: { dice: DieDef[]; value: s
       <div className="dice-options">
         {dice.map((d) => (
           <button key={d.id} className="die-add" style={{ ["--die" as string]: d.color }} onClick={() => onChange([...value, d.id])}>
-            +{d.name}
+            +{zhName(d)}
           </button>
         ))}
       </div>
@@ -93,5 +94,18 @@ export function ImageBox(p: { assetId: string | null | undefined; onReplace: (fi
         }}
       />
     </div>
+  );
+}
+
+/**
+ * 中文名、中文说明的输入框。清空就存成 null（后端返回时省略这个字段），
+ * 前端显示时有中文用中文、没中文用原名。
+ */
+export function ZhInput({ value, onChange, area, placeholder, className }: { value?: string | null; onChange: (v: string | null) => void; area?: boolean; placeholder?: string; className?: string }) {
+  const set = (v: string) => onChange(v.trim() ? v : null);
+  return area ? (
+    <textarea className={className} placeholder={placeholder ?? "中文说明"} rows={3} value={value ?? ""} onChange={(e) => set(e.target.value)} />
+  ) : (
+    <input className={className ?? "ed-zh"} placeholder={placeholder ?? "中文名"} value={value ?? ""} onChange={(e) => set(e.target.value)} />
   );
 }

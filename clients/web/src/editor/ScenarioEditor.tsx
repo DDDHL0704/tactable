@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, ScenarioDef, Seat } from "../api/types";
+import { origName, zhName } from "../table/labels";
 import { CELL, Edges, Terrain, TerrainMarks, TileImage } from "../table/MapView";
 import { Canvas, GridLines, VoidMask, type Pt } from "./Canvas";
-import { Seg } from "./fields";
+import { Seg, ZhInput } from "./fields";
 
 type Tool = "token" | Seat;
 const zoneName: Record<Seat, string> = { p1: "红方部署区", p2: "蓝方部署区" };
@@ -50,11 +51,12 @@ export function ScenarioEditor({ scenario, pkg, onChange }: { scenario: Scenario
     <div className="map-editor">
       <div className="me-bar">
         <input className="ed-title" value={scenario.name} onChange={(e) => onChange({ ...scenario, name: e.target.value })} />
+        <ZhInput value={scenario.nameZh} onChange={(v) => onChange({ ...scenario, nameZh: v })} />
         {pkg.maps.length > 1 && (
           <select value={map.id} onChange={(e) => onChange({ ...scenario, mapId: e.target.value, tokens: [], zones: [] })}>
             {pkg.maps.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
+              <option key={m.id} value={m.id} title={origName(m)}>
+                {zhName(m)}
               </option>
             ))}
           </select>
@@ -76,9 +78,9 @@ export function ScenarioEditor({ scenario, pkg, onChange }: { scenario: Scenario
             {pkg.tokens.map((t) => (
               <button key={t.id} className={t.id === tokenId ? "me-token on" : "me-token"} onClick={() => setTokenId(t.id)}>
                 <span className="ed-thumb" style={{ ["--c" as string]: t.color ?? undefined }}>
-                  {t.image ? <img src={assetUrl(t.image)} alt="" loading="lazy" /> : t.name.slice(0, 1)}
+                  {t.image ? <img src={assetUrl(t.image)} alt="" loading="lazy" /> : zhName(t).slice(0, 1)}
                 </span>
-                {t.name}
+                <span title={origName(t)}>{zhName(t)}</span>
               </button>
             ))}
           </aside>
@@ -126,7 +128,7 @@ export function ScenarioEditor({ scenario, pkg, onChange }: { scenario: Scenario
                   <image href={assetUrl(def.image)} x={cx - 12} y={cy - 12} width={24} height={24} clipPath="url(#clip-disc)" />
                 ) : (
                   <text x={cx} y={cy + 4.5}>
-                    {def?.name.slice(0, 1) ?? "?"}
+                    {def ? zhName(def).slice(0, 1) : "?"}
                   </text>
                 )}
               </g>
