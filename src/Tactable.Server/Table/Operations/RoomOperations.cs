@@ -133,7 +133,7 @@ internal sealed partial class RoomService
             return (text, null);
         }
 
-        string? audience = null;
+        var audience = StoryTargetAudience(board, type, input, seat);
         string? tokenTarget = null;
         string? reason = null;
         if (board.Story is { } story && type is "token.move" or "token.flip" or "token.remove")
@@ -153,6 +153,35 @@ internal sealed partial class RoomService
             audience = "p1";
         engine?.AfterOperation(room.Board, seat, tokenTarget, reason);
         return (description, audience);
+    }
+
+    private static string? StoryTargetAudience(BoardState board, string type, OperationInput input, string seat)
+    {
+        if (board.Story?.UnrevealedReserveGroups.Count is not > 0)
+            return null;
+
+        string? kind = null;
+        if (type is "group.remove" or "group.setActivated" && !StoryVisibility.CanSeeGroup(board, input.Text("groupId"), null))
+            kind = "部署组";
+        if (type is "figure.move" or "figure.adjust" or "figure.defeat" or "figure.restore"
+            && !StoryVisibility.CanSeeFigure(board, input.Text("figureId"), null))
+            kind = "棋子";
+        if (type == "attack.roll" && (!StoryVisibility.CanSeeFigure(board, input.Text("attackerFigureId"), null)
+            || !StoryVisibility.CanSeeFigure(board, input.Text("targetFigureId"), null)))
+            kind = "棋子";
+        if (type.StartsWith("roll.", StringComparison.Ordinal) || type == "attack.apply")
+        {
+            var roll = board.Rolls.Find(roll => roll.Id == input.Text("rollId"));
+            if (roll is not null && (roll.AttackerFigureId is { } attacker && !StoryVisibility.CanSeeFigure(board, attacker, null)
+                || roll.TargetFigureId is { } target && !StoryVisibility.CanSeeFigure(board, target, null)))
+                kind = "掷骰";
+        }
+
+        if (kind is null)
+            return null;
+        if (seat != "p1")
+            throw new OperationError($"找不到{kind}");
+        return "p1";
     }
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,

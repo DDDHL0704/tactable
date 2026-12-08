@@ -353,12 +353,6 @@ type CampaignTask = {
 - 任一座玩家可提交双方的完整 `sides`。结算用一笔 SQLite 事务写入任务记录、保存双方新资料、清除 `activeRoomId` 并将房间标记为已结算。结算记一条桌面日志并递增 `seq`。已结算房间退出活跃列表，当前连接收到最终 `View`，归档前仍可回看桌面。
 - 玩家也可以直接归档进行中的任务房间。服务器记录一次 `abandoned` 任务，`before` 和 `after` 都是任务开始时的资料，并释放存档的活跃房间。
 
-### 剧本房间结算
-
-- 剧本房间在任务结束时显示 `story.result.rewardPreview`。它包含可以提交给结算操作的 `sides` 和说明文本数组 `notes`。结果的 `after` 是节点的整备提示，`epilogue` 是实际结果路线的尾声。
-- 第一个任务的 `story.opening` 显示故事书的开场。开场奖励计入第一次确认结算。放弃任务后重开时仍显示开场。
-- 候选任务登记取提交列表与当前可选支线的交集。强制任务打完后继续原路线，最后一个任务结算后显示战役胜方。
-
 ### 军队和卡组方案
 
 ```json
@@ -513,12 +507,12 @@ type StoryResultDef = {
 | `token.interact` | 标记物已揭示给本座位且棋子属于该座位 | `tokenId, figureId`。记下互动对象、座位和棋子，供条件匹配。玩家确定行动是否合规。 |
 | `story.end` | 指挥官方 | `resultId`。按当前任务的指定结束结果收场，便于人工裁定。 |
 
-`token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，省略当 `removed`。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。
+`token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，省略当 `removed`。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
 
-`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是可公开的动作摘要。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。`result` 在结束时才出现，带 `id, winner, story, epilogue?, rewardPreview?`。
+`TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是可公开的动作摘要。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
 - 只有绑定在本存档 `p1` 的连接收到当前任务的完整 `script` 和 `pending: [{id, title, hint}]`。英雄方收到公开或已向自己揭示的事件、剧本文字、目标、结果和候选任务。未部署的预备组、暗面朝上标记物的正面也只发给指挥官方。未入座连接只获公开信息。桌面、日志、错误和推送都按同一可见范围处理。
-- 普通内容包 GET 发送书的目录字段和主题图片，省略书的 `flow` 和场景的 `script`。地图、场景备注和初始布置沿用现有公开字段。完整剧本随内容包 ZIP 导入和导出。首版编辑器不编辑剧本。
+- 普通内容包 GET 发送书的目录字段和主题图片，省略书的 `flow` 和场景的 `script`。地图、场景备注和公开初始布置沿用现有字段。暗面初始标记的 `defId` 为空，格子和朝向仍公开。完整剧本随内容包 ZIP 导入和导出。首版编辑器不编辑剧本。
 
 ### 存档和奖励预填
 
@@ -527,7 +521,7 @@ type StoryResultDef = {
 - `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
 - `PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
 - `Reward` 为 `{seat, kind: "value" | "item" | "note", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, group?, when?, text?, textZh?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。物品引用已有卡定义。需要选接收者或产生延后效果时用 `note`，待玩家确认。
-- 结束时服务器按当前快照计算通用奖励、结果奖励及实际尾声的增加值，生成 `rewardPreview: {sides, notes}`，其中 `sides` 是可直接编辑的双方结算后资料。重复推送仍发同一份预填。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。跳过剧本的普通战役继续用第 10 节的手动结算。
+- 结束时服务器按当前快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes}`，其中 `sides` 是可直接编辑的双方结算后资料，`notes` 是说明文本数组。重复推送仍发同一份预填。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。跳过剧本的普通战役继续用第 10 节的手动结算。
 
 ### 示例
 

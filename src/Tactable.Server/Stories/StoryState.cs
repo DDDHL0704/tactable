@@ -5,6 +5,7 @@ namespace Tactable.Server.Stories;
 internal sealed record StoryState(string StorybookId, string MissionId, int MissionNo)
 {
     public Dictionary<string, string> Groups { get; init; } = [];
+    public Dictionary<string, string[]> UnrevealedReserveGroups { get; init; } = [];
     public HashSet<string> HeroGroups { get; init; } = [];
     public Dictionary<string, StoryToken> Tokens { get; init; } = [];
     public HashSet<string> ActiveRegions { get; init; } = [];
