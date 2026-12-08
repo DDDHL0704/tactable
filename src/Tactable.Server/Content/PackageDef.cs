@@ -80,7 +80,11 @@ public sealed record CardDef(
     public CardPreparation? Preparation { get; init; }
 }
 
-public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string? AgendaKind, string? MissionId);
+public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string? AgendaKind, string? MissionId)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DeploymentOnly { get; init; }
+}
 
 public sealed record AttackableDef(int Health);
 
