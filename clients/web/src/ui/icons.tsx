@@ -55,3 +55,12 @@ export const IconShuffle = ({ size }: P) => (
     <path d="m12 2.5 2 2-2 2M12 9.5l2 2-2 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+
+/** 复位视角：一个准星。 */
+export const IconRecenter = ({ size }: P) => (
+  <svg {...box(size)}>
+    <circle cx="8" cy="8" r="4.2" stroke="currentColor" strokeWidth="1.5" />
+    <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+    <path d="M8 1.5v2.3M8 12.2v2.3M1.5 8h2.3M12.2 8h2.3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+  </svg>
+);

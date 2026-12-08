@@ -374,6 +374,49 @@ textarea {
     linear-gradient(to bottom, rgba(232, 177, 74, 0.75) 1px, transparent 1px);
   box-shadow: inset -1px -1px 0 rgba(232, 177, 74, 0.75);
 }
+/* 左栏：图在上，3D 模型在下。 */
+.ed-media {
+  display: grid;
+  gap: 12px;
+}
+.ed-model-view {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, #1c222b, #0f1115 70%);
+  border: 1px solid var(--line-2);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ed-model-view canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+.ed-model-tools {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ed-model-tools button {
+  flex: 1;
+}
+.ed-model-add {
+  width: 100%;
+  height: 40px;
+  border: 1px dashed var(--line-2);
+  background: transparent;
+  color: var(--muted);
+}
+.ed-model-add:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
 .ed-form.tile .ed-image img {
   object-fit: fill;
 }

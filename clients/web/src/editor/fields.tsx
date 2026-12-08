@@ -1,7 +1,9 @@
-import { useRef, type ReactNode } from "react";
+import { lazy, Suspense, useRef, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { DieDef } from "../api/types";
 import { zhName } from "../table/labels";
+
+const ModelPreview = lazy(() => import("./ModelPreview"));
 
 /** 整数输入：清空时先不改值，离开输入框再恢复显示。 */
 export function Num(p: { value: number; onChange: (v: number) => void; min?: number; max?: number; title?: string; wide?: boolean }) {
@@ -86,6 +88,53 @@ export function ImageBox(p: { assetId: string | null | undefined; onReplace: (fi
         ref={input}
         type="file"
         accept="image/png,image/jpeg,image/gif,image/webp"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) p.onReplace(f);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * 3D 模型（.glb）：有模型时转着预览，下面换和去掉；没有时只有一个上传按钮。
+ * 预览按桌面同样的规则摆，所以这里看到的大小、朝向就是开局后的样子。
+ */
+export function ModelBox(p: {
+  assetId: string | null | undefined;
+  onReplace: (file: File) => void;
+  onRemove: () => void;
+  w?: number;
+  h?: number;
+  token?: boolean;
+  color: string;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const pick = () => input.current?.click();
+  return (
+    <div className="ed-model">
+      {p.assetId ? (
+        <>
+          <Suspense fallback={<div className="ed-model-view" />}>
+            <ModelPreview assetId={p.assetId} w={p.w ?? 1} h={p.h ?? 1} token={p.token} color={p.color} />
+          </Suspense>
+          <div className="ed-model-tools">
+            <button onClick={pick}>换模型</button>
+            <button onClick={p.onRemove}>去掉</button>
+          </div>
+        </>
+      ) : (
+        <button className="ed-model-add" onClick={pick}>
+          + 3D 模型
+        </button>
+      )}
+      <input
+        ref={input}
+        type="file"
+        accept=".glb,model/gltf-binary"
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
