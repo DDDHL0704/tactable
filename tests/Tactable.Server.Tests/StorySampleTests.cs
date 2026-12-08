@@ -64,6 +64,7 @@ public sealed class StorySampleTests
         if (recover)
         {
             var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+            Assert.Contains(opened.Log, entry => entry.Seq == opened.Seq && entry.Text.Contains("打开北门"));
             Assert.All(opened.Map.Edges.Where(edge => edge.Kind == "door"), edge => Assert.True(edge.Open));
             Assert.DoesNotContain(opened.Story!.Events, item => item.Id == "silent-alarm");
             Assert.Equal(2, opened.Trackers.Single(tracker => tracker.Id == "signal").Value);
@@ -97,6 +98,7 @@ public sealed class StorySampleTests
             {
                 type = "token.interact", tokenId = opened.Tokens.Single(item => item.DefId == "beacon").Id, figureId = scout.Id
             }, token);
+            Assert.Contains(signaled.Log, entry => entry.Seq == signaled.Seq && entry.Text.Contains("拆除北门"));
             Assert.DoesNotContain(signaled.Map.Edges, edge => edge.Kind == "door");
             Assert.DoesNotContain(signaled.Story!.Objectives, item => item.Id == "relay");
             var crate = Assert.Single(signaled.Tokens);

@@ -30,7 +30,8 @@ public sealed class GeometryIntegrationTests(TactableApp app) : IClassFixture<Ta
         var blocked = await red.Invoke<ReachResponse>("QueryReach", [attackerId, 3], token);
         Assert.DoesNotContain(blocked.Cells, cell => cell is { X: 6, Y: 4 });
 
-        await red.Apply(new { type = "door.toggle", edgeId = "v:6,4" }, token);
+        var openView = await red.Apply(new { type = "door.toggle", edgeId = "v:6,4" }, token);
+        Assert.Contains("打开第 5 行第 6、7 列之间的门", openView.Log[^1].Text);
         var opened = await red.Invoke<MeasureResult>("QueryMeasure", [from, to], token);
         Assert.Equal(1, opened.Distance);
         Assert.True(opened.Adjacent);

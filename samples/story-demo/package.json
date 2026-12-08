@@ -64,7 +64,7 @@
           { "id": "entrance", "name": "Entrance", "nameZh": "入口", "cells": [[0, 2], [0, 3]], "deployment": { "seat": "p2", "active": true } },
           { "id": "exit", "name": "Exit", "nameZh": "撤离点", "cells": [[6, 3], [6, 4]] }
         ],
-        "doors": [{ "id": "north", "edgeIds": ["v:3,1", "v:3,2"] }],
+        "doors": [{ "id": "north", "name": "North Door", "nameZh": "北门", "edgeIds": ["v:3,1", "v:3,2"] }],
         "setup": {
           "groups": [
             { "ref": "guard", "unitDefId": "infantry", "seat": "p1", "regionId": "guard-post" },
