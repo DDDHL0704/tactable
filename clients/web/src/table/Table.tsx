@@ -121,6 +121,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     }
   }, [view.seq]);
 
+  // 换图（或撤销换图）后旧地图上的选中、攻击目标都不作数了。
+  const lastMap = useRef(view.map.id);
+  useEffect(() => {
+    if (view.map.id === lastMap.current) return;
+    lastMap.current = view.map.id;
+    setSelectedId(null);
+    setTokenId(null);
+    setTargeting(null);
+  }, [view.map.id]);
+
   const run: Run = async (op) => {
     try {
       const r = await actions.do(op);
