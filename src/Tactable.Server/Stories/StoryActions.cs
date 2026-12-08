@@ -8,7 +8,7 @@ internal sealed partial class StoryEngine
 {
     private StoryLog Apply(StoryAction action, JsonElement mapMoves) => action.Type switch
     {
-        "map.switch" => SwitchMap(action.StageId!, action.Reset == true, mapMoves),
+        "map.switch" => SwitchMap(action, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience),
