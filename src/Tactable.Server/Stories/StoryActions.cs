@@ -107,7 +107,7 @@ internal sealed partial class StoryEngine
         state.Tokens.Add(id, new(reference, audience));
         if (reference is not null)
             state.RemovedTokens.Remove(reference);
-        return new("token.place", $"放置{(faceUp ? label : "暗面标记")}到 ({x},{y})", audience);
+        return new("token.place", $"放置{(faceUp ? label : "暗面标记")}到{CellLabel.For(x, y)}", audience);
     }
 
     private StoryLog ChangeToken(string reference, string action, string? reason)

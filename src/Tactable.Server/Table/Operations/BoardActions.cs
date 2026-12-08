@@ -87,15 +87,18 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var y = input.OptionalInt("y");
         if ((x is null) != (y is null))
             throw new OperationError("横纵坐标必须一起提供");
+        var destination = "到 备战区";
         if (x is { } mapX && y is { } mapY)
+        {
             CheckCell(mapX, mapY);
+            destination = $"到{CellLabel.For(mapX, mapY)}";
+        }
 
-        var destination = x is null ? "备战区" : $"({x},{y})";
         var path = input.Property("path");
         var cost = path.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
             ? "" : $"，花费 {PathCost(path, figure)} 点";
         board.Figures[index] = figure with { X = x, Y = y };
-        return $"移动 {figure.Label} 到 {destination}{cost}";
+        return $"移动 {figure.Label} {destination}{cost}";
     }
 
     private int PathCost(JsonElement path, FigureView figure)
@@ -185,7 +188,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var token = new TokenView(RoomState.NewId(), defId, label, input.OptionalText("color") ?? def?.Color,
             x, y, input.OptionalBool("faceUp") ?? true, Seat(input.OptionalText("owner")));
         board.Tokens.Add(token);
-        return $"放置 {label} 到 ({x},{y})";
+        return $"放置 {label} 到{CellLabel.For(x, y)}";
     }
 
     private string Token(string verb)
@@ -204,7 +207,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         {
             var (x, y) = Cell();
             board.Tokens[index] = token with { X = x, Y = y };
-            return $"移动 {token.Label} 到 ({x},{y})";
+            return $"移动 {token.Label} 到{CellLabel.For(x, y)}";
         }
 
         return $"{verb}标记物 {token.Label}";

@@ -144,7 +144,9 @@ public sealed class StoryMapStageTests
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, cancellation);
         var wide = group.Figures.Single(figure => figure.W == 2).Id;
         var figures = group.Figures.Where(figure => figure.W == 1).Select(figure => figure.Id).ToArray();
-        await officer.Apply(new { type = "figure.move", figureId = wide, x = 6, y = 1 }, cancellation);
+        var wideMoved = await officer.Apply(new { type = "figure.move", figureId = wide, x = 6, y = 1 }, cancellation);
+        Assert.EndsWith($"移动 {group.Figures.Single(figure => figure.Id == wide).Label} 到第 2 行第 7 列",
+            wideMoved.Log[^1].Text);
         await officer.Apply(new { type = "figure.adjust", figureId = wide, damage = 2 }, cancellation);
         await officer.Apply(new { type = "figure.move", figureId = figures[0], x = 1, y = 2 }, cancellation);
         var before = await officer.Apply(new { type = "figure.move", figureId = figures[1], x = 11, y = 7 }, cancellation);
@@ -213,7 +215,8 @@ public sealed class StoryMapStageTests
         Assert.Equal((null, null), Position(switched, figures[1]));
         Assert.DoesNotContain(switched.Tokens, token => token.Id == before.Tokens[0].Id);
         Assert.Contains(before.Tokens[1] with { X = 3, Y = 2 }, switched.Tokens);
-        Assert.Contains(switched.Tokens, token => token.X == 8 && token.Y == 0);
+        var placed = Assert.Single(switched.Tokens, token => token.X == 8 && token.Y == 0);
+        Assert.Contains(switched.Log, entry => entry.Seq == switched.Seq && entry.Text == $"放置{placed.Label}到第 1 行第 9 列");
         Assert.Equal(1, switched.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
         await Reject("找不到门", new { type = "story.trigger", eventId = "inspect" });
