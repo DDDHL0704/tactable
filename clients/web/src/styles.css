@@ -2293,12 +2293,33 @@ a.button.primary {
   text-align: center;
 }
 
-/* ---- 3D 桌面（样机） ---- */
+/* ---- 3D 桌面 ---- */
 
+/* 光标由画布按悬停的东西自己设，这里不跟 2D 的抓手走。 */
+.map-3d,
+.map-3d:active {
+  cursor: default;
+}
 .map-3d canvas {
   display: block;
   width: 100%;
   height: 100%;
+}
+/* 复位视角放右上角，下面留给掷骰和详情面板。 */
+.map-tool {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+}
+.map-tool:hover {
+  color: var(--text);
 }
 .view-switch {
   font: 700 12px/1 var(--font-num);

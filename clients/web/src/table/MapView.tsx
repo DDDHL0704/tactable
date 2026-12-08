@@ -29,6 +29,8 @@ export type MapViewProps = {
   onCellClick: (x: number, y: number, e: { altKey: boolean; shiftKey: boolean }) => void;
   onFigureDrop: (figureId: string, x: number, y: number) => void;
   onTokenDrop: (tokenId: string, x: number, y: number) => void;
+  /** 点门开关门；没入座（或桌面只读）时不传，门就点不动。 */
+  onDoorToggle?: (edgeId: string) => void;
 };
 
 type Drag =

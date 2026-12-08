@@ -43,6 +43,8 @@ export type UnitDef = {
   textZh?: string | null;
   side?: Seat | null;
   image?: string | null;
+  /** 3D 模型（.glb 资源编号），3D 桌面用；没有就在底座上贴单位图。 */
+  model?: string | null;
   figures: number;
   size: { w: number; h: number };
   health: number;
@@ -66,7 +68,7 @@ export type CardDef = {
   textZh?: string | null;
   side?: Seat | null;
 };
-export type TokenDef = { id: string; name: string; nameZh?: string | null; color?: string | null; image?: string | null };
+export type TokenDef = { id: string; name: string; nameZh?: string | null; color?: string | null; image?: string | null; model?: string | null };
 /** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
 export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };
 export type ScenarioDef = {
