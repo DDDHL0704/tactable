@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
-import type { ContentPackage, Op, Plan, Seat, Zone } from "../api/types";
-import { CardFace } from "./CardArea";
+import type { CardDef, ContentPackage, Op, Plan, Seat, Zone } from "../api/types";
+import { CardFace, CardPeek } from "./CardArea";
 
 /** 返回操作是否成功：载入失败时不洗牌、不关窗。 */
 type Run = (op: Op) => Promise<boolean>;
@@ -12,12 +12,16 @@ const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "�
  * 开局方案：挑部署组和卡牌，存成方案（只有自己看得到），放到桌面时由服务器一次载入，
  * 一次撤销就能整批撤掉。点单位或卡加一份，点右上角的数字减一份。
  * 卡有两种放法：洗进牌库（遭遇战的指令卡），或者直接摆到场上（战役的职业卡、物品）。
+ * 战役内容包一方就有几十个牌堆、几百张卡，所以牌堆多于一个时左边列牌堆，一次只看一个。
  */
 export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; play: Zone | null; campaign: boolean; run: Run; onClose: () => void }) {
   const { pkg, seat, deck, play, run, onClose } = p;
-  const units = pkg.units.filter((u) => !u.side || u.side === seat);
+  // 按费用从低到高排：战役里英雄不花费用，排在最前面；同费用按名字排。
+  const units = pkg.units.filter((u) => !u.side || u.side === seat).sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
   const cards = pkg.cards.filter((c) => !c.side || c.side === seat);
-  const decks = [...new Set(cards.map((c) => c.deck))];
+  const decks = [...new Set(cards.map((c) => c.deck))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const [deckOpen, setDeckOpen] = useState(decks[0] ?? "");
+  const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [plan, setPlan] = useState<Plan>(() => blank(pkg.id));
   const [busy, setBusy] = useState(false);
@@ -46,6 +50,8 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
       const rest = p.cards.filter((c) => c.cardDefId !== cardDefId);
       return { ...p, cards: n ? [...rest, { cardDefId, count: n }] : rest };
     });
+  const deckOf = new Map(cards.map((c) => [c.id, c.deck]));
+  const pickedIn = (d: string) => plan.cards.reduce((a, c) => a + (deckOf.get(c.cardDefId) === d ? c.count : 0), 0);
   const totalGroups = plan.groups.reduce((a, g) => a + g.count, 0);
   const totalCards = plan.cards.reduce((a, c) => a + c.count, 0);
   const cost =
@@ -96,9 +102,42 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
     });
   };
 
+  const cardGrid = (d: string) => (
+    <ul className="db-grid">
+      {cards
+        .filter((c) => c.deck === d)
+        .map((c) => {
+          const n = cardCount(c.id);
+          return (
+            <li
+              key={c.id}
+              className={n ? `mini-card ${seat} picked` : `mini-card ${seat}`}
+              onClick={() => addCard(c.id, 1)}
+              onMouseEnter={(e) => setPeek({ def: c, rect: e.currentTarget.getBoundingClientRect() })}
+              onMouseLeave={() => setPeek(null)}
+            >
+              <CardFace def={c} />
+              {n > 0 && (
+                <button
+                  className="db-count"
+                  title="减一张"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    addCard(c.id, -1);
+                  }}
+                >
+                  {n}
+                </button>
+              )}
+            </li>
+          );
+        })}
+    </ul>
+  );
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className={`deck-builder ${seat}`} onClick={(e) => e.stopPropagation()}>
+      <div className={decks.length > 1 ? `deck-builder plan-builder wide ${seat}` : `deck-builder plan-builder ${seat}`} onClick={(e) => e.stopPropagation()}>
         <header className="pb-head">
           {plans.map((p) => (
             <button key={p.id} className={p.id === plan.id ? "pb-tab on" : "pb-tab"} onClick={() => setPlan(p)}>
@@ -118,7 +157,9 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
                 return (
                   <li key={u.id} className={n ? `pb-unit ${seat} picked` : `pb-unit ${seat}`} onClick={() => addGroup(u.id, 1)}>
                     <span className="pb-art">{u.image ? <img src={assetUrl(u.image)} alt="" loading="lazy" /> : u.name.slice(0, 1)}</span>
-                    <span className="pb-unit-name">{u.name}</span>
+                    <span className="pb-unit-name" title={u.name}>
+                      {u.name}
+                    </span>
                     <span className="unit-cost">{u.cost}</span>
                     {n > 0 && (
                       <button
@@ -137,35 +178,24 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
               })}
             </ul>
           )}
-          {decks.map((d) => (
-            <section key={d}>
-              {decks.length > 1 && <h4>{d}</h4>}
-              <ul className="db-grid">
-                {cards
-                  .filter((c) => c.deck === d)
-                  .map((c) => {
-                    const n = cardCount(c.id);
-                    return (
-                      <li key={c.id} className={n ? `mini-card ${seat} picked` : `mini-card ${seat}`} onClick={() => addCard(c.id, 1)}>
-                        <CardFace def={c} />
-                        {n > 0 && (
-                          <button
-                            className="db-count"
-                            title="减一张"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              addCard(c.id, -1);
-                            }}
-                          >
-                            {n}
-                          </button>
-                        )}
-                      </li>
-                    );
-                  })}
-              </ul>
-            </section>
-          ))}
+          {decks.length > 1 ? (
+            <div className="pb-cards">
+              <nav className="pb-decks">
+                {decks.map((d) => {
+                  const n = pickedIn(d);
+                  return (
+                    <button key={d} className={d === deckOpen ? "on" : ""} onClick={() => setDeckOpen(d)}>
+                      <span>{d}</span>
+                      {n > 0 && <b>{n}</b>}
+                    </button>
+                  );
+                })}
+              </nav>
+              {cardGrid(deckOpen)}
+            </div>
+          ) : (
+            decks.map((d) => <section key={d}>{cardGrid(d)}</section>)
+          )}
         </div>
         <footer>
           <span>
@@ -196,6 +226,7 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
             </>
           )}
         </footer>
+        {peek && <CardPeek def={peek.def} rect={peek.rect} seat={seat} />}
       </div>
     </div>
   );
