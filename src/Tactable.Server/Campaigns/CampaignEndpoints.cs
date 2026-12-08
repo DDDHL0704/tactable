@@ -35,6 +35,19 @@ internal static class CampaignEndpoints
             var player = Player(http);
             return Results.Ok(CampaignView.Create(store.SkipStep(id, request, player), player));
         }));
+        var preparation = endpoints.MapGroup("/{id}/preparation");
+        preparation.MapPost("/setup", (string id, SetupPreparation request, HttpRequest http, CampaignStore store) =>
+            Prepare(id, http, store, request.Version, "preparation.setup", (campaign, seat) => PreparationRules.Setup(campaign, seat, request)));
+        preparation.MapPost("/buy", (string id, BuyPreparation request, HttpRequest http, CampaignStore store) =>
+            Prepare(id, http, store, request.Version, "preparation.buy", (campaign, seat) => PreparationRules.Buy(campaign, seat, request)));
+        preparation.MapPost("/sell", (string id, SellPreparation request, HttpRequest http, CampaignStore store) =>
+            Prepare(id, http, store, request.Version, "preparation.sell", (campaign, seat) => PreparationRules.Sell(campaign, seat, request)));
+        preparation.MapPost("/undo", (string id, VersionPreparation request, HttpRequest http, CampaignStore store) =>
+            Prepare(id, http, store, request.Version, "preparation.undo", PreparationRules.Undo));
+        preparation.MapPost("/finish", (string id, VersionPreparation request, HttpRequest http, CampaignStore store) =>
+            Prepare(id, http, store, request.Version, "preparation.finish", PreparationRules.Finish));
+        preparation.MapPost("/adjust", (string id, AdjustPreparation request, HttpRequest http, CampaignStore store) =>
+            Prepare(id, http, store, request.Version, "preparation.adjust", (campaign, seat) => PreparationRules.Adjust(campaign, seat, request)));
         endpoints.MapDelete("/{id}", (string id, HttpRequest http, CampaignStore store) => Run(() =>
         {
             store.Delete(id, Player(http), DeleteVersion(http));
@@ -48,6 +61,13 @@ internal static class CampaignEndpoints
     public static IResult Error(CampaignException exception) => exception.Latest is { } campaign
         ? Results.Conflict(new { code = CampaignException.VersionConflict, error = exception.Message, campaign })
         : Results.Json(new { error = exception.Message }, statusCode: exception.StatusCode);
+
+    private static IResult Prepare(string id, HttpRequest request, CampaignStore store, int? version, string operation,
+        Func<Campaign, string, Campaign> change) => Run(() =>
+    {
+        var player = Player(request);
+        return Results.Ok(CampaignView.Create(store.Prepare(id, player, version, operation, change), player));
+    });
 
     private static int? DeleteVersion(HttpRequest request)
     {

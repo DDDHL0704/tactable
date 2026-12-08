@@ -1,0 +1,98 @@
+using Tactable.Server.Content;
+using static Tactable.Server.Content.PackageValidation;
+
+namespace Tactable.Server.Stories;
+
+internal static class PreparationValidation
+{
+    public static void Validate(Storybook book, PackageDef package)
+    {
+        if (book.Preparation is not { } config)
+        {
+            Require(book.Flow!.Steps.All(step => step.PreparationAfter is null),
+                $"故事书 {book.Id} 未配置 preparation");
+            return;
+        }
+
+        var label = $"故事书 {book.Id} 的 preparation";
+        Ids(config.Decks, deck => deck.Id);
+        Require(config.StartingBalances is { HeroXp: >= 0, CommanderXp: >= 0, Credits: >= 0, Influence: >= 0 },
+            $"{label}.startingBalances 无效");
+        Require(config.Agenda is null or { SetsToChoose: > 0, CardsPerSet: > 0, Draw: > 0 }, $"{label}.agenda 无效");
+        Require(config.Shop is null or { DrawPerTier: > 0, SellRoundUpTo: > 0, SellUnpricedFor: >= 0 },
+            $"{label}.shop 无效");
+
+        Require(config.Decks.Any(deck => deck.Kind == "commanderClass"), $"{label}.decks 缺少指挥官方职业组");
+        var cards = package.Cards.ToDictionary(card => card.Id);
+        var units = package.Units.ToDictionary(unit => unit.Id);
+        var missions = book.Missions.ToDictionary(mission => mission.Id);
+        var tiers = new HashSet<string>();
+        var heroes = new HashSet<string>();
+        var deckCards = new HashSet<string>();
+        foreach (var deck in config.Decks)
+        {
+            var where = $"{label}.decks/{deck.Id}";
+            var valid = deck.Kind switch
+            {
+                "heroClass" => deck.Currency == "xp" && deck.UnitDefId is { } unit && units.TryGetValue(unit, out var hero)
+                    && hero.Side is null or "" or "p2" && heroes.Add(unit) && deck.StartingCardIds is not null,
+                "commanderClass" => deck.Currency == "xp" && deck.StartingCardIds is not null,
+                "shop" => config.Shop is not null && deck.Currency == "credits"
+                    && !string.IsNullOrWhiteSpace(deck.Tier) && tiers.Add(deck.Tier),
+                "agenda" => config.Agenda is { } agenda && deck.Currency == "influence" && deck.CardIds?.Length == agenda.CardsPerSet,
+                _ => false
+            };
+            Require(valid, $"{where} 的 kind、currency、unitDefId 或 tier 无效");
+            var seat = deck.Kind is "heroClass" or "shop" ? "p2" : "p1";
+            Require(deck.CardIds is not null && deck.CardIds.All(id => id is not null && cards.TryGetValue(id, out var card)
+                && card.Cost >= 0 && (string.IsNullOrEmpty(card.Side) || card.Side == seat)
+                && deckCards.Add(id) && ValidAgenda(card, deck.Kind, missions)),
+                $"{where}.cardIds 的卡牌、价格、归属或任务无效");
+            Require(deck.Kind is "heroClass" or "commanderClass" || deck.StartingCardIds is null,
+                $"{where}.startingCardIds 只用于职业组");
+            Require(deck.StartingCardIds is null || deck.StartingCardIds.All(deck.CardIds!.Contains)
+                && deck.StartingCardIds.Distinct().Count() == deck.StartingCardIds.Length,
+                $"{where}.startingCardIds 必须是组内不重复的卡");
+        }
+
+        Require(config.Agenda is null || config.Decks.Count(deck => deck.Kind == "agenda") >= config.Agenda.SetsToChoose,
+            $"{label}.agenda 的可选套组不足");
+        foreach (var step in book.Flow!.Steps.Where(step => step.PreparationAfter is not null))
+        {
+            var shopTiers = step.PreparationAfter!.ShopTiers;
+            Require(shopTiers is not null && shopTiers.All(tiers.Contains) && shopTiers.Distinct().Count() == shopTiers.Length,
+                $"故事书 {book.Id} 的节点 {step.Id} 的 preparationAfter.shopTiers 无效");
+        }
+
+        var awards = config.StartingAwards ?? [];
+        Require(awards.All(award => award is { HeroCount: > 0, EachHeroCardIds: not null }
+            && award.EachHeroCardIds.All(id => id is not null && cards.TryGetValue(id, out var card)
+                && card.Side is null or "" or "p2" && card.Preparation?.AgendaKind is null))
+            && awards.Select(award => award.HeroCount).Distinct().Count() == awards.Length,
+            $"{label}.startingAwards 的人数或奖励卡无效");
+
+        var scenarios = package.Scenarios.Where(scenario => book.Missions.Any(mission => mission.ScenarioId == scenario.Id));
+        var rewards = (book.Opening?.Rewards ?? [])
+            .Concat(book.Flow.Steps.SelectMany(step => (step.ByResult?.Values.SelectMany(route => route.Rewards ?? [])) ?? []))
+            .Concat(scenarios.SelectMany(scenario => (scenario.Script!.Rewards ?? [])
+                .Concat(scenario.Script.Results.SelectMany(result => result.Rewards ?? []))));
+        foreach (var reward in rewards)
+        {
+            Require(reward.CardDefId is null || (reward.Kind == "item" && reward.Amount >= 0
+                && cards.TryGetValue(reward.CardDefId, out var card)
+                && (string.IsNullOrEmpty(card.Side) || card.Side == reward.Seat)
+                && (card.Preparation?.AgendaKind is null || reward.Seat == "p1" && ValidAgenda(card, "agenda", missions))),
+                $"故事书 {book.Id} 的卡牌奖励 {reward.Name} 无效");
+        }
+    }
+
+    private static bool ValidAgenda(CardDef card, string kind, Dictionary<string, StoryMission> missions) =>
+        (kind, card.Preparation?.AgendaKind, card.Preparation?.MissionId) switch
+        {
+            (not "agenda", null, null) => true,
+            ("agenda", "secret" or "ongoing", null) => true,
+            ("agenda", "sideMission", { } missionId) => missions.GetValueOrDefault(missionId)?.Kind == "side",
+            ("agenda", "forcedMission", { } missionId) => missions.GetValueOrDefault(missionId)?.Kind == "forced",
+            _ => false
+        };
+}
