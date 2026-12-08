@@ -10,6 +10,11 @@ using Tactable.Server.Table;
 var exporting = args is ["export-package", _, _, ..];
 var builder = WebApplication.CreateBuilder(exporting ? args[3..] : args);
 builder.Services.AddSignalR();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.MimeTypes = ["application/json"];
+});
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<PackageStore>();
 builder.Services.AddSingleton<AssetStore>();
@@ -54,6 +59,10 @@ if (app.Environment.IsDevelopment())
     }
 }
 
+// 只压缩公开包 JSON。战役存档和座位专属数据走各自的接口。
+app.UseWhen(context => HttpMethods.IsGet(context.Request.Method)
+    && context.Request.Path.StartsWithSegments("/api/packages"),
+    branch => branch.UseResponseCompression());
 app.MapPackageEndpoints();
 app.MapRoomEndpoints();
 app.MapCampaignEndpoints();

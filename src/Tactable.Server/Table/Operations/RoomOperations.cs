@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Stories;
@@ -11,7 +10,7 @@ internal sealed partial class RoomService
     private const int UndoLimit = 50;
     private readonly Dictionary<string, LinkedList<UndoStep>> undo = [];
 
-    public Task<TableResult> Do(string connectionId, JsonElement op) => Locked(async () =>
+    public Task<TableResult> Do(string connectionId, JsonElement op) => Locked(() =>
     {
         if (!TryGetClient(connectionId, out var room, out var client))
             return new TableResult(false, "请先加入房间");
@@ -35,7 +34,7 @@ internal sealed partial class RoomService
         {
             type = input.Text("type");
             if (type == "campaign.settle")
-                return await Settle(room, seat, input);
+                return Settle(room, seat, input);
             if (type == "undo")
             {
                 var step = history?.Last?.Value ?? throw new OperationError("没有可撤销的操作");
@@ -91,7 +90,7 @@ internal sealed partial class RoomService
         Log(room, seat, type);
         if (storyActions?.Any(action => action.Type == "map.switch") == true)
             Log(room, seat, "map.switch");
-        await Broadcast(room);
+        Broadcast(room);
         return new TableResult(true, Seq: room.Seq);
     });
 
@@ -198,7 +197,7 @@ internal sealed partial class RoomService
         return room with { Seq = seq, Log = log };
     }
 
-    private async Task<TableResult> Settle(RoomState room, string seat, OperationInput input)
+    private TableResult Settle(RoomState room, string seat, OperationInput input)
     {
         if (room.CampaignId is null)
             return new TableResult(false, "房间未关联战役存档");
@@ -232,11 +231,11 @@ internal sealed partial class RoomService
         room = Save(room, operation, settlement: new(sides!, input.OptionalText("notes")));
         undo.Remove(room.RoomId);
         Log(room, seat, operation);
-        await Broadcast(room);
+        Broadcast(room);
         return new TableResult(true, Seq: room.Seq);
     }
 
-    public Task Ping(string connectionId, int x, int y) => Locked(async () =>
+    public Task Ping(string connectionId, int x, int y) => Locked(() =>
     {
         if (!TryGetClient(connectionId, out var room, out var client))
             throw Error("请先加入房间");
@@ -246,12 +245,13 @@ internal sealed partial class RoomService
         if (x < 0 || x >= room.Board.Map.Width || y < 0 || y >= room.Board.Map.Height)
             throw Error("坐标超出地图范围");
 
-        var ids = clients.Where(pair => pair.Value.RoomId == room.RoomId).Select(pair => pair.Key).ToList();
-        await HubClients.Clients(ids).SendAsync("Pinged", new { seat, x, y });
+        var ping = new { seat, x, y };
+        foreach (var receiver in clients.Values.Where(receiver => receiver.RoomId == room.RoomId))
+            receiver.Push.Send(room.RoomId, room.SeatOf(receiver.PlayerId), "Pinged", ping);
         return true;
     });
 
-    public Task Chat(string connectionId, string text) => Locked(async () =>
+    public Task Chat(string connectionId, string text) => Locked(() =>
     {
         if (!TryGetClient(connectionId, out var room, out var client))
             throw Error("请先加入房间");
@@ -263,7 +263,7 @@ internal sealed partial class RoomService
         chat.Add(new(DateTimeOffset.UtcNow, seat, client.Nickname, text.Trim()));
         room = Save(room with { Chat = chat });
         Log(room, seat, "chat");
-        await Broadcast(room);
+        Broadcast(room);
         return true;
     });
 
