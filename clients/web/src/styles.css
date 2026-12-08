@@ -2292,3 +2292,22 @@ a.button.primary {
   font-size: 11px;
   text-align: center;
 }
+
+/* ---- 3D 桌面（样机） ---- */
+
+.map-3d canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.view-switch {
+  font: 700 12px/1 var(--font-num);
+  letter-spacing: 0.04em;
+  height: 32px;
+  padding: 0 10px;
+  color: var(--muted);
+}
+.view-switch.on {
+  color: var(--accent-ink);
+  background: var(--accent);
+}

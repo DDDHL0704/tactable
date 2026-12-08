@@ -9,7 +9,7 @@ export const CELL = 48;
 
 export type Ping = { id: number; x: number; y: number; seat: Seat | null };
 
-type Props = {
+export type MapViewProps = {
   map: MapDef;
   figures: Figure[];
   tokens: Token[];
@@ -35,7 +35,7 @@ type Drag =
   | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean }
   | { kind: "figure" | "token"; id: string; startX: number; startY: number; moved: boolean; cell: [number, number] | null };
 
-export function MapView(props: Props) {
+export function MapView(props: MapViewProps) {
   const { map } = props;
   const boxRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ k: 1, tx: 0, ty: 0 });
@@ -213,7 +213,7 @@ export function MapView(props: Props) {
 
 // ---------- 地形 ----------
 
-const isVoid = (map: MapDef, x: number, y: number) => (map.terrain[y]?.[x] ?? "_") === "_";
+export const isVoid = (map: MapDef, x: number, y: number) => (map.terrain[y]?.[x] ?? "_") === "_";
 
 /** 板块的厚度：每个非空格子下方垫一块深色，露出来的就是地图边缘的侧面，看起来像摆在桌上的实体板块。 */
 export function TileBase({ map }: { map: MapDef }) {

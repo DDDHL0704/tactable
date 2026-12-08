@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -23,8 +23,12 @@ import { CardArea } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, origName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
-import { MapView, type Ping } from "./MapView";
+import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { PlanBuilder } from "./PlanBuilder";
+
+// 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
+const MapView3D = lazy(() => import("./MapView3D").then((m) => ({ default: m.MapView3D })));
+const THREE_D_KEY = "tactable.3d";
 
 export type TableActions = {
   do: (op: Op) => Promise<Result>;
@@ -64,6 +68,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [measure, setMeasure] = useState<{ to: string; result: Measure } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState(true);
+  const [threeD, setThreeD] = useState(() => localStorage.getItem(THREE_D_KEY) === "1");
+  const toggle3d = () =>
+    setThreeD((v) => {
+      localStorage.setItem(THREE_D_KEY, v ? "0" : "1");
+      return !v;
+    });
   // 发起攻击时先选攻击方，再在地图上点目标。
   const [targeting, setTargeting] = useState<string | null>(null);
 
@@ -168,40 +178,51 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         artMode={artMode}
         overlay={overlay}
         onOverlay={() => setOverlay((v) => !v)}
+        threeD={threeD}
+        onThreeD={toggle3d}
       />
       <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} />
       <main className="board">
-        <MapView
-          map={view.map}
-          figures={view.figures}
-          tokens={view.tokens}
-          units={units}
-          tokenDefs={tokenDefs}
-          conditions={conditions}
-          groupsActivated={activated}
-          selectedId={selectedId}
-          reach={reach}
-          losLines={measure?.result.losLines ?? null}
-          pings={pings}
-          deployZones={deployZones}
-          overlay={overlay}
-          onSelectFigure={(id, e) => {
-            if (targeting) {
-              if (id && id !== targeting) attack(targeting, id);
-              else setTargeting(null);
-            } else if (id && e.shiftKey && selected && id !== selected.id) {
-              const f = view.figures.find((x) => x.id === id);
-              void measureTo({ figureId: id }, figureName(f, units));
-            } else select(id);
-          }}
-          onCellClick={(x, y, e) => {
-            if (e.altKey) actions.ping(x, y);
-            else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
-            else select(null);
-          }}
-          onFigureDrop={(figureId, x, y) => view.you && void run({ type: "figure.move", figureId, x, y })}
-          onTokenDrop={(tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y })}
-        />
+        {(() => {
+          const mapProps: MapViewProps = {
+            map: view.map,
+            figures: view.figures,
+            tokens: view.tokens,
+            units,
+            tokenDefs,
+            conditions,
+            groupsActivated: activated,
+            selectedId,
+            reach,
+            losLines: measure?.result.losLines ?? null,
+            pings,
+            deployZones,
+            overlay,
+            onSelectFigure: (id, e) => {
+              if (targeting) {
+                if (id && id !== targeting) attack(targeting, id);
+                else setTargeting(null);
+              } else if (id && e.shiftKey && selected && id !== selected.id) {
+                const f = view.figures.find((x) => x.id === id);
+                void measureTo({ figureId: id }, figureName(f, units));
+              } else select(id);
+            },
+            onCellClick: (x, y, e) => {
+              if (e.altKey) actions.ping(x, y);
+              else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
+              else select(null);
+            },
+            onFigureDrop: (figureId, x, y) => view.you && void run({ type: "figure.move", figureId, x, y }),
+            onTokenDrop: (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }),
+          };
+          return threeD ? (
+            <Suspense fallback={null}>
+              <MapView3D {...mapProps} />
+            </Suspense>
+          ) : (
+            <MapView {...mapProps} />
+          );
+        })()}
         {settled && live.campaignId && (
           <a className="settled-banner" href={`#/campaign/${encodeURIComponent(live.campaignId)}`}>
             任务已结算 · 回战役
@@ -269,6 +290,8 @@ function TopBar(p: {
   artMode: boolean;
   overlay: boolean;
   onOverlay: () => void;
+  threeD: boolean;
+  onThreeD: () => void;
   /** 战役任务房间里入座的玩家才有：打开结算弹窗。 */
   onSettle?: () => void;
   locked: boolean;
@@ -334,7 +357,10 @@ function TopBar(p: {
         </div>
       )}
       <span className="spacer" />
-      {p.artMode && (
+      <button className={p.threeD ? "view-switch on" : "view-switch"} title={p.threeD ? "切回平面" : "3D 桌面"} onClick={p.onThreeD}>
+        3D
+      </button>
+      {p.artMode && !p.threeD && (
         <button className={p.overlay ? "icon on" : "icon"} title="地形标注" onClick={p.onOverlay}>
           <IconLayers size={16} />
         </button>
