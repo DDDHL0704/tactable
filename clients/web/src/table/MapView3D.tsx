@@ -6,12 +6,13 @@ import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, To
 import { IconRecenter } from "../ui/icons";
 import { figureNo, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { edgeSegment, isVoid, stackLayout, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
+import { edgeSegment, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
+import type { DoorObject } from "./objects";
 
 /*
  * 3D 桌面：板块图平铺成桌面，单位和标记物用内容包里的 glTF 模型立在上面，没有模型的贴图代替。
  * 坐标：一格 = 1 个世界单位，格子 (x, y) 占 X∈[x, x+1]、Z∈[y, y+1]，Y 朝上。
- * 操作：左键拖空白处平移，右键拖旋转，滚轮缩放；左键点棋子选中，按住拖到别的格子就是移动；点门开关门。
+ * 操作：左键拖空白处平移，右键拖旋转，滚轮缩放；左键点棋子选中，按住拖到别的格子就是移动；点门交给桌面（开关、详情或攻击）。
  * 模型约定见 docs/CONTRACT.md 第 6 节（1 单位 = 1 格，最低点在 y=0，正面朝 +Z）。
  */
 
@@ -123,6 +124,45 @@ function badge(no: string, seatColor: string, hp: number | null, max: number, co
   return s;
 }
 
+/** 门和标记物头上的小牌：锁着画一把锁，可攻击写剩余生命（按比例变色）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
+function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1) {
+  const H = 40;
+  const W = 8 + (locked ? 34 : 0) + (hp === null ? 0 : 42);
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "rgba(10,14,19,0.86)";
+  g.beginPath();
+  g.roundRect(0, 0, W, H, H / 2);
+  g.fill();
+  if (locked) {
+    const x = 4 + 17;
+    g.strokeStyle = g.fillStyle = "#d8b169";
+    g.lineWidth = 3.5;
+    g.beginPath();
+    g.arc(x, 17, 6, Math.PI, 0);
+    g.stroke();
+    g.beginPath();
+    g.roundRect(x - 9, 16, 18, 14, 3);
+    g.fill();
+  }
+  if (hp !== null) {
+    const ratio = max > 0 ? hp / max : 1;
+    g.fillStyle = ratio > 0.6 ? "#5fc98b" : ratio > 0.3 ? "#e8b14a" : "#e0574f";
+    g.font = "bold 28px 'DIN Alternate', -apple-system, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(String(hp), W - 4 - 21, 22);
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false }));
+  s.userData.px = [W / 2 / scale, H / 2 / scale];
+  sizeBadge(s);
+  s.center.set(0.5, 0);
+  s.renderOrder = 10;
+  return s;
+}
+
 function flatSquare(x: number, y: number, w: number, h: number, color: THREE.ColorRepresentation, opacity: number, lift: number) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
@@ -212,6 +252,8 @@ class Board3D {
   private sun = new THREE.DirectionalLight(0xfff3e0, 1.25);
   private mapLayer = new THREE.Group();
   private doorLayer = new THREE.Group();
+  /** 门上的锁和生命小牌，单独一层：伤害变了只换小牌，不重建地图。 */
+  private doorBadgeLayer = new THREE.Group();
   private overlayLayer = new THREE.Group();
   private pieceLayer = new THREE.Group();
   private markLayer = new THREE.Group();
@@ -251,7 +293,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.markLayer, this.pingLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.pingLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -287,7 +329,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.markLayer, this.pingLayer]) clearGroup(layer);
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.pingLayer]) clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -308,9 +350,10 @@ class Board3D {
     this.camera.updateProjectionMatrix();
     // 不随远近缩放的精灵：屏幕上的像素 = 缩放 × 投影矩阵 [1][1] × 画布高 / 2。
     badgeUnit = 2 / (this.camera.projectionMatrix.elements[5] * height);
-    this.pieceLayer.traverse((o) => {
-      if (o.userData.px) sizeBadge(o as THREE.Sprite);
-    });
+    for (const layer of [this.pieceLayer, this.doorBadgeLayer])
+      layer.traverse((o) => {
+        if (o.userData.px) sizeBadge(o as THREE.Sprite);
+      });
     if (!this.viewTouched) this.resetView();
   }
 
@@ -479,6 +522,17 @@ class Board3D {
   }
 
   /** 有板块图时的地形标注（顶栏的地形开关）：困难、阻挡、不可通行半透明色块，墙和障碍画成细线。 */
+  /** 关着的门上方挂锁和剩余生命，和 2D 一样；开着的门不标。 */
+  setDoorBadges(doors: DoorObject[]) {
+    clearGroup(this.doorBadgeLayer);
+    for (const d of doors) {
+      if (d.open || (!d.locked && d.health === null)) continue;
+      const s = objectBadge(d.locked, d.health === null ? null : Math.max(0, d.health - d.damage), d.health ?? 0);
+      s.position.set(d.cx, FLOOR + 0.62, d.cy);
+      this.doorBadgeLayer.add(s);
+    }
+  }
+
   setOverlay(map: MapDef, on: boolean) {
     clearGroup(this.overlayLayer);
     const art = Boolean(map.background || map.images?.length);
@@ -526,19 +580,24 @@ class Board3D {
       if (this.down?.pick?.id !== f.id) g.position.set(f.x + f.w / 2 + (st?.dx ?? 0), FLOOR, f.y + f.h / 2 + (st?.dy ?? 0));
       g.scale.setScalar(st?.s ?? 1);
     }
+    // 和棋子同格的标记物缩到格角，和 2D 一样（tokenLayout）；点选时优先认它们（pick）。
+    const places = tokenLayout(p.tokens, p.figures);
     for (const t of p.tokens) {
       const def = t.defId ? p.tokenDefs.get(t.defId) : undefined;
-      const key = [t.faceUp, t.color, t.label, t.defId, def?.model ?? "", def?.image ?? ""].join("|");
+      const st = places.get(t.id);
+      const key = [t.faceUp, t.color, t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, st?.s ?? 1].join("|");
       alive.add(t.id);
       let g = this.pieces.get(t.id);
       if (!g || this.pieceKeys.get(t.id) !== key) {
         if (g) clearGroup(wrapOne(this.pieceLayer, g));
-        g = this.token(t, def);
+        g = this.token(t, def, st?.s ?? 1);
         this.pieces.set(t.id, g);
         this.pieceKeys.set(t.id, key);
         this.pieceLayer.add(g);
       }
-      if (this.down?.pick?.id !== t.id) g.position.set(t.x + 0.5, FLOOR, t.y + 0.5);
+      g.userData.top = Boolean(st?.top);
+      if (this.down?.pick?.id !== t.id) g.position.set(t.x + 0.5 + (st?.dx ?? 0), FLOOR, t.y + 0.5 + (st?.dy ?? 0));
+      g.scale.setScalar(st?.s ?? 1);
     }
     for (const [id, g] of this.pieces)
       if (!alive.has(id)) {
@@ -613,8 +672,13 @@ class Board3D {
     return g;
   }
 
-  private token(t: Token, def: TokenDef | undefined) {
+  private token(t: Token, def: TokenDef | undefined, scale: number) {
     const g = new THREE.Group();
+    if (t.health != null) {
+      const s = objectBadge(false, Math.max(0, t.health - (t.damage ?? 0)), t.health, scale);
+      s.position.y = 0.3;
+      g.add(s);
+    }
     g.userData.pick = { kind: "token", id: t.id } satisfies Pick;
     const color = t.color ?? def?.color ?? "#aaaaaa";
     const label = def && t.label === def.name ? zhName(def) : t.label;
@@ -728,9 +792,11 @@ class Board3D {
   private pick(e: { clientX: number; clientY: number }): Pick | null {
     this.ray.setFromCamera(this.ndc(e), this.camera);
     const boxes = this.pieceLayer.children.map((g) => g.userData.hit as THREE.Object3D).filter(Boolean);
-    const hit = this.ray.intersectObjects(boxes, false)[0];
+    const hits = this.ray.intersectObjects(boxes, false);
+    // 缩在格角、和棋子同格的标记物先认：棋子的点击柱子高，斜着看会挡住它。
+    const hit = hits.find((h) => h.object.parent?.userData.top) ?? hits[0];
     if (hit?.object.parent?.userData.pick) return hit.object.parent.userData.pick as Pick;
-    if (this.latest.current.onDoorToggle) {
+    if (this.latest.current.onDoorClick) {
       const door = this.ray.intersectObjects(this.doorLayer.children, false).find((h) => h.object.userData.pick);
       if (door) return door.object.userData.pick as Pick;
     }
@@ -814,7 +880,7 @@ class Board3D {
       return;
     }
     if (d.pick.kind === "door") {
-      if (!d.moved) p.onDoorToggle?.(d.pick.id);
+      if (!d.moved) p.onDoorClick?.(d.pick.id);
       return;
     }
     if (!d.moved) {
@@ -878,6 +944,15 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setOverlay(latest.current.map, props.overlay);
   }, [ready, mapKey, props.overlay]);
+
+  // 只看会画出来的门状态，推送来新对象但锁和伤害没变时不重画。
+  const doorKey = (props.doors ?? [])
+    .filter((d) => !d.open && (d.locked || d.health !== null))
+    .map((d) => `${d.id}:${d.locked}:${d.health}:${d.damage}`)
+    .join(",");
+  useEffect(() => {
+    if (ready) boardRef.current?.setDoorBadges(latest.current.doors ?? []);
+  }, [ready, doorKey, mapKey]);
 
   useEffect(() => {
     if (ready) boardRef.current?.setPieces(latest.current);

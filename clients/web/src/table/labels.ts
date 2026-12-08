@@ -1,4 +1,4 @@
-import type { Figure, UnitDef } from "../api/types";
+import type { Figure, Token, TokenDef, UnitDef } from "../api/types";
 
 /**
  * 棋子编号：后端的标签带单位名（如“步兵 2”），地图和侧栏只要后面的编号。
@@ -26,3 +26,8 @@ export const zhName = (d: Named) => d.nameZh?.trim() || d.name;
 
 /** 悬停提示：显示的是中文名时提示原名；没有中文名返回 undefined，不加提示。 */
 export const origName = (d: Named | undefined) => (d && d.nameZh?.trim() && d.nameZh.trim() !== d.name ? d.name : undefined);
+
+/** 标记物显示名：翻开、标签没被玩家改过（还是定义里的原名）时用定义的中文名。 */
+export function tokenName(t: Token, def: TokenDef | undefined) {
+  return def && t.faceUp && t.label === def.name ? zhName(def) : t.label;
+}
