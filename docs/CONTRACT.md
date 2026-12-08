@@ -421,7 +421,7 @@ type StoryRoute = {
 ### 地图引用和布置
 
 - `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
-- `script.doors[]` 使用 `{id, edgeIds: string[]}`。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
+- `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
 - `script.setup` 写 `{groups, openGroupCount?, round?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 初始布置在第一个房间快照提交前完成。正文指定选兵、随机藏标记、付费部署、特殊初始位置时，可在 `instructions` 给指挥官方操作提示。若全组放不下，留下待处理说明及所在区域，由指挥官方摆放。已有场景的地图、门和标记物仍可作为默认布置。
 

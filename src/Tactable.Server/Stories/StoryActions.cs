@@ -145,14 +145,8 @@ internal sealed partial class StoryEngine
         }
 
         var verb = target switch { "open" => "打开", "closed" => "关闭", _ => "拆除" };
-        return new("door.set", $"{verb}门 {DoorLabel(door)}");
+        return new("door.set", $"{verb}{DoorLabel.For(board.Map, door)}");
     }
-
-    private static string DoorLabel(StoryDoor door) => string.Join("、", door.EdgeIds.Select(edge =>
-    {
-        var coordinates = edge[2..].Split(',');
-        return $"({coordinates[0]},{coordinates[1]}){(edge[0] == 'v' ? "纵边" : "横边")}";
-    }));
 
     private int Amount(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetInt32()
         : checked(Tracker(value.GetProperty("trackerId").GetString()!).Value * value.GetProperty("multiplier").GetInt32());

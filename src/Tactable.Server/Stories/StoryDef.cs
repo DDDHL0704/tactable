@@ -30,7 +30,9 @@ public sealed record MissionScript(
     StoryEventDef[] Events, StoryResultDef[] Results, Reward[]? Rewards);
 public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][] Cells, StoryDeployment? Deployment);
 public sealed record StoryDeployment(string Seat, bool Active);
-public sealed record StoryDoor(string Id, string[] EdgeIds);
+public sealed record StoryDoor(string Id, string[] EdgeIds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NameZh = null);
 public sealed record StorySetup(
     StoryGroup[] Groups, int? OpenGroupCount, int? Round, StoryTracker[]? Trackers,
     StoryAction[]? Actions, StoryText? Instructions);
