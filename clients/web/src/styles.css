@@ -2256,6 +2256,293 @@ a.button.primary {
   justify-self: start;
 }
 
+/* ---- 战役整备（契约第 12 节） ---- */
+
+/* 开局设置、整备买卖台：和两方资料同一种面板。 */
+.prep-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.prep-panel h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.prep-panel footer {
+  display: flex;
+  justify-content: flex-end;
+}
+.prep-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--text-2);
+}
+.prep-wait .cp-live {
+  animation: cp-wait 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prep-wait .cp-live {
+    animation: none;
+  }
+}
+.prep-setup h4 {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.prep-setup h4 small {
+  margin-left: 8px;
+  font: 600 12px var(--font-num);
+  color: var(--muted);
+}
+.prep-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.prep-option {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 10px 12px;
+  text-align: left;
+  white-space: normal;
+  border-radius: 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+}
+.prep-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.prep-deckcards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.prep-deckcards i {
+  font-style: normal;
+}
+/* 没有名字的牌堆（议程套组）：组里的牌就是主要内容。 */
+.prep-option > .prep-deckcards:first-child {
+  font-size: 13px;
+  color: var(--text);
+}
+.prep-deckcards small {
+  margin-left: 4px;
+  font: 600 11px var(--font-num);
+  color: var(--accent);
+}
+.prep-round > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.prep-foe {
+  font-size: 12px;
+  color: var(--muted);
+}
+/* 一个钱包一组：组头写钱包里有多少，下面是能买的牌和价格。 */
+.prep-offers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+.prep-offer {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.prep-offer h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+.prep-offer h4 span {
+  flex: 1;
+}
+.prep-offer h4 b {
+  font: 700 17px/1 var(--font-num);
+}
+.prep-offer h4 small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.prep-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.prep-hero {
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+}
+.prep-hero[aria-pressed="true"],
+.prep-hero[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--primary-bg);
+  border-color: var(--primary-line);
+  color: var(--accent-ink);
+}
+.prep-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+/* 商店有几档时每档前写档位。 */
+.prep-cards[data-tier]::before {
+  content: attr(data-tier) " 档";
+  font-size: 11px;
+  color: var(--muted);
+}
+.prep-cards li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.prep-cards li > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prep-cost {
+  font: 600 14px var(--font-num);
+}
+.prep-cost.short {
+  color: var(--muted);
+}
+.prep-cards button {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+/* 两方资料上面的余额和持有的牌。 */
+.cp-side {
+  position: relative;
+}
+.prep-fix {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+}
+.prep-hold {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+/* 下面的自由资料是空的（对方那一方、只读）就不画分隔线。 */
+.prep-hold:has(+ .side-editor:empty) {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+.prep-hgroup header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+.prep-hgroup h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.prep-wallet {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.prep-wallet b {
+  font: 700 15px/1 var(--font-num);
+  color: var(--text);
+}
+.prep-wallet .num {
+  width: 72px;
+}
+.prep-now {
+  color: var(--danger);
+}
+.prep-owned {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.prep-owned li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 1px 4px 1px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+}
+.prep-owned li:not(:has(button)) {
+  padding-right: 8px;
+}
+/* 秘密议程：只有持有方看得到，虚线框区分。 */
+.prep-owned li.secret {
+  border-style: dashed;
+}
+.prep-owned li.gone span {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.prep-owned li.added {
+  border-color: var(--accent);
+}
+.prep-owned .row-remove {
+  width: 18px;
+  height: 18px;
+}
+.prep-sell {
+  padding: 0 6px;
+  font: 600 11px/18px var(--font-num);
+}
+.prep-fixbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.prep-fixbar select {
+  max-width: 200px;
+}
+
 /* ---- 战役资料编辑 ---- */
 
 .side-editor {
@@ -2357,6 +2644,27 @@ a.button.primary {
   font-size: 13px;
   line-height: 1.7;
   color: var(--text-2);
+}
+/* 奖励去向：一项一行，左边是奖励，右边写给谁或点一位英雄。 */
+.settle-grants {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.settle-grants li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: var(--panel-2);
+  border-left: 3px solid var(--seat);
+}
+.settle-grants li > span:first-child {
+  flex: 1;
 }
 .settle-modal textarea {
   width: 100%;

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, conflictCampaign } from "../api/rest";
+import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
+import { cardIndex, Holdings, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
 import { sideName } from "./story";
@@ -18,16 +19,25 @@ const fresh = (c: Campaign): Edit => ({ name: c.name, sides: c.sides, base: { na
 /** 对方在自己改着的那一方上动过的地方（比如结算了任务），按座位记下改了什么。 */
 type Clash = Partial<Record<Seat, string[]>>;
 
+/** 自己这一方改没改过：整备的余额行不归草稿管（只有整备接口能改），比较时不算。 */
+const sideDirty = (e: Edit, seat: Seat) => !same(plainSide(e.sides[seat]), plainSide(e.base.sides[seat]));
+
 /**
  * 把草稿挪到最新存档上：自己没动的部分跟着最新的走，动过的留着。
  * 动过的一方在存档里也被改了，就记进 clash，草稿照留、base 换成最新的，玩家核对完再存一次就按自己的存。
+ * 余额行总跟着最新存档走，自己买卖改了余额不算对方改过。
  */
 function rebase(e: Edit, c: Campaign): { edit: Edit; clash: Clash } {
   const clash: Clash = {};
   const sides = { ...e.sides };
   for (const seat of SEATS) {
-    if (same(e.sides[seat], e.base.sides[seat])) sides[seat] = c.sides[seat];
-    else if (!same(c.sides[seat], e.base.sides[seat])) clash[seat] = sideChanges(e.base.sides[seat], c.sides[seat]);
+    if (!sideDirty(e, seat)) sides[seat] = c.sides[seat];
+    else {
+      sides[seat] = withLedger(plainSide(e.sides[seat]), c.sides[seat]);
+      const base = plainSide(e.base.sides[seat]);
+      const now = plainSide(c.sides[seat]);
+      if (!same(now, base)) clash[seat] = sideChanges(base, now);
+    }
   }
   return { edit: { name: e.name === e.base.name ? c.name : e.name, sides, base: { name: c.name, sides: c.sides } }, clash };
 }
@@ -38,6 +48,8 @@ function rebase(e: Edit, c: Campaign): { edit: Edit; clash: Clash } {
  * 按故事书走的战役，开任务的地方换成任务旅程，两方用书里的叫法，每人只改自己这一方。
  * 页面开着时几秒读一次存档，对方开了任务或改了资料会自己更新；没存的草稿不被冲掉。
  * 还没入座的人打开链接会被后端挡住（403），这时等对方开任务，房间一出现就给进房间的按钮。
+ * 启用整备的书（契约第 12 节）：指挥官方先做开局设置；任务结算后双方各自整备，都完成了才能开下一个任务。
+ * 两方资料上面列各自的余额和持有的牌，余额只能通过整备的买卖和修正改。
  */
 export function CampaignPage({ campaignId }: { campaignId: string }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
@@ -125,7 +137,26 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
   // 故事书战役两方各是一个人，只改自己这一方；对方那一方跟着存档走。
   const you = campaign.story?.you ?? null;
   const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
-  const dirty = edit.name !== edit.base.name || !same(edit.sides, edit.base.sides);
+  const dirty = edit.name !== edit.base.name || SEATS.some((seat) => sideDirty(edit, seat));
+  // 整备：有配置的书才有。开局没设置完、或整备没做完时星图上不给开任务。
+  const prep = campaign.preparation ?? null;
+  const config = book?.preparation ?? null;
+  const cards = cardIndex(pkg?.cards);
+  const heroes = campaign.story?.heroes ?? [];
+  const owned = campaign.ownedCards ?? [];
+  const foe: Seat = you === "p1" ? "p2" : "p1";
+  const hold =
+    !prep || !config || !you
+      ? null
+      : !prep.setupComplete
+        ? you === "p1"
+          ? "先完成开局设置"
+          : `等${seatName("p1")}做开局设置`
+        : prep.status
+          ? prep.status[you] === "finished"
+            ? `等${seatName(foe)}整备完`
+            : "整备完再开下一个任务"
+          : null;
   // 任务记录：最新的在上面。跳过的可选任务按 afterTasks（跳过时已有几条记录）插到对应位置。
   type HistoryItem = { kind: "task"; task: CampaignTask } | { kind: "skip"; stepId: string; by: Seat };
   const history: HistoryItem[] = [];
@@ -232,6 +263,19 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
         throw e;
       }
     });
+  /**
+   * 整备接口：带当前版本，成功就收下返回的存档。失败照 guard 的做法（冲突时收下最新存档、显示后端原话）；
+   * 返回成没成，修正草稿据此决定留不留。
+   */
+  const prepare = async (action: PrepAction, body: Record<string, unknown> = {}) => {
+    let ok = false;
+    await guard(async () => {
+      adopt(await api.prepare(campaign.id, action, { ...body, version: campaign.version }));
+      setNotice(null);
+      ok = true;
+    });
+    return ok;
+  };
   const registerChoices = (missionIds: string[]) =>
     void guard(async () => {
       adopt(await api.sideChoices(campaign.id, missionIds, campaign.version));
@@ -278,6 +322,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
           onAbandon={abandon}
           onChoices={registerChoices}
           onSkip={skip}
+          hold={hold}
         />
         )
       ) : (
@@ -315,10 +360,29 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
         </section>
       )}
 
+      {book && config && prep && you && !prep.setupComplete && (
+        <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds })} />
+      )}
+      {book && config && prep?.status && you && (
+        <PrepRound
+          book={book}
+          prep={prep}
+          side={campaign.sides[you]}
+          owned={owned}
+          heroes={heroes}
+          cards={cards}
+          you={you}
+          busy={busy}
+          onBuy={(cardDefId, heroId) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId })}
+          onUndo={() => void prepare("undo")}
+          onFinish={() => void prepare("finish")}
+        />
+      )}
+
       <div className="cp-sides">
         {SEATS.map((seat) => {
           // 自己改着的这一方在存档里也被改了：写出改了什么，草稿照留，可以换回现在存的。
-          const changed = clash[seat] && !same(edit.sides[seat], edit.base.sides[seat]) ? clash[seat] : null;
+          const changed = clash[seat] && sideDirty(edit, seat) ? clash[seat] : null;
           return (
             <section key={seat} className={`cp-side ${seat}`}>
               <h3>{seatName(seat)}</h3>
@@ -330,10 +394,25 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
                   </button>
                 </p>
               )}
+              {config && prep?.setupComplete && (
+                <Holdings
+                  seat={seat}
+                  side={campaign.sides[seat]}
+                  owned={owned}
+                  heroes={heroes}
+                  config={config}
+                  cards={cards}
+                  editable={seat === you}
+                  selling={seat === you && seat === "p2" && prep.status?.[seat] === "inProgress"}
+                  busy={busy}
+                  onSell={(ownedCardId) => void prepare("sell", { ownedCardId })}
+                  onAdjust={(body: AdjustBody) => prepare("adjust", body)}
+                />
+              )}
               <SideEditor
-                side={edit.sides[seat]}
+                side={plainSide(edit.sides[seat])}
                 readOnly={active || (you !== null && seat !== you)}
-                onChange={(s) => setEdit({ ...edit, sides: { ...edit.sides, [seat]: s } })}
+                onChange={(s) => setEdit({ ...edit, sides: { ...edit.sides, [seat]: withLedger(s, edit.sides[seat]) } })}
               />
             </section>
           );
