@@ -4,6 +4,7 @@ import type { Campaign, CampaignSides, ContentPackage, Seat } from "../api/types
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 import { Journey } from "./StoryCampaign";
+import { useSeatPalette } from "./StoryParts";
 import { sideName } from "./story";
 
 /**
@@ -36,10 +37,12 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
     );
   }, [campaignId]);
 
+  const book = campaign?.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
+  useSeatPalette(book);
+
   if (!campaign || !draft) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
-  const book = campaign.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
   const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
   const dirty = JSON.stringify(draft) !== JSON.stringify({ name: campaign.name, sides: campaign.sides });
   const scenarioName = (id: string) => {
