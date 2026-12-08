@@ -22,7 +22,7 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { IconHeart, IconLayers, IconLock, IconMelee, IconRanged, IconShield, IconSpeed, IconStrain, IconUndo } from "../ui/icons";
-import { SettleModal } from "../campaign/SettleModal";
+import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName } from "../campaign/story";
@@ -169,9 +169,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
    * 结算要在弹窗里显示失败原因，所以单独返回错误文字，成功返回 null。带上开始编辑时的存档版本；
    * 存档在别处被改过时服务器拒绝并给最新存档（latest），弹窗留着草稿让玩家核对后重交。
    */
-  const settle = async (sides: CampaignSides, notes: string | null, campaignVersion: number | undefined): Promise<{ error: string; latest?: Campaign } | null> => {
+  const settle = async (
+    sides: CampaignSides,
+    notes: string | null,
+    campaignVersion: number | undefined,
+    recipients: Recipients,
+  ): Promise<{ error: string; latest?: Campaign } | null> => {
     try {
-      const r = await actions.do({ type: "campaign.settle", sides, notes, ...(campaignVersion === undefined ? {} : { campaignVersion }) });
+      const r = await actions.do({ type: "campaign.settle", sides, notes, ...recipients, ...(campaignVersion === undefined ? {} : { campaignVersion }) });
       if (r.ok) return null;
       return { error: r.error ?? "结算没有成功", latest: r.code === "campaign_version_conflict" ? r.campaign : undefined };
     } catch (e) {
@@ -344,6 +349,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             preview={live.story?.result?.rewardPreview}
             seatNames={storyBook ? { p1: sideName(storyBook, "p1"), p2: sideName(storyBook, "p2") } : undefined}
             settled={settled}
+            cards={pkg.cards}
             onSettle={settle}
             onClose={() => setSettling(false)}
           />

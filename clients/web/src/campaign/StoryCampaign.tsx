@@ -52,15 +52,17 @@ export function BookPicker({ books, busy, onPick, onFree }: { books: Storybook[]
  * 选好书之后建战役：自己扮演哪一方（p1 指挥官方、p2 英雄方，另一方由对手第一次入座时占上），
  * 英雄方带哪几位英雄。英雄从英雄方能用的单位里挑（没写阵营的也算），有体力值的单位先列，
  * 存进存档后每个任务开局按场景的部署区自动摆上。
+ * 启用整备的书由指挥官方建档，英雄只能选书里配了职业组的单位（契约第 12 节）。
  */
 export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boolean; onBack: () => void; onCreate: (seat: Seat, heroes: CampaignHero[]) => void }) {
   const { book, units, busy, onBack, onCreate } = props;
-  const [seat, setSeat] = useState<Seat>("p2");
+  const classes = book.preparation ? new Set(book.preparation.decks.filter((d) => d.kind === "heroClass").map((d) => d.unitDefId)) : null;
+  const [seat, setSeat] = useState<Seat>(classes ? "p1" : "p2");
   const [picked, setPicked] = useState<string[]>([]);
   const [everyone, setEveryone] = useState(false);
   const eligible = units.filter((u) => !u.side || u.side === "p2");
   const heroes = eligible.filter((u) => u.strain);
-  const pool = everyone || heroes.length === 0 ? eligible : heroes;
+  const pool = classes ? eligible.filter((u) => classes.has(u.id)) : everyone || heroes.length === 0 ? eligible : heroes;
   // 按出处分组：和这本书同出处的一组排第一（基础书就是基础盒的英雄），其余按出现顺序，没标出处的放最后。
   const groups: { source: string | null; units: UnitDef[] }[] = [];
   for (const u of pool) {
@@ -93,7 +95,14 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
       <h3>你来扮演</h3>
       <div className="bs-seats">
         {(["p1", "p2"] as Seat[]).map((s) => (
-          <button key={s} className={`bs-seat side-${s}`} aria-pressed={seat === s} onClick={() => setSeat(s)}>
+          <button
+            key={s}
+            className={`bs-seat side-${s}`}
+            aria-pressed={seat === s}
+            disabled={Boolean(classes) && s === "p2"}
+            title={classes && s === "p2" ? "这本书由指挥官方建档，英雄方在第一个任务里入座" : undefined}
+            onClick={() => setSeat(s)}
+          >
             <Emblem book={book} seat={s} className="bs-emblem" />
             {sideName(book, s)}
           </button>
@@ -116,7 +125,7 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
           </ul>
         </section>
       ))}
-      {heroes.length > 0 && heroes.length < eligible.length && (
+      {!classes && heroes.length > 0 && heroes.length < eligible.length && (
         <button className="story-quiet bs-more" onClick={() => setEveryone((v) => !v)}>
           {everyone ? "只看英雄" : "列出全部单位"}
         </button>
@@ -215,6 +224,7 @@ function CopyLink() {
  * 选关时只有 choicesBy 那方能开；按牌堆翻支线的书，可以先登记翻开的几个，下一步就只在这几个里选。
  * 登记过以后双方都能放宽回全部（提交空列表）。主线选关（候选全是主线）不登记，直接在候选里选。
  * 可选任务能跳过时，只有有权跳过的那一方看到“跳过这个可选任务”，点两下确认。
+ * hold 是暂时不能开任务的原因（整备书没做开局设置、整备没做完）：这时不给开任务和跳过，在下一站写这句话。
  */
 export function Journey(props: {
   book: Storybook;
@@ -226,8 +236,9 @@ export function Journey(props: {
   onAbandon?: () => void;
   onChoices?: (missionIds: string[]) => void;
   onSkip?: (stepId: string) => void;
+  hold?: string | null;
 }) {
-  const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip } = props;
+  const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold } = props;
   const { armed, press } = useArm();
   // 登记翻开的支线：null 是没在登记，否则是勾上的任务。
   const [picking, setPicking] = useState<Set<string> | null>(null);
@@ -243,13 +254,15 @@ export function Journey(props: {
   // 选关这一步可打的都没了（登记的打不了、或者能跳过的可选任务没有候选）也还没打完：还有人要选或跳过。
   const finished = !activeRoomId && !chooser && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
   const firstNext = stops.find((st) => !st.done);
-  const mayStart = !chooser || chooser === progress.you;
+  const mayStart = (!chooser || chooser === progress.you) && !hold;
+  // 不能开任务时下一站写的话：整备没做完优先，其次是等对方选关。
+  const waitText = hold ?? (chooser ? `等${sideName(book, chooser)}选择` : null);
   // 登记和放宽都是选关这一步、没有进行中的任务时，任一方都能做。
   const choosing = Boolean(onChoices) && !activeRoomId && Boolean(chooser);
   // 登记只用于支线选关；主线选关的候选全是主线，书上没有翻牌这一步。
   const sideChoice = progress.next.every((id) => book.missions.find((m) => m.id === id)?.kind === "side");
   const canRegister = choosing && !registered && sideChoice && progress.next.length > 1;
-  const skipId = onSkip && !activeRoomId && !picking ? (progress.skippableStepId ?? null) : null;
+  const skipId = onSkip && !activeRoomId && !picking && !hold ? (progress.skippableStepId ?? null) : null;
   // 选关这一步一个能打的都没有（也没登记过）：轮到谁处理就提示谁。
   const waiting = Boolean(chooser) && !activeRoomId && progress.next.length === 0 && !registered;
   const canWiden = choosing && Boolean(registered);
@@ -307,7 +320,7 @@ export function Journey(props: {
                   {st.fork ? (
                     <>
                       <span className="jr-name">{st.fork} 个可选任务</span>
-                      {!mayStart && !picking && <span className="jr-result">等{sideName(book, chooser!)}选择</span>}
+                      {!mayStart && !picking && <span className="jr-result">{waitText}</span>}
                     </>
                   ) : (
                     <span className="jr-name" title={origName(scenario(st.id))}>
@@ -332,7 +345,7 @@ export function Journey(props: {
                   ) : picking || mayStart ? (
                     <span className="jr-act">{choiceAct(st.id, st.kind)}</span>
                   ) : (
-                    st === firstNext && <span className="jr-result">等{sideName(book, chooser!)}选择</span>
+                    st === firstNext && <span className="jr-result">{waitText}</span>
                   )}
                 </div>
               </li>
