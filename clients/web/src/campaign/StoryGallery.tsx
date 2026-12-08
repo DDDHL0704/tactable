@@ -15,7 +15,8 @@ import { sampleCampaignStory, sampleChoiceStory, sampleNewObjectives, sampleSide
 //   scenario  任务（默认第一个有中文名的）      u1 / u2  双方摆上桌的单位，逗号分隔
 //   e1 / e2   双方徽记的资源编号                c1 / c2  双方阵营色
 //   n1 / n2   双方名字                          bn       故事书名      bg  背景图资源编号
-//   choice=1  星图换成“英雄方从两个支线里选”的时候
+//   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
+//   choice=empty  同上，但已经登记过、登记的都不能打了
 
 const SCREENS = [
   ["shelf", "选书"],
@@ -108,6 +109,12 @@ export function StoryGallery() {
   const screen = (SCREENS.some(([k]) => k === s) ? s : "brief") as Screen;
   const seat: Seat = q.get("seat") === "p2" ? "p2" : "p1";
   const pkgId = q.get("pkg");
+  // 选关样例的登记结果：null 是没登记。和后端一样，登记后 next 只留交集，交集可能为空。
+  const [registered, setRegistered] = useState<string[] | null>(() => (readQuery().get("choice") === "empty" ? [] : null));
+  const choiceBase = q.get("choice") ? sampleChoiceStory : sampleCampaignStory;
+  const progress = registered
+    ? { ...choiceBase, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
+    : choiceBase;
 
   const [real, setReal] = useState<ContentPackage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -178,10 +185,10 @@ export function StoryGallery() {
           ) : (
             <Journey
               book={book}
-              progress={{ ...(q.get("choice") ? sampleChoiceStory : sampleCampaignStory), you: seat }}
+              progress={{ ...progress, you: seat }}
               pkg={pkg}
               onStart={() => go({ s: "brief" })}
-              onChoices={() => {}}
+              onChoices={(ids) => setRegistered(ids.length ? ids : null)}
             />
           )}
         </div>

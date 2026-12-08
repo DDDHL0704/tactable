@@ -163,6 +163,7 @@ function layout(book: Storybook, progress: CampaignStory): { stops: Stop[]; line
  * 战役星图：打过的任务是星图上的据点，标着胜方的颜色（有徽记就用徽记）；
  * 后面只露出下一步能开的任务，还没走到的不剧透。任务进行中时，下一站换成“回到任务”。
  * 选关时只有 choicesBy 那方能开；按牌堆翻支线的书，可以先登记翻开的几个，下一步就只在这几个里选。
+ * 登记过以后双方都能放宽回全部（提交空列表）。
  */
 export function Journey(props: {
   book: Storybook;
@@ -183,11 +184,16 @@ export function Journey(props: {
     return s ? zhName(s) : id;
   };
   const { stops, lines } = layout(book, progress);
-  const finished = !activeRoomId && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
+  // 登记的支线都不能打了时 next 也是空的，那不是战役打完了。
+  const registered = progress.sideChoices ?? null;
+  const finished = !activeRoomId && !registered && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
   const firstNext = stops.find((st) => !st.done);
   const chooser = progress.choicesBy ?? null;
   const mayStart = !chooser || chooser === progress.you;
-  const canRegister = Boolean(onChoices) && !activeRoomId && Boolean(chooser) && progress.next.length > 1;
+  // 登记和放宽都是选关这一步、没有进行中的任务时，任一方都能做。
+  const choosing = Boolean(onChoices) && !activeRoomId && Boolean(chooser);
+  const canRegister = choosing && !registered && progress.next.length > 1;
+  const canWiden = choosing && Boolean(registered);
   const foe: Seat = progress.you === "p1" ? "p2" : "p1";
   const toggle = (id: string) =>
     setPicking((cur) => {
@@ -258,6 +264,14 @@ export function Journey(props: {
             );
           })}
         </ol>
+        {canWiden && (
+          <div className="jr-tools">
+            {progress.next.length === 0 && <span className="jr-note">登记的支线都不能打了</span>}
+            <button className="story-quiet" disabled={busy} onClick={() => onChoices!([])}>
+              放宽回全部
+            </button>
+          </div>
+        )}
         {canRegister && (
           <div className="jr-tools">
             {picking ? (
