@@ -84,7 +84,8 @@ export type PendingEvent = { id: string; title: StoryText; hint: StoryText };
  * 结束时后端算好的结算预填：sides 是双方结算后的完整资料，直接放进结算弹窗；
  * notes 是要玩家自己定的事（选谁拿、延后生效之类）的说明文字。
  */
-export type RewardPreview = { sides: Record<Seat, CampaignSide>; notes?: string[] | null };
+/** campaignVersion 是算这份预填时存档的版本，结算草稿从它出发就带它。 */
+export type RewardPreview = { sides: Record<Seat, CampaignSide>; notes?: string[] | null; campaignVersion?: number };
 
 /** winner 为 null 是没有单一胜方的共同结局。epilogue 是战役走到这一步的尾声，after 是下一任务前的整备提示。 */
 export type MissionResult = {

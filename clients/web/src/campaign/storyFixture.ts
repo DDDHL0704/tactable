@@ -57,6 +57,12 @@ storyPackage.scenarios.push(
   { id: "fog-yard", name: "雾中货场", mapId: harbor.id },
 );
 
+/** 星图候选很多时的样例：一口气翻出十几个支线（名字有长有短）。 */
+const extraSides = ["盐仓暗哨", "渔市的口信", "废弃船坞", "信号塔维修", "冷库里的箱子", "码头工会", "把潮汐闸门的钥匙送回去", "货轮残骸", "旧海关档案", "缆车站", "鱼罐头厂", "防波堤夜巡", "排水渠", "修船厂的车床", "缉私艇", "钟楼"].map(
+  (name, i) => ({ id: `side-${i + 1}`, name, mapId: harbor.id }),
+);
+storyPackage.scenarios.push(...extraSides);
+
 const t = (text: string) => ({ text });
 
 export const storybooks: Storybook[] = [
@@ -71,6 +77,7 @@ export const storybooks: Storybook[] = [
       { id: "fog-yard", scenarioId: "fog-yard", kind: "side" },
       { id: "broken-bridge", scenarioId: "broken-bridge", kind: "story" },
       { id: "lighthouse", scenarioId: "lighthouse", kind: "finale" },
+      ...extraSides.map((x) => ({ id: x.id, scenarioId: x.id, kind: "side" as const })),
     ],
   },
   {
@@ -180,6 +187,12 @@ export const sampleChoiceStory: CampaignStory = {
   played: [{ missionId: "night-dock", winner: "p2", status: "settled" }],
   next: ["old-store", "fog-yard"],
   choicesBy: "p2",
+};
+
+/** 打完第一关、一下子能选十八个支线的时候（星图一列排不开）。 */
+export const sampleCrowdedStory: CampaignStory = {
+  ...sampleChoiceStory,
+  next: ["old-store", "fog-yard", ...extraSides.map((x) => x.id)],
 };
 
 const spots: Record<string, [number, number]> = { f1: [9, 1], f2: [10, 1], f3: [12, 3], f4: [11, 5], f5: [1, 4], f6: [2, 7], f7: [3, 6] };

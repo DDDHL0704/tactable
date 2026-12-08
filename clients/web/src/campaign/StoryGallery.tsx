@@ -7,7 +7,7 @@ import { zhName } from "../table/labels";
 import { BookPicker, Journey } from "./StoryCampaign";
 import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
 import { rewardLines, type Storybook } from "./story";
-import { sampleCampaignStory, sampleChoiceStory, sampleNewObjectives, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -17,6 +17,7 @@ import { sampleCampaignStory, sampleChoiceStory, sampleNewObjectives, sampleSide
 //   n1 / n2   双方名字                          bn       故事书名      bg  背景图资源编号
 //   choice=1  星图换成“英雄方从两个支线里选”的时候；登记和放宽在本页模拟
 //   choice=empty  同上，但已经登记过、登记的都不能打了
+//   choice=many  同上，但能选十八个支线，候选列在星图下面
 
 const SCREENS = [
   ["shelf", "选书"],
@@ -111,7 +112,7 @@ export function StoryGallery() {
   const pkgId = q.get("pkg");
   // 选关样例的登记结果：null 是没登记。和后端一样，登记后 next 只留交集，交集可能为空。
   const [registered, setRegistered] = useState<string[] | null>(() => (readQuery().get("choice") === "empty" ? [] : null));
-  const choiceBase = q.get("choice") ? sampleChoiceStory : sampleCampaignStory;
+  const choiceBase = q.get("choice") === "many" ? sampleCrowdedStory : q.get("choice") ? sampleChoiceStory : sampleCampaignStory;
   const progress = registered
     ? { ...choiceBase, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
     : choiceBase;
