@@ -21,7 +21,8 @@ import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, Ic
 import { SettleModal } from "../campaign/SettleModal";
 import { CardArea } from "./CardArea";
 import { DicePanel } from "./DicePanel";
-import { figureName, figureNo } from "./labels";
+import { figureName, figureNo, origName, zhName } from "./labels";
+import { useUnitPeek } from "./Peek";
 import { MapView, type Ping } from "./MapView";
 import { PlanBuilder } from "./PlanBuilder";
 
@@ -362,20 +363,22 @@ function TopBar(p: {
 
 // ---------- 座位面板：单位卡和手牌 ----------
 
-function UnitArt({ unit, seat, size }: { unit: UnitDef | undefined; seat: Seat; size: "s" | "l" }) {
+function UnitArt({ unit, seat, size, peek }: { unit: UnitDef | undefined; seat: Seat; size: "s" | "l"; peek?: PeekBind }) {
   return (
-    <div className={`unit-art ${seat} ${size}`}>
-      {unit?.image ? <img src={assetUrl(unit.image)} alt="" /> : <span>{unit?.name.slice(0, 1) ?? "?"}</span>}
+    <div className={`unit-art ${seat} ${size}`} {...peek?.(unit, seat)}>
+      {unit?.image ? <img src={assetUrl(unit.image)} alt="" /> : <span>{unit ? zhName(unit).slice(0, 1) : "?"}</span>}
     </div>
   );
 }
+
+type PeekBind = ReturnType<typeof useUnitPeek>["bind"];
 
 function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
   return (
     <span className="dice-row">
       {ids.map((id, i) => {
         const d = pkg.dice.find((x) => x.id === id);
-        return <i key={i} className="die" style={{ background: d?.color ?? "#888" }} title={d?.name} />;
+        return <i key={i} className="die" style={{ background: d?.color ?? "#888" }} title={d && zhName(d)} />;
       })}
     </span>
   );
@@ -425,8 +428,10 @@ function SeatPanel(p: {
   const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0);
   // 本方能用的单位：没标阵营的，或者阵营和座位一致的。
   const roster = pkg.units.filter((u) => !u.side || u.side === seat);
+  const unitPeek = useUnitPeek();
   return (
     <aside className={`seat-panel ${seat}`}>
+      {unitPeek.layer}
       <div className="seat-head">
         <span className={`seat-dot ${info.connected ? "on" : ""}`} />
         <strong>{info.label}</strong>
@@ -439,7 +444,7 @@ function SeatPanel(p: {
       </div>
       <ul className="unit-cards">
         {groups.map((g) => (
-          <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} />
+          <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />
         ))}
       </ul>
       {mine &&
@@ -454,8 +459,8 @@ function SeatPanel(p: {
                   void p.run({ type: "group.create", unitDefId: u.id, owner: seat });
                 }}
               >
-                <UnitArt unit={u} seat={seat} size="s" />
-                <span>{u.name}</span>
+                <UnitArt unit={u} seat={seat} size="s" peek={unitPeek.bind} />
+                <span title={origName(u)}>{zhName(u)}</span>
                 <span className="unit-cost">{u.cost}</span>
               </button>
             ))}
@@ -501,14 +506,15 @@ function UnitCard(p: {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   run: Run;
+  peek: PeekBind;
 }) {
   const { group: g, unit } = p;
   return (
     <li className={`unit-card ${g.owner}${g.activated ? " activated" : ""}`}>
-      <UnitArt unit={unit} seat={g.owner} size="s" />
+      <UnitArt unit={unit} seat={g.owner} size="s" peek={p.peek} />
       <div className="unit-body">
         <div className="unit-title">
-          <strong>{unit?.name ?? g.label}</strong>
+          <strong title={origName(unit)}>{unit ? zhName(unit) : g.label}</strong>
           {unit && <span className="unit-cost">{unit.cost}</span>}
         </div>
         {unit && <UnitStats unit={unit} pkg={p.pkg} />}
@@ -574,13 +580,15 @@ function Inspector(p: {
   const { figure, unit, pkg } = p;
   const adjust = (patch: Record<string, unknown>) => void p.run({ type: "figure.adjust", figureId: figure.id, ...patch });
   const hp = unit ? Math.max(0, unit.health - figure.damage) : null;
+  const unitPeek = useUnitPeek();
   return (
     <section className={`inspector ${figure.owner}`}>
-      <UnitArt unit={unit} seat={figure.owner} size="l" />
+      {unitPeek.layer}
+      <UnitArt unit={unit} seat={figure.owner} size="l" peek={unitPeek.bind} />
       <div className="inspector-body">
         <header>
-          <strong>
-            {unit?.name ?? "?"} <span className="muted">{figureNo(figure, unit)}</span>
+          <strong title={origName(unit)}>
+            {unit ? zhName(unit) : "?"} <span className="muted">{figureNo(figure, unit)}</span>
           </strong>
           <button className="close" onClick={p.onClose} title="关闭">
             ×
@@ -610,9 +618,10 @@ function Inspector(p: {
                 key={c.id}
                 className={on ? "cond on" : "cond"}
                 style={{ ["--c" as string]: c.color }}
+                title={[origName(c), c.textZh?.trim()].filter(Boolean).join("\n") || undefined}
                 onClick={() => adjust(on ? { conditionsRemove: [c.id] } : { conditionsAdd: [c.id] })}
               >
-                {c.name}
+                {zhName(c)}
               </button>
             );
           })}

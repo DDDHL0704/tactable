@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
-import { figureNo } from "./labels";
+import { figureNo, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
@@ -447,7 +447,7 @@ function FigureMark(p: {
         />
       ) : (
         <text className="figure-glyph" x={cx} y={cy + r * 0.34} fontSize={r * 0.95}>
-          {p.unit?.name.slice(0, 1) ?? "?"}
+          {p.unit ? zhName(p.unit).slice(0, 1) : "?"}
         </text>
       )}
       <Base className="figure-rim" fill="none" />
@@ -495,6 +495,8 @@ function TokenMark({ token, def, faded }: { token: Token; def: TokenDef | undefi
     return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
   }).join(" ");
   const color = token.color ?? def?.color ?? "#aaa";
+  // 标签没被玩家改过（还是定义里的原名）时，按中文名显示。
+  const label = def && token.label === def.name ? zhName(def) : token.label;
   return (
     <g className={faded ? "token faded" : "token"} data-token={token.id} style={{ ["--tok" as string]: color }}>
       <polygon className="token-shadow" points={hex} transform="translate(2 4)" />
@@ -503,7 +505,7 @@ function TokenMark({ token, def, faded }: { token: Token; def: TokenDef | undefi
         <image href={assetUrl(def.image)} x={cx - 11} y={cy - 11} width={22} height={22} clipPath="url(#clip-disc)" />
       ) : (
         <text x={cx} y={cy + 4.5}>
-          {token.faceUp ? token.label.slice(0, 1) : "?"}
+          {token.faceUp ? label.slice(0, 1) : "?"}
         </text>
       )}
     </g>

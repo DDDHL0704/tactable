@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, assetUrl } from "../api/rest";
 import type { CardDef, ContentPackage, Op, Plan, Seat, Zone } from "../api/types";
 import { CardFace, CardPeek } from "./CardArea";
+import { origName, zhName } from "./labels";
+import { useUnitPeek } from "./Peek";
 
 /** 返回操作是否成功：载入失败时不洗牌、不关窗。 */
 type Run = (op: Op) => Promise<boolean>;
@@ -16,10 +18,11 @@ const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "�
  */
 export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; play: Zone | null; campaign: boolean; run: Run; onClose: () => void }) {
   const { pkg, seat, deck, play, run, onClose } = p;
-  // 按费用从低到高排：战役里英雄不花费用，排在最前面；同费用按名字排。
-  const units = pkg.units.filter((u) => !u.side || u.side === seat).sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+  // 按费用从低到高排：战役里英雄不花费用，排在最前面；同费用按显示的名字排（有中文按拼音）。
+  const units = pkg.units.filter((u) => !u.side || u.side === seat).sort((a, b) => a.cost - b.cost || zhName(a).localeCompare(zhName(b), "zh-Hans-CN"));
   const cards = pkg.cards.filter((c) => !c.side || c.side === seat);
-  const decks = [...new Set(cards.map((c) => c.deck))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const decks = [...new Set(cards.map((c) => c.deck))].sort((a, b) => a.localeCompare(b, "zh-Hans-CN", { numeric: true }));
+  const unitPeek = useUnitPeek();
   const [deckOpen, setDeckOpen] = useState(decks[0] ?? "");
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -155,10 +158,10 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
               {units.map((u) => {
                 const n = groupCount(u.id);
                 return (
-                  <li key={u.id} className={n ? `pb-unit ${seat} picked` : `pb-unit ${seat}`} onClick={() => addGroup(u.id, 1)}>
-                    <span className="pb-art">{u.image ? <img src={assetUrl(u.image)} alt="" loading="lazy" /> : u.name.slice(0, 1)}</span>
-                    <span className="pb-unit-name" title={u.name}>
-                      {u.name}
+                  <li key={u.id} className={n ? `pb-unit ${seat} picked` : `pb-unit ${seat}`} onClick={() => addGroup(u.id, 1)} {...unitPeek.bind(u, seat)}>
+                    <span className="pb-art">{u.image ? <img src={assetUrl(u.image)} alt="" loading="lazy" /> : zhName(u).slice(0, 1)}</span>
+                    <span className="pb-unit-name" title={origName(u) ?? u.name}>
+                      {zhName(u)}
                     </span>
                     <span className="unit-cost">{u.cost}</span>
                     {n > 0 && (
@@ -227,6 +230,7 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
           )}
         </footer>
         {peek && <CardPeek def={peek.def} rect={peek.rect} seat={seat} />}
+        {unitPeek.layer}
       </div>
     </div>
   );

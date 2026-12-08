@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/rest";
 import type { Campaign, CampaignSides, ContentPackage, Seat } from "../api/types";
+import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 
 /**
@@ -36,7 +37,10 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
 
   const active = campaign.activeRoomId !== null;
   const dirty = JSON.stringify(draft) !== JSON.stringify({ name: campaign.name, sides: campaign.sides });
-  const scenarioName = (id: string) => pkg?.scenarios.find((s) => s.id === id)?.name ?? id;
+  const scenarioName = (id: string) => {
+    const s = pkg?.scenarios.find((x) => x.id === id);
+    return s ? zhName(s) : id;
+  };
 
   const guard = async (f: () => Promise<void>) => {
     if (lock.current) return;
@@ -116,8 +120,8 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
             {pkg && pkg.scenarios.length > 0 ? (
               <select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)}>
                 {pkg.scenarios.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
+                  <option key={s.id} value={s.id} title={origName(s)}>
+                    {zhName(s)}
                   </option>
                 ))}
               </select>

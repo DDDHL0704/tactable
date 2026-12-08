@@ -3,7 +3,7 @@ import { assetUrl } from "../api/rest";
 import type { EdgeKind, MapDef, MapImage, TileDef } from "../api/types";
 import { CELL, Edges, edgeSegment, Terrain, TerrainMarks, TileImage } from "../table/MapView";
 import { Canvas, GridLines, VoidMask, type Pt } from "./Canvas";
-import { Num, Seg } from "./fields";
+import { Num, Seg, ZhInput } from "./fields";
 
 type Tool = "tile" | "terrain" | "edge";
 type Brush = "." | "~" | "#" | "x" | "_";
@@ -195,6 +195,7 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
     <div className="map-editor">
       <div className="me-bar">
         <input className="ed-title" value={map.name} onChange={(e) => onChange({ ...map, name: e.target.value })} />
+        <ZhInput value={map.nameZh} onChange={(v) => onChange({ ...map, nameZh: v })} />
         <span className="me-size">
           <Num value={map.width} min={1} max={256} onChange={(v) => onChange(resize(map, v, map.height))} />
           <span className="muted">×</span>

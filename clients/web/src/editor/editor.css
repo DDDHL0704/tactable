@@ -36,6 +36,10 @@
 .ed-name:focus {
   border-color: var(--line-2);
 }
+.ed-name.zh {
+  width: 130px;
+  font-weight: 400;
+}
 .ed-tabs {
   display: flex;
   gap: 2px;
@@ -258,6 +262,16 @@
   font-size: 18px;
   font-weight: 600;
   padding: 6px 10px;
+}
+/* 中文名紧贴在原名下面，读起来是同一个名字的两种写法 */
+.ed-zh {
+  margin-top: -6px;
+  font-size: 14px;
+  padding: 5px 10px;
+}
+.me-bar .ed-zh {
+  margin-top: 0;
+  width: 150px;
 }
 .ed-row {
   display: grid;

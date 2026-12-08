@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, TableView, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
-import { figureName } from "./labels";
+import { figureName, zhName } from "./labels";
 
 type Props = {
   view: TableView;
@@ -50,7 +50,7 @@ function FaceView({ face }: { face: DieFace | undefined }) {
 
 function Die({ die, def, onReroll, onRemove, disabled }: { die: RollDie; def: DieDef | undefined; onReroll: () => void; onRemove: () => void; disabled: boolean }) {
   return (
-    <span className={die.rerolled ? "die-face rerolled" : "die-face"} style={{ ["--die" as string]: def?.color ?? "#777" }} title={def?.name}>
+    <span className={die.rerolled ? "die-face rerolled" : "die-face"} style={{ ["--die" as string]: def?.color ?? "#777" }} title={def && zhName(def)}>
       <span className="die-symbols">
         <FaceView face={def?.faces[die.face]} />
       </span>
@@ -114,14 +114,14 @@ export function DicePanel({ view, pkg, units, run }: Props) {
             <div className="tray-pool">
               {tray.map((id, i) => (
                 <button key={i} className="die-chip" style={{ ["--die" as string]: dice.get(id)?.color }} onClick={() => setTray((t) => t.filter((_, j) => j !== i))}>
-                  {dice.get(id)?.name}
+                  {dice.has(id) ? zhName(dice.get(id)!) : id}
                 </button>
               ))}
             </div>
             <div className="tray-options">
               {pkg.dice.map((d) => (
                 <button key={d.id} className="die-add" style={{ ["--die" as string]: d.color }} onClick={() => setTray((t) => [...t, d.id])}>
-                  +{d.name}
+                  +{zhName(d)}
                 </button>
               ))}
             </div>
@@ -212,7 +212,7 @@ function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: M
                             op({ type: "roll.addDice", dice: [d.id], pool });
                           }}
                         >
-                          {d.name}
+                          {zhName(d)}
                         </button>
                       ))}
                   </span>
@@ -255,19 +255,24 @@ function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: M
       )}
       {t && !locked && unit && (unit.surges?.length ?? 0) > 0 && (
         <div className="surge-buttons">
-          {unit.surges!.map((s, i) => (
+          {unit.surges!.map((s, i) => {
+            // 有中文说明就按中文显示、记日志，原文放悬停提示。
+            const text = s.textZh?.trim() || s.text || "";
+            return (
             <button
               key={i}
               disabled={t.netSurge < s.cost}
-              onClick={() => op({ type: "roll.modify", surgeSpent: s.cost, damage: s.damage ?? 0, pierce: s.pierce ?? 0, note: s.text ?? undefined })}
+              title={s.textZh?.trim() && s.text ? s.text : undefined}
+              onClick={() => op({ type: "roll.modify", surgeSpent: s.cost, damage: s.damage ?? 0, pierce: s.pierce ?? 0, note: text || undefined })}
             >
               <span className="s-surge">
                 {sym.surge}
                 {s.cost}
               </span>
-              {[s.damage ? `+${s.damage} 伤` : "", s.pierce ? `穿 ${s.pierce}` : "", s.text ?? ""].filter(Boolean).join(" ")}
+              {[s.damage ? `+${s.damage} 伤` : "", s.pierce ? `穿 ${s.pierce}` : "", text].filter(Boolean).join(" ")}
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
       {!t && <FreeTotal roll={r} dice={dice} />}
