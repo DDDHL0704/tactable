@@ -42,7 +42,11 @@ public sealed class OperationTests(TactableApp app) : IClassFixture<TactableApp>
 
         var placed = await red.Apply(new { type = "token.place", defId = tokenDef.Id, x = 0, y = 0 }, token);
         Assert.Equal(tokenLabel, Assert.Single(placed.Tokens, item => item.X == 0 && item.Y == 0).Label);
-        Assert.Equal($"红方 放置 {tokenLabel} 到 (0,0)", placed.Log[^1].Text);
+        Assert.Equal($"红方 放置 {tokenLabel} 到第 1 行第 1 列", placed.Log[^1].Text);
+
+        var tokenId = placed.Tokens.Single(item => item.X == 0 && item.Y == 0).Id;
+        var moved = await red.Apply(new { type = "token.move", tokenId, x = 1, y = 2 }, token);
+        Assert.Equal($"红方 移动 {tokenLabel} 到第 3 行第 2 列", moved.Log[^1].Text);
 
         var custom = await red.Apply(new { type = "token.place", defId = tokenDef.Id, label = "备用物资", x = 0, y = 1 }, token);
         Assert.Equal("备用物资", Assert.Single(custom.Tokens, item => item.X == 0 && item.Y == 1).Label);
