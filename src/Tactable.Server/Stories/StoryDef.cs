@@ -90,6 +90,8 @@ public sealed record StoryAction(string Type)
     public string? StageId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Reset { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Offset { get; init; }
     public string? GroupRef { get; init; }
     public string? RegionId { get; init; }
     public int[][]? Cells { get; init; }
