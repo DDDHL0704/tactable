@@ -3,7 +3,6 @@ import { api } from "../api/rest";
 import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { BookPicker } from "../campaign/StoryCampaign";
-import { useLook } from "../campaign/StoryParts";
 import type { Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
 import { origName, zhName } from "../table/labels";
@@ -113,7 +112,6 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
  * 内容包里有故事书时先选一本（也可以不按故事书）；战役名默认用书名。
  */
 function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFailure: (text: string) => void }) {
-  const look = useLook();
   const [packageId, setPackageId] = useState(packages[0].id);
   const [busy, setBusy] = useState(false);
   const [books, setBooks] = useState<Storybook[] | null>(null);
@@ -158,11 +156,9 @@ function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFa
         + 新建战役
       </button>
       {books && (
-        <div className={`story-scope look-${look}`}>
-          <div className="story-veil" onClick={() => !busy && setBooks(null)}>
-            <div onClick={(e) => e.stopPropagation()}>
-              <BookPicker books={books} busy={busy} onPick={(id) => create(books.find((b) => b.id === id))} onFree={() => create()} />
-            </div>
+        <div className="story-veil book-veil" onClick={() => !busy && setBooks(null)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            <BookPicker books={books} busy={busy} onPick={(id) => create(books.find((b) => b.id === id))} onFree={() => create()} />
           </div>
         </div>
       )}

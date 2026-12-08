@@ -4,7 +4,6 @@ import type { Campaign, CampaignSides, ContentPackage, Seat } from "../api/types
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 import { Journey } from "./StoryCampaign";
-import { useLook } from "./StoryParts";
 import { sideName } from "./story";
 
 /**
@@ -13,7 +12,6 @@ import { sideName } from "./story";
  * 按故事书走的战役，开任务的地方换成任务旅程，两方用书里的叫法。
  */
 export function CampaignPage({ campaignId }: { campaignId: string }) {
-  const look = useLook();
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [draft, setDraft] = useState<{ name: string; sides: CampaignSides } | null>(null);
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
@@ -114,9 +112,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
       </header>
 
       {book && campaign.story ? (
-        <div className={`look-${look}`}>
-          <Journey book={book} progress={campaign.story} pkg={pkg} activeRoomId={campaign.activeRoomId} busy={busy} onStart={startMission} onAbandon={abandon} />
-        </div>
+        <Journey book={book} progress={campaign.story} pkg={pkg} activeRoomId={campaign.activeRoomId} busy={busy} onStart={startMission} onAbandon={abandon} />
       ) : (
         <section className="cp-mission">
           {active ? (

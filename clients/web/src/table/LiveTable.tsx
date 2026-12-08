@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { TableClient, type ConnectionState } from "../api/hub";
 import { api } from "../api/rest";
 import type { ContentPackage, TableView } from "../api/types";
-import { StoryLayer } from "../campaign/StoryLayer";
 import { getIdentity } from "../identity";
 import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
@@ -58,10 +57,5 @@ export function LiveTable({ roomId }: { roomId: string }) {
     ping: (x, y) => void client.ping(x, y),
     chat: (text) => void client.chat(text),
   };
-  return (
-    <>
-      <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} />
-      <StoryLayer view={view} pkg={pkg} actions={actions} />
-    </>
-  );
+  return <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} />;
 }

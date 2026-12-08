@@ -1,16 +1,24 @@
-import { useEffect, useState } from "react";
-import type { Seat } from "../api/types";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { api } from "../api/rest";
+import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../api/types";
 import { Table, type TableActions } from "../table/Table";
+import { zhName } from "../table/labels";
 import { BookPicker, Journey } from "./StoryCampaign";
-import { Briefing, LookContext, MissionEnd, PendingEvents, RoundBanner, StoryEventView, type Look } from "./StoryParts";
+import { Briefing, MissionEnd, PendingEvents, RoundBanner, StoryComm } from "./StoryParts";
+import type { Storybook } from "./story";
 import { sampleCampaignStory, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 
-// 本地样例页 #/fixture/story?s=brief&look=a&seat=p1：不连后端，挨个看战役剧本的仪式界面。
-// 两版视觉方向（a 军令 / b 书页）先都留着给用户挑。
+// 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
+// 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
+// 方便拿玩家自己的内容包看效果。这些参数只在本机用，内容包不进仓库：
+//   scenario  任务（默认第一个有中文名的）      u1 / u2  双方摆上桌的单位，逗号分隔
+//   e1 / e2   双方徽记的资源编号                c1 / c2  双方阵营色
+//   n1 / n2   双方名字                          bn       故事书名      bg  背景图资源编号
 
 const SCREENS = [
   ["shelf", "选书"],
-  ["journey", "旅程"],
+  ["journey", "星图"],
   ["brief", "简报"],
   ["round", "回合"],
   ["event", "剧情"],
@@ -19,15 +27,7 @@ const SCREENS = [
 ] as const;
 type Screen = (typeof SCREENS)[number][0];
 
-function readParams() {
-  const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
-  const s = q.get("s");
-  return {
-    screen: (SCREENS.some(([k]) => k === s) ? s : "brief") as Screen,
-    look: (q.get("look") === "b" ? "b" : "a") as Look,
-    seat: (q.get("seat") === "p2" ? "p2" : "p1") as Seat,
-  };
-}
+const readQuery = () => new URLSearchParams(location.hash.split("?")[1] ?? "");
 
 const noop: TableActions = {
   do: async () => ({ ok: true }),
@@ -38,64 +38,168 @@ const noop: TableActions = {
   chat: () => {},
 };
 
+/** 用真实内容包摆一张战役桌面：任务自带的标记照摆，单位按顺序找空格，指挥官方从右往左、英雄方从左往右。 */
+function realView(pkg: ContentPackage, scenarioId: string, units: Record<Seat, string[]>): TableView | null {
+  const scenario = pkg.scenarios.find((s) => s.id === scenarioId);
+  const map = scenario && pkg.maps.find((m) => m.id === scenario.mapId);
+  if (!scenario || !map) return null;
+  const tokens: Token[] = (scenario.tokens ?? []).map((t, i) => {
+    const def = pkg.tokens.find((d) => d.id === t.defId);
+    return { id: `k${i}`, defId: t.defId, label: def ? zhName(def) : t.defId, color: def?.color ?? null, x: t.x, y: t.y, faceUp: true, owner: null };
+  });
+  const taken = new Set(tokens.map((t) => `${t.x},${t.y}`));
+  const fits = (x: number, y: number, w: number, h: number) => {
+    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) if (map.terrain[y + dy]?.[x + dx] !== "." || taken.has(`${x + dx},${y + dy}`)) return false;
+    return true;
+  };
+  const cells: [number, number][] = [];
+  for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) cells.push([x, y]);
+  const groups: Group[] = [];
+  const figures: Figure[] = [];
+  for (const seat of ["p1", "p2"] as Seat[]) {
+    const order = seat === "p1" ? [...cells].sort((a, b) => b[0] - a[0] || a[1] - b[1]) : [...cells].sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    for (const id of units[seat]) {
+      const u = pkg.units.find((x) => x.id === id);
+      if (!u) continue;
+      const g: Group = { id: `g${groups.length + 1}`, owner: seat, unitDefId: u.id, label: zhName(u), activated: false, figureIds: [] };
+      for (let i = 0; i < u.figures; i++) {
+        const spot = order.find(([x, y]) => fits(x, y, u.size.w, u.size.h));
+        if (!spot) break;
+        const [x, y] = spot;
+        for (let dy = 0; dy < u.size.h; dy++) for (let dx = 0; dx < u.size.w; dx++) taken.add(`${x + dx},${y + dy}`);
+        const fid = `f${figures.length + 1}`;
+        g.figureIds.push(fid);
+        figures.push({ id: fid, groupId: g.id, owner: seat, unitDefId: u.id, label: String(i + 1), x, y, w: u.size.w, h: u.size.h, damage: figures.length === 1 ? 3 : 0, strain: 0, conditions: [], flags: {}, defeated: false });
+      }
+      groups.push(g);
+    }
+  }
+  return {
+    ...structuredClone(storyView),
+    roomId: "story-gallery",
+    packageId: pkg.id,
+    scenarioId: scenario.id,
+    map,
+    groups,
+    figures,
+    tokens,
+    zones: [],
+    rolls: [],
+    log: [],
+    chat: [],
+  };
+}
+
 export function StoryGallery() {
-  const [p, setP] = useState(readParams);
+  const [q, setQ] = useState(readQuery);
   useEffect(() => {
-    const onHash = () => setP(readParams());
+    const onHash = () => setQ(readQuery());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  const go = (next: Partial<typeof p>) => {
-    const v = { ...p, ...next };
-    location.hash = `#/fixture/story?s=${v.screen}&look=${v.look}&seat=${v.seat}`;
+  const go = (patch: Record<string, string>) => {
+    const next = new URLSearchParams(q);
+    for (const [k, v] of Object.entries(patch)) next.set(k, v);
+    location.hash = `#/fixture/story?${next.toString()}`;
   };
 
-  const book = storybooks[0];
-  const scenario = storyPackage.scenarios.find((s) => s.id === sampleStory.missionId);
-  const view = { ...storyView, you: p.seat };
-  const page = p.screen === "shelf" || p.screen === "journey";
+  const s = q.get("s");
+  const screen = (SCREENS.some(([k]) => k === s) ? s : "brief") as Screen;
+  const seat: Seat = q.get("seat") === "p2" ? "p2" : "p1";
+  const pkgId = q.get("pkg");
+
+  const [real, setReal] = useState<ContentPackage | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pkgId) return setReal(null);
+    api.package(pkgId).then(setReal, (e: unknown) => setFailure(`读不到内容包 ${pkgId}：${String(e)}`));
+  }, [pkgId]);
+
+  // 剧情、地图区域里的几块要放进桌面的地图区域里，和真实房间一样。
+  const [board, setBoard] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = document.querySelector<HTMLElement>(".story-root .board");
+    if (el !== board) setBoard(el);
+  });
+
+  if (pkgId && !real) return <div className="story-page">{failure ?? "读取内容包…"}</div>;
+
+  const pkg = real ?? storyPackage;
+  // 真实内容包：优先挑有中文名的任务，故事书里的任务按顺序换成它们。
+  const named = real ? [...real.scenarios.filter((x) => x.nameZh), ...real.scenarios.filter((x) => !x.nameZh)] : [];
+  const chosen = real ? (real.scenarios.find((x) => x.id === q.get("scenario")) ?? named[0]) : null;
+  const picks = chosen ? [chosen, ...named.filter((x) => x !== chosen)] : [];
+  const list = (k: string) => (q.get(k) ?? "").split(",").filter(Boolean);
+  const defaults = (side: Seat, n: number) => real!.units.filter((u) => u.side === side && u.size.w === 1 && u.size.h === 1).slice(0, n).map((u) => u.id);
+
+  const base = storybooks[0];
+  const side = (k: Seat, n: string) => ({ ...base.sides[k], name: q.get(`n${n}`) ?? base.sides[k].name, emblem: q.get(`e${n}`), color: q.get(`c${n}`) });
+  const book: Storybook = {
+    ...base,
+    name: q.get("bn") ?? base.name,
+    sides: { p1: side("p1", "1"), p2: side("p2", "2") },
+    background: q.get("bg"),
+    missions: real ? base.missions.map((m, i) => ({ ...m, scenarioId: picks[i % picks.length].id })) : base.missions,
+  };
+  const books = [book, ...storybooks.slice(1)];
+
+  const fromReal = real && chosen ? realView(real, chosen.id, { p1: list("u1").length ? list("u1") : defaults("p1", 2), p2: list("u2").length ? list("u2") : defaults("p2", 4) }) : null;
+  const scenario = chosen ?? storyPackage.scenarios.find((x) => x.id === sampleStory.missionId);
+  const view: TableView = {
+    ...(fromReal ?? storyView),
+    you: seat,
+    name: `${book.name} · ${scenario ? zhName(scenario) : ""}`,
+    seats: {
+      p1: { ...storyView.seats.p1, label: book.sides.p1.name },
+      p2: { ...storyView.seats.p2, label: book.sides.p2.name },
+    },
+    // 桌面自带的仪式层在这里关掉，下面按样例页的选择单独摆。
+    story: null,
+  };
+  localStorage.setItem(`story-brief:${view.roomId}:${view.scenarioId}`, "1");
+
+  const page = screen === "shelf" || screen === "journey";
+  const inBoard = (
+    <>
+      {screen === "round" && <RoundBanner book={book} seat={seat} round={3} threat={{ from: 5, to: 7 }} hold />}
+      {screen === "event" && <StoryComm events={sampleStory.events} book={book} seat={seat} round={3} onDone={() => go({ s: "play" })} />}
+      {seat === "p1" && ["round", "event", "play"].includes(screen) && <PendingEvents book={book} pending={sampleStory.pending ?? []} onTrigger={() => go({ s: "event" })} />}
+    </>
+  );
 
   return (
-    <LookContext.Provider value={p.look}>
-      <div className={`story-root look-${p.look}`}>
-        {page ? (
-          <div className="story-page">
-            {p.screen === "shelf" ? (
-              <BookPicker books={storybooks} onPick={() => go({ screen: "journey" })} onFree={() => {}} />
-            ) : (
-              <Journey book={book} progress={sampleCampaignStory} pkg={storyPackage} onStart={() => go({ screen: "brief" })} />
-            )}
-          </div>
-        ) : (
-          <Table view={view} pkg={storyPackage} actions={noop} connection="online" pings={[]} />
-        )}
+    <div className="story-root">
+      {page ? (
+        <div className="story-page">
+          {screen === "shelf" ? (
+            <div className="story-veil book-veil">
+              <BookPicker books={books} onPick={() => go({ s: "journey" })} onFree={() => {}} />
+            </div>
+          ) : (
+            <Journey book={book} progress={sampleCampaignStory} pkg={pkg} onStart={() => go({ s: "brief" })} />
+          )}
+        </div>
+      ) : (
+        <Table view={view} pkg={pkg} actions={noop} connection="online" pings={[]} />
+      )}
 
-        {p.screen === "brief" && <Briefing book={book} story={sampleStory} scenario={scenario} map={storyView.map} seat={p.seat} onStart={() => go({ screen: "round" })} />}
-        {p.screen === "round" && <RoundBanner round={3} threat={{ from: 5, to: 7 }} hold />}
-        {p.screen === "event" && <StoryEventView events={sampleStory.events} book={book} seat={p.seat} onDone={() => go({ screen: "play" })} />}
-        {(p.screen === "play" || p.screen === "round") && p.seat === "p1" && <PendingEvents pending={sampleStory.pending ?? []} onTrigger={() => go({ screen: "event" })} />}
-        {p.screen === "end" && <MissionEnd result={sampleStory.result!} book={book} scenario={scenario} seat={p.seat} onSettle={() => {}} onClose={() => go({ screen: "play" })} />}
+      {!page && board && createPortal(inBoard, board)}
+      {screen === "brief" && <Briefing book={book} story={sampleStory} scenario={scenario} map={view.map} seat={seat} onStart={() => go({ s: "round" })} />}
+      {screen === "end" && <MissionEnd result={sampleStory.result!} book={book} scenario={scenario} seat={seat} onSettle={() => {}} onClose={() => go({ s: "play" })} />}
 
-        <nav className="story-gallery-bar">
-          {SCREENS.map(([k, name]) => (
-            <button key={k} className={p.screen === k ? "on" : undefined} onClick={() => go({ screen: k })}>
-              {name}
-            </button>
-          ))}
-          <span />
-          {(["a", "b"] as Look[]).map((l) => (
-            <button key={l} className={p.look === l ? "on" : undefined} onClick={() => go({ look: l })}>
-              {l === "a" ? "军令" : "书页"}
-            </button>
-          ))}
-          <span />
-          {(["p1", "p2"] as Seat[]).map((s) => (
-            <button key={s} className={p.seat === s ? "on" : undefined} onClick={() => go({ seat: s })}>
-              {s === "p1" ? "指挥官" : "英雄方"}
-            </button>
-          ))}
-        </nav>
-      </div>
-    </LookContext.Provider>
+      <nav className="story-gallery-bar">
+        {SCREENS.map(([k, name]) => (
+          <button key={k} className={screen === k ? "on" : undefined} onClick={() => go({ s: k })}>
+            {name}
+          </button>
+        ))}
+        <span />
+        {(["p1", "p2"] as Seat[]).map((x) => (
+          <button key={x} className={seat === x ? "on" : undefined} onClick={() => go({ seat: x })}>
+            {book.sides[x].name}
+          </button>
+        ))}
+      </nav>
+    </div>
   );
 }

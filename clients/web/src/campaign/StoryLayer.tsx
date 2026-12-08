@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import type { CampaignSides, ContentPackage, Seat, TableView } from "../api/types";
+import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
-import { SettleModal } from "./SettleModal";
-import { Briefing, MissionEnd, PendingEvents, RoundBanner, StoryEventView, useLook } from "./StoryParts";
-import { sideName } from "./story";
+import { Briefing, MissionEnd, PendingEvents, RoundBanner, StoryComm } from "./StoryParts";
+
+/** 顶栏要它重新打开简报或结局时传进来；n 每次不同，同一个请求点两次也能再开。 */
+export type StoryAsk = { what: "brief" | "end"; n: number };
 
 /**
- * 战役任务房间里的仪式层，盖在桌面上：进房间的简报、每回合的横幅、剧情事件、
- * 指挥官方的待触发事件、任务结束和结算。只在战役模式出现；没有剧本数据时只有简报（任务名加备注）和回合横幅。
+ * 战役任务房间里的仪式层，放在地图区域里：进房间的简报、每回合的横幅、剧情通讯、
+ * 指挥官方的待触发事件、任务结束。只在战役模式出现；没有剧本数据时只有简报（任务名加备注）和回合横幅。
  * “看过没有”记在本机，刷新和重连不会重放已经读过的简报和剧情。
  */
-export function StoryLayer({ view, pkg, actions }: { view: TableView; pkg: ContentPackage; actions: TableActions }) {
-  const look = useLook();
+export function StoryLayer({ view, pkg, actions, ask, onSettle }: { view: TableView; pkg: ContentPackage; actions: TableActions; ask: StoryAsk | null; onSettle: () => void }) {
   const story = view.story ?? null;
   const book = story ? (pkg.storybooks?.find((b) => b.id === story.storybookId) ?? null) : null;
   const scenario = pkg.scenarios.find((s) => s.id === view.scenarioId);
@@ -50,36 +50,30 @@ export function StoryLayer({ view, pkg, actions }: { view: TableView; pkg: Conte
     setSeen(maxSeq);
   };
 
-  // 任务结束：结果出来就揭晓；关掉后可以从“结局”再打开。
+  // 任务结束：结果出来就揭晓；关掉后从顶栏“结算任务”再打开。
   const result = story?.result ?? null;
   const [endOpen, setEndOpen] = useState(true);
   useEffect(() => setEndOpen(true), [result?.winner]);
-  const [settling, setSettling] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (ask?.what === "brief") setBrief(true);
+    if (ask?.what === "end") setEndOpen(true);
+  }, [ask]);
+
+  const [failure, setFailure] = useState<string | null>(null);
   const trigger = async (eventId: string) => {
     const r = await actions.do({ type: "story.trigger", eventId });
     setFailure(r.ok ? null : (r.error ?? "触发没有成功"));
   };
-  const settle = async (sides: CampaignSides, notes: string | null) => {
-    try {
-      const r = await actions.do({ type: "campaign.settle", sides, notes });
-      return r.ok ? null : (r.error ?? "结算没有成功");
-    } catch (e) {
-      return e instanceof Error ? e.message : String(e);
-    }
-  };
 
   if (view.mode !== "campaign") return null;
-  const seatNames = book ? { p1: sideName(book, "p1"), p2: sideName(book, "p2") } : undefined;
-  // 一次只盖一层：简报 → 剧情 → 结局。
-  const layer = brief ? "brief" : fresh.length ? "event" : result && endOpen ? "end" : null;
+  // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
+  const veil = brief ? "brief" : result && endOpen && !fresh.length ? "end" : null;
 
   return (
-    <div className={`story-scope look-${look}`}>
-      {layer === "brief" && <Briefing book={book} story={story} scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} />}
-      {layer === "event" && <StoryEventView events={fresh} book={book} seat={seat} onDone={markRead} />}
-      {layer === "end" && result && (
+    <>
+      {veil === "brief" && <Briefing book={book} story={story} scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} />}
+      {veil === "end" && result && (
         <MissionEnd
           result={result}
           book={book}
@@ -87,19 +81,13 @@ export function StoryLayer({ view, pkg, actions }: { view: TableView; pkg: Conte
           seat={seat}
           settled={settled}
           campaignHref={view.campaignId ? `#/campaign/${encodeURIComponent(view.campaignId)}` : undefined}
-          onSettle={() => setSettling(true)}
+          onSettle={onSettle}
           onClose={() => setEndOpen(false)}
         />
       )}
-      {banner && !layer && <RoundBanner key={banner.round} round={banner.round} threat={banner.threat} onDone={() => setBanner(null)} />}
-      {seat === "p1" && !settled && !result && story?.pending?.length ? <PendingEvents pending={story.pending} note={failure} onTrigger={(id) => void trigger(id)} /> : null}
-      {!layer && (
-        <nav className="story-chips">
-          <button onClick={() => setBrief(true)}>简报</button>
-          {result && <button onClick={() => setEndOpen(true)}>结局</button>}
-        </nav>
-      )}
-      {settling && view.campaignId && <SettleModal campaignId={view.campaignId} rewards={result?.rewards} seatNames={seatNames} onSettle={settle} onClose={() => setSettling(false)} />}
-    </div>
+      {!brief && fresh.length > 0 && <StoryComm events={fresh} book={book} seat={seat} round={view.round} onDone={markRead} />}
+      {banner && !veil && <RoundBanner key={banner.round} book={book} seat={seat} round={banner.round} threat={banner.threat} onDone={() => setBanner(null)} />}
+      {seat === "p1" && !settled && !result && story?.pending?.length ? <PendingEvents book={book} pending={story.pending} note={failure} onTrigger={(id) => void trigger(id)} /> : null}
+    </>
   );
 }

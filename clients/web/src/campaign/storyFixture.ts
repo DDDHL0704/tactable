@@ -62,7 +62,7 @@ export const storybooks: Storybook[] = [
   {
     id: "grey-harbor",
     name: "灰港戒严",
-    intro: t("灯塔熄了三天，港口封了三天。守备军说在查走私，游击队知道他们在等一艘不挂旗的船。"),
+    intro: t("灯塔熄了三天，港口也封了三天。说是在查走私，其实谁都知道，大家在等一艘不挂旗的船。"),
     sides: { p1: { name: "守备军" }, p2: { name: "游击队" } },
     start: "night-dock",
     missions: [
@@ -93,11 +93,11 @@ export const storybooks: Storybook[] = [
 export const scripts: Record<string, MissionScript> = {
   "night-dock": {
     briefing: t(
-      "雾从海面压上来，探照灯照不出十步。守备军封了码头，三号仓里锁着一份船期表——那艘不挂旗的船几点靠岸，全写在上面。游击队得在天亮前摸进去，把它带出来。",
+      "雾从海面压上来，探照灯照不出十步。码头已经封了，三号仓里锁着一份船期表——那艘不挂旗的船几点靠岸，全写在上面。天亮前得有人摸进去，把它带出来。",
     ),
     objectives: {
       p2: t("拿到终端里的船期表，带着它从西侧撤出地图。"),
-      p1: t("第 6 回合结束时游击队还没撤出，或者游击队全部受伤。"),
+      p1: t("第 6 回合结束时对方还没撤出，或者对方英雄全部受伤。"),
     },
   },
   "broken-bridge": {
@@ -113,12 +113,12 @@ export const sampleEvents: StoryEvent[] = [
     title: t("警报"),
     text: t("三号仓的门被撬开，探照灯一盏接一盏转了过来。哨塔上有人在喊：西边，西边有人！"),
     actions: ["打开 三号仓的门", "部署 突击兵 ×3 到 北侧哨塔", "威胁值 +2（5 → 7）"],
-    objectives: { p1: t("在游击队撤出前击败持有船期表的英雄。") },
+    objectives: { p1: t("在对方撤出前击败持有船期表的英雄。") },
   },
 ];
 
 export const samplePending: PendingEvent[] = [
-  { id: "reinforce", title: t("援兵抵达"), hint: t("游击队拿起终端标记时触发") },
+  { id: "reinforce", title: t("援兵抵达"), hint: t("英雄拿起终端标记时触发") },
   { id: "tide", title: t("涨潮"), hint: t("第 4 回合开始时，如果码头上还有棋子") },
 ];
 
@@ -132,7 +132,7 @@ export const sampleStory: StoryState = {
   pending: samplePending,
   result: {
     winner: "p2",
-    text: t("船在黎明前离了港，没靠上灰港的码头。船期表在游击队手里，上面的下一站是一座灯塔。"),
+    text: t("船在黎明前离了港，没靠上灰港的码头。船期表已经被带走，上面的下一站是一座灯塔。"),
     rewards: {
       p2: [
         { name: "经验", value: 1, group: null },

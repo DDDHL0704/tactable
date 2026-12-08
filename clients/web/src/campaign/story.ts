@@ -6,14 +6,21 @@ import type { CampaignSides, CampaignValue, Seat } from "../api/types";
 /** 剧情类文字：原文加可选中文，显示中文、悬停看原文，和内容包其他中文字段一样。 */
 export type StoryText = { text: string; textZh?: string | null };
 
+/**
+ * 书里的一方：叫法，加上可选的阵营颜色和徽记图（内容包里的资源编号）。
+ * 仓库只带通用的科幻军事样式，阵营的“原作味道”靠内容包在这里提供。
+ */
+export type StorySide = { name: string; nameZh?: string | null; color?: string | null; emblem?: string | null };
+
 /** 一本故事书：两方在书里的名字、任务列表和任务之间的流程。 */
 export type Storybook = {
   id: string;
   name: string;
   nameZh?: string | null;
   intro?: StoryText | null;
-  /** 书里两方的叫法，比如指挥官方在这本书里叫什么。 */
-  sides: Record<Seat, { name: string; nameZh?: string | null }>;
+  sides: Record<Seat, StorySide>;
+  /** 背景图（资源编号）：选书卡片和战役星图用。 */
+  background?: string | null;
   /** 开场任务。 */
   start: string;
   missions: StoryMission[];
