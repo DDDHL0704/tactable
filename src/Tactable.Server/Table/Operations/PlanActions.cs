@@ -31,7 +31,7 @@ internal sealed partial class BoardActions
         {
             for (var i = 0; i < group.Count; i++)
             {
-                AddGroup(group.Unit, seat, group.Label);
+                AddGroup(board, group.Unit, seat, group.Label);
             }
         }
 

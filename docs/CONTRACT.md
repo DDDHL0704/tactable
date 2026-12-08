@@ -160,7 +160,7 @@
 dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 ```
 
-普通 JSON PUT 保留已导入的故事书，以及剧本场景的剧本、备注和初始标记。需要改这些内容时导出 ZIP，修改后重新导入。
+普通 JSON PUT 保留已导入的故事书，以及剧本场景的剧本和初始标记。需要改这些内容时导出 ZIP，修改后重新导入。
 
 ### 模型约定
 

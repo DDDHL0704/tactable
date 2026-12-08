@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table;
 
@@ -28,6 +29,8 @@ internal sealed partial class RoomService
         string type;
         string text;
         BoardState board;
+        StoryEngine? engine = null;
+        string? audience = null;
         try
         {
             type = input.Text("type");
@@ -42,20 +45,42 @@ internal sealed partial class RoomService
             }
             else
             {
+                if (previous.Story?.ResultId is not null)
+                    throw new OperationError("任务已结束，可撤销");
+                if (room.MissionId is not null && previous.Story is null)
+                    throw new OperationError("请重新开启任务以载入开局布置");
                 // 从独立副本执行，失败的操作不会改动当前桌面。
                 board = JsonSerializer.Deserialize<BoardState>(
                     JsonSerializer.SerializeToUtf8Bytes(previous, Database.Json), Database.Json)!;
                 var actions = new BoardActions(room, board, seat, input);
+                if (board.Story is not null)
+                    engine = new(room, board, room.Seq + 1);
                 if (type == "plan.apply")
                 {
                     if (!Guid.TryParse(input.Text("planId"), out var planId) || Plans.Get(client.PlayerId, planId) is not { } plan)
                         throw new OperationError("找不到方案");
                     text = actions.ApplyPlan(plan);
                 }
+                else if (engine is not null && type == "round.end")
+                {
+                    text = engine.EndRound();
+                }
                 else
                 {
+                    if (board.Story is not null && type is "token.move" or "token.flip" or "token.remove")
+                    {
+                        var tokenId = input.Text("tokenId");
+                        if (!StoryVisibility.CanSeeToken(board.Story, tokenId, seat))
+                            throw new OperationError("找不到标记物");
+                        var token = board.Tokens.Find(item => item.Id == tokenId);
+                        audience = token?.FaceUp == false ? "p1" : board.Story.Tokens.GetValueOrDefault(tokenId)?.Audience;
+                    }
                     text = actions.Apply(type);
+                    if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
+                        audience = "p1";
                 }
+                if (type != "round.end")
+                    engine?.AfterOperation(previous, seat);
             }
         }
         catch (OperationError exception)
@@ -71,7 +96,9 @@ internal sealed partial class RoomService
             return new TableResult(false, "数值超出范围");
         }
 
-        room = Save(RecordOperation(room with { Board = board }, seat, text, undoneSeq), type, undoneSeq);
+        var storyActions = engine?.Logs;
+        var recorded = RecordOperation(room with { Board = board }, seat, text, undoneSeq, storyActions, audience);
+        room = Save(recorded, type, undoneSeq, storyActions: storyActions);
 
         if (undoneSeq is not null)
         {
@@ -91,12 +118,15 @@ internal sealed partial class RoomService
         return new TableResult(true, Seq: room.Seq);
     });
 
-    private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null)
+    private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
+        IReadOnlyList<StoryLog>? storyActions = null, string? audience = null)
     {
         var seq = room.Seq + 1;
-        var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false);
-        var log = room.Log.TakeLast(199).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
+        var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false) { Audience = audience };
+        var details = (storyActions ?? []).TakeLast(199).ToArray();
+        var log = room.Log.TakeLast(199 - details.Length).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
         log.Add(entry);
+        log.AddRange(details.Select(detail => new LogEntry(seq, entry.At, seat, detail.Text, false) { Audience = detail.Audience }));
         return room with { Seq = seq, Log = log };
     }
 

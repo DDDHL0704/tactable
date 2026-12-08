@@ -46,18 +46,20 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var def = Find(room.Package.Units, input.Text("unitDefId"), unit => unit.Id, "单位");
         var owner = Seat(input.Text("owner"));
         var label = input.OptionalText("label") ?? ContentName.Display(def.Name, def.NameZh);
-        AddGroup(def, owner!, label);
+        AddGroup(board, def, owner!, label);
         return $"建立部署组 {label}，共 {def.Figures} 个棋子";
     }
 
-    private void AddGroup(UnitDef def, string owner, string label)
+    internal static GroupView AddGroup(BoardState board, UnitDef def, string owner, string label)
     {
         var groupId = RoomState.NewId();
         var figures = Enumerable.Range(1, def.Figures)
             .Select(index => new FigureView(RoomState.NewId(), groupId, owner, def.Id, $"{label} {index}", null, null,
                 def.Size.W, def.Size.H, 0, 0, [], [], false)).ToArray();
-        board.Groups.Add(new(groupId, owner, def.Id, label, false, figures.Select(figure => figure.Id).ToArray()));
+        var group = new GroupView(groupId, owner, def.Id, label, false, figures.Select(figure => figure.Id).ToArray());
+        board.Groups.Add(group);
         board.Figures.AddRange(figures);
+        return group;
     }
 
     private string Group(string verb, bool remove)
@@ -126,11 +128,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
         var figure = board.Figures[index];
-        var damage = Math.Max(0, checked(figure.Damage + (input.OptionalInt("damage") ?? 0)));
-        var strain = Math.Max(0, checked(figure.Strain + (input.OptionalInt("strain") ?? 0)));
         var added = input.TextArray("conditionsAdd") ?? [];
         var removed = input.TextArray("conditionsRemove") ?? [];
-        var conditions = figure.Conditions.Union(added).Except(removed).ToArray();
         var flags = new Dictionary<string, bool>(figure.Flags);
         var flagChanges = input.Property("flags");
         if (flagChanges.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
@@ -145,13 +144,23 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             }
         }
 
-        board.Figures[index] = figure with { Damage = damage, Strain = strain, Conditions = conditions, Flags = flags };
-        return $"调整 {figure.Label}，伤害 {figure.Damage} → {damage}，体力 {figure.Strain} → {strain}"
+        var adjusted = ApplyFigureAdjustment(figure, input.OptionalInt("damage") ?? 0, input.OptionalInt("strain") ?? 0, added, removed, flags);
+        board.Figures[index] = adjusted;
+        return $"调整 {figure.Label}，伤害 {figure.Damage} → {adjusted.Damage}，体力 {figure.Strain} → {adjusted.Strain}"
             + (added.Length == 0 ? "" : $"，添加状态 {ConditionNames(added)}")
             + (removed.Length == 0 ? "" : $"，移除状态 {ConditionNames(removed)}")
             + (flagChanges.ValueKind != JsonValueKind.Object ? "" : $"，标记 {string.Join("、",
                 flagChanges.EnumerateObject().Select(flag => $"{flag.Name}={flag.Value}"))}");
     }
+
+    internal static FigureView ApplyFigureAdjustment(FigureView figure, int damage, int strain, string[] added,
+        string[] removed, Dictionary<string, bool> flags) => figure with
+    {
+        Damage = Math.Max(0, checked(figure.Damage + damage)),
+        Strain = Math.Max(0, checked(figure.Strain + strain)),
+        Conditions = figure.Conditions.Union(added).Except(removed).ToArray(),
+        Flags = flags
+    };
 
     private string ConditionNames(string[] ids) => string.Join("、", ids.Select(id =>
     {
