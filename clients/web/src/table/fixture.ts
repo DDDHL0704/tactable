@@ -1,7 +1,7 @@
 // 本地样例：没有后端时（#/fixture）用来看桌面界面。内容全部是原创占位，不对应任何现成游戏。
 // 本地只模拟少数几个操作，真实规则和日志以后端为准。
 
-import type { ContentPackage, Op, Result, TableView } from "../api/types";
+import type { AttackTarget, ContentPackage, Op, Result, TableView } from "../api/types";
 
 export const fixturePackage: ContentPackage = {
   id: "demo",
@@ -44,7 +44,7 @@ export const fixturePackage: ContentPackage = {
   ],
   tokens: [
     { id: "t-crate", name: "补给箱", color: "#e8b14a" },
-    { id: "t-terminal", name: "终端", color: "#4fc1c9" },
+    { id: "t-terminal", name: "终端", color: "#4fc1c9", attackable: { health: 4 } },
   ],
   maps: [],
   scenarios: [],
@@ -70,12 +70,14 @@ const map = {
   ],
   edges: [
     { id: "v:10,3", kind: "wall" as const },
-    { id: "v:10,4", kind: "door" as const, open: false },
+    // 锁着、能攻击的门（第 12 节），另一扇是普通门。
+    { id: "v:10,4", kind: "door" as const, open: false, locked: true, attackable: { health: 6 }, health: 6, damage: 2 },
     { id: "v:10,5", kind: "wall" as const },
     { id: "v:10,6", kind: "wall" as const },
     { id: "h:2,6", kind: "wall" as const },
     { id: "h:3,6", kind: "wall" as const },
     { id: "h:4,6", kind: "wall" as const },
+    { id: "h:5,6", kind: "door" as const, open: false },
     { id: "h:12,8", kind: "blocking" as const },
     { id: "h:13,8", kind: "blocking" as const },
   ],
@@ -121,7 +123,8 @@ export const fixtureView: TableView = {
   ],
   tokens: [
     { id: "k1", defId: "t-crate", label: "补给箱", color: "#e8b14a", x: 7, y: 5, faceUp: true, owner: null },
-    { id: "k2", defId: "t-terminal", label: "终端", color: "#4fc1c9", x: 12, y: 9, faceUp: true, owner: null },
+    // 终端和游击手 1 同格，两个都要能点到。
+    { id: "k2", defId: "t-terminal", label: "终端", color: "#4fc1c9", x: 13, y: 8, faceUp: true, owner: null, health: 4, damage: 1 },
   ],
   zones: [
     { id: "z-p1-deck", owner: "p1", kind: "deck", name: "牌库", visibility: "none", count: 11, cards: [] },
@@ -153,6 +156,7 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
     v.log = [...v.log, { seq: v.seq, at: new Date().toISOString(), seat: v.you, text: `${seatLabel} ${text}`, undone: false }];
   };
   const figure = (id: unknown) => v.figures.find((f) => f.id === id);
+  const object = (t: AttackTarget) => (t.kind === "token" ? v.tokens.find((x) => x.id === t.id) : t.kind === "door" ? v.map.edges.find((x) => x.id === t.id) : undefined);
   switch (op.type) {
     case "figure.move": {
       const f = figure(op.figureId);
@@ -194,6 +198,67 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
       if (!t) break;
       t.value += op.delta as number;
       log(`${t.name} ${(op.delta as number) > 0 ? "+" : ""}${op.delta}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "door.toggle": {
+      const e = v.map.edges.find((x) => x.id === op.edgeId);
+      if (!e) break;
+      if (e.locked && !e.open) return { view, result: { ok: false, error: "门已锁" } };
+      e.open = !e.open;
+      log(`${e.open ? "打开" : "关上"}门`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "object.adjust": {
+      const o = object(op.target as AttackTarget);
+      if (!o || o.health == null) break;
+      o.damage = Math.max(0, (o.damage ?? 0) + (op.damage as number));
+      log(`调整 ${"label" in o ? o.label : "门"} 的伤害`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "door.destroy": {
+      const id = (op.target as AttackTarget).id;
+      v.map = { ...v.map, edges: v.map.edges.filter((e) => e.id !== id) };
+      log("摧毁门");
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "token.remove": {
+      const t = v.tokens.find((x) => x.id === op.tokenId);
+      if (!t) break;
+      v.tokens = v.tokens.filter((x) => x !== t);
+      log(`${op.reason === "destroyed" ? "摧毁" : "移除"} ${t.label}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "attack.roll": {
+      // 随手掷：只按伤害减格挡算净伤害，不看精准和闪避。
+      const pool = [...(op.attackDice as string[]).map((d) => ["attack", d] as const), ...(op.defenseDice as string[]).map((d) => ["defense", d] as const)];
+      const dice = pool.map(([p, dieId]) => ({ dieId, pool: p, face: Math.floor(Math.random() * 6), rerolled: false }));
+      const sum = (pool: string, k: "damage" | "block") =>
+        dice.filter((d) => d.pool === pool).reduce((n, d) => n + (fixturePackage.dice.find((x) => x.id === d.dieId)?.faces[d.face]?.[k] ?? 0), 0);
+      const damage = sum("attack", "damage");
+      const block = sum("defense", "block");
+      const target = (op.target as AttackTarget | undefined) ?? { kind: "figure" as const, id: op.targetFigureId as string };
+      v.rolls = [
+        ...v.rolls,
+        {
+          id: `r${v.seq + 1}`, seq: v.seq + 1, seat: v.you ?? "p1", kind: "attack", label: null,
+          attackerFigureId: op.attackerFigureId as string, targetFigureId: target.kind === "figure" ? target.id : null, target,
+          measure: null, dice,
+          modifiers: { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, pierce: 0, surgeSpent: 0, notes: [] },
+          tally: { damage, surge: 0, accuracy: 0, block, evade: 0, dodge: 0, netSurge: 0, netDamage: Math.max(0, damage - block), hit: true },
+          applied: false,
+        },
+      ];
+      log("发起攻击");
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "attack.apply": {
+      const r = v.rolls.find((x) => x.id === op.rollId);
+      if (!r?.tally || !r.target) break;
+      const o = r.target.kind === "figure" ? figure(r.target.id) : object(r.target);
+      if (!o) return { view, result: { ok: false, error: "目标已经不在场" } };
+      o.damage = (o.damage ?? 0) + r.tally.netDamage;
+      r.applied = true;
+      log(`结算攻击，造成 ${r.tally.netDamage} 点伤害`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "round.end": {

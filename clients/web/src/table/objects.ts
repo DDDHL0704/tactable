@@ -1,0 +1,75 @@
+// 可攻击的标记物和门（CONTRACT 第 12 节）：桌面上怎么认门、怎么给攻击目标起名字。
+
+import type { AttackTarget, MapDef, MapEdge, Roll, TableView, TokenDef, UnitDef } from "../api/types";
+import type { StoryDoor } from "../campaign/story";
+import { figureName, tokenName } from "./labels";
+import { edgeSegment } from "./MapView";
+
+/**
+ * 桌面上的一扇门：剧本编成一扇的几条门边算一扇（id 用门组 ID），其余门边各算一扇（id 用边 ID），
+ * 和 attack.roll、object.adjust、door.destroy 的门目标一致。拆掉的门边不在地图里，自然不出现。
+ * health 为 null 是不能攻击；cx、cy 是整扇门的中点（格子单位），画锁和生命用。
+ */
+export type DoorObject = {
+  id: string;
+  /** 剧本门组（开关用 doorId），否则是单条门边（开关用 edgeId）。 */
+  grouped: boolean;
+  edgeIds: string[];
+  name: string | null;
+  open: boolean;
+  locked: boolean;
+  health: number | null;
+  damage: number;
+  cx: number;
+  cy: number;
+};
+
+function center(edges: MapEdge[]) {
+  const segs = edges.map((e) => edgeSegment(e.id)).filter((s) => s !== null);
+  const avg = (f: (s: [number, number, number, number]) => number) => segs.reduce((n, s) => n + f(s), 0) / Math.max(1, segs.length);
+  return { cx: avg((s) => (s[0] + s[2]) / 2), cy: avg((s) => (s[1] + s[3]) / 2) };
+}
+
+export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefined): DoorObject[] {
+  const edges = new Map(map.edges.filter((e) => e.kind === "door").map((e) => [e.id, e]));
+  const grouped = new Set<string>();
+  const out: DoorObject[] = [];
+  for (const d of storyDoors ?? []) {
+    const list = d.edgeIds.map((id) => edges.get(id)).filter((e) => e !== undefined);
+    if (!list.length) continue;
+    list.forEach((e) => grouped.add(e.id));
+    out.push({
+      id: d.id,
+      grouped: true,
+      edgeIds: list.map((e) => e.id),
+      name: d.nameZh?.trim() || d.name?.trim() || null,
+      // 门组全部边打开才算开着（第 11 节）。
+      open: list.every((e) => e.open),
+      locked: d.locked ?? list.some((e) => e.locked),
+      health: d.health ?? null,
+      damage: d.damage ?? 0,
+      ...center(list),
+    });
+  }
+  for (const e of edges.values()) {
+    if (grouped.has(e.id)) continue;
+    out.push({ id: e.id, grouped: false, edgeIds: [e.id], name: null, open: Boolean(e.open), locked: Boolean(e.locked), health: e.health ?? null, damage: e.damage ?? 0, ...center([e]) });
+  }
+  return out;
+}
+
+/** 开着的门不能攻击；拆掉的已经不在列表里。 */
+export const canAttackDoor = (d: DoorObject) => d.health !== null && !d.open;
+
+/** 攻击记录的目标名字；标记物已经不在场时退回笼统的叫法。 */
+export function targetName(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenDefs: Map<string, TokenDef>) {
+  const target: AttackTarget | null = r.target ?? (r.targetFigureId ? { kind: "figure", id: r.targetFigureId } : null);
+  if (!target || target.kind === "figure") return figureName(view.figures.find((f) => f.id === target?.id), units);
+  if (target.kind === "token") {
+    const t = view.tokens.find((x) => x.id === target.id);
+    return t ? tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined) : "标记物";
+  }
+  // 门的名字只在剧本门组上有；拆掉后门边不在地图里了，门组还在，名字照样找得到。
+  const door = view.story?.doors?.find((d) => d.id === target.id);
+  return door?.nameZh?.trim() || door?.name?.trim() || "门";
+}

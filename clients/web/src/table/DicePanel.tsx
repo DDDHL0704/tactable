@@ -1,7 +1,8 @@
 import { useState } from "react";
-import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, TableView, UnitDef } from "../api/types";
+import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
 import { figureName, zhName } from "./labels";
+import { targetName } from "./objects";
 
 type Props = {
   view: TableView;
@@ -74,6 +75,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   const [trayOpen, setTrayOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const dice = new Map(pkg.dice.map((d) => [d.id, d]));
+  const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
   const seated = view.you !== null;
   const rolls = view.rolls.slice(-6).reverse();
   const latest = rolls[0];
@@ -92,7 +94,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
 
   return (
     <section className="dice-panel">
-      {shown && <RollCard key={shown.id} roll={shown} view={view} pkg={pkg} dice={dice} units={units} run={run} seated={seated} />}
+      {shown && <RollCard key={shown.id} roll={shown} view={view} pkg={pkg} dice={dice} units={units} tokenDefs={tokenDefs} run={run} seated={seated} />}
       {rolls.length > 1 && (
         <ol className="roll-history">
           {rolls
@@ -101,7 +103,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
               <li key={r.id}>
                 <button onClick={() => setExpanded(r.id)}>
                   <i className={`seat-tick ${r.seat}`} />
-                  {rollTitle(r, view, units)}
+                  {rollTitle(r, view, units, tokenDefs)}
                   {r.tally && <b>{r.tally.hit === false ? "未命中" : r.tally.netDamage}</b>}
                 </button>
               </li>
@@ -150,14 +152,13 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   );
 }
 
-function rollTitle(r: Roll, view: TableView, units: Map<string, UnitDef>) {
+function rollTitle(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenDefs: Map<string, TokenDef>) {
   if (r.kind !== "attack") return r.label ?? "自由掷骰";
   const a = view.figures.find((f) => f.id === r.attackerFigureId);
-  const t = view.figures.find((f) => f.id === r.targetFigureId);
-  return `${figureName(a, units)} → ${figureName(t, units)}`;
+  return `${figureName(a, units)} → ${targetName(r, view, units, tokenDefs)}`;
 }
 
-function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: Map<string, DieDef>; units: Map<string, UnitDef>; run: Props["run"]; seated: boolean }) {
+function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: Map<string, DieDef>; units: Map<string, UnitDef>; tokenDefs: Map<string, TokenDef>; run: Props["run"]; seated: boolean }) {
   const { roll: r, dice, units } = p;
   const [adjusting, setAdjusting] = useState(false);
   const locked = !p.seated || r.applied;
@@ -172,7 +173,7 @@ function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: M
     <div className={`roll-card ${r.seat}`}>
       <header>
         <i className={`seat-tick ${r.seat}`} />
-        <strong>{rollTitle(r, p.view, units)}</strong>
+        <strong>{rollTitle(r, p.view, units, p.tokenDefs)}</strong>
         {r.measure && (
           <span className="roll-measure">
             {r.measure.distance ?? "—"} 格{r.measure.los ? "" : " · 无视线"}

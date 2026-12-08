@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
-import { figureNo, zhName } from "./labels";
+import { figureNo, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
+import type { DoorObject } from "./objects";
 
 /** 一格在 SVG 里的边长。所有坐标都按格换算，缩放交给外层 transform。 */
 export const CELL = 48;
@@ -34,8 +35,10 @@ export type MapViewProps = {
   onTokenDrop: (tokenId: string, x: number, y: number) => void;
   /** 点一下标记物（没拖动）：看详情、翻面、移除、互动。 */
   onSelectToken?: (tokenId: string, e: { altKey: boolean; shiftKey: boolean }) => void;
-  /** 点门开关门；没入座（或桌面只读）时不传，门就点不动。 */
-  onDoorToggle?: (edgeId: string) => void;
+  /** 点门（传点中的门边）：开关门、看可攻击门的详情或选作攻击目标，由桌面决定；没入座（或桌面只读）时不传，门就点不动。 */
+  onDoorClick?: (edgeId: string) => void;
+  /** 桌面上的门（见 objects.ts）：锁着的标锁，可攻击的标剩余生命。 */
+  doors?: DoorObject[];
 };
 
 type Drag =
@@ -151,7 +154,7 @@ export function MapView(props: MapViewProps) {
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (d.kind === "pan") {
       if (d.moved) return;
-      if (d.door && props.onDoorToggle) return props.onDoorToggle(d.door);
+      if (d.door && props.onDoorClick) return props.onDoorClick(d.door);
       const cell = cellAt(e.clientX, e.clientY);
       if (cell) props.onCellClick(cell[0], cell[1], mods);
       else props.onSelectFigure(null, mods);
@@ -171,6 +174,10 @@ export function MapView(props: MapViewProps) {
   // 大单位先画，小棋子叠在上面也看得见、点得到；同格的小棋子按 stackLayout 散开。
   const byArea = useMemo(() => [...props.figures].sort((a, b) => b.w * b.h - a.w * a.h), [props.figures]);
   const stack = useMemo(() => stackLayout(props.figures), [props.figures]);
+  const tokenPlace = useMemo(() => tokenLayout(props.tokens, props.figures), [props.tokens, props.figures]);
+  const tokenMark = (t: Token) => (
+    <TokenMark key={t.id} token={t} def={t.defId ? props.tokenDefs.get(t.defId) : undefined} faded={dragging === t.id} place={tokenPlace.get(t.id)} />
+  );
   const showMarks = !artMode || props.overlay;
 
   return (
@@ -207,10 +214,8 @@ export function MapView(props: MapViewProps) {
           {(props.zonesPinned || ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
           {props.reach && <Reach cells={props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
-          {props.onDoorToggle && <DoorHits map={map} />}
-          {props.tokens.map((t) => (
-            <TokenMark key={t.id} token={t} def={t.defId ? props.tokenDefs.get(t.defId) : undefined} faded={dragging === t.id} />
-          ))}
+          {props.onDoorClick && <DoorHits map={map} />}
+          {props.tokens.filter((t) => !tokenPlace.get(t.id)?.top).map(tokenMark)}
           {byArea.map((f) =>
             f.x === null || f.y === null || f.defeated ? null : (
               <FigureMark
@@ -225,6 +230,8 @@ export function MapView(props: MapViewProps) {
               />
             ),
           )}
+          {props.tokens.filter((t) => tokenPlace.get(t.id)?.top).map(tokenMark)}
+          {props.doors && <DoorBadges doors={props.doors} />}
           {props.losLines?.map(([x1, y1, x2, y2], i) => (
             <line key={i} className="los" x1={x1 * CELL} y1={y1 * CELL} x2={x2 * CELL} y2={y2 * CELL} />
           ))}
@@ -417,6 +424,45 @@ function DoorHits({ map }: { map: MapDef }) {
   );
 }
 
+/**
+ * 关着的门上标锁和剩余生命，和棋子的生命小牌一个样式。点小牌等于点门（带上门边）。
+ * 门边常站着棋子，小牌压在棋子上面画，免得被挡住。
+ * 开着的门不能攻击、锁也不起作用，不标。
+ */
+function DoorBadges({ doors }: { doors: DoorObject[] }) {
+  return (
+    <g>
+      {doors
+        .filter((d) => !d.open && (d.locked || d.health !== null))
+        .map((d) => {
+          const hp = d.health === null ? null : Math.max(0, d.health - d.damage);
+          const w = (d.locked ? 14 : 0) + (hp === null ? 0 : 16) + (d.locked && hp !== null ? 2 : 0);
+          return (
+            <g key={d.id} className="door-badge" data-door={d.edgeIds[0]} transform={`translate(${d.cx * CELL} ${d.cy * CELL})`}>
+              <rect x={-w / 2 - 3} y={-8} width={w + 6} height={16} rx={8} />
+              {d.locked && <LockGlyph x={-w / 2 + 7} />}
+              {hp !== null && (
+                <text x={w / 2 - 8} y={4} fill={hpColor(d.health! > 0 ? hp / d.health! : 1)}>
+                  {hp}
+                </text>
+              )}
+            </g>
+          );
+        })}
+    </g>
+  );
+}
+
+/** 小锁：锁梁加锁身，中心在 (x, 0)。 */
+function LockGlyph({ x }: { x: number }) {
+  return (
+    <g className="lock-glyph" transform={`translate(${x} 0)`}>
+      <path d="M-2.6 -0.5v-2.2a2.6 2.6 0 0 1 5.2 0v2.2" />
+      <rect x={-4} y={-0.8} width={8} height={6.3} rx={1.3} />
+    </g>
+  );
+}
+
 /** 部署区轮廓往格子里缩多少（格子单位），免得和墙、格线叠在一起。 */
 export const ZONE_INSET = 0.06;
 
@@ -520,6 +566,36 @@ export function stackLayout(figures: Figure[]) {
   return out;
 }
 
+/**
+ * 和棋子同格的标记物缩小挪到格角、压在棋子上面画（top），棋子和标记物都看得见、点得到——攻击时它们是两个目标。
+ * 没有棋子、几个标记物叠在同一格时像棋子一样散开。返回相对格子中心的偏移和缩放（格子单位）。2D、3D 共用。
+ */
+export function tokenLayout(tokens: Token[], figures: Figure[]) {
+  const taken = new Set<string>();
+  for (const f of figures) {
+    if (f.x === null || f.y === null || f.defeated) continue;
+    for (let i = 0; i < f.w; i++) for (let j = 0; j < f.h; j++) taken.add(`${f.x + i},${f.y + j}`);
+  }
+  const cells = new Map<string, Token[]>();
+  for (const t of tokens) cells.set(`${t.x},${t.y}`, [...(cells.get(`${t.x},${t.y}`) ?? []), t]);
+  // 先占右下角：右上是棋子编号、左上是状态点，底边正中是生命小牌。
+  const corners = [
+    [0.33, 0.3],
+    [-0.33, 0.3],
+    [-0.33, -0.3],
+    [0.33, -0.3],
+  ];
+  const out = new Map<string, { dx: number; dy: number; s: number; top: boolean }>();
+  for (const [key, list] of cells) {
+    if (taken.has(key)) list.forEach((t, i) => out.set(t.id, { dx: corners[i % 4][0], dy: corners[i % 4][1], s: 0.5, top: true }));
+    else if (list.length > 1) {
+      const n = Math.ceil(Math.sqrt(list.length));
+      list.forEach((t, i) => out.set(t.id, { dx: ((i % n) + 0.5) / n - 0.5, dy: (Math.floor(i / n) + 0.5) / n - 0.5, s: 1.1 / n, top: false }));
+    }
+  }
+  return out;
+}
+
 function FigureMark(p: {
   figure: Figure;
   unit: UnitDef | undefined;
@@ -606,7 +682,7 @@ function FigureMark(p: {
   );
 }
 
-function TokenMark({ token, def, faded }: { token: Token; def: TokenDef | undefined; faded: boolean }) {
+function TokenMark({ token, def, faded, place }: { token: Token; def: TokenDef | undefined; faded: boolean; place?: { dx: number; dy: number; s: number } }) {
   const cx = (token.x + 0.5) * CELL;
   const cy = (token.y + 0.5) * CELL;
   const r = 15;
@@ -616,9 +692,11 @@ function TokenMark({ token, def, faded }: { token: Token; def: TokenDef | undefi
   }).join(" ");
   const color = token.color ?? def?.color ?? "#aaa";
   // 标签没被玩家改过（还是定义里的原名）时，按中文名显示。
-  const label = def && token.label === def.name ? zhName(def) : token.label;
+  const label = tokenName({ ...token, faceUp: true }, def);
+  const hp = token.health != null ? Math.max(0, token.health - (token.damage ?? 0)) : null;
+  const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
-    <g className={faded ? "token faded" : "token"} data-token={token.id} style={{ ["--tok" as string]: color }}>
+    <g className={faded ? "token faded" : "token"} data-token={token.id} style={{ ["--tok" as string]: color }} transform={transform}>
       <polygon className="token-shadow" points={hex} transform="translate(2 4)" />
       <polygon className="token-base" points={hex} />
       {def?.image && token.faceUp ? (
@@ -627,6 +705,14 @@ function TokenMark({ token, def, faded }: { token: Token; def: TokenDef | undefi
         <text x={cx} y={cy + 4.5}>
           {token.faceUp ? label.slice(0, 1) : "?"}
         </text>
+      )}
+      {hp !== null && (
+        <g className="figure-hp">
+          <rect x={cx - 9} y={cy + r - 5} width={18} height={12} rx={6} />
+          <text x={cx} y={cy + r + 4.5} style={{ ["--hp" as string]: hpColor(token.health! > 0 ? hp / token.health! : 1) }}>
+            {hp}
+          </text>
+        </g>
       )}
     </g>
   );
