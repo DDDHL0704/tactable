@@ -1,0 +1,139 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+using Microsoft.AspNetCore.SignalR.Client;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class StoryVisibilityTests
+{
+    [Fact]
+    public async Task HeroConnectionNeverReceivesUnrevealedStoryText()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var script = scenario["script"]!;
+        scenario["tokens"]![1]!["audience"] = "p1";
+        package["tokens"]![0]!["name"] = "CrateFront";
+        script["objectives"]!.AsArray().Add(JsonNode.Parse("""{"id":"guard-note","seat":"p1","text":"GuardObjective"}"""));
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"private-tip","name":"GuardEventTitle","mode":"manual","audience":"p1","hint":{"text":"GuardPendingHint"},
+                "when":{"type":"manual"},"story":{"text":"GuardEventText"}},
+              {"id":"unreached","name":"LaterEventTitle","when":{"type":"round","timing":"start","rounds":[30]},
+                "story":{"text":"LaterEventText"}},
+              {"id":"radio","name":"收音机","when":{"type":"token","refs":["crate"],"state":"interacted","seat":"p2"},
+                "story":{"text":"PublicRadioMessage"}}
+            ]
+            """);
+        script["results"]![0]!["story"]!["text"] = "LaterResultText";
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        var hero = Guid.NewGuid().ToString();
+        var roomId = await StoryEngineTests.Start(http, hero, token);
+        await using var receiver = TableClient.ConnectTo(app);
+        var messages = new List<JsonElement>();
+        var pushes = Channel.CreateUnbounded<JsonElement>();
+        receiver.On<JsonElement>("View", view => pushes.Writer.TryWrite(view));
+        await receiver.StartAsync(token);
+        var join = await receiver.InvokeAsync<JsonElement>("JoinRoom", roomId, hero, "英雄", token);
+        messages.Add(join);
+        Assert.Equal("巡视补给点", join.GetProperty("story").GetProperty("briefing").GetProperty("text").GetString());
+        Assert.Single(join.GetProperty("tokens").EnumerateArray());
+        var publicToken = join.GetProperty("tokens")[0];
+        Assert.Equal(JsonValueKind.Null, publicToken.GetProperty("defId").ValueKind);
+
+        await using var officer = new TableSession(app);
+        var p1 = await officer.Join(roomId, "指挥官", "p1", token);
+        Assert.NotNull(p1.Story?.Script);
+        Assert.Equal("GuardPendingHint", Assert.Single(p1.Story.Pending!).Hint.Text);
+        var hiddenToken = p1.Tokens.Single(item => item.FaceUp).Id;
+
+        async Task<JsonElement> Do(object op)
+        {
+            var result = await receiver.InvokeAsync<JsonElement>("Do", op, token);
+            messages.Add(result);
+            return result;
+        }
+
+        async Task<JsonElement> View(long seq)
+        {
+            while (true)
+            {
+                var view = await pushes.Reader.ReadAsync(token);
+                messages.Add(view);
+                if (view.GetProperty("seq").GetInt64() == seq)
+                    return view;
+            }
+        }
+
+        var blocked = await Do(new { type = "story.trigger", eventId = "private-tip" });
+        var missing = await Do(new { type = "story.trigger", eventId = "unknown" });
+        Assert.Equal(missing.GetRawText(), blocked.GetRawText());
+        Assert.False((await Do(new { type = "story.end", resultId = "done" })).GetProperty("ok").GetBoolean());
+        Assert.Equal("找不到标记物", (await Do(new { type = "token.remove", tokenId = hiddenToken })).GetProperty("error").GetString());
+
+        var privateAction = await officer.Do(new { type = "story.trigger", eventId = "private-tip" }, token);
+        Assert.True(privateAction.Ok, privateAction.Error);
+        await View(privateAction.Seq!.Value);
+        var group = await Do(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" });
+        var placed = await View(group.GetProperty("seq").GetInt64());
+        var figureId = placed.GetProperty("figures")[0].GetProperty("id").GetString();
+        var interacted = await Do(new { type = "token.interact", tokenId = publicToken.GetProperty("id").GetString(), figureId });
+        Assert.True(interacted.GetProperty("ok").GetBoolean());
+        var revealed = await View(interacted.GetProperty("seq").GetInt64());
+        Assert.Equal("PublicRadioMessage", revealed.GetProperty("story").GetProperty("events")[0].GetProperty("text").GetProperty("text").GetString());
+
+        var opened = await Do(new { type = "door.toggle", doorId = "north" });
+        Assert.True(opened.GetProperty("ok").GetBoolean());
+        var doorView = await View(opened.GetProperty("seq").GetInt64());
+        Assert.True(doorView.GetProperty("map").GetProperty("edges").EnumerateArray()
+            .Single(edge => edge.GetProperty("id").GetString() == "v:6,4").GetProperty("open").GetBoolean());
+
+        foreach (var message in messages)
+        {
+            var payload = message.GetRawText();
+            foreach (var hidden in new[] { "GuardObjective", "GuardEventTitle", "GuardPendingHint", "GuardEventText",
+                     "LaterEventTitle", "LaterEventText", "LaterResultText", "CrateFront", hiddenToken })
+                Assert.DoesNotContain(hidden, payload);
+            if (message.TryGetProperty("story", out var story))
+            {
+                Assert.False(story.TryGetProperty("script", out _));
+                Assert.False(story.TryGetProperty("pending", out _));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RemovalReasonMatchesOnlyTheSuppliedReason()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"claimed","name":"收到补给","when":{"type":"token","refs":["crate"],"state":"removed","reason":"claimed","seat":"p2"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var joined = await hero.Connect(roomId, "英雄", token);
+        var tokenId = joined.Tokens[0].Id;
+
+        Assert.False((await hero.Do(new { type = "token.remove", tokenId, reason = "other" }, token)).Ok);
+        var removed = await hero.Apply(new { type = "token.remove", tokenId }, token);
+        Assert.Empty(removed.Story!.Events);
+        await hero.Apply(new { type = "undo" }, token);
+        var claimed = await hero.Apply(new { type = "token.remove", tokenId, reason = "claimed" }, token);
+        Assert.Equal("claimed", Assert.Single(claimed.Story!.Events).Id);
+    }
+}
