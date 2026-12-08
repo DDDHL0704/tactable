@@ -64,9 +64,9 @@
 | GET | `/api/packages` | `[{id, name, nameZh?, version}]`，中文名为空时省略 `nameZh` |
 | GET | `/api/packages/{id}` | 内容包 JSON（第 6 节） |
 | PUT | `/api/packages/{id}` | 新建或整体替换内容包 |
-| POST | `/api/packages/{id}/assets` | multipart 上传一个文件，返回 `{assetId, url}` |
-| POST | `/api/packages/import` | 上传 zip（根目录 `package.json` 加 `assets/`），返回 `{id}`；`package.json` 里图片字段写 `assets/` 下的相对路径，导入时换成 assetId |
-| GET | `/api/assets/{assetId}` | 取文件，带长缓存头 |
+| POST | `/api/packages/{id}/assets` | multipart 上传一个文件，按文件头判断类型。图片上限 8 MiB，GLB 2.0 模型上限 16 MiB。返回 `{assetId, url}` |
+| POST | `/api/packages/import` | 上传 zip（根目录 `package.json` 加 `assets/`），返回 `{id}`。图片和模型字段写 `assets/` 下的相对路径，导入时换成 `assetId` |
+| GET | `/api/assets/{assetId}` | 取文件，带长缓存头。GLB 的 `Content-Type` 是 `model/gltf-binary` |
 | GET | `/api/rooms` | 未结束的房间：`[{roomId, code, name, mode, packageId, seats, updatedAt}]` |
 | POST | `/api/rooms` | `{name, mode, packageId, scenarioId}` → `{roomId, code}` |
 | POST | `/api/rooms/{roomId}/archive` | 结束并隐藏房间 |
@@ -118,6 +118,7 @@
   "conditions": [ { "id": "stun", "name": "Stun", "nameZh": "眩晕", "textZh": "回合结束时移除此状态。", "color": "#8e44ad" } ],
   "units": [
     { "id": "u-trooper", "name": "Infantry", "nameZh": "步兵", "textZh": "步兵可以移动一格。", "side": "p1", "image": "assetId 或空",
+      "model": "模型资源编号",
       "figures": 3, "size": { "w": 1, "h": 1 }, "health": 3, "strain": null, "speed": 4,
       "defense": ["def-a"], "attack": { "type": "ranged", "dice": ["atk-a", "atk-b"] },
       "surges": [ { "cost": 1, "damage": 1 }, { "cost": 1, "pierce": 1 }, { "cost": 1, "text": "Apply stun.", "textZh": "附加眩晕。" } ],
@@ -127,7 +128,7 @@
     { "id": "c-move", "name": "Quick Advance", "nameZh": "快速推进", "deck": "command", "cost": 1, "image": null,
       "text": "Move one space.", "textZh": "移动一格。" }
   ],
-  "tokens": [ { "id": "t-crate", "name": "Supply Crate", "nameZh": "补给箱", "color": "#f1c40f", "image": null } ],
+  "tokens": [ { "id": "t-crate", "name": "Supply Crate", "nameZh": "补给箱", "color": "#f1c40f", "image": null, "model": "模型资源编号" } ],
   "tiles": [ { "id": "tile-01", "name": "板块 01", "assetId": "c3d4", "w": 4, "h": 4 } ],
   "maps": [
     { "id": "demo-map-1", "name": "Depot", "nameZh": "仓库", "width": 2, "height": 2, "terrain": ["..", ".."], "edges": [] }
@@ -150,6 +151,14 @@
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
 - `surges` 是该单位可花涌动买的效果，`cost` 是花几点涌动；带数值的字段会进攻击修正，只有 `text` 的只记日志。
+
+### 模型约定
+
+- `units[].model` 和 `tokens[].model` 是可选的 GLB 2.0 资源编号，用法和 `image` 一样。缺省或为 `null` 时 GET 省略该字段。ZIP 包里使用 `assets/` 下的相对路径。贴图嵌在 GLB 内，最长边 1024 像素。
+- 用 glTF 标准右手系，Y 朝上，正面朝 +Z。1 个单位长度等于地图 1 格。X、Z 包围盒的中心在原点，最低点在 `y=0`。
+- 单位以贴地薄层的水平宽度作为底座宽，缩放到占格长边的 0.9 倍。例如 1×1 单位的底座宽 0.9 格，2×3 单位的底座宽 2.7 格。标记物的最长水平边为 0.6 格。
+- 保留模型自带的底座。前端垫上本方颜色的底座，再按底座厚度下沉模型。
+- 模型可用 `EXT_meshopt_compression` 和 WebP 贴图。前端加载器支持这两种格式。
 
 ## 7. 操作（`Do(op)`）
 

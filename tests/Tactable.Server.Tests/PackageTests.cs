@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
@@ -20,6 +21,9 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         Assert.NotNull(demo);
         Assert.Empty(demo.Tiles);
         Assert.All(demo.Maps, map => Assert.Empty(map.Images));
+        var legacy = (await client.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
+        Assert.False(legacy["units"]![0]!.AsObject().ContainsKey("model"));
+        Assert.False(legacy["tokens"]![0]!.AsObject().ContainsKey("model"));
         Assert.Equal(3, demo.Dice.Length);
         Assert.Equal(2, demo.Scenarios.Length);
         Assert.All(demo.Units.GroupBy(unit => unit.Side), side => Assert.Equal(4, side.Count()));
@@ -125,14 +129,14 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
     }
 
     [Fact]
-    public async Task ImportsImagesAndServesFilesWithStableCacheHeaders()
+    public async Task ImportsImagesAndModelsAndServesFilesWithStableCacheHeaders()
     {
         using var client = app.CreateClient();
         var demo = (await client.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
         var package = demo with
         {
             Id = "imported",
-            Units = [demo.Units[0] with { Image = "assets/figure.png" }],
+            Units = [demo.Units[0] with { Image = "assets/figure.png", Model = "assets/figure.glb" }],
             Tiles = [new("tile-1", "装卸区", "assets/figure.png", 3, 4)],
             Maps = [demo.Maps[0] with
             {
@@ -144,7 +148,9 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         AddChineseFields(document);
         document["cards"]![0]!["image"] = "assets/figure.png";
         document["tokens"]![0]!["image"] = "assets/figure.png";
+        document["tokens"]![0]!["model"] = "assets/figure.glb";
 
+        var glb = Glb();
         using var archiveBytes = new MemoryStream();
         using (var archive = new ZipArchive(archiveBytes, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -153,8 +159,13 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
                 await JsonSerializer.SerializeAsync(entry, document, JsonSerializerOptions.Web);
             }
 
-            await using var image = archive.CreateEntry("assets/figure.png").Open();
-            await image.WriteAsync(Image);
+            await using (var image = archive.CreateEntry("assets/figure.png").Open())
+            {
+                await image.WriteAsync(Image);
+            }
+
+            await using var model = archive.CreateEntry("assets/figure.glb").Open();
+            await model.WriteAsync(glb);
         }
 
         using var archiveForm = Form(archiveBytes.ToArray(), "package.zip");
@@ -170,6 +181,14 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         Assert.Equal(assetId, imported.Maps[0].Background!.AssetId);
         Assert.Equal(package.Tiles[0] with { AssetId = assetId }, Assert.Single(imported.Tiles));
         Assert.Equal(package.Maps[0].Images[0] with { AssetId = assetId }, Assert.Single(imported.Maps[0].Images));
+        var modelId = imported.Units[0].Model;
+        Assert.NotNull(modelId);
+        Assert.EndsWith(".glb", modelId);
+        Assert.Equal(modelId, imported.Tokens[0].Model);
+        using var modelAsset = await client.GetAsync($"/api/assets/{modelId}");
+        modelAsset.EnsureSuccessStatusCode();
+        Assert.Equal("model/gltf-binary", modelAsset.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(glb, await modelAsset.Content.ReadAsByteArrayAsync());
 
         using var imageForm = Form(Image, "figure.png");
         using var upload = await client.PostAsync("/api/packages/imported/assets", imageForm);
@@ -180,6 +199,51 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         Assert.Equal("image/png", asset.Content.Headers.ContentType?.MediaType);
         Assert.Equal(TimeSpan.FromDays(365), asset.Headers.CacheControl?.MaxAge);
         Assert.Equal(Image, await asset.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task UploadRecognizesGlbByHeaderAndServesIt()
+    {
+        using var client = app.CreateClient();
+        var glb = Glb();
+        using var form = Form(glb, "figure.bin");
+        using var uploaded = await client.PostAsync("/api/packages/demo/assets", form);
+        uploaded.EnsureSuccessStatusCode();
+        var result = (await uploaded.Content.ReadFromJsonAsync<Upload>())!;
+        Assert.EndsWith(".glb", result.AssetId);
+
+        using var asset = await client.GetAsync(result.Url);
+        asset.EnsureSuccessStatusCode();
+        Assert.Equal("model/gltf-binary", asset.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(glb, await asset.Content.ReadAsByteArrayAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UploadRejectsFakeGlbAndWrongVersion(bool wrongVersion)
+    {
+        using var client = app.CreateClient();
+        var bytes = wrongVersion ? Glb(version: 1) : "plain text"u8.ToArray();
+        using var form = Form(bytes, "fake.glb");
+        using var uploaded = await client.PostAsync("/api/packages/demo/assets", form);
+        Assert.Equal(HttpStatusCode.BadRequest, uploaded.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UploadRejectsAssetsOverTheirTypeLimit(bool model)
+    {
+        using var client = app.CreateClient();
+        var header = model ? Glb() : Image;
+        var bytes = new byte[(model ? 16 : 8) * 1024 * 1024 + 1];
+        header.CopyTo(bytes, 0);
+        if (model)
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), bytes.Length);
+        using var form = Form(bytes, model ? "large.glb" : "large.png");
+        using var uploaded = await client.PostAsync("/api/packages/demo/assets", form);
+        Assert.Equal(HttpStatusCode.BadRequest, uploaded.StatusCode);
     }
 
     [Fact]
@@ -230,6 +294,19 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         var form = new MultipartFormDataContent();
         form.Add(new ByteArrayContent(bytes), "file", name);
         return form;
+    }
+
+    private static byte[] Glb(int version = 2)
+    {
+        var json = """{"asset":{"version":"2.0"}} """u8;
+        var bytes = new byte[20 + json.Length];
+        "glTF"u8.CopyTo(bytes);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), version);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), bytes.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(12), json.Length);
+        "JSON"u8.CopyTo(bytes.AsSpan(16));
+        json.CopyTo(bytes.AsSpan(20));
+        return bytes;
     }
 
     private sealed record Upload(string AssetId, string Url);
