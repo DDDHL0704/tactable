@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Content;
 
@@ -59,7 +60,11 @@ internal sealed class PackageStore(Database database)
         package = package with
         {
             Storybooks = (previous?.Storybooks ?? []).Select(book =>
-                editedBooks[book.Id].FirstOrDefault() is { } edit ? book with { Source = edit.Source } : book).ToArray(),
+                editedBooks[book.Id].FirstOrDefault() is { } edit ? book with
+                {
+                    Source = edit.Source,
+                    Preparation = UpdateDeckNames(book.Preparation, edit.Preparation)
+                } : book).ToArray(),
             Scenarios = package.Scenarios!.Select(scenario => scenario is not null && scripts.TryGetValue(scenario.Id ?? "", out var saved)
                 ? scenario with { Script = saved.Script, Tokens = saved.Tokens }
                 : scenario is null ? null! : scenario with { Script = null }).ToArray()
@@ -67,6 +72,20 @@ internal sealed class PackageStore(Database database)
         PackageValidation.Validate(package);
         Save(connection, package, seed: false, transaction);
         transaction.Commit();
+    }
+
+    private static StoryPreparation? UpdateDeckNames(StoryPreparation? preparation, StoryPreparation? edit)
+    {
+        if (preparation is null || edit?.Decks is not { } decks)
+            return preparation;
+
+        var editedDecks = decks.ToLookup(deck => deck?.Id);
+        return preparation with
+        {
+            Decks = preparation.Decks.Select(deck => editedDecks[deck.Id].FirstOrDefault() is { } edited
+                ? deck with { Name = edited.Name, NameZh = edited.NameZh }
+                : deck).ToArray()
+        };
     }
 
     public void Save(PackageDef package, bool seed = false)
