@@ -33,8 +33,17 @@ export type Objective = StoryText & { id: string; seat: Seat; audience?: "all" |
 /** 剧本里的门：一扇门可以占几条门边，开关时整扇一起动。 */
 export type StoryDoor = { id: string; edgeIds: string[] };
 
+/** 剧本里的区域：有 deployment 的是部署区，seat 是哪一方的，active 是开局时启不启用。 */
+export type StoryRegion = {
+  id: string;
+  name: string;
+  nameZh?: string | null;
+  cells: [number, number][];
+  deployment?: { seat: Seat; active: boolean } | null;
+};
+
 /** 一次任务里换上来的整张地图（第 11 节扩展书补充）。开局阶段固定叫 initial，用场景本身的地图。 */
-export type StoryMapStage = { id: string; map: MapDef; regions?: unknown[] | null; doors?: StoryDoor[] | null };
+export type StoryMapStage = { id: string; map: MapDef; regions?: StoryRegion[] | null; doors?: StoryDoor[] | null };
 
 /**
  * 指挥官方收到的完整剧本里，前端用到的部分：结束条件（人工裁定用）、开局提示，
@@ -44,6 +53,8 @@ export type MissionScript = {
   results: { id: string; winner: Seat | null; story: StoryText; mode?: "auto" | "manual" | null }[];
   setup?: { instructions?: StoryText | null } | null;
   events?: { id: string; actions?: { type: string; stageId?: string | null; reset?: boolean | null; offset?: [number, number] | null }[] | null }[] | null;
+  /** 开局阶段（initial）的区域；换过图后看 mapStages 里当前阶段的。 */
+  regions?: StoryRegion[] | null;
   mapStages?: StoryMapStage[] | null;
 };
 
@@ -95,7 +106,10 @@ export type StoryState = {
   pending?: PendingEvent[] | null;
   /** 开局摆不下、要指挥官方手动处理的说明。 */
   setupNotes?: string[] | null;
+  /** 当前启用的区域 ID，只发给指挥官方。 */
   activeRegions?: string[] | null;
+  /** 当前地图阶段里启用的部署区，双方都发（后端待办，没进来前为空）。 */
+  deployRegions?: StoryRegion[] | null;
   /** 有地图阶段的任务才发：当前是哪个阶段，双方都有。 */
   mapStageId?: string | null;
 };
@@ -132,6 +146,20 @@ export type CampaignStory = {
   packageVersion: number;
   heroes: CampaignHero[];
 };
+
+/**
+ * 桌面上要标出的部署区：当前地图阶段里启用的。后端发了 deployRegions 就用它；
+ * 没发时指挥官方能从剧本和 activeRegions 自己算，英雄方算不出来返回 null。
+ */
+export function openDeployRegions(story: StoryState): StoryRegion[] | null {
+  if (story.deployRegions) return story.deployRegions;
+  const script = story.script;
+  if (!script || !story.activeRegions) return null;
+  const stageId = story.mapStageId ?? "initial";
+  const regions = stageId === "initial" ? script.regions : script.mapStages?.find((m) => m.id === stageId)?.regions;
+  const active = new Set(story.activeRegions);
+  return (regions ?? []).filter((r) => r.deployment && active.has(r.id));
+}
 
 /** 剧情文字的显示：有中文用中文。 */
 export const storyZh = (t: StoryText | null | undefined) => t?.textZh?.trim() || t?.text || "";

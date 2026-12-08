@@ -6,7 +6,7 @@ import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, To
 import { IconRecenter } from "../ui/icons";
 import { figureNo, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { edgeSegment, isVoid, type MapViewProps, type Ping } from "./MapView";
+import { edgeSegment, isVoid, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
 
 /*
  * 3D 桌面：板块图平铺成桌面，单位和标记物用内容包里的 glTF 模型立在上面，没有模型的贴图代替。
@@ -659,17 +659,24 @@ class Board3D {
     }
   }
 
-  /** 部署区和 2D 一样：开局还没人上图、或者正拖着棋子时才显示。 */
+  /** 部署区和 2D 一样：开局还没人上图、或者正拖着棋子时才显示；zonesPinned 时一直显示。 */
   updateZones() {
     const p = this.latest.current;
-    const show = this.externalDrag || Boolean(this.down?.moved && this.down.pick?.kind === "figure") || p.figures.every((f) => f.x === null);
+    const show = p.zonesPinned || this.externalDrag || Boolean(this.down?.moved && this.down.pick?.kind === "figure") || p.figures.every((f) => f.x === null);
     const key = show ? JSON.stringify(p.deployZones) : "";
     if (this.zoneLayer.userData.key === key) return;
     this.zoneLayer.userData.key = key;
     clearGroup(this.zoneLayer);
     if (!show) return;
     const colors = seatColors(this.box);
-    for (const z of p.deployZones) for (const [x, y] of z.cells) this.zoneLayer.add(flatSquare(x + 0.04, y + 0.04, 0.92, 0.92, colors[z.seat], 0.24, 0.045));
+    // 和 2D 一样：一块阵营色的淡底，加一圈实线轮廓（WebGL 线宽固定 1 像素，轮廓用细长条画）。
+    for (const z of p.deployZones) {
+      const { rects, segs } = zoneShape(z.cells, ZONE_INSET);
+      for (const [x, y, w, h] of rects) this.zoneLayer.add(flatSquare(x, y, w, h, colors[z.seat], 0.2, 0.045));
+      const t = 0.05;
+      for (const [x1, y1, x2, y2] of segs)
+        this.zoneLayer.add(flatSquare(Math.min(x1, x2) - t / 2, Math.min(y1, y2) - t / 2, Math.abs(x2 - x1) + t, Math.abs(y2 - y1) + t, colors[z.seat], 0.9, 0.047));
+    }
   }
 
   /** Alt 点格子标点：在格子上放一圈从小到大扩散、渐隐的光环。 */
@@ -867,7 +874,7 @@ export function MapView3D(props: MapViewProps) {
 
   useEffect(() => {
     if (ready) boardRef.current?.setPieces(latest.current);
-  }, [ready, props.figures, props.tokens, props.units, props.tokenDefs, props.groupsActivated, props.conditions, props.deployZones]);
+  }, [ready, props.figures, props.tokens, props.units, props.tokenDefs, props.groupsActivated, props.conditions, props.deployZones, props.zonesPinned]);
 
   useEffect(() => {
     if (ready) boardRef.current?.setMarks(props.selectedId, props.reach, props.losLines, props.figures);

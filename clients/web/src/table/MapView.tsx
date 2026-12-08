@@ -21,8 +21,9 @@ export type MapViewProps = {
   reach: ReachCell[] | null;
   losLines: [number, number, number, number][] | null;
   pings: Ping[];
-  /** 场景的部署区。开局还没人上图、或正从备战区拖棋子时显示。 */
+  /** 部署区。默认开局还没人上图、或正从备战区拖棋子时才显示；zonesPinned 时一直显示（剧本启用的部署区）。 */
   deployZones: { seat: Seat; cells: [number, number][] }[];
+  zonesPinned?: boolean;
   /** 有板块贴图时，地形和墙是否画成半透明标注。 */
   overlay: boolean;
   onSelectFigure: (figureId: string | null, e: { altKey: boolean; shiftKey: boolean }) => void;
@@ -187,7 +188,7 @@ export function MapView(props: MapViewProps) {
           {map.images?.map((img, i) => <TileImage key={i} image={img} />)}
           {artMode ? showMarks && <TerrainMarks map={map} /> : <Terrain map={map} />}
           {!artMode && <Lighting map={map} />}
-          {(ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
+          {(props.zonesPinned || ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
           {props.reach && <Reach cells={props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
           {props.onDoorToggle && <DoorHits map={map} />}
@@ -399,12 +400,57 @@ function DoorHits({ map }: { map: MapDef }) {
   );
 }
 
+/** 部署区轮廓往格子里缩多少（格子单位），免得和墙、格线叠在一起。 */
+export const ZONE_INSET = 0.06;
+
+/**
+ * 一个部署区的形状（格子单位）：同区相邻的格连成一块。rects 是填充块，和同区相邻的一边不缩，
+ * 块之间不留缝；segs 是外轮廓线段，凸角往里收、凹角往外伸，首尾正好接上。
+ */
+export function zoneShape(cells: [number, number][], inset: number) {
+  const has = new Set(cells.map(([x, y]) => `${x},${y}`));
+  const at = (x: number, y: number) => has.has(`${x},${y}`);
+  const rects: [number, number, number, number][] = [];
+  const segs: [number, number, number, number][] = [];
+  // 四条边按顺时针：外法线 n，沿边方向 t，起点相对格子左上角的位置 p。
+  const sides = [
+    { n: [0, -1], t: [1, 0], p: [0, 0] },
+    { n: [1, 0], t: [0, 1], p: [1, 0] },
+    { n: [0, 1], t: [-1, 0], p: [1, 1] },
+    { n: [-1, 0], t: [0, -1], p: [0, 1] },
+  ];
+  for (const [x, y] of cells) {
+    const l = at(x - 1, y) ? 0 : inset;
+    const r = at(x + 1, y) ? 0 : inset;
+    const u = at(x, y - 1) ? 0 : inset;
+    const d = at(x, y + 1) ? 0 : inset;
+    rects.push([x + l, y + u, 1 - l - r, 1 - u - d]);
+    for (const { n: [nx, ny], t: [tx, ty], p: [px, py] } of sides) {
+      if (at(x + nx, y + ny)) continue;
+      // 起点：前一格不在区里是凸角，往里收；前一格在、它外侧那格也在是凹角，往外伸；否则直线接上。
+      const s = !at(x - tx, y - ty) ? inset : at(x - tx + nx, y - ty + ny) ? -inset : 0;
+      const e = !at(x + tx, y + ty) ? -inset : at(x + tx + nx, y + ty + ny) ? inset : 0;
+      const bx = x + px - nx * inset;
+      const by = y + py - ny * inset;
+      segs.push([bx + tx * s, by + ty * s, bx + tx * (1 + e), by + ty * (1 + e)]);
+    }
+  }
+  return { rects, segs };
+}
+
 function DeployZones({ zones }: { zones: { seat: Seat; cells: [number, number][] }[] }) {
   return (
     <g className="deploy-zones">
-      {zones.map((z) => (
-        <path key={z.seat} className={`deploy-zone ${z.seat}`} d={z.cells.map(([x, y]) => `M${x * CELL + 2} ${y * CELL + 2}h${CELL - 4}v${CELL - 4}h${-(CELL - 4)}z`).join("")} />
-      ))}
+      {zones.map((z, i) => {
+        const { rects, segs } = zoneShape(z.cells, ZONE_INSET);
+        const c = (v: number) => v * CELL;
+        return (
+          <g key={i} className={`deploy-zone ${z.seat}`}>
+            <path className="dz-fill" d={rects.map(([x, y, w, h]) => `M${c(x)} ${c(y)}h${c(w)}v${c(h)}h${-c(w)}z`).join("")} />
+            <path className="dz-line" d={segs.map(([x1, y1, x2, y2]) => `M${c(x1)} ${c(y1)}L${c(x2)} ${c(y2)}`).join("")} />
+          </g>
+        );
+      })}
     </g>
   );
 }
