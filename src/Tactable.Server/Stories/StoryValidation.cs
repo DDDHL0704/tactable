@@ -67,6 +67,7 @@ internal static class StoryValidation
             validator.Validate();
         foreach (var book in package.Storybooks)
         {
+            PreparationValidation.Validate(book, package);
             var flow = book.Flow!;
             foreach (var step in flow.Steps)
             {
@@ -216,6 +217,13 @@ internal static class StoryValidation
                 && reward.Kind is "value" or "item" or "note"
                 && (reward.Kind == "note" || reward.Amount is not null)
                 && (reward.CardDefId is null || cards.Contains(reward.CardDefId))
+                && (reward.Resource is null || reward.Kind == "value" && (reward.Resource, reward.Seat) is
+                    ("xp", _) or ("credits", "p2") or ("influence", "p1"))
+                && (reward.HeroId is null && reward.ChooseHero != true || reward.Seat == "p2"
+                    && (reward.CardDefId is not null || reward.Resource == "xp")
+                    && reward.Unit != "eachHero" && (reward.HeroId is null || reward.ChooseHero != true))
+                && (reward.Resource != "xp" || reward.Seat != "p2"
+                    || reward.HeroId is not null || reward.ChooseHero == true || reward.Unit == "eachHero")
                 && reward.Unit is null or "fixed" or "perHero" or "eachHero" or "perTrackerStep"
                 && (reward.Unit != "perTrackerStep" || reward.Step > 0 && reward.TrackerId is not null && trackers.Contains(reward.TrackerId))
                 && (reward.When is null || ValidCondition(reward.When))), $"场景 {scenario.Id} 的奖励无效");

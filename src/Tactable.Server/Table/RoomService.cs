@@ -180,8 +180,8 @@ internal sealed partial class RoomService(
 
     private RoomState Broadcast(RoomState room, string? exclude = null)
     {
-        // 已结算房间还可回看，这时存档可能已经推进到另一关。
-        if (room.CampaignTaskStatus == RoomState.SettledTask)
+        // 战役页也能修正账目。桌面发当前版本，奖励预填保留生成时的版本。
+        if (room.CampaignId is not null)
             room = room with { CampaignVersion = campaigns.CurrentVersion(room) };
         var connected = Connected(room.RoomId);
         foreach (var (id, client) in clients)

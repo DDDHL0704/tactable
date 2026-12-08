@@ -55,8 +55,12 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 || !package.Units.Any(unit => unit.Id == hero.UnitDefId && unit.Side is null or "" or "p2"))
                 || heroes.Select(hero => hero.Id).Distinct().Count() != heroes.Length)
                 throw new CampaignException(StatusCodes.Status400BadRequest, "英雄编号、名称或单位无效");
+            if (book.Preparation is { } config && (request.Seat != "p1" || heroes.Any(hero =>
+                !config.Decks.Any(deck => deck.Kind == "heroClass" && deck.UnitDefId == hero.UnitDefId))))
+                throw PreparationRules.BadRequest("整备战役由指挥官方创建，所选英雄须有职业组");
             campaign = campaign with
             {
+                Sides = book.Preparation is null ? campaign.Sides : PreparationRules.KeepResourceRows(new(new([], []), new([], [])), campaign.Sides),
                 Story = new(book.Id, package, new() { [request.Seat!] = player.Value }, heroes, book.Flow!.Start)
             };
         }
@@ -74,9 +78,35 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         using var transaction = connection.BeginTransaction();
         var campaign = RequireIdle(transaction, id, player, request.Version);
         Validate(request.Name, request.Sides);
-        campaign = campaign with { Name = request.Name.Trim(), Sides = request.Sides, UpdatedAt = DateTimeOffset.UtcNow };
+        var sides = campaign.Story?.Book.Preparation is null ? request.Sides
+            : PreparationRules.KeepResourceRows(campaign.Sides, request.Sides);
+        campaign = campaign with { Name = request.Name.Trim(), Sides = sides, UpdatedAt = DateTimeOffset.UtcNow };
         campaign = Save(transaction, campaign);
         transaction.Commit();
+        return campaign;
+    }
+
+    public Campaign Prepare(string id, Guid? player, int? version, string operation, Func<Campaign, string, Campaign> change)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var campaign = Read(connection, id, transaction) ?? throw new CampaignException(StatusCodes.Status404NotFound, "找不到战役存档");
+        var seat = campaign.Story?.SeatOf(player) ?? throw PreparationRules.Forbidden("仅存档参与者可整备");
+        if (version is null)
+            throw PreparationRules.BadRequest("请提交存档版本");
+        CheckVersion(campaign, version, player);
+        if (campaign.Story!.Book.Preparation is null)
+            throw PreparationRules.Conflict("本故事书未启用整备");
+        try
+        {
+            campaign = Save(transaction, change(campaign, seat) with { UpdatedAt = DateTimeOffset.UtcNow });
+        }
+        catch (OverflowException)
+        {
+            throw PreparationRules.BadRequest("数值超出范围");
+        }
+        transaction.Commit();
+        logger.LogInformation("战役存档 {CampaignId} 座位 {Seat} 执行 {Operation}", id, seat, operation);
         return campaign;
     }
 
@@ -120,6 +150,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         var campaign = RequireIdle(transaction, id, player, request.Version);
+        PreparationRules.RequireReady(campaign);
         if (campaign.Story is not { SkippableStep: { } step } story || step.Id != request.StepId)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能跳过这个节点");
         var seat = step.ChooseBy!;
@@ -147,6 +178,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             return null;
 
         var campaign = RequireIdle(transaction, request.CampaignId, player, request.Version);
+        PreparationRules.RequireReady(campaign);
         if (request.PackageId is not null && request.PackageId != campaign.PackageId)
             throw new CampaignException(StatusCodes.Status400BadRequest, "内容包与战役存档不一致");
         if (campaign.Story is { } story)
@@ -215,9 +247,19 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (campaign?.ActiveRoomId != room.RoomId)
             throw new CampaignException(StatusCodes.Status409Conflict, "战役存档的活跃房间已变更");
 
-        var after = settlement?.Sides ?? campaign.Sides;
+        var before = campaign.Sides;
+        var after = settlement?.Sides ?? before;
+        var round = default(PreparationAfter);
+        if (campaign.Preparation is not null && settlement is not null)
+        {
+            var resolution = room.Board.Story!.Resolution!;
+            campaign = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview);
+            after = campaign.Sides;
+            if (resolution.NextStepId is not null && resolution.CampaignWinner is null)
+                round = campaign.Story!.Forced.Length == 0 ? campaign.Story.Step?.PreparationAfter : null;
+        }
         var task = new CampaignTask(room.RoomId, room.ScenarioId, settlement is null ? "abandoned" : "settled",
-            room.UpdatedAt, settlement?.Notes, campaign.Sides, after) { MissionId = room.MissionId };
+            room.UpdatedAt, settlement?.Notes, before, after) { MissionId = room.MissionId };
         var story = campaign.Story is { } current ? current with { ActiveMissionId = null } : null;
         if (story is not null && settlement is not null)
         {
@@ -238,14 +280,17 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             };
         }
 
-        return Save(transaction, campaign with
+        campaign = campaign with
         {
             ActiveRoomId = null,
             Story = story,
             UpdatedAt = task.EndedAt,
             Sides = after,
             Tasks = [.. campaign.Tasks, task]
-        }).Version;
+        };
+        if (round is not null)
+            campaign = PreparationRules.StartRound(campaign, round.ShopTiers);
+        return Save(transaction, campaign).Version;
     }
 
     private static Campaign RequireIdle(SqliteTransaction transaction, string id, Guid? player, int? version)

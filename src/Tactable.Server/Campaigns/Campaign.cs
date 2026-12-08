@@ -8,22 +8,47 @@ internal sealed record Campaign(
 {
     public int Version { get; init; }
     public CampaignStory? Story { get; init; }
+    public CampaignPreparation? Preparation { get; init; }
+    public OwnedCard[] OwnedCards { get; init; } = [];
 }
 
 internal sealed record CampaignView(string Id, string Name, string PackageId, string? ActiveRoomId,
     DateTimeOffset UpdatedAt, CampaignSides Sides, CampaignTask[] Tasks, int Version,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CampaignStoryView? Story)
 {
-    public static CampaignView Create(Campaign campaign, Guid? player) =>
-        new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt,
-            campaign.Sides, campaign.Tasks, campaign.Version, CampaignStoryView.Create(campaign, player));
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreparationView? Preparation { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OwnedCard[]? OwnedCards { get; init; }
+
+    public static CampaignView Create(Campaign campaign, Guid? player)
+    {
+        var story = CampaignStoryView.Create(campaign, player);
+        var seat = story?.You;
+        var preparation = PreparationView.Create(campaign, seat);
+        return new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt,
+            campaign.Sides, campaign.Tasks.Select(task => task with
+            {
+                RewardPreview = task.RewardPreview?.ForSeat(seat)
+            }).ToArray(), campaign.Version, story)
+        {
+            Preparation = preparation,
+            OwnedCards = preparation is null ? null : campaign.OwnedCards.Where(card => card.VisibleTo(seat)).ToArray()
+        };
+    }
 }
 
 internal sealed record CampaignSummary(string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt);
 
 public sealed record CampaignSides(CampaignSide P1, CampaignSide P2);
 public sealed record CampaignSide(CampaignValue[] Values, CampaignItem[] Items);
-public sealed record CampaignValue(string Name, [property: JsonRequired] double Value, string? Group);
+public sealed record CampaignValue(string Name, [property: JsonRequired] double Value, string? Group)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Resource { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeroId { get; init; }
+}
 public sealed record CampaignItem(string Name, [property: JsonRequired] int Count, string? CardDefId, string? Group);
 
 internal sealed record CampaignTask(
@@ -48,7 +73,8 @@ internal sealed record CampaignTask(
 internal sealed record CreateCampaign(
     string Name, string PackageId, CampaignSides Sides, string? StorybookId, string? Seat, CampaignHero[]? Heroes);
 internal sealed record UpdateCampaign(string Name, CampaignSides Sides, int? Version = null);
-internal sealed record CampaignSettlement(CampaignSides Sides, string? Notes, int? Version, Guid Player);
+internal sealed record CampaignSettlement(CampaignSides Sides, string? Notes, int? Version, Guid Player,
+    RewardRecipient[]? CardRecipients, RewardRecipient[]? ResourceRecipients);
 
 internal sealed class CampaignException(int statusCode, string message, CampaignView? latest = null) : Exception(message)
 {

@@ -27,12 +27,19 @@ public sealed record Storybook(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryOpening? Opening { get; init; } = Opening;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryPreparation? Preparation { get; init; }
 }
 public sealed record StoryFlow(string Start, StoryStep[] Steps);
 public sealed record StoryStep(
     string Id, string Kind, string? MissionId, string[]? MissionIds, string? ChooseBy, int? ThreatLevel,
     StoryText? After, string? Next, Dictionary<string, StoryRoute>? ByResult,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SkipTo = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SkipTo = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreparationAfter? PreparationAfter { get; init; }
+}
 public sealed record StoryRoute(string? Next, string[]? Forced, StoryText? Epilogue, Reward[]? Rewards, string? CampaignWinner);
 
 public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh);
@@ -156,4 +163,14 @@ public sealed record StoryAction(string Type)
 
 public sealed record Reward(
     string Seat, string Kind, string Name, string? NameZh, int? Amount, string? Unit, string? TrackerId, int? Step,
-    string? CardDefId, string? Group, StoryCondition? When, string? Text, string? TextZh);
+    string? CardDefId, string? Group, StoryCondition? When, string? Text, string? TextZh)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Resource { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeroId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ChooseHero { get; init; }
+}

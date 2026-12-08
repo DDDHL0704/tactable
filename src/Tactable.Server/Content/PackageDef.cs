@@ -67,14 +67,20 @@ public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
 }
 
 public sealed record CardDef(
-    string Id, string Name, string Deck, int Cost, string? Image, string? Text, string? Side)
+    string Id, string Name, string Deck, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Cost,
+    string? Image, string? Text, string? Side)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TextZh { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardPreparation? Preparation { get; init; }
 }
+
+public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string? AgendaKind, string? MissionId);
 
 public sealed record AttackableDef(int Health);
 

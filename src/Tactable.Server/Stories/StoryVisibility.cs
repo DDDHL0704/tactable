@@ -66,7 +66,7 @@ internal static class StoryVisibility
             MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,
             Opening = story.Opening,
             Result = result is null ? null : new(result.Id, result.Winner, result.Story,
-                story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview),
+                story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview.ForSeat(seat)),
             Script = seat == "p1" ? script : null,
             Pending = seat == "p1" ? StoryEngine.Pending(room)
                 .Select(item => new StoryPending(item.Id, new(item.Name, item.NameZh), item.Hint!)).ToArray() : null,
