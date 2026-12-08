@@ -1712,6 +1712,9 @@ button.initiative:hover {
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
+  /* 居中靠 left 50%，不给宽度时最多只占半个地图，短句也会折行。 */
+  width: max-content;
+  max-width: calc(100% - 24px);
   padding: 8px 14px;
   border-radius: 8px;
   background: var(--danger);
