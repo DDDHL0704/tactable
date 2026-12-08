@@ -1204,6 +1204,19 @@ button.initiative:hover {
   stroke-width: 2.5;
   stroke-dasharray: 4 5;
 }
+
+/* 2D 门的点击区：平时看不见，悬停时沿门亮一道。 */
+.door-hit {
+  stroke: transparent;
+  stroke-width: 18;
+  stroke-linecap: round;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.door-hit:hover {
+  stroke: rgba(255, 196, 92, 0.28);
+}
 .barrier {
   fill: url(#hazard);
   stroke: #0b0c0f;
