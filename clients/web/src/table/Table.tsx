@@ -23,7 +23,7 @@ import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, Ic
 import { SettleModal } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
-import { sideName } from "../campaign/story";
+import { openDeployRegions, sideName } from "../campaign/story";
 import { CardArea } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, origName, zhName } from "./labels";
@@ -104,7 +104,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
   const artMode = Boolean(view.map.images?.length || view.map.background);
-  const deployZones = useMemo(() => pkg.scenarios.find((s) => s.id === view.scenarioId)?.zones ?? [], [pkg, view.scenarioId]);
+  // 按故事书打的任务标剧本启用的部署区，一直显示（增援随时会用）；算不出来（英雄方、后端还没发）时
+  // 退回场景的部署区，和遭遇战一样只在开局和拖棋子时显示。
+  const storyZones = useMemo(() => (live.story ? openDeployRegions(live.story) : null), [live.story]);
+  const deployZones = useMemo(
+    () =>
+      storyZones
+        ? storyZones.map((r) => ({ seat: r.deployment!.seat, cells: r.cells }))
+        : (pkg.scenarios.find((s) => s.id === view.scenarioId)?.zones ?? []),
+    [storyZones, pkg, view.scenarioId],
+  );
 
   // 遭遇战先到 40 分的一方：在桌面上提示一次，点掉就不再挡着。
   const winner =
@@ -237,6 +246,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
+            zonesPinned: storyZones !== null,
             overlay,
             onSelectFigure: (id, e) => {
               if (targeting) {
