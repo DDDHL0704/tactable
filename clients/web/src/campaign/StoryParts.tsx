@@ -11,7 +11,7 @@ import "./story.css";
 /** 两版视觉方向（a 军令 / b 书页），给用户挑；选定后去掉另一版。 */
 export type Look = "a" | "b";
 export const LookContext = createContext<Look>("a");
-const useLook = () => useContext(LookContext);
+export const useLook = () => useContext(LookContext);
 
 /** 自己这方排前面；旁观按英雄方先。 */
 const sidesFor = (seat: Seat | null): Seat[] => (seat === "p1" ? ["p1", "p2"] : ["p2", "p1"]);
@@ -166,7 +166,7 @@ export function StoryEventView({ events, book, seat, onDone }: { events: StoryEv
  * 指挥官方才看得到：平台判断不了的事件，条件满足时点一下触发。
  * 触发后剧情会公开给对方、撤销也收不回已经读到的文字，所以点两下才生效。
  */
-export function PendingEvents({ pending, onTrigger }: { pending: PendingEvent[]; onTrigger: (id: string) => void }) {
+export function PendingEvents({ pending, note, onTrigger }: { pending: PendingEvent[]; note?: string | null; onTrigger: (id: string) => void }) {
   const [armed, setArmed] = useState<string | null>(null);
   useEffect(() => {
     if (!armed) return;
@@ -201,6 +201,7 @@ export function PendingEvents({ pending, onTrigger }: { pending: PendingEvent[];
           </li>
         ))}
       </ul>
+      {note && <p className="error">{note}</p>}
     </section>
   );
 }

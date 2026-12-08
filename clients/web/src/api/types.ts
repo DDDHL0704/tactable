@@ -1,5 +1,7 @@
 // 前后端契约的前端类型，字段和 docs/CONTRACT.md 一一对应。改契约时两边一起改。
 
+import type { CampaignStory, MissionScript, Storybook, StoryState } from "../campaign/story";
+
 export type Seat = "p1" | "p2";
 export type Mode = "skirmish" | "campaign";
 
@@ -79,6 +81,8 @@ export type ScenarioDef = {
   tokens?: { defId: string; x: number; y: number }[];
   zones?: { seat: Seat; name: string; cells: [number, number][] }[];
   notes?: string;
+  /** 战役剧本里要展示的部分（草稿字段，见 campaign/story.ts）。 */
+  script?: MissionScript | null;
 };
 export type ContentPackage = {
   id: string;
@@ -94,6 +98,8 @@ export type ContentPackage = {
   tiles?: TileDef[];
   maps: MapDef[];
   scenarios: ScenarioDef[];
+  /** 故事书（草稿字段，见 campaign/story.ts）。 */
+  storybooks?: Storybook[];
 };
 export type PackageSummary = { id: string; name: string; nameZh?: string | null; version: number };
 
@@ -212,6 +218,8 @@ export type TableView = {
   /** 战役任务房间才有：关联的存档，以及任务是否已结算（结算后桌面只读）。 */
   campaignId?: string;
   campaignTaskStatus?: "active" | "settled";
+  /** 按故事书打的任务才有（草稿字段）：英雄方只收到已揭示的部分，待触发事件只发给指挥官方。 */
+  story?: StoryState | null;
 };
 
 // ---- 战役存档和开局方案（CONTRACT 第 10 节）----
@@ -231,7 +239,8 @@ export type CampaignTask = {
   after: CampaignSides;
 };
 export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string };
-export type Campaign = CampaignSummary & { sides: CampaignSides; tasks: CampaignTask[] };
+/** story：按故事书走的战役进程（草稿字段）；自由战役没有。 */
+export type Campaign = CampaignSummary & { sides: CampaignSides; tasks: CampaignTask[]; story?: CampaignStory | null };
 
 export type Plan = {
   id: string;

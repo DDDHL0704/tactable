@@ -2,6 +2,15 @@
 
 .story-root {
   height: 100%;
+}
+
+/* 对局页上的仪式层只放浮层，自己不占位置。 */
+.story-scope {
+  display: contents;
+}
+
+.look-a,
+.look-b {
   --songti: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif;
   --kaiti: "Kaiti SC", "STKaiti", "KaiTi", "BiauKai", serif;
   --fangsong: "STFangsong", "FangSong", "Songti SC", "STSong", serif;
@@ -128,6 +137,28 @@
 
 .story-pending h3 {
   margin: 0 0 8px;
+}
+
+.story-pending .error {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+/* 重新打开简报、结局的入口，放在地图右上角。 */
+.story-chips {
+  position: fixed;
+  top: 72px;
+  right: 300px;
+  z-index: 20;
+  display: flex;
+  gap: 4px;
+}
+
+.story-chips button {
+  font-size: 13px;
+  padding: 5px 12px;
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
 }
 
 .story-page {
