@@ -4,7 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
 import { IconRecenter } from "../ui/icons";
-import { figureNo, zhName } from "./labels";
+import { figureNo, isTokenBack, TOKEN_BACK, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { edgeSegment, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
@@ -680,11 +680,13 @@ class Board3D {
       g.add(s);
     }
     g.userData.pick = { kind: "token", id: t.id } satisfies Pick;
-    const color = t.color ?? def?.color ?? "#aaaaaa";
+    // 背面和 2D 一样画成灰色，写名字的头一个字；不用正面图和模型（3D 贴图不好去色）。
+    const back = isTokenBack(t);
+    const color = back ? TOKEN_BACK : (t.color ?? def?.color ?? "#aaaaaa");
     const label = def && t.label === def.name ? zhName(def) : t.label;
     const hit = hitBox(g, 0.36, 0.36, 0.2);
     const disc = () => {
-      const face = t.faceUp && def?.image ? texture(assetUrl(def.image)) : glyphFace(color, t.faceUp ? label : "?");
+      const face = t.faceUp && def?.image ? texture(assetUrl(def.image)) : glyphFace(color, t.faceUp || back ? label : "?");
       const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 0.6 });
       const top = new THREE.MeshStandardMaterial({ map: face, roughness: 0.6 });
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.07, 6), [side, top, side]);

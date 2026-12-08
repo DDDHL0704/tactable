@@ -11,6 +11,18 @@ type Run = (op: Op) => Promise<boolean>;
 const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "开局方案", packageId, groups: [], cards: [] });
 
 /**
+ * 本方能用的单位：没标阵营的，或者阵营和座位一致的。
+ * 遭遇战再去掉故事书里的战役英雄（英雄职业牌堆指向的单位）：内容包里同一个英雄常另有遭遇战版，
+ * 名字一样、点数不同，混在一起首玩容易拿错。
+ */
+export function rosterFor(pkg: ContentPackage, seat: Seat, campaign: boolean) {
+  const heroes = campaign
+    ? null
+    : new Set((pkg.storybooks ?? []).flatMap((b) => b.preparation?.decks ?? []).flatMap((d) => (d.kind === "heroClass" && d.unitDefId ? [d.unitDefId] : [])));
+  return pkg.units.filter((u) => (!u.side || u.side === seat) && !heroes?.has(u.id));
+}
+
+/**
  * 开局方案：挑部署组和卡牌，存成方案（只有自己看得到），放到桌面时由服务器一次载入，
  * 一次撤销就能整批撤掉。点单位或卡加一份，点右上角的数字减一份。
  * 卡有两种放法：洗进牌库（遭遇战的指令卡），或者直接摆到场上（战役的职业卡、物品）。
@@ -19,7 +31,7 @@ const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "�
 export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; play: Zone | null; campaign: boolean; run: Run; onClose: () => void }) {
   const { pkg, seat, deck, play, run, onClose } = p;
   // 按费用从低到高排：战役里英雄不花费用，排在最前面；同费用按显示的名字排（有中文按拼音）。
-  const units = pkg.units.filter((u) => !u.side || u.side === seat).sort((a, b) => a.cost - b.cost || zhName(a).localeCompare(zhName(b), "zh-Hans-CN"));
+  const units = rosterFor(pkg, seat, p.campaign).sort((a, b) => a.cost - b.cost || zhName(a).localeCompare(zhName(b), "zh-Hans-CN"));
   const cards = pkg.cards.filter((c) => !c.side || c.side === seat);
   const decks = [...new Set(cards.map((c) => c.deck))].sort((a, b) => a.localeCompare(b, "zh-Hans-CN", { numeric: true }));
   const unitPeek = useUnitPeek();
@@ -57,9 +69,9 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const pickedIn = (d: string) => plan.cards.reduce((a, c) => a + (deckOf.get(c.cardDefId) === d ? c.count : 0), 0);
   const totalGroups = plan.groups.reduce((a, g) => a + g.count, 0);
   const totalCards = plan.cards.reduce((a, c) => a + c.count, 0);
-  const cost =
-    plan.groups.reduce((a, g) => a + g.count * (units.find((u) => u.id === g.unitDefId)?.cost ?? 0), 0) +
-    plan.cards.reduce((a, c) => a + c.count * (cards.find((d) => d.id === c.cardDefId)?.cost ?? 0), 0);
+  // 军队点和卡牌点分开算：遭遇战军队有 40 点上限，指令卡另有自己的点数，加在一起就看不出军队超没超。
+  const armyCost = plan.groups.reduce((a, g) => a + g.count * (units.find((u) => u.id === g.unitDefId)?.cost ?? 0), 0);
+  const cardCost = plan.cards.reduce((a, c) => a + c.count * (cards.find((d) => d.id === c.cardDefId)?.cost ?? 0), 0);
   const empty = totalGroups + totalCards === 0;
 
   // busy 要等重渲染才禁用按钮，连点时第二下可能已经进来；用 ref 当场挡住。
@@ -201,8 +213,13 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
           )}
         </div>
         <footer>
-          <span>
-            <b>{totalGroups}</b> 组 · <b>{totalCards}</b> 张 · 费用 <b>{cost}</b>
+          <span className="pb-sum">
+            <span>
+              军队 <b>{totalGroups}</b> 组 <b>{armyCost}</b> 点
+            </span>
+            <span>
+              卡牌 <b>{totalCards}</b> 张 <b>{cardCost}</b> 点
+            </span>
           </span>
           {failure && <span className="error">{failure}</span>}
           <span className="spacer" />

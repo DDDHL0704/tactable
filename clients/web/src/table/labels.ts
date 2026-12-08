@@ -31,3 +31,10 @@ export const origName = (d: Named | undefined) => (d && d.nameZh?.trim() && d.na
 export function tokenName(t: Token, def: TokenDef | undefined) {
   return def && t.faceUp && t.label === def.name ? zhName(def) : t.label;
 }
+
+/**
+ * 翻到背面、但自己知道是什么的标记物（遭遇战里翻面，或者指挥官看自己的暗面标记）。
+ * 内容包只配正面图，背面统一画成灰色的同一个标记；身份对自己保密的（defId 为空）才画问号。
+ */
+export const isTokenBack = (t: Token) => !t.faceUp && t.defId !== null;
+export const TOKEN_BACK = "#8d929b";

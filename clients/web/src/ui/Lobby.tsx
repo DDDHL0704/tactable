@@ -200,12 +200,15 @@ async function newPackage(packages: PackageSummary[]) {
 
 /**
  * 按模式列场景。故事书里用到的场景是战役任务：遭遇战不列它们，战役把它们排在前面。
+ * 没编进书的也可能是战役任务（人物包的单页任务）：只给英雄方画了入口区、没有指挥官部署区的，遭遇战也不列。
+ * 公开的内容包不带剧本（script），前端只能按区域认。
  * 遭遇战筛完一个不剩（包里只有战役任务）时列全部，不挡着开房。
  */
 function scenariosFor(pkg: ContentPackage, mode: Mode): ScenarioDef[] {
   const inBooks = new Set((pkg.storybooks ?? []).flatMap((b) => b.missions.map((m) => m.scenarioId)));
   if (mode === "campaign") return [...pkg.scenarios].sort((a, b) => Number(inBooks.has(b.id)) - Number(inBooks.has(a.id)));
-  const free = pkg.scenarios.filter((s) => !inBooks.has(s.id));
+  const heroEntry = (s: ScenarioDef) => (s.zones ?? []).some((z) => z.seat === "p2") && !(s.zones ?? []).some((z) => z.seat === "p1");
+  const free = pkg.scenarios.filter((s) => !inBooks.has(s.id) && !heroEntry(s));
   return free.length ? free : pkg.scenarios;
 }
 

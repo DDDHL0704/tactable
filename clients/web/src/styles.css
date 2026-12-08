@@ -1053,6 +1053,10 @@ select {
   color: var(--text);
   font: 700 15px/1 var(--font-num);
 }
+.pb-sum {
+  display: flex;
+  gap: 16px;
+}
 
 /* ---- 计数器 ---- */
 
@@ -1454,6 +1458,10 @@ button.initiative:hover {
   stroke: color-mix(in srgb, var(--tok) 45%, #000);
   stroke-width: 2.5;
 }
+/* 背面：底色已经换成灰色（TOKEN_BACK），正面图也去色压暗，和翻开的一眼分开。 */
+.token.back image {
+  filter: grayscale(1) brightness(0.8);
+}
 .token text {
   fill: rgba(0, 0, 0, 0.78);
   font: 700 13px var(--font-num);
@@ -1680,6 +1688,9 @@ button.initiative:hover {
   height: 70%;
   object-fit: contain;
 }
+.token-art.back img {
+  filter: grayscale(1) brightness(0.8);
+}
 .token-art b {
   font-size: 20px;
   color: rgba(0, 0, 0, 0.72);
@@ -1707,6 +1718,11 @@ button.initiative:hover {
   color: #fff;
   cursor: pointer;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+.toast.note {
+  background: var(--panel-3);
+  color: var(--text);
+  border: 1px solid var(--line-2);
 }
 
 /* ---- 掷骰 ---- */
