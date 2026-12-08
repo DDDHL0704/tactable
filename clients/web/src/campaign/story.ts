@@ -43,7 +43,7 @@ export type StoryMapStage = { id: string; map: MapDef; regions?: unknown[] | nul
 export type MissionScript = {
   results: { id: string; winner: Seat | null; story: StoryText; mode?: "auto" | "manual" | null }[];
   setup?: { instructions?: StoryText | null } | null;
-  events?: { id: string; actions?: { type: string; stageId?: string | null; reset?: boolean | null }[] | null }[] | null;
+  events?: { id: string; actions?: { type: string; stageId?: string | null; reset?: boolean | null; offset?: [number, number] | null }[] | null }[] | null;
   mapStages?: StoryMapStage[] | null;
 };
 

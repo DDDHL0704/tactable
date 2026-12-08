@@ -1,5 +1,6 @@
 // 任务内换图（第 11 节扩展书补充）：指挥官方触发换图事件前，先看目标地图，给棋子和标记物定落点。
-// 不动的对象默认原地保留（reset 的换图默认回备战区、收起）；新地图放不下的必须挪或收，才能提交。
+// 不动的对象默认原地保留，带 offset 时整体平移（滚动地图）；reset 的换图默认回备战区、收起。
+// 新地图放不下的必须挪或收，才能提交。
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ContentPackage, MapDef, Seat, TableView, TokenDef, UnitDef } from "../api/types";
@@ -15,9 +16,9 @@ export type MapMoves = {
   figures?: { figureId: string; cell: Cell | null }[];
   tokens?: { tokenId: string; cell: Cell | null }[];
 };
-export type MapSwitch = { stageId: string; reset: boolean; map: MapDef };
+export type MapSwitch = { stageId: string; reset: boolean; offset: Cell; map: MapDef };
 
-/** 这个待触发事件是不是换图：第一个动作是 map.switch。返回目标阶段和它的整张地图。 */
+/** 这个待触发事件是不是换图：第一个动作是 map.switch。返回目标阶段、整体偏移和它的整张地图。 */
 export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPackage, scenarioId: string): MapSwitch | null {
   const first = story.script?.events?.find((e) => e.id === eventId)?.actions?.[0];
   if (first?.type !== "map.switch" || !first.stageId) return null;
@@ -26,7 +27,7 @@ export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPack
     first.stageId === "initial"
       ? pkg.maps.find((m) => m.id === pkg.scenarios.find((s) => s.id === scenarioId)?.mapId)
       : story.script?.mapStages?.find((s) => s.id === first.stageId)?.map;
-  return map ? { stageId: first.stageId, reset: Boolean(first.reset), map } : null;
+  return map ? { stageId: first.stageId, reset: Boolean(first.reset), offset: first.offset ?? [0, 0], map } : null;
 }
 
 type Piece = { key: string; id: string; kind: "figure" | "token"; name: string; label: string; seat: Seat | null; color: string | null; w: number; h: number; from: Cell };
@@ -56,7 +57,7 @@ export function MapSwitchPlan(props: {
   const { book, title, target, view, units, tokenDefs, onSubmit, onClose } = props;
   const map = target.map;
   useEsc(onClose);
-  // 玩家改过的落点；没改的按默认（原地保留，reset 时收起）。
+  // 玩家改过的落点；没改的按默认（原坐标加偏移，reset 时收起、回备战区，偏移不算）。
   const [moves, setMoves] = useState<Map<string, Cell | null>>(new Map());
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,20 +94,21 @@ export function MapSwitchPlan(props: {
     ],
     [view.figures, view.tokens, units, tokenDefs],
   );
-  const destOf = (p: Piece): Cell | null => (moves.has(p.key) ? moves.get(p.key)! : target.reset ? null : p.from);
+  const defaultOf = (p: Piece): Cell | null => (target.reset ? null : [p.from[0] + target.offset[0], p.from[1] + target.offset[1]]);
+  const destOf = (p: Piece): Cell | null => (moves.has(p.key) ? moves.get(p.key)! : defaultOf(p));
   const bad = pieces.filter((p) => !fits(map, p, destOf(p)));
   // 按默认落点放不下的排前面，玩家一眼看到要处理哪些；处理完不挪位置，免得列表在手底下跳。
   const rows = [
-    ...pieces.filter((p) => !fits(map, p, target.reset ? null : p.from)),
-    ...pieces.filter((p) => fits(map, p, target.reset ? null : p.from)),
+    ...pieces.filter((p) => !fits(map, p, defaultOf(p))),
+    ...pieces.filter((p) => fits(map, p, defaultOf(p))),
   ];
   const pick = pieces.find((p) => p.key === picked) ?? null;
 
   const setDest = (p: Piece, at: Cell | null) =>
     setMoves((cur) => {
       const next = new Map(cur);
-      // 和默认一样就不算指定，提交时不带。
-      const def = target.reset ? null : p.from;
+      // 和默认（平移后的格子）一样就不算指定，提交时不带。
+      const def = defaultOf(p);
       if (at === def || (at && def && at[0] === def[0] && at[1] === def[1])) next.delete(p.key);
       else next.set(p.key, at);
       return next;
@@ -203,8 +205,8 @@ export function MapSwitchPlan(props: {
                   {p.key === picked && (
                     <div className="ms-acts">
                       <span>点地图上的格子放下</span>
-                      {!target.reset && fits(map, p, p.from) && moves.has(p.key) && (
-                        <button className="story-quiet" onClick={() => (setDest(p, p.from), setPicked(null))}>
+                      {!target.reset && fits(map, p, defaultOf(p)) && moves.has(p.key) && (
+                        <button className="story-quiet" onClick={() => (setDest(p, defaultOf(p)), setPicked(null))}>
                           原位
                         </button>
                       )}
