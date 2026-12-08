@@ -90,10 +90,16 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
       setDraft({ name: c.name, sides: c.sides });
     });
   };
+  // 跳过失败（409 流程已推进、有房间在打、强制任务没清完；403 座位不对）：提示后端的原话，再按最新存档重画。
   const skip = (stepId: string) =>
     void guard(async () => {
-      setCampaign(await api.skipStep(campaign.id, stepId));
-      setNotice(null);
+      try {
+        setCampaign(await api.skipStep(campaign.id, stepId));
+        setNotice(null);
+      } catch (e) {
+        setCampaign(await api.campaign(campaign.id));
+        throw e;
+      }
     });
   const registerChoices = (missionIds: string[]) =>
     void guard(async () => {

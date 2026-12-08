@@ -200,6 +200,8 @@ export function Journey(props: {
   const sideChoice = progress.next.every((id) => book.missions.find((m) => m.id === id)?.kind === "side");
   const canRegister = choosing && !registered && sideChoice && progress.next.length > 1;
   const skipId = onSkip && !activeRoomId && !picking ? (progress.skippableStepId ?? null) : null;
+  // 选关这一步一个能打的都没有（也没登记过）：轮到谁处理就提示谁。
+  const waiting = Boolean(chooser) && !activeRoomId && progress.next.length === 0 && !registered;
   const canWiden = choosing && Boolean(registered);
   const foe: Seat = progress.you === "p1" ? "p2" : "p1";
   const toggle = (id: string) =>
@@ -271,40 +273,33 @@ export function Journey(props: {
             );
           })}
         </ol>
-        {chooser && !activeRoomId && progress.next.length === 0 && !registered && (
+        {(waiting || skipId || canWiden || canRegister) && (
           <div className="jr-tools">
-            <span className="jr-note">{chooser === progress.you ? "没有能打的可选任务" : `等${sideName(book, chooser)}选择`}</span>
-          </div>
-        )}
-        {skipId && (
-          <div className="jr-tools">
-            <button className="story-quiet" disabled={busy} onClick={() => press("skip", () => onSkip!(skipId))}>
-              {armed === "skip" ? "再点一次确认跳过" : "跳过这个可选任务"}
-            </button>
-          </div>
-        )}
-        {canWiden && (
-          <div className="jr-tools">
-            {progress.next.length === 0 && <span className="jr-note">登记的支线都不能打了</span>}
-            <button className="story-quiet" disabled={busy} onClick={() => onChoices!([])}>
-              放宽回全部
-            </button>
-          </div>
-        )}
-        {canRegister && (
-          <div className="jr-tools">
-            {picking ? (
-              <>
-                <button className="story-go" disabled={busy || picking.size === 0} onClick={() => (onChoices!([...picking]), setPicking(null))}>
-                  只在翻开的里选
+            {waiting && <span className="jr-note">{chooser === progress.you ? "没有能打的可选任务" : `等${sideName(book, chooser!)}选择`}</span>}
+            {canWiden && progress.next.length === 0 && <span className="jr-note">登记的支线都不能打了</span>}
+            {canWiden && (
+              <button className="story-quiet" disabled={busy} onClick={() => onChoices!([])}>
+                放宽回全部
+              </button>
+            )}
+            {canRegister &&
+              (picking ? (
+                <>
+                  <button className="story-go" disabled={busy || picking.size === 0} onClick={() => (onChoices!([...picking]), setPicking(null))}>
+                    只在翻开的里选
+                  </button>
+                  <button className="story-quiet" onClick={() => setPicking(null)}>
+                    取消
+                  </button>
+                </>
+              ) : (
+                <button className="story-quiet" disabled={busy} onClick={() => setPicking(new Set())}>
+                  登记翻开的支线
                 </button>
-                <button className="story-quiet" onClick={() => setPicking(null)}>
-                  取消
-                </button>
-              </>
-            ) : (
-              <button className="story-quiet" disabled={busy} onClick={() => setPicking(new Set())}>
-                登记翻开的支线
+              ))}
+            {skipId && (
+              <button className="story-quiet" disabled={busy} onClick={() => press("skip", () => onSkip!(skipId))}>
+                {armed === "skip" ? "再点一次确认跳过" : "跳过这个可选任务"}
               </button>
             )}
           </div>
