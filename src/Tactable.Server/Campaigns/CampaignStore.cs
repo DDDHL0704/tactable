@@ -122,12 +122,17 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         var campaign = RequireIdle(transaction, id, player);
         if (campaign.Story is not { SkippableStep: { } step } story || step.Id != request.StepId)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能跳过这个节点");
-        var seat = story.SeatOf(player);
-        if (seat != step.ChooseBy)
+        var seat = step.ChooseBy!;
+        if (story.SeatOf(player) != seat)
             throw new CampaignException(StatusCodes.Status403Forbidden, "仅选择任务的座位可以跳过");
         campaign = campaign with
         {
-            Story = story with { SideChoices = null, SkippedSteps = [.. story.SkippedSteps, step.Id], StepId = step.SkipTo },
+            Story = story with
+            {
+                SideChoices = null,
+                Skipped = [.. story.Skipped, new(step.Id, seat, campaign.Tasks.Length)],
+                StepId = step.SkipTo
+            },
             UpdatedAt = DateTimeOffset.UtcNow
         };
         Save(transaction, campaign);

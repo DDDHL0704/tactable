@@ -6,12 +6,13 @@ namespace Tactable.Server.Campaigns;
 
 internal sealed record CampaignHero(string Id, string UnitDefId, string Name, string? NameZh);
 internal sealed record ForcedMission(string MissionId, int? ThreatLevel);
+internal sealed record CampaignSkippedStep(string StepId, string By, int AfterTasks);
 
 internal sealed record CampaignStory(
     string StorybookId, PackageDef Package, Dictionary<string, Guid> Players, CampaignHero[] Heroes, string? StepId)
 {
     public string[]? SideChoices { get; init; }
-    public string[] SkippedSteps { get; init; } = [];
+    public CampaignSkippedStep[] Skipped { get; init; } = [];
     public ForcedMission[] Forced { get; init; } = [];
     public string? ActiveMissionId { get; init; }
     public string? CampaignWinner { get; init; }
@@ -57,7 +58,7 @@ internal sealed record CampaignStoryView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? SideChoices { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string[]? SkippedSteps { get; init; }
+    public CampaignSkippedStep[]? Skipped { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SkippableStepId { get; init; }
 
@@ -74,7 +75,7 @@ internal sealed record CampaignStoryView(
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
-            SkippedSteps = story.SkippedSteps.Length == 0 ? null : story.SkippedSteps,
+            Skipped = story.Skipped.Length == 0 ? null : story.Skipped,
             SkippableStepId = campaign.ActiveRoomId is null && story.SkippableStep is { } step && step.ChooseBy == seat
                 ? step.Id : null
         };
