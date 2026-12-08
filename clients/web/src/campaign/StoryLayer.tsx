@@ -7,11 +7,11 @@ import { Briefing, MissionEnd, PendingEvents, RoundBanner, StoryComm } from "./S
 export type StoryAsk = { what: "brief" | "end"; n: number };
 
 /**
- * 战役任务房间里的仪式层，放在地图区域里：进房间的简报、每回合的横幅、剧情通讯、
- * 指挥官方的待触发事件、任务结束。只在战役模式出现；没有剧本数据时只有简报（任务名加备注）和回合横幅。
+ * 战役任务房间里的仪式层，放在地图区域里：进房间的简报、每回合的横幅、剧情通讯、任务结束。
+ * 只在战役模式出现；没有剧本数据时只有简报（任务名加备注）和回合横幅。指挥官的待触发事件在侧栏，见 StoryPending。
  * “看过没有”记在本机，刷新和重连不会重放已经读过的简报和剧情。
  */
-export function StoryLayer({ view, pkg, actions, ask, onSettle }: { view: TableView; pkg: ContentPackage; actions: TableActions; ask: StoryAsk | null; onSettle: () => void }) {
+export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg: ContentPackage; ask: StoryAsk | null; onSettle: () => void }) {
   const story = view.story ?? null;
   const book = story ? (pkg.storybooks?.find((b) => b.id === story.storybookId) ?? null) : null;
   const scenario = pkg.scenarios.find((s) => s.id === view.scenarioId);
@@ -60,12 +60,6 @@ export function StoryLayer({ view, pkg, actions, ask, onSettle }: { view: TableV
     if (ask?.what === "end") setEndOpen(true);
   }, [ask]);
 
-  const [failure, setFailure] = useState<string | null>(null);
-  const trigger = async (eventId: string) => {
-    const r = await actions.do({ type: "story.trigger", eventId });
-    setFailure(r.ok ? null : (r.error ?? "触发没有成功"));
-  };
-
   if (view.mode !== "campaign") return null;
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
   const veil = brief ? "brief" : result && endOpen && !fresh.length ? "end" : null;
@@ -87,7 +81,19 @@ export function StoryLayer({ view, pkg, actions, ask, onSettle }: { view: TableV
       )}
       {!brief && fresh.length > 0 && <StoryComm events={fresh} book={book} seat={seat} round={view.round} onDone={markRead} />}
       {banner && !veil && <RoundBanner key={banner.round} book={book} seat={seat} round={banner.round} threat={banner.threat} onDone={() => setBanner(null)} />}
-      {seat === "p1" && !settled && !result && story?.pending?.length ? <PendingEvents book={book} pending={story.pending} note={failure} onTrigger={(id) => void trigger(id)} /> : null}
     </>
   );
+}
+
+/** 指挥官方的待触发事件：放在指挥官自己的侧栏里，不占地图。任务结束或结算后不再显示。 */
+export function StoryPending({ view, pkg, actions }: { view: TableView; pkg: ContentPackage; actions: TableActions }) {
+  const [failure, setFailure] = useState<string | null>(null);
+  const story = view.story ?? null;
+  if (view.mode !== "campaign" || view.you !== "p1" || view.campaignTaskStatus === "settled" || story?.result || !story?.pending?.length) return null;
+  const book = pkg.storybooks?.find((b) => b.id === story.storybookId) ?? null;
+  const trigger = async (eventId: string) => {
+    const r = await actions.do({ type: "story.trigger", eventId });
+    setFailure(r.ok ? null : (r.error ?? "触发没有成功"));
+  };
+  return <PendingEvents book={book} pending={story.pending} note={failure} onTrigger={(id) => void trigger(id)} />;
 }

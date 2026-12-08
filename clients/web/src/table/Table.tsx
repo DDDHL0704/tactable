@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -19,7 +19,7 @@ import type {
 import { otherSeat } from "../api/types";
 import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconUndo } from "../ui/icons";
 import { SettleModal } from "../campaign/SettleModal";
-import { StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
+import { StoryLayer, StoryPending, type StoryAsk } from "../campaign/StoryLayer";
 import { sideName } from "../campaign/story";
 import { CardArea } from "./CardArea";
 import { DicePanel } from "./DicePanel";
@@ -196,7 +196,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         threeD={threeD}
         onThreeD={toggle3d}
       />
-      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} />
+      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} story={<StoryPending view={live} pkg={pkg} actions={actions} />} />
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
@@ -244,7 +244,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             任务已结算 · 回战役
           </a>
         )}
-        <StoryLayer view={live} pkg={pkg} actions={actions} ask={storyAsk} onSettle={() => setSettling(true)} />
+        <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
           <SettleModal
             campaignId={live.campaignId}
@@ -477,6 +477,8 @@ function SeatPanel(p: {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   run: Run;
+  /** 战役剧本放在本方侧栏里的东西（指挥官的待触发事件），在单位卡上面。 */
+  story?: ReactNode;
 }) {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
@@ -502,6 +504,7 @@ function SeatPanel(p: {
           </span>
         )}
       </div>
+      {p.story}
       <ul className="unit-cards">
         {groups.map((g) => (
           <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />

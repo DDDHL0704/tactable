@@ -5,7 +5,7 @@ import type { ContentPackage, Figure, Group, Seat, TableView, Token } from "../a
 import { Table, type TableActions } from "../table/Table";
 import { zhName } from "../table/labels";
 import { BookPicker, Journey } from "./StoryCampaign";
-import { Briefing, MissionEnd, PendingEvents, RoundBanner, StoryComm } from "./StoryParts";
+import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
 import type { Storybook } from "./story";
 import { sampleCampaignStory, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 
@@ -115,7 +115,7 @@ export function StoryGallery() {
     api.package(pkgId).then(setReal, (e: unknown) => setFailure(`读不到内容包 ${pkgId}：${String(e)}`));
   }, [pkgId]);
 
-  // 剧情、地图区域里的几块要放进桌面的地图区域里，和真实房间一样。
+  // 回合横幅和剧情通讯放进桌面的地图区域里，和真实房间一样。
   const [board, setBoard] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const el = document.querySelector<HTMLElement>(".story-root .board");
@@ -153,17 +153,16 @@ export function StoryGallery() {
       p1: { ...storyView.seats.p1, label: book.sides.p1.name },
       p2: { ...storyView.seats.p2, label: book.sides.p2.name },
     },
-    // 桌面自带的仪式层在这里关掉，下面按样例页的选择单独摆。
-    story: null,
+    // 桌面自带的仪式层只留指挥官侧栏里的待触发，其余按样例页的选择单独摆。
+    story: ["round", "event", "play"].includes(screen) ? { ...sampleStory, briefing: null, events: [], result: null } : null,
   };
-  localStorage.setItem(`story-brief:${view.roomId}:${view.scenarioId}`, "1");
+  localStorage.setItem(`story-brief:${view.roomId}:${view.story?.missionId ?? view.scenarioId}`, "1");
 
   const page = screen === "shelf" || screen === "journey";
   const inBoard = (
     <>
       {screen === "round" && <RoundBanner book={book} seat={seat} round={3} threat={{ from: 5, to: 7 }} hold />}
       {screen === "event" && <StoryComm events={sampleStory.events} book={book} seat={seat} round={3} onDone={() => go({ s: "play" })} />}
-      {seat === "p1" && ["round", "event", "play"].includes(screen) && <PendingEvents book={book} pending={sampleStory.pending ?? []} onTrigger={() => go({ s: "event" })} />}
     </>
   );
 

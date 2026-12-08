@@ -583,14 +583,10 @@
   color: var(--side-p1);
 }
 
-/* ---------- 待触发：指挥官的地图左上角 ---------- */
+/* ---------- 待触发：指挥官自己的侧栏里，单位卡上面 ---------- */
 
 .story-pending {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  z-index: 6;
-  width: 290px;
+  flex: none;
   padding: 12px 14px;
 }
 
