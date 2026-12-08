@@ -50,8 +50,10 @@ internal static class StoryVisibility
         }).ToArray();
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
-        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, script.Doors ?? [])
+        var stage = script.FindMapStage(story.MapStageId, room.Board.Map)!;
+        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, stage.Doors ?? [])
         {
+            MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,
             Opening = story.Opening,
             Result = result is null ? null : new(result.Id, result.Winner, result.Story,
                 story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview),

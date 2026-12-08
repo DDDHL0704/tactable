@@ -1,0 +1,399 @@
+using System.IO.Compression;
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Content;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class StoryMapStageTests
+{
+    [Fact]
+    public async Task StageAssetsRoundTripAndPublicPackageOnlyContainsInitialMap()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        using var imported = await StoryDataTests.Import(http, await StagedPackage(http));
+        imported.EnsureSuccessStatusCode();
+
+        var full = app.Services.GetRequiredService<PackageStore>().Get("story-test")!;
+        var east = full.Scenarios[0].Script!.MapStages![0].Map;
+        var assetId = east.Background!.AssetId;
+        Assert.EndsWith(".png", assetId);
+        Assert.DoesNotContain("/", assetId);
+        Assert.Equal(assetId, Assert.Single(east.Images).AssetId);
+        var publicJson = await http.GetStringAsync("/api/packages/story-test");
+        using var visible = JsonDocument.Parse(publicJson);
+        Assert.Equal(full.Maps.Select(map => map.Id), visible.RootElement.GetProperty("maps").EnumerateArray()
+            .Select(map => map.GetProperty("id").GetString()));
+        Assert.DoesNotContain("east-storage", publicJson);
+        Assert.DoesNotContain(assetId, publicJson);
+
+        using var zip = new MemoryStream();
+        await app.Services.GetRequiredService<PackageFiles>().Export(full, zip, CancellationToken.None);
+        zip.Position = 0;
+        using var archive = new ZipArchive(zip, ZipArchiveMode.Read);
+        await using var document = archive.GetEntry("package.json")!.Open();
+        var exported = (await JsonSerializer.DeserializeAsync<JsonObject>(document))!;
+        var map = exported["scenarios"]![0]!["script"]!["mapStages"]![0]!["map"]!;
+        var path = $"assets/{assetId}";
+        Assert.Equal(path, (string?)map["images"]?[0]?["assetId"]);
+        Assert.Equal(path, (string?)map["background"]?["assetId"]);
+        Assert.Single(archive.Entries, entry => entry.FullName == path);
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(zip.ToArray()), "file", "package.zip");
+        using var reimported = await http.PostAsync("/api/packages/import", form);
+        reimported.EnsureSuccessStatusCode();
+    }
+
+    [Theory]
+    [InlineData("reserved-id")]
+    [InlineData("duplicate-id")]
+    [InlineData("map-id")]
+    [InlineData("terrain")]
+    [InlineData("region")]
+    [InlineData("edge")]
+    [InlineData("door")]
+    [InlineData("setup")]
+    [InlineData("action")]
+    [InlineData("group-placement")]
+    [InlineData("condition")]
+    [InlineData("auto")]
+    [InlineData("second-switch")]
+    public async Task ImportRejectsInvalidMapStageDefinitionsAndReferences(string field)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        var stage = script["mapStages"]![0]!;
+        var map = stage["map"]!;
+        var transition = script["events"]![2]!;
+        switch (field)
+        {
+            case "reserved-id":
+                stage["id"] = "initial";
+                map["id"] = "initial";
+                break;
+            case "duplicate-id":
+                script["mapStages"]!.AsArray().Add(stage.DeepClone());
+                break;
+            case "map-id":
+                map["id"] = "mismatched";
+                break;
+            case "terrain":
+                map["width"] = 1;
+                break;
+            case "region":
+                stage["regions"]![0]!["cells"]![0] = JsonNode.Parse("[7,1]");
+                break;
+            case "edge":
+                map["edges"]![0]!["id"] = "v:10,4";
+                break;
+            case "door":
+                stage["doors"]![0]!["edgeIds"]![0] = "v:0,0";
+                break;
+            case "setup":
+                script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"region.setActive","regionId":"landing","active":false}]""");
+                break;
+            case "action":
+                transition["actions"]![1]!["x"] = 10;
+                break;
+            case "group-placement":
+                script["setup"]!["groups"]![0]!["regionId"] = "landing";
+                script["events"]![3]!["actions"]!.AsArray().Add(JsonNode.Parse("""{"type":"deploy","groupRef":"guard"}"""));
+                break;
+            case "condition":
+                transition["when"]!["stageId"] = "missing";
+                break;
+            case "auto":
+                transition["mode"] = "auto";
+                break;
+            case "second-switch":
+                transition["actions"]!.AsArray().Add(transition["actions"]![0]!.DeepClone());
+                break;
+        }
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("supplies", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task SwitchKeepsOrMovesInstancesAndUndoRestoresTheWholeBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        using var imported = await StoryDataTests.Import(http, await StagedPackage(http));
+        imported.EnsureSuccessStatusCode();
+        var heroId = Guid.NewGuid().ToString();
+        var roomId = await StoryEngineTests.Start(http, heroId, cancellation);
+        await using var officer = new TableSession(app);
+        var initial = await officer.Join(roomId, "守卫", "p1", cancellation);
+        Assert.Equal("initial", initial.Story!.MapStageId);
+        Assert.Equal(2, initial.Story.Script!.MapStages!.Length);
+        var prepared = await officer.Apply(new { type = "story.trigger", eventId = "prepare" }, cancellation);
+        Assert.Empty(prepared.Story!.ActiveRegions!);
+        await officer.Apply(new { type = "door.toggle", doorId = "hinge" }, cancellation);
+        await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
+        var group = await officer.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, cancellation);
+        var wide = group.Figures.Single(figure => figure.W == 2).Id;
+        var figures = group.Figures.Where(figure => figure.W == 1).Select(figure => figure.Id).ToArray();
+        await officer.Apply(new { type = "figure.move", figureId = wide, x = 6, y = 1 }, cancellation);
+        await officer.Apply(new { type = "figure.adjust", figureId = wide, damage = 2 }, cancellation);
+        await officer.Apply(new { type = "figure.move", figureId = figures[0], x = 1, y = 2 }, cancellation);
+        var before = await officer.Apply(new { type = "figure.move", figureId = figures[1], x = 11, y = 7 }, cancellation);
+
+        async Task Reject(string error, object op)
+        {
+            var failed = await officer.Do(op, cancellation);
+            Assert.False(failed.Ok);
+            Assert.Equal(error, failed.Error);
+        }
+
+        object Trigger(object mapMoves, string eventId = "reveal") => new { type = "story.trigger", eventId, mapMoves };
+
+        await Reject("只有换图事件可指定落点", Trigger(new { seq = before.Seq }, "inspect"));
+        await Reject("桌面已更新，请重新指定落点", Trigger(new { seq = before.Seq - 1 }));
+        await Reject("找不到地图上的棋子", Trigger(new
+        {
+            seq = before.Seq,
+            figures = new[] { new { figureId = figures[2], cell = new[] { 0, 0 } } }
+        }));
+        await Reject("同一标记物只能指定一次落点", Trigger(new
+        {
+            seq = before.Seq,
+            tokens = Enumerable.Repeat(new { tokenId = before.Tokens[0].Id, cell = new[] { 0, 0 } }, 2).ToArray()
+        }));
+        await Reject("字段 cell 缺失或无效", Trigger(new
+        {
+            seq = before.Seq,
+            figures = new[] { new { figureId = wide } }
+        }));
+        var moves = new[] { new { figureId = wide, cell = (int[]?)[4, 3] }, new { figureId = figures[1], cell = (int[]?)null } };
+        await Reject("有棋子或标记物在新地图外，请指定位置或收起", Trigger(new { seq = before.Seq, figures = moves[1..] }));
+        await Reject("有棋子或标记物在新地图外，请指定位置或收起", Trigger(new
+        {
+            seq = before.Seq,
+            figures = moves,
+            tokens = new[] { new { tokenId = before.Tokens[0].Id, cell = new[] { 7, 1 } } }
+        }));
+
+        var switched = await officer.Apply(Trigger(new
+        {
+            seq = before.Seq,
+            figures = moves,
+            tokens = new[]
+            {
+                new { tokenId = before.Tokens[0].Id, cell = (int[]?)null },
+                new { tokenId = before.Tokens[1].Id, cell = (int[]?)[3, 2] }
+            }
+        }), cancellation);
+        Assert.Equal(before.Seq + 1, switched.Seq);
+        Assert.Equal("east-storage", switched.Story!.MapStageId);
+        Assert.Equal("east-storage", switched.Map.Id);
+        Assert.Equal(before.Round, switched.Round);
+        Assert.Equal("landing", Assert.Single(switched.Story.ActiveRegions!));
+        Assert.True(switched.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.True(switched.Map.Edges.Single(edge => edge.Id == "v:4,3").Open);
+        Assert.DoesNotContain(switched.Map.Edges, edge => edge.Id is "v:5,4" or "v:5,5");
+        Assert.DoesNotContain(switched.Story.Doors, door => door.Id == "old-only");
+        Assert.Equal(["reveal", "arrival"], switched.Story.Events.Skip(before.Story!.Events.Length).Select(item => item.Id));
+        Assert.All(switched.Story.Events.Skip(before.Story.Events.Length), item => Assert.Equal(switched.Seq, item.Seq));
+        Assert.Contains(switched.Log, entry => entry.Seq == switched.Seq && entry.Text == "切换到地图「东侧货仓」");
+
+        var moved = switched.Figures.Single(figure => figure.Id == wide);
+        Assert.Equal((4, 3, 2), (moved.X, moved.Y, moved.Damage));
+        Assert.Equal((1, 2), Position(switched, figures[0]));
+        Assert.Equal((null, null), Position(switched, figures[1]));
+        Assert.DoesNotContain(switched.Tokens, token => token.Id == before.Tokens[0].Id);
+        Assert.Contains(before.Tokens[1] with { X = 3, Y = 2 }, switched.Tokens);
+        Assert.Contains(switched.Tokens, token => token.X == 8 && token.Y == 0);
+        Assert.Equal(1, switched.Trackers.Single(tracker => tracker.Id == "threat").Value);
+
+        await Reject("找不到门", new { type = "story.trigger", eventId = "inspect" });
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        Assert.Equal("initial", undone.Story!.MapStageId);
+        Assert.Equal(before.Map.Id, undone.Map.Id);
+        Assert.Equal(before.Map.Edges, undone.Map.Edges);
+        Assert.Equal(before.Story.Doors.Select(door => door.Id), undone.Story.Doors.Select(door => door.Id));
+        Assert.Equal(before.Story.ActiveRegions, undone.Story.ActiveRegions);
+        Assert.Equal(before.Story.Events.Select(item => item.Id), undone.Story.Events.Select(item => item.Id));
+        Assert.Equal(before.Figures.Select(figure => (figure.Id, figure.X, figure.Y, figure.Damage)),
+            undone.Figures.Select(figure => (figure.Id, figure.X, figure.Y, figure.Damage)));
+        Assert.Equal(before.Tokens, undone.Tokens);
+        Assert.Equal(before.Trackers, undone.Trackers);
+        Assert.All(undone.Log.Where(entry => entry.Seq == switched.Seq), entry => Assert.True(entry.Undone));
+    }
+
+    [Fact]
+    public async Task HeroOnlyReceivesTheRevealedStageAndReconnectAndRestartKeepIt()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var storage = new TactableApp();
+        var officerId = Guid.NewGuid().ToString();
+        var heroId = Guid.NewGuid().ToString();
+        string roomId;
+        long stageSeq;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            using var imported = await StoryDataTests.Import(http, await StagedPackage(http));
+            imported.EnsureSuccessStatusCode();
+            roomId = await StoryEngineTests.Start(http, heroId, cancellation);
+
+            await using var hero = TableClient.ConnectTo(app);
+            var pushes = Channel.CreateUnbounded<JsonElement>();
+            hero.On<JsonElement>("View", view => pushes.Writer.TryWrite(view));
+            await hero.StartAsync(cancellation);
+            var initial = await hero.InvokeAsync<JsonElement>("JoinRoom", roomId, heroId, "运输队", cancellation);
+            AssertPrivate(initial);
+            Assert.DoesNotContain("east-storage", initial.GetRawText());
+
+            await using var officer = new TableSession(app, officerId);
+            var p1 = await officer.Join(roomId, "守卫", "p1", cancellation);
+            Assert.Equal("east-storage", p1.Story?.Script?.MapStages?[0].Id);
+            Assert.Contains(p1.Story!.Pending!, item => item.Hint.Text == "PrivateLandingHint");
+            var denied = await hero.InvokeAsync<JsonElement>("Do", new { type = "story.trigger", eventId = "reveal" }, cancellation);
+            var missing = await hero.InvokeAsync<JsonElement>("Do", new { type = "story.trigger", eventId = "missing" }, cancellation);
+            Assert.Equal(missing.GetRawText(), denied.GetRawText());
+
+            var switched = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, cancellation);
+            stageSeq = switched.Seq;
+            Assert.All(p1.Tokens, token => Assert.Contains(token, switched.Tokens));
+            while (true)
+            {
+                var view = await pushes.Reader.ReadAsync(cancellation);
+                AssertPrivate(view);
+                if (view.GetProperty("seq").GetInt64() == stageSeq)
+                {
+                    Assert.Equal("east-storage", view.GetProperty("map").GetProperty("id").GetString());
+                    Assert.Contains(view.GetProperty("log").EnumerateArray(), entry =>
+                        entry.GetProperty("text").GetString() == "切换到地图「东侧货仓」");
+                    Assert.DoesNotContain(view.GetProperty("story").GetProperty("events").EnumerateArray(), item =>
+                        item.GetProperty("id").GetString() == "reveal");
+                    break;
+                }
+                Assert.DoesNotContain("east-storage", view.GetRawText());
+            }
+
+            await using var reconnected = new TableSession(app, heroId);
+            var restored = await reconnected.Connect(roomId, "运输队", cancellation);
+            Assert.Equal("east-storage", restored.Story?.MapStageId);
+            Assert.Null(restored.Story?.Script);
+        }
+
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            await using var officer = new TableSession(app, officerId);
+            var restored = await officer.Connect(roomId, "守卫", cancellation);
+            Assert.Equal(stageSeq, restored.Seq);
+            Assert.Equal("p1", restored.You);
+            Assert.Equal("east-storage", restored.Story?.MapStageId);
+            Assert.Equal("east-storage", restored.Map.Id);
+            Assert.Contains(restored.Story!.Events, item => item.Id == "arrival");
+            Assert.Contains(restored.Tokens, token => token.X == 8 && token.Y == 0);
+            var door = await officer.Apply(new { type = "door.toggle", edgeId = "v:4,3" }, cancellation);
+            Assert.Contains(door.Log, entry => entry.Seq == door.Seq && entry.Text.Contains("新闸门"));
+
+            await officer.Apply(new { type = "door.toggle", doorId = "hinge" }, cancellation);
+            await officer.Apply(new { type = "story.trigger", eventId = "prepare" }, cancellation);
+            var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
+            var figureId = Assert.Single(group.Figures).Id;
+            var placed = await officer.Apply(new { type = "figure.move", figureId, x = 2, y = 2 }, cancellation);
+            var kept = Assert.Single(restored.Tokens, token => !token.FaceUp);
+            var reset = await officer.Apply(new
+            {
+                type = "story.trigger", eventId = "return",
+                mapMoves = new { seq = placed.Seq, tokens = new[] { new { tokenId = kept.Id, cell = new[] { 0, 0 } } } }
+            }, cancellation);
+            Assert.Equal("initial", reset.Story?.MapStageId);
+            Assert.Equal("yard", reset.Map.Id);
+            Assert.Equal("depot", Assert.Single(reset.Story!.ActiveRegions!));
+            Assert.False(reset.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+            Assert.Equal(kept with { X = 0, Y = 0 }, Assert.Single(reset.Tokens));
+            Assert.Equal((null, null), Position(reset, figureId));
+            Assert.Contains(reset.Map.Edges, edge => edge.Id == "v:5,4");
+        }
+
+        static void AssertPrivate(JsonElement view)
+        {
+            var story = view.GetProperty("story");
+            Assert.False(story.TryGetProperty("script", out _));
+            Assert.False(story.TryGetProperty("pending", out _));
+            var json = view.GetRawText();
+            foreach (var secret in new[] { "future-storage", "FutureStorage", "PrivateLandingHint", "PrivateLandingStory" })
+                Assert.DoesNotContain(secret, json);
+        }
+    }
+
+    private static (int? X, int? Y) Position(TableView view, string id)
+    {
+        var figure = view.Figures.Single(figure => figure.Id == id);
+        return (figure.X, figure.Y);
+    }
+
+    private static async Task<JsonObject> StagedPackage(HttpClient http)
+    {
+        var package = await StoryDataTests.StoryPackage(http);
+        var map = package["maps"]![0]!;
+        foreach (var edge in new[] { "v:5,4", "v:5,5", "v:4,4", "v:3,3" })
+            map["edges"]!.AsArray().Add(new JsonObject { ["id"] = edge, ["kind"] = "door", ["open"] = false });
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["deployment"] = JsonNode.Parse("""{"seat":"p1","active":true}""");
+        script["doors"] = JsonNode.Parse("""
+            [
+              {"id":"hinge","edgeIds":["v:6,4"]},
+              {"id":"removed-door","edgeIds":["v:5,4","v:5,5"]},
+              {"id":"moving","edgeIds":["v:4,4"]},
+              {"id":"old-only","edgeIds":["v:3,3"]}
+            ]
+            """);
+        script["mapStages"] = JsonNode.Parse("""
+            [{
+              "id":"east-storage",
+              "map":{"id":"east-storage","name":"East Storage","nameZh":"东侧货仓","width":9,"height":8,
+                "terrain":[".........","......._.",".........",".........",".........",".........",".........","........."],
+                "edges":[{"id":"v:6,4","kind":"door","open":false},{"id":"v:5,4","kind":"door"},
+                  {"id":"v:5,5","kind":"door"},{"id":"v:4,3","kind":"door","open":true}],
+                "background":{"assetId":"assets/guard.png","x":0,"y":0,"w":9,"h":8,"opacity":1},
+                "images":[{"assetId":"assets/guard.png","x":0,"y":0,"w":1,"h":1}]},
+              "regions":[{"id":"depot","name":"仓库","cells":[[1,1]],"deployment":{"seat":"p1","active":true}},
+                {"id":"landing","name":"卸货点","cells":[[4,3]],"deployment":{"seat":"p1","active":true}}],
+              "doors":[{"id":"hinge","edgeIds":["v:6,4"]},{"id":"removed-door","edgeIds":["v:5,5","v:5,4"]},
+                {"id":"moving","name":"新闸门","edgeIds":["v:4,3"]}]
+            },{
+              "id":"future-storage","map":{"id":"future-storage","name":"FutureStorage","width":1,"height":1,"terrain":["."],"edges":[]}
+            }]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"prepare","name":"封存入口","mode":"manual","when":{"type":"manual"},"hint":{"text":"确认封存"},
+                "actions":[{"type":"region.setActive","regionId":"depot","active":false},
+                  {"type":"door.set","doorId":"removed-door","state":"removed"}]},
+              {"id":"inspect","name":"检查旧门","mode":"manual","when":{"type":"manual"},"hint":{"text":"检查旧门"},
+                "actions":[{"type":"door.set","doorId":"old-only","state":"open"}]},
+              {"id":"reveal","name":"打开货仓","mode":"manual","audience":"p1","when":{"type":"mapStage","stageId":"initial"},
+                "hint":{"text":"PrivateLandingHint"},"story":{"text":"PrivateLandingStory"},
+                "actions":[{"type":"map.switch","stageId":"east-storage"},
+                  {"type":"token.place","ref":"east-crate","defId":"crate","x":8,"y":0}]},
+              {"id":"return","name":"返回入口","mode":"manual","when":{"type":"mapStage","stageId":"east-storage"},
+                "hint":{"text":"确认返回"},"actions":[{"type":"map.switch","stageId":"initial","reset":true}]},
+              {"id":"arrival","name":"货仓就绪","when":{"type":"mapStage","stageId":"east-storage"},
+                "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]},
+              {"id":"wrong-entry","name":"误判进入","when":{"type":"figure","selector":{"unitDefId":"p1-unit-4"},
+                "state":"entered","regionId":"landing"}},
+              {"id":"wrong-removal","name":"误判移除","when":{"type":"token","refs":["crate"],"state":"removed"}},
+              {"id":"wrong-door","name":"误判拆门","when":{"type":"door","doorId":"old-only","state":"removed"}},
+              {"id":"wrong-open","name":"误判开门","when":{"type":"door","doorId":"moving","state":"opened"}}
+            ]
+            """);
+        return package;
+    }
+}

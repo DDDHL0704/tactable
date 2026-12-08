@@ -10,6 +10,8 @@ public sealed record StoryView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryResultView? Result { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MapStageId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryText? Opening { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MissionScript? Script { get; init; }

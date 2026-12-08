@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Tactable.Server.Content;
 
 namespace Tactable.Server.Stories;
 
@@ -27,7 +28,19 @@ public sealed record StoryRoute(string? Next, string[]? Forced, StoryText? Epilo
 public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh);
 public sealed record MissionScript(
     StoryText Briefing, Objective[] Objectives, StoryRegion[]? Regions, StoryDoor[]? Doors, StorySetup? Setup,
-    StoryEventDef[] Events, StoryResultDef[] Results, Reward[]? Rewards);
+    StoryEventDef[] Events, StoryResultDef[] Results, Reward[]? Rewards)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryMapStage[]? MapStages { get; init; }
+
+    internal StoryMapStage? FindMapStage(string id, MapDef initialMap) => id == StoryMapStage.Initial
+        ? new(id, initialMap, Regions, Doors)
+        : MapStages?.FirstOrDefault(stage => stage.Id == id);
+}
+public sealed record StoryMapStage(string Id, MapDef Map, StoryRegion[]? Regions, StoryDoor[]? Doors)
+{
+    internal const string Initial = "initial";
+}
 public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][] Cells, StoryDeployment? Deployment);
 public sealed record StoryDeployment(string Seat, bool Active);
 public sealed record StoryDoor(string Id, string[] EdgeIds,
@@ -64,12 +77,18 @@ public sealed record StoryCondition(string Type)
     public string? EventId { get; init; }
     public string? ResultId { get; init; }
     public string? StorybookId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StageId { get; init; }
 }
 
 public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDefId, string? Seat, bool? Heroes, string? Match);
 
 public sealed record StoryAction(string Type)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StageId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Reset { get; init; }
     public string? GroupRef { get; init; }
     public string? RegionId { get; init; }
     public int[][]? Cells { get; init; }

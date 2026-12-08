@@ -24,13 +24,14 @@ internal sealed partial class StoryEngine
             : state.LastTriggered.TryGetValue(condition.EventId!, out var round) && (condition.Timing != "thisRound" || round == board.Round),
         "result" => state.ResultId == condition.ResultId,
         "storybook" => state.StorybookId == condition.StorybookId,
+        "mapStage" => state.MapStageId == condition.StageId,
         "manual" => manual,
         _ => false
     };
 
     private bool MatchDoor(StoryCondition condition, bool includeSignals)
     {
-        var doors = (script.Doors ?? []).Where(door => condition.DoorId is null || condition.DoorId == door.Id);
+        var doors = Doors.Where(door => condition.DoorId is null || condition.DoorId == door.Id);
         return condition.State switch
         {
             "opened" => includeSignals && doors.Any(door => opened.Contains(door.Id)
@@ -81,16 +82,16 @@ internal sealed partial class StoryEngine
             { Heroes: true } => state.HeroGroups.Contains(figure.GroupId),
             _ => selector.UnitDefId == figure.UnitDefId && (selector.Seat is null || selector.Seat == figure.Owner)
         });
-        var region = script.Regions?.FirstOrDefault(item => item.Id == condition.RegionId);
+        var region = Regions.FirstOrDefault(item => item.Id == condition.RegionId);
         bool Match(FigureView figure) => condition.State switch
         {
             "deployed" => IsDeployed(figure),
             "defeated" => figure.Defeated,
             "wounded" => figure.Flags.GetValueOrDefault("wounded"),
             "withdrawn" => figure.Flags.GetValueOrDefault("withdrawn"),
-            "inside" => InRegion(figure, region!),
-            "entered" => includeSignals && before is not null && InRegion(figure, region!)
-                && !InRegion(before.Figures.Find(item => item.Id == figure.Id), region!),
+            "inside" => region is not null && InRegion(figure, region),
+            "entered" => region is not null && includeSignals && before is not null && InRegion(figure, region)
+                && !InRegion(before.Figures.Find(item => item.Id == figure.Id), region),
             _ => false
         };
         return selector.Match == "all" ? figures.Any() && figures.All(Match) : figures.Any(Match);
