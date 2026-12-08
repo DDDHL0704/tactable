@@ -6,8 +6,9 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
-    private StoryLog Apply(StoryAction action) => action.Type switch
+    private StoryLog Apply(StoryAction action, JsonElement mapMoves) => action.Type switch
     {
+        "map.switch" => SwitchMap(action.StageId!, action.Reset == true, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience),
@@ -27,6 +28,14 @@ internal sealed partial class StoryEngine
     private StoryLog Deploy(string reference, string? regionId = null, int[][]? cells = null)
     {
         var definition = script.Setup!.Groups.Single(group => group.Ref == reference);
+        var requestedRegion = regionId ?? definition.RegionId;
+        var region = Regions.FirstOrDefault(item => item.Id == requestedRegion);
+        var explicitCells = cells ?? (regionId is null ? definition.Cells : null);
+        if (region is null && (regionId is not null || definition.RegionId is not null && explicitCells is null))
+            throw new OperationError("当前地图找不到部署区");
+        if (explicitCells?.Any(cell => !PackageValidation.IsPlayableCell(board.Map, cell[0], cell[1])) == true)
+            throw new OperationError("部署坐标不在当前地图内");
+
         var unit = room.Package.Units.Single(unit => unit.Id == definition.UnitDefId);
         var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(reference));
         if (group is null)
@@ -37,9 +46,8 @@ internal sealed partial class StoryEngine
                 state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         }
 
-        var region = script.Regions?.FirstOrDefault(item => item.Id == (regionId ?? definition.RegionId));
         var destination = region is null ? "指定位置" : ContentName.Display(region.Name, region.NameZh);
-        return PlaceGroup(group, cells ?? (regionId is null ? definition.Cells : null) ?? region?.Cells ?? [], destination);
+        return PlaceGroup(group, explicitCells ?? region?.Cells ?? [], destination);
     }
 
     private StoryLog PlaceGroup(GroupView group, int[][] cells, string destination)
@@ -51,7 +59,7 @@ internal sealed partial class StoryEngine
         foreach (var figure in figures)
         {
             var cell = cells.FirstOrDefault(cell => Footprint(figure, cell[0], cell[1]).All(point =>
-                PackageValidation.InMap(board.Map, point.X, point.Y) && board.Map.Terrain[point.Y][point.X] != '_'
+                PackageValidation.IsPlayableCell(board.Map, point.X, point.Y)
                 && !occupied.Contains(point)));
             if (cell is null)
             {
@@ -78,16 +86,18 @@ internal sealed partial class StoryEngine
 
     private StoryLog SetRegion(string id, bool active)
     {
+        var region = Regions.FirstOrDefault(item => item.Id == id) ?? throw new OperationError("当前地图找不到区域");
         if (active)
             state.ActiveRegions.Add(id);
         else
             state.ActiveRegions.Remove(id);
-        var region = script.Regions!.Single(item => item.Id == id);
         return new("region.setActive", $"{(active ? "启用" : "停用")}部署区 {ContentName.Display(region.Name, region.NameZh)}");
     }
 
     private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience)
     {
+        if (script.MapStages is { Length: > 0 } && !PackageValidation.IsPlayableCell(board.Map, x, y))
+            throw new OperationError("标记物坐标不在当前地图内");
         if (reference is not null && board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference))
             throw new OperationError("标记物已在桌上");
         var definition = room.Package.Tokens.Single(token => token.Id == defId);
@@ -128,7 +138,7 @@ internal sealed partial class StoryEngine
 
     private StoryLog SetDoor(string id, string target)
     {
-        var door = script.Doors!.Single(item => item.Id == id);
+        var door = Doors.FirstOrDefault(item => item.Id == id) ?? throw new OperationError("找不到门");
         var edges = board.Map.Edges;
         var wasOpen = DoorOpen(door, board);
         if (target == "removed")

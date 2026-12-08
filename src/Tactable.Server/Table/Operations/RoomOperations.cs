@@ -89,6 +89,8 @@ internal sealed partial class RoomService
         }
 
         Log(room, seat, type);
+        if (storyActions?.Any(action => action.Type == "map.switch") == true)
+            Log(room, seat, "map.switch");
         await Broadcast(room);
         return new TableResult(true, Seq: room.Seq);
     });
@@ -102,7 +104,7 @@ internal sealed partial class RoomService
                 throw new OperationError("仅指挥官可执行此操作");
             if (type == "story.trigger")
             {
-                engine.Trigger(input.Text("eventId"));
+                engine.Trigger(input.Text("eventId"), input.Property("mapMoves"));
                 return ("手动触发剧情", "p1");
             }
             engine.End(input.Text("resultId"));

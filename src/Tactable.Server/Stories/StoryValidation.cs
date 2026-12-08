@@ -93,8 +93,9 @@ internal static class StoryValidation
         private readonly HashSet<string> tokenRefs = [];
         private readonly HashSet<string> objectives = [];
         private readonly HashSet<string> trackers = ["threat", "threat-level"];
-        private HashSet<string> regions = [];
-        private HashSet<string> doors = [];
+        private readonly Dictionary<string, StoryMapStage> stages = [];
+        private readonly HashSet<string> regions = [];
+        private readonly HashSet<string> doors = [];
         private HashSet<string> events = [];
         private HashSet<string> results = [];
         private Dictionary<string, StoryGroup> groups = [];
@@ -104,17 +105,25 @@ internal static class StoryValidation
             Require(ValidText(script.Briefing), $"场景 {scenario.Id} 缺少任务简报");
             objectives.UnionWith(Ids(script.Objectives, objective => objective.Id));
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
-            regions = Ids(script.Regions ?? [], region => region.Id);
-            doors = Ids(script.Doors ?? [], door => door.Id);
             events = Ids(script.Events, item => item.Id);
             results = Ids(script.Results, item => item.Id);
 
-            var edges = map.Edges.Where(edge => edge.Kind == "door").Select(edge => edge.Id).ToHashSet();
-            var usedEdges = new HashSet<string>();
-            Require((script.Doors ?? []).All(door => door.EdgeIds is { Length: > 0 }
-                && door.EdgeIds.All(id => edges.Contains(id) && usedEdges.Add(id))), $"场景 {scenario.Id} 的门边缺失或重复");
-            Require((script.Regions ?? []).All(region => ValidCells(region.Cells)
-                && (region.Deployment is null || IsSeat(region.Deployment.Seat))), $"场景 {scenario.Id} 的区域坐标或座位无效");
+            var initial = script.FindMapStage(StoryMapStage.Initial, map)!;
+            stages.Add(initial.Id, initial);
+            foreach (var stage in script.MapStages ?? [])
+            {
+                Require(stage is { Map: not null } && !string.IsNullOrWhiteSpace(stage.Id)
+                    && stage.Map.Id == stage.Id && stages.TryAdd(stage.Id, stage),
+                    $"场景 {scenario.Id} 的 mapStages 阶段编号缺失、重复或与地图编号不同");
+                ValidateMap(stage!.Map!, $"场景 {scenario.Id} 的阶段地图 {stage.Id}");
+            }
+            foreach (var stage in stages.Values)
+                ValidateStage(stage);
+
+            if (script.MapStages is { Length: > 0 })
+                Require(scenario.Tokens.All(token => IsPlayableCell(map, token.X, token.Y))
+                    && scenario.Zones.All(zone => zone.Cells.All(cell => IsPlayableCell(map, cell[0], cell[1]))),
+                    $"场景 {scenario.Id} 的开局地图标记物或部署区坐标无效");
 
             if (script.Setup is { } setup)
             {
@@ -122,8 +131,8 @@ internal static class StoryValidation
                 Require(setup.Round is null or > 0 && setup.OpenGroupCount is null or >= 0
                     && setup.Groups.All(group => IsSeat(group.Seat) && group.UnitDefId is not null
                         && units.TryGetValue(group.UnitDefId, out var unit) && (string.IsNullOrEmpty(unit.Side) || unit.Side == group.Seat)
-                        && (group.RegionId is null || regions.Contains(group.RegionId))
-                        && (group.Cells is null || ValidCells(group.Cells))),
+                        && (group.Reserve ? stages.Values.Any(stage => ValidPlacement(stage, group.RegionId, group.Cells))
+                            : ValidPlacement(initial, group.RegionId, group.Cells))),
                     $"场景 {scenario.Id} 的开局设置或部署组无效");
                 groups = setup.Groups.ToDictionary(group => group.Ref);
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
@@ -148,14 +157,21 @@ internal static class StoryValidation
                     objectives.Add(action.Objective!.Id);
             }
 
-            foreach (var action in actions)
-                Require(ValidAction(action), $"场景 {scenario.Id} 的动作 {action.Type} 无效或引用不存在");
+            ValidateActions(script.Setup?.Actions, [initial], "开局设置");
             foreach (var item in script.Events)
             {
                 Require(ValidCondition(item.When) && IsAudience(item.Audience)
                     && item.Repeat is null or "once" or "perRound" or "eachMatch"
                     && item.Mode is null or "auto" or "manual" && (item.Mode != "manual" || ValidText(item.Hint)),
                     $"场景 {scenario.Id} 的事件 {item.Id} 无效或引用不存在");
+                if (item.Actions is [ { Type: "map.switch" } transition, .. ])
+                {
+                    Require(item.Mode == "manual" && transition.StageId is not null && stages.ContainsKey(transition.StageId),
+                        $"场景 {scenario.Id} 的事件 {item.Id} 必须手动切换到已定义的地图阶段");
+                    ValidateActions(item.Actions[1..], [stages[transition.StageId!]], $"事件 {item.Id}");
+                }
+                else
+                    ValidateActions(item.Actions, stages.Values, $"事件 {item.Id}");
             }
             foreach (var result in script.Results)
             {
@@ -181,10 +197,41 @@ internal static class StoryValidation
         private void AddTokenRef(string? id) =>
             Require(!string.IsNullOrWhiteSpace(id) && tokenRefs.Add(id), $"场景 {scenario.Id} 的标记物 ref 缺失或重复");
 
-        private bool ValidCells(int[][]? cells) => cells is { Length: > 0 }
-            && cells.All(cell => cell is { Length: 2 } && IsCell(cell[0], cell[1]));
+        private void ValidateStage(StoryMapStage stage)
+        {
+            regions.UnionWith(Ids(stage.Regions ?? [], region => region.Id));
+            doors.UnionWith(Ids(stage.Doors ?? [], door => door.Id));
+            var edges = stage.Map.Edges.Where(edge => edge.Kind == "door").Select(edge => edge.Id).ToHashSet();
+            var usedEdges = new HashSet<string>();
+            Require((stage.Doors ?? []).All(door => door.EdgeIds is { Length: > 0 }
+                && door.EdgeIds.All(id => edges.Contains(id) && usedEdges.Add(id))),
+                $"场景 {scenario.Id} 的地图阶段 {stage.Id} 门边缺失或重复");
+            Require((stage.Regions ?? []).All(region => ValidCells(stage.Map, region.Cells)
+                && (region.Deployment is null || IsSeat(region.Deployment.Seat))),
+                $"场景 {scenario.Id} 的地图阶段 {stage.Id} 区域坐标或座位无效");
+        }
 
-        private bool IsCell(int x, int y) => InMap(map, x, y) && map.Terrain[y][x] != '_';
+        private void ValidateActions(StoryAction[]? actions, IEnumerable<StoryMapStage> allowedStages, string label)
+        {
+            foreach (var action in actions ?? [])
+                Require(ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
+        }
+
+        private static bool ValidCells(MapDef map, int[][]? cells) => cells is { Length: > 0 }
+            && cells.All(cell => cell is { Length: 2 } && IsPlayableCell(map, cell[0], cell[1]));
+
+        private static bool ValidPlacement(StoryMapStage stage, string? regionId, int[][]? cells) =>
+            (regionId is null || stage.Regions?.Any(region => region.Id == regionId) == true)
+            && (cells is null || ValidCells(stage.Map, cells));
+
+        private bool ValidDeploy(StoryAction action, IEnumerable<StoryMapStage> allowedStages)
+        {
+            if (action.GroupRef is null || !groups.TryGetValue(action.GroupRef, out var group))
+                return false;
+            var cells = action.Cells ?? (action.RegionId is null ? group.Cells : null);
+            var regionId = action.RegionId ?? (action.Cells is null ? group.RegionId : null);
+            return allowedStages.Any(stage => ValidPlacement(stage, regionId, cells));
+        }
 
         private static bool ValidObjective(Objective? objective) => objective is not null && IsSeat(objective.Seat)
             && IsAudience(objective.Audience) && !string.IsNullOrWhiteSpace(objective.Id) && !string.IsNullOrWhiteSpace(objective.Text);
@@ -210,6 +257,7 @@ internal static class StoryValidation
             "event" => Has(events, condition.EventId) && condition.Timing is null or "ever" or "thisRound" or "now",
             "result" => Has(results, condition.ResultId),
             "storybook" => Has(books, condition.StorybookId),
+            "mapStage" => condition.StageId is not null && stages.ContainsKey(condition.StageId),
             "manual" => true,
             _ => false
         };
@@ -228,15 +276,16 @@ internal static class StoryValidation
         private bool ValidGroup(string? groupRef, int? index) => groupRef is not null && groups.TryGetValue(groupRef, out var group)
             && (index is null || index > 0 && index <= units[group.UnitDefId].Figures);
 
-        private bool ValidAction(StoryAction action) => action.Type switch
+        private bool ValidAction(StoryAction action, IEnumerable<StoryMapStage> allowedStages) => action.Type switch
         {
-            "deploy" => ValidGroup(action.GroupRef, null) && (action.RegionId is null || regions.Contains(action.RegionId))
-                && (action.Cells is null || ValidCells(action.Cells)),
-            "region.setActive" => Has(regions, action.RegionId) && action.Active is not null,
-            "token.place" => Has(tokenDefs, action.DefId) && action.X is { } x && action.Y is { } y && IsCell(x, y)
-                && IsAudience(action.Audience),
+            "deploy" => ValidDeploy(action, allowedStages),
+            "region.setActive" => action.Active is not null
+                && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
+            "token.place" => Has(tokenDefs, action.DefId) && action.X is { } x && action.Y is { } y
+                && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y)) && IsAudience(action.Audience),
             "token.remove" or "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
-            "door.set" => Has(doors, action.DoorId) && action.State is "open" or "closed" or "removed",
+            "door.set" => action.State is "open" or "closed" or "removed"
+                && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),
             "tracker.adjust" => Has(trackers, action.Id) && ValidAmount(action.Delta),
             "figure.adjust" => ValidGroup(action.GroupRef, action.Index)

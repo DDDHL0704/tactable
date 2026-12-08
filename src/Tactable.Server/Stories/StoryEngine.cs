@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
@@ -8,6 +9,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 {
     private readonly MissionScript script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
     private readonly StoryState state = board.Story!;
+    private StoryMapStage CurrentStage => script.FindMapStage(state.MapStageId, board.Map)!;
+    private StoryRegion[] Regions => CurrentStage.Regions ?? [];
+    private StoryDoor[] Doors => CurrentStage.Doors ?? [];
     private readonly HashSet<string> triggered = [];
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> opened = [];
@@ -44,7 +48,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         foreach (var token in scenario.Tokens)
             PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience);
         state.Objectives.AddRange(script.Objectives);
-        foreach (var region in script.Regions ?? [])
+        foreach (var region in Regions)
         {
             if (region.Deployment?.Active == true)
                 state.ActiveRegions.Add(region.Id);
@@ -65,7 +69,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var level = campaign.Forced.FirstOrDefault()?.ThreatLevel ?? campaign.Step?.ThreatLevel;
         if (level is { } threatLevel)
             SetTracker("threat-level", threatLevel, false);
-        var heroCells = (script.Regions ?? []).Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id))
+        var heroCells = Regions.Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id))
             .SelectMany(region => region.Cells).ToArray();
         if (heroCells.Length == 0)
             heroCells = scenario.Zones.Where(zone => zone.Seat == "p2").SelectMany(zone => zone.Cells).ToArray();
@@ -115,7 +119,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         // 自动布置放不下时，指挥官可以手动部署。首个棋子进场后整组公开。
         foreach (var figure in board.Figures.Where(IsDeployed))
             state.UnrevealedReserveGroups.Remove(figure.GroupId);
-        foreach (var door in script.Doors ?? [])
+        foreach (var door in Doors)
         {
             if (DoorOpen(door, board) && !DoorOpen(door, previous))
                 Opened(door.Id);
@@ -145,7 +149,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public string ToggleDoor(string id)
     {
-        var door = script.Doors?.FirstOrDefault(item => item.Id == id && DoorExists(item, board))
+        var door = Doors.FirstOrDefault(item => item.Id == id && DoorExists(item, board))
             ?? throw new OperationError("找不到门");
         var entry = SetDoor(id, DoorOpen(door, board) ? "closed" : "open");
         Check();
@@ -155,10 +159,12 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     public IEnumerable<StoryEventDef> Pending() => script.Events.Where(item =>
         state.ResultId is null && item.Mode == "manual" && CanRun(item) && (state.Queued.Contains(item.Id) || Matches(item.When, null, manual: true)));
 
-    public void Trigger(string id)
+    public void Trigger(string id, JsonElement mapMoves)
     {
         var item = Pending().FirstOrDefault(item => item.Id == id && Matches(item.When, null, manual: true)) ?? throw new OperationError("没有可触发的事件");
-        RunEvent(item);
+        if (mapMoves.ValueKind != JsonValueKind.Undefined && item.Actions is not [{ Type: "map.switch" }, ..])
+            throw new OperationError("只有换图事件可指定落点");
+        RunEvent(item, mapMoves);
         Check();
     }
 
@@ -197,7 +203,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         && (!state.LastTriggered.TryGetValue(item.Id, out var round) || item.Repeat == "eachMatch"
             || item.Repeat == "perRound" && round != board.Round);
 
-    private void RunEvent(StoryEventDef item)
+    private void RunEvent(StoryEventDef item, JsonElement mapMoves = default)
     {
         triggered.Add(item.Id);
         state.Queued.Remove(item.Id);
@@ -205,18 +211,19 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var details = new List<StoryLog>();
         state.Events.Add(new(item.Id, seq, details));
         logs.Add(new("event", $"触发剧情「{ContentName.Display(item.Name, item.NameZh)}」", item.Audience));
-        RunActions(item.Actions, item.Audience, details);
+        RunActions(item.Actions, item.Audience, details, mapMoves);
     }
 
-    private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details)
+    private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details, JsonElement mapMoves = default)
     {
         foreach (var action in actions ?? [])
         {
             if (state.ResultId is not null)
                 break;
-            var entry = Apply(action);
-            var restricted = StoryVisibility.Intersect(entry.Audience, audience);
-            entry = entry with { Audience = restricted };
+            var entry = Apply(action, mapMoves);
+            // 当前地图和换图日志同时公开。事件正文和其他动作仍按受众投影。
+            if (action.Type != "map.switch")
+                entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, audience) };
             logs.Add(entry);
             if (!ReferenceEquals(details, logs))
                 details.Add(entry);
