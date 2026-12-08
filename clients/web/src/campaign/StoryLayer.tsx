@@ -11,7 +11,8 @@ export type StoryAsk = { what: "brief" | "end"; n: number };
 
 /**
  * 战役任务房间里的仪式层，放在地图区域里：进房间的简报、每回合的横幅、剧情通讯、任务结束。
- * 只在战役模式出现；没有剧本数据时只有简报（任务名加备注）和回合横幅。指挥官的剧本控制在侧栏，见 StoryControls。
+ * 没有剧本数据时只有简报（任务名加备注）和回合横幅。指挥官的剧本控制在侧栏，见 StoryControls。
+ * 遭遇战只有简报，而且场景写了备注（计分、特殊规则）才有：首玩时进房就要看到怎么得分。
  * “看过没有”记在本机，刷新和重连不会重放已经读过的简报和剧情。
  */
 export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg: ContentPackage; ask: StoryAsk | null; onSettle: () => void }) {
@@ -95,7 +96,7 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
     if (ask?.what === "end") setEndOpen(true);
   }, [ask]);
 
-  if (view.mode !== "campaign") return null;
+  if (view.mode !== "campaign") return brief && scenario?.notes?.trim() ? <Briefing scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} /> : null;
   // 整屏的一次只盖一层：简报 → 结局。剧情通讯在地图角上，简报关掉后才弹。
   const veil = brief ? "brief" : result && endOpen && !fresh.length ? "end" : null;
 

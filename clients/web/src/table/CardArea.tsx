@@ -146,7 +146,9 @@ function CardRow(p: {
    */
   const agendaTools = (c: CardInstance, id: string) =>
     p.kind === "hand" ? (
-      <button onClick={() => press(`reveal:${c.id}`, () => p.onAgenda!(id, "reveal"))}>{armed === `reveal:${c.id}` ? "确认公开" : "公开"}</button>
+      <button title="公开后撤销这一步，牌也会保持公开" onClick={() => press(`reveal:${c.id}`, () => p.onAgenda!(id, "reveal"))}>
+        {armed === `reveal:${c.id}` ? "确认公开" : "公开"}
+      </button>
     ) : (
       <>
         {p.kind === "play" && <button onClick={() => p.onExhaust(c)}>{c.exhausted ? "复位" : "横置"}</button>}
