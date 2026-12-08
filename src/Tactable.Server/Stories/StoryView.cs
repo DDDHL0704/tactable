@@ -21,6 +21,8 @@ public sealed record StoryView(
     public string[]? SetupNotes { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ActiveRegions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryRegion[]? DeployRegions { get; init; }
 }
 
 public sealed record StoryEventView(string Id, long Seq, StoryText Title, StoryText? Text, string[] Actions);
