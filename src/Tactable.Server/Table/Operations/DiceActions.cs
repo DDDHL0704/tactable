@@ -13,19 +13,52 @@ internal sealed partial class BoardActions
     {
         var label = input.OptionalText("label");
         FigureView? attacker = null;
-        FigureView? target = null;
+        AttackTarget? target = null;
+        string? instanceId = null;
+        string? audience = null;
+        var legacy = false;
         AttackMeasure? measure = null;
         RollDie[] dice;
         if (attack)
         {
             attacker = Find(board.Figures, input.Text("attackerFigureId"), figure => figure.Id, "攻击棋子");
-            target = Find(board.Figures, input.Text("targetFigureId"), figure => figure.Id, "目标棋子");
+            legacy = input.Property("target").ValueKind == System.Text.Json.JsonValueKind.Undefined;
+            if (!legacy && input.Property("targetFigureId").ValueKind != System.Text.Json.JsonValueKind.Undefined)
+                throw new OperationError("一次只能指定一个攻击目标");
+            target = legacy ? new("figure", input.Text("targetFigureId")) : AttackTarget.Read(input);
             var unit = Find(room.Package.Units, attacker.UnitDefId, def => def.Id, "单位");
             var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
-            var measured = geometry.Measure(MeasureTarget.ForFigure(attacker.Id), MeasureTarget.ForFigure(target.Id));
-            measure = new(measured.Distance, measured.Los, unit.Attack.Type == "ranged");
+            var ranged = unit.Attack.Type == "ranged";
+            var from = MeasureTarget.ForFigure(attacker.Id);
+            string targetLabel;
+            if (target.Kind == "figure")
+            {
+                var figure = Find(board.Figures, target.Id, figure => figure.Id, "目标棋子");
+                if (!legacy && (figure.X is null || figure.Y is null || figure.Defeated))
+                    throw new OperationError("目标棋子不在场");
+                var measured = geometry.Measure(from, MeasureTarget.ForFigure(figure.Id));
+                measure = new(measured.Distance, measured.Los, ranged);
+                targetLabel = figure.Label;
+            }
+            else
+            {
+                var (token, door, state) = RequireObject(target, closedDoor: true);
+                instanceId = state?.InstanceId;
+                audience = ObjectAudience(board, target);
+                targetLabel = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
+                if (token is not null)
+                {
+                    var measured = geometry.Measure(from, MeasureTarget.At(new Cell(token.X, token.Y)));
+                    measure = new(measured.Distance, measured.Los, ranged);
+                }
+                else
+                    measure = MeasureDoor(geometry, attacker, door!, ranged);
+                // 带暗面的目标使用公开标签，避免自定义标题把正面写进公开日志。
+                if (token is { FaceUp: false })
+                    label = null;
+            }
             dice = [.. Cast("attackDice", "attack"), .. Cast("defenseDice", "defense")];
-            label ??= $"{attacker.Label} 攻击 {target.Label}";
+            label ??= $"{attacker.Label} 攻击 {targetLabel}";
         }
         else
         {
@@ -34,7 +67,11 @@ internal sealed partial class BoardActions
 
         CheckDiceCount(dice.Length);
         var roll = WithTally(new(RoomState.NewId(), room.Seq + 1, seat, attack ? "attack" : "free",
-            label, attacker?.Id, target?.Id, measure, dice, new(0, 0, 0, 0, 0, 0, 0, []), null, false));
+            label, attacker?.Id, target?.Kind == "figure" ? target.Id : null, measure, dice,
+            new(0, 0, 0, 0, 0, 0, 0, []), null, false)
+        {
+            Target = legacy ? null : target, TargetInstanceId = instanceId, TargetAudience = audience
+        });
         board.Rolls.Add(roll);
         if (board.Rolls.Count > RollLimit)
             board.Rolls.RemoveAt(0);
@@ -103,12 +140,28 @@ internal sealed partial class BoardActions
         var roll = board.Rolls[index];
         if (roll.Tally is not { } tally)
             throw new OperationError("请选择一次攻击掷骰");
-        var figureIndex = Index(board.Figures, roll.TargetFigureId!, figure => figure.Id, "目标棋子");
-        var figure = board.Figures[figureIndex];
         var damage = tally.Hit == false ? 0 : tally.NetDamage;
-        board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
+        string label;
+        if (roll.TargetFigureId is { } figureId)
+        {
+            var figureIndex = Index(board.Figures, figureId, figure => figure.Id, "目标棋子");
+            var figure = board.Figures[figureIndex];
+            if (roll.Target is not null && (figure.X is null || figure.Y is null || figure.Defeated))
+                throw new OperationError("目标棋子不在场");
+            board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
+            label = figure.Label;
+        }
+        else
+        {
+            var target = roll.Target!;
+            var (token, door, state) = RequireObject(target);
+            if (state is not null && state.InstanceId != roll.TargetInstanceId)
+                throw new OperationError("攻击目标已被替换");
+            label = ChangeDamage(token, door, state, damage);
+        }
+
         board.Rolls[index] = roll with { Applied = true };
-        return $"结算 {RollLabel(roll)}，{figure.Label} 增加 {damage} 点伤害";
+        return $"结算 {RollLabel(roll)}，{label} 增加 {damage} 点伤害";
     }
 
     private RollView WithTally(RollView roll)

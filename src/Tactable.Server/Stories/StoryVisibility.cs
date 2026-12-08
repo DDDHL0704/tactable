@@ -25,6 +25,11 @@ internal static class StoryVisibility
     public static bool CanSeeFigure(BoardState board, string figureId, string? seat) =>
         seat == "p1" || board.Story?.UnrevealedReserveGroups.Values.Any(ids => ids.Contains(figureId)) != true;
 
+    public static bool CanSeeRoll(BoardState board, RollView roll, string? seat) =>
+        Allows(roll.TargetAudience, seat)
+        && (roll.AttackerFigureId is null || CanSeeFigure(board, roll.AttackerFigureId, seat))
+        && (roll.TargetFigureId is null || CanSeeFigure(board, roll.TargetFigureId, seat));
+
     public static TokenView RequireToken(BoardState board, string tokenId, string seat)
     {
         var token = board.Tokens.Find(token => token.Id == tokenId);
@@ -51,7 +56,12 @@ internal static class StoryVisibility
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
         var stage = script.FindMapStage(story.MapStageId, room.Board.Map)!;
-        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, stage.Doors ?? [])
+        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, (stage.Doors ?? []).Select(door =>
+        {
+            var current = room.Board.DoorObjects.GetValueOrDefault(door.Id);
+            return door with { Attackable = default, Locked = current?.Locked == true ? true : null,
+                Health = current?.Health, Damage = current?.Health is not null ? current.Damage : null };
+        }).ToArray())
         {
             MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,
             Opening = story.Opening,
@@ -69,6 +79,12 @@ internal static class StoryVisibility
 
     public static TokenView[] Tokens(BoardState board, string? seat) => board.Tokens
         .Where(token => CanSeeToken(board.Story!, token.Id, seat))
-        .Select(token => token.FaceUp || seat == "p1" ? token : token with { DefId = null, Label = "暗面标记", Color = null })
+        .Select(token => token with
+        {
+            Damage = token.Health is null ? null : token.Damage,
+            DefId = token.FaceUp || seat == "p1" ? token.DefId : null,
+            Label = token.FaceUp || seat == "p1" ? token.Label : "暗面标记",
+            Color = token.FaceUp || seat == "p1" ? token.Color : null
+        })
         .ToArray();
 }

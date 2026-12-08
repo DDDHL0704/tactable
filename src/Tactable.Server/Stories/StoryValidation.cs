@@ -1,3 +1,4 @@
+using Tactable.Server.Table;
 using System.Text.Json;
 using Tactable.Server.Content;
 using static Tactable.Server.Content.PackageValidation;
@@ -119,7 +120,6 @@ internal static class StoryValidation
         private readonly HashSet<string> trackers = ["threat", "threat-level"];
         private readonly Dictionary<string, StoryMapStage> stages = [];
         private readonly HashSet<string> regions = [];
-        private readonly HashSet<string> doors = [];
         private HashSet<string> events = [];
         private HashSet<string> results = [];
         private Dictionary<string, StoryGroup> groups = [];
@@ -226,12 +226,17 @@ internal static class StoryValidation
         private void ValidateStage(StoryMapStage stage)
         {
             regions.UnionWith(Ids(stage.Regions ?? [], region => region.Id));
-            doors.UnionWith(Ids(stage.Doors ?? [], door => door.Id));
-            var edges = stage.Map.Edges.Where(edge => edge.Kind == "door").Select(edge => edge.Id).ToHashSet();
+            Ids(stage.Doors ?? [], door => door.Id);
+            var edges = stage.Map.Edges.Where(edge => edge.Kind == "door").ToDictionary(edge => edge.Id);
             var usedEdges = new HashSet<string>();
             Require((stage.Doors ?? []).All(door => door.EdgeIds is { Length: > 0 }
-                && door.EdgeIds.All(id => edges.Contains(id) && usedEdges.Add(id))),
-                $"场景 {scenario.Id} 的地图阶段 {stage.Id} 门边缺失或重复");
+                && door.EdgeIds.All(id => edges.ContainsKey(id) && usedEdges.Add(id))
+                && AttackableOptions.Valid(door.Attackable)
+                && (door.Attackable.ValueKind != JsonValueKind.Undefined
+                    || door.EdgeIds.Select(id => edges[id].Attackable?.Health).Distinct().Count() == 1)
+                && (door.Locked is not null || door.EdgeIds.Select(id => edges[id].Locked == true).Distinct().Count() == 1)
+                && (!edges.ContainsKey(door.Id) || door.EdgeIds.Contains(door.Id))),
+                $"场景 {scenario.Id} 的地图阶段 {stage.Id} 门边或攻击初值无效");
             Require((stage.Regions ?? []).All(region => ValidCells(stage.Map, region.Cells)
                 && (region.Deployment is null || IsSeat(region.Deployment.Seat))),
                 $"场景 {scenario.Id} 的地图阶段 {stage.Id} 区域坐标或座位无效");
@@ -268,7 +273,7 @@ internal static class StoryValidation
             "not" => ValidCondition(condition.Condition),
             "round" => condition.Timing is "start" or "end" or "statusStart"
                 && (condition.Rounds is null || condition.Rounds.All(round => round > 0)),
-            "door" => (condition.DoorId is null || doors.Contains(condition.DoorId))
+            "door" => (condition.DoorId is null || stages.Values.Any(stage => HasDoor(stage, condition.DoorId)))
                 && condition.State is "opened" or "open" or "closed" or "removed" && condition.Count is null or > 0,
             "token" => condition.Refs is { Length: > 0 } && condition.Refs.All(tokenRefs.Contains)
                 && condition.State is "interacted" or "flipped" or "removed" or "present" or "faceUp"
@@ -279,7 +284,10 @@ internal static class StoryValidation
                 "deployed" or "defeated" or "wounded" or "withdrawn" => true,
                 _ => false
             }),
-            "tracker" => Has(trackers, condition.Id) && condition.Op is "eq" or "gte" or "lte" && condition.Value is not null,
+            "tracker" => Has(trackers, condition.Id) && condition.Op is "eq" or "gte" or "lte" && condition.Number is not null,
+            "objectDamage" => ValidObjectTarget(condition.Target, stages.Values)
+                && (condition.Number is >= 0 && condition.Op is "eq" or "gte" or "lte"
+                    || condition.UsesHealth && condition.Op == "gte"),
             "event" => Has(events, condition.EventId) && condition.Timing is null or "ever" or "thisRound" or "now",
             "result" => Has(results, condition.ResultId),
             "storybook" => Has(books, condition.StorybookId),
@@ -308,7 +316,11 @@ internal static class StoryValidation
             "region.setActive" => action.Active is not null
                 && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
             "token.place" => Has(tokenDefs, action.DefId) && action.X is { } x && action.Y is { } y
-                && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y)) && IsAudience(action.Audience),
+                && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y)) && IsAudience(action.Audience)
+                && AttackableOptions.Valid(action.Attackable),
+            "object.set" => ValidObjectTarget(action.Target, allowedStages) && AttackableOptions.Valid(action.Attackable)
+                && (action.Locked is null || action.Target!.Kind == "door")
+                && (action.Locked is not null || action.Attackable.ValueKind != JsonValueKind.Undefined),
             "token.remove" or "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
             "door.set" => action.State is "open" or "closed" or "removed"
                 && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
@@ -323,6 +335,18 @@ internal static class StoryValidation
             "mission.end" => Has(results, action.ResultId),
             _ => false
         };
+
+        private bool ValidObjectTarget(StoryObjectTarget? target, IEnumerable<StoryMapStage> allowedStages) => target switch
+        {
+            { Kind: "token", DoorId: null } => Has(tokenRefs, target.Ref),
+            { Kind: "door", Ref: null, DoorId: { } id } => allowedStages.Any(stage => HasDoor(stage, id)),
+            _ => false
+        };
+
+        private static bool HasDoor(StoryMapStage stage, string id) =>
+            stage.Doors?.Any(door => door.Id == id) == true
+            || stage.Doors?.Any(door => door.EdgeIds.Contains(id)) != true
+                && stage.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door");
 
         private static bool ValidOffset(JsonElement offset) => offset.ValueKind == JsonValueKind.Undefined
             || offset.ValueKind == JsonValueKind.Array && offset.GetArrayLength() == 2

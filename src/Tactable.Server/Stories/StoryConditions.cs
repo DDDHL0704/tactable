@@ -13,13 +13,9 @@ internal sealed partial class StoryEngine
         "door" => MatchDoor(condition, includeSignals),
         "token" => MatchToken(condition, includeSignals),
         "figure" => MatchFigures(condition, includeSignals),
-        "tracker" => board.Trackers.Find(item => item.Id == condition.Id) is { } tracker && (condition.Op switch
-        {
-            "eq" => tracker.Value == condition.Value,
-            "gte" => tracker.Value >= condition.Value,
-            "lte" => tracker.Value <= condition.Value,
-            _ => false
-        }),
+        "tracker" => board.Trackers.Find(item => item.Id == condition.Id) is { } tracker
+            && Compare(tracker.Value, condition.Op, condition.Number),
+        "objectDamage" => MatchObjectDamage(condition),
         "event" => condition.Timing == "now" ? includeSignals && triggered.Contains(condition.EventId!)
             : state.LastTriggered.TryGetValue(condition.EventId!, out var round) && (condition.Timing != "thisRound" || round == board.Round),
         "result" => state.ResultId == condition.ResultId,
@@ -32,6 +28,9 @@ internal sealed partial class StoryEngine
     private bool MatchDoor(StoryCondition condition, bool includeSignals)
     {
         var doors = Doors.Where(door => condition.DoorId is null || condition.DoorId == door.Id);
+        if (condition.DoorId is { } edgeId && !Doors.Any(door => door.EdgeIds.Contains(edgeId))
+            && !doors.Any() && CurrentStage.Map.Edges.Any(edge => edge.Id == edgeId && edge.Kind == "door"))
+            doors = [new(edgeId, [edgeId])];
         return condition.State switch
         {
             "opened" => includeSignals && doors.Any(door => opened.Contains(door.Id)
@@ -42,6 +41,34 @@ internal sealed partial class StoryEngine
             _ => false
         };
     }
+
+    private bool MatchObjectDamage(StoryCondition condition)
+    {
+        int? health;
+        int damage;
+        if (condition.Target is { Kind: "token", Ref: { } reference })
+        {
+            var token = ObjectToken(reference);
+            health = token?.Health;
+            damage = token?.Damage ?? 0;
+        }
+        else
+        {
+            var door = DoorObjects.Find(board, Doors, condition.Target!.DoorId!);
+            var current = door is null ? null : board.DoorObjects.GetValueOrDefault(door.Id);
+            health = current?.Health;
+            damage = current?.Damage ?? 0;
+        }
+        return health is not null && Compare(damage, condition.Op, condition.UsesHealth ? health : condition.Number);
+    }
+
+    private static bool Compare(int actual, string? op, int? expected) => op switch
+    {
+        "eq" => actual == expected,
+        "gte" => actual >= expected,
+        "lte" => actual <= expected,
+        _ => false
+    };
 
     private readonly Dictionary<string, int> firstOpenCounts = [];
     private void Opened(string id)

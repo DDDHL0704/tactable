@@ -20,7 +20,13 @@ public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
     int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated);
 public sealed record TokenView(
-    string Id, string? DefId, string Label, string? Color, int X, int Y, bool FaceUp, string? Owner);
+    string Id, string? DefId, string Label, string? Color, int X, int Y, bool FaceUp, string? Owner)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Health { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Damage { get; init; }
+}
 public sealed record ZoneView(string Id, string? Owner, string Kind, string Name, string Visibility, int Count, CardView[] Cards);
 public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhausted);
 public sealed record TrackerView(string Id, string Name, string? Owner, int Value);

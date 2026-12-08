@@ -87,20 +87,19 @@ internal sealed partial class StoryEngine
         state.ActiveRegions.Clear();
         state.ActiveRegions.UnionWith(activeRegions);
 
-        board.Map = target.Map with { Edges = SwitchEdges(target, reset) };
+        var previousDoors = Doors;
+        var keptDoors = reset ? [] : (target.Doors ?? []).Where(door => previousDoors.Any(previous => previous.Id == door.Id
+            && previous.EdgeIds.ToHashSet().SetEquals(door.EdgeIds))).ToArray();
+        board.Map = target.Map with { Edges = SwitchEdges(target, keptDoors) };
+        DoorObjects.Initialize(board, target.Doors ?? [], keptDoors.Select(door => door.Id));
         state.MapStageId = id;
         ClearSignals();
         return new("map.switch", $"切换到地图「{ContentName.Display(target.Map.Name, target.Map.NameZh)}」");
     }
 
-    private EdgeDef[] SwitchEdges(StoryMapStage target, bool reset)
+    private EdgeDef[] SwitchEdges(StoryMapStage target, StoryDoor[] keptDoors)
     {
-        if (reset)
-            return [.. target.Map.Edges];
-
-        var previousDoors = Doors;
-        var kept = (target.Doors ?? []).Where(door => previousDoors.Any(previous => previous.Id == door.Id
-            && previous.EdgeIds.ToHashSet().SetEquals(door.EdgeIds))).SelectMany(door => door.EdgeIds).ToHashSet();
+        var kept = keptDoors.SelectMany(door => door.EdgeIds).ToHashSet();
         var previousEdges = board.Map.Edges.ToDictionary(edge => edge.Id);
         // 旧地图中已拆除的门边不在快照里，切换后也保持拆除。
         return target.Map.Edges.Select(edge => kept.Contains(edge.Id) ? previousEdges.GetValueOrDefault(edge.Id) : edge)

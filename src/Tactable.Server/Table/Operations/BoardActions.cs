@@ -19,6 +19,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "token.flip" => Token("翻面"),
         "token.remove" => Token("移除"),
         "door.toggle" => ToggleDoor(),
+        "door.destroy" => DestroyDoor(),
+        "object.adjust" => AdjustObject(),
         "card.add" => AddCards(),
         "card.removeInstance" => ChangeCard("移除"),
         "card.draw" => DrawCards(),
@@ -187,7 +189,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var label = input.OptionalText("label") ?? (def is null ? "标记物" : ContentName.Display(def.Name, def.NameZh));
         var token = new TokenView(RoomState.NewId(), defId, label, input.OptionalText("color") ?? def?.Color,
             x, y, input.OptionalBool("faceUp") ?? true, Seat(input.OptionalText("owner")));
-        board.Tokens.Add(token);
+        board.Tokens.Add(AttackableOptions.Initialize(token, def?.Attackable?.Health));
         return $"放置 {label} 到{CellLabel.For(x, y)}";
     }
 
@@ -198,8 +200,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (verb == "移除")
         {
             board.Tokens.RemoveAt(index);
-            if (board.Story is not null)
-                verb = TokenRemovalVerb(input.OptionalText("reason"));
+            verb = TokenRemovalVerb(input.OptionalText("reason"));
         }
         else if (verb == "翻面")
             board.Tokens[index] = token with { FaceUp = !token.FaceUp };
@@ -228,9 +229,10 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (index < 0)
             throw new OperationError("找不到门");
         var edge = board.Map.Edges[index];
+        var door = DoorObjects.Groups(room, board).FirstOrDefault(group => group.EdgeIds.Contains(id));
+        if (!edge.Open && board.DoorObjects.GetValueOrDefault(door?.Id ?? id)?.Locked == true)
+            throw new OperationError("门已锁");
         board.Map.Edges[index] = edge with { Open = !edge.Open };
-        var door = board.Story is { } story ? room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
-            .Script?.FindMapStage(story.MapStageId, board.Map)?.Doors?.FirstOrDefault(door => door.EdgeIds.Contains(id)) : null;
         return $"{(edge.Open ? "关闭" : "打开")}{DoorLabel.For(board.Map, id, door)}";
     }
 

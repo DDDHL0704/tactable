@@ -152,37 +152,45 @@ internal sealed partial class RoomService
         var description = actions.Apply(type);
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
-        engine?.AfterOperation(room.Board, seat, tokenTarget, reason);
+        var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
+        engine?.AfterOperation(room.Board, seat, tokenTarget, reason, destroyedDoor);
         return (description, audience);
     }
 
     private static string? StoryTargetAudience(BoardState board, string type, OperationInput input, string seat)
     {
-        if (board.Story?.UnrevealedReserveGroups.Count is not > 0)
-            return null;
-
-        string? kind = null;
+        string? audience = null;
         if (type is "group.remove" or "group.setActivated" && !StoryVisibility.CanSeeGroup(board, input.Text("groupId"), null))
-            kind = "部署组";
+            audience = "p1";
         if (type is "figure.move" or "figure.adjust" or "figure.defeat" or "figure.restore"
             && !StoryVisibility.CanSeeFigure(board, input.Text("figureId"), null))
-            kind = "棋子";
-        if (type == "attack.roll" && (!StoryVisibility.CanSeeFigure(board, input.Text("attackerFigureId"), null)
-            || !StoryVisibility.CanSeeFigure(board, input.Text("targetFigureId"), null)))
-            kind = "棋子";
+            audience = "p1";
+        if (type == "attack.roll")
+        {
+            var target = input.Property("target").ValueKind == JsonValueKind.Undefined
+                ? new AttackTarget("figure", input.Text("targetFigureId")) : AttackTarget.Read(input);
+            audience = BoardActions.ObjectAudience(board, target);
+            if (!StoryVisibility.CanSeeFigure(board, input.Text("attackerFigureId"), null)
+                || target.Kind == "figure" && !StoryVisibility.CanSeeFigure(board, target.Id, null))
+                audience = "p1";
+        }
+        if (type == "object.adjust")
+            audience = BoardActions.ObjectAudience(board, AttackTarget.Read(input));
         if (type.StartsWith("roll.", StringComparison.Ordinal) || type == "attack.apply")
         {
             var roll = board.Rolls.Find(roll => roll.Id == input.Text("rollId"));
-            if (roll is not null && (roll.AttackerFigureId is { } attacker && !StoryVisibility.CanSeeFigure(board, attacker, null)
-                || roll.TargetFigureId is { } target && !StoryVisibility.CanSeeFigure(board, target, null)))
-                kind = "掷骰";
+            if (roll is not null)
+            {
+                audience = roll.TargetAudience;
+                if (roll.AttackerFigureId is { } attacker && !StoryVisibility.CanSeeFigure(board, attacker, null)
+                    || roll.TargetFigureId is { } target && !StoryVisibility.CanSeeFigure(board, target, null))
+                    audience = "p1";
+            }
         }
 
-        if (kind is null)
-            return null;
-        if (seat != "p1")
-            throw new OperationError($"找不到{kind}");
-        return "p1";
+        if (!StoryVisibility.Allows(audience, seat))
+            throw new OperationError("找不到操作目标");
+        return audience;
     }
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
