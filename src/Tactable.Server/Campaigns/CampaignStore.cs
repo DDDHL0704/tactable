@@ -7,7 +7,7 @@ using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
 
-internal sealed class CampaignStore(Database database, PackageStore packages)
+internal sealed class CampaignStore(Database database, PackageStore packages, ILogger<CampaignStore> logger)
 {
     public List<CampaignSummary> List(Guid? player)
     {
@@ -98,7 +98,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         var campaign = RequireIdle(transaction, id, player);
-        if (campaign.Story is not { Step.Kind: "choice", Forced.Length: 0 } story)
+        if (campaign.Story is not { CanRegisterSideChoices: true } story)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前没有可登记的支线任务");
         var (eligible, _) = (story with { SideChoices = null }).Available(campaign.Tasks);
         if (request.MissionIds is null || request.MissionIds.Any(string.IsNullOrWhiteSpace))
@@ -112,6 +112,27 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         };
         Save(transaction, campaign);
         transaction.Commit();
+        return campaign;
+    }
+
+    public Campaign SkipStep(string id, SkipStoryStepRequest request, Guid? player)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var campaign = RequireIdle(transaction, id, player);
+        if (campaign.Story is not { SkippableStep: { } step } story || step.Id != request.StepId)
+            throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能跳过这个节点");
+        var seat = story.SeatOf(player);
+        if (seat != step.ChooseBy)
+            throw new CampaignException(StatusCodes.Status403Forbidden, "仅选择任务的座位可以跳过");
+        campaign = campaign with
+        {
+            Story = story with { SideChoices = null, SkippedSteps = [.. story.SkippedSteps, step.Id], StepId = step.SkipTo },
+            UpdatedAt = DateTimeOffset.UtcNow
+        };
+        Save(transaction, campaign);
+        transaction.Commit();
+        logger.LogInformation("战役存档 {CampaignId} 座位 {Seat} 执行 {Operation} 跳过节点 {StepId}", id, seat, "story.skip", step.Id);
         return campaign;
     }
 

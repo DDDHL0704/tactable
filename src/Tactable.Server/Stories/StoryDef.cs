@@ -22,7 +22,8 @@ public sealed record Storybook(
 public sealed record StoryFlow(string Start, StoryStep[] Steps);
 public sealed record StoryStep(
     string Id, string Kind, string? MissionId, string[]? MissionIds, string? ChooseBy, int? ThreatLevel,
-    StoryText? After, string? Next, Dictionary<string, StoryRoute>? ByResult);
+    StoryText? After, string? Next, Dictionary<string, StoryRoute>? ByResult,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SkipTo = null);
 public sealed record StoryRoute(string? Next, string[]? Forced, StoryText? Epilogue, Reward[]? Rewards, string? CampaignWinner);
 
 public sealed record Objective(string Id, string Seat, string? Audience, string Text, string? TextZh);
