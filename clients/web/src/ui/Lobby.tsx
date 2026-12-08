@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../api/rest";
 import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
+import { BookPicker } from "../campaign/StoryCampaign";
+import type { Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
 import { origName, zhName } from "../table/labels";
 import { MapThumb } from "../table/MapThumb";
@@ -105,17 +107,37 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   );
 }
 
-/** 新战役先用默认名字建出来，进战役页再改名、填资料。内容包多于一个时先选。 */
+/**
+ * 新战役先用默认名字建出来，进战役页再改名、填资料。内容包多于一个时先选。
+ * 内容包里有故事书时先选一本（也可以不按故事书）；战役名默认用书名。
+ */
 function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFailure: (text: string) => void }) {
   const [packageId, setPackageId] = useState(packages[0].id);
   const [busy, setBusy] = useState(false);
-  const create = () => {
+  const [books, setBooks] = useState<Storybook[] | null>(null);
+  const create = (book?: Storybook) => {
     setBusy(true);
-    api.createCampaign({ name: "新战役", packageId, sides: emptySides() }).then(
+    const name = book ? book.nameZh?.trim() || book.name : "新战役";
+    api.createCampaign({ name, packageId, sides: emptySides(), storybookId: book?.id }).then(
       (c) => (location.hash = `#/campaign/${encodeURIComponent(c.id)}`),
       (e) => {
         setBusy(false);
         onFailure(`新建失败：${e.message}`);
+      },
+    );
+  };
+  // 列表里的内容包摘要不带故事书，点“新建”时再读整包。
+  const begin = () => {
+    setBusy(true);
+    api.package(packageId).then(
+      (p) => {
+        setBusy(false);
+        if (p.storybooks?.length) setBooks(p.storybooks);
+        else create();
+      },
+      (e) => {
+        setBusy(false);
+        onFailure(`读不到内容包：${e.message}`);
       },
     );
   };
@@ -130,9 +152,16 @@ function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFa
           ))}
         </select>
       )}
-      <button className="ghost" disabled={busy} onClick={create}>
+      <button className="ghost" disabled={busy} onClick={begin}>
         + 新建战役
       </button>
+      {books && (
+        <div className="story-veil book-veil" onClick={() => !busy && setBooks(null)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            <BookPicker books={books} busy={busy} onPick={(id) => create(books.find((b) => b.id === id))} onFree={() => create()} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

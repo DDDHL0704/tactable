@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -19,6 +19,8 @@ import type {
 import { otherSeat } from "../api/types";
 import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconUndo } from "../ui/icons";
 import { SettleModal } from "../campaign/SettleModal";
+import { StoryLayer, StoryPending, type StoryAsk } from "../campaign/StoryLayer";
+import { sideName } from "../campaign/story";
 import { CardArea } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, origName, zhName } from "./labels";
@@ -68,6 +70,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const settled = live.campaignTaskStatus === "settled";
   const view = useMemo(() => (settled ? { ...live, you: null } : live), [live, settled]);
   const [settling, setSettling] = useState(false);
+  // 按故事书打的任务：顶栏可以重新打开简报；有结局时“结算任务”先看结局，再从结局里结算（奖励预填）。
+  const [storyAsk, setStoryAsk] = useState<StoryAsk | null>(null);
+  const storyBook = live.story ? (pkg.storybooks?.find((b) => b.id === live.story!.storybookId) ?? null) : null;
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
@@ -178,7 +183,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     <div className="table">
       <TopBar
         view={view}
-        onSettle={view.campaignId && view.campaignTaskStatus === "active" ? () => setSettling(true) : undefined}
+        onSettle={view.campaignId && view.campaignTaskStatus === "active" ? () => (live.story?.result ? setStoryAsk({ what: "end", n: Date.now() }) : setSettling(true)) : undefined}
+        onBriefing={view.mode === "campaign" ? () => setStoryAsk({ what: "brief", n: Date.now() }) : undefined}
         locked={settled}
         me={me}
         connection={connection}
@@ -190,7 +196,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         threeD={threeD}
         onThreeD={toggle3d}
       />
-      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} />
+      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} story={<StoryPending view={live} pkg={pkg} actions={actions} />} />
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
@@ -238,7 +244,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             任务已结算 · 回战役
           </a>
         )}
-        {settling && live.campaignId && <SettleModal campaignId={live.campaignId} onSettle={settle} onClose={() => setSettling(false)} />}
+        <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
+        {settling && live.campaignId && (
+          <SettleModal
+            campaignId={live.campaignId}
+            rewards={live.story?.result?.rewards}
+            seatNames={storyBook ? { p1: sideName(storyBook, "p1"), p2: sideName(storyBook, "p2") } : undefined}
+            onSettle={settle}
+            onClose={() => setSettling(false)}
+          />
+        )}
         {winner && winner !== winSeen && (
           <div className={`victory ${winner}`} onClick={() => setWinSeen(winner)}>
             {view.seats[winner].label} 达到 {VICTORY} 分
@@ -304,6 +319,8 @@ function TopBar(p: {
   onThreeD: () => void;
   /** 战役任务房间里入座的玩家才有：打开结算弹窗。 */
   onSettle?: () => void;
+  /** 战役任务房间才有：重新打开任务简报。 */
+  onBriefing?: () => void;
   locked: boolean;
 }) {
   const { view } = p;
@@ -319,6 +336,11 @@ function TopBar(p: {
       <div className="brand">
         <span className={`conn ${p.connection}`} title={connectionText[p.connection]} />
         <strong>{view.name}</strong>
+        {p.onBriefing && (
+          <button className="ghost brief-open" onClick={p.onBriefing}>
+            简报
+          </button>
+        )}
       </div>
       <div className="round-box">
         <span className="round-no">{view.round}</span>
@@ -455,6 +477,8 @@ function SeatPanel(p: {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   run: Run;
+  /** 战役剧本放在本方侧栏里的东西（指挥官的待触发事件），在单位卡上面。 */
+  story?: ReactNode;
 }) {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
@@ -480,6 +504,7 @@ function SeatPanel(p: {
           </span>
         )}
       </div>
+      {p.story}
       <ul className="unit-cards">
         {groups.map((g) => (
           <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />

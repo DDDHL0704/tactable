@@ -3,10 +3,13 @@ import { api } from "../api/rest";
 import type { Campaign, CampaignSides, ContentPackage, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
+import { Journey } from "./StoryCampaign";
+import { sideName } from "./story";
 
 /**
  * 战役存档页：两方资料（任务之间可以改）、开下一个任务、任务记录。
  * 任务进行中时资料只读，结算在桌面上做。
+ * 按故事书走的战役，开任务的地方换成任务旅程，两方用书里的叫法。
  */
 export function CampaignPage({ campaignId }: { campaignId: string }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
@@ -36,6 +39,8 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
   if (!campaign || !draft) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
+  const book = campaign.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
+  const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
   const dirty = JSON.stringify(draft) !== JSON.stringify({ name: campaign.name, sides: campaign.sides });
   const scenarioName = (id: string) => {
     const s = pkg?.scenarios.find((x) => x.id === id);
@@ -62,13 +67,17 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
       setDraft({ name: c.name, sides: c.sides });
       setNotice(null);
     });
-  const start = () =>
+  const start = (sid: string, missionId?: string) =>
     guard(async () => {
       // 没保存的资料先存上，任务开始时后端会记下这一刻的资料。
       if (dirty) await api.saveCampaign(campaign.id, { name: draft.name.trim() || campaign.name, sides: cleanSides(draft.sides) });
-      const r = await api.createRoom({ name: `${draft.name.trim() || campaign.name} · ${scenarioName(scenarioId)}`, mode: "campaign", packageId: campaign.packageId, scenarioId, campaignId: campaign.id });
+      const r = await api.createRoom({ name: `${draft.name.trim() || campaign.name} · ${scenarioName(sid)}`, mode: "campaign", packageId: campaign.packageId, scenarioId: sid, campaignId: campaign.id, missionId });
       location.hash = `#/room/${encodeURIComponent(r.roomId)}`;
     });
+  const startMission = (missionId: string) => {
+    const sid = book?.missions.find((m) => m.id === missionId)?.scenarioId;
+    if (sid) void start(sid, missionId);
+  };
   const abandon = () => {
     if (!confirm("放弃这次任务？房间会归档，存档资料保持任务开始时的样子。")) return;
     void guard(async () => {
@@ -102,43 +111,47 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
         )}
       </header>
 
-      <section className="cp-mission">
-        {active ? (
-          <>
-            <span className="cp-live" />
-            <span>任务进行中</span>
-            <span className="spacer" />
-            <button className="ghost" disabled={busy} onClick={abandon}>
-              放弃任务
-            </button>
-            <a className="button primary" href={`#/room/${encodeURIComponent(campaign.activeRoomId!)}`}>
-              回到任务
-            </a>
-          </>
-        ) : (
-          <>
-            {pkg && pkg.scenarios.length > 0 ? (
-              <select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)}>
-                {pkg.scenarios.map((s) => (
-                  <option key={s.id} value={s.id} title={origName(s)}>
-                    {zhName(s)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="muted">内容包里还没有场景</span>
-            )}
-            <button className="primary" disabled={busy || !scenarioId} onClick={() => void start()}>
-              开始任务
-            </button>
-          </>
-        )}
-      </section>
+      {book && campaign.story ? (
+        <Journey book={book} progress={campaign.story} pkg={pkg} activeRoomId={campaign.activeRoomId} busy={busy} onStart={startMission} onAbandon={abandon} />
+      ) : (
+        <section className="cp-mission">
+          {active ? (
+            <>
+              <span className="cp-live" />
+              <span>任务进行中</span>
+              <span className="spacer" />
+              <button className="ghost" disabled={busy} onClick={abandon}>
+                放弃任务
+              </button>
+              <a className="button primary" href={`#/room/${encodeURIComponent(campaign.activeRoomId!)}`}>
+                回到任务
+              </a>
+            </>
+          ) : (
+            <>
+              {pkg && pkg.scenarios.length > 0 ? (
+                <select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)}>
+                  {pkg.scenarios.map((s) => (
+                    <option key={s.id} value={s.id} title={origName(s)}>
+                      {zhName(s)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="muted">内容包里还没有场景</span>
+              )}
+              <button className="primary" disabled={busy || !scenarioId} onClick={() => void start(scenarioId)}>
+                开始任务
+              </button>
+            </>
+          )}
+        </section>
+      )}
 
       <div className="cp-sides">
         {(["p1", "p2"] as Seat[]).map((seat) => (
           <section key={seat} className={`cp-side ${seat}`}>
-            <h3>{campaignSeatLabel[seat]}</h3>
+            <h3>{seatName(seat)}</h3>
             <SideEditor side={draft.sides[seat]} readOnly={active} onChange={(s) => setDraft({ ...draft, sides: { ...draft.sides, [seat]: s } })} />
           </section>
         ))}
@@ -161,7 +174,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
                     const changes = sideChanges(t.before[seat], t.after[seat]);
                     return changes.length ? (
                       <p key={seat} className={`cp-changes ${seat}`}>
-                        <b>{campaignSeatLabel[seat]}</b>
+                        <b>{seatName(seat)}</b>
                         {changes.join("，")}
                       </p>
                     ) : null;
