@@ -507,7 +507,7 @@ type StoryResultDef = {
 | `token.interact` | 标记物已揭示给本座位且棋子属于该座位 | `tokenId, figureId`。记下互动对象、座位和棋子，供条件匹配。玩家确定行动是否合规。 |
 | `story.end` | 指挥官方 | `resultId`。按当前任务的指定结束结果收场，便于人工裁定。 |
 
-`token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，省略当 `removed`。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
+`token.remove` 在剧本房间可加 `reason`，取值 `removed`、`destroyed`、`disarmed`、`claimed`，日志依次显示移除、摧毁、拆除、拿取，省略时按移除处理。`door.toggle` 可改传 `doorId` 开关整扇门，旧 `edgeId` 照常使用。前端从 `TableView.story.doors` 找门的编号和对应边。
 
 `TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是可公开的动作摘要。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
@@ -518,8 +518,8 @@ type StoryResultDef = {
 
 - `POST /api/campaigns` 启用故事书时加 `storybookId, seat, heroes: [{id, unitDefId, name, nameZh?}]`。服务器把请求头 `X-Player-Id` 中的创建者 UUID 绑定到所选座位。固定 `p1` 为指挥官方，`p2` 为英雄方。另一座位在该存档的房间内第一次有人成功 `TakeSeat` 时绑定。服务器校验两人不同，并把检查和首次绑定作为一次写入。
 - 存档房间按绑定自动恢复本人座位。两座绑定后，`TakeSeat` 只允许回到本人座位。`LeaveSeat` 和断线保留存档的绑定。服务器保存内容包版本和书的快照。对外只发座位占用及本人座位，沿用第 8 节的公开标识。战役存档的剧本状态由已绑定的参与者用 `X-Player-Id` 读取和写入。
-- `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
-- `PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
+- `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, sideChoices?: string[], campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
+- `PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。非空列表按当前可选支线取交集，并在存档详情的 `story.sideChoices` 返回已登记的候选。`missionIds: []` 清除登记，省略响应中的 `sideChoices`，`story.next` 恢复为当前全部可选支线。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
 - `Reward` 为 `{seat, kind: "value" | "item" | "note", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, group?, when?, text?, textZh?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。物品引用已有卡定义。需要选接收者或产生延后效果时用 `note`，待玩家确认。
 - 结束时服务器按当前快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes}`，其中 `sides` 是可直接编辑的双方结算后资料，`notes` 是说明文本数组。重复推送仍发同一份预填。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。跳过剧本的普通战役继续用第 10 节的手动结算。
 
