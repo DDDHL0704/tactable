@@ -112,7 +112,7 @@ internal sealed partial class StoryEngine
         {
             board.Tokens.RemoveAt(index);
             RecordRemoval(token.Id, reason ?? "removed", null);
-            return new(action, $"移除标记物 {label}", audience);
+            return new(action, $"{BoardActions.TokenRemovalVerb(reason)}标记物 {label}", audience);
         }
 
         board.Tokens[index] = token with { FaceUp = !token.FaceUp };

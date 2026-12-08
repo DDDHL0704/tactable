@@ -102,7 +102,14 @@ public sealed class StorySettlementTests
 
         using var registered = await http.PutAsJsonAsync($"{path}/story/side-choices", new { missionIds = new[] { "side-b", "unavailable" } }, token);
         registered.EnsureSuccessStatusCode();
-        Assert.Equal("side-b", (string?)Assert.Single((await Load())["story"]!["next"]!.AsArray()));
+        var filtered = (await Load())["story"]!;
+        Assert.Equal("side-b", (string?)Assert.Single(filtered["next"]!.AsArray()));
+        Assert.Equal("side-b", (string?)Assert.Single(filtered["sideChoices"]!.AsArray()));
+        using var reset = await http.PutAsJsonAsync($"{path}/story/side-choices", new { missionIds = Array.Empty<string>() }, token);
+        reset.EnsureSuccessStatusCode();
+        var restored = (await Load())["story"]!;
+        Assert.False(restored.AsObject().ContainsKey("sideChoices"));
+        Assert.Equal(new[] { "side-a", "side-b" }, restored["next"]!.AsArray().Select(id => (string?)id));
         using var officerHttp = app.CreateClient();
         officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
         using var denied = await officerHttp.PostAsJsonAsync("/api/rooms",

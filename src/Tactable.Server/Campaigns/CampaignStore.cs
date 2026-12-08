@@ -103,9 +103,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         var (eligible, _) = (story with { SideChoices = null }).Available(campaign.Tasks);
         if (request.MissionIds is null || request.MissionIds.Any(string.IsNullOrWhiteSpace))
             throw new CampaignException(StatusCodes.Status400BadRequest, "含有当前不可选的支线任务");
+        // 空请求清掉筛选。非空请求即使没有交集，也保留已登记的空候选。
+        var choices = request.MissionIds.Length == 0 ? null : request.MissionIds.Intersect(eligible).ToArray();
         campaign = campaign with
         {
-            Story = story with { SideChoices = request.MissionIds.Intersect(eligible).ToArray() },
+            Story = story with { SideChoices = choices },
             UpdatedAt = DateTimeOffset.UtcNow
         };
         Save(transaction, campaign);
