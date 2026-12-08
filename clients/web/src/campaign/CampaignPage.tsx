@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/rest";
-import type { Campaign, CampaignSides, ContentPackage, Seat } from "../api/types";
+import type { Campaign, CampaignSides, CampaignTask, ContentPackage, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 import { Journey } from "./StoryCampaign";
@@ -45,6 +45,16 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
   const active = campaign.activeRoomId !== null;
   const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
   const dirty = JSON.stringify(draft) !== JSON.stringify({ name: campaign.name, sides: campaign.sides });
+  // 任务记录：最新的在上面。跳过的可选任务按 afterTasks（跳过时已有几条记录）插到对应位置。
+  type HistoryItem = { kind: "task"; task: CampaignTask } | { kind: "skip"; stepId: string; by: Seat };
+  const history: HistoryItem[] = [];
+  const skipped = campaign.story?.skipped ?? [];
+  campaign.tasks.forEach((task, i) => {
+    for (const k of skipped) if (k.afterTasks === i) history.push({ kind: "skip", stepId: k.stepId, by: k.by });
+    history.push({ kind: "task", task });
+  });
+  for (const k of skipped) if (k.afterTasks >= campaign.tasks.length) history.push({ kind: "skip", stepId: k.stepId, by: k.by });
+  history.reverse();
   const scenarioName = (id: string) => {
     const s = pkg?.scenarios.find((x) => x.id === id);
     return s ? zhName(s) : id;
@@ -189,31 +199,39 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
         ))}
       </div>
 
-      {campaign.tasks.length > 0 && (
+      {history.length > 0 && (
         <section className="cp-history">
           <h3>任务记录</h3>
           <ol>
-            {[...campaign.tasks].reverse().map((t) => (
-              <li key={t.roomId} className={t.status}>
-                <header>
-                  <strong>{scenarioName(t.scenarioId)}</strong>
-                  <span className="muted">{new Date(t.endedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
-                  {t.status === "abandoned" && <span className="cp-tag">放弃</span>}
-                  {t.status === "settled" && t.winner && <span className={`cp-tag ${t.winner}`}>{seatName(t.winner)}胜</span>}
-                </header>
-                {t.notes && <p>{t.notes}</p>}
-                {t.status === "settled" &&
-                  (["p1", "p2"] as Seat[]).map((seat) => {
-                    const changes = sideChanges(t.before[seat], t.after[seat]);
-                    return changes.length ? (
-                      <p key={seat} className={`cp-changes ${seat}`}>
-                        <b>{seatName(seat)}</b>
-                        {changes.join("，")}
-                      </p>
-                    ) : null;
-                  })}
-              </li>
-            ))}
+            {history.map((h) =>
+              h.kind === "skip" ? (
+                <li key={`skip:${h.stepId}`} className="skipped">
+                  <header>
+                    <strong>{seatName(h.by)}跳过可选任务</strong>
+                  </header>
+                </li>
+              ) : (
+                <li key={h.task.roomId} className={h.task.status}>
+                  <header>
+                    <strong>{scenarioName(h.task.scenarioId)}</strong>
+                    <span className="muted">{new Date(h.task.endedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+                    {h.task.status === "abandoned" && <span className="cp-tag">放弃</span>}
+                    {h.task.status === "settled" && h.task.winner && <span className={`cp-tag ${h.task.winner}`}>{seatName(h.task.winner)}胜</span>}
+                  </header>
+                  {h.task.notes && <p>{h.task.notes}</p>}
+                  {h.task.status === "settled" &&
+                    (["p1", "p2"] as Seat[]).map((seat) => {
+                      const changes = sideChanges(h.task.before[seat], h.task.after[seat]);
+                      return changes.length ? (
+                        <p key={seat} className={`cp-changes ${seat}`}>
+                          <b>{seatName(seat)}</b>
+                          {changes.join("，")}
+                        </p>
+                      ) : null;
+                    })}
+                </li>
+              ),
+            )}
           </ol>
         </section>
       )}
