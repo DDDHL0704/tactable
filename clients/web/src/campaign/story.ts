@@ -30,8 +30,16 @@ export type Storybook = {
 /** 目标：属于哪一方，audience 缺省时只给所属一方看（后端已按座位过滤）。 */
 export type Objective = StoryText & { id: string; seat: Seat; audience?: "all" | Seat | null };
 
-/** 剧本里的门：一扇门可以占几条门边，开关时整扇一起动。 */
-export type StoryDoor = { id: string; edgeIds: string[] };
+/** 剧本里的门：一扇门可以占几条门边，开关时整扇一起动。可攻击的门带 health、damage，锁着的带 locked。 */
+export type StoryDoor = {
+  id: string;
+  edgeIds: string[];
+  name?: string | null;
+  nameZh?: string | null;
+  locked?: boolean;
+  health?: number | null;
+  damage?: number;
+};
 
 /** 剧本里的区域：有 deployment 的是部署区，seat 是哪一方的，active 是开局时启不启用。 */
 export type StoryRegion = {

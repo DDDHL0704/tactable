@@ -8,7 +8,21 @@ export type Mode = "skirmish" | "campaign";
 // ---- 内容包（CONTRACT 第 6 节） ----
 
 export type EdgeKind = "wall" | "door" | "blocking";
-export type MapEdge = { id: string; kind: EdgeKind; open?: boolean };
+/** 可攻击的物件（CONTRACT 第 12 节）：内容里写生命值，桌面上另发当前的 health、damage。 */
+export type Attackable = { health: number };
+/**
+ * 门边：locked 是锁着（玩家开不了，要按任务规则由剧本解锁）。无组的可攻击门在桌面上直接带 health、damage；
+ * 剧本编成一扇的门这些字段在 story.doors 上。
+ */
+export type MapEdge = {
+  id: string;
+  kind: EdgeKind;
+  open?: boolean;
+  attackable?: Attackable | null;
+  locked?: boolean;
+  health?: number | null;
+  damage?: number;
+};
 export type MapBackground = { assetId: string; x: number; y: number; w: number; h: number; opacity?: number };
 /** 地图板块贴图：玩家自己的板块扫描图，按格摆放。 */
 export type MapImage = MapBackground & { rotation?: 0 | 90 | 180 | 270 };
@@ -70,7 +84,15 @@ export type CardDef = {
   textZh?: string | null;
   side?: Seat | null;
 };
-export type TokenDef = { id: string; name: string; nameZh?: string | null; color?: string | null; image?: string | null; model?: string | null };
+export type TokenDef = {
+  id: string;
+  name: string;
+  nameZh?: string | null;
+  color?: string | null;
+  image?: string | null;
+  model?: string | null;
+  attackable?: Attackable | null;
+};
 /** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
 export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };
 export type ScenarioDef = {
@@ -143,6 +165,9 @@ export type Token = {
   y: number;
   faceUp: boolean;
   owner: Seat | null;
+  /** 当前可攻击才有：生命值和已受伤害。 */
+  health?: number | null;
+  damage?: number;
 };
 export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean };
 export type Zone = {
@@ -155,6 +180,8 @@ export type Zone = {
   cards: CardInstance[];
 };
 export type Tracker = { id: string; name: string; owner: Seat | null; value: number };
+/** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
+export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
 export type RollDie = { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean };
 export type Roll = {
   id: string;
@@ -163,7 +190,9 @@ export type Roll = {
   kind: "free" | "attack";
   label: string | null;
   attackerFigureId: string | null;
+  /** 目标是标记物或门时为 null，看 target。 */
   targetFigureId: string | null;
+  target?: AttackTarget | null;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
   dice: RollDie[];
   modifiers: {
@@ -216,6 +245,8 @@ export type TableView = {
   /** 战役任务房间才有：关联的存档，以及任务是否已结算（结算后桌面只读）。 */
   campaignId?: string;
   campaignTaskStatus?: "active" | "settled";
+  /** 存档当前版本，结算时带上，存档被别处改过会被拒（第 12 节）。 */
+  campaignVersion?: number;
   /** 按故事书打的任务才有（CONTRACT 第 11 节）：英雄方只收到已揭示的部分，完整剧本和待触发事件只发给指挥官方。 */
   story?: StoryState | null;
 };
@@ -241,7 +272,7 @@ export type CampaignTask = {
 };
 export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string };
 /** story：按故事书走的战役进程，只发给绑定了座位的参与者；自由战役没有。 */
-export type Campaign = CampaignSummary & { sides: CampaignSides; tasks: CampaignTask[]; story?: CampaignStory | null };
+export type Campaign = CampaignSummary & { sides: CampaignSides; tasks: CampaignTask[]; story?: CampaignStory | null; version?: number };
 export type NewCampaign = { name: string; packageId: string; sides: CampaignSides; storybookId?: string; seat?: Seat; heroes?: CampaignHero[] };
 
 export type Plan = {
@@ -256,7 +287,8 @@ export type Plan = {
 
 /** 所有状态改动都是一个带 type 的操作，字段见 CONTRACT 第 7 节。 */
 export type Op = { type: string } & Record<string, unknown>;
-export type Result = { ok: boolean; error?: string; seq?: number };
+/** code 为 campaign_version_conflict 时 campaign 是按本人权限过滤的最新存档。 */
+export type Result = { ok: boolean; error?: string; seq?: number; code?: string; campaign?: Campaign };
 export type ReachCell = { x: number; y: number; cost: number; canEnd: boolean };
 export type MeasureTarget = { figureId: string } | { x: number; y: number };
 export type Measure = {

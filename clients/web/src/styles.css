@@ -1370,6 +1370,27 @@ button.initiative:hover {
 .figure-hp text {
   font: 700 9.5px var(--font-num);
 }
+/* 关着的门上的锁和剩余生命，和棋子的生命小牌一个样子；点它等于点门。 */
+.door-badge {
+  cursor: pointer;
+}
+.door-badge rect {
+  fill: #0f1115;
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 1;
+}
+.door-badge text {
+  font: 700 9.5px var(--font-num);
+  text-anchor: middle;
+}
+.lock-glyph path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+}
+.lock-glyph rect {
+  fill: var(--accent);
+}
 .cond-gem {
   stroke: #0f1115;
   stroke-width: 1.5;
@@ -1392,6 +1413,11 @@ button.initiative:hover {
   font: 700 13px var(--font-num);
   text-anchor: middle;
   pointer-events: none;
+}
+/* 可攻击标记物的生命小牌，字号和颜色不跟标记物上的字。 */
+.token .figure-hp text {
+  fill: var(--hp);
+  font: 700 9.5px var(--font-num);
 }
 
 .los {
@@ -1577,6 +1603,17 @@ button.initiative:hover {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+}
+/* 门的详情：没有头像，名字后面跟锁。 */
+.door-inspector {
+  --seat: var(--line-2);
+  width: min(320px, 100%);
+  grid-template-columns: 1fr;
+}
+.door-lock {
+  margin: 0 auto 0 6px;
+  display: inline-flex;
+  color: var(--accent);
 }
 /* 标记物详情：和棋子详情同一个外框，左边是标记物本身的样子。 */
 .token-inspector {

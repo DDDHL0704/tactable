@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
+  AttackTarget,
+  Campaign,
   CampaignSides,
   ContentPackage,
   Figure,
@@ -19,7 +21,7 @@ import type {
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
-import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconStrain, IconUndo } from "../ui/icons";
+import { IconHeart, IconLayers, IconLock, IconMelee, IconRanged, IconShield, IconSpeed, IconStrain, IconUndo } from "../ui/icons";
 import { SettleModal } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
@@ -29,6 +31,7 @@ import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, origName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
+import { canAttackDoor, doorObjects, type DoorObject } from "./objects";
 import { PlanBuilder } from "./PlanBuilder";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
@@ -88,6 +91,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     else sessionStorage.removeItem(selKey);
   }, [selKey, selectedId]);
   const [tokenId, setTokenId] = useState<string | null>(null);
+  // 打开详情的门（可攻击的门点开详情，普通门点一下直接开关）。
+  const [doorId, setDoorId] = useState<string | null>(null);
   // 最近选过的自己的棋子：点标记物互动时默认用它。
   const lastFigure = useRef<string | null>(null);
   const [reach, setReach] = useState<ReachCell[] | null>(null);
@@ -106,6 +111,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
+  const doors = useMemo(() => doorObjects(view.map, live.story?.doors), [view.map, live.story?.doors]);
+  const selectedDoor = doors.find((d) => d.id === doorId) ?? null;
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated).map((g) => g.id)), [view.groups]);
   const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
@@ -143,6 +150,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     lastMap.current = view.map.id;
     setSelectedId(null);
     setTokenId(null);
+    setDoorId(null);
     setTargeting(null);
   }, [view.map.id]);
 
@@ -157,13 +165,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     }
   };
 
-  /** 结算要在弹窗里显示失败原因，所以单独返回错误文字，成功返回 null。 */
-  const settle = async (sides: CampaignSides, notes: string | null) => {
+  /**
+   * 结算要在弹窗里显示失败原因，所以单独返回错误文字，成功返回 null。带上开始编辑时的存档版本；
+   * 存档在别处被改过时服务器拒绝并给最新存档（latest），弹窗留着草稿让玩家核对后重交。
+   */
+  const settle = async (sides: CampaignSides, notes: string | null, campaignVersion: number | undefined): Promise<{ error: string; latest?: Campaign } | null> => {
     try {
-      const r = await actions.do({ type: "campaign.settle", sides, notes });
-      return r.ok ? null : (r.error ?? "结算没有成功");
+      const r = await actions.do({ type: "campaign.settle", sides, notes, ...(campaignVersion === undefined ? {} : { campaignVersion }) });
+      if (r.ok) return null;
+      return { error: r.error ?? "结算没有成功", latest: r.code === "campaign_version_conflict" ? r.campaign : undefined };
     } catch (e) {
-      return e instanceof Error ? e.message : String(e);
+      return { error: e instanceof Error ? e.message : String(e) };
     }
   };
 
@@ -174,23 +186,26 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [targeting]);
 
-  const attack = (attackerId: string, targetId: string) => {
+  const attack = (attackerId: string, target: AttackTarget) => {
     const a = view.figures.find((f) => f.id === attackerId);
-    const t = view.figures.find((f) => f.id === targetId);
-    if (!a || !t) return;
+    const t = target.kind === "figure" ? view.figures.find((f) => f.id === target.id) : undefined;
+    if (!a || (target.kind === "figure" && !t)) return;
     setTargeting(null);
     void run({
       type: "attack.roll",
       attackerFigureId: a.id,
-      targetFigureId: t.id,
+      // 棋子目标照旧传 targetFigureId；标记物和门用第 12 节的 target。
+      ...(t ? { targetFigureId: t.id } : { target }),
       attackDice: units.get(a.unitDefId)?.attack.dice ?? [],
-      defenseDice: units.get(t.unitDefId)?.defense ?? [],
+      // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
+      defenseDice: t ? (units.get(t.unitDefId)?.defense ?? []) : [],
     });
   };
 
   const select = (id: string | null) => {
     if (id && view.figures.find((f) => f.id === id)?.owner === view.you) lastFigure.current = id;
     setTokenId(null);
+    setDoorId(null);
     setSelectedId(id);
     setReach(null);
     setMeasure(null);
@@ -258,7 +273,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             overlay,
             onSelectFigure: (id, e) => {
               if (targeting) {
-                if (id && id !== targeting) attack(targeting, id);
+                if (id && id !== targeting) attack(targeting, { kind: "figure", id });
                 else setTargeting(null);
               } else if (id && e.shiftKey && selected && id !== selected.id) {
                 const f = view.figures.find((x) => x.id === id);
@@ -274,17 +289,37 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             onTokenDrop: (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }),
             onSelectToken: (id, e) => {
               const t = view.tokens.find((x) => x.id === id);
+              if (targeting) {
+                // 攻击时点标记物：能攻击的就打它，不能的当取消。同格的棋子另点，是另一个目标。
+                if (t?.health != null) attack(targeting, { kind: "token", id });
+                else setTargeting(null);
+                return;
+              }
               if (e.shiftKey && selected && t) return void measureTo({ x: t.x, y: t.y }, `(${t.x},${t.y})`);
               setSelectedId(null);
+              setDoorId(null);
               setReach(null);
               setMeasure(null);
               setTokenId(id);
             },
-            // 剧本把几条门边编成一扇门时整扇一起开关，剧本之外的门照旧按门边。
-            onDoorToggle: view.you
+            doors,
+            onDoorClick: view.you
               ? (edgeId) => {
-                  const door = live.story?.doors.find((d) => d.edgeIds.includes(edgeId));
-                  void run(door ? { type: "door.toggle", doorId: door.id } : { type: "door.toggle", edgeId });
+                  const door = doors.find((d) => d.edgeIds.includes(edgeId));
+                  if (!door) return;
+                  if (targeting) {
+                    if (canAttackDoor(door)) attack(targeting, { kind: "door", id: door.id });
+                    else setTargeting(null);
+                    return;
+                  }
+                  // 能攻击的门点开详情（开关、伤害、摧毁都在里面）；普通门点一下就开关。
+                  if (door.health !== null) {
+                    setSelectedId(null);
+                    setTokenId(null);
+                    setDoorId(door.id);
+                    return;
+                  }
+                  void run(toggleDoor(door));
                 }
               : undefined,
           };
@@ -305,6 +340,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {settling && live.campaignId && (
           <SettleModal
             campaignId={live.campaignId}
+            version={live.campaignVersion}
             preview={live.story?.result?.rewardPreview}
             seatNames={storyBook ? { p1: sideName(storyBook, "p1"), p2: sideName(storyBook, "p2") } : undefined}
             onSettle={settle}
@@ -318,7 +354,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         )}
         {targeting && (
           <div className="targeting" onClick={() => setTargeting(null)}>
-            点目标棋子 · Esc 取消
+            点要攻击的目标 · Esc 取消
           </div>
         )}
         {/* 棋子详情和掷骰面板共用底部一条：宽时左右并排，窄时掷骰面板换到详情上面，不互相遮挡。 */}
@@ -338,6 +374,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               run={run}
             />
           )}
+          {selectedDoor && view.you && <DoorInspector key={selectedDoor.id} door={selectedDoor} onClose={() => setDoorId(null)} run={run} />}
           {selectedToken && (
             <TokenInspector
               key={selectedToken.id}
@@ -747,6 +784,8 @@ function TokenInspector(p: {
   const color = token.color ?? def?.color ?? "#aaa";
   const name = def && token.faceUp ? zhName(def) : token.label;
   const remove = (reason?: string) => void p.run({ type: "token.remove", tokenId: token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
+  // 打到生命值由玩家确认摧毁（第 12 节），这时把“摧毁”（普通房间是“移除”）标亮。
+  const broken = token.health != null && (token.damage ?? 0) >= token.health;
   return (
     <section className="inspector token-inspector">
       <span className="token-art" style={{ ["--tok" as string]: color }}>
@@ -759,6 +798,9 @@ function TokenInspector(p: {
             ×
           </button>
         </header>
+        {view.you && token.health != null && (
+          <ObjectDamage health={token.health} damage={token.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: token.id }, damage })} />
+        )}
         {view.you && p.story && mine.length > 0 && (
           <div className="token-interact">
             <select value={figureId} onChange={(e) => setFigureId(e.target.value)}>
@@ -782,15 +824,76 @@ function TokenInspector(p: {
             <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>翻面</button>
             {p.story ? (
               REMOVE_REASONS.map(([reason, text]) => (
-                <button key={reason} onClick={() => remove(reason)}>
+                <button key={reason} className={broken && reason === "destroyed" ? "primary" : undefined} onClick={() => remove(reason)}>
                   {text}
                 </button>
               ))
             ) : (
-              <button onClick={() => remove()}>移除</button>
+              <button className={broken ? "primary" : undefined} onClick={() => remove()}>
+                移除
+              </button>
             )}
           </div>
         )}
+      </div>
+    </section>
+  );
+}
+
+/** 标记物和门的伤害：和棋子一样，“−”是受 1 点伤害，“+”是恢复 1 点。 */
+function ObjectDamage({ health, damage, onAdjust }: { health: number; damage: number; onAdjust: (damage: number) => void }) {
+  return (
+    <div className="hp-control">
+      <button onClick={() => onAdjust(1)} title="受到 1 点伤害">
+        −
+      </button>
+      <span>
+        <IconHeart size={14} />
+        <b>{Math.max(0, health - damage)}</b>
+        <small>/{health}</small>
+      </span>
+      <button onClick={() => onAdjust(-1)} disabled={damage === 0} title="恢复 1 点">
+        +
+      </button>
+    </div>
+  );
+}
+
+const toggleDoor = (door: DoorObject): Op =>
+  door.grouped ? { type: "door.toggle", doorId: door.id } : { type: "door.toggle", edgeId: door.edgeIds[0] };
+
+/**
+ * 可攻击的门的详情：开关、伤害、摧毁。锁着的门开不了，由任务规则（剧本）解锁。
+ * 摧毁要玩家自己点，打到生命值时标亮；摧毁后门从地图上拿掉，算作打开过。
+ */
+function DoorInspector({ door, onClose, run }: { door: DoorObject; onClose: () => void; run: Run }) {
+  const target = { kind: "door", id: door.id };
+  const broken = door.health !== null && door.damage >= door.health;
+  return (
+    <section className="inspector door-inspector">
+      <div className="inspector-body">
+        <header>
+          <strong>{door.name ?? "门"}</strong>
+          {door.locked && !door.open && (
+            <span className="door-lock" title="已锁">
+              <IconLock size={14} />
+            </span>
+          )}
+          <button className="close" onClick={onClose} title="关闭">
+            ×
+          </button>
+        </header>
+        {door.health !== null && <ObjectDamage health={door.health} damage={door.damage} onAdjust={(damage) => void run({ type: "object.adjust", target, damage })} />}
+        <div className="actions">
+          <button disabled={door.locked && !door.open} title={door.locked && !door.open ? "门已锁" : undefined} onClick={() => void run(toggleDoor(door))}>
+            {door.open ? "关门" : "开门"}
+          </button>
+          {door.health !== null && !door.open && (
+            <button className={broken ? "primary" : undefined} onClick={() => void run({ type: "door.destroy", target }).then((ok) => ok && onClose())}>
+              摧毁
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );
