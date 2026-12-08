@@ -1,9 +1,14 @@
 import type { Figure, UnitDef } from "../api/types";
 
-/** 棋子编号：后端的标签带单位名（如“步兵 2”），地图和侧栏只要后面的编号。 */
+/**
+ * 棋子编号：后端的标签带单位名（如“步兵 2”），地图和侧栏只要后面的编号。
+ * 有中文名的单位，新建的棋子标签用中文名，老房间里的还是原名，两种前缀都认。
+ */
 export function figureNo(f: Figure, unit: UnitDef | undefined) {
   const label = f.label.trim();
-  if (unit && label.startsWith(unit.name)) return label.slice(unit.name.length).trim() || label;
+  for (const name of [unit?.nameZh?.trim(), unit?.name]) {
+    if (name && label.startsWith(name)) return label.slice(name.length).trim() || label;
+  }
   return label;
 }
 
