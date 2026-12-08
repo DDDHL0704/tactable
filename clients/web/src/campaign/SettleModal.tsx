@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import type { CampaignSides, CampaignValue, Seat } from "../api/types";
+import type { CampaignSides, Seat } from "../api/types";
 import { campaignSeatLabel, cleanSides, SideEditor } from "./SideEditor";
-import { applyRewards } from "./story";
+import type { RewardPreview } from "./story";
 
 /**
  * 任务结算：从存档当前资料出发，双方商量着改成任务后的样子，一次提交。
  * 结算后这一局桌面只读，所以提交前再确认一次。
- * 按剧本打完的任务带 rewards：奖励先加进去，双方看过再提交。seatNames 换成故事书里的两方叫法。
+ * 按剧本打完的任务带后端算好的预填（preview.sides 是结算后的完整资料），直接放进来，双方看过再提交；
+ * preview.notes 是要玩家自己定的事，列在备注上面。seatNames 换成故事书里的两方叫法。
  */
-export function SettleModal({ campaignId, rewards, seatNames, onSettle, onClose }: {
+export function SettleModal({ campaignId, preview, seatNames, onSettle, onClose }: {
   campaignId: string;
-  rewards?: Record<Seat, CampaignValue[]> | null;
+  preview?: RewardPreview | null;
   seatNames?: Record<Seat, string>;
   onSettle: (sides: CampaignSides, notes: string | null) => Promise<string | null>;
   onClose: () => void;
@@ -22,8 +23,9 @@ export function SettleModal({ campaignId, rewards, seatNames, onSettle, onClose 
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
-    api.campaign(campaignId).then((c) => setSides(rewards ? applyRewards(c.sides, rewards) : c.sides), (e) => setFailure(e.message));
-    // 奖励只在打开时预填一次，之后以弹窗里的修改为准。
+    if (preview) setSides(structuredClone(preview.sides));
+    else api.campaign(campaignId).then((c) => setSides(c.sides), (e) => setFailure(e.message));
+    // 只在打开时预填一次，之后以弹窗里的修改为准。
   }, [campaignId]);
 
   const submit = async () => {
@@ -47,6 +49,13 @@ export function SettleModal({ campaignId, rewards, seatNames, onSettle, onClose 
               </section>
             ))}
         </div>
+        {preview?.notes && preview.notes.length > 0 && (
+          <ul className="settle-notes">
+            {preview.notes.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        )}
         <textarea rows={2} placeholder="备注" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} />
         <footer>
           {failure && <span className="error">{failure}</span>}

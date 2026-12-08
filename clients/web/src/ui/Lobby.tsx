@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary } from "../api/types";
+import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary, Seat } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
-import { BookPicker } from "../campaign/StoryCampaign";
-import type { Storybook } from "../campaign/story";
+import { BookPicker, BookSetup } from "../campaign/StoryCampaign";
+import type { CampaignHero, Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
 import { origName, zhName } from "../table/labels";
 import { MapThumb } from "../table/MapThumb";
@@ -109,16 +109,22 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
 
 /**
  * 新战役先用默认名字建出来，进战役页再改名、填资料。内容包多于一个时先选。
- * 内容包里有故事书时先选一本（也可以不按故事书）；战役名默认用书名。
+ * 内容包里有故事书时先选一本（也可以不按故事书），再选自己扮演哪一方、带哪些英雄；战役名默认用书名。
  */
 function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFailure: (text: string) => void }) {
   const [packageId, setPackageId] = useState(packages[0].id);
   const [busy, setBusy] = useState(false);
-  const [books, setBooks] = useState<Storybook[] | null>(null);
-  const create = (book?: Storybook) => {
+  const [pkg, setPkg] = useState<ContentPackage | null>(null);
+  const [book, setBook] = useState<Storybook | null>(null);
+  const close = () => {
+    setPkg(null);
+    setBook(null);
+  };
+  const create = (story?: { book: Storybook; seat: Seat; heroes: CampaignHero[] }) => {
     setBusy(true);
-    const name = book ? book.nameZh?.trim() || book.name : "新战役";
-    api.createCampaign({ name, packageId, sides: emptySides(), storybookId: book?.id }).then(
+    const name = story ? story.book.nameZh?.trim() || story.book.name : "新战役";
+    const extra = story ? { storybookId: story.book.id, seat: story.seat, heroes: story.heroes } : {};
+    api.createCampaign({ name, packageId, sides: emptySides(), ...extra }).then(
       (c) => (location.hash = `#/campaign/${encodeURIComponent(c.id)}`),
       (e) => {
         setBusy(false);
@@ -132,7 +138,7 @@ function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFa
     api.package(packageId).then(
       (p) => {
         setBusy(false);
-        if (p.storybooks?.length) setBooks(p.storybooks);
+        if (p.storybooks?.length) setPkg(p);
         else create();
       },
       (e) => {
@@ -155,10 +161,14 @@ function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFa
       <button className="ghost" disabled={busy} onClick={begin}>
         + 新建战役
       </button>
-      {books && (
-        <div className="story-veil book-veil" onClick={() => !busy && setBooks(null)}>
+      {pkg?.storybooks && (
+        <div className="story-veil book-veil" onClick={() => !busy && close()}>
           <div onClick={(e) => e.stopPropagation()}>
-            <BookPicker books={books} busy={busy} onPick={(id) => create(books.find((b) => b.id === id))} onFree={() => create()} />
+            {book ? (
+              <BookSetup book={book} units={pkg.units} busy={busy} onBack={() => setBook(null)} onCreate={(seat, heroes) => create({ book, seat, heroes })} />
+            ) : (
+              <BookPicker books={pkg.storybooks} busy={busy} onPick={(id) => setBook(pkg.storybooks!.find((b) => b.id === id) ?? null)} onFree={() => create()} />
+            )}
           </div>
         </div>
       )}

@@ -1,95 +1,114 @@
-// 战役剧本（故事书）前端用的数据形状。需求见 docs/CAMPAIGN.md。
-// 字段是前端先拟的草稿，等后端契约（CONTRACT 新增一节）定下来再对齐；对齐时只改这个文件和样例数据。
+// 战役剧本（故事书）前端用的数据形状，对应 docs/CONTRACT.md 第 11 节。
+// 前端只用到展示和操作需要的字段；触发条件、动作、流程由后端执行，这里不建模。
 
-import type { CampaignSides, CampaignValue, Seat } from "../api/types";
+import type { CampaignSide, Seat } from "../api/types";
 
 /** 剧情类文字：原文加可选中文，显示中文、悬停看原文，和内容包其他中文字段一样。 */
 export type StoryText = { text: string; textZh?: string | null };
 
 /**
- * 书里的一方：叫法，加上可选的阵营颜色和徽记图（内容包里的资源编号）。
+ * 书里的一方：叫法，加上可选的阵营颜色、徽记图和背景图（内容包里的资源编号）。
  * 仓库只带通用的科幻军事样式，阵营的“原作味道”靠内容包在这里提供。
  */
-export type StorySide = { name: string; nameZh?: string | null; color?: string | null; emblem?: string | null };
+export type StorySide = { name: string; nameZh?: string | null; color?: string | null; emblem?: string | null; background?: string | null };
 
-/** 一本故事书：两方在书里的名字、任务列表和任务之间的流程。 */
+export type StoryMissionKind = "intro" | "story" | "side" | "forced" | "finale";
+
+/** 一本故事书。普通 GET 不发流程（flow）和开场（opening），前端也用不到：下一步能开什么看存档的 story.next。 */
 export type Storybook = {
   id: string;
   name: string;
   nameZh?: string | null;
-  intro?: StoryText | null;
+  intro: StoryText;
+  /** p1 固定是指挥官方，p2 是英雄方。 */
   sides: Record<Seat, StorySide>;
-  /** 背景图（资源编号）：选书卡片和战役星图用。 */
+  /** 公共背景图：选书卡片用；某一方没有自己的背景时也用它。 */
   background?: string | null;
-  /** 开场任务。 */
-  start: string;
-  missions: StoryMission[];
+  missions: { id: string; scenarioId: string; kind: StoryMissionKind }[];
 };
 
-export type StoryMission = {
-  id: string;
-  /** 用内容包里的哪个场景（地图、标记物、部署区）。 */
-  scenarioId: string;
-  kind: "story" | "side" | "finale";
-  /** 主线：按胜方走向下一个任务。 */
-  next?: Partial<Record<Seat, string>>;
-  /** 打完这一个，由英雄方从这些支线里挑一个先打（可以不挑，直接走主线）。 */
-  sideChoices?: string[];
-};
+/** 目标：属于哪一方，audience 缺省时只给所属一方看（后端已按座位过滤）。 */
+export type Objective = StoryText & { id: string; seat: Seat; audience?: "all" | Seat | null };
 
-/** 挂在场景上的剧本里，前端要展示的部分。触发条件和动作由后端执行，前端只看结果。 */
+/** 剧本里的门：一扇门可以占几条门边，开关时整扇一起动。 */
+export type StoryDoor = { id: string; edgeIds: string[] };
+
+/** 指挥官方收到的完整剧本里，前端用到的部分：结束条件（人工裁定用）和开局提示。 */
 export type MissionScript = {
-  briefing?: StoryText | null;
-  objectives?: Partial<Record<Seat, StoryText>>;
+  results: { id: string; winner: Seat | null; story: StoryText; mode?: "auto" | "manual" | null }[];
+  setup?: { instructions?: StoryText | null } | null;
 };
 
-/** 一条已经揭示的剧情事件：剧情文字和这次自动做了什么。 */
+/** 一条已经揭示的剧情事件：标题、剧情文字和这次自动做了什么。 */
 export type StoryEvent = {
   id: string;
-  /** 触发时的操作序号，用来判断“新触发的”和撤销。 */
+  /** 触发时的操作序号，用来判断“新触发的”。 */
   seq: number;
   title: StoryText;
-  text: StoryText;
-  /** 自动动作的中文摘要，一条一行，比如“部署 突击兵 ×3 到 北门”。 */
+  text?: StoryText | null;
+  /** 自动动作的中文摘要，一条一行。 */
   actions: string[];
-  /** 这次触发新公布的目标。 */
-  objectives?: Partial<Record<Seat, StoryText>>;
 };
 
 /** 平台判断不了、要指挥官方点一下才触发的事件。只发给指挥官方。 */
 export type PendingEvent = { id: string; title: StoryText; hint: StoryText };
 
+/**
+ * 结束时后端算好的结算预填：sides 是双方结算后的完整资料，直接放进结算弹窗；
+ * notes 是要玩家自己定的事（选谁拿、延后生效之类）的说明文字。
+ */
+export type RewardPreview = { sides: Record<Seat, CampaignSide>; notes?: string[] | null };
+
+/** winner 为 null 是没有单一胜方的共同结局。epilogue 是战役走到这一步的尾声，after 是下一任务前的整备提示。 */
 export type MissionResult = {
-  winner: Seat;
-  text: StoryText;
-  /** 剧本写的奖励，结算时预填进双方资料。 */
-  rewards: Record<Seat, CampaignValue[]>;
+  id: string;
+  winner: Seat | null;
+  story: StoryText;
+  epilogue?: StoryText | null;
+  after?: StoryText | null;
+  rewardPreview?: RewardPreview | null;
 };
 
-/** 任务房间里的剧本状态（草稿：放在 TableView.story）。英雄方只收到已揭示的部分。 */
+/** 任务房间里的剧本状态（TableView.story）。英雄方只收到已揭示的部分；script 往下几项只有指挥官方有。 */
 export type StoryState = {
   storybookId: string;
   missionId: string;
-  /** 第几个任务（从 1 数），简报和旅程上用。 */
+  /** 第几个任务（从 1 数），简报上用。 */
   missionNo: number;
-  briefing?: StoryText | null;
-  /** 当前公开的目标，含后来事件公布的。 */
-  objectives: Partial<Record<Seat, StoryText[]>>;
+  briefing: StoryText;
+  /** 故事书的开场，只在第一个任务有。 */
+  opening?: StoryText | null;
+  /** 当前能看到的目标，含后来事件公布的。 */
+  objectives: Objective[];
   events: StoryEvent[];
-  /** 只有指挥官方有。 */
-  pending?: PendingEvent[];
+  doors: StoryDoor[];
   result?: MissionResult | null;
+  script?: MissionScript | null;
+  pending?: PendingEvent[] | null;
+  /** 开局摆不下、要指挥官方手动处理的说明。 */
+  setupNotes?: string[] | null;
+  activeRegions?: string[] | null;
 };
 
-/** 战役存档里和故事书有关的部分（草稿：加在 Campaign 上）。 */
+export type CampaignHero = { id: string; unitDefId: string; name: string; nameZh?: string | null };
+
+/** 战役存档里和故事书有关的部分（Campaign.story），只发给已绑定座位的参与者。 */
 export type CampaignStory = {
   storybookId: string;
-  /** 打过的任务，按顺序；和 tasks 一一对应。 */
-  played: { missionId: string; winner: Seat | null; status: "settled" | "abandoned" }[];
-  /** 下一步能开的任务：主线一个，支线可选时是几个。 */
-  next: string[];
   /** 正在打的任务（有进行中的房间时）。 */
-  active?: string | null;
+  active: string | null;
+  /** 打过的任务，按顺序。 */
+  played: { missionId: string; winner: Seat | null; status: "settled" | "abandoned" }[];
+  /** 下一步能开的任务；选关时是几个，由 choicesBy 那方开。 */
+  next: string[];
+  choicesBy?: Seat | null;
+  campaignWinner?: Seat | null;
+  /** 两个座位有没有人绑定。 */
+  seats: Record<Seat, boolean>;
+  /** 自己绑定的座位。 */
+  you: Seat;
+  packageVersion: number;
+  heroes: CampaignHero[];
 };
 
 /** 剧情文字的显示：有中文用中文。 */
@@ -113,15 +132,21 @@ export const sideName = (book: Storybook | null | undefined, seat: Seat) =>
 
 export const bookName = (book: Storybook) => book.nameZh?.trim() || book.name;
 
-/** 剧本奖励加进存档资料，给结算弹窗预填：同名同分组的数值相加，没有的新加一行。 */
-export function applyRewards(sides: CampaignSides, rewards: Record<Seat, CampaignValue[]>): CampaignSides {
-  const next = structuredClone(sides);
-  for (const seat of ["p1", "p2"] as Seat[]) {
-    for (const r of rewards[seat] ?? []) {
-      const hit = next[seat].values.find((v) => v.name === r.name && (v.group ?? null) === (r.group ?? null));
-      if (hit) hit.value += r.value;
-      else next[seat].values.push({ ...r });
-    }
+/** 结算预填比存档当前资料多了什么：数值写增减（+20），物品写件数变化。任务结束的揭晓上用。 */
+export function rewardLines(before: CampaignSide, after: CampaignSide): { label: string; delta: string }[] {
+  const key = (e: { name: string; group?: string | null }) => `${e.group ?? ""}\u0000${e.name}`;
+  const label = (e: { name: string; group?: string | null }) => (e.group ? `${e.group} ${e.name}` : e.name);
+  const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
+  const out: { label: string; delta: string }[] = [];
+  const values = new Map(before.values.map((v) => [key(v), v.value]));
+  for (const v of after.values) {
+    const d = v.value - (values.get(key(v)) ?? 0);
+    if (d) out.push({ label: label(v), delta: sign(d) });
   }
-  return next;
+  const items = new Map(before.items.map((v) => [key(v), v.count]));
+  for (const v of after.items) {
+    const d = v.count - (items.get(key(v)) ?? 0);
+    if (d) out.push({ label: label(v), delta: d > 0 ? `+${d} 件` : `${d} 件` });
+  }
+  return out;
 }

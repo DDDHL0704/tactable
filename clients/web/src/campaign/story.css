@@ -7,7 +7,8 @@
 
 .story-skin,
 .journey,
-.bk-card {
+.bk-card,
+.book-setup {
   --side-p1: #d4412f;
   --side-p2: #e8912f;
   --st-cond: "DIN Condensed", "Bahnschrift SemiCondensed", "Avenir Next Condensed", "DIN Alternate", var(--font-ui);
@@ -129,7 +130,9 @@
   color: var(--sk-on-accent);
 }
 
+/* 全局的 button:hover 会把底色换成面板色，故事层的按钮悬停时要把自己的底色接回来。 */
 .story-go:hover:not(:disabled) {
+  background: var(--sk-accent);
   filter: brightness(1.12);
 }
 
@@ -142,6 +145,7 @@
 }
 
 .story-quiet:hover:not(:disabled) {
+  background: transparent;
   color: var(--sk-text);
   box-shadow: inset 0 0 0 1px var(--sk-line-hi);
 }
@@ -312,6 +316,13 @@
   font-size: 15.5px;
   line-height: 1.85;
   color: var(--sk-text);
+}
+
+/* 故事书开场：只在第一个任务，排在任务简报前面，隔一道细线。 */
+.brief-opening {
+  color: var(--sk-text-2);
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--sk-line);
 }
 
 .brief-objs {
@@ -642,7 +653,13 @@
   padding: 6px 10px;
 }
 
-.story-pending button.armed {
+.story-pending button:hover:not(:disabled) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--sk-text);
+}
+
+.story-pending button.armed,
+.story-pending button.armed:hover:not(:disabled) {
   background: var(--sk-accent);
   color: var(--sk-on-accent);
   box-shadow: none;
@@ -653,6 +670,60 @@
   font-size: 12px;
 }
 
+.story-pending > * + * {
+  margin-top: 12px;
+}
+
+/* 开局提示：指挥官要手动摆的、摆不下的，读完照做。 */
+.sp-notes p {
+  margin: 6px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--sk-accent);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--sk-text);
+}
+
+/* 人工裁定结束：平时收起，展开后每个结局一行。 */
+.sp-end summary {
+  cursor: pointer;
+  list-style: none;
+  font: 600 12px/1 var(--font-ui);
+  letter-spacing: 0.24em;
+  color: var(--sk-text-2);
+}
+
+.sp-end summary::-webkit-details-marker {
+  display: none;
+}
+
+.sp-end summary::after {
+  content: " ▸";
+  letter-spacing: 0;
+}
+
+.sp-end[open] summary::after {
+  content: " ▾";
+}
+
+.sp-end summary:hover {
+  color: var(--sk-text);
+}
+
+.sp-end ul {
+  margin-top: 4px;
+}
+
+.sp-end li b {
+  color: var(--side, var(--sk-text));
+}
+
+.sp-end li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- 任务结束：胜方徽记落定 ---------- */
 
 .end-veil {
@@ -661,6 +732,11 @@
 
 .end-veil.win-p2 {
   --winner: var(--side-p2);
+}
+
+/* 共同结局：没有胜方，标题用正文色。 */
+.end-veil.win-none {
+  --winner: var(--sk-text);
 }
 
 .mission-end {
@@ -740,6 +816,35 @@
   margin-top: 4px;
 }
 
+/* 尾声：结局之后的一段，和结局隔一道细线。 */
+.me-epilogue {
+  width: min(32em, 100%);
+  padding-top: 12px;
+  border-top: 1px solid var(--sk-line);
+  color: var(--sk-text-2);
+}
+
+/* 整备提示：下一任务前要做的事，放在奖励下面，和说明一样压低。 */
+.me-after {
+  width: 100%;
+  max-width: none;
+  margin-top: 12px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--sk-text-2);
+}
+
+/* 结算时要双方自己定的事。 */
+.me-notes {
+  width: 100%;
+  margin: 4px 0 0;
+  padding-left: 18px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--sk-text-2);
+}
+
 .me-rewards {
   width: 100%;
   display: grid;
@@ -799,6 +904,7 @@
 /* ---------- 战役星图 ---------- */
 
 .journey {
+  width: 100%;
   max-width: 1040px;
   margin: 0 auto 28px;
   color: var(--text);
@@ -995,6 +1101,20 @@
   top: 26px;
 }
 
+/* 同一列有几个可选任务时，标签放在据点左边，上下才排得开。 */
+.jr-stop.beside .jr-label {
+  top: 0;
+  left: auto;
+  right: 20px;
+  transform: translateY(-50%);
+  justify-items: end;
+  text-align: right;
+}
+
+.jr-stop.beside .jr-act {
+  margin-top: 2px;
+}
+
 .jr-no {
   font-size: 11px;
   letter-spacing: 0.22em;
@@ -1039,6 +1159,14 @@
   font-size: 13px;
 }
 
+.journey .story-go:hover:not(:disabled) {
+  background: #e8edf2;
+}
+
+.journey .story-quiet:hover:not(:disabled) {
+  background: rgba(10, 14, 20, 0.5);
+}
+
 .journey .story-quiet {
   color: var(--text-2);
   box-shadow: inset 0 0 0 1px rgba(220, 230, 240, 0.3);
@@ -1047,10 +1175,25 @@
   font-size: 13px;
 }
 
-.jr-end {
+/* 对方还没加入时的一句提示。 */
+.jr-hint {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.jr-tools {
   position: absolute;
-  right: 18px;
+  left: 16px;
   bottom: 14px;
+  display: flex;
+  gap: 8px;
+}
+
+/* 战役结束的一句放在星图下面，不和最后一站的标签挤在一起。 */
+.jr-end {
+  margin-top: 14px;
+  text-align: right;
   font: 600 13px/1 var(--font-ui);
   letter-spacing: 0.3em;
   color: var(--text-2);
@@ -1092,7 +1235,8 @@
   cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line-2);
   transition: box-shadow 0.15s ease, transform 0.15s ease;
-  background:
+  /* 悬停时还要用同一套底（全局 button:hover 会换掉底色），所以放进变量。 */
+  --bk-bg:
     linear-gradient(180deg, rgba(8, 10, 14, 0.05) 30%, rgba(8, 10, 14, 0.9)),
     var(--story-bg, linear-gradient(transparent, transparent)) center / cover,
     radial-gradient(1px 1px at 18% 24%, rgba(255, 255, 255, 0.7), transparent),
@@ -1100,9 +1244,11 @@
     radial-gradient(1.5px 1.5px at 82% 44%, rgba(255, 255, 255, 0.6), transparent),
     radial-gradient(ellipse 70% 80% at 75% 20%, rgba(70, 100, 140, 0.3), transparent 70%),
     #0c1118;
+  background: var(--bk-bg);
 }
 
 .bk-card:hover:not(:disabled) {
+  background: var(--bk-bg);
   transform: translateY(-2px);
   box-shadow: inset 0 0 0 1px rgba(232, 238, 244, 0.6);
 }
@@ -1123,6 +1269,122 @@
   margin-top: 28px;
   color: var(--text-2);
   box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+/* ---------- 建战役：扮演哪一方、带哪些英雄 ---------- */
+
+.book-setup {
+  width: min(760px, calc(100vw - 64px));
+  display: grid;
+  gap: 12px;
+  padding: 24px 28px 26px;
+}
+
+.bs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.book-setup h3 {
+  margin: 12px 0 0;
+  font: 600 12px/1 var(--font-ui);
+  letter-spacing: 0.24em;
+  color: var(--sk-text-2);
+}
+
+.bs-seats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.bs-seat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--sk-panel-2);
+  color: var(--sk-text-2);
+  box-shadow: inset 0 0 0 1px var(--sk-line);
+  font: 600 17px/1.2 var(--font-ui);
+  letter-spacing: 0.1em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bs-seat:hover:not(:disabled),
+.bs-heroes button:hover:not(:disabled) {
+  background: var(--sk-panel-2);
+  box-shadow: inset 0 0 0 1px var(--sk-line-hi);
+}
+
+.bs-seat[aria-pressed="true"],
+.bs-seat[aria-pressed="true"]:hover {
+  color: var(--side);
+  box-shadow: inset 0 0 0 2px var(--side);
+}
+
+.bs-emblem {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.bs-heroes {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 42vh;
+  overflow: auto;
+}
+
+.bs-heroes button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--sk-panel-2);
+  color: var(--sk-text-2);
+  box-shadow: inset 0 0 0 1px var(--sk-line);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bs-heroes button[aria-pressed="true"],
+.bs-heroes button[aria-pressed="true"]:hover {
+  color: var(--sk-text);
+  box-shadow: inset 0 0 0 2px var(--side-p2);
+}
+
+.bs-heroes img,
+.bs-heroes i {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.bs-more {
+  justify-self: start;
+}
+
+.bs-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* ---------- 顶栏的“简报” ---------- */

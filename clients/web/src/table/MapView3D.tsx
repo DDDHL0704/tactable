@@ -797,6 +797,7 @@ class Board3D {
     }
     if (!d.moved) {
       if (d.pick.kind === "figure") p.onSelectFigure(d.pick.id, mods);
+      else p.onSelectToken?.(d.pick.id, mods);
       return;
     }
     if (d.cell) {
