@@ -72,19 +72,19 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        var campaign = RequireIdle(transaction, id, player);
+        var campaign = RequireIdle(transaction, id, player, request.Version);
         Validate(request.Name, request.Sides);
         campaign = campaign with { Name = request.Name.Trim(), Sides = request.Sides, UpdatedAt = DateTimeOffset.UtcNow };
-        Save(transaction, campaign);
+        campaign = Save(transaction, campaign);
         transaction.Commit();
         return campaign;
     }
 
-    public void Delete(string id, Guid? player)
+    public void Delete(string id, Guid? player, int? version)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        RequireIdle(transaction, id, player);
+        RequireIdle(transaction, id, player, version);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "DELETE FROM campaigns WHERE id = $id";
@@ -97,7 +97,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        var campaign = RequireIdle(transaction, id, player);
+        var campaign = RequireIdle(transaction, id, player, request.Version);
         if (campaign.Story is not { CanRegisterSideChoices: true } story)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前没有可登记的支线任务");
         var (eligible, _) = (story with { SideChoices = null }).Available(campaign.Tasks);
@@ -110,7 +110,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             Story = story with { SideChoices = choices },
             UpdatedAt = DateTimeOffset.UtcNow
         };
-        Save(transaction, campaign);
+        campaign = Save(transaction, campaign);
         transaction.Commit();
         return campaign;
     }
@@ -119,7 +119,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        var campaign = RequireIdle(transaction, id, player);
+        var campaign = RequireIdle(transaction, id, player, request.Version);
         if (campaign.Story is not { SkippableStep: { } step } story || step.Id != request.StepId)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能跳过这个节点");
         var seat = step.ChooseBy!;
@@ -135,7 +135,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             },
             UpdatedAt = DateTimeOffset.UtcNow
         };
-        Save(transaction, campaign);
+        campaign = Save(transaction, campaign);
         transaction.Commit();
         logger.LogInformation("战役存档 {CampaignId} 座位 {Seat} 执行 {Operation} 跳过节点 {StepId}", id, seat, "story.skip", step.Id);
         return campaign;
@@ -146,7 +146,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (request.CampaignId is null)
             return null;
 
-        var campaign = RequireIdle(transaction, request.CampaignId, player);
+        var campaign = RequireIdle(transaction, request.CampaignId, player, request.Version);
         if (request.PackageId is not null && request.PackageId != campaign.PackageId)
             throw new CampaignException(StatusCodes.Status400BadRequest, "内容包与战役存档不一致");
         if (campaign.Story is { } story)
@@ -163,23 +163,34 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return campaign;
     }
 
-    public static void Attach(SqliteTransaction transaction, Campaign campaign, RoomState room)
+    public static Campaign Attach(SqliteTransaction transaction, Campaign campaign, RoomState room)
     {
         var story = campaign.Story is { } current ? current with { ActiveMissionId = room.MissionId } : null;
-        Save(transaction, campaign with { ActiveRoomId = room.RoomId, Story = story, UpdatedAt = room.UpdatedAt });
+        return Save(transaction, campaign with { ActiveRoomId = room.RoomId, Story = story, UpdatedAt = room.UpdatedAt });
     }
 
-    public CampaignStory? StoryForRoom(RoomState room) => CampaignForRoom(room)?.Story;
+    public CampaignStory? StoryForRoom(RoomState room) => room.MissionId is null ? null : CampaignForRoom(room)?.Story;
 
     public Campaign? CampaignForRoom(RoomState room)
     {
-        if (room.MissionId is null)
+        if (room.CampaignId is not { } id)
             return null;
         using var connection = database.Open();
-        return Read(connection, room.CampaignId!);
+        return Read(connection, id);
     }
 
-    public static void BindSeat(SqliteTransaction transaction, RoomState room, string seat, Guid player)
+    public int? CurrentVersion(RoomState room)
+    {
+        if (room.CampaignId is not { } id)
+            return null;
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COALESCE(json_extract(document, '$.version'), 0) FROM campaigns WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() is long version ? (int)version : room.CampaignVersion;
+    }
+
+    public static int BindSeat(SqliteTransaction transaction, RoomState room, string seat, Guid player)
     {
         var campaign = Read(transaction.Connection!, room.CampaignId!, transaction);
         if (campaign?.Story is not { } story || campaign.ActiveRoomId != room.RoomId)
@@ -187,7 +198,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (story.Players.ContainsKey(seat) || story.SeatOf(player) is not null)
             throw new CampaignException(StatusCodes.Status409Conflict, "座位已绑定");
         story.Players.Add(seat, player);
-        Save(transaction, campaign with { UpdatedAt = room.UpdatedAt });
+        return Save(transaction, campaign with { UpdatedAt = room.UpdatedAt }).Version;
     }
 
     public static void AuthorizeArchive(SqliteTransaction transaction, RoomState room, Guid? player)
@@ -196,9 +207,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             RequireParticipant(campaign, player);
     }
 
-    public static void Complete(SqliteTransaction transaction, RoomState room, CampaignSettlement? settlement)
+    public static int Complete(SqliteTransaction transaction, RoomState room, CampaignSettlement? settlement)
     {
         var campaign = Read(transaction.Connection!, room.CampaignId!, transaction);
+        if (campaign is not null && settlement is not null)
+            CheckVersion(campaign, settlement.Version, settlement.Player);
         if (campaign?.ActiveRoomId != room.RoomId)
             throw new CampaignException(StatusCodes.Status409Conflict, "战役存档的活跃房间已变更");
 
@@ -225,24 +238,32 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             };
         }
 
-        Save(transaction, campaign with
+        return Save(transaction, campaign with
         {
             ActiveRoomId = null,
             Story = story,
             UpdatedAt = task.EndedAt,
             Sides = after,
             Tasks = [.. campaign.Tasks, task]
-        });
+        }).Version;
     }
 
-    private static Campaign RequireIdle(SqliteTransaction transaction, string id, Guid? player)
+    private static Campaign RequireIdle(SqliteTransaction transaction, string id, Guid? player, int? version)
     {
         var campaign = Read(transaction.Connection!, id, transaction)
             ?? throw new CampaignException(StatusCodes.Status404NotFound, "找不到战役存档");
-        RequireParticipant(campaign, player);
+        CheckVersion(campaign, version, player);
         if (campaign.ActiveRoomId is not null)
             throw new CampaignException(StatusCodes.Status409Conflict, "战役已有进行中的任务房间");
         return campaign;
+    }
+
+    public static void CheckVersion(Campaign campaign, int? version, Guid? player)
+    {
+        RequireParticipant(campaign, player);
+        if (version is not null && version != campaign.Version)
+            throw new CampaignException(StatusCodes.Status409Conflict, "战役存档已更新，请核对最新资料",
+                CampaignView.Create(campaign, player));
     }
 
     private static void RequireParticipant(Campaign campaign, Guid? player)
@@ -261,13 +282,15 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             ? JsonSerializer.Deserialize<Campaign>(document, Database.Json) : null;
     }
 
-    private static void Save(SqliteTransaction transaction, Campaign campaign)
+    private static Campaign Save(SqliteTransaction transaction, Campaign campaign)
     {
+        campaign = campaign with { Version = checked(campaign.Version + 1) };
         using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE campaigns SET updated_at = $updatedAt, document = $document WHERE id = $id";
         BindCampaign(command, campaign);
         command.ExecuteNonQuery();
+        return campaign;
     }
 
     private static void BindCampaign(SqliteCommand command, Campaign campaign)

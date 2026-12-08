@@ -14,9 +14,6 @@ internal sealed partial class RoomService
     {
         if (!TryGetClient(connectionId, out var room, out var client))
             return new TableResult(false, "请先加入房间");
-        if (room.CampaignTaskStatus == RoomState.SettledTask)
-            return new TableResult(false, "任务已结算");
-
         var seat = room.SeatOf(client.PlayerId);
         if (seat is null)
             return new TableResult(false, "请先入座");
@@ -34,7 +31,9 @@ internal sealed partial class RoomService
         {
             type = input.Text("type");
             if (type == "campaign.settle")
-                return Settle(room, seat, input);
+                return Settle(room, seat, client.PlayerId, input);
+            if (room.CampaignTaskStatus == RoomState.SettledTask)
+                return new TableResult(false, "任务已结算");
             if (type == "undo")
             {
                 var step = history?.Last?.Value ?? throw new OperationError("没有可撤销的操作");
@@ -63,7 +62,9 @@ internal sealed partial class RoomService
         }
         catch (CampaignException exception)
         {
-            return new TableResult(false, exception.Message);
+            return exception.Latest is { } campaign
+                ? new TableResult(false, exception.Message, Code: CampaignException.VersionConflict, Campaign: campaign)
+                : new TableResult(false, exception.Message);
         }
         catch (OverflowException)
         {
@@ -205,10 +206,17 @@ internal sealed partial class RoomService
         return room with { Seq = seq, Log = log };
     }
 
-    private TableResult Settle(RoomState room, string seat, OperationInput input)
+    private TableResult Settle(RoomState room, string seat, Guid player, OperationInput input)
     {
         if (room.CampaignId is null)
             return new TableResult(false, "房间未关联战役存档");
+        var version = input.OptionalInt("campaignVersion");
+        if (room.CampaignTaskStatus == RoomState.SettledTask)
+        {
+            if (version is not null && campaigns.CampaignForRoom(room) is { } current)
+                CampaignStore.CheckVersion(current, version, player);
+            return new TableResult(false, "任务已结算");
+        }
         if (room.MissionId is not null && room.Board.Story?.ResultId is null)
             return new TableResult(false, "任务结束后才能结算");
 
@@ -236,7 +244,7 @@ internal sealed partial class RoomService
 
         const string operation = "campaign.settle";
         room = RecordOperation(room with { CampaignTaskStatus = RoomState.SettledTask }, seat, "结算战役任务");
-        room = Save(room, operation, settlement: new(sides!, input.OptionalText("notes")));
+        room = Save(room, operation, settlement: new(sides!, input.OptionalText("notes"), version, player));
         undo.Remove(room.RoomId);
         Log(room, seat, operation);
         Broadcast(room);

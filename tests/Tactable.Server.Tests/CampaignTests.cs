@@ -20,6 +20,7 @@ public sealed class CampaignTests
         {
             using var http = server.CreateClient();
             campaignId = await CreateCampaign(http);
+            Assert.Equal(0, (int)(await ReadCampaign(http, campaignId))["version"]!);
             using var wrongMode = await http.PostAsJsonAsync("/api/rooms", Room(campaignId, mode: "skirmish"), token);
             Assert.Equal(HttpStatusCode.BadRequest, wrongMode.StatusCode);
             roomId = await CreateRoom(http, campaignId);
@@ -41,17 +42,20 @@ public sealed class CampaignTests
             using var http = server.CreateClient();
             var active = await ReadCampaign(http, campaignId);
             Assert.Equal(roomId, (string?)active["activeRoomId"]);
+            Assert.Equal(1, (int)active["version"]!);
             await using var first = new TableSession(server, player);
             await using var second = new TableSession(server);
             var room = await first.Join(roomId, "小红", "p1", token);
             await second.Join(roomId, "小蓝", "p2", token);
             Assert.Equal(campaignId, room.CampaignId);
+            Assert.Equal(1, room.CampaignVersion);
             Assert.Equal("active", room.CampaignTaskStatus);
             Assert.False((await first.Do(new { type = "campaign.settle", sides = new { p1 = new { } } }, token)).Ok);
 
             var settled = await first.Apply(new { type = "campaign.settle", sides = Sides(6), notes = "运完补给" }, token);
             Assert.Equal(room.Seq + 1, settled.Seq);
             Assert.Equal("settled", settled.CampaignTaskStatus);
+            Assert.Equal(2, settled.CampaignVersion);
             Assert.Contains("结算战役任务", settled.Log[^1].Text);
             Assert.Equal("settled", (await second.View(view => view.Seq == settled.Seq, token)).CampaignTaskStatus);
             Assert.Equal("任务已结算", (await second.Do(new { type = "campaign.settle", sides = Sides(9) }, token)).Error);
@@ -71,6 +75,8 @@ public sealed class CampaignTests
             Assert.Equal("settled", room.CampaignTaskStatus);
 
             var campaign = await ReadCampaign(http, campaignId);
+            Assert.Equal(2, (int)campaign["version"]!);
+            Assert.Equal(2, room.CampaignVersion);
             Assert.Null(campaign["activeRoomId"]);
             var task = Assert.Single((JsonArray)campaign["tasks"]!)!;
             Assert.Equal("settled", (string?)task["status"]);
@@ -96,6 +102,7 @@ public sealed class CampaignTests
         using var updated = await http.PutAsJsonAsync($"/api/campaigns/{campaignId}", Update(1));
         updated.EnsureSuccessStatusCode();
         var campaign = (await updated.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal(3, (int)campaign["version"]!);
         Assert.Equal("更新后的行动", (string?)campaign["name"]);
         Assert.Equal(1, Experience(campaign["sides"]));
         Assert.Null(campaign["activeRoomId"]);
@@ -107,10 +114,22 @@ public sealed class CampaignTests
         Assert.Equal(campaignId, (string?)summary["id"]);
         Assert.False(((JsonObject)summary).ContainsKey("tasks"));
 
-        using var deleted = await http.DeleteAsync($"/api/campaigns/{campaignId}");
+        using var staleDelete = await DeleteAt(2);
+        Assert.Equal(HttpStatusCode.Conflict, staleDelete.StatusCode);
+        var conflict = (await staleDelete.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("campaign_version_conflict", (string?)conflict["code"]);
+        Assert.True(JsonNode.DeepEquals(campaign, conflict["campaign"]));
+        using var deleted = await DeleteAt(3);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         using var missing = await http.GetAsync($"/api/campaigns/{campaignId}");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        async Task<HttpResponseMessage> DeleteAt(int version)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/campaigns/{campaignId}");
+            request.Headers.IfMatch.ParseAdd($"\"{version}\"");
+            return await http.SendAsync(request);
+        }
     }
 
     private static async Task<string> CreateCampaign(HttpClient http)

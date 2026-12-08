@@ -83,5 +83,5 @@ internal sealed record CampaignStoryView(
 }
 
 internal sealed record CampaignPlayedMission(string MissionId, string? Winner, string Status);
-internal sealed record SideChoicesRequest(string[] MissionIds);
-internal sealed record SkipStoryStepRequest(string StepId);
+internal sealed record SideChoicesRequest(string[] MissionIds, int? Version = null);
+internal sealed record SkipStoryStepRequest(string StepId, int? Version = null);

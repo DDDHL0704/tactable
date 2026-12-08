@@ -1,10 +1,12 @@
+using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
 
-public sealed record RewardPreview(CampaignSides Sides, string[] Notes);
+public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CampaignVersion = null);
 
 internal static class CampaignRewards
 {
@@ -50,7 +52,7 @@ internal static class CampaignRewards
         }
 
         return new(new(new(values["p1"].ToArray(), items["p1"].ToArray()),
-            new(values["p2"].ToArray(), items["p2"].ToArray())), notes.ToArray());
+            new(values["p2"].ToArray(), items["p2"].ToArray())), notes.ToArray(), campaign.Version);
     }
 
     private static void AddValue(List<CampaignValue> values, string name, string? group, int amount)

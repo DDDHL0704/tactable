@@ -31,6 +31,14 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         using var transaction = connection.BeginTransaction();
         var campaign = CampaignStore.ForRoom(transaction, request, player);
         var state = CreateState(request, campaign, code);
+        // 碰到房间码冲突时事务回滚，存档版本和房间关联都不会留下。
+        if (campaign is not null)
+        {
+            campaign = CampaignStore.Attach(transaction, campaign, state);
+            state = state with { CampaignVersion = campaign.Version };
+            if (campaign.Story is not null)
+                state = InitializeStory(state, campaign);
+        }
         command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO rooms (id, code, snapshot) VALUES ($id, $code, $snapshot)
@@ -42,9 +50,6 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         if (command.ExecuteNonQuery() == 0)
             return null;
 
-        // 房间和活跃任务关联一起提交，防止两个请求同时开启任务。
-        if (campaign is not null)
-            CampaignStore.Attach(transaction, campaign, state);
         SaveStoryActions(transaction, state, state.InitialStoryLogs);
         transaction.Commit();
         return state;
@@ -59,12 +64,14 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         var scenario = package?.Scenarios.FirstOrDefault(item => item.Id == scenarioId);
         if (package is null || scenario is null)
             throw new CampaignException(StatusCodes.Status400BadRequest, "找不到内容包或场景");
-        var state = RoomState.Create(request, package, scenario, code, story);
-        if (story is null)
-            return state;
+        return RoomState.Create(request, package, scenario, code, story);
+    }
+
+    private static RoomState InitializeStory(RoomState state, Campaign campaign)
+    {
         try
         {
-            return StoryEngine.Initialize(state, campaign!);
+            return StoryEngine.Initialize(state, campaign);
         }
         catch (Exception exception) when (exception is OperationError or OverflowException)
         {
@@ -72,12 +79,16 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         }
     }
 
-    public void Save(RoomState state, string? operation = null, long? undoneSeq = null,
+    public RoomState Save(RoomState state, string? operation = null, long? undoneSeq = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
         IReadOnlyList<StoryLog>? storyActions = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
+        if (binding is { } bind)
+            state = state with { CampaignVersion = CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player) };
+        if (settlement is not null)
+            state = state with { CampaignVersion = CampaignStore.Complete(transaction, state, settlement) };
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE rooms SET snapshot = $snapshot WHERE id = $id";
@@ -105,11 +116,8 @@ internal sealed class RoomStore(Database database, PackageStore packages)
 
         if (storyActions is not null)
             SaveStoryActions(transaction, state, storyActions);
-        if (binding is { } bind)
-            CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player);
-        if (settlement is not null)
-            CampaignStore.Complete(transaction, state, settlement);
         transaction.Commit();
+        return state;
     }
 
     private static void SaveStoryActions(SqliteTransaction transaction, RoomState state, IReadOnlyList<StoryLog> actions)
