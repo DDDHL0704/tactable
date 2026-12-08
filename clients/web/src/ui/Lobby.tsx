@@ -3,6 +3,7 @@ import { api } from "../api/rest";
 import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { getIdentity, setNickname } from "../identity";
+import { MapThumb } from "../table/MapThumb";
 
 const modeText: Record<Mode, string> = { skirmish: "遭遇战", campaign: "战役" };
 
@@ -22,73 +23,79 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
 
   return (
     <div className="lobby">
-      <h1>tactable</h1>
-      <input
-        className="nickname"
-        placeholder="你的昵称"
-        value={nickname}
-        maxLength={16}
-        onChange={(e) => {
-          setNick(e.target.value);
-          setNickname(e.target.value.trim());
-        }}
-      />
+      <header className="lobby-head">
+        <h1>tactable</h1>
+        <input
+          className="nickname"
+          placeholder="你的昵称"
+          value={nickname}
+          maxLength={16}
+          onChange={(e) => {
+            setNick(e.target.value);
+            setNickname(e.target.value.trim());
+          }}
+        />
+      </header>
       {failure && <p className="error">{failure}</p>}
-      <section>
-        <h2>房间</h2>
-        {rooms?.length === 0 && <p className="muted">还没有房间</p>}
-        <ul className="rooms">
-          {rooms?.map((r) => (
-            <li key={r.roomId}>
-              <button className="room" onClick={() => onEnter(r.roomId)}>
-                <strong>{r.name}</strong>
-                <span className="muted">{modeText[r.mode]}</span>
-                <span className="seats">
-                  {(["p1", "p2"] as const).map((s) => (
-                    <span key={s} className={`seat ${s} ${r.seats[s].connected ? "on" : ""}`}>
-                      {r.seats[s].nickname ?? r.seats[s].label}
+      <div className="lobby-grid">
+        <div className="lobby-main">
+          <section>
+            <h2>房间</h2>
+            {rooms?.length === 0 && <p className="muted">还没有房间，从右边开一局。</p>}
+            <ul className="rooms">
+              {rooms?.map((r) => (
+                <li key={r.roomId}>
+                  <button className="room" onClick={() => onEnter(r.roomId)}>
+                    <strong>{r.name}</strong>
+                    <span className="muted">{modeText[r.mode]}</span>
+                    <span className="seats">
+                      {(["p1", "p2"] as const).map((s) => (
+                        <span key={s} className={`seat ${s} ${r.seats[s].connected ? "on" : ""}`}>
+                          {r.seats[s].nickname ?? r.seats[s].label}
+                        </span>
+                      ))}
                     </span>
-                  ))}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      {packages.length > 0 && <CreateRoom packages={packages} onCreated={onEnter} />}
-      {packages.length > 0 && (
-        <section>
-          <h2>战役</h2>
-          <ul className="packages">
-            {campaigns.map((c) => (
-              <li key={c.id}>
-                <a href={`#/campaign/${encodeURIComponent(c.id)}`}>
-                  <strong>{c.name}</strong>
-                  {c.activeRoomId && <span className="cp-live" title="任务进行中" />}
-                  <span className="muted">{packages.find((p) => p.id === c.packageId)?.name}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          <NewCampaign packages={packages} onFailure={setFailure} />
-        </section>
-      )}
-      <section>
-        <h2>内容包</h2>
-        <ul className="packages">
-          {packages.map((p) => (
-            <li key={p.id}>
-              <a href={`#/content/${encodeURIComponent(p.id)}`}>
-                <strong>{p.name}</strong>
-                <span className="muted">v{p.version}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-        <button className="ghost" onClick={() => void newPackage(packages).then((id) => (location.hash = `#/content/${encodeURIComponent(id)}`), (e) => setFailure(`新建失败：${e.message}`))}>
-          + 新建内容包
-        </button>
-      </section>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+          {packages.length > 0 && (
+            <section>
+              <h2>战役</h2>
+              <ul className="packages">
+                {campaigns.map((c) => (
+                  <li key={c.id}>
+                    <a href={`#/campaign/${encodeURIComponent(c.id)}`}>
+                      <strong>{c.name}</strong>
+                      {c.activeRoomId && <span className="cp-live" title="任务进行中" />}
+                      <span className="muted">{packages.find((p) => p.id === c.packageId)?.name}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <NewCampaign packages={packages} onFailure={setFailure} />
+            </section>
+          )}
+          <section>
+            <h2>内容包</h2>
+            <ul className="packages">
+              {packages.map((p) => (
+                <li key={p.id}>
+                  <a href={`#/content/${encodeURIComponent(p.id)}`}>
+                    <strong>{p.name}</strong>
+                    <span className="muted">v{p.version}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <button className="ghost" onClick={() => void newPackage(packages).then((id) => (location.hash = `#/content/${encodeURIComponent(id)}`), (e) => setFailure(`新建失败：${e.message}`))}>
+              + 新建内容包
+            </button>
+          </section>
+        </div>
+        {packages.length > 0 && <CreateRoom packages={packages} onCreated={onEnter} />}
+      </div>
     </div>
   );
 }
@@ -174,8 +181,11 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
     }
   };
 
+  const scenario = pkg?.scenarios.find((s) => s.id === scenarioId);
+  const map = pkg?.maps.find((m) => m.id === scenario?.mapId);
   return (
     <section className="create">
+      <div className="create-preview">{map && <MapThumb map={map} />}</div>
       <h2>新对局</h2>
       <input placeholder="对局名称" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />
       <div className="segmented">
