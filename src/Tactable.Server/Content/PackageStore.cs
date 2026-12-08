@@ -55,9 +55,11 @@ internal sealed class PackageStore(Database database)
         var scripts = (previous?.Scenarios ?? []).Where(scenario => scenario.Script is not null).ToDictionary(scenario => scenario.Id);
         PackageValidation.Require(scripts.Keys.All(id => package.Scenarios!.Any(scenario => scenario?.Id == id)),
             "含剧本的场景只能通过 ZIP 移除");
+        var editedBooks = (package.Storybooks ?? []).ToLookup(book => book?.Id);
         package = package with
         {
-            Storybooks = previous?.Storybooks ?? [],
+            Storybooks = (previous?.Storybooks ?? []).Select(book =>
+                editedBooks[book.Id].FirstOrDefault() is { } edit ? book with { Source = edit.Source } : book).ToArray(),
             Scenarios = package.Scenarios!.Select(scenario => scenario is not null && scripts.TryGetValue(scenario.Id ?? "", out var saved)
                 ? scenario with { Script = saved.Script, Tokens = saved.Tokens }
                 : scenario is null ? null! : scenario with { Script = null }).ToArray()

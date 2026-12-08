@@ -55,6 +55,45 @@ public sealed class StoryDataTests
         reimported.EnsureSuccessStatusCode();
     }
 
+    [Fact]
+    public async Task PackageSourcesRoundTripAndEmptySourcesAreOmitted()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string path = "/api/packages/story-test";
+        var package = await StoryPackage(http);
+        package["units"]![0]!["source"] = "基础补给盒";
+        package["units"]![1]!["source"] = " ";
+        package["storybooks"]![0]!["source"] = "基础补给盒";
+
+        using var imported = await Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        var visible = (await http.GetFromJsonAsync<JsonObject>(path))!;
+        Assert.Equal("基础补给盒", (string?)visible["units"]![0]!["source"]);
+        Assert.False(visible["units"]![1]!.AsObject().ContainsKey("source"));
+        Assert.Equal("基础补给盒", (string?)visible["storybooks"]![0]!["source"]);
+
+        visible["units"]![0]!["source"] = "仓库扩展";
+        visible["storybooks"]![0]!["source"] = "仓库扩展";
+        using var updated = await http.PutAsJsonAsync(path, visible);
+        updated.EnsureSuccessStatusCode();
+
+        visible = (await http.GetFromJsonAsync<JsonObject>(path))!;
+        Assert.Equal("仓库扩展", (string?)visible["units"]![0]!["source"]);
+        Assert.Equal("仓库扩展", (string?)visible["storybooks"]![0]!["source"]);
+        var stored = app.Services.GetRequiredService<PackageStore>().Get("story-test")!;
+        Assert.Equal("choose", stored.Storybooks[0].Flow?.Start);
+
+        visible["units"]![0]!["source"] = null;
+        visible["storybooks"]![0]!["source"] = "";
+        using var cleared = await http.PutAsJsonAsync(path, visible);
+        cleared.EnsureSuccessStatusCode();
+        visible = (await http.GetFromJsonAsync<JsonObject>(path))!;
+        Assert.False(visible["units"]![0]!.AsObject().ContainsKey("source"));
+        Assert.False(visible["storybooks"]![0]!.AsObject().ContainsKey("source"));
+    }
+
     [Theory]
     [InlineData("scenario")]
     [InlineData("region")]

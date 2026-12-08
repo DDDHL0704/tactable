@@ -13,6 +13,15 @@ public sealed record Storybook(
     string Id, string Name, string? NameZh, StoryText Intro, StorySides Sides,
     string? Background, StoryMission[] Missions, StoryFlow? Flow, StoryOpening? Opening)
 {
+    private readonly string? source;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Source
+    {
+        get => source;
+        init => source = string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryFlow? Flow { get; init; } = Flow;
 

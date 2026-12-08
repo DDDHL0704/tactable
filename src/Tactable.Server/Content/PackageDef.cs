@@ -39,6 +39,15 @@ public sealed record UnitDef(
     int Health, int? Strain, int Speed, string[] Defense, AttackDef Attack,
     SurgeDef[] Surges, int Cost, string? Notes)
 {
+    private readonly string? source;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Source
+    {
+        get => source;
+        init => source = string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Model { get; init; }
 
