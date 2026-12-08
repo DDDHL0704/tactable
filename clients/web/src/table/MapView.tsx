@@ -36,7 +36,7 @@ export type MapViewProps = {
 };
 
 type Drag =
-  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean }
+  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; door?: string }
   | { kind: "figure" | "token"; id: string; startX: number; startY: number; moved: boolean; cell: [number, number] | null };
 
 export function MapView(props: MapViewProps) {
@@ -101,12 +101,14 @@ export function MapView(props: MapViewProps) {
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    const target = (e.target as Element).closest("[data-figure],[data-token]");
+    const target = (e.target as Element).closest("[data-figure],[data-token],[data-door]");
     const figureId = target?.getAttribute("data-figure");
     const tokenId = target?.getAttribute("data-token");
+    // 按在门上也先当平移：拖开了照常平移，没拖动松手才算点门。
+    const door = target?.getAttribute("data-door") ?? undefined;
     if (figureId) drag.current = { kind: "figure", id: figureId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
     else if (tokenId) drag.current = { kind: "token", id: tokenId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
-    else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false };
+    else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, door };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
 
@@ -135,6 +137,7 @@ export function MapView(props: MapViewProps) {
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (d.kind === "pan") {
       if (d.moved) return;
+      if (d.door && props.onDoorToggle) return props.onDoorToggle(d.door);
       const cell = cellAt(e.clientX, e.clientY);
       if (cell) props.onCellClick(cell[0], cell[1], mods);
       else props.onSelectFigure(null, mods);
@@ -187,6 +190,7 @@ export function MapView(props: MapViewProps) {
           {(ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
           {props.reach && <Reach cells={props.reach} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
+          {props.onDoorToggle && <DoorHits map={map} />}
           {props.tokens.map((t) => (
             <TokenMark key={t.id} token={t} def={t.defId ? props.tokenDefs.get(t.defId) : undefined} faded={dragging === t.id} />
           ))}
@@ -372,6 +376,25 @@ export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
     <g pointerEvents="none">
       {shadows}
       {bodies}
+    </g>
+  );
+}
+
+/**
+ * 门的点击区：沿门画一条透明粗线，比门本身宽，好点中。画在棋子和标记物下面，压在门上的棋子照样先被点到。
+ * 有板块贴图、门的标注藏起来时也能点，和 3D 一样。
+ */
+function DoorHits({ map }: { map: MapDef }) {
+  return (
+    <g>
+      {map.edges
+        .filter((e) => e.kind === "door")
+        .map((e) => {
+          const s = edgeSegment(e.id);
+          if (!s) return null;
+          const [x1, y1, x2, y2] = s.map((v) => v * CELL);
+          return <line key={e.id} className="door-hit" data-door={e.id} x1={x1} y1={y1} x2={x2} y2={y2} />;
+        })}
     </g>
   );
 }
