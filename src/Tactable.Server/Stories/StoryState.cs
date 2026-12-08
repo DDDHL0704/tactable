@@ -1,3 +1,5 @@
+using Tactable.Server.Campaigns;
+
 namespace Tactable.Server.Stories;
 
 internal sealed record StoryState(string StorybookId, string MissionId, int MissionNo)
@@ -16,6 +18,8 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public List<StoryReveal> Events { get; init; } = [];
     public List<string> SetupNotes { get; init; } = [];
     public string? ResultId { get; set; }
+    public StoryText? Opening { get; set; }
+    public CampaignResolution? Resolution { get; set; }
 }
 
 internal sealed record StoryToken(string? Ref, string? Audience);

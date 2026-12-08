@@ -101,11 +101,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         if (campaign.Story is not { Step.Kind: "choice", Forced.Length: 0 } story)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前没有可登记的支线任务");
         var (eligible, _) = (story with { SideChoices = null }).Available(campaign.Tasks);
-        if (request.MissionIds is null || request.MissionIds.Any(id => !eligible.Contains(id)))
+        if (request.MissionIds is null || request.MissionIds.Any(string.IsNullOrWhiteSpace))
             throw new CampaignException(StatusCodes.Status400BadRequest, "含有当前不可选的支线任务");
         campaign = campaign with
         {
-            Story = story with { SideChoices = request.MissionIds.Distinct().ToArray() },
+            Story = story with { SideChoices = request.MissionIds.Intersect(eligible).ToArray() },
             UpdatedAt = DateTimeOffset.UtcNow
         };
         Save(transaction, campaign);
@@ -141,12 +141,14 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         Save(transaction, campaign with { ActiveRoomId = room.RoomId, Story = story, UpdatedAt = room.UpdatedAt });
     }
 
-    public CampaignStory? StoryForRoom(RoomState room)
+    public CampaignStory? StoryForRoom(RoomState room) => CampaignForRoom(room)?.Story;
+
+    public Campaign? CampaignForRoom(RoomState room)
     {
         if (room.MissionId is null)
             return null;
         using var connection = database.Open();
-        return Read(connection, room.CampaignId!)?.Story;
+        return Read(connection, room.CampaignId!);
     }
 
     public static void BindSeat(SqliteTransaction transaction, RoomState room, string seat, Guid player)
@@ -175,10 +177,30 @@ internal sealed class CampaignStore(Database database, PackageStore packages)
         var after = settlement?.Sides ?? campaign.Sides;
         var task = new CampaignTask(room.RoomId, room.ScenarioId, settlement is null ? "abandoned" : "settled",
             room.UpdatedAt, settlement?.Notes, campaign.Sides, after) { MissionId = room.MissionId };
+        var story = campaign.Story is { } current ? current with { ActiveMissionId = null } : null;
+        if (story is not null && settlement is not null)
+        {
+            var resolved = room.Board.Story?.Resolution
+                ?? throw new CampaignException(StatusCodes.Status409Conflict, "任务结束后才能结算");
+            task = task with
+            {
+                Winner = resolved.Winner, ResultId = room.Board.Story!.ResultId,
+                StepId = resolved.StepId, NextStepId = resolved.NextStepId, RewardPreview = resolved.RewardPreview
+            };
+            story = story with
+            {
+                StepId = resolved.NextStepId,
+                Forced = resolved.Forced,
+                SideChoices = resolved.StepId is null ? story.SideChoices : null,
+                PendingWinner = resolved.CampaignWinner,
+                CampaignWinner = resolved.NextStepId is null && resolved.Forced.Length == 0 ? resolved.CampaignWinner : null
+            };
+        }
+
         Save(transaction, campaign with
         {
             ActiveRoomId = null,
-            Story = campaign.Story is { } story ? story with { ActiveMissionId = null } : null,
+            Story = story,
             UpdatedAt = task.EndedAt,
             Sides = after,
             Tasks = [.. campaign.Tasks, task]

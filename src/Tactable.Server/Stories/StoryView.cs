@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Stories;
 
@@ -8,6 +9,8 @@ public sealed record StoryView(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryResultView? Result { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryText? Opening { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MissionScript? Script { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -20,4 +23,7 @@ public sealed record StoryView(
 
 public sealed record StoryEventView(string Id, long Seq, StoryText Title, StoryText? Text, string[] Actions);
 public sealed record StoryPending(string Id, StoryText Title, StoryText Hint);
-public sealed record StoryResultView(string Id, string? Winner, StoryText Story);
+public sealed record StoryResultView(string Id, string? Winner, StoryText Story,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? Epilogue,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? After,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RewardPreview? RewardPreview);

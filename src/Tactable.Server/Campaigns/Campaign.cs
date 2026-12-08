@@ -20,10 +20,10 @@ internal sealed record CampaignView(string Id, string Name, string PackageId, st
 
 internal sealed record CampaignSummary(string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt);
 
-internal sealed record CampaignSides(CampaignSide P1, CampaignSide P2);
-internal sealed record CampaignSide(CampaignValue[] Values, CampaignItem[] Items);
-internal sealed record CampaignValue(string Name, [property: JsonRequired] double Value, string? Group);
-internal sealed record CampaignItem(string Name, [property: JsonRequired] int Count, string? CardDefId, string? Group);
+public sealed record CampaignSides(CampaignSide P1, CampaignSide P2);
+public sealed record CampaignSide(CampaignValue[] Values, CampaignItem[] Items);
+public sealed record CampaignValue(string Name, [property: JsonRequired] double Value, string? Group);
+public sealed record CampaignItem(string Name, [property: JsonRequired] int Count, string? CardDefId, string? Group);
 
 internal sealed record CampaignTask(
     string RoomId, string ScenarioId, string Status, DateTimeOffset EndedAt, string? Notes,
@@ -33,6 +33,15 @@ internal sealed record CampaignTask(
     public string? MissionId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Winner { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResultId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StepId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NextStepId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RewardPreview? RewardPreview { get; init; }
+
 }
 
 internal sealed record CreateCampaign(
