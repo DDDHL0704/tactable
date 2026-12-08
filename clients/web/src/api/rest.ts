@@ -90,6 +90,6 @@ export const api = {
   deletePlan: (id: string) => request<void>(`/api/plans/${encodeURIComponent(id)}`, player({ method: "DELETE" })),
 };
 
-export type PrepAction = "setup" | "buy" | "sell" | "undo" | "finish" | "adjust";
+export type PrepAction = "setup" | "buy" | "sell" | "undo" | "finish" | "adjust" | "resolve-agenda";
 
 export const assetUrl = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`;

@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { CardDef, CardInstance, ContentPackage, Op, Seat, TableView, Zone } from "../api/types";
+import { useArm } from "../campaign/StoryParts";
 import { IconShuffle } from "../ui/icons";
 import { origName, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
 
 type Run = (op: Op) => Promise<unknown>;
+export type AgendaAction = "reveal" | "discard";
+type OnAgenda = (ownedCardId: string, action: AgendaAction) => void;
 type Kind = Zone["kind"];
 type Shown = Exclude<Kind, "deck">;
 
@@ -26,15 +29,21 @@ const moves: Record<Shown, { label: string; to: Kind; toTop?: boolean }[]> = {
   ],
 };
 
-/** 座位面板里的卡区：场上、手牌、牌库和弃牌堆。对手的手牌只看到牌背。 */
-export function CardArea({ view, pkg, seat, run }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run }) {
+/**
+ * 座位面板里的卡区：场上、手牌、牌库和弃牌堆。对手的手牌只看到牌背。
+ * 战役房间里每个英雄还有一个公开区（p2-hero-<英雄ID>，名字就是英雄名），按英雄分开放在团队场上区下面。
+ * onAgenda 是战役议程操作（公开、移出），只有战役房间给。
+ */
+export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run; onAgenda?: OnAgenda }) {
   const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
   const [showDiscard, setShowDiscard] = useState(false);
-  const zone = (k: Kind) => view.zones.find((z) => z.owner === seat && z.kind === k);
+  // 标准区的 ID 是“座位-类型”；英雄区也是这一方的场上区，按 ID 区分开。
+  const zone = (k: Kind) => view.zones.find((z) => z.id === `${seat}-${k}`) ?? view.zones.find((z) => z.owner === seat && z.kind === k);
   const deck = zone("deck");
   const hand = zone("hand");
   const discard = zone("discard");
   const play = zone("play");
+  const heroZones = view.zones.filter((z) => z.owner === seat && z.kind === "play" && z !== play && z.cards.length > 0);
   const mine = view.you === seat;
 
   const move = (c: CardInstance, to: Kind, toTop?: boolean) => {
@@ -53,12 +62,19 @@ export function CardArea({ view, pkg, seat, run }: { view: TableView; pkg: Conte
         onMove={move}
         onExhaust={(c) => void run({ type: "card.setExhausted", cardId: c.id, exhausted: !c.exhausted })}
         onRemove={(c) => void run({ type: "card.removeInstance", cardId: c.id })}
+        onAgenda={onAgenda}
       />
     ) : null;
 
   return (
     <div className="card-zone">
       {row("play", play)}
+      {heroZones.map((z) => (
+        <div key={z.id} className="card-hero">
+          <h5>{z.name}</h5>
+          {row("play", z)}
+        </div>
+      ))}
       {mine
         ? row("hand", hand)
         : hand &&
@@ -119,30 +135,55 @@ function CardRow(p: {
   onMove: (c: CardInstance, to: Kind, toTop?: boolean) => void;
   onExhaust: (c: CardInstance) => void;
   onRemove: (c: CardInstance) => void;
+  onAgenda?: OnAgenda;
 }) {
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
+  const { armed, press } = useArm();
+  /**
+   * 按战役持有牌摆上的议程。秘密议程只会在自己手牌里（后端不让普通操作把它挪进公开区），
+   * 所以手牌里的给“公开”，别处的就是已公开的，给“移出”（从存档里去掉）。
+   * 议程不给普通的打出、弃掉和收回：已公开的回不到手牌，手牌里的就一定还是秘密的。
+   */
+  const agendaTools = (c: CardInstance, id: string) =>
+    p.kind === "hand" ? (
+      <button onClick={() => press(`reveal:${c.id}`, () => p.onAgenda!(id, "reveal"))}>{armed === `reveal:${c.id}` ? "确认公开" : "公开"}</button>
+    ) : (
+      <>
+        {p.kind === "play" && <button onClick={() => p.onExhaust(c)}>{c.exhausted ? "复位" : "横置"}</button>}
+        <button title="从战役存档里去掉这张议程" onClick={() => press(`discard:${c.id}`, () => p.onAgenda!(id, "discard"))}>
+          {armed === `discard:${c.id}` ? "确认移出" : "移出"}
+        </button>
+      </>
+    );
   return (
     <>
       <ul className={`card-row ${p.kind}`}>
         {p.cards.map((c) => {
           const def = c.defId ? p.defs.get(c.defId) : undefined;
+          const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
           return (
             <li
               key={c.id}
-              className={c.exhausted ? `mini-card ${p.seat} exhausted` : `mini-card ${p.seat}`}
+              className={["mini-card", p.seat, c.exhausted && "exhausted", agenda && p.kind === "hand" && "secret"].filter(Boolean).join(" ")}
               onMouseEnter={(e) => def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
               onMouseLeave={() => setPeek(null)}
             >
               <CardFace def={def} />
               {p.mine && (
                 <span className="card-tools">
-                  {p.kind === "play" && <button onClick={() => p.onExhaust(c)}>{c.exhausted ? "复位" : "横置"}</button>}
-                  {moves[p.kind].map((m) => (
-                    <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
-                      {m.label}
-                    </button>
-                  ))}
-                  {p.kind === "discard" && <button onClick={() => p.onRemove(c)}>移出游戏</button>}
+                  {agenda ? (
+                    agendaTools(c, agenda)
+                  ) : (
+                    <>
+                      {p.kind === "play" && <button onClick={() => p.onExhaust(c)}>{c.exhausted ? "复位" : "横置"}</button>}
+                      {moves[p.kind].map((m) => (
+                        <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
+                          {m.label}
+                        </button>
+                      ))}
+                      {p.kind === "discard" && <button onClick={() => p.onRemove(c)}>移出游戏</button>}
+                    </>
+                  )}
                 </span>
               )}
             </li>
