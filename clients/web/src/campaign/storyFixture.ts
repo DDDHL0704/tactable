@@ -3,7 +3,7 @@
 
 import type { CampaignSides, MapDef, TableView } from "../api/types";
 import { fixturePackage, fixtureView } from "../table/fixture";
-import type { CampaignStory, MissionScript, PendingEvent, StoryEvent, Storybook, StoryState } from "./story";
+import type { CampaignStory, Objective, PendingEvent, StoryEvent, Storybook, StoryState, StoryText } from "./story";
 
 const harbor: MapDef = {
   id: "story-harbor",
@@ -54,6 +54,7 @@ storyPackage.scenarios.push(
   { id: "old-store", name: "旧仓库的补给", mapId: fixturePackage.maps[0].id },
   { id: "broken-bridge", name: "断桥", mapId: bridge.id },
   { id: "lighthouse", name: "灯塔", mapId: harbor.id },
+  { id: "fog-yard", name: "雾中货场", mapId: harbor.id },
 );
 
 const t = (text: string) => ({ text });
@@ -64,11 +65,11 @@ export const storybooks: Storybook[] = [
     name: "灰港戒严",
     intro: t("灯塔熄了三天，港口也封了三天。说是在查走私，其实谁都知道，大家在等一艘不挂旗的船。"),
     sides: { p1: { name: "守备军" }, p2: { name: "游击队" } },
-    start: "night-dock",
     missions: [
-      { id: "night-dock", scenarioId: "night-dock", kind: "story", next: { p1: "broken-bridge", p2: "broken-bridge" }, sideChoices: ["old-store"] },
+      { id: "night-dock", scenarioId: "night-dock", kind: "intro" },
       { id: "old-store", scenarioId: "old-store", kind: "side" },
-      { id: "broken-bridge", scenarioId: "broken-bridge", kind: "story", next: { p1: "lighthouse", p2: "lighthouse" } },
+      { id: "fog-yard", scenarioId: "fog-yard", kind: "side" },
+      { id: "broken-bridge", scenarioId: "broken-bridge", kind: "story" },
       { id: "lighthouse", scenarioId: "lighthouse", kind: "finale" },
     ],
   },
@@ -77,33 +78,27 @@ export const storybooks: Storybook[] = [
     name: "雪线以北",
     intro: t("测绘队的最后一封电报只有一行坐标。边防营比他们先到了那里。"),
     sides: { p1: { name: "边防营" }, p2: { name: "测绘队" } },
-    start: "night-dock",
-    missions: [{ id: "night-dock", scenarioId: "night-dock", kind: "story" }],
+    missions: [{ id: "night-dock", scenarioId: "night-dock", kind: "intro" }],
   },
   {
     id: "mine-seven",
     name: "七号矿井",
     intro: t("矿井停工那天，井下还有十一个人。"),
     sides: { p1: { name: "矿务局" }, p2: { name: "救援组" } },
-    start: "broken-bridge",
-    missions: [{ id: "broken-bridge", scenarioId: "broken-bridge", kind: "story" }],
+    missions: [{ id: "broken-bridge", scenarioId: "broken-bridge", kind: "intro" }],
   },
 ];
 
-export const scripts: Record<string, MissionScript> = {
-  "night-dock": {
-    briefing: t(
-      "雾从海面压上来，探照灯照不出十步。码头已经封了，三号仓里锁着一份船期表——那艘不挂旗的船几点靠岸，全写在上面。天亮前得有人摸进去，把它带出来。",
-    ),
-    objectives: {
-      p2: t("拿到终端里的船期表，带着它从西侧撤出地图。"),
-      p1: t("第 6 回合结束时对方还没撤出，或者对方英雄全部受伤。"),
-    },
-  },
-  "broken-bridge": {
-    briefing: t("桥炸了一半。对岸是灯塔，桥下是涨潮的河。"),
-    objectives: { p2: t("让两名英雄过桥。"), p1: t("守住桥面到第 5 回合结束。") },
-  },
+const goal = (id: string, seat: "p1" | "p2", text: string): Objective => ({ id, seat, text });
+
+const nightDock: { briefing: StoryText; objectives: Objective[] } = {
+  briefing: t(
+    "雾从海面压上来，探照灯照不出十步。码头已经封了，三号仓里锁着一份船期表——那艘不挂旗的船几点靠岸，全写在上面。天亮前得有人摸进去，把它带出来。",
+  ),
+  objectives: [
+    goal("take-schedule", "p2", "拿到终端里的船期表，带着它从西侧撤出地图。"),
+    goal("hold-dock", "p1", "第 6 回合结束时对方还没撤出，或者对方英雄全部受伤。"),
+  ],
 };
 
 export const sampleEvents: StoryEvent[] = [
@@ -113,38 +108,16 @@ export const sampleEvents: StoryEvent[] = [
     title: t("警报"),
     text: t("三号仓的门被撬开，探照灯一盏接一盏转了过来。哨塔上有人在喊：西边，西边有人！"),
     actions: ["打开 三号仓的门", "部署 突击兵 ×3 到 北侧哨塔", "威胁值 +2（5 → 7）"],
-    objectives: { p1: t("在对方撤出前击败持有船期表的英雄。") },
   },
 ];
+
+/** 警报这一批新公布的目标。 */
+export const sampleNewObjectives: Objective[] = [goal("stop-carrier", "p1", "在对方撤出前击败持有船期表的英雄。")];
 
 export const samplePending: PendingEvent[] = [
   { id: "reinforce", title: t("援兵抵达"), hint: t("英雄拿起终端标记时触发") },
   { id: "tide", title: t("涨潮"), hint: t("第 4 回合开始时，如果码头上还有棋子") },
 ];
-
-export const sampleStory: StoryState = {
-  storybookId: "grey-harbor",
-  missionId: "night-dock",
-  missionNo: 1,
-  briefing: scripts["night-dock"].briefing,
-  objectives: { p2: [scripts["night-dock"].objectives!.p2!], p1: [scripts["night-dock"].objectives!.p1!] },
-  events: sampleEvents,
-  pending: samplePending,
-  result: {
-    winner: "p2",
-    text: t("船在黎明前离了港，没靠上灰港的码头。船期表已经被带走，上面的下一站是一座灯塔。"),
-    rewards: {
-      p2: [
-        { name: "经验", value: 1, group: null },
-        { name: "资金", value: 100, group: null },
-      ],
-      p1: [
-        { name: "经验", value: 1, group: null },
-        { name: "影响力", value: 1, group: null },
-      ],
-    },
-  },
-};
 
 /** 结算前的存档资料，用来演示奖励怎么预填。 */
 export const sampleSides: CampaignSides = {
@@ -152,14 +125,61 @@ export const sampleSides: CampaignSides = {
   p2: { values: [{ name: "经验", value: 2, group: null }, { name: "资金", value: 250, group: null }], items: [{ name: "医疗包", count: 1, group: null }] },
 };
 
+/** 结算预填：存档资料加上这一关的奖励，交给结算弹窗。 */
+const previewSides: CampaignSides = {
+  p1: { values: [{ name: "经验", value: 3, group: null }, { name: "影响力", value: 4, group: null }], items: [] },
+  p2: { values: [{ name: "经验", value: 3, group: null }, { name: "资金", value: 350, group: null }], items: [{ name: "医疗包", count: 1, group: null }] },
+};
+
+export const sampleStory: StoryState = {
+  storybookId: "grey-harbor",
+  missionId: "night-dock",
+  missionNo: 1,
+  opening: t("第一夜，雾比往常来得早。"),
+  briefing: nightDock.briefing,
+  objectives: nightDock.objectives,
+  events: sampleEvents,
+  doors: [],
+  pending: samplePending,
+  setupNotes: ["北侧哨塔只放得下两名突击兵，第三名放在哨塔旁边的空格。"],
+  script: {
+    setup: { instructions: t("把两个终端标记暗面朝上，随机放在三号仓里的两个红点上。") },
+    results: [
+      { id: "escaped", winner: "p2", story: t("船在黎明前离了港。") },
+      { id: "held", winner: "p1", story: t("天亮了，码头还封着。") },
+    ],
+  },
+  result: {
+    id: "escaped",
+    winner: "p2",
+    story: t("船在黎明前离了港，没靠上灰港的码头。船期表已经被带走，上面的下一站是一座灯塔。"),
+    epilogue: t("三天后，灯塔重新亮了。亮的不是灯，是火。"),
+    after: t("下一任务前，游击队可以花信用点换装备。"),
+    rewardPreview: { sides: previewSides, notes: ["游击队选一名英雄拿走船期表（任务物品）。"] },
+  },
+};
+
 /** 打到第三个任务时的战役进程。 */
 export const sampleCampaignStory: CampaignStory = {
   storybookId: "grey-harbor",
+  active: null,
   played: [
     { missionId: "night-dock", winner: "p2", status: "settled" },
     { missionId: "old-store", winner: "p1", status: "settled" },
   ],
   next: ["broken-bridge"],
+  seats: { p1: true, p2: true },
+  you: "p1",
+  packageVersion: 1,
+  heroes: [],
+};
+
+/** 打完第一关、轮到英雄方从两个支线里选的时候。 */
+export const sampleChoiceStory: CampaignStory = {
+  ...sampleCampaignStory,
+  played: [{ missionId: "night-dock", winner: "p2", status: "settled" }],
+  next: ["old-store", "fog-yard"],
+  choicesBy: "p2",
 };
 
 const spots: Record<string, [number, number]> = { f1: [9, 1], f2: [10, 1], f3: [12, 3], f4: [11, 5], f5: [1, 4], f6: [2, 7], f7: [3, 6] };

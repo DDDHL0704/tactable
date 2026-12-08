@@ -1491,6 +1491,37 @@ button.initiative:hover {
   gap: 6px;
   flex-wrap: wrap;
 }
+/* 标记物详情：和棋子详情同一个外框，左边是标记物本身的样子。 */
+.token-inspector {
+  --seat: var(--line-2);
+  width: min(380px, 100%);
+  grid-template-columns: 52px 1fr;
+}
+.token-art {
+  width: 52px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+  background: var(--tok);
+}
+.token-art img {
+  width: 70%;
+  height: 70%;
+  object-fit: contain;
+}
+.token-art b {
+  font-size: 20px;
+  color: rgba(0, 0, 0, 0.72);
+}
+.token-interact {
+  display: flex;
+  gap: 6px;
+}
+.token-interact select {
+  flex: 1;
+  min-width: 0;
+}
 .hint {
   margin: 0;
   font-size: 11px;
@@ -2141,6 +2172,13 @@ a.button.primary {
   background: var(--bg);
   border: 1px solid var(--line-2);
   box-shadow: var(--modal-shadow);
+}
+.settle-notes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-2);
 }
 .settle-modal textarea {
   width: 100%;

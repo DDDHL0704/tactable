@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { api } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
-import { Briefing, MissionEnd, PendingEvents, RoundBanner, StoryComm } from "./StoryParts";
+import { rewardLines, storyZh } from "./story";
+import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
 
 /** 顶栏要它重新打开简报或结局时传进来；n 每次不同，同一个请求点两次也能再开。 */
 export type StoryAsk = { what: "brief" | "end"; n: number };
 
 /**
  * 战役任务房间里的仪式层，放在地图区域里：进房间的简报、每回合的横幅、剧情通讯、任务结束。
- * 只在战役模式出现；没有剧本数据时只有简报（任务名加备注）和回合横幅。指挥官的待触发事件在侧栏，见 StoryPending。
+ * 只在战役模式出现；没有剧本数据时只有简报（任务名加备注）和回合横幅。指挥官的剧本控制在侧栏，见 StoryControls。
  * “看过没有”记在本机，刷新和重连不会重放已经读过的简报和剧情。
  */
 export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg: ContentPackage; ask: StoryAsk | null; onSettle: () => void }) {
@@ -45,6 +47,14 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
     return maxSeq;
   });
   const fresh = (story?.events ?? []).filter((e) => e.seq > seen).sort((a, b) => a.seq - b.seq);
+  // 新公布的目标：没有待读通讯时一直跟着当前目标走（入座后才看得到自己的目标），
+  // 有新通讯时和那之前比，多出来的跟着这一批通讯一起念。
+  const objectiveIds = (story?.objectives ?? []).map((o) => o.id).join("\n");
+  const knownObjectives = useRef(new Set(story?.objectives.map((o) => o.id)));
+  useEffect(() => {
+    if (!fresh.length) knownObjectives.current = new Set(objectiveIds.split("\n"));
+  }, [fresh.length, objectiveIds]);
+  const newObjectives = fresh.length ? (story?.objectives ?? []).filter((o) => !knownObjectives.current.has(o.id)) : [];
   const markRead = () => {
     localStorage.setItem(seenKey, String(maxSeq));
     setSeen(maxSeq);
@@ -53,7 +63,28 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
   // 任务结束：结果出来就揭晓；关掉后从顶栏“结算任务”再打开。
   const result = story?.result ?? null;
   const [endOpen, setEndOpen] = useState(true);
-  useEffect(() => setEndOpen(true), [result?.winner]);
+  useEffect(() => setEndOpen(true), [result?.id]);
+
+  // 揭晓上的奖励：没结算时是预填比存档多出来的，结算后是这一局实际记下的变化。都要读一次存档。
+  const preview = result?.rewardPreview ?? null;
+  const [lines, setLines] = useState<RewardLines | null>(null);
+  useEffect(() => {
+    setLines(null);
+    if (!result || !view.campaignId) return;
+    let live = true;
+    api.campaign(view.campaignId).then(
+      (c) => {
+        const task = c.tasks.find((t) => t.roomId === view.roomId && t.status === "settled");
+        const [before, after] = task ? [task.before, task.after] : preview ? [c.sides, preview.sides] : [null, null];
+        if (live && before && after) setLines({ p1: rewardLines(before.p1, after.p1), p2: rewardLines(before.p2, after.p2) });
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+    // 结果、结算状态变了才重读；预填内容随结果一起来。
+  }, [result?.id, settled, view.campaignId, view.roomId]);
 
   useEffect(() => {
     if (ask?.what === "brief") setBrief(true);
@@ -74,26 +105,43 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
           scenario={scenario}
           seat={seat}
           settled={settled}
+          lines={lines}
+          notes={preview?.notes}
           campaignHref={view.campaignId ? `#/campaign/${encodeURIComponent(view.campaignId)}` : undefined}
           onSettle={onSettle}
           onClose={() => setEndOpen(false)}
         />
       )}
-      {!brief && fresh.length > 0 && <StoryComm events={fresh} book={book} seat={seat} round={view.round} onDone={markRead} />}
+      {!brief && fresh.length > 0 && <StoryComm events={fresh} objectives={newObjectives} book={book} seat={seat} round={view.round} onDone={markRead} />}
       {banner && !veil && <RoundBanner key={banner.round} book={book} seat={seat} round={banner.round} threat={banner.threat} onDone={() => setBanner(null)} />}
     </>
   );
 }
 
-/** 指挥官方的待触发事件：放在指挥官自己的侧栏里，不占地图。任务结束或结算后不再显示。 */
-export function StoryPending({ view, pkg, actions }: { view: TableView; pkg: ContentPackage; actions: TableActions }) {
+/**
+ * 指挥官方的剧本控制：放在指挥官自己的侧栏里，不占地图。
+ * 只有绑定在指挥官座位的人收到完整剧本和待触发事件；任务结束或结算后不再显示。
+ */
+export function StoryControls({ view, pkg, actions }: { view: TableView; pkg: ContentPackage; actions: TableActions }) {
   const [failure, setFailure] = useState<string | null>(null);
   const story = view.story ?? null;
-  if (view.mode !== "campaign" || view.you !== "p1" || view.campaignTaskStatus === "settled" || story?.result || !story?.pending?.length) return null;
+  if (view.mode !== "campaign" || view.you !== "p1" || view.campaignTaskStatus === "settled" || !story || story.result) return null;
   const book = pkg.storybooks?.find((b) => b.id === story.storybookId) ?? null;
-  const trigger = async (eventId: string) => {
-    const r = await actions.do({ type: "story.trigger", eventId });
-    setFailure(r.ok ? null : (r.error ?? "触发没有成功"));
+  const instructions = story.script?.setup?.instructions;
+  const notes = [...(instructions ? [storyZh(instructions)] : []), ...(story.setupNotes ?? [])];
+  const run = async (op: { type: string } & Record<string, unknown>, fallback: string) => {
+    const r = await actions.do(op);
+    setFailure(r.ok ? null : (r.error ?? fallback));
   };
-  return <PendingEvents book={book} pending={story.pending} note={failure} onTrigger={(id) => void trigger(id)} />;
+  return (
+    <StoryCommand
+      book={book}
+      notes={notes}
+      pending={story.pending ?? []}
+      results={story.script?.results ?? []}
+      note={failure}
+      onTrigger={(eventId) => void run({ type: "story.trigger", eventId }, "触发没有成功")}
+      onEnd={(resultId) => void run({ type: "story.end", resultId }, "结束没有成功")}
+    />
+  );
 }

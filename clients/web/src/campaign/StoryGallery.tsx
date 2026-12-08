@@ -6,8 +6,8 @@ import { Table, type TableActions } from "../table/Table";
 import { zhName } from "../table/labels";
 import { BookPicker, Journey } from "./StoryCampaign";
 import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
-import type { Storybook } from "./story";
-import { sampleCampaignStory, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { rewardLines, type Storybook } from "./story";
+import { sampleCampaignStory, sampleChoiceStory, sampleNewObjectives, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -15,6 +15,7 @@ import { sampleCampaignStory, sampleStory, storybooks, storyPackage, storyView }
 //   scenario  任务（默认第一个有中文名的）      u1 / u2  双方摆上桌的单位，逗号分隔
 //   e1 / e2   双方徽记的资源编号                c1 / c2  双方阵营色
 //   n1 / n2   双方名字                          bn       故事书名      bg  背景图资源编号
+//   choice=1  星图换成“英雄方从两个支线里选”的时候
 
 const SCREENS = [
   ["shelf", "选书"],
@@ -153,8 +154,8 @@ export function StoryGallery() {
       p1: { ...storyView.seats.p1, label: book.sides.p1.name },
       p2: { ...storyView.seats.p2, label: book.sides.p2.name },
     },
-    // 桌面自带的仪式层只留指挥官侧栏里的待触发，其余按样例页的选择单独摆。
-    story: ["round", "event", "play"].includes(screen) ? { ...sampleStory, briefing: null, events: [], result: null } : null,
+    // 桌面自带的仪式层只留指挥官侧栏里的剧本控制，其余按样例页的选择单独摆。
+    story: ["round", "event", "play"].includes(screen) ? { ...sampleStory, events: [], result: null } : null,
   };
   localStorage.setItem(`story-brief:${view.roomId}:${view.story?.missionId ?? view.scenarioId}`, "1");
 
@@ -162,7 +163,7 @@ export function StoryGallery() {
   const inBoard = (
     <>
       {screen === "round" && <RoundBanner book={book} seat={seat} round={3} threat={{ from: 5, to: 7 }} hold />}
-      {screen === "event" && <StoryComm events={sampleStory.events} book={book} seat={seat} round={3} onDone={() => go({ s: "play" })} />}
+      {screen === "event" && <StoryComm events={sampleStory.events} objectives={sampleNewObjectives} book={book} seat={seat} round={3} onDone={() => go({ s: "play" })} />}
     </>
   );
 
@@ -175,7 +176,13 @@ export function StoryGallery() {
               <BookPicker books={books} onPick={() => go({ s: "journey" })} onFree={() => {}} />
             </div>
           ) : (
-            <Journey book={book} progress={sampleCampaignStory} pkg={pkg} onStart={() => go({ s: "brief" })} />
+            <Journey
+              book={book}
+              progress={{ ...(q.get("choice") ? sampleChoiceStory : sampleCampaignStory), you: seat }}
+              pkg={pkg}
+              onStart={() => go({ s: "brief" })}
+              onChoices={() => {}}
+            />
           )}
         </div>
       ) : (
@@ -184,7 +191,18 @@ export function StoryGallery() {
 
       {!page && board && createPortal(inBoard, board)}
       {screen === "brief" && <Briefing book={book} story={sampleStory} scenario={scenario} map={view.map} seat={seat} onStart={() => go({ s: "round" })} />}
-      {screen === "end" && <MissionEnd result={sampleStory.result!} book={book} scenario={scenario} seat={seat} onSettle={() => {}} onClose={() => go({ s: "play" })} />}
+      {screen === "end" && (
+        <MissionEnd
+          result={sampleStory.result!}
+          book={book}
+          scenario={scenario}
+          seat={seat}
+          lines={{ p1: rewardLines(sampleSides.p1, sampleStory.result!.rewardPreview!.sides.p1), p2: rewardLines(sampleSides.p2, sampleStory.result!.rewardPreview!.sides.p2) }}
+          notes={sampleStory.result!.rewardPreview!.notes}
+          onSettle={() => {}}
+          onClose={() => go({ s: "play" })}
+        />
+      )}
 
       <nav className="story-gallery-bar">
         {SCREENS.map(([k, name]) => (

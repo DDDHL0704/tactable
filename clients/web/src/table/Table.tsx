@@ -13,13 +13,15 @@ import type {
   Result,
   Seat,
   TableView,
+  Token,
+  TokenDef,
   Tracker,
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { IconHeart, IconLayers, IconMelee, IconRanged, IconShield, IconSpeed, IconUndo } from "../ui/icons";
 import { SettleModal } from "../campaign/SettleModal";
-import { StoryLayer, StoryPending, type StoryAsk } from "../campaign/StoryLayer";
+import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { sideName } from "../campaign/story";
 import { CardArea } from "./CardArea";
 import { DicePanel } from "./DicePanel";
@@ -77,6 +79,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
   const conditions = useMemo(() => new Map(pkg.conditions.map((c) => [c.id, c])), [pkg]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tokenId, setTokenId] = useState<string | null>(null);
+  // 最近选过的自己的棋子：点标记物互动时默认用它。
+  const lastFigure = useRef<string | null>(null);
   const [reach, setReach] = useState<ReachCell[] | null>(null);
   const [measure, setMeasure] = useState<{ to: string; result: Measure } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +97,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [targeting, setTargeting] = useState<string | null>(null);
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
+  const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated).map((g) => g.id)), [view.groups]);
   const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
@@ -156,6 +162,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   };
 
   const select = (id: string | null) => {
+    if (id && view.figures.find((f) => f.id === id)?.owner === view.you) lastFigure.current = id;
+    setTokenId(null);
     setSelectedId(id);
     setReach(null);
     setMeasure(null);
@@ -183,7 +191,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     <div className="table">
       <TopBar
         view={view}
-        onSettle={view.campaignId && view.campaignTaskStatus === "active" ? () => (live.story?.result ? setStoryAsk({ what: "end", n: Date.now() }) : setSettling(true)) : undefined}
+        // 剧本任务要等有结局才能结算（后端会拒），没结局前不给这个入口；要提前收场由指挥官在侧栏“结束任务”里选结局。
+        onSettle={
+          view.campaignId && view.campaignTaskStatus === "active" && (!live.story || live.story.result)
+            ? () => (live.story?.result ? setStoryAsk({ what: "end", n: Date.now() }) : setSettling(true))
+            : undefined
+        }
         onBriefing={view.mode === "campaign" ? () => setStoryAsk({ what: "brief", n: Date.now() }) : undefined}
         locked={settled}
         me={me}
@@ -196,7 +209,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         threeD={threeD}
         onThreeD={toggle3d}
       />
-      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} story={<StoryPending view={live} pkg={pkg} actions={actions} />} />
+      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} story={<StoryControls view={live} pkg={pkg} actions={actions} />} />
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
@@ -229,7 +242,21 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             },
             onFigureDrop: (figureId, x, y) => view.you && void run({ type: "figure.move", figureId, x, y }),
             onTokenDrop: (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }),
-            onDoorToggle: view.you ? (edgeId) => void run({ type: "door.toggle", edgeId }) : undefined,
+            onSelectToken: (id, e) => {
+              const t = view.tokens.find((x) => x.id === id);
+              if (e.shiftKey && selected && t) return void measureTo({ x: t.x, y: t.y }, `(${t.x},${t.y})`);
+              setSelectedId(null);
+              setReach(null);
+              setMeasure(null);
+              setTokenId(id);
+            },
+            // 剧本把几条门边编成一扇门时整扇一起开关，剧本之外的门照旧按门边。
+            onDoorToggle: view.you
+              ? (edgeId) => {
+                  const door = live.story?.doors.find((d) => d.edgeIds.includes(edgeId));
+                  void run(door ? { type: "door.toggle", doorId: door.id } : { type: "door.toggle", edgeId });
+                }
+              : undefined,
           };
           return threeD ? (
             <Suspense fallback={null}>
@@ -248,7 +275,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {settling && live.campaignId && (
           <SettleModal
             campaignId={live.campaignId}
-            rewards={live.story?.result?.rewards}
+            preview={live.story?.result?.rewardPreview}
             seatNames={storyBook ? { p1: sideName(storyBook, "p1"), p2: sideName(storyBook, "p2") } : undefined}
             onSettle={settle}
             onClose={() => setSettling(false)}
@@ -278,6 +305,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               onClose={() => select(null)}
               onAttack={view.you ? () => setTargeting(selected.id) : undefined}
               targeting={targeting === selected.id}
+              run={run}
+            />
+          )}
+          {selectedToken && (
+            <TokenInspector
+              key={selectedToken.id}
+              token={selectedToken}
+              view={view}
+              units={units}
+              def={selectedToken.defId ? tokenDefs.get(selectedToken.defId) : undefined}
+              story={Boolean(live.story)}
+              lastFigure={lastFigure.current}
+              onClose={() => setTokenId(null)}
               run={run}
             />
           )}
@@ -627,6 +667,89 @@ function UnitCard(p: {
 
 // ---------- 选中棋子 ----------
 
+/** 剧本房间里移除标记物要说明怎么没的，剧情条件靠它区分拿走、拆掉和打爆。 */
+const REMOVE_REASONS = [
+  ["claimed", "拿取"],
+  ["disarmed", "拆除"],
+  ["destroyed", "摧毁"],
+  ["removed", "移除"],
+] as const;
+
+/** 棋子占的格子到某一格的距离（横竖斜都算一步）。 */
+const reachOf = (f: Figure, x: number, y: number) =>
+  Math.max(f.x! - x, 0, x - (f.x! + f.w - 1), f.y! - y, y - (f.y! + f.h - 1));
+
+/**
+ * 标记物详情：点地图上的标记物打开。入座的人可以翻面、移除；剧本房间里还能让自己的棋子和它互动，
+ * 默认用最近选过的棋子，没有就用离得最近的。互动合不合规矩由玩家自己判断，平台只记下来给剧情条件用。
+ */
+function TokenInspector(p: {
+  token: Token;
+  view: TableView;
+  units: Map<string, UnitDef>;
+  def: TokenDef | undefined;
+  story: boolean;
+  lastFigure: string | null;
+  onClose: () => void;
+  run: Run;
+}) {
+  const { token, view, def } = p;
+  const mine = view.you
+    ? view.figures.filter((f) => f.owner === view.you && f.x !== null && !f.defeated).sort((a, b) => reachOf(a, token.x, token.y) - reachOf(b, token.x, token.y))
+    : [];
+  const [figureId, setFigureId] = useState(() => mine.find((f) => f.id === p.lastFigure)?.id ?? mine[0]?.id ?? "");
+  const color = token.color ?? def?.color ?? "#aaa";
+  const name = def && token.faceUp ? zhName(def) : token.label;
+  const remove = (reason?: string) => void p.run({ type: "token.remove", tokenId: token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
+  return (
+    <section className="inspector token-inspector">
+      <span className="token-art" style={{ ["--tok" as string]: color }}>
+        {def?.image && token.faceUp ? <img src={assetUrl(def.image)} alt="" draggable={false} /> : <b>{token.faceUp ? name.slice(0, 1) : "?"}</b>}
+      </span>
+      <div className="inspector-body">
+        <header>
+          <strong title={def && token.faceUp ? origName(def) : undefined}>{name}</strong>
+          <button className="close" onClick={p.onClose} title="关闭">
+            ×
+          </button>
+        </header>
+        {view.you && p.story && mine.length > 0 && (
+          <div className="token-interact">
+            <select value={figureId} onChange={(e) => setFigureId(e.target.value)}>
+              {mine.map((f) => {
+                const d = reachOf(f, token.x, token.y);
+                return (
+                  <option key={f.id} value={f.id}>
+                    {figureName(f, p.units)}
+                    {d > 1 ? `（${d} 格外）` : ""}
+                  </option>
+                );
+              })}
+            </select>
+            <button className="primary" disabled={!figureId} onClick={() => void p.run({ type: "token.interact", tokenId: token.id, figureId })}>
+              互动
+            </button>
+          </div>
+        )}
+        {view.you && (
+          <div className="actions">
+            <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>翻面</button>
+            {p.story ? (
+              REMOVE_REASONS.map(([reason, text]) => (
+                <button key={reason} onClick={() => remove(reason)}>
+                  {text}
+                </button>
+              ))
+            ) : (
+              <button onClick={() => remove()}>移除</button>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function Inspector(p: {
   figure: Figure;
   view: TableView;
@@ -789,7 +912,8 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
   const items = useMemo(
     () =>
       [
-        ...view.log.map((l) => ({ at: Date.parse(l.at), node: <li key={`l${l.seq}`} className={[l.seat ?? "", l.undone ? "undone" : ""].join(" ")}>{l.text}</li> })),
+        // 剧本动作和触发它的操作共用一个 seq（同一批），所以 key 要带上位置。
+        ...view.log.map((l, i) => ({ at: Date.parse(l.at), node: <li key={`l${l.seq}-${i}`} className={[l.seat ?? "", l.undone ? "undone" : ""].join(" ")}>{l.text}</li> })),
         ...view.chat.map((c, i) => ({
           at: Date.parse(c.at),
           node: (

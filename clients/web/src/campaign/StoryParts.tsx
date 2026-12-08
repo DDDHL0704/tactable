@@ -3,24 +3,40 @@
 //
 // 样式是一套通用的科幻军事风格，按“谁在看”换皮：指挥官方冷灰、黑、红，规整；英雄方暖橙、沙色、旧化。
 // 阵营颜色、徽记、背景图来自内容包（故事书的 sides / background），没有时用默认色、不画徽记。
+// 数据形状见 story.ts（CONTRACT 第 11 节）。
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
-import type { CampaignValue, MapDef, ScenarioDef, Seat } from "../api/types";
+import type { MapDef, ScenarioDef, Seat } from "../api/types";
 import { MapThumb } from "../table/MapThumb";
 import { origName, zhName } from "../table/labels";
-import { bookName, cn, sideName, storyOrig, storyZh, type MissionResult, type PendingEvent, type StoryEvent, type Storybook, type StoryState, type StoryText } from "./story";
+import {
+  bookName,
+  cn,
+  sideName,
+  storyOrig,
+  storyZh,
+  type MissionResult,
+  type MissionScript,
+  type Objective,
+  type PendingEvent,
+  type StoryEvent,
+  type Storybook,
+  type StoryState,
+  type StoryText,
+} from "./story";
 import "./story.css";
 
-/** 换皮用的类名和变量：阵营色、背景图。旁观按英雄方显示。 */
+/** 换皮用的类名和变量：阵营色、背景图（先用这一方自己的，没有再用书的公共背景）。旁观按英雄方显示。 */
 export function skin(book: Storybook | null | undefined, seat: Seat | null, extra = ""): { className: string; style: CSSProperties } {
   const style: Record<string, string> = {};
   const c1 = book?.sides.p1.color?.trim();
   const c2 = book?.sides.p2.color?.trim();
   if (c1) style["--side-p1"] = c1;
   if (c2) style["--side-p2"] = c2;
-  if (book?.background) style["--story-bg"] = `url("${assetUrl(book.background)}")`;
+  const bg = (seat && book?.sides[seat].background) || book?.background;
+  if (bg) style["--story-bg"] = `url("${assetUrl(bg)}")`;
   return { className: `story-skin skin-${seat ?? "p2"} ${extra}`.trim(), style: style as CSSProperties };
 }
 
@@ -73,7 +89,8 @@ export function Briefing(props: { book?: Storybook | null; story?: StoryState | 
   useEsc(onStart);
   const no = story?.missionNo;
   const text = story?.briefing ? storyZh(story.briefing) : scenario?.notes?.trim();
-  const objectives = sidesFor(seat).filter((s) => story?.objectives[s]?.length);
+  const objectivesOf = (o: Seat) => story?.objectives.filter((x) => x.seat === o) ?? [];
+  const objectives = sidesFor(seat).filter((o) => objectivesOf(o).length);
   const s = skin(book, seat, "story-veil brief-veil");
   return toBody(
     <div className={s.className} style={s.style}>
@@ -99,6 +116,7 @@ export function Briefing(props: { book?: Storybook | null; story?: StoryState | 
             </figure>
           )}
           <div className="brief-copy">
+            {story?.opening && <Paras className="brief-text brief-opening" text={storyZh(story.opening)} />}
             {text && <Paras className="brief-text" text={text} />}
             {objectives.length > 0 && (
               <section className="brief-objs">
@@ -108,8 +126,8 @@ export function Briefing(props: { book?: Storybook | null; story?: StoryState | 
                       <Emblem book={book} seat={o} className="mini-emblem" />
                       {sideName(book, o)}
                     </h2>
-                    {story!.objectives[o]!.map((t, i) => (
-                      <p key={i}>
+                    {objectivesOf(o).map((t) => (
+                      <p key={t.id}>
                         <St t={t} />
                       </p>
                     ))}
@@ -149,16 +167,17 @@ export function RoundBanner(props: { book?: Storybook | null; seat: Seat | null;
 
 /**
  * 剧情通讯：从地图右上角弹出，不挡战场中间。一次触发可能连着几条，逐条读。
- * 剧情文字下面列出平台这次自动做了什么，新公布的目标单独列出来。
+ * 剧情文字下面列出平台这次自动做了什么；这一批新公布的目标放在最后一条下面。
  */
-export function StoryComm(props: { events: StoryEvent[]; book?: Storybook | null; seat: Seat | null; round: number; onDone: () => void }) {
+export function StoryComm(props: { events: StoryEvent[]; objectives?: Objective[]; book?: Storybook | null; seat: Seat | null; round: number; onDone: () => void }) {
   const { events, book, seat, round, onDone } = props;
   const [i, setI] = useState(0);
   useEsc(onDone);
   const e = events[Math.min(i, events.length - 1)];
   if (!e) return null;
   const last = i >= events.length - 1;
-  const objectives = sidesFor(seat).filter((o) => e.objectives?.[o]);
+  const fresh = last ? (props.objectives ?? []) : [];
+  const objectives = sidesFor(seat).flatMap((o) => fresh.filter((x) => x.seat === o));
   const s = skin(book, seat, "story-comm sk-panel");
   return (
     <aside key={e.id} className={s.className} style={s.style} role="dialog" aria-labelledby="comm-title">
@@ -178,7 +197,7 @@ export function StoryComm(props: { events: StoryEvent[]; book?: Storybook | null
       <h2 id="comm-title">
         <St t={e.title} />
       </h2>
-      <Paras className="comm-text" text={storyZh(e.text)} />
+      {e.text && <Paras className="comm-text" text={storyZh(e.text)} />}
       {e.actions.length > 0 && (
         <ul className="comm-actions">
           {e.actions.map((a, k) => (
@@ -187,9 +206,9 @@ export function StoryComm(props: { events: StoryEvent[]; book?: Storybook | null
         </ul>
       )}
       {objectives.map((o) => (
-        <p key={o} className={`comm-obj side-${o}`}>
-          <b>{sideName(book, o)}新目标</b>
-          <St t={e.objectives![o]!} />
+        <p key={o.id} className={`comm-obj side-${o.seat}`}>
+          <b>{sideName(book, o.seat)}新目标</b>
+          <St t={o} />
         </p>
       ))}
       <footer className="comm-foot">
@@ -201,60 +220,122 @@ export function StoryComm(props: { events: StoryEvent[]; book?: Storybook | null
   );
 }
 
-/**
- * 指挥官方才看得到：平台判断不了的事件，条件满足时点一下触发。
- * 触发后剧情会公开给对方，撤销也收不回已经读到的文字，所以点两下才生效。
- */
-export function PendingEvents({ book, pending, note, onTrigger }: { book?: Storybook | null; pending: PendingEvent[]; note?: string | null; onTrigger: (id: string) => void }) {
+/** 两下确认：第一下变成“确认…”，3 秒内再点才生效。 */
+function useArm() {
   const [armed, setArmed] = useState<string | null>(null);
   useEffect(() => {
     if (!armed) return;
     const t = setTimeout(() => setArmed(null), 3000);
     return () => clearTimeout(t);
   }, [armed]);
-  if (pending.length === 0) return null;
+  const press = (id: string, go: () => void) => {
+    if (armed !== id) return setArmed(id);
+    setArmed(null);
+    go();
+  };
+  return { armed, press };
+}
+
+/** 一段剧情文字的第一句，列表里当摘要用。 */
+const firstLine = (t: StoryText) => storyZh(t).split(/\n+/)[0];
+
+/**
+ * 指挥官方才看得到的剧本控制，放在指挥官自己的侧栏里：
+ * 开局摆不下要手动处理的提示、平台判断不了要点一下的事件、人工裁定结束任务。
+ * 触发和结束都会公开给对方，撤销也收不回已经读到的文字，所以点两下才生效。
+ */
+export function StoryCommand(props: {
+  book?: Storybook | null;
+  notes: string[];
+  pending: PendingEvent[];
+  results: MissionScript["results"];
+  note?: string | null;
+  onTrigger: (eventId: string) => void;
+  onEnd: (resultId: string) => void;
+}) {
+  const { book, notes, pending, results, note, onTrigger, onEnd } = props;
+  const { armed, press } = useArm();
+  if (!notes.length && !pending.length && !results.length) return null;
   const s = skin(book, "p1", "story-pending sk-panel");
   return (
     <section className={s.className} style={s.style}>
-      <h3>待触发</h3>
-      <ul>
-        {pending.map((p) => (
-          <li key={p.id}>
-            <div>
-              <b>
-                <St t={p.title} />
-              </b>
-              <span>
-                <St t={p.hint} />
-              </span>
-            </div>
-            <button
-              className={armed === p.id ? "armed" : undefined}
-              onClick={() => {
-                if (armed !== p.id) return setArmed(p.id);
-                setArmed(null);
-                onTrigger(p.id);
-              }}
-            >
-              {armed === p.id ? "确认触发" : "触发"}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {notes.length > 0 && (
+        <div className="sp-notes">
+          <h3>开局</h3>
+          {notes.map((n, i) => (
+            <p key={i}>{n}</p>
+          ))}
+        </div>
+      )}
+      {pending.length > 0 && (
+        <div>
+          <h3>待触发</h3>
+          <ul>
+            {pending.map((p) => (
+              <li key={p.id}>
+                <div>
+                  <b>
+                    <St t={p.title} />
+                  </b>
+                  <span>
+                    <St t={p.hint} />
+                  </span>
+                </div>
+                <button className={armed === `e:${p.id}` ? "armed" : undefined} onClick={() => press(`e:${p.id}`, () => onTrigger(p.id))}>
+                  {armed === `e:${p.id}` ? "确认触发" : "触发"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {results.length > 0 && (
+        <details className="sp-end">
+          <summary>结束任务</summary>
+          <ul>
+            {results.map((r) => (
+              <li key={r.id} className={r.winner ? `side-${r.winner}` : undefined}>
+                <div>
+                  <b>{r.winner ? `${sideName(book, r.winner)}胜` : "共同结局"}</b>
+                  <span title={storyOrig(r.story)}>{firstLine(r.story)}</span>
+                </div>
+                <button className={armed === `r:${r.id}` ? "armed" : undefined} onClick={() => press(`r:${r.id}`, () => onEnd(r.id))}>
+                  {armed === `r:${r.id}` ? "确认结束" : "结束"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {note && <p className="error">{note}</p>}
     </section>
   );
 }
 
-const valueText = (v: CampaignValue) => `${v.value > 0 ? "+" : ""}${v.value}`;
+export type RewardLines = Record<Seat, { label: string; delta: string }[]>;
 
-/** 任务结束：胜方徽记落定、结局文字、双方奖励。奖励在结算弹窗里预填，双方还能再改。 */
-export function MissionEnd(props: { result: MissionResult; book?: Storybook | null; scenario?: ScenarioDef; seat: Seat | null; settled?: boolean; onSettle: () => void; onClose: () => void; campaignHref?: string }) {
-  const { result, book, scenario, seat, settled, onSettle, onClose, campaignHref } = props;
+/**
+ * 任务结束：胜方徽记落定、结局和尾声、双方奖励。
+ * 奖励是结算预填比存档多出来的部分（已结算的看实际记下的变化）；预填在结算弹窗里双方还能再改。
+ * 没有单一胜方时（共同结局）不落徽记，标题写“任务结束”。
+ */
+export function MissionEnd(props: {
+  result: MissionResult;
+  book?: Storybook | null;
+  scenario?: ScenarioDef;
+  seat: Seat | null;
+  settled?: boolean;
+  lines?: RewardLines | null;
+  notes?: string[] | null;
+  onSettle: () => void;
+  onClose: () => void;
+  campaignHref?: string;
+}) {
+  const { result, book, scenario, seat, settled, lines, notes, onSettle, onClose, campaignHref } = props;
   useEsc(onClose);
   const w = result.winner;
-  const s = skin(book, seat, `story-veil end-veil win-${w}`);
-  const emblem = book?.sides[w].emblem;
+  const s = skin(book, seat, `story-veil end-veil win-${w ?? "none"}`);
+  const emblem = w ? book?.sides[w].emblem : null;
   return toBody(
     <div className={s.className} style={s.style}>
       <article className="mission-end sk-panel" role="dialog" aria-labelledby="me-verdict">
@@ -263,31 +344,42 @@ export function MissionEnd(props: { result: MissionResult; book?: Storybook | nu
         </div>
         {scenario && <p className="me-mission">{zhName(scenario)}</p>}
         <h1 id="me-verdict" className="me-verdict">
-          {sideName(book, w)}胜利
+          {w ? `${sideName(book, w)}胜利` : "任务结束"}
         </h1>
-        <Paras className="me-text" text={storyZh(result.text)} />
-        <section className="me-rewards">
-          {sidesFor(seat).map((o) => (
-            <div key={o} className={`me-side side-${o}`}>
-              <h2>
-                <Emblem book={book} seat={o} className="mini-emblem" />
-                {sideName(book, o)}
-              </h2>
-              {result.rewards[o]?.length ? (
-                <ul>
-                  {result.rewards[o].map((v, i) => (
-                    <li key={i}>
-                      <span>{v.group ? `${v.group} ${v.name}` : v.name}</span>
-                      <b>{valueText(v)}</b>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="me-none">没有奖励</p>
-              )}
-            </div>
-          ))}
-        </section>
+        <Paras className="me-text" text={storyZh(result.story)} />
+        {result.epilogue && <Paras className="me-text me-epilogue" text={storyZh(result.epilogue)} />}
+        {lines && (
+          <section className="me-rewards">
+            {sidesFor(seat).map((o) => (
+              <div key={o} className={`me-side side-${o}`}>
+                <h2>
+                  <Emblem book={book} seat={o} className="mini-emblem" />
+                  {sideName(book, o)}
+                </h2>
+                {lines[o].length ? (
+                  <ul>
+                    {lines[o].map((v, i) => (
+                      <li key={i}>
+                        <span>{v.label}</span>
+                        <b>{v.delta}</b>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="me-none">没有奖励</p>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
+        {result.after && <Paras className="me-text me-after" text={storyZh(result.after)} />}
+        {!settled && notes && notes.length > 0 && (
+          <ul className="me-notes">
+            {notes.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        )}
         <footer className="me-foot">
           <button className="story-quiet" onClick={onClose}>
             看看桌面
