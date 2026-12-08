@@ -231,6 +231,112 @@ public sealed class StoryMapStageTests
         Assert.All(undone.Log.Where(entry => entry.Seq == switched.Seq), entry => Assert.True(entry.Undone));
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[0]")]
+    [InlineData("[0,1,2]")]
+    [InlineData("[0,1.5]")]
+    [InlineData("[0,\"1\"]")]
+    public async Task ImportRejectsInvalidOffsets(string offset)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        SetOffset(package, offset);
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("map.switch.offset", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwitchOffsetsDefaultLandingsAndHonorsExplicitMoves(bool overrideLanding)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        SetOffset(package, "[1,-1]");
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var initial = await officer.Join(roomId, "守卫", "p1", cancellation);
+        var action = initial.Story!.Script!.Events.Single(item => item.Id == "reveal").Actions![0];
+        Assert.Equal(new[] { 1, -1 }, action.Offset.EnumerateArray().Select(value => value.GetInt32()));
+
+        var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
+        var figureId = Assert.Single(group.Figures).Id;
+        var before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
+        var switched = await officer.Apply(overrideLanding ? new
+        {
+            type = "story.trigger",
+            eventId = "reveal",
+            mapMoves = new
+            {
+                seq = before.Seq,
+                figures = new[] { new { figureId, cell = new[] { 0, 1 } } },
+                tokens = new[] { new { tokenId = before.Tokens[0].Id, cell = (int[]?)null } }
+            }
+        } : (object)new { type = "story.trigger", eventId = "reveal" }, cancellation);
+
+        Assert.Equal(overrideLanding ? (0, 1) : (2, 2), Position(switched, figureId));
+        if (overrideLanding)
+            Assert.DoesNotContain(switched.Tokens, token => token.Id == before.Tokens[0].Id);
+        else
+            Assert.Contains(before.Tokens[0] with { X = 6, Y = 1 }, switched.Tokens);
+        Assert.Contains(before.Tokens[1] with { X = 8, Y = 5 }, switched.Tokens);
+        Assert.Contains(switched.Tokens, token => token.X == 8 && token.Y == 0);
+        Assert.Contains(switched.Log, entry => entry.Seq == switched.Seq && entry.Text == "切换到地图「东侧货仓」");
+
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        Assert.Equal("initial", undone.Story?.MapStageId);
+        Assert.Equal(Position(before, figureId), Position(undone, figureId));
+        Assert.Equal(before.Tokens, undone.Tokens);
+    }
+
+    [Theory]
+    [InlineData("[2,0]", 5)]
+    [InlineData("[1,-1]", 6)]
+    [InlineData("[2147483647,0]", 5)]
+    public async Task InvalidOffsetLandingRollsBackTheWholeSwitch(string offset, int tokenX)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        SetOffset(package, offset);
+        package["scenarios"]![0]!["tokens"]![0]!["x"] = tokenX;
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        await officer.Join(roomId, "守卫", "p1", cancellation);
+        var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
+        var figureId = Assert.Single(group.Figures).Id;
+        var before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
+
+        var failed = await officer.Do(new { type = "story.trigger", eventId = "reveal" }, cancellation);
+        Assert.False(failed.Ok);
+        Assert.Equal("有棋子或标记物在新地图外，请指定位置或收起", failed.Error);
+        await using var rejoined = new TableSession(app, officer.PlayerId);
+        var after = await rejoined.Connect(roomId, "守卫", cancellation);
+        Assert.Equal(before.Seq, after.Seq);
+        Assert.Equal("initial", after.Story?.MapStageId);
+        Assert.Equal(before.Map.Id, after.Map.Id);
+        Assert.Equal(Position(before, figureId), Position(after, figureId));
+        Assert.Equal(before.Tokens, after.Tokens);
+        Assert.Equal(before.Log, after.Log);
+    }
+
+    private static void SetOffset(JsonObject package, string offset) =>
+        package["scenarios"]![0]!["script"]!["events"]![2]!["actions"]![0]!["offset"] = JsonNode.Parse(offset);
+
     [Fact]
     public async Task HeroOnlyReceivesTheRevealedStageAndReconnectAndRestartKeepIt()
     {
@@ -384,7 +490,7 @@ public sealed class StoryMapStageTests
                 "actions":[{"type":"map.switch","stageId":"east-storage"},
                   {"type":"token.place","ref":"east-crate","defId":"crate","x":8,"y":0}]},
               {"id":"return","name":"返回入口","mode":"manual","when":{"type":"mapStage","stageId":"east-storage"},
-                "hint":{"text":"确认返回"},"actions":[{"type":"map.switch","stageId":"initial","reset":true}]},
+                "hint":{"text":"确认返回"},"actions":[{"type":"map.switch","stageId":"initial","reset":true,"offset":[1,1]}]},
               {"id":"arrival","name":"货仓就绪","when":{"type":"mapStage","stageId":"east-storage"},
                 "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]},
               {"id":"wrong-entry","name":"误判进入","when":{"type":"figure","selector":{"unitDefId":"p1-unit-4"},

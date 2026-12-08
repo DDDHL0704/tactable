@@ -192,6 +192,8 @@ internal static class StoryValidation
                 {
                     Require(item.Mode == "manual" && transition.StageId is not null && stages.ContainsKey(transition.StageId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 必须手动切换到已定义的地图阶段");
+                    Require(ValidOffset(transition.Offset),
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.offset 必须是两个整数");
                     ValidateActions(item.Actions[1..], [stages[transition.StageId!]], $"事件 {item.Id}");
                 }
                 else
@@ -321,6 +323,10 @@ internal static class StoryValidation
             "mission.end" => Has(results, action.ResultId),
             _ => false
         };
+
+        private static bool ValidOffset(JsonElement offset) => offset.ValueKind == JsonValueKind.Undefined
+            || offset.ValueKind == JsonValueKind.Array && offset.GetArrayLength() == 2
+            && offset.EnumerateArray().All(value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _));
 
         private bool ValidAmount(JsonElement amount) => amount.ValueKind switch
         {
