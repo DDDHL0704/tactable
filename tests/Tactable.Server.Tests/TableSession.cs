@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Threading.Channels;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Tactable.Server.Table;
 
@@ -10,7 +11,7 @@ internal sealed class TableSession : IAsyncDisposable
     private readonly HubConnection connection;
     private readonly Channel<TableView> views = Channel.CreateUnbounded<TableView>();
 
-    public TableSession(TactableApp app, string? playerId = null)
+    public TableSession(WebApplicationFactory<Program> app, string? playerId = null)
     {
         PlayerId = playerId ?? Guid.NewGuid().ToString();
         connection = TableClient.ConnectTo(app);

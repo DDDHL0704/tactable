@@ -14,10 +14,10 @@ internal sealed partial class RoomService
         var figure = room.Board.Figures.FirstOrDefault(figure => figure.Id == figureId);
         if (figure is not { W: 1, H: 1 } || mp < 0
             || !StoryVisibility.CanSeeGroup(room.Board, figure.GroupId, room.SeatOf(client.PlayerId)))
-            return Task.FromResult(new ReachView([]));
+            return new ReachView([]);
 
         var geometry = TableGeometry.For(room.Board, room.Package.Settings?.Geometry);
-        return Task.FromResult(new ReachView(geometry.Reach(figureId, mp)));
+        return new ReachView(geometry.Reach(figureId, mp));
     });
 
     public Task<MeasureResult> QueryMeasure(string connectionId, JsonElement from, JsonElement to) => Locked(() =>
@@ -31,7 +31,7 @@ internal sealed partial class RoomService
             var start = TableGeometry.Target(room.Board, from, seat);
             var end = TableGeometry.Target(room.Board, to, seat);
             var geometry = TableGeometry.For(room.Board, room.Package.Settings?.Geometry);
-            return Task.FromResult(geometry.Measure(start, end));
+            return geometry.Measure(start, end);
         }
         catch (OperationError exception)
         {
