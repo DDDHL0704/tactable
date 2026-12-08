@@ -45,14 +45,14 @@ export const api = {
     });
   },
   rooms: () => request<RoomSummary[]>("/api/rooms"),
-  createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string }) =>
+  createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string; missionId?: string }) =>
     request<{ roomId: string; code: string }>("/api/rooms", json(body)),
   archiveRoom: (roomId: string) =>
     fetch(`/api/rooms/${encodeURIComponent(roomId)}/archive`, { method: "POST" }).then(() => undefined),
 
   campaigns: () => request<CampaignSummary[]>("/api/campaigns"),
   campaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`),
-  createCampaign: (body: { name: string; packageId: string; sides: CampaignSides }) => request<Campaign>("/api/campaigns", json(body)),
+  createCampaign: (body: { name: string; packageId: string; sides: CampaignSides; storybookId?: string }) => request<Campaign>("/api/campaigns", json(body)),
   saveCampaign: (id: string, body: { name: string; sides: CampaignSides }) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, json(body, "PUT")),
   deleteCampaign: (id: string) => request<void>(`/api/campaigns/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
