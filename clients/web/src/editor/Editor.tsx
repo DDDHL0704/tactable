@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, assetUrl } from "../api/rest";
 import type { CardDef, ConditionDef, ContentPackage, DieDef, DieFace, MapDef, ScenarioDef, Seat, TileDef, TokenDef, UnitDef } from "../api/types";
 import { IconHeart, IconMelee, IconRanged, IconShield, IconSpeed } from "../ui/icons";
-import { DicePicker, ImageBox, Num, Row, Seg } from "./fields";
+import { origName, zhName } from "../table/labels";
+import { DicePicker, ImageBox, Num, Row, Seg, ZhInput } from "./fields";
 import { baseName, filesFromDrop, filesFromInput, imageSize, newId } from "./importFiles";
 import { MapEditor } from "./MapEditor";
 import { ScenarioEditor } from "./ScenarioEditor";
@@ -132,6 +133,7 @@ export function Editor({ packageId }: { packageId: string }) {
           ←
         </a>
         <input className="ed-name" value={pkg.name} onChange={(e) => setPkg({ ...pkg, name: e.target.value })} />
+        <ZhInput className="ed-name zh" value={pkg.nameZh} onChange={(v) => setPkg({ ...pkg, nameZh: v })} />
         <nav className="ed-tabs">
           {tabs.map(([t, label]) => (
             <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
@@ -183,7 +185,7 @@ type Common = {
 
 // ---------- 通用的列表加详情 ----------
 
-type Item = { id: string; name: string };
+type Item = { id: string; name: string; nameZh?: string | null };
 
 function Pane<T extends Item>(p: {
   items: T[];
@@ -255,7 +257,9 @@ function Pane<T extends Item>(p: {
             <li key={it.id}>
               <button className={it === current ? "ed-item on" : "ed-item"} onClick={() => p.onSelect(it.id)}>
                 {p.thumb(it)}
-                <span className="ed-item-name">{it.name}</span>
+                <span className="ed-item-name" title={origName(it)}>
+                  {zhName(it)}
+                </span>
                 {p.meta && <span className="ed-item-meta">{p.meta(it)}</span>}
               </button>
             </li>
@@ -326,7 +330,7 @@ function UnitsTab(c: Common) {
       selectedId={c.selectedId}
       onSelect={c.onSelect}
       head={<SideFilter value={side} onChange={setSide} />}
-      thumb={(u) => <Thumb assetId={u.image} glyph={u.name} color={seatColor(u.side)} />}
+      thumb={(u) => <Thumb assetId={u.image} glyph={zhName(u)} color={seatColor(u.side)} />}
       meta={(u) => <i className="ed-dot" style={{ background: seatColor(u.side) }} />}
       onImport={(files) => void c.runImport("units", "units", files, make)}
       onAdd={() => {
@@ -343,6 +347,7 @@ function UnitsTab(c: Common) {
             <ImageBox assetId={u.image} aspect="5 / 7" onReplace={async (f) => set({ image: await c.upload(f) })} />
             <div className="ed-fields">
               <input className="ed-title" value={u.name} onChange={(e) => set({ name: e.target.value })} />
+              <ZhInput value={u.nameZh} onChange={(v) => set({ nameZh: v })} />
               <Seg value={u.side ?? "p1"} onChange={(v) => set({ side: v })} options={[["p1", seatName.p1], ["p2", seatName.p2]]} />
               <div className="ed-stats">
                 <label title="生命">
@@ -389,6 +394,7 @@ function UnitsTab(c: Common) {
                           <Num value={s.pierce ?? 0} onChange={(v) => setS({ pierce: v })} />
                         </label>
                         <input placeholder="其他效果" value={s.text ?? ""} onChange={(e) => setS({ text: e.target.value || null })} />
+                        <ZhInput className="" placeholder="中文" value={s.textZh} onChange={(v) => setS({ textZh: v })} />
                         <button className="close" onClick={() => set({ surges: (u.surges ?? []).filter((_, j) => j !== i) })}>
                           ×
                         </button>
@@ -400,6 +406,7 @@ function UnitsTab(c: Common) {
                   </button>
                 </div>
               </Row>
+              <ZhInput area placeholder="中文能力说明（放大预览里显示）" value={u.textZh} onChange={(v) => set({ textZh: v })} />
               <textarea placeholder="备注" rows={3} value={u.notes ?? ""} onChange={(e) => set({ notes: e.target.value })} />
             </div>
           </div>
@@ -422,7 +429,7 @@ function CardsTab(c: Common) {
       selectedId={c.selectedId}
       onSelect={c.onSelect}
       head={<SideFilter value={side} onChange={setSide} />}
-      thumb={(x) => <Thumb assetId={x.image} glyph={x.name} color={seatColor(x.side)} />}
+      thumb={(x) => <Thumb assetId={x.image} glyph={zhName(x)} color={seatColor(x.side)} />}
       meta={(x) => x.deck}
       onImport={(files) => void c.runImport("cards", "cards", files, make)}
       onAdd={() => {
@@ -439,6 +446,7 @@ function CardsTab(c: Common) {
             <ImageBox assetId={x.image} aspect="5 / 7" onReplace={async (f) => set({ image: await c.upload(f) })} />
             <div className="ed-fields">
               <input className="ed-title" value={x.name} onChange={(e) => set({ name: e.target.value })} />
+              <ZhInput value={x.nameZh} onChange={(v) => set({ nameZh: v })} />
               <Seg value={x.side ?? null} onChange={(v) => set({ side: v })} options={[[null, "通用"], ["p1", seatName.p1], ["p2", seatName.p2]]} />
               <Row label="牌堆">
                 <input list="ed-decks" value={x.deck} onChange={(e) => set({ deck: e.target.value })} />
@@ -452,6 +460,7 @@ function CardsTab(c: Common) {
                 <Num value={x.cost ?? 0} onChange={(v) => set({ cost: v })} />
               </Row>
               <textarea placeholder="卡面文字（可不填，卡图上有）" rows={5} value={x.text ?? ""} onChange={(e) => set({ text: e.target.value || null })} />
+              <ZhInput area placeholder="中文卡面文字（放大预览里显示）" value={x.textZh} onChange={(v) => set({ textZh: v })} />
             </div>
           </div>
         );
@@ -469,7 +478,7 @@ function TokensTab(c: Common) {
       items={c.pkg.tokens}
       selectedId={c.selectedId}
       onSelect={c.onSelect}
-      thumb={(t) => <Thumb assetId={t.image} glyph={t.name} color={t.color ?? undefined} />}
+      thumb={(t) => <Thumb assetId={t.image} glyph={zhName(t)} color={t.color ?? undefined} />}
       onImport={(files) => void c.runImport("tokens", "tokens", files, make)}
       onAdd={() => {
         const t = { ...make(new File([], "新标记物"), ""), image: null };
@@ -488,6 +497,7 @@ function TokensTab(c: Common) {
             <ImageBox assetId={t.image} aspect="1" onReplace={async (f) => set({ image: await c.upload(f) })} />
             <div className="ed-fields">
               <input className="ed-title" value={t.name} onChange={(e) => set({ name: e.target.value })} />
+              <ZhInput value={t.nameZh} onChange={(v) => set({ nameZh: v })} />
               <Row label="颜色">
                 <input type="color" value={t.color ?? "#e8b14a"} onChange={(e) => set({ color: e.target.value })} />
               </Row>
@@ -571,7 +581,7 @@ function MapsTab(c: Common) {
       items={c.pkg.maps}
       selectedId={c.selectedId}
       onSelect={c.onSelect}
-      thumb={(m) => <Thumb glyph={m.name} />}
+      thumb={(m) => <Thumb glyph={zhName(m)} />}
       meta={(m) => `${m.width}×${m.height}`}
       onAdd={() => {
         const m: MapDef = { id: newId("m"), name: "新地图", width: 20, height: 14, terrain: Array.from({ length: 14 }, () => ".".repeat(20)), edges: [], background: null, images: [] };
@@ -580,7 +590,7 @@ function MapsTab(c: Common) {
       }}
       onRemove={(m) => {
         const used = c.pkg.scenarios.filter((s) => s.mapId === m.id);
-        if (used.length) c.setNotice({ text: `场景「${used.map((s) => s.name).join("、")}」在用这张地图，先改场景`, bad: true });
+        if (used.length) c.setNotice({ text: `场景「${used.map(zhName).join("、")}」在用这张地图，先改场景`, bad: true });
         else c.setList("maps", (l) => l.filter((x) => x.id !== m.id));
       }}
       emptyText="还没有地图"
@@ -596,7 +606,7 @@ function ScenariosTab(c: Common) {
       items={c.pkg.scenarios}
       selectedId={c.selectedId}
       onSelect={c.onSelect}
-      thumb={(s) => <Thumb glyph={s.name} />}
+      thumb={(s) => <Thumb glyph={zhName(s)} />}
       onAdd={() => {
         const map = c.pkg.maps[0];
         if (!map) return c.setNotice({ text: "先建一张地图", bad: true });
@@ -641,6 +651,7 @@ function DiceTab(c: Common) {
         return (
           <div className="ed-fields narrow">
             <input className="ed-title" value={d.name} onChange={(e) => set({ name: e.target.value })} />
+            <ZhInput value={d.nameZh} onChange={(v) => set({ nameZh: v })} />
             <div className="ed-inline">
               <Seg value={d.pool} onChange={(v) => set({ pool: v })} options={[["attack", "攻击骰"], ["defense", "防御骰"]]} />
               <input type="color" value={d.color} onChange={(e) => set({ color: e.target.value })} />
@@ -698,9 +709,11 @@ function ConditionsTab(c: Common) {
       {(x) => (
         <div className="ed-fields narrow">
           <input className="ed-title" value={x.name} onChange={(e) => c.patch("conditions", x.id, { name: e.target.value })} />
+          <ZhInput value={x.nameZh} onChange={(v) => c.patch("conditions", x.id, { nameZh: v })} />
           <Row label="颜色">
             <input type="color" value={x.color} onChange={(e) => c.patch("conditions", x.id, { color: e.target.value })} />
           </Row>
+          <ZhInput area value={x.textZh} onChange={(v) => c.patch("conditions", x.id, { textZh: v })} />
         </div>
       )}
     </Pane>

@@ -13,6 +13,7 @@ export type MapImage = MapBackground & { rotation?: 0 | 90 | 180 | 270 };
 export type MapDef = {
   id: string;
   name: string;
+  nameZh?: string | null;
   width: number;
   height: number;
   /** 每行一个字符串，每个字符一格：. 普通 ~ 困难 # 阻挡 x 不可通行 _ 地图外 */
@@ -31,12 +32,15 @@ export type DieFace = {
   dodge?: number;
   label?: string;
 };
-export type DieDef = { id: string; name: string; color: string; pool: "attack" | "defense"; faces: DieFace[] };
-export type ConditionDef = { id: string; name: string; color: string };
-export type SurgeOption = { cost: number; damage?: number; pierce?: number; text?: string | null };
+export type DieDef = { id: string; name: string; nameZh?: string | null; color: string; pool: "attack" | "defense"; faces: DieFace[] };
+export type ConditionDef = { id: string; name: string; nameZh?: string | null; textZh?: string | null; color: string };
+export type SurgeOption = { cost: number; damage?: number; pierce?: number; text?: string | null; textZh?: string | null };
 export type UnitDef = {
   id: string;
   name: string;
+  nameZh?: string | null;
+  /** 单位能力的中文说明，放大预览里显示。 */
+  textZh?: string | null;
   side?: Seat | null;
   image?: string | null;
   figures: number;
@@ -53,18 +57,22 @@ export type UnitDef = {
 export type CardDef = {
   id: string;
   name: string;
+  nameZh?: string | null;
   deck: string;
   cost?: number;
   image?: string | null;
   text?: string | null;
+  /** 整张卡的中文文字，放大预览里显示。 */
+  textZh?: string | null;
   side?: Seat | null;
 };
-export type TokenDef = { id: string; name: string; color?: string | null; image?: string | null };
+export type TokenDef = { id: string; name: string; nameZh?: string | null; color?: string | null; image?: string | null };
 /** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
 export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };
 export type ScenarioDef = {
   id: string;
   name: string;
+  nameZh?: string | null;
   mapId: string;
   tokens?: { defId: string; x: number; y: number }[];
   zones?: { seat: Seat; name: string; cells: [number, number][] }[];
@@ -73,6 +81,7 @@ export type ScenarioDef = {
 export type ContentPackage = {
   id: string;
   name: string;
+  nameZh?: string | null;
   version: number;
   settings?: Record<string, unknown>;
   dice: DieDef[];
@@ -84,7 +93,7 @@ export type ContentPackage = {
   maps: MapDef[];
   scenarios: ScenarioDef[];
 };
-export type PackageSummary = { id: string; name: string; version: number };
+export type PackageSummary = { id: string; name: string; nameZh?: string | null; version: number };
 
 // ---- 房间（CONTRACT 第 4 节） ----
 

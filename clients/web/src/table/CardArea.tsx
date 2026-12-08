@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { CardDef, CardInstance, ContentPackage, Op, Seat, TableView, Zone } from "../api/types";
 import { IconShuffle } from "../ui/icons";
+import { origName, zhName } from "./labels";
+import { Peek, ZhNote } from "./Peek";
 
 type Run = (op: Op) => Promise<unknown>;
 type Kind = Zone["kind"];
@@ -102,7 +104,7 @@ export function CardFace({ def }: { def: CardDef | undefined }) {
     <>
       {def?.image && <img src={assetUrl(def.image)} alt="" loading="lazy" />}
       <span className="mini-cost">{def?.cost ?? "·"}</span>
-      <strong>{def?.name ?? "?"}</strong>
+      <strong title={origName(def)}>{def ? zhName(def) : "?"}</strong>
       {def?.text && <small>{def.text}</small>}
     </>
   );
@@ -152,16 +154,14 @@ function CardRow(p: {
   );
 }
 
-/** 悬停时在卡旁边放大显示，玩家导入的卡图上的字才看得清。 */
+/** 悬停时在卡旁边放大显示，玩家导入的卡图上的字才看得清；有中文就在卡下面附上译文。 */
 export function CardPeek({ def, rect, seat }: { def: CardDef; rect: DOMRect; seat: Seat }) {
-  const w = 220;
-  const h = (w * 7) / 5;
-  const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
-  const left = toRight ? rect.right + 12 : rect.left - 12 - w;
-  const top = Math.max(8, Math.min(rect.top + rect.height / 2 - h / 2, window.innerHeight - h - 8));
   return (
-    <div className={`card-peek mini-card ${seat}`} style={{ left, top, width: w }}>
-      <CardFace def={def} />
-    </div>
+    <Peek rect={rect} width={220}>
+      <div className={`card-peek mini-card ${seat}`}>
+        <CardFace def={def} />
+      </div>
+      <ZhNote name={def.name} nameZh={def.nameZh} text={def.textZh} />
+    </Peek>
   );
 }
