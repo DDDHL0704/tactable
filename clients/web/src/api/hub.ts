@@ -8,6 +8,10 @@ export type ConnectionState = "connecting" | "online" | "reconnecting" | "offlin
 const RETRY = [0, 1000, 3000, 5000];
 const retryDelay = (n: number) => RETRY[n] ?? 10_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// 客户端每 5 秒给服务端发一次心跳，服务端的 ClientTimeoutInterval 要至少是它的两倍。
+// 客户端等服务端消息的超时（serverTimeout）沿用默认 30 秒：它必须至少是服务端 KeepAliveInterval 的两倍，
+// 服务端现在是默认 15 秒心跳，调短这里会让空闲连接每隔十几秒被误判断线一次。
+const KEEP_ALIVE = 5_000;
 const Connected = signalR.HubConnectionState.Connected;
 
 /** 服务器抛的 HubException 带一长串英文前缀，只留后面的中文原因。 */
@@ -47,6 +51,7 @@ export class TableClient {
     this.conn = new signalR.HubConnectionBuilder()
       .withUrl("/hubs/table")
       .withAutomaticReconnect({ nextRetryDelayInMilliseconds: (c) => retryDelay(c.previousRetryCount) })
+      .withKeepAliveInterval(KEEP_ALIVE)
       .build();
     this.conn.on("View", (v: TableView) => this.show(v));
     this.conn.on("Pinged", (p: { seat: Seat | null; x: number; y: number }) => this.pingListeners.forEach((f) => f(p)));
@@ -60,13 +65,29 @@ export class TableClient {
   }
 
   start() {
+    window.addEventListener("offline", this.netDown);
+    window.addEventListener("online", this.netUp);
     void this.connect();
   }
 
   stop() {
     this.stopped = true;
+    window.removeEventListener("offline", this.netDown);
+    window.removeEventListener("online", this.netUp);
     void this.conn.stop();
   }
+
+  // 系统报网络断了（拔网线、断 Wi-Fi）：连接自己要等心跳超时才察觉，先锁桌，免得对着旧桌面操作。
+  private netDown = () => {
+    console.info(`[tactable] 房间 ${this.roomId} 网络断开，先锁桌`);
+    if (this.state === "online") this.setState("reconnecting");
+  };
+
+  // 网络回来：连接没断就重新进房，拿最新桌面、核对没回音的操作再放开；已经断了的交给自动重连。
+  private netUp = () => {
+    console.info(`[tactable] 房间 ${this.roomId} 网络恢复`);
+    if (this.state === "reconnecting" && this.conn.state === Connected) void this.enter();
+  };
 
   /** 建连接再进房。服务器没起来、网络不通时按间隔一直试。 */
   private async connect() {
@@ -84,7 +105,13 @@ export class TableClient {
     }
   }
 
-  private async enter() {
+  /** 进房中的那一次。自动重连和网络恢复可能同时要进房，合成一次，免得补发没回音的操作时被另一次提前放开操作。 */
+  private entering: Promise<void> | null = null;
+  private enter() {
+    return (this.entering ??= this.join().finally(() => (this.entering = null)));
+  }
+
+  private async join() {
     let view: TableView;
     try {
       view = await this.conn.invoke<TableView>("JoinRoom", this.roomId, this.playerId, this.nickname);

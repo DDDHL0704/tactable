@@ -28,11 +28,11 @@ import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName } from "../campaign/story";
 import { CardArea, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
-import { figureName, figureNo, origName, zhName } from "./labels";
+import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { canAttackDoor, doorObjects, type DoorObject } from "./objects";
-import { PlanBuilder } from "./PlanBuilder";
+import { PlanBuilder, rosterFor } from "./PlanBuilder";
 
 // 3D 桌面（样机）按需加载，three.js 不进 2D 的首屏包。
 const MapView3D = lazy(() => import("./MapView3D").then((m) => ({ default: m.MapView3D })));
@@ -79,6 +79,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 按故事书打的任务：顶栏可以重新打开简报；有结局时“结算任务”先看结局，再从结局里结算（奖励预填）。
   const [storyAsk, setStoryAsk] = useState<StoryAsk | null>(null);
   const storyBook = live.story ? (pkg.storybooks?.find((b) => b.id === live.story!.storybookId) ?? null) : null;
+  const scenarioNotes = pkg.scenarios.find((s) => s.id === live.scenarioId)?.notes?.trim();
   useSeatPalette(storyBook);
   const units = useMemo(() => new Map(pkg.units.map((u) => [u.id, u])), [pkg]);
   const tokenDefs = useMemo(() => new Map(pkg.tokens.map((t) => [t.id, t])), [pkg]);
@@ -98,6 +99,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [reach, setReach] = useState<ReachCell[] | null>(null);
   const [measure, setMeasure] = useState<{ to: string; result: Measure } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 不是出错、但要让人知道的一句话（比如公开议程收不回），几秒后自己消失。
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const [overlay, setOverlay] = useState(true);
   // 默认 3D；玩家切回过 2D 就记住。
   const [threeD, setThreeD] = useState(() => HAS_WEBGL && localStorage.getItem(THREE_D_KEY) !== "0");
@@ -193,7 +201,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const campaignVersion = Math.max(live.campaignVersion ?? 0, agendaVersion.current);
     try {
       const r = await actions.do({ type: "campaign.useAgenda", campaignVersion, ownedCardId, action });
-      if (r.ok) return;
+      // 后端撤销公开时牌留在公开区：对方已经看过，信息收不回。
+      if (r.ok) return void (action === "reveal" && setNotice("议程已公开。撤销这一步，牌也会保持公开"));
       if (r.code === "campaign_version_conflict" && r.campaign) {
         agendaVersion.current = r.campaign.version ?? agendaVersion.current;
         const kept = r.campaign.ownedCards?.some((o) => o.id === ownedCardId);
@@ -266,7 +275,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             ? () => (live.story?.result ? setStoryAsk({ what: "end", n: Date.now() }) : setSettling(true))
             : undefined
         }
-        onBriefing={view.mode === "campaign" ? () => setStoryAsk({ what: "brief", n: Date.now() }) : undefined}
+        onBriefing={view.mode === "campaign" || scenarioNotes ? () => setStoryAsk({ what: "brief", n: Date.now() }) : undefined}
         locked={settled}
         me={me}
         connection={connection}
@@ -418,10 +427,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           )}
           <DicePanel view={view} pkg={pkg} units={units} run={run} />
         </div>
-        {error && (
+        {error ? (
           <div className="toast" role="alert" onClick={() => setError(null)}>
             {error}
           </div>
+        ) : (
+          notice && (
+            <div className="toast note" role="status" onClick={() => setNotice(null)}>
+              {notice}
+            </div>
+          )
         )}
       </main>
       <aside className="right">
@@ -454,7 +469,7 @@ function TopBar(p: {
   onThreeD: () => void;
   /** 战役任务房间里入座的玩家才有：打开结算弹窗。 */
   onSettle?: () => void;
-  /** 战役任务房间才有：重新打开任务简报。 */
+  /** 战役任务房间，或写了备注的遭遇战场景才有：重新打开简报。 */
   onBriefing?: () => void;
   locked: boolean;
 }) {
@@ -631,8 +646,7 @@ function SeatPanel(p: {
   const [planning, setPlanning] = useState(false);
   const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
   const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0);
-  // 本方能用的单位：没标阵营的，或者阵营和座位一致的。
-  const roster = pkg.units.filter((u) => !u.side || u.side === seat);
+  const roster = rosterFor(pkg, seat, view.mode === "campaign");
   const unitPeek = useUnitPeek();
   return (
     <aside className={`seat-panel ${seat}`}>
@@ -810,19 +824,20 @@ function TokenInspector(p: {
     ? view.figures.filter((f) => f.owner === view.you && f.x !== null && !f.defeated).sort((a, b) => reachOf(a, token.x, token.y) - reachOf(b, token.x, token.y))
     : [];
   const [figureId, setFigureId] = useState(() => mine.find((f) => f.id === p.lastFigure)?.id ?? mine[0]?.id ?? "");
-  const color = token.color ?? def?.color ?? "#aaa";
-  const name = def && token.faceUp ? zhName(def) : token.label;
+  const back = isTokenBack(token);
+  const color = back ? TOKEN_BACK : (token.color ?? def?.color ?? "#aaa");
+  const name = def && (token.faceUp || back) ? zhName(def) : token.label;
   const remove = (reason?: string) => void p.run({ type: "token.remove", tokenId: token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
   // 打到生命值由玩家确认摧毁（第 12 节），这时把“摧毁”（普通房间是“移除”）标亮。
   const broken = token.health != null && (token.damage ?? 0) >= token.health;
   return (
     <section className="inspector token-inspector">
-      <span className="token-art" style={{ ["--tok" as string]: color }}>
-        {def?.image && token.faceUp ? <img src={assetUrl(def.image)} alt="" draggable={false} /> : <b>{token.faceUp ? name.slice(0, 1) : "?"}</b>}
+      <span className={back ? "token-art back" : "token-art"} style={{ ["--tok" as string]: color }}>
+        {def?.image && (token.faceUp || back) ? <img src={assetUrl(def.image)} alt="" draggable={false} /> : <b>{token.faceUp || back ? name.slice(0, 1) : "?"}</b>}
       </span>
       <div className="inspector-body">
         <header>
-          <strong title={def && token.faceUp ? origName(def) : undefined}>{name}</strong>
+          <strong title={def && (token.faceUp || back) ? origName(def) : undefined}>{back ? `${name}（背面）` : name}</strong>
           <button className="close" onClick={p.onClose} title="关闭">
             ×
           </button>
@@ -850,7 +865,7 @@ function TokenInspector(p: {
         )}
         {view.you && (
           <div className="actions">
-            <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>翻面</button>
+            <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>{token.faceUp ? "翻到背面" : "翻到正面"}</button>
             {p.story ? (
               REMOVE_REASONS.map(([reason, text]) => (
                 <button key={reason} className={broken && reason === "destroyed" ? "primary" : undefined} onClick={() => remove(reason)}>
