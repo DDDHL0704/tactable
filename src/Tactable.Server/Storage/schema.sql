@@ -1,3 +1,6 @@
+-- 大房间每步都更新快照。WAL 省去把旧页写入回滚日志的开销。
+PRAGMA journal_mode = WAL;
+
 -- 初始化本地库，可以重复执行。内容包以整份 JSON 保存。
 CREATE TABLE IF NOT EXISTS packages (
     id TEXT PRIMARY KEY,

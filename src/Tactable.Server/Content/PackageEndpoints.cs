@@ -1,5 +1,9 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 using Tactable.Server.Storage;
 
 namespace Tactable.Server.Content;
@@ -8,9 +12,10 @@ internal static class PackageEndpoints
 {
     public static void MapPackageEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/packages", (PackageStore store) => store.List());
-        app.MapGet("/api/packages/{id}", (string id, PackageStore store) =>
-            store.Get(id) is { } package ? Results.Ok(PublicPackage(package)) : Results.NotFound());
+        app.MapGet("/api/packages", (HttpContext context, PackageStore store, IOptions<JsonOptions> json) =>
+            CacheableJson(context, store.List(), json.Value.SerializerOptions));
+        app.MapGet("/api/packages/{id}", (string id, HttpContext context, PackageStore store, IOptions<JsonOptions> json) =>
+            store.Get(id) is { } package ? CacheableJson(context, PublicPackage(package), json.Value.SerializerOptions) : Results.NotFound());
 
         app.MapPut("/api/packages/{id}", async (string id, HttpRequest request, PackageStore store) =>
         {
@@ -84,6 +89,16 @@ internal static class PackageEndpoints
             context.Response.Headers.XContentTypeOptions = "nosniff";
             return Results.File(asset.Path, asset.ContentType);
         });
+    }
+
+    private static IResult CacheableJson<T>(HttpContext context, T document, JsonSerializerOptions options)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(document, options);
+        // 同一个公开版本的 gzip、Brotli 和原文共用弱 ETag。
+        var tag = new EntityTagHeaderValue($"\"{Convert.ToHexStringLower(SHA256.HashData(bytes))}\"", isWeak: true);
+        context.Response.Headers.CacheControl = "no-cache";
+        context.Response.Headers.Vary = HeaderNames.AcceptEncoding;
+        return Results.Bytes(bytes, "application/json; charset=utf-8", entityTag: tag);
     }
 
     internal static PackageDef PublicPackage(PackageDef package) => package with

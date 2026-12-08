@@ -13,6 +13,54 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
     private static readonly byte[] Image = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jHRsAAAAASUVORK5CYII=");
 
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("br")]
+    public async Task PackageDownloadSupportsCompressionAndRevalidation(string encoding)
+    {
+        using var client = app.CreateClient();
+        var demo = (await client.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var package = demo with { Id = $"cache-{encoding}", NameZh = "补给路线" };
+        var path = $"/api/packages/{package.Id}";
+        using var saved = await client.PutAsJsonAsync(path, package);
+        saved.EnsureSuccessStatusCode();
+
+        var identity = await client.GetByteArrayAsync(path);
+        using var first = new HttpRequestMessage(HttpMethod.Get, path);
+        first.Headers.AcceptEncoding.ParseAdd(encoding);
+        using var downloaded = await client.SendAsync(first);
+        downloaded.EnsureSuccessStatusCode();
+        Assert.Equal(encoding, Assert.Single(downloaded.Content.Headers.ContentEncoding));
+        Assert.Contains("Accept-Encoding", downloaded.Headers.Vary);
+        Assert.True(downloaded.Headers.CacheControl?.NoCache);
+        var tag = downloaded.Headers.ETag;
+        Assert.True(tag?.IsWeak);
+        await using var compressed = await downloaded.Content.ReadAsStreamAsync();
+        await using Stream decoded = encoding == "gzip" ? new GZipStream(compressed, CompressionMode.Decompress)
+            : new BrotliStream(compressed, CompressionMode.Decompress);
+        using var bytes = new MemoryStream();
+        await decoded.CopyToAsync(bytes);
+        Assert.Equal(identity, bytes.ToArray());
+
+        async Task<HttpResponseMessage> Revalidate()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.IfNoneMatch.Add(tag!);
+            return await client.SendAsync(request);
+        }
+
+        using var cached = await Revalidate();
+        Assert.Equal(HttpStatusCode.NotModified, cached.StatusCode);
+        Assert.Equal(tag, cached.Headers.ETag);
+        Assert.Empty(await cached.Content.ReadAsByteArrayAsync());
+        using var updated = await client.PutAsJsonAsync(path, package with { NameZh = "新补给路线" });
+        updated.EnsureSuccessStatusCode();
+        using var refreshed = await Revalidate();
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        Assert.NotEqual(tag, refreshed.Headers.ETag);
+        Assert.Equal("新补给路线", (await refreshed.Content.ReadFromJsonAsync<PackageDef>())!.NameZh);
+    }
+
     [Fact]
     public async Task DemoHasFullSetsAndPackageCanBeReplaced()
     {

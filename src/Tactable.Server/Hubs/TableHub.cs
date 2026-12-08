@@ -8,7 +8,7 @@ namespace Tactable.Server.Hubs;
 internal sealed class TableHub(RoomService rooms) : Hub
 {
     public Task<TableView> JoinRoom(string roomId, string playerId, string nickname) =>
-        rooms.Join(Context.ConnectionId, roomId, playerId, nickname);
+        rooms.Join(Context, roomId, playerId, nickname);
 
     public Task<TableResult> TakeSeat(string seat) => seat is null
         ? Task.FromResult(new TableResult(false, "座位无效"))

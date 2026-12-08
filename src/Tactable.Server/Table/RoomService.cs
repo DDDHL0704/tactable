@@ -12,9 +12,8 @@ internal sealed partial class RoomService(
 {
     private readonly Dictionary<string, RoomState> rooms = store.LoadActive().ToDictionary(room => room.RoomId);
     private readonly Dictionary<string, Client> clients = [];
-    // 状态写入和推送一起串行，两个操作的桌面不会倒序到达。
+    // 状态写入和推送入队一起串行，网络写入由各连接单独处理。
     private readonly SemaphoreSlim gate = new(1);
-    private IHubClients HubClients => hub.Clients;
     private PlanStore Plans => plans;
 
     public Task<RoomState> Create(CreateRoom request, Guid? player) => Locked(() =>
@@ -36,32 +35,37 @@ internal sealed partial class RoomService(
 
         rooms.Add(room.RoomId, room);
         Log(room, null, "room.create");
-        return Task.FromResult(room);
+        return room;
     });
 
-    public Task<RoomSummary[]> List() => Locked(() => Task.FromResult(
+    public Task<RoomSummary[]> List() => Locked(() =>
         rooms.Values.Where(room => room.CampaignTaskStatus != RoomState.SettledTask)
             .OrderByDescending(room => room.UpdatedAt)
             .Select(room => new RoomSummary(room.RoomId, room.Code, room.Name, room.Mode, room.Package.Id,
-                room.SeatViews(Connected(room.RoomId)), room.UpdatedAt, room.CampaignId, room.CampaignTaskStatus)).ToArray()));
+                room.SeatViews(Connected(room.RoomId)), room.UpdatedAt, room.CampaignId, room.CampaignTaskStatus)).ToArray());
 
     public Task<bool> Archive(string id, Guid? player) => Locked(() =>
     {
         if (!rooms.TryGetValue(id, out var room))
-            return Task.FromResult(false);
+            return false;
         store.Archive(room with { UpdatedAt = DateTimeOffset.UtcNow }, player);
         rooms.Remove(id);
         undo.Remove(id);
-        foreach (var (connectionId, _) in clients.Where(pair => pair.Value.RoomId == id).ToArray())
-        {
-            clients.Remove(connectionId);
-        }
+        // 连接仍可能加入别的房间，保留它的推送队列到下次进房或断开。
 
         Log(room, null, room.CampaignTaskStatus == RoomState.ActiveTask ? "campaign.abandon" : "room.archive");
-        return Task.FromResult(true);
+        return true;
     });
 
-    public Task<TableView> Join(string connectionId, string roomId, string playerId, string nickname) => Locked(async () =>
+    public async Task<TableView> Join(HubCallerContext caller, string roomId, string playerId, string nickname)
+    {
+        var (view, pending) = await Locked(() => JoinRoom(caller, roomId, playerId, nickname));
+        // 同一条连接再次进房时，旧房间已经入队的推送先于进房响应。
+        await pending;
+        return view;
+    }
+
+    private (TableView View, Task Pending) JoinRoom(HubCallerContext caller, string roomId, string playerId, string nickname)
     {
         if (!rooms.TryGetValue(roomId, out var room))
             throw Error("房间不存在或已归档");
@@ -81,19 +85,21 @@ internal sealed partial class RoomService(
             room = Save(room with { Seats = seats });
         }
 
-        clients.Remove(connectionId, out var previous);
-        clients.Add(connectionId, new(roomId, player, nickname));
+        var connectionId = caller.ConnectionId;
+        clients.TryGetValue(connectionId, out var previous);
+        var push = previous?.Push ?? new RoomPush(caller, hub.Clients.Client(connectionId), logger);
+        clients[connectionId] = new(roomId, player, nickname, push);
         if (previous is not null && previous.RoomId != roomId && rooms.TryGetValue(previous.RoomId, out var oldRoom))
         {
-            await Broadcast(oldRoom);
+            Broadcast(oldRoom);
         }
 
         Log(room, seat, "room.join");
-        await Broadcast(room, connectionId);
-        return room.View(player, Connected(roomId));
-    });
+        Broadcast(room, connectionId);
+        return (room.View(player, Connected(roomId)), push.Pending);
+    }
 
-    public Task<TableResult> ChangeSeat(string connectionId, string? requestedSeat) => Locked(async () =>
+    public Task<TableResult> ChangeSeat(string connectionId, string? requestedSeat) => Locked(() =>
     {
         if (!TryGetClient(connectionId, out var room, out var client))
             return new TableResult(false, "请先加入房间");
@@ -139,16 +145,16 @@ internal sealed partial class RoomService(
         }
 
         Log(room, requestedSeat ?? current, requestedSeat is null ? "seat.leave" : "seat.take");
-        await Broadcast(room);
+        Broadcast(room);
         return new TableResult(true);
     });
 
-    public Task Disconnect(string connectionId) => Locked(async () =>
+    public Task Disconnect(string connectionId) => Locked(() =>
     {
         if (clients.Remove(connectionId, out var client) && rooms.TryGetValue(client.RoomId, out var room))
         {
             Log(room, room.SeatOf(client.PlayerId), "room.disconnect");
-            await Broadcast(room);
+            Broadcast(room);
         }
 
         return true;
@@ -172,11 +178,14 @@ internal sealed partial class RoomService(
         return false;
     }
 
-    private async Task Broadcast(RoomState room, string? exclude = null)
+    private void Broadcast(RoomState room, string? exclude = null)
     {
         var connected = Connected(room.RoomId);
-        await Task.WhenAll(clients.Where(pair => pair.Key != exclude && pair.Value.RoomId == room.RoomId)
-            .Select(pair => hub.Clients.Client(pair.Key).SendAsync("View", room.View(pair.Value.PlayerId, connected))));
+        foreach (var (id, client) in clients)
+        {
+            if (id != exclude && client.RoomId == room.RoomId)
+                client.Push.Send(room.RoomId, room.SeatOf(client.PlayerId), "View", room.View(client.PlayerId, connected));
+        }
     }
 
     private HashSet<Guid> Connected(string roomId) =>
@@ -185,12 +194,12 @@ internal sealed partial class RoomService(
     private void Log(RoomState room, string? seat, string operation) =>
         logger.LogInformation("房间 {RoomId} 座位 {Seat} 操作 {Operation}", room.RoomId, seat, operation);
 
-    private async Task<T> Locked<T>(Func<Task<T>> action)
+    private async Task<T> Locked<T>(Func<T> action)
     {
         await gate.WaitAsync();
         try
         {
-            return await action();
+            return action();
         }
         finally
         {
@@ -200,5 +209,5 @@ internal sealed partial class RoomService(
 
     private static HubException Error(string message) => new(message);
 
-    private sealed record Client(string RoomId, Guid PlayerId, string Nickname);
+    private sealed record Client(string RoomId, Guid PlayerId, string Nickname, RoomPush Push);
 }
