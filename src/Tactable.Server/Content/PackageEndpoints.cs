@@ -47,7 +47,7 @@ internal static class PackageEndpoints
 
             try
             {
-                var file = await ReadUpload(request, AssetStore.MaxImageBytes);
+                var file = await ReadUpload(request, AssetStore.MaxModelBytes);
                 await using var stream = file.OpenReadStream();
                 var assetId = await assets.Save(stream, file.Length, request.HttpContext.RequestAborted);
                 return Results.Ok(new { assetId, url = $"/api/assets/{assetId}" });
