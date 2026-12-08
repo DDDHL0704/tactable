@@ -11,7 +11,8 @@ internal sealed partial class StoryEngine
         "map.switch" => SwitchMap(action, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
-        "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience),
+        "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
+        "object.set" => SetObject(action),
         "token.remove" or "token.flip" => ChangeToken(action.Ref!, action.Type, action.Reason),
         "door.set" => SetDoor(action.DoorId!, action.State!),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
@@ -94,7 +95,7 @@ internal sealed partial class StoryEngine
         return new("region.setActive", $"{(active ? "启用" : "停用")}部署区 {ContentName.Display(region.Name, region.NameZh)}");
     }
 
-    private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience)
+    private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience, JsonElement attackable)
     {
         if (script.MapStages is { Length: > 0 } && !PackageValidation.IsPlayableCell(board.Map, x, y))
             throw new OperationError("标记物坐标不在当前地图内");
@@ -103,11 +104,40 @@ internal sealed partial class StoryEngine
         var definition = room.Package.Tokens.Single(token => token.Id == defId);
         var id = RoomState.NewId();
         var label = ContentName.Display(definition.Name, definition.NameZh);
-        board.Tokens.Add(new(id, definition.Id, label, definition.Color, x, y, faceUp, null));
+        board.Tokens.Add(AttackableOptions.Initialize(new(id, definition.Id, label, definition.Color, x, y, faceUp, null),
+            AttackableOptions.Health(attackable, definition.Attackable?.Health)));
         state.Tokens.Add(id, new(reference, audience));
         if (reference is not null)
             state.RemovedTokens.Remove(reference);
         return new("token.place", $"放置{(faceUp ? label : "暗面标记")}到{CellLabel.For(x, y)}", audience);
+    }
+
+    private TokenView? ObjectToken(string reference) =>
+        board.Tokens.Find(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference);
+
+    private StoryLog SetObject(StoryAction action)
+    {
+        var target = action.Target!;
+        if (target.Kind == "token")
+        {
+            var token = ObjectToken(target.Ref!);
+            if (token is null)
+                return new("object.set", "标记物当前不在桌上", "p1");
+            var health = AttackableOptions.Health(action.Attackable, token.Health);
+            board.Tokens[board.Tokens.IndexOf(token)] = token with { Health = health, Damage = token.Damage ?? 0 };
+            var label = token.FaceUp ? token.Label : "暗面标记";
+            return new("object.set", $"更新 {label} 的攻击设置", state.Tokens[token.Id].Audience);
+        }
+
+        var door = DoorObjects.Find(board, Doors, target.DoorId!);
+        if (door is null || !board.DoorObjects.TryGetValue(door.Id, out var previous))
+            return new("object.set", "门当前不在桌上", "p1");
+        board.DoorObjects[door.Id] = previous with
+        {
+            Health = AttackableOptions.Health(action.Attackable, previous.Health),
+            Locked = action.Locked ?? previous.Locked
+        };
+        return new("object.set", $"更新{DoorLabel.For(board.Map, door)}的攻击设置");
     }
 
     private StoryLog ChangeToken(string reference, string action, string? reason)
@@ -142,7 +172,10 @@ internal sealed partial class StoryEngine
         var edges = board.Map.Edges;
         var wasOpen = DoorOpen(door, board);
         if (target == "removed")
+        {
             board.Map = board.Map with { Edges = edges.Where(edge => !door.EdgeIds.Contains(edge.Id)).ToArray() };
+            board.DoorObjects.Remove(id);
+        }
         else
         {
             for (var i = 0; i < edges.Length; i++)

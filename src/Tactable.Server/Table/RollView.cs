@@ -1,9 +1,27 @@
+using System.Text.Json.Serialization;
+
 namespace Tactable.Server.Table;
 
 public sealed record RollView(
     string Id, long Seq, string Seat, string Kind, string? Label, string? AttackerFigureId,
     string? TargetFigureId, AttackMeasure? Measure, RollDie[] Dice, RollModifiers Modifiers,
-    AttackTally? Tally, bool Applied);
+    AttackTally? Tally, bool Applied)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackTarget? Target { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetInstanceId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetAudience { get; init; }
+}
+public sealed record AttackTarget(string Kind, string Id)
+{
+    internal static AttackTarget Read(OperationInput input)
+    {
+        var candidate = new OperationInput(input.Property("target"));
+        return new(candidate.Text("kind"), candidate.Text("id"));
+    }
+}
 public sealed record AttackMeasure(int? Distance, bool Los, bool Ranged);
 public sealed record RollDie(string DieId, string Pool, int Face, bool Rerolled = false);
 public sealed record RollModifiers(

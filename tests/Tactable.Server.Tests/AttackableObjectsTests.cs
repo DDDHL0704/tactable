@@ -1,0 +1,109 @@
+using System.Text.Json.Nodes;
+
+namespace Tactable.Server.Tests;
+
+public sealed class AttackableObjectsTests
+{
+    [Fact]
+    public async Task LockedDoorTakesDamageAndOnlyExplicitDestructionOpensIt()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["doors"] = JsonNode.Parse("""
+            [{"id":"north","edgeIds":["v:6,4"],"name":"North gate","nameZh":"北门",
+              "locked":true,"attackable":{"health":2}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"breach","name":"门已受重创","when":{"type":"objectDamage",
+                "target":{"kind":"door","doorId":"north"},"op":"gte","value":"health"}},
+              {"id":"open","name":"北门已开","when":{"type":"door","doorId":"north","state":"opened"}},
+              {"id":"removed","name":"北门已拆","when":{"type":"door","doorId":"north","state":"removed"}}
+            ]
+            """);
+        var die = package["dice"]!.AsArray().First(die => (string?)die!["id"] == "strike")!;
+        foreach (var face in die["faces"]!.AsArray())
+        {
+            face!["damage"] = 3;
+            face["accuracy"] = 8;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "英雄", token);
+        Assert.True(Assert.Single(view.Story!.Doors).Locked);
+        Assert.Equal("门已锁", (await hero.Do(new { type = "door.toggle", doorId = "north" }, token)).Error);
+        Assert.Equal("门已锁", (await hero.Do(new { type = "door.toggle", edgeId = "v:6,4" }, token)).Error);
+        view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var attackerFigureId = view.Figures.First().Id;
+        await hero.Apply(new { type = "figure.move", figureId = attackerFigureId, x = 5, y = 4 }, token);
+
+        var target = new { kind = "door", id = "north" };
+        view = await hero.Apply(new { type = "attack.roll", attackerFigureId, target,
+            attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal("north", roll.Target!.Id);
+        Assert.Null(roll.TargetFigureId);
+        var rollId = roll.Id;
+        view = await hero.Apply(new { type = "attack.apply", rollId }, token);
+        Assert.Equal(3, Assert.Single(view.Story!.Doors).Damage);
+        Assert.False(view.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Equal("breach", Assert.Single(view.Story.Events).Id);
+        Assert.Contains(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains("北门"));
+
+        view = await hero.Apply(new { type = "door.destroy", target }, token);
+        Assert.DoesNotContain(view.Map.Edges, edge => edge.Id == "v:6,4");
+        Assert.Equal(new[] { "breach", "open", "removed" }, view.Story!.Events.Select(item => item.Id));
+        view = await hero.Apply(new { type = "undo" }, token);
+        Assert.Contains(view.Map.Edges, edge => edge.Id == "v:6,4" && !edge.Open);
+        Assert.Equal(3, Assert.Single(view.Story!.Doors).Damage);
+        Assert.Equal("breach", Assert.Single(view.Story.Events).Id);
+    }
+
+    [Fact]
+    public async Task SecretTokenDamageAndRollAreVisibleOnlyToCommander()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["audience"] = "p1";
+        scenario["tokens"]![0]!["attackable"] = JsonNode.Parse("""{"health":4}""");
+        scenario["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"harden","name":"加固物件","when":{"type":"manual"},"mode":"manual","audience":"p1",
+              "hint":{"text":"确认加固"},"actions":[{"type":"object.set",
+                "target":{"kind":"token","ref":"crate"},"attackable":{"health":7}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "英雄", token);
+        var view = await commander.Join(roomId, "指挥官", "p1", token);
+        var hidden = view.Tokens[0];
+        var target = new { kind = "token", id = hidden.Id };
+        Assert.False((await hero.Do(new { type = "object.adjust", target, damage = 2 }, token)).Ok);
+        await commander.Apply(new { type = "object.adjust", target, damage = 2 }, token);
+        view = await commander.Apply(new { type = "story.trigger", eventId = "harden" }, token);
+        Assert.Equal(7, view.Tokens[0].Health);
+        Assert.Equal(2, view.Tokens[0].Damage);
+        view = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        view = await commander.Apply(new { type = "attack.roll", attackerFigureId = view.Figures.Last().Id,
+            target, label = "秘密物件", attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        Assert.Contains("暗面标记", Assert.Single(view.Rolls).Label);
+        var publicView = await hero.View(update => update.Seq == view.Seq, token);
+        Assert.Empty(publicView.Rolls);
+        Assert.DoesNotContain(publicView.Tokens, item => item.Id == hidden.Id);
+        Assert.DoesNotContain(publicView.Log, item => item.Seq == view.Seq);
+    }
+}

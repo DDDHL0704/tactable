@@ -29,6 +29,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public List<ZoneState> Zones { get; init; } = [];
     public List<TrackerView> Trackers { get; init; } = [];
     public List<RollView> Rolls { get; init; } = [];
+    public Dictionary<string, DoorObject> DoorObjects { get; init; } = [];
 }
 
 internal sealed record RoomState(
@@ -60,11 +61,10 @@ internal sealed record RoomState(
             ? Board.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : Board.Groups;
         IReadOnlyList<FigureView> figures = hasUnrevealedReserves
             ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
-        IReadOnlyList<RollView> rolls = hasUnrevealedReserves ? Board.Rolls.Where(roll =>
-            (roll.AttackerFigureId is null || StoryVisibility.CanSeeFigure(Board, roll.AttackerFigureId, seat))
-            && (roll.TargetFigureId is null || StoryVisibility.CanSeeFigure(Board, roll.TargetFigureId, seat))).ToArray() : Board.Rolls;
+        var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
+            .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
-            seat, SeatViews(connected), Board.Map, groups, figures, tokens,
+            seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures, tokens,
             Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat));
     }
 
@@ -87,10 +87,12 @@ internal sealed record RoomState(
             {
                 var definition = definitions[token.DefId];
                 var label = ContentName.Display(definition.Name, definition.NameZh);
-                return new TokenView(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null);
+                return AttackableOptions.Initialize(new(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null),
+                    AttackableOptions.Health(token.Attackable, definition.Attackable?.Health));
             }).ToList()
         };
 
+        DoorObjects.Initialize(board, []);
         return new(NewId(), code, request.Name.Trim(), request.Mode, package, scenario.Id, DateTimeOffset.UtcNow,
             new()
             {
