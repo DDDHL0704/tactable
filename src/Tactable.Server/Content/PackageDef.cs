@@ -8,29 +8,74 @@ public sealed record PackageDef(
     TokenDef[] Tokens, MapDef[] Maps, ScenarioDef[] Scenarios)
 {
     public TileDef[] Tiles { get; init; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
 }
 
 public sealed record PackageSettings(GeometrySettings? Geometry);
 public sealed record GeometrySettings(string? Diagonal, bool? BlockLosCorners, bool? AllowLosGrazing);
-public sealed record DieDef(string Id, string Name, string Color, string Pool, DieFace[] Faces);
+public sealed record DieDef(string Id, string Name, string Color, string Pool, DieFace[] Faces)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+}
+
 public sealed record DieFace(
     int Damage, int Surge, int Accuracy, int Block, int Evade, int Dodge, string? Label);
-public sealed record ConditionDef(string Id, string Name, string Color);
+public sealed record ConditionDef(string Id, string Name, string Color)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TextZh { get; init; }
+}
+
 public sealed record UnitDef(
     string Id, string Name, string? Side, string? Image, int Figures, UnitSize Size,
     int Health, int? Strain, int Speed, string[] Defense, AttackDef Attack,
-    SurgeDef[] Surges, int Cost, string? Notes);
+    SurgeDef[] Surges, int Cost, string? Notes)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TextZh { get; init; }
+}
+
 public sealed record UnitSize(int W, int H);
 public sealed record AttackDef(string Type, string[] Dice);
-public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text);
+public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TextZh { get; init; }
+}
+
 public sealed record CardDef(
-    string Id, string Name, string Deck, int Cost, string? Image, string? Text, string? Side);
-public sealed record TokenDef(string Id, string Name, string? Color, string? Image);
+    string Id, string Name, string Deck, int Cost, string? Image, string? Text, string? Side)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TextZh { get; init; }
+}
+
+public sealed record TokenDef(string Id, string Name, string? Color, string? Image)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+}
+
 public sealed record TileDef(string Id, string Name, string AssetId, double W, double H);
 public sealed record MapDef(
     string Id, string Name, int Width, int Height, string[] Terrain, EdgeDef[] Edges, BackgroundDef? Background)
 {
     public MapImageDef[] Images { get; init; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
 }
 
 public sealed record MapImageDef(
@@ -40,6 +85,11 @@ public sealed record MapImageDef(
 public sealed record EdgeDef(string Id, string Kind, bool Open);
 public sealed record BackgroundDef(string AssetId, double X, double Y, double W, double H, double Opacity);
 public sealed record ScenarioDef(
-    string Id, string Name, string MapId, ScenarioToken[] Tokens, ScenarioZone[] Zones, string? Notes);
+    string Id, string Name, string MapId, ScenarioToken[] Tokens, ScenarioZone[] Zones, string? Notes)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+}
+
 public sealed record ScenarioToken(string DefId, int X, int Y);
 public sealed record ScenarioZone(string Seat, string Name, int[][] Cells);
