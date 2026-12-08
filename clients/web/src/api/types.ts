@@ -1,6 +1,6 @@
 // 前后端契约的前端类型，字段和 docs/CONTRACT.md 一一对应。改契约时两边一起改。
 
-import type { CampaignHero, CampaignStory, Storybook, StoryState } from "../campaign/story";
+import type { CampaignHero, CampaignStory, OwnedCard, PreparationState, Storybook, StoryState } from "../campaign/story";
 
 export type Seat = "p1" | "p2";
 export type Mode = "skirmish" | "campaign";
@@ -85,6 +85,14 @@ export type CardDef = {
   /** 整张卡的中文文字，放大预览里显示。 */
   textZh?: string | null;
   side?: Seat | null;
+  /** 战役整备用（契约第 12 节）：能不能卖、议程种类。 */
+  preparation?: CardPreparation | null;
+};
+export type CardPreparation = {
+  sellable?: boolean | null;
+  sellUnpriced?: boolean | null;
+  agendaKind?: "secret" | "ongoing" | "sideMission" | "forcedMission" | null;
+  missionId?: string | null;
 };
 export type TokenDef = {
   id: string;
@@ -255,8 +263,12 @@ export type TableView = {
 
 // ---- 战役存档和开局方案（CONTRACT 第 10 节）----
 
-/** group 是分组名（比如某个角色），null 表示全队共用。 */
-export type CampaignValue = { name: string; value: number; group?: string | null };
+/**
+ * group 是分组名（比如某个角色），null 表示全队共用。
+ * 带 resource 的是整备记账的余额行（契约第 12 节）：按座位、resource、heroId 找唯一一行，由整备接口维护，存档 PUT 改不了。
+ */
+export type Resource = "xp" | "credits" | "influence";
+export type CampaignValue = { name: string; value: number; group?: string | null; resource?: Resource; heroId?: string };
 export type CampaignItem = { name: string; count: number; cardDefId?: string | null; group?: string | null };
 export type CampaignSide = { values: CampaignValue[]; items: CampaignItem[] };
 export type CampaignSides = Record<Seat, CampaignSide>;
@@ -274,7 +286,15 @@ export type CampaignTask = {
 };
 export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string };
 /** story：按故事书走的战役进程，只发给绑定了座位的参与者；自由战役没有。 */
-export type Campaign = CampaignSummary & { sides: CampaignSides; tasks: CampaignTask[]; story?: CampaignStory | null; version?: number };
+/** preparation、ownedCards 只在启用整备的故事书战役里有，按本人座位过滤过。 */
+export type Campaign = CampaignSummary & {
+  sides: CampaignSides;
+  tasks: CampaignTask[];
+  story?: CampaignStory | null;
+  version?: number;
+  preparation?: PreparationState | null;
+  ownedCards?: OwnedCard[] | null;
+};
 export type NewCampaign = { name: string; packageId: string; sides: CampaignSides; storybookId?: string; seat?: Seat; heroes?: CampaignHero[] };
 
 export type Plan = {

@@ -78,6 +78,9 @@ export const api = {
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/side-choices`, player(json({ missionIds, version }, "PUT"))),
   skipStep: (id: string, stepId: string, version?: number) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/skip`, player(json({ stepId, version }))),
+  /** 整备接口（契约第 12 节）：都带 version，成功返回按本人座位投影的存档。 */
+  prepare: (id: string, action: PrepAction, body: { version?: number } & Record<string, unknown>) =>
+    request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/preparation/${action}`, player(json(body))),
 
   plans: (packageId: string) => request<Plan[]>(`/api/plans?packageId=${encodeURIComponent(packageId)}`, player()),
   savePlan: (plan: Plan) => {
@@ -86,5 +89,7 @@ export const api = {
   },
   deletePlan: (id: string) => request<void>(`/api/plans/${encodeURIComponent(id)}`, player({ method: "DELETE" })),
 };
+
+export type PrepAction = "setup" | "buy" | "sell" | "undo" | "finish" | "adjust";
 
 export const assetUrl = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`;

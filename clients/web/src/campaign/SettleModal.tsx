@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import type { Campaign, CampaignSides, Seat } from "../api/types";
+import type { Campaign, CampaignSides, CardDef, Seat } from "../api/types";
+import { cardIndex, GrantList, ledgerSide, plainSide, withLedger } from "./Preparation";
 import { campaignSeatLabel, cleanSides, SideEditor } from "./SideEditor";
-import type { RewardPreview } from "./story";
+import type { CampaignHero, RewardPreview, RewardRecipient } from "./story";
+
+/** 结算时一起提交的奖励去向（契约第 12 节），没有要选人的项时为空。 */
+export type Recipients = { cardRecipients?: RewardRecipient[]; resourceRecipients?: RewardRecipient[] };
 
 /**
  * 任务结算：从存档当前资料出发，双方商量着改成任务后的样子，一次提交。
@@ -13,15 +17,20 @@ import type { RewardPreview } from "./story";
  * 提交时带草稿依据的存档版本：有预填用预填算出时的版本，否则用读到的存档（桌面上的版本兜底）。存档在这期间被别处改过，
  * 服务器拒绝并给最新存档：弹窗上方列出现在存的，草稿原样留着，版本换成新的，玩家核对后再交。
  * 两人都开着结算、对方先交了（settled）：这一局已经结算完，弹窗换成存下的结果，草稿只读留着对照，不能再交。
+ *
+ * 启用整备的存档：余额行由服务器按奖励记账，弹窗里只读；预填带的发牌、加余额逐项列出，
+ * 带 chooseHero 的要提交的人选一位英雄，选齐了才能交。
  */
-export function SettleModal({ campaignId, version: openedAt, preview, seatNames, settled, onSettle, onClose }: {
+export function SettleModal({ campaignId, version: openedAt, preview, seatNames, settled, cards: cardDefs, onSettle, onClose }: {
   campaignId: string;
   version?: number;
   /** 房间已经结算（多半是对方先交了）。 */
   settled?: boolean;
   preview?: RewardPreview | null;
   seatNames?: Record<Seat, string>;
-  onSettle: (sides: CampaignSides, notes: string | null, version: number | undefined) => Promise<{ error: string; latest?: Campaign } | null>;
+  /** 内容包的卡，奖励里的牌显示名字用。 */
+  cards?: CardDef[];
+  onSettle: (sides: CampaignSides, notes: string | null, version: number | undefined, recipients: Recipients) => Promise<{ error: string; latest?: Campaign } | null>;
   onClose: () => void;
 }) {
   const [sides, setSides] = useState<CampaignSides | null>(null);
@@ -30,6 +39,17 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   const [failure, setFailure] = useState<string | null>(null);
   const [version, setVersion] = useState(preview?.campaignVersion ?? openedAt);
   const [latest, setLatest] = useState<Campaign | null>(null);
+  const cardGrants = preview?.cardGrants ?? [];
+  const resourceGrants = preview?.resourceGrants ?? [];
+  const granting = cardGrants.length + resourceGrants.length > 0;
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  // 选英雄要英雄名单，桌面上没有，读一次存档拿。
+  const [heroes, setHeroes] = useState<CampaignHero[] | null>(null);
+  useEffect(() => {
+    if (granting) api.campaign(campaignId).then((c) => setHeroes(c.story?.heroes ?? []), (e) => setFailure(e.message));
+  }, [granting, campaignId]);
+  const choosing = [...cardGrants, ...resourceGrants].filter((g) => g.chooseHero);
+  const unpicked = choosing.some((g) => !picks[g.id]);
 
   useEffect(() => {
     if (preview) setSides(structuredClone(preview.sides));
@@ -51,7 +71,13 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   const submit = async () => {
     if (!sides || !confirm("结算后这一局桌面就不能再操作了，确定结算？")) return;
     setBusy(true);
-    const r = await onSettle(cleanSides(sides), notes.trim() || null, version);
+    const to = (ids: string[]) => ids.filter((id) => picks[id]).map((grantId) => ({ grantId, heroId: picks[grantId] }));
+    const cardRecipients = to(cardGrants.filter((g) => g.chooseHero).map((g) => g.id));
+    const resourceRecipients = to(resourceGrants.filter((g) => g.chooseHero).map((g) => g.id));
+    const r = await onSettle(cleanSides(sides), notes.trim() || null, version, {
+      ...(cardRecipients.length ? { cardRecipients } : {}),
+      ...(resourceRecipients.length ? { resourceRecipients } : {}),
+    });
     setBusy(false);
     if (!r) return onClose();
     // 版本冲突由上面“存档刚被改过”那段说明，不再重复后端的话；别的错误（比如任务已结算）照原话显示。
@@ -84,10 +110,24 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
             (["p1", "p2"] as Seat[]).map((seat) => (
               <section key={seat} className={`cp-side ${seat}`}>
                 <h3>{seatName(seat)}</h3>
-                <SideEditor side={sides[seat]} readOnly={settled} onChange={(s) => setSides({ ...sides, [seat]: s })} />
+                {/* 余额行只读：结算时服务器按奖励记账，这里改了也不算。 */}
+                {sides[seat].values.some((v) => v.resource) && <SideEditor side={ledgerSide(sides[seat])} onChange={() => {}} readOnly />}
+                <SideEditor side={plainSide(sides[seat])} readOnly={settled} onChange={(s) => setSides({ ...sides, [seat]: withLedger(s, sides[seat]) })} />
               </section>
             ))}
         </div>
+        {granting && (
+          <GrantList
+            cardGrants={cardGrants}
+            resourceGrants={resourceGrants}
+            heroes={heroes}
+            cards={cardIndex(cardDefs)}
+            seatName={seatName}
+            picks={picks}
+            readOnly={settled}
+            onPick={(grantId, heroId) => setPicks((p) => ({ ...p, [grantId]: heroId }))}
+          />
+        )}
         {preview?.notes && preview.notes.length > 0 && (
           <ul className="settle-notes">
             {preview.notes.map((n, i) => (
@@ -101,7 +141,7 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
           <span className="spacer" />
           <button onClick={onClose}>{settled ? "关闭" : "取消"}</button>
           {!settled && (
-            <button className="primary" disabled={!sides || busy} onClick={() => void submit()}>
+            <button className="primary" disabled={!sides || busy || unpicked} title={unpicked ? "先给每项奖励选一位英雄" : undefined} onClick={() => void submit()}>
               结算任务
             </button>
           )}

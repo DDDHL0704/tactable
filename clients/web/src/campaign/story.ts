@@ -1,7 +1,7 @@
 // 战役剧本（故事书）前端用的数据形状，对应 docs/CONTRACT.md 第 11 节。
 // 前端只用到展示和操作需要的字段；触发条件、动作、流程由后端执行，这里不建模。
 
-import type { CampaignSide, MapDef, Seat } from "../api/types";
+import type { CampaignSide, MapDef, Resource, Seat } from "../api/types";
 
 /** 剧情类文字：原文加可选中文，显示中文、悬停看原文，和内容包其他中文字段一样。 */
 export type StoryText = { text: string; textZh?: string | null };
@@ -27,6 +27,52 @@ export type Storybook = {
   /** 公共背景图：选书卡片用；某一方没有自己的背景时也用它。 */
   background?: string | null;
   missions: { id: string; scenarioId: string; kind: StoryMissionKind }[];
+  /** 战役整备配置（契约第 12 节），没有就是不整备的书。 */
+  preparation?: StoryPreparation | null;
+};
+
+/**
+ * 整备用的牌堆：英雄职业（按单位）、指挥官方职业、商店（按档位）、议程套组。
+ * 牌价用卡定义的 cost，单位由牌堆种类定：职业是经验值，商店是信用点，议程是影响力。
+ */
+export type PreparationDeck = {
+  id: string;
+  kind: "heroClass" | "commanderClass" | "shop" | "agenda";
+  currency: Resource;
+  cardIds: string[];
+  unitDefId?: string | null;
+  tier?: string | null;
+  startingCardIds?: string[] | null;
+};
+export type StoryPreparation = {
+  decks: PreparationDeck[];
+  agenda?: { setsToChoose: number; cardsPerSet: number; draw: number } | null;
+  shop?: { drawPerTier: number; sellRoundUpTo: number; sellUnpricedFor: number } | null;
+};
+
+/** 战役里持有的一张牌。英雄个人牌带 heroId，团队牌没有；visibility 为 owner 的只给持有方看（秘密议程）。 */
+export type OwnedCard = {
+  id: string;
+  cardDefId: string;
+  seat: Seat;
+  heroId?: string | null;
+  source: "starting" | "purchase" | "reward" | "manual";
+  visibility: "all" | "owner";
+};
+
+/**
+ * 存档里的整备状态（Campaign.preparation），按本人座位投影。
+ * 开局设置前只有 setupComplete=false，指挥官方另有可选的职业组和议程套组；
+ * 整备进行中才有 status、shopOffers 和只给本人的 availableCardIds（职业牌、议程候选、商店里还能买的）。
+ */
+export type PreparationState = {
+  setupComplete: boolean;
+  commanderDeckIds?: string[] | null;
+  agendaSetIds?: string[] | null;
+  status?: Record<Seat, "inProgress" | "finished"> | null;
+  shopOffers?: { tier: string; cardDefIds: string[] }[] | null;
+  availableCardIds?: string[] | null;
+  log?: { at: string; seat: Seat; text: string }[] | null;
 };
 
 /** 目标：属于哪一方，audience 缺省时只给所属一方看（后端已按座位过滤）。 */
@@ -86,8 +132,22 @@ export type PendingEvent = { id: string; title: StoryText; hint: StoryText };
  * 结束时后端算好的结算预填：sides 是双方结算后的完整资料，直接放进结算弹窗；
  * notes 是要玩家自己定的事（选谁拿、延后生效之类）的说明文字。
  */
-/** campaignVersion 是算这份预填时存档的版本，结算草稿从它出发就带它。 */
-export type RewardPreview = { sides: Record<Seat, CampaignSide>; notes?: string[] | null; campaignVersion?: number };
+/**
+ * campaignVersion 是算这份预填时存档的版本，结算草稿从它出发就带它。
+ * 启用整备的存档另有 cardGrants（发牌）和 resourceGrants（加余额）：带 chooseHero 的由提交结算的人选给哪位英雄，
+ * 其余的去向已定。不用选人的余额已经算进 sides 里的余额行。
+ */
+export type RewardPreview = {
+  sides: Record<Seat, CampaignSide>;
+  notes?: string[] | null;
+  campaignVersion?: number;
+  cardGrants?: CardGrant[] | null;
+  resourceGrants?: ResourceGrant[] | null;
+};
+export type CardGrant = { id: string; cardDefId: string; count: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null };
+export type ResourceGrant = { id: string; resource: Resource; amount: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null };
+/** 结算时提交的奖励去向。 */
+export type RewardRecipient = { grantId: string; heroId: string };
 
 /** winner 为 null 是没有单一胜方的共同结局。epilogue 是战役走到这一步的尾声，after 是下一任务前的整备提示。 */
 export type MissionResult = {
