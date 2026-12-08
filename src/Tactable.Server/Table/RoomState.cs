@@ -54,11 +54,10 @@ internal sealed record RoomState(
     {
         var seat = SeatOf(player);
         IReadOnlyList<TokenView> tokens = Board.Story is null ? Board.Tokens : StoryVisibility.Tokens(Board, seat);
-        var log = Board.Story is null ? Log : Log.Where(item => StoryVisibility.Allows(item.Audience, seat))
-            .Select(item => item with { Audience = null }).ToList();
+        var log = Board.Story is null ? Log : StoryVisibility.Log(this, seat);
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), Board.Map, Board.Groups, Board.Figures, tokens,
-            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, Board.Rolls, log, Chat, CampaignId, CampaignTaskStatus);
+            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, Board.Rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat));
     }
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>
