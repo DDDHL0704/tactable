@@ -27,7 +27,7 @@ import { IconLayers, IconLock } from "../ui/icons";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
-import { openDeployRegions, sideName, storyZh, type Storybook } from "../campaign/story";
+import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, myTurn, nextFigures, perFigure, tokensOf, turnKnown, usedOf } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
@@ -143,6 +143,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     });
   // 发起攻击时先选攻击方，再在地图上点目标。
   const [targeting, setTargeting] = useState<string | null>(null);
+  // 状态阶段指挥官方指定落点部署或增援（#106）：在地图上依次点够格子就提交。
+  const [placing, setPlacing] = useState<Placing | null>(null);
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
@@ -254,11 +256,28 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const onAgenda = live.campaignId ? agenda : undefined;
 
   useEffect(() => {
-    if (!targeting) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTargeting(null);
+    if (!targeting && !placing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setTargeting(null);
+      setPlacing(null);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [targeting]);
+  }, [targeting, placing]);
+  // 离开状态阶段（确认完成、撤销）就不再等落点。
+  const statusNow = inStatusPhase(view);
+  useEffect(() => {
+    if (!statusNow) setPlacing(null);
+  }, [statusNow]);
+  const p1Regions = useMemo(() => (storyZones ?? []).filter((r) => r.deployment?.seat === "p1"), [storyZones]);
+  const place = (x: number, y: number) => {
+    if (!placing) return;
+    const cells = [...placing.cells, { x, y }];
+    if (cells.length < placing.need) return setPlacing({ ...placing, cells });
+    setPlacing(null);
+    void run(placing.kind === "deploy" ? { type: "status.deploy", groupId: placing.groupId, cells } : { type: "status.reinforce", groupId: placing.groupId, cell: cells[0] });
+  };
 
   const attack = (attackerId: string, target: AttackTarget) => {
     const a = view.figures.find((f) => f.id === attackerId);
@@ -356,7 +375,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               } else select(id);
             },
             onCellClick: (x, y, e) => {
-              if (e.altKey) actions.ping(x, y);
+              if (placing && !e.altKey && !e.shiftKey) place(x, y);
+              else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
               else select(null);
             },
@@ -411,7 +431,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             任务已结算 · 回战役
           </a>
         )}
-        <StatusHud view={view} book={storyBook} pkg={pkg} units={units} run={run} />
+        <StatusHud view={view} book={storyBook} pkg={pkg} units={units} run={run} regions={p1Regions} onPlace={setPlacing} />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
           <SettleModal
@@ -433,6 +453,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {targeting && (
           <div className="targeting" onClick={() => setTargeting(null)}>
             点要攻击的目标 · Esc 取消
+          </div>
+        )}
+        {placing && (
+          <div className="targeting" onClick={() => setPlacing(null)}>
+            {placing.need > 1 ? `按棋子顺序点 ${placing.need} 个格子，还差 ${placing.need - placing.cells.length} 个` : "点要放的格子"} · Esc 取消
           </div>
         )}
         {/* 棋子、标记物、门的详情浮在地图左下角；掷骰面板在右栏。 */}
@@ -597,7 +622,23 @@ export function whoseTurn(view: TableView): Seat | null {
  * 回合、先手、轮到谁、威胁（战役）、胜利点（遭遇战）放在地图正上方，双方抬眼就能看到。
  * 遭遇战的先手能点着换；威胁值由指挥官方调，胜利点各调各的。
  */
-function StatusHud({ view, book, pkg, units, run }: { view: TableView; book: Storybook | null; pkg: ContentPackage; units: Map<string, UnitDef>; run: Run }) {
+function StatusHud({
+  view,
+  book,
+  pkg,
+  units,
+  run,
+  regions,
+  onPlace,
+}: {
+  view: TableView;
+  book: Storybook | null;
+  pkg: ContentPackage;
+  units: Map<string, UnitDef>;
+  run: Run;
+  regions: StoryRegion[];
+  onPlace: (p: Placing) => void;
+}) {
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   const turn = whoseTurn(view);
@@ -686,7 +727,83 @@ function StatusHud({ view, book, pkg, units, run }: { view: TableView; book: Sto
         </div>
       )}
       <DefeatAsk view={view} units={units} run={run} />
+      <StatusDeploy view={view} units={units} regions={regions} onPlace={onPlace} run={run} />
       <ActivationHints view={view} pkg={pkg} units={units} run={run} />
+    </div>
+  );
+}
+
+type Placing = { kind: "deploy" | "reinforce"; groupId: string; need: number; cells: { x: number; y: number }[] };
+
+/**
+ * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment，按钮上是威胁费用，
+ * 威胁不够的置灰（余额以服务器执行时为准）。选中一组后：自动摆放（省略落点，后端从第一个启用的部署区由近到远摆）、
+ * 指定另一个启用的部署区，或者在地图上点落点。
+ */
+function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView; units: Map<string, UnitDef>; regions: StoryRegion[]; onPlace: (p: Placing) => void; run: Run }) {
+  const [pick, setPick] = useState<{ kind: Placing["kind"]; groupId: string } | null>(null);
+  const sd = view.statusDeployment;
+  if (!sd || view.you !== "p1" || !inStatusPhase(view) || view.story?.result) return null;
+  const threat = view.trackers.find((t) => t.id === "threat")?.value ?? 0;
+  // 没有候选的一栏不显示，两栏都空就整行不显示。
+  const lists = [
+    { kind: "deploy" as const, title: "部署", ids: sd.deployableGroupIds },
+    { kind: "reinforce" as const, title: "增援", ids: sd.reinforceableGroupIds },
+  ].filter((l) => l.ids.length > 0);
+  if (!lists.length) return null;
+  const chosen = pick ? view.groups.find((g) => g.id === pick.groupId) : undefined;
+  const send = (extra: Record<string, unknown>) =>
+    pick && void run({ type: pick.kind === "deploy" ? "status.deploy" : "status.reinforce", groupId: pick.groupId, ...extra }).then((ok) => ok && setPick(null));
+  return (
+    <div className="hud-deploy">
+      {lists.map((l) => (
+        <span key={l.kind} className="deploy-list">
+          <b>{l.title}</b>
+          {l.ids.map((id) => {
+            const g = view.groups.find((x) => x.id === id);
+            if (!g) return null;
+            const unit = units.get(g.unitDefId);
+            const cost = l.kind === "deploy" ? (unit?.cost ?? 0) : (unit?.reinforceCost ?? null);
+            const short = cost === null || cost > threat;
+            const on = pick?.kind === l.kind && pick.groupId === id;
+            return (
+              <button
+                key={id}
+                className={on ? "on" : undefined}
+                aria-pressed={on}
+                disabled={short}
+                title={cost === null ? "这个单位没有增援费用" : short ? `威胁不够：要 ${cost}，剩 ${threat}` : `花 ${cost} 威胁，剩 ${threat - cost}`}
+                onClick={() => setPick(on ? null : { kind: l.kind, groupId: id })}
+              >
+                {unit ? zhName(unit) : g.label}
+                <i className="deploy-cost">{cost ?? "—"}</i>
+              </button>
+            );
+          })}
+        </span>
+      ))}
+      {pick && chosen && (
+        <span className="deploy-where">
+          <button className="primary" title="在第一个启用的部署区由近到远摆" onClick={() => send({})}>
+            自动摆放
+          </button>
+          {regions.length > 1 &&
+            regions.map((r) => (
+              <button key={r.id} title="摆到这个部署区" onClick={() => send({ regionId: r.id })}>
+                {zhName(r)}
+              </button>
+            ))}
+          <button
+            title="在地图上点落点"
+            onClick={() => {
+              onPlace({ kind: pick.kind, groupId: chosen.id, need: pick.kind === "deploy" ? chosen.figureIds.length : 1, cells: [] });
+              setPick(null);
+            }}
+          >
+            点地图
+          </button>
+        </span>
+      )}
     </div>
   );
 }

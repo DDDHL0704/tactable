@@ -2313,9 +2313,11 @@ button.initiative:hover {
   border-color: color-mix(in srgb, var(--die) 60%, transparent);
   color: color-mix(in srgb, var(--die) 70%, #fff);
 }
+/* 选目标、点落点的提示条放在地图底部：顶上是状态条，会把它盖住。 */
 .targeting {
   position: absolute;
-  top: 12px;
+  bottom: 16px;
+  z-index: 4;
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 14px;
@@ -3416,6 +3418,43 @@ a.button.primary {
   font-size: 12px;
 }
 /* 满伤确认：状态条里单独一行，用被击败一方的颜色。 */
+/* 状态阶段指挥官方的部署和增援：两组候选，按钮带威胁费用；选中后给摆放方式。 */
+.hud-deploy {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 16px;
+  padding-top: 6px;
+  border-top: 1px solid var(--float-line);
+  font-size: 12px;
+}
+.deploy-list,
+.deploy-where {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.deploy-list > b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.deploy-list button,
+.deploy-where button {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.deploy-cost {
+  margin-left: 6px;
+  font-style: normal;
+  font-family: var(--font-num);
+  color: var(--accent);
+}
+button:disabled .deploy-cost {
+  color: var(--muted);
+}
 /* 没轮到自己时“开始激活”点不了，旁边一句说明。 */
 .act-wait {
   display: inline-flex;

@@ -72,6 +72,10 @@ export type UnitDef = {
   attack: { type: "melee" | "ranged"; dice: string[] };
   surges?: SurgeOption[];
   cost: number;
+  /** 状态阶段补回一枚棋子的威胁费用（#106）；没有就不能增援。 */
+  reinforceCost?: number | null;
+  /** 独特单位：按 name 认同一角色，全灭后本任务不能再部署。 */
+  unique?: boolean | null;
   notes?: string;
   /** 检定属性：键是属性编号，值是骰子编号列表。 */
   attributes?: Record<string, string[]>;
@@ -290,6 +294,8 @@ export type TableView = {
    * 旧服务器不发（undefined），前端按先手和已用标记推算。
    */
   activationTurn?: Seat | null;
+  /** 战役状态阶段只发给 p1（#106）：能从备战区整组部署的组、能补回一枚棋子的组。余额在执行时校验。 */
+  statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] } | null;
   /** 伤害达到生命上限、等玩家确认击败的棋子（当前座位看得到的第一个）。 */
   pendingDefeat?: { figureId: string } | null;
   figures: Figure[];
