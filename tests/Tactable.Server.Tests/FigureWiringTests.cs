@@ -89,7 +89,7 @@ public sealed class FigureWiringTests
         var table = await player.Connect(roomId, "巡线员", token);
         var figure = table.Figures.First(item => item.Owner == "p2");
         var figureId = figure.Id;
-        await player.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
+        await player.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置测试棋子" }, token);
         await player.Apply(new { type = "figure.adjust", figureId, strain = 1, damage = 2, conditionsAdd = new[] { "bleed", "stun" } }, token);
         var begin = await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
         var rejected = await player.Do(new { type = "figure.conditionDiscard", figureId, conditionId = "focus" }, token);
