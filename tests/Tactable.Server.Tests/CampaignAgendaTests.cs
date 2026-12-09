@@ -131,7 +131,8 @@ public sealed class CampaignAgendaTests
             .Register(RuleTiming.MissionStart, RuleHookScope.Mission, 0, "test.agenda", (context, trigger) =>
             {
                 var values = EffectRuntime.ReadWindow(context, trigger).Values!;
-                triggered.Add((values["mission.id"].GetString()!, values["agenda.ownedCardId"].GetString()!));
+                if (values.TryGetValue("agenda.ownedCardId", out var id))
+                    triggered.Add((values["mission.id"].GetString()!, id.GetString()!));
             });
         using var game = new PreparationGame(app);
         await game.Setup();

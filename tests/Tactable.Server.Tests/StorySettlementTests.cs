@@ -34,13 +34,24 @@ public sealed class StorySettlementTests
             {"start":"opening","steps":[
               {"id":"opening","kind":"mission","missionId":"first","threatLevel":4,
                "after":{"text":"补充装备"},"byResult":{
-                "done":{"next":"branches","forced":["forced"],"epilogue":{"text":"补给抵达"},
+                "done":{"next":"after-branch","epilogue":{"text":"补给抵达"},
                 "rewards":[{"seat":"p1","kind":"value","name":"经验值","amount":3}]} }},
               {"id":"branches","kind":"choice","chooseBy":"p2","missionIds":["side-a","side-b"],
                "skipTo":"after-branch","byResult":{"done":{"campaignWinner":"p1","forced":["last-forced"],
                 "epilogue":{"text":"仓库交回守卫"}}}},
               {"id":"after-branch","kind":"mission","missionId":"last"}
             ]}
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [
+              {"id":"opening-route","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+               "mode":"triggered","timing":["mission.end"],
+               "operations":[{"type":"missionRoute","storybookId":"depot","forced":["forced"]}]},
+              {"id":"settlement-route","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+               "mode":"triggered","timing":["campaign.settle"],
+               "conditions":{"type":"compare","ref":"mission.resultId","operator":"eq","value":"done"},
+               "operations":[{"type":"missionRoute","storybookId":"depot","next":"branches"}]}
+            ]
             """);
         var script = package["scenarios"]![0]!["script"]!;
         script["results"]![0]!["rewards"] = JsonNode.Parse("""
@@ -136,7 +147,7 @@ public sealed class StorySettlementTests
         Assert.Equal(2, settleRuns);
         var hookLog = Assert.Single(settled.Log, entry => entry.Text == "清点仓库");
         Assert.Equal(settled.Seq, hookLog.Seq);
-        Assert.Equal(settled.Log.Single(entry => entry.Seq == settled.Seq && entry != hookLog).BatchId, hookLog.BatchId);
+        Assert.All(settled.Log.Where(entry => entry.Seq == settled.Seq), entry => Assert.Equal(hookLog.BatchId, entry.BatchId));
         Assert.Equal(13, settled.Trackers.Single(tracker => tracker.Id == "threat").Value);
         Assert.Equal(settled.Seq, (await hero.Do(settle, token)).Seq);
         Assert.Equal(2, settleRuns);
@@ -150,7 +161,7 @@ public sealed class StorySettlementTests
         var progressed = await Load();
         Assert.Equal("forced", (string?)progressed["story"]?["next"]?[0]);
         Assert.Equal("forced", (string?)progressed["story"]?["nextKind"]);
-        Assert.Equal("forced", (string?)progressed["story"]?["forcedQueue"]?[0]);
+        Assert.Equal("forced", (string?)Assert.Single(progressed["story"]!["forcedQueue"]!.AsArray()));
         Assert.Equal("补给抵达", (string?)progressed["tasks"]?[0]?["epilogue"]?["text"]);
         Assert.Equal("branches", (string?)progressed["tasks"]?[0]?["nextStepId"]);
         Assert.False(progressed["story"]!.AsObject().ContainsKey("skippableStepId"));

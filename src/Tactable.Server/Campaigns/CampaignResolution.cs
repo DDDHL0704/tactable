@@ -18,9 +18,10 @@ internal sealed record CampaignResolution(
         var next = step is null ? flow.StepId : route is null ? step.Next : route.Next;
         var forced = ResolveForced(flow, board, route);
         var effectRoute = EffectRuntime.Route(board);
+        var leavesTerminal = next is null && effectRoute?.Next is not null;
         next = effectRoute?.Next ?? next;
-        var winner = effectRoute?.Next is null ? route?.CampaignWinner ?? flow.PendingWinner : null;
-        var epilogue = effectRoute?.Next is null ? route?.Epilogue : null;
+        var winner = leavesTerminal ? null : route?.CampaignWinner ?? flow.PendingWinner;
+        var epilogue = leavesTerminal ? null : route?.Epilogue;
         var script = flow.Package.Scenarios.Single(scenario => scenario.Id ==
             flow.Book.Missions.Single(mission => mission.Id == flow.ActiveMissionId).ScenarioId).Script!;
 
@@ -37,12 +38,13 @@ internal sealed record CampaignResolution(
             return this;
 
         var original = StepId is not null && resultId is not null ? flow.Step?.ByResult?.GetValueOrDefault(resultId) : null;
+        var leavesTerminal = NextStepId is null && route.Next is not null;
         return this with
         {
             NextStepId = route.Next ?? NextStepId,
             Forced = ResolveForced(flow, board, original),
-            CampaignWinner = route.Next is null ? CampaignWinner : null,
-            Epilogue = route.Next is null ? Epilogue : null
+            CampaignWinner = leavesTerminal ? null : CampaignWinner,
+            Epilogue = leavesTerminal ? null : Epilogue
         };
     }
 

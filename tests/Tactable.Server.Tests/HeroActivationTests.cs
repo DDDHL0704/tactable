@@ -38,7 +38,9 @@ public sealed class HeroActivationTests
     [InlineData(3, 3)]
     [InlineData(4, 0)]
     [InlineData(3, 3, true)]
-    public async Task HeroCardsApplyHealthAndActivationAtMissionStart(int count, int bonus, bool stackHealth = false)
+    [InlineData(2, 10, false, true)]
+    public async Task HeroCardsApplyHealthAndActivationAtMissionStart(int count, int bonus, bool stackHealth = false,
+        bool structured = false)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -61,6 +63,15 @@ public sealed class HeroActivationTests
               {"heroCount":3,"eachHeroCardIds":["team-bonus"]}
             ]
             """);
+        if (structured)
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"veteran-opening","schemaVersion":1,"source":{"kind":"card","ref":"veteran-bonus"},
+                  "mode":"triggered","timing":["mission.start"],"logZh":"资深巡查就位",
+                  "operations":[
+                    {"type":"modifyStat","stat":"health","delta":10,"target":{"kind":"self"},"duration":{"type":"task"}},
+                    {"type":"extraActivation","action":"grant","target":{"kind":"self"}}
+                  ]}]
+                """);
         if (stackHealth)
         {
             var reward = package["cards"]!.AsArray().Single(card => (string?)card!["id"] == "reward")!;
@@ -96,6 +107,9 @@ public sealed class HeroActivationTests
             Assert.Equal(count == 2 || count == 3 && index == 0 ? 2 : 1, group.ActivationTokens);
             Assert.Equal(0, group.ActivationsUsed);
         }
+
+        if (structured)
+            Assert.Equal(count, initial.Log.Count(entry => entry.Text == "资深巡查就位"));
 
         if (count != 3 || stackHealth)
             return;
