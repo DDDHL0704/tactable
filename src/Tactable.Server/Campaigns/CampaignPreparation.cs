@@ -423,7 +423,11 @@ internal static class PreparationRules
         foreach (var id in removing)
         {
             var card = RequireOwned(campaign, seat, id);
+            if (story.ActiveMissionId is { } active && story.AgendaCardForMission(active) == id)
+                throw Conflict("该议程任务正在进行，请在任务结算后修正");
             cards.Remove(card);
+            if (campaign.Preparation.ResolvedAgendaCards.Remove(id))
+                story = story.RemoveAgendaMission(id);
             Note(campaign, seat, $"手动移除「{CardName(story, card.CardDefId)}」", card, reason);
         }
         foreach (var edit in adding)
@@ -438,7 +442,7 @@ internal static class PreparationRules
 
         if (changed.Length > 0)
             Note(campaign, seat, "手动修正余额", reason: reason);
-        return campaign with { Sides = sides, OwnedCards = cards.ToArray() };
+        return campaign with { Sides = sides, OwnedCards = cards.ToArray(), Story = story };
     }
 
     private static bool CanOwn(CampaignStory story, CardDef card, string seat, string? heroId) =>

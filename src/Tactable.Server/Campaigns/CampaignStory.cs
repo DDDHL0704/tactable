@@ -45,6 +45,10 @@ internal sealed record CampaignStory(
         && step.MissionId != missionId && step.MissionIds?.Contains(missionId) != true
         && AgendaSides.Any(task => task.MissionId == missionId);
 
+    public string? AgendaCardForMission(string missionId) =>
+        Forced.FirstOrDefault(mission => mission.MissionId == missionId)?.AgendaCardId
+        ?? AgendaSides.FirstOrDefault(mission => mission.MissionId == missionId)?.OwnedCardId;
+
     public CampaignStory RemoveAgendaMission(string ownedCardId) => this with
     {
         Forced = Forced.Where(task => task.AgendaCardId != ownedCardId).ToArray(),

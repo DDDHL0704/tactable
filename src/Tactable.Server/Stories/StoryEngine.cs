@@ -107,6 +107,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var batch = new RuleBatch(RoomState.NewId());
         var rules = new RuleBatchContext(room, board, "p1", engine, hooks, batch);
         engine.Setup(campaign);
+        var missionId = room.MissionId!;
+        if (flow.AgendaCardForMission(missionId) is { } agendaCardId)
+        {
+            // 只触发本次开房对应的议程，尚未选中的任务继续留在战役存档里。
+            rules.Enqueue(RuleTiming.MissionStart, $"agenda-mission:{agendaCardId}",
+                JsonSerializer.SerializeToElement(new { missionId, agendaCardId }, Storage.Database.Json));
+        }
         rules.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
         rules.Drain();
         room = room with { PendingBatch = batch.Choice is null ? null : batch };

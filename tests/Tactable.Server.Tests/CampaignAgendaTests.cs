@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Tests;
 
@@ -123,6 +125,13 @@ public sealed class CampaignAgendaTests
     public async Task AgendaTasksEnterFlowAndPreserveTheOriginalNextMission()
     {
         await using var app = new TactableApp();
+        var triggered = new List<(string MissionId, string AgendaCardId)>();
+        app.Services.GetRequiredService<RuleHooks>()
+            .Register(RuleTiming.MissionStart, RuleHookScope.Mission, 0, "test.agenda", (_, trigger) =>
+            {
+                var data = trigger.Data!.Value;
+                triggered.Add((data.GetProperty("missionId").GetString()!, data.GetProperty("agendaCardId").GetString()!));
+            });
         using var game = new PreparationGame(app);
         await game.Setup();
         await using var officer = new TableSession(app, game.OfficerId);
@@ -164,6 +173,7 @@ public sealed class CampaignAgendaTests
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 
         var urgentId = await game.Open("urgent");
+        Assert.Equal(("urgent", forcedId), Assert.Single(triggered));
         await using var urgent = new TableSession(app, game.OfficerId);
         var urgentView = await urgent.Connect(urgentId, "守卫", game.Token);
         Assert.Equal(4, urgentView.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
@@ -176,6 +186,7 @@ public sealed class CampaignAgendaTests
         using var wrongChooser = await game.TryOpen(game.OfficerHttp, "extra");
         Assert.Equal(HttpStatusCode.Forbidden, wrongChooser.StatusCode);
         var extraId = await game.Open("extra", game.HeroHttp);
+        Assert.Equal(new[] { ("urgent", forcedId), ("extra", sideId) }, triggered);
         await using var extra = new TableSession(app, game.OfficerId);
         await extra.Connect(extraId, "守卫", game.Token);
         game.Version = (await game.Settle(extra)).CampaignVersion!.Value;
