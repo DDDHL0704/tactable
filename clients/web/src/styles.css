@@ -2845,53 +2845,100 @@ a.button.primary {
   font: 600 11px var(--font-num);
   color: var(--accent);
 }
+/* 整备台：标题写轮到谁，旁边是英雄方、指挥官方两格顺序；轮到自己时左边一道黄黑斜纹，和战役页“轮到你”同一个记号。 */
+.prep-round {
+  gap: 12px;
+}
+.prep-round.live {
+  padding-left: 22px;
+  background:
+    repeating-linear-gradient(-45deg, var(--accent) 0 8px, var(--accent-ink) 8px 16px) left / 6px 100% no-repeat,
+    var(--panel);
+}
 .prep-round > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 10px 14px;
 }
-.prep-foe {
-  font-size: 12px;
-  color: var(--muted);
+.prep-round > header h3 {
+  font: 400 20px/1.2 var(--font-display);
 }
-/* 整备顺序提示：一句话，轮到别人先整备时用提醒色。 */
-.prep-order {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-2);
-}
-.prep-order.wait {
-  color: var(--accent);
-}
-/* 一个钱包一组：组头写钱包里有多少，下面是能买的牌和价格。 */
-.prep-offers {
-  display: grid;
-  gap: 14px;
-}
-.prep-offer {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--panel-2);
-}
-.prep-offer h4 {
+.prep-turns {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  font-size: 13px;
-}
-.prep-offer h4 span {
-  flex: 1;
-}
-.prep-offer h4 b {
-  font: 700 17px/1 var(--font-num);
-}
-.prep-offer h4 small {
-  font-size: 11px;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
   color: var(--muted);
+}
+.prep-turns li + li::before {
+  content: "›";
+  margin-right: 8px;
+  color: var(--muted);
+}
+.prep-turns li.inProgress {
+  color: var(--text);
+  font-weight: 600;
+}
+.prep-turns li.inProgress.p1 {
+  box-shadow: inset 0 -2px 0 var(--p1);
+}
+.prep-turns li.inProgress.p2 {
+  box-shadow: inset 0 -2px 0 var(--p2);
+}
+.prep-turns li.finished::after {
+  content: " ✓";
+  color: var(--ok);
+}
+/* 一行一个钱包：左边谁的钱、现在多少（指着牌时划掉旧数、写买后剩多少），右边一排牌。 */
+.prep-row {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px 14px;
+  background: var(--panel-2);
+  box-shadow: var(--plate);
+}
+.prep-purse h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.prep-purse p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 6px 0 0;
+}
+.prep-purse b {
+  font: 600 36px/1 var(--font-num);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.prep-purse b.was {
+  font-size: 22px;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.prep-purse b.after::before {
+  content: "→ ";
+  font-size: 18px;
+  color: var(--muted);
+}
+.prep-purse small {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.prep-shelf {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 .prep-to {
   display: flex;
@@ -2911,30 +2958,40 @@ a.button.primary {
 }
 .prep-hero[aria-pressed="true"],
 .prep-hero[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--primary-bg);
-  border-color: var(--primary-line);
-  color: var(--accent-ink);
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--well);
 }
-/* 能买的牌排成牌格：牌图、右上角价格、牌名、一个“买”。 */
+/* 一排牌，放不下时横着滚：牌图、右上角价格、牌名、下面一个按钮（买不了时按钮上写原因）。 */
 .prep-cards {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 0 4px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 10px;
+  grid-auto-flow: column;
+  /* 一组职业牌八张正好排满一行；屏幕窄时每张不小于 78px，放不下就横着滚。 */
+  grid-auto-columns: minmax(78px, calc((100% - 7 * 8px) / 8));
+  gap: 8px;
+  overflow-x: auto;
 }
-/* 商店有几档时每档前写档位，占满一行。 */
-.prep-cards[data-tier]::before {
-  content: attr(data-tier) " 档";
-  grid-column: 1 / -1;
-  font-size: 12px;
-  color: var(--muted);
+/* 商店有几档时，每档第一张牌上面写档位。 */
+.prep-cards:has(li[data-tier]) {
+  padding-top: 18px;
 }
 .prep-cards li {
+  position: relative;
   display: grid;
-  gap: 6px;
+  grid-template-rows: auto auto 1fr;
+  gap: 5px;
   font-size: 13px;
+}
+.prep-cards li[data-tier]::before {
+  content: attr(data-tier) " 档";
+  position: absolute;
+  top: -18px;
+  left: 0;
+  font-size: 11px;
+  color: var(--muted);
 }
 .prep-art {
   position: relative;
@@ -2961,29 +3018,86 @@ a.button.primary {
   position: absolute;
   top: 4px;
   right: 4px;
-  min-width: 26px;
-  padding: 1px 6px;
-  font: 700 18px/1.2 var(--font-num);
+  min-width: 24px;
+  padding: 1px 5px;
+  font: 700 17px/1.2 var(--font-num);
   text-align: center;
-  color: var(--accent-ink);
-  background: var(--accent);
+  color: var(--well);
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--line);
 }
 .prep-name {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  line-height: 1.35;
 }
-.prep-cards li.short .prep-art {
-  filter: grayscale(0.8) brightness(0.6);
+.prep-cards li.open:hover .prep-art,
+.prep-cards li.open:focus-within .prep-art {
+  box-shadow: 0 0 0 2px var(--text-2);
 }
-.prep-cards li.short .prep-cost {
-  color: #fff;
-  background: var(--danger);
+.prep-cards li.owned .prep-art {
+  opacity: 0.4;
+}
+.prep-cards li.blocked .prep-art {
+  filter: grayscale(0.85) brightness(0.55);
+}
+.prep-cards li.blocked .prep-cost {
+  color: var(--text-2);
+  background: var(--panel-3);
 }
 .prep-cards button {
-  padding: 3px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+  align-self: start;
+  padding: 3px 8px;
   font-size: 13px;
+}
+.prep-cards button small {
+  font: 500 12px var(--font-num);
+  color: var(--muted);
+}
+/* 买不了的按钮就是一行原因：不加底色，文字够看清。 */
+.prep-cards li.blocked button:disabled {
+  opacity: 1;
+  padding: 2px 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: left;
+  color: var(--muted);
+}
+.prep-note {
+  font-size: 12px;
+  color: var(--ok);
+}
+.prep-reason {
+  flex: 1;
+  min-width: 160px;
+}
+@media (max-width: 720px) {
+  .prep-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .prep-purse {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .prep-purse p {
+    margin: 0;
+  }
+  .prep-purse small {
+    flex-basis: auto;
+  }
 }
 /* 两方资料上面的余额和持有的牌。 */
 .cp-side {
