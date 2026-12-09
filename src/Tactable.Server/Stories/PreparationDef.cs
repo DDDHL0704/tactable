@@ -7,6 +7,9 @@ public sealed record StoryPreparation(PreparationDeck[] Decks, PreparationAgenda
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StorySideDeck? SideDeck { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreparationSupply? Supply { get; init; }
 }
 
 public sealed record StorySideDeck(StoryPersonalSideCard[] Personal, StoryChosenSideCard[] Chosen, StorySideCard[] Random,
@@ -27,6 +30,8 @@ public sealed record PreparationDeck(string Id, string Kind, string Currency, st
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
 }
+
+public sealed record PreparationSupply(string[] CardIds, [property: JsonRequired] int CreditsPerCrate);
 
 public sealed record PreparationAgenda(
     [property: JsonRequired] int SetsToChoose, [property: JsonRequired] int CardsPerSet, [property: JsonRequired] int Draw);
