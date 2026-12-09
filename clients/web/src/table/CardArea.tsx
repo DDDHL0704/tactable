@@ -7,6 +7,9 @@ import { origName, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
 
 type Run = (op: Op) => Promise<unknown>;
+
+/** 战役补给牌堆（第 12 节）：公共暗区，只显示张数，领取补给箱时由服务器从堆顶抽。 */
+export const SUPPLY_DECK = "supply-deck";
 export type AgendaAction = "reveal" | "discard";
 type OnAgenda = (ownedCardId: string, action: AgendaAction) => void;
 type Kind = Zone["kind"];
@@ -44,6 +47,8 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   const discard = zone("discard");
   const play = zone("play");
   const heroZones = view.zones.filter((z) => z.owner === seat && z.kind === "play" && z !== play && z.cards.length > 0);
+  // 补给牌堆不属于哪一方，补给牌都发给英雄，所以放在英雄方的牌堆旁边。
+  const supply = seat === "p2" ? view.zones.find((z) => z.id === SUPPLY_DECK) : undefined;
   const mine = view.you === seat;
 
   const move = (c: CardInstance, to: Kind, toTop?: boolean) => {
@@ -87,6 +92,12 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
             </div>
           )}
       <div className="piles">
+        {supply && (
+          <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取补给箱时从这里抽`}>
+            <i className="card-back supply" />
+            <b>{supply.count}</b>
+          </span>
+        )}
         {deck && (
           <button
             className="pile"
@@ -170,7 +181,7 @@ function CardRow(p: {
           return (
             <li
               key={c.id}
-              className={["mini-card", p.seat, c.exhausted && "exhausted", agenda && p.kind === "hand" && "secret"].filter(Boolean).join(" ")}
+              className={["mini-card", p.seat, c.exhausted && "exhausted", c.supply && "supply", agenda && p.kind === "hand" && "secret"].filter(Boolean).join(" ")}
               onMouseEnter={(e) => def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
               onMouseLeave={() => setPeek(null)}
             >
@@ -186,12 +197,15 @@ function CardRow(p: {
                           {c.exhausted ? "复位" : "横置"}
                         </button>
                       )}
-                      {moves[p.kind].map((m) => (
-                        <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
-                          {m.label}
-                        </button>
-                      ))}
-                      {p.kind === "discard" && (
+                      {/* 补给牌只能自己用：不给收回手牌，弃掉或移出游戏都行。 */}
+                      {moves[p.kind]
+                        .filter((m) => !c.supply || m.to === "discard")
+                        .map((m) => (
+                          <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
+                            {m.label}
+                          </button>
+                        ))}
+                      {(p.kind === "discard" || (c.supply && p.kind === "play")) && (
                         <button title="这一局不再用这张牌" onClick={() => p.onRemove(c)}>
                           移出游戏
                         </button>

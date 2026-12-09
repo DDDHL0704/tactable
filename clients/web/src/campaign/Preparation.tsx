@@ -1,7 +1,7 @@
 // 战役整备（契约第 12 节）：开局设置、整备时的买卖、两方持有的牌和余额、手动修正、结算时选英雄领奖励。
 // 规则判断（牌价、余额够不够、能不能卖）以后端为准，这里只按同样的口径把按钮摆对，后端拒绝时显示原话。
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { CampaignSide, CardDef, Resource, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { useArm } from "./StoryParts";
@@ -448,6 +448,30 @@ export function Holdings(props: {
  * 结算时的奖励去向：发牌和加余额逐项列出，去向已定的写给谁，带 chooseHero 的让提交结算的人点一位英雄。
  * picks 是 grantId → heroId。
  */
+/**
+ * 加余额那一行：有叫法的写在前面（“补给箱 信用点 +100”）。可改金额的项给一个数字框，填非负整数，
+ * 按规则算好的数（比如领了几箱乘每箱金额）预填在里面，玩家对照实际情况改。
+ */
+function resourceLabel(g: ResourceGrant, edited: number | undefined, onChange?: (n: number) => void): ReactNode {
+  const name = RESOURCE_NAME[g.resource];
+  const head = g.label ? `${g.label} ${name}` : name;
+  if (!g.editable || !onChange) return `${head} +${edited ?? g.amount}`;
+  return (
+    <label className="grant-amount">
+      {head} +
+      <input
+        className="num"
+        type="number"
+        min={0}
+        step={1}
+        value={edited ?? g.amount}
+        title={`按规则算是 ${g.amount}，和实际不符就改`}
+        onChange={(e) => onChange(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+      />
+    </label>
+  );
+}
+
 export function GrantList(props: {
   cardGrants: CardGrant[];
   resourceGrants: ResourceGrant[];
@@ -457,13 +481,16 @@ export function GrantList(props: {
   picks: Record<string, string>;
   readOnly?: boolean;
   onPick: (grantId: string, heroId: string) => void;
+  /** 改过的金额（只有 editable 的项能改），没改的用预填。 */
+  amounts?: Record<string, number>;
+  onAmount?: (grantId: string, amount: number) => void;
 }) {
-  const { cardGrants, resourceGrants, heroes, cards, seatName, picks, readOnly, onPick } = props;
+  const { cardGrants, resourceGrants, heroes, cards, seatName, picks, readOnly, onPick, amounts, onAmount } = props;
   const owner = (seat: Seat, heroId?: string | null) => {
     const h = heroId ? heroes?.find((x) => x.id === heroId) : null;
     return h ? heroName(h) : seatName(seat);
   };
-  const row = (id: string, seat: Seat, label: string, choose: boolean | null | undefined, heroId: string | null | undefined, tip?: string) => (
+  const row = (id: string, seat: Seat, label: ReactNode, choose: boolean | null | undefined, heroId: string | null | undefined, tip?: string) => (
     <li key={id} className={seat}>
       <span title={tip}>{label}</span>
       {choose ? (
@@ -486,7 +513,7 @@ export function GrantList(props: {
   // 要选人的排前面，去向已定的跟在后面。
   const rows = [
     ...cardGrants.map((g) => ({ g, el: row(g.id, g.seat, g.count > 1 ? `${cardName(cards, g.cardDefId)} ×${g.count}` : cardName(cards, g.cardDefId), g.chooseHero, g.heroId, cardTip(cards, g.cardDefId)) })),
-    ...resourceGrants.map((g) => ({ g, el: row(g.id, g.seat, `${RESOURCE_NAME[g.resource]} +${g.amount}`, g.chooseHero, g.heroId) })),
+    ...resourceGrants.map((g) => ({ g, el: row(g.id, g.seat, resourceLabel(g, amounts?.[g.id], readOnly || !onAmount ? undefined : (n) => onAmount(g.id, n)), g.chooseHero, g.heroId) })),
   ].sort((a, b) => Number(!a.g.chooseHero) - Number(!b.g.chooseHero));
   return <ul className="settle-grants">{rows.map((r) => r.el)}</ul>;
 }

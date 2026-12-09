@@ -41,6 +41,9 @@ export const fixturePackage: ContentPackage = {
   cards: [
     { id: "c-rush", name: "快速推进", deck: "command", cost: 1, text: "一名友方棋子获得 2 点移动。" },
     { id: "c-cover", name: "掩护射击", deck: "command", cost: 2, text: "下一次攻击加 1 颗防御骰。" },
+    // 补给牌（第 12 节）：领补给箱抽到，只在本任务用。
+    { id: "c-medkit", name: "急救包", deck: "supply", cost: 0, text: "恢复 3 点生命，然后弃掉。" },
+    { id: "c-flare", name: "信号弹", deck: "supply", cost: 0, text: "本回合一名友方棋子的攻击加 1 颗骰子。" },
   ],
   tokens: [
     { id: "t-crate", name: "补给箱", color: "#e8b14a" },
@@ -109,7 +112,8 @@ export const fixtureView: TableView = {
     // 激活标记照契约第 8 节：游击手有 2 个标记（像两名英雄的战役），其余 1 个。
     { id: "g1", owner: "p1", unitDefId: "u-assault", label: "突击兵", activated: false, activationTokens: 2, activationsUsed: 0, figureIds: ["f1", "f2", "f3"] },
     { id: "g2", owner: "p1", unitDefId: "u-heavy", label: "重装兵", activated: true, activationTokens: 1, activationsUsed: 1, figureIds: ["f4"] },
-    { id: "g3", owner: "p2", unitDefId: "u-raider", label: "游击手", activated: false, activationTokens: 2, activationsUsed: 1, figureIds: ["f5", "f6"] },
+    // 游击手当作已登记的英雄组（heroId），用来看领补给箱和英雄区里的补给牌。
+    { id: "g3", owner: "p2", unitDefId: "u-raider", label: "游击手", activated: false, activationTokens: 2, activationsUsed: 1, figureIds: ["f5", "f6"], heroId: "h1" },
     { id: "g4", owner: "p2", unitDefId: "u-scout", label: "侦察兵", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["f7", "f8"] },
   ],
   figures: [
@@ -123,7 +127,7 @@ export const fixtureView: TableView = {
     fig("f8", "g4", "p2", "u-scout", "2", 14, 4),
   ],
   tokens: [
-    { id: "k1", defId: "t-crate", label: "补给箱", color: "#e8b14a", x: 7, y: 5, faceUp: true, owner: null },
+    { id: "k1", defId: "t-crate", label: "补给箱", color: "#e8b14a", x: 7, y: 5, faceUp: true, owner: null, kind: "crate" },
     // 终端和游击手 1 同格，两个都要能点到。
     { id: "k2", defId: "t-terminal", label: "终端", color: "#4fc1c9", x: 13, y: 8, faceUp: true, owner: null, health: 4, damage: 1 },
   ],
@@ -132,6 +136,11 @@ export const fixtureView: TableView = {
     { id: "z-p1-hand", owner: "p1", kind: "hand", name: "手牌", visibility: "owner", count: 2,
       cards: [{ id: "c1", defId: "c-rush", faceUp: true, exhausted: false }, { id: "c2", defId: "c-cover", faceUp: true, exhausted: false }] },
     { id: "z-p2-deck", owner: "p2", kind: "deck", name: "牌库", visibility: "none", count: 12, cards: [] },
+    { id: "p2-play", owner: "p2", kind: "play", name: "场上", visibility: "all", count: 0, cards: [] },
+    { id: "supply-deck", owner: null, kind: "deck", name: "补给牌", visibility: "none", count: 5, cards: [] },
+    { id: "p2-hero-h1", owner: "p2", kind: "play", name: "游击手", visibility: "all", count: 1,
+      cards: [{ id: "c6", defId: "c-medkit", faceUp: true, exhausted: false, supply: true }] },
+    { id: "z-p2-discard", owner: "p2", kind: "discard", name: "弃牌堆", visibility: "all", count: 0, cards: [] },
     { id: "z-p2-hand", owner: "p2", kind: "hand", name: "手牌", visibility: "owner", count: 3,
       cards: [{ id: "c3", defId: null, faceUp: false, exhausted: false }, { id: "c4", defId: null, faceUp: false, exhausted: false }, { id: "c5", defId: null, faceUp: false, exhausted: false }] },
   ],
@@ -253,6 +262,22 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
       const id = (op.target as AttackTarget).id;
       v.map = { ...v.map, edges: v.map.edges.filter((e) => e.id !== id) };
       log("摧毁门");
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "token.claimSupply": {
+      // 拿走箱子，补给牌堆顶一张正面放进这位英雄的区；本地样例轮流抽两种牌。
+      const t = v.tokens.find((x) => x.id === op.tokenId);
+      const f = figure(op.figureId as string);
+      const heroId = v.groups.find((g) => g.id === f?.groupId)?.heroId;
+      const deck = v.zones.find((z) => z.id === "supply-deck");
+      if (!t || !heroId || !deck || deck.count === 0) return { view, result: { ok: false, error: "领不了这个补给箱" } };
+      v.tokens = v.tokens.filter((x) => x !== t);
+      deck.count -= 1;
+      let zone = v.zones.find((z) => z.id === `p2-hero-${heroId}`);
+      if (!zone) v.zones.push((zone = { id: `p2-hero-${heroId}`, owner: "p2", kind: "play", name: f!.label, visibility: "all", count: 0, cards: [] }));
+      zone.cards.push({ id: `s${v.seq}`, defId: deck.count % 2 ? "c-flare" : "c-medkit", faceUp: true, exhausted: false, supply: true });
+      zone.count = zone.cards.length;
+      log(`${f!.label} 领取补给箱`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "token.remove": {

@@ -1,4 +1,5 @@
 :root {
+  --supply: #c9963b;
   --bg: #11151b;
   --panel: #11151b;
   --panel-2: #192029;
@@ -995,6 +996,16 @@ select {
 }
 .pile:disabled b {
   color: var(--muted);
+}
+/* 补给牌堆和补给牌用同一种琥珀色，一眼对上：牌是从这堆抽的、只在本任务用。 */
+.card-back.supply {
+  --seat: var(--supply);
+}
+.supply-pile {
+  cursor: default;
+}
+.mini-card.supply {
+  box-shadow: inset 0 2px 0 var(--supply);
 }
 .pile .card-back {
   margin-left: 0;
@@ -2944,6 +2955,14 @@ a.button.primary {
 }
 .settle-grants li > span:first-child {
   flex: 1;
+}
+.grant-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.grant-amount input {
+  width: 76px;
 }
 .settle-modal textarea {
   width: 100%;
