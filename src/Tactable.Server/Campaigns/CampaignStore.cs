@@ -315,6 +315,14 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (settlement is not null && hooks is not null)
             (room, logs) = CampaignSettlementRules.Run(room, campaign, hooks);
 
+        if (settlement is not null && campaign.Story is { } flow
+            && room.Board.Story is { Resolution: { } originalResolution } mission)
+        {
+            var resolved = originalResolution.ApplyEffectRoute(flow, room.Board, mission.ResultId);
+            if (!ReferenceEquals(resolved, originalResolution))
+                room = room with { Board = room.Board with { Story = mission with { Resolution = resolved } } };
+        }
+
         var before = campaign.Sides;
         var after = settlement?.Sides ?? before;
         var round = default(PreparationAfter);
@@ -348,6 +356,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 StepId = resolved.StepId, NextStepId = resolved.NextStepId, RewardPreview = resolved.RewardPreview,
                 Epilogue = resolved.Epilogue
             };
+            if (story.StepId is null && resolved.NextStepId is not null)
+                story = story with { PendingWinner = null, PendingEpilogue = null };
             story = story.Advance(resolved, campaign.Tasks, room.MissionId);
         }
 

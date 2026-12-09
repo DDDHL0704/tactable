@@ -177,6 +177,10 @@ internal sealed partial class EffectExecution
         var target = BoardTargets("damageable").FirstOrDefault(item => item.Id == id);
         if (target is not null)
             return target;
+        // 费用还未确认，待部署棋子没有落点。仅改价操作可引用它。
+        if (state.Trigger.Timing == RuleTiming.DeployCost && state.Steps.FirstOrDefault()?.Operation.Type == "modifyCost"
+            && id == Reference("deploy.figure") && Board.Figures.Find(figure => figure.Id == id) is { } deployment)
+            return new(id, deployment.Label, "figure", deployment.Owner, default, [], deployment);
         foreach (var zone in Board.Zones)
         {
             var card = zone.Cards.Find(item => item.Id == id && CanSeeCard(zone, item));

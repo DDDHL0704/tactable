@@ -206,7 +206,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `attack.beforeDeclare` 在确认攻击声明前。 `attack.dicePool` 在掷攻击和防御骰前。 `attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。每项涌动能力用独立效果编号和 `cost.type: "surge"`，同次攻击默认每项只能选一次。花费属于同一次选择，结算时不再扣一次。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
-- `mission.start` 在任务布置完毕后的开场窗口。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在确认部署费用前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
+- `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
+- `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.costKind` 和 `deploy.baseCost`。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost`，费用最低为零。待选、摆放和扣款共用同一批次。
 - 服务端按当前在场实例调度效果。每个时点按任务、p1、p2 三层排序，同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
 
 **目标和条件**
@@ -274,7 +275,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。放置标记时只记账。
 - `extraAction` 增加当前激活的剩余行动数。带 `actionKind` 时只能用于对应的行动类型（如 `move`、`attack`、`interact` 或 `rest`），同类操作会优先花掉限类行动。行动费用从通用行动中扣除。
-- 任务路由只用于 `mission.end` 或 `campaign.settle`，写入本场任务的战役结算。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序插到下一节点前，任务逐一出队后恢复该路径。路由沿用第 11 节的故事书规则。
+- 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。
 
 在普通目标操作里，如果合法候选超过一个，控制方通过通用待选选一个。 `playerChoice` 即使只有一个候选也请求选择。待选和同批次余下的效果随桌面存档，选完后接着结算。
 
@@ -977,7 +978,7 @@ type OwnedCard = {
 - 牌堆可填写显示名 `name` 和 `nameZh`。内容包 GET 在 `storybooks[].preparation.decks` 返回显示名。PUT 按书和牌堆 ID 更新已存在的牌堆的显示名。在提交的牌堆中省略某个名字或传 `null` 会清除该名字。牌堆成员和整备规则通过 ZIP 更新。
 - 四类牌堆使用第 6 节卡定义的 `cost`，单位由牌堆决定。价格为非负整数，起始牌显式列入 `startingCardIds`，自动发放且退出待售列表。目录里的旧卡只有经内容作者核价并加入该书 `cardIds` 后才参与整备，零价可表示实际免费。导入检查卡、英雄、档位和起始牌引用，以及同一本书内各可购牌的归属。不同档位的同名卡按不同卡 ID 记录。
 - 卡定义可加 `preparation: {sellable?, sellUnpriced?, agendaKind?, missionId?, deploymentOnly?, heroMods?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。部署选择奖励用 `deploymentOnly: true` 标记，保留持有记录，开任务时由玩家按需选用。
-- `heroMods?: { health?: number; activation?: "extra" | "rotatingExtra" }`。开任务时叠加英雄持有卡上的 `health` 到该英雄棋子的生命上限，开场满血。持有 `extra` 的英雄组有 2 个激活标记。只要有英雄持有 `rotatingExtra`，全队共用 1 个轮转标记。开场给英雄名单里第一名只有 1 个标记的英雄。每轮结束把它交给名单中下一名只有 1 个标记的英雄，遍历到末尾时从头找。没有可交接的英雄时留在原组。
+- `heroMods?: { health?: number; activation?: "extra" | "rotatingExtra" }`。开任务时叠加英雄持有卡上的 `health` 到该英雄棋子的生命上限，开场满血。持有 `extra` 的英雄组有 2 个激活标记。只要有英雄持有 `rotatingExtra`，全队共用 1 个轮转标记。开场给英雄名单里第一名只有 1 个标记的英雄。每轮结束把它交给名单中下一名只有 1 个标记的英雄，遍历到末尾时从头找。没有可交接的英雄时留在原组。 同一张牌启用自动 `mission.start` 效果时，顶层 `modifyStat(health)` 和 `extraActivation(grant)` 分别接管对应的旧加成。用 `self` 指向持牌英雄。迁移轮转标记时，内容包也要用 `extraActivation(transfer)` 定义交接时机。
 - 存档新增 `ownedCards: OwnedCard[]`。同一卡定义的多份奖励各有一个持有实例。英雄个人牌用开局登记的 `heroId`，团队牌省略 `heroId`。原有 `sides.*.items` 继续记录文字物品，含旧的可选卡定义引用。它们可以照常读取和编辑。旧存档按原模式继续，持有卡从显式发放、交易或手动修正产生。
 - 统一使用 `sides.*.values` 记账，每行可加稳定的 `resource: "xp" | "credits" | "influence"` 与 `heroId?`。按座位、资源和英雄 ID 找唯一一行，`name`、`group` 用于展示。英雄经验值每名英雄一行，信用点只记英雄方团队一行，指挥官方的经验值和影响力各记一行。整备自动维护这些行，旧账本的无资源键行照常手填。启用整备的书可在第 11 节数值奖励加 `resource`。服务器用同一账行预填和确认奖励。`eachHero` 按英雄 ID 展开。单个英雄的奖励可带 `heroId`，或用 `chooseHero: true` 让玩家在结算时选择。数值奖励的 `resourceGrants` 项含 `id, resource, amount, seat, heroId?, chooseHero?`。需要选人的项通过 `resourceRecipients?: {grantId, heroId}[]` 提交。
 - 奖励有 `cardDefId` 时，启用整备的存档在 `rewardPreview` 另给 `cardGrants`，每项包含 `id, cardDefId, count, seat, heroId?, chooseHero?`。固定奖励由服务器列出。个人卡奖励可带 `heroId` 或 `chooseHero: true`，也可用 `eachHero` 给每名英雄各发一份。手动结束的任务用 `campaign.settle` 的 `cardRecipients?: {grantId, heroId}[]` 确认分配，到账时生成 `ownedCards` 实例。重复预填或重试不会再次发同笔奖励。`Reward.kind: "item"` 无卡引用时仍走旧账本。首关开场奖励仍按第 11 节结算，起始牌和起始余额由开局配置发放。
