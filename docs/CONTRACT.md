@@ -471,6 +471,7 @@ type Roll = {
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[] };
   tally: { damage: number; surge: number; accuracy: number; block: number; evade: number; dodge: number;
            netSurge: number; netDamage: number; hit: boolean | null } | null;
+  test?: { ruleId: string; required: number; rolled: number; total: number; retained: number; passed: boolean };
   applied: boolean;
 };
 ```

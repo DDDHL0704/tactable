@@ -13,11 +13,7 @@ internal sealed record InteractionState
     public Dictionary<string, string> Carriers { get; init; } = [];
     public HashSet<string> ExhaustedCardIds { get; init; } = [];
     public Dictionary<string, Dictionary<string, int>> RetainedSuccesses { get; init; } = [];
-    public List<InteractionRoll> Tests { get; init; } = [];
 }
-
-internal sealed record InteractionRoll(string RollId, string TargetId, string RuleId, int Seed,
-    RollDie[] Dice, int Required, int Rolled, int Retained, bool Passed);
 
 internal sealed partial class BoardActions
 {
@@ -428,9 +424,8 @@ internal sealed partial class BoardActions
             throw new OperationError("当前单位面没有该属性的检定骰池");
         var pool = InteractionEngine.DicePool(unit, figure.IsWounded, check.Attribute);
         CheckDiceCount(pool.Count);
-        var seed = RandomNumberGenerator.GetInt32(int.MaxValue);
-        var random = new Random(seed);
-        var dice = pool.Select(id => new RollDie(id, "test", random.Next(Definition(id).Faces.Length))).ToArray();
+        var seed = RandomNumberGenerator.GetBytes(32);
+        var dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         var ledger = board.Interaction.RetainedSuccesses;
         var targetId = candidate.Target.Id;
         var retainedByRule = ledger.GetValueOrDefault(targetId) ?? new Dictionary<string, int>();
@@ -446,10 +441,15 @@ internal sealed partial class BoardActions
 
         var id = RoomState.NewId();
         var seq = room.PendingBatch is null ? room.Seq + 1 : room.Seq;
-        board.Interaction.Tests.Add(new(id, targetId, candidate.Rule.Id, seed, dice, check.RequiredSuccesses,
-            result.RolledSuccesses, result.RetainedSuccesses, result.Passed));
         board.Rolls.Add(new(id, seq, seat, "test", check.Attribute, figure.Id, null, null, dice,
-            new(0, 0, 0, 0, 0, 0, 0, []), null, true) { Target = candidate.Target, TargetAudience = seat });
+            new(0, 0, 0, 0, 0, 0, 0, []), null, true)
+        {
+            Target = candidate.Target,
+            TargetAudience = seat,
+            Seed = Convert.ToHexStringLower(seed),
+            Test = new(candidate.Rule.Id, check.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses,
+                result.RetainedSuccesses, result.Passed)
+        });
         if (board.Rolls.Count > RollLimit)
             board.Rolls.RemoveAt(0);
         var outcome = result.Passed ? "成功" : result.RetainedSuccesses > 0 ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";

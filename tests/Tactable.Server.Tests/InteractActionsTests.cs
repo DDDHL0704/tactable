@@ -52,15 +52,19 @@ public sealed class InteractActionsTests
 
         var first = Apply(room, "interact", request);
         Assert.Contains(first.Logs, log => log.Text.Contains("部分成功，保留 1 点"));
-        var test = Assert.Single(room.Board.Interaction.Tests);
+        var roll = Assert.Single(room.Board.Rolls);
+        var test = Assert.IsType<InteractionTestView>(roll.Test);
         Assert.Equal(1, test.Retained);
         Assert.False(test.Passed);
-        var die = Assert.Single(test.Dice);
-        Assert.Equal(new Random(test.Seed).Next(room.Package.Dice.Single().Faces.Length), die.Face);
+        Assert.Equal("test", Assert.Single(roll.Dice).Pool);
+        Assert.Equal(64, roll.Seed?.Length);
 
         var restored = Restore(room);
         var second = Apply(restored, "interact", request);
-        Assert.Equal(2, restored.Board.Interaction.Tests.Count);
+        Assert.Equal(2, restored.Board.Rolls.Count);
+        Assert.Equal(roll.Seed, restored.Board.Rolls[0].Seed);
+        Assert.Equal(roll.Dice, restored.Board.Rolls[0].Dice);
+        Assert.True(restored.Board.Rolls[1].Test?.Passed);
         Assert.Empty(restored.Board.Interaction.RetainedSuccesses);
         Assert.Contains(second.Logs, log => log.Text.Contains("累计 2/2，成功"));
         Assert.Contains(second.Logs, log => log.Text.Contains("与 终端 互动"));
@@ -203,7 +207,6 @@ public sealed class InteractActionsTests
         var migrated = old.Deserialize<RoomState>(Database.Json)!;
         Assert.Empty(migrated.Board.Interaction.Carriers);
         Assert.Empty(migrated.Board.Interaction.ExhaustedCardIds);
-        Assert.Empty(migrated.Board.Interaction.Tests);
     }
 
     private static RuleBatchContext Apply(RoomState room, string operation, object payload, RuleBatch? batch = null)
