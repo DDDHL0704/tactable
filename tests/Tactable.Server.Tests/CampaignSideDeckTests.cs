@@ -1,0 +1,378 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+
+namespace Tactable.Server.Tests;
+
+public sealed class CampaignSideDeckTests
+{
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    public async Task SettlementDrawsFromTheSavedDeckAndRestrictsSideChoices(int grayPoolSize)
+    {
+        await using var app = new TactableApp();
+        using var game = new Game(app);
+        var package = await SideDeckPackage(game.Officer, grayPoolSize: grayPoolSize);
+        await game.Create(package);
+
+        var setup = await game.Setup();
+        var deck = Deck(setup);
+        Assert.True((bool)deck["built"]!);
+        Assert.False((bool)deck["needsChoice"]!);
+        Assert.Equal(10, (int)deck["remaining"]!);
+        Assert.Empty(deck["revealed"]!.AsArray());
+        foreach (var id in Enumerable.Range(0, 6).Select(i => $"red-{i}")
+            .Concat(Enumerable.Range(0, 4).Select(i => $"green-{i}"))
+            .Concat(Enumerable.Range(0, grayPoolSize).Select(i => $"gray-{i}")))
+            Assert.DoesNotContain($"card-{id}", setup.ToJsonString());
+
+        var firstRoom = await game.Open(game.Officer, "first");
+        await using (var hero = new TableSession(app, game.HeroId))
+        {
+            var joined = await hero.Join(firstRoom, "英雄", "p2", game.Token);
+            game.Version = joined.CampaignVersion!.Value;
+            await game.Settle(firstRoom, retry: true, checkPreview: true);
+        }
+
+        var afterFirst = await game.Read(game.Hero);
+        var afterFirstDeck = Deck(afterFirst).DeepClone();
+        Assert.True(JsonNode.DeepEquals(afterFirstDeck, Deck(await game.Read(game.Officer))));
+        Assert.Equal(8, (int)afterFirstDeck["remaining"]!);
+        var revealed = Ids(afterFirstDeck["revealed"]!, "missionId");
+        Assert.Equal(2, revealed.Length);
+        Assert.Equal(revealed.Order(), Ids(afterFirst["story"]!["next"]!).Order());
+        Assert.Equal("p2", (string?)afterFirst["story"]!["choicesBy"]);
+        foreach (var id in Enumerable.Range(0, grayPoolSize).Select(i => $"gray-{i}").Except(revealed))
+        {
+            Assert.DoesNotContain(id, afterFirst.ToJsonString());
+            using var blocked = await game.TryOpen(game.Hero, id);
+            Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        }
+
+        using var manualRegistration = await game.Hero.PutAsJsonAsync($"{game.Path}/story/side-choices",
+            new { version = game.Version, missionIds = revealed }, game.Token);
+        Assert.Equal(HttpStatusCode.Conflict, manualRegistration.StatusCode);
+        Assert.Contains("支线候选由支线牌堆决定", await manualRegistration.Content.ReadAsStringAsync(game.Token));
+        using var wrongSeat = await game.TryOpen(game.Officer, revealed[0]);
+        Assert.Equal(HttpStatusCode.Forbidden, wrongSeat.StatusCode);
+
+        var adjusted = await game.Post(game.Officer, "adjust", new { addCards = new[] { new { cardDefId = "side-agenda" } } });
+        var agendaId = (string)adjusted["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == "side-agenda")!["id"]!;
+        var agenda = await game.Post(game.Officer, "resolve-agenda", new { ownedCardId = agendaId });
+        Assert.Contains("agenda-side", Ids(agenda["story"]!["next"]!));
+        Assert.Equal("agenda-side", Assert.Single(Ids(agenda["story"]!["agendaSideMissionIds"]!)));
+        await game.Settle(await game.Open(game.Hero, "agenda-side"));
+        var afterAgenda = await game.Read(game.Hero);
+        Assert.True(JsonNode.DeepEquals(afterFirstDeck, Deck(afterAgenda)));
+        Assert.DoesNotContain("agenda-side", Ids(afterAgenda["story"]!["next"]!));
+
+        var completed = new HashSet<string>();
+        for (var i = 0; i < 10; i++)
+        {
+            var current = await game.Read(game.Hero);
+            var currentRevealed = Ids(Deck(current)["revealed"]!, "missionId");
+            Assert.Equal(i < 9 ? 2 : 1, currentRevealed.Length);
+            var mission = currentRevealed[0];
+            Assert.True(completed.Add(mission));
+            await game.Settle(await game.Open(game.Hero, mission), retry: i == 0);
+            var updated = await game.Read(game.Hero);
+            var updatedDeck = Deck(updated);
+            Assert.Equal(Math.Max(7 - i, 0), (int)updatedDeck["remaining"]!);
+            Assert.DoesNotContain(mission, Ids(updatedDeck["revealed"]!, "missionId"));
+            Assert.DoesNotContain(mission, Ids(updated["story"]!["next"]!));
+            Assert.Equal(Math.Min(i + 3, 10), updated["preparation"]!["log"]!.AsArray()
+                .Count(item => ((string)item!["text"]!).StartsWith("翻开支线「补给任务 ")));
+        }
+
+        Assert.Equal(new[] { "red-1", "red-4" }, completed.Where(id => id.StartsWith("red-")).Order());
+        Assert.Equal(4, completed.Count(id => id.StartsWith("green-")));
+        Assert.Equal(4, completed.Count(id => id.StartsWith("gray-")));
+        var empty = await game.Read(game.Hero);
+        Assert.Empty(Deck(empty)["revealed"]!.AsArray());
+        Assert.Empty(empty["story"]!["next"]!.AsArray());
+        Assert.Equal("sides", (string?)empty["story"]!["skippableStepId"]);
+    }
+
+    [Fact]
+    public async Task HeroChoosesGreenCardsOnceAfterJoiningTheCampaign()
+    {
+        await using var app = new TactableApp();
+        using var game = new Game(app);
+        await game.Create(await SideDeckPackage(game.Officer, manualChoice: true));
+        var setup = await game.Setup();
+        Assert.True((bool)Deck(setup)["needsChoice"]!);
+        Assert.Null(Deck(setup)["chooseOptions"]);
+        using var blocked = await game.TryOpen(game.Officer, "first");
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Contains("等英雄方挑支线", await blocked.Content.ReadAsStringAsync(game.Token));
+
+        var chosenCardDefIds = new[] { "card-green-0", "card-green-2" };
+        using var unbound = await game.TryPost(game.Hero, "side-deck", new { chosenCardDefIds });
+        Assert.Equal(HttpStatusCode.Forbidden, unbound.StatusCode);
+        using var wrongSeat = await game.TryPost(game.Officer, "side-deck", new { chosenCardDefIds });
+        Assert.Equal(HttpStatusCode.Forbidden, wrongSeat.StatusCode);
+
+        var joined = await game.Post(game.Hero, "side-deck/join", new { });
+        Assert.Equal("p2", (string?)joined["story"]!["you"]);
+        Assert.Equal(4, Deck(joined)["chooseOptions"]!.AsArray().Count);
+        Assert.Equal("guide", (string?)Deck(joined)["chooseOptions"]![0]!["allyKey"]);
+        Assert.Equal(2, game.Version);
+        await game.Post(game.Hero, "side-deck/join", new { });
+        Assert.Equal(2, game.Version);
+        using var visitor = app.CreateClient();
+        visitor.DefaultRequestHeaders.Add("X-Player-Id", Guid.NewGuid().ToString());
+        using var claimed = await game.TryPost(visitor, "side-deck/join", new { });
+        Assert.Equal(HttpStatusCode.Forbidden, claimed.StatusCode);
+        using var details = await visitor.GetAsync(game.Path, game.Token);
+        Assert.Equal(HttpStatusCode.Forbidden, details.StatusCode);
+
+        foreach (var invalid in new[]
+        {
+            new[] { "card-green-0", "card-green-1" },
+            new[] { "card-green-0", "card-green-0" },
+            new[] { "card-green-0", "card-gray-0" },
+            new[] { "card-green-0" }
+        })
+        {
+            using var rejected = await game.TryPost(game.Hero, "side-deck", new { chosenCardDefIds = invalid });
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+
+        var built = await game.Post(game.Hero, "side-deck", new { chosenCardDefIds });
+        Assert.Equal(3, game.Version);
+        Assert.Equal(8, (int)Deck(built)["remaining"]!);
+        Assert.True((bool)Deck(built)["built"]!);
+        Assert.False((bool)Deck(built)["needsChoice"]!);
+        Assert.Null(Deck(built)["chooseOptions"]);
+        using var replay = await game.TryPost(game.Hero, "side-deck", new { chosenCardDefIds });
+        Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+        using var stale = await game.Hero.PostAsJsonAsync($"{game.Path}/preparation/side-deck",
+            new { version = game.Version - 1, chosenCardDefIds }, game.Token);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var conflict = (await stale.Content.ReadFromJsonAsync<JsonObject>(game.Token))!;
+        Assert.Equal("campaign_version_conflict", (string?)conflict["code"]);
+        Assert.True(JsonNode.DeepEquals(Deck(built), Deck(conflict["campaign"]!)));
+        foreach (var cardId in chosenCardDefIds)
+            Assert.DoesNotContain(cardId, conflict.ToJsonString());
+        Assert.True(JsonNode.DeepEquals(Deck(built), Deck(await game.Read(game.Hero))));
+        Assert.Equal(3, game.Version);
+        var roomId = await game.Open(game.Officer, "first");
+        await using var hero = new TableSession(app, game.HeroId);
+        Assert.Equal("p2", (await hero.Connect(roomId, "英雄", game.Token)).You);
+    }
+
+    [Fact]
+    public async Task OlderCampaignKeepsItsSnapshotAndManualRegistrationAfterPackageUpdate()
+    {
+        await using var app = new TactableApp();
+        using var game = new Game(app);
+        var old = await SideDeckPackage(game.Officer);
+        old["storybooks"]![0]!["preparation"]!.AsObject().Remove("sideDeck");
+        await game.Create(old);
+        using var update = await StoryDataTests.Import(game.Officer, await SideDeckPackage(game.Officer));
+        update.EnsureSuccessStatusCode();
+        Assert.Null((await game.Setup())["preparation"]!["sideDeck"]);
+        await game.Settle(await game.Open(game.Officer, "first"));
+        var choice = await game.Read(game.Officer);
+        Assert.Contains("red-0", Ids(choice["story"]!["next"]!));
+        using var registration = await game.Officer.PutAsJsonAsync($"{game.Path}/story/side-choices",
+            new { version = game.Version, missionIds = new[] { "green-0" } }, game.Token);
+        registration.EnsureSuccessStatusCode();
+        var narrowed = (await registration.Content.ReadFromJsonAsync<JsonObject>(game.Token))!;
+        Assert.Equal("green-0", Assert.Single(Ids(narrowed["story"]!["next"]!)));
+    }
+
+    [Theory]
+    [InlineData("card")]
+    [InlineData("mission")]
+    [InlineData("hero")]
+    [InlineData("duplicate")]
+    [InlineData("count")]
+    [InlineData("allies")]
+    public async Task RejectsInvalidSideDeckConfigurations(string field)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await SideDeckPackage(http);
+        var deck = package["storybooks"]![0]!["preparation"]!["sideDeck"]!;
+        switch (field)
+        {
+            case "card": deck["chosen"]![0]!["cardDefId"] = "missing"; break;
+            case "mission": deck["chosen"]![0]!["missionId"] = "first"; break;
+            case "hero": deck["personal"]![0]!["heroUnitDefId"] = "missing"; break;
+            case "duplicate": deck["random"]![0]!["missionId"] = "green-0"; break;
+            case "count": deck["randomCount"] = 5; break;
+            case "allies":
+                deck["chosen"]![0]!["allyKey"] = "guide";
+                deck["chosen"]![1]!["allyKey"] = "guide";
+                break;
+        }
+
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("sideDeck", await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task<JsonObject> SideDeckPackage(HttpClient http, int grayPoolSize = 4, bool manualChoice = false)
+    {
+        var package = await CampaignPreparationTests.PreparationPackage(http);
+        var book = package["storybooks"]![0]!;
+        var preparation = book["preparation"]!;
+        var missions = book["missions"]!.AsArray();
+        var cards = package["cards"]!.AsArray();
+        var units = package["units"]!.AsArray();
+        var personal = new JsonArray();
+        var chosen = new JsonArray();
+        var random = new JsonArray();
+        var sideIds = new JsonArray();
+        for (var i = 0; i < 6; i++)
+        {
+            var hero = units.First(unit => (string?)unit!["id"] == "p2-unit-3")!.DeepClone();
+            hero["id"] = $"hero-{i}";
+            units.Add(hero);
+            preparation["decks"]!.AsArray().Add(JsonNode.Parse($$"""
+                {"id":"class-{{i}}","kind":"heroClass","currency":"xp","unitDefId":"hero-{{i}}","cardIds":[],"startingCardIds":[]}
+                """));
+            var card = SideCard($"red-{i}");
+            card["heroUnitDefId"] = $"hero-{i}";
+            personal.Add(card);
+        }
+        for (var i = 0; i < 4; i++)
+        {
+            var card = SideCard($"green-{i}");
+            if (manualChoice && i < 2)
+                card["allyKey"] = "guide";
+            chosen.Add(card);
+        }
+        for (var i = 0; i < grayPoolSize; i++)
+            random.Add(SideCard($"gray-{i}"));
+
+        AddMission("agenda-side");
+        cards.Add(JsonNode.Parse("""
+            {"id":"side-agenda","name":"补给调令","deck":"议程","cost":1,"side":"p1",
+             "preparation":{"agendaKind":"sideMission","missionId":"agenda-side"}}
+            """));
+        preparation["sideDeck"] = new JsonObject
+        {
+            ["personal"] = personal, ["chosen"] = chosen, ["random"] = random,
+            ["chooseCount"] = manualChoice ? 2 : 4, ["randomCount"] = 4, ["drawAfterFirst"] = 2, ["drawAfterSide"] = 1
+        };
+        var steps = book["flow"]!["steps"]!.AsArray();
+        steps[0]!["next"] = "sides";
+        steps[0]!.AsObject().Remove("preparationAfter");
+        steps.Add(new JsonObject
+        {
+            ["id"] = "sides", ["kind"] = "choice", ["chooseBy"] = "p2", ["missionIds"] = sideIds,
+            ["next"] = "sides", ["skipTo"] = "last"
+        });
+        package["scenarios"]![0]!["script"]!["results"]![0]!.AsObject().Remove("rewards");
+        return package;
+
+        JsonObject SideCard(string id)
+        {
+            AddMission(id);
+            var cardId = $"card-{id}";
+            cards.Add(new JsonObject { ["id"] = cardId, ["name"] = id, ["nameZh"] = $"补给任务 {id}", ["deck"] = "支线" });
+            return new JsonObject { ["cardDefId"] = cardId, ["missionId"] = id };
+        }
+
+        void AddMission(string id)
+        {
+            missions.Add(new JsonObject { ["id"] = id, ["scenarioId"] = "supplies", ["kind"] = "side" });
+            sideIds.Add(id);
+        }
+    }
+
+    private static JsonNode Deck(JsonNode campaign) => campaign["preparation"]!["sideDeck"]!;
+
+    private static string[] Ids(JsonNode array, string? field = null) =>
+        array.AsArray().Select(item => (string)(field is null ? item : item![field])!).ToArray();
+
+    private sealed class Game(TactableApp app) : IDisposable
+    {
+        private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        private readonly string officerId = Guid.NewGuid().ToString();
+        public string HeroId { get; } = Guid.NewGuid().ToString();
+        private string id = "";
+        public HttpClient Officer { get; } = app.CreateClient();
+        public HttpClient Hero { get; } = app.CreateClient();
+        public int Version { get; set; }
+        public string Path => $"/api/campaigns/{id}";
+        public CancellationToken Token => timeout.Token;
+
+        public async Task Create(JsonObject package)
+        {
+            Officer.DefaultRequestHeaders.Add("X-Player-Id", officerId);
+            Hero.DefaultRequestHeaders.Add("X-Player-Id", HeroId);
+            using var imported = await StoryDataTests.Import(Officer, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(Token));
+            var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+            using var creation = await Officer.PostAsJsonAsync("/api/campaigns", new
+            {
+                name = "补给行动", packageId = "story-test", storybookId = "depot", seat = "p1",
+                sides = new { p1 = side, p2 = side },
+                heroes = new[] { new { id = "scout", unitDefId = "hero-1", name = "巡线员" },
+                    new { id = "guide", unitDefId = "hero-4", name = "向导" } }
+            }, Token);
+            Assert.True(creation.IsSuccessStatusCode, await creation.Content.ReadAsStringAsync(Token));
+            id = (string)(await creation.Content.ReadFromJsonAsync<JsonObject>(Token))!["id"]!;
+        }
+
+        public Task<JsonObject> Setup() => Post(Officer, "setup",
+            new { commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } });
+
+        public Task<HttpResponseMessage> TryPost(HttpClient client, string operation, object fields)
+        {
+            var body = System.Text.Json.JsonSerializer.SerializeToNode(fields)!.AsObject();
+            body["version"] = Version;
+            return client.PostAsJsonAsync($"{Path}/preparation/{operation}", body, Token);
+        }
+
+        public async Task<JsonObject> Post(HttpClient client, string operation, object fields)
+        {
+            using var response = await TryPost(client, operation, fields);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+            var campaign = (await response.Content.ReadFromJsonAsync<JsonObject>(Token))!;
+            Version = (int)campaign["version"]!;
+            return campaign;
+        }
+
+        public async Task<JsonObject> Read(HttpClient client) => (await client.GetFromJsonAsync<JsonObject>(Path, Token))!;
+
+        public Task<HttpResponseMessage> TryOpen(HttpClient client, string missionId) => client.PostAsJsonAsync("/api/rooms",
+            new { name = "补给点", mode = "campaign", campaignId = id, missionId, version = Version }, Token);
+
+        public async Task<string> Open(HttpClient client, string missionId)
+        {
+            using var response = await TryOpen(client, missionId);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+            return (string)(await response.Content.ReadFromJsonAsync<JsonObject>(Token))!["roomId"]!;
+        }
+
+        public async Task Settle(string roomId, bool retry = false, bool checkPreview = false)
+        {
+            await using var officer = new TableSession(app, officerId);
+            var view = await officer.Connect(roomId, "指挥", Token);
+            var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, Token);
+            var preview = ended.Story!.Result!.RewardPreview!;
+            if (checkPreview)
+                Assert.Equal(10, (int)Deck(await Read(Officer))["remaining"]!);
+            var settlement = new { type = "campaign.settle", campaignVersion = view.CampaignVersion, sides = preview.Sides };
+            var settled = await officer.Apply(settlement, Token);
+            Version = settled.CampaignVersion!.Value;
+            if (retry)
+            {
+                var repeated = await officer.Do(new { type = "campaign.settle", campaignVersion = Version, sides = preview.Sides }, Token);
+                Assert.False(repeated.Ok);
+            }
+        }
+
+        public void Dispose()
+        {
+            Officer.Dispose();
+            Hero.Dispose();
+            timeout.Dispose();
+        }
+    }
+}
