@@ -425,8 +425,9 @@ internal sealed partial class BoardActions
         var unit = Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位");
         if (FigureRules.CurrentFace(unit, figure.IsWounded).Attributes?.ContainsKey(check.Attribute) != true)
             throw new OperationError("当前单位面没有该属性的检定骰池");
-        var pool = InteractionEngine.DicePool(unit, figure.IsWounded, check.Attribute);
-        CheckDiceCount(pool.Count);
+        var conditions = FigureConditionHooks.CaptureRoll(context, figure.Id, ConditionRollRole.Test);
+        string[] pool = [.. InteractionEngine.DicePool(unit, figure.IsWounded, check.Attribute), .. conditions.Modifier.AddedDice];
+        CheckDiceCount(pool.Length);
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         var ledger = board.Interaction.RetainedSuccesses;
@@ -457,6 +458,7 @@ internal sealed partial class BoardActions
             board.Rolls.RemoveAt(0);
         var outcome = result.Passed ? "成功" : result.RetainedSuccesses > 0 ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";
         context.Log("interact.test", $"{figure.Label} 检定「{check.Attribute}」掷出 {result.RolledSuccesses} 点，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat);
+        FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
         return result.Passed;
     }
 }

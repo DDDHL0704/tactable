@@ -131,6 +131,27 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void CheckUsesAndDiscardsFocusFromTheRoll()
+    {
+        var room = NewRoom(surge: 1);
+        var green = room.Package.Dice[0] with { Id = "green", Name = "绿骰" };
+        room = room with
+        {
+            Package = room.Package with { Dice = [.. room.Package.Dice, green], Conditions = [new("focus", "专注", "")] }
+        };
+        var figure = room.Board.Figures[0] = room.Board.Figures[0] with { Conditions = ["focus"] };
+        Apply(room, "interact", new
+        {
+            figureId = figure.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        });
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal(new[] { "test-die", "green" }, roll.Dice.Select(die => die.DieId));
+        Assert.True(roll.Test?.Passed);
+        Assert.DoesNotContain("focus", room.Board.Figures[0].Conditions);
+    }
+
+    [Fact]
     public void CheckWithNoSuccessPreservesNoProgress()
     {
         var room = NewRoom(surge: 0);
