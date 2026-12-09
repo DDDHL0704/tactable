@@ -15,8 +15,6 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackPosition? Position { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
     public byte[] Seed { get; init; } = [];
-    public string[] AddedAttackDice { get; init; } = [];
-    public string[] AddedDefenseDice { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
     public int Rerolls { get; init; }
     public SurgeDef[] Surges { get; init; } = [];
@@ -88,7 +86,7 @@ internal sealed partial class BoardActions
             if (!StoryVisibility.CanSeeFigure(board, attacker.Id, null))
                 CardAudience = "p1";
             rules.Ask(seat, AttackTargetChoice, "请选择攻击目标",
-                candidates.Select((candidate, index) => Option(index, candidate.Label)).ToArray(), AttackTargetChoice);
+                candidates.Select((candidate, index) => Option(index, TargetChoiceLabel(candidate))).ToArray(), AttackTargetChoice);
         }
         return "宣告自动攻击";
     }
@@ -143,8 +141,6 @@ internal sealed partial class BoardActions
         var defenseDice = defender is null ? [] : AttackFace(defender).Defense;
         var focusDie = FocusDie(attackFace.Attack);
         var focused = focusDie is not null && offense.Any(condition => condition.Kind == "focused");
-        attackDice = [.. attackDice, .. state.AddedAttackDice];
-        defenseDice = [.. defenseDice, .. state.AddedDefenseDice];
         if (focused)
             attackDice = [.. attackDice, focusDie!];
 
