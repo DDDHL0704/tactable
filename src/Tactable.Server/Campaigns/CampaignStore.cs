@@ -339,17 +339,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             task = task with
             {
                 Winner = resolved.Winner, ResultId = room.Board.Story!.ResultId,
-                StepId = resolved.StepId, NextStepId = resolved.NextStepId, RewardPreview = resolved.RewardPreview
+                StepId = resolved.StepId, NextStepId = resolved.NextStepId, RewardPreview = resolved.RewardPreview,
+                Epilogue = resolved.Epilogue
             };
-            story = story with
-            {
-                StepId = resolved.NextStepId,
-                Forced = resolved.Forced,
-                AgendaSides = story.AgendaSides.Where(task => task.MissionId != room.MissionId).ToArray(),
-                SideChoices = resolved.StepId is null ? story.SideChoices : null,
-                PendingWinner = resolved.CampaignWinner,
-                CampaignWinner = resolved.NextStepId is null && resolved.Forced.Length == 0 ? resolved.CampaignWinner : null
-            };
+            story = story.Advance(resolved, campaign.Tasks, room.MissionId);
         }
 
         if (settlement is not null && campaign.Preparation is { } prep)

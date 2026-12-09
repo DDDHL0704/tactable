@@ -20,6 +20,8 @@ internal sealed record CampaignStory(
     public string? ActiveMissionId { get; init; }
     public string? CampaignWinner { get; init; }
     public string? PendingWinner { get; init; }
+    public StoryText? Epilogue { get; init; }
+    public StoryText? PendingEpilogue { get; init; }
     public CardGrant[] DeferredCards { get; init; } = [];
     public ResourceGrant[] DeferredResources { get; init; } = [];
 
@@ -27,6 +29,8 @@ internal sealed record CampaignStory(
     public Storybook Book => Package.Storybooks.Single(book => book.Id == StorybookId);
     [JsonIgnore]
     public StoryStep? Step => Book.Flow!.Steps.FirstOrDefault(step => step.Id == StepId);
+    [JsonIgnore]
+    public bool Finished => StepId is null && Forced.Length == 0;
     [JsonIgnore]
     public bool CanRegisterSideChoices => Forced.Length == 0 && Step is { Kind: "choice" } choice && IsSideChoice(choice);
     [JsonIgnore]
@@ -80,6 +84,39 @@ internal sealed record CampaignStory(
             choice.ChooseBy);
     }
 
+    public CampaignStory Advance(CampaignResolution resolved, CampaignTask[] history, string? missionId)
+    {
+        // 终局路线可以先插入强制任务。队列结束后仍按主线结果宣布胜方和尾声。
+        var lastRoute = resolved.StepId is null ? LastRoute(history) : null;
+        var terminal = resolved.NextStepId is null;
+        var finished = terminal && resolved.Forced.Length == 0;
+        var winner = resolved.CampaignWinner ?? (terminal
+            ? lastRoute?.Route?.CampaignWinner ?? lastRoute?.Task.Winner ?? resolved.Winner : null);
+        var epilogue = terminal ? resolved.Epilogue ?? PendingEpilogue ?? lastRoute?.Route?.Epilogue : null;
+        return this with
+        {
+            StepId = resolved.NextStepId,
+            Forced = resolved.Forced,
+            AgendaSides = AgendaSides.Where(task => task.MissionId != missionId).ToArray(),
+            SideChoices = resolved.StepId is null ? SideChoices : null,
+            PendingWinner = finished ? null : winner,
+            CampaignWinner = finished ? winner : null,
+            PendingEpilogue = finished ? null : epilogue,
+            Epilogue = finished ? epilogue : null
+        };
+    }
+
+    public (CampaignTask Task, StoryRoute? Route)? LastRoute(CampaignTask[] tasks)
+    {
+        // 旧存档已有任务结果和节点，可以恢复尚未单独保存的战役尾声。
+        var task = tasks.LastOrDefault(task => task.Status == "settled" && task.StepId is not null);
+        if (task is null)
+            return null;
+        var step = Book.Flow!.Steps.FirstOrDefault(step => step.Id == task.StepId);
+        var route = task.ResultId is { } resultId ? step?.ByResult?.GetValueOrDefault(resultId) : null;
+        return (task, route);
+    }
+
     // 导入校验保证同一个选关节点的候选全部属于同一类。
     private bool IsSideChoice(StoryStep choice) =>
         Book.Missions.Any(mission => mission.Id == choice.MissionIds![0] && mission.Kind == "side");
@@ -100,6 +137,10 @@ internal sealed record CampaignStoryView(
     public string[]? AgendaSideMissionIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ResolvedAgendaCardIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryText? Epilogue { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NextKind { get; init; }
 
     public static CampaignStoryView? Create(Campaign campaign, Guid? player)
     {
@@ -110,14 +151,19 @@ internal sealed record CampaignStoryView(
             ? story.AgendaSides.Select(task => task.MissionId).Intersect(next).Where(id =>
                 story.UsesDeckAtSideChoice || story.IsAgendaSide(id)).ToArray()
             : [];
+        var lastRoute = story.Finished && (story.Epilogue is null || story.CampaignWinner is null)
+            ? story.LastRoute(campaign.Tasks) : null;
         return new(story.StorybookId, story.ActiveMissionId,
             campaign.Tasks.Where(task => task.MissionId is not null)
                 .Select(task => new CampaignPlayedMission(task.MissionId!, task.Winner, task.Status)).ToArray(),
             story.ActiveMissionId is null ? next : [], story.ActiveMissionId is null ? chooseBy : null,
-            story.CampaignWinner, new() { ["p1"] = story.Players.ContainsKey("p1"), ["p2"] = story.Players.ContainsKey("p2") },
+            story.CampaignWinner ?? lastRoute?.Route?.CampaignWinner ?? lastRoute?.Task.Winner, new() { ["p1"] = story.Players.ContainsKey("p1"), ["p2"] = story.Players.ContainsKey("p2") },
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
+            Epilogue = story.Epilogue ?? lastRoute?.Route?.Epilogue,
+            NextKind = campaign.ActiveRoomId is not null ? null : story.Finished ? "epilogue"
+                : story.Forced.Length > 0 ? "forced" : story.Step?.Kind,
             AgendaSideMissionIds = story.Forced.Length == 0 && agendaIds.Length > 0 ? agendaIds : null,
             ResolvedAgendaCardIds = campaign.Preparation is { } preparation
                 ? campaign.OwnedCards.Where(card => card.VisibleTo(seat) && preparation.ResolvedAgendaCards.Contains(card.Id))
