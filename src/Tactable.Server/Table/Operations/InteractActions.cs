@@ -10,6 +10,7 @@ namespace Tactable.Server.Table;
 
 internal sealed record InteractionState
 {
+    public Dictionary<string, string> Carriers { get; init; } = [];
     public HashSet<string> ExhaustedCardIds { get; init; } = [];
     public Dictionary<string, Dictionary<string, int>> RetainedSuccesses { get; init; } = [];
     public List<InteractionRoll> Tests { get; init; } = [];
@@ -21,6 +22,8 @@ internal sealed record InteractionRoll(string RollId, string TargetId, string Ru
 internal sealed partial class BoardActions
 {
     private const string InteractionChoice = "interact.choose";
+    private const string DropChoice = "token.chooseDropCell";
+    private const string PickUp = "token.pickup";
     private const string InteractWithToken = "token.interact";
     private const string ClaimSupply = "token.claimSupply";
     private const string OpenDoor = "door.open";
@@ -31,7 +34,8 @@ internal sealed partial class BoardActions
     internal RuleBatchContext? Rules { private get; init; }
     private RuleBatchContext InteractionBatch => Rules ?? throw new OperationError("当前操作没有规则批次");
 
-    internal static void RegisterInteractionHooks(RuleHooks hooks) =>
+    internal static void RegisterInteractionHooks(RuleHooks hooks)
+    {
         hooks.RegisterChoice(InteractionChoice, (context, option, data) =>
         {
             var choices = data!.Value.Deserialize<InteractionSelection[]>(Database.Json)!;
@@ -39,6 +43,10 @@ internal sealed partial class BoardActions
             var actions = new BoardActions(context.Room, context.Board, context.Seat, default) { Rules = context };
             actions.ResolveInteraction(selected);
         });
+
+        hooks.RegisterChoice(DropChoice, ResolveDropChoice);
+        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, int.MaxValue, DropChoice, OnFigureDefeated);
+    }
 
     private string Interact()
     {
@@ -105,8 +113,11 @@ internal sealed partial class BoardActions
         if (target.Kind != "token")
             throw new OperationError("互动目标须为门或标记物");
         var token = RequireInteractionToken(target.Id);
-        var crate = (token.FaceUp || seat == "p1") && CampaignSupply.IsCrate(room.Package, token);
-        var kind = crate ? InteractionTargetKind.Crate : InteractionTargetKind.Terminal;
+        var crate = CampaignSupply.IsCrate(room.Package, token);
+        var objective = room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.Kind == "objective")
+            && (token.FaceUp || seat == "p1");
+        var kind = crate ? InteractionTargetKind.Crate
+            : objective ? InteractionTargetKind.Objective : InteractionTargetKind.Terminal;
         var rules = TokenInteractionRules(actor, token, kind, strict);
         return LegalOptions(geometry, actor, target, new(target.Id, kind, [new(token.X, token.Y)]), rules);
     }
@@ -125,6 +136,15 @@ internal sealed partial class BoardActions
         }
         if (kind == InteractionTargetKind.Crate)
             return [(new(ClaimSupply, kind, ClaimSupply), $"领取{TokenLabel(token)}")];
+
+        if (kind == InteractionTargetKind.Objective)
+        {
+            if (!IsCarriedToken(token.Id))
+                return [(new(PickUp, kind, PickUp), $"拾取{TokenLabel(token)}")];
+            if (strict)
+                throw new OperationError("任务标记已被携带");
+            return [];
+        }
 
         var known = token.FaceUp || seat == "p1";
         var storyToken = board.Story?.Tokens.GetValueOrDefault(token.Id);
@@ -182,12 +202,172 @@ internal sealed partial class BoardActions
         }
         else if (candidate.Rule.ResultActionId == ClaimSupply)
             ClaimSupplyAt(context, figure, selected.Target.Id);
+        else if (candidate.Rule.ResultActionId == PickUp)
+            ApplyTokenPickup(figure, RequireInteractionToken(selected.Target.Id));
         else
         {
             var token = RequireInteractionToken(selected.Target.Id);
             var text = context.Story?.Interact(token.Id, figure.Id, seat) ?? $"{figure.Label} 与 {TokenLabel(token)} 互动";
             context.Log("interact", text, audience);
         }
+    }
+
+    private sealed record DropSelection(string FigureId, string[] TokenIds, Cell[] Cells);
+    internal sealed record DefeatedCarrier(string FigureId, Cell[] Cells);
+
+    private bool IsCarriedToken(string tokenId) => board.Interaction.Carriers.ContainsKey(tokenId);
+
+    private string PickUpToken()
+    {
+        var figure = RequireInteractingFigure(input.Text("figureId"));
+        var token = RequireInteractionToken(input.Text("tokenId"));
+        if (CampaignSupply.IsCrate(room.Package, token)
+            || token.Health is not null && !room.Package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "objective"))
+            throw new OperationError("这不是可携带的任务标记");
+
+        var target = new AttackTarget("token", token.Id);
+        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var rule = new InteractionRule(PickUp, InteractionTargetKind.Objective, PickUp);
+        var legal = LegalOptions(geometry, figure, target, new(token.Id, InteractionTargetKind.Objective,
+            [new(token.X, token.Y)]), [(rule, "")]).Length != 0;
+        if (!legal)
+            throw new OperationError("棋子不在任务标记的互动范围内");
+        ApplyTokenPickup(figure, token);
+        return "拾取任务标记";
+    }
+
+    private void ApplyTokenPickup(FigureView figure, TokenView token)
+    {
+        var state = WithCarrier(board, token);
+        var pickedUp = ObjectiveTokenEngine.PickUp(state, figure.Id, new(figure.X!.Value, figure.Y!.Value),
+            figureCanCarry: true, withinInteractionRange: true);
+        if (!pickedUp.IsLegal)
+            throw new OperationError(pickedUp.Reason!);
+        ChangeTokenCarrier(board, token, pickedUp.Token!);
+        var context = InteractionBatch;
+        var audience = TokenInteractionAudience(token.Id);
+        var text = context.Story?.Interact(token.Id, figure.Id, seat)
+            ?? $"{figure.Label} 拾取 {TokenLabel(token)}";
+        context.Log(PickUp, text, audience);
+    }
+
+    private string DropToken()
+    {
+        var figure = RequireInteractingFigure(input.Text("figureId"));
+        var token = RequireInteractionToken(input.Text("tokenId"));
+        if (board.Interaction.Carriers.GetValueOrDefault(token.Id) != figure.Id)
+            throw new OperationError("该棋子没有携带任务标记");
+        var cells = OccupiedCells(board, figure);
+        var x = input.OptionalInt("x");
+        var y = input.OptionalInt("y");
+        if ((x is null) != (y is null))
+            throw new OperationError("请同时填写放置格的横纵坐标");
+        if (x is { } left && y is { } top)
+        {
+            var cell = new Cell(left, top);
+            if (!cells.Contains(cell))
+                throw new OperationError("请选择携带者占据的一格");
+            cells = [cell];
+        }
+        DropOrAsk(InteractionBatch, figure.Id, figure.Owner, [token.Id], cells);
+        return "放下任务标记";
+    }
+
+    internal static Cell[] OccupiedCells(BoardState board, FigureView figure)
+    {
+        if (figure.X is not { } x || figure.Y is not { } y)
+            return [];
+        return (from row in Enumerable.Range(y, figure.H)
+                from column in Enumerable.Range(x, figure.W)
+                where PackageValidation.IsPlayableCell(board.Map, column, row)
+                select new Cell(column, row)).ToArray();
+    }
+
+    private static void OnFigureDefeated(RuleBatchContext context, RuleTrigger trigger)
+    {
+        var data = trigger.Data?.Deserialize<DefeatedCarrier>(Database.Json);
+        if (data is null)
+            return;
+        var ids = context.Board.Interaction.Carriers.Where(item => item.Value == data.FigureId)
+            .Select(item => item.Key).ToArray();
+        if (ids.Length == 0)
+            return;
+        var original = context.Room.Board.Figures.Find(figure => figure.Id == data.FigureId)
+            ?? context.Board.Figures.Find(figure => figure.Id == data.FigureId);
+        var cells = data.Cells is { Length: > 0 } ? data.Cells
+            : original is not null ? OccupiedCells(context.Room.Board, original) : [];
+        if (cells.Length > 0 && original is not null)
+            DropOrAsk(context, data.FigureId, original.Owner, ids, cells);
+    }
+
+    private static void DropOrAsk(RuleBatchContext context, string figureId, string owner, string[] ids, Cell[] cells)
+    {
+        if (cells.Length == 1)
+        {
+            DropCarried(context, figureId, ids, cells[0]);
+            return;
+        }
+
+        var options = cells.Select((cell, index) => new ChoiceOptionView(
+            index.ToString(System.Globalization.CultureInfo.InvariantCulture), CellLabel.For(cell.X, cell.Y))).ToArray();
+        context.Ask(owner, DropChoice, "请选择任务标记的掉落格", options, DropChoice,
+            JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json));
+    }
+
+    private static void ResolveDropChoice(RuleBatchContext context, string option, JsonElement? data)
+    {
+        var selection = data!.Value.Deserialize<DropSelection>(Database.Json)!;
+        DropCarried(context, selection.FigureId, selection.TokenIds,
+            selection.Cells[int.Parse(option, System.Globalization.CultureInfo.InvariantCulture)]);
+    }
+
+    private static void DropCarried(RuleBatchContext context, string figureId, string[] ids, Cell cell)
+    {
+        var board = context.Board;
+        foreach (var id in ids)
+        {
+            var token = board.Tokens.Find(item => item.Id == id);
+            if (token is null || board.Interaction.Carriers.GetValueOrDefault(id) != figureId)
+                continue;
+            var dropped = ObjectiveTokenEngine.DropOnWoundOrDefeat(WithCarrier(board, token), figureId, cell);
+            ChangeTokenCarrier(board, token, dropped);
+            var audience = board.Story?.Tokens.GetValueOrDefault(id)?.Audience;
+            context.Log("token.drop", $"{TokenLabel(token)} 落在{CellLabel.For(cell.X, cell.Y)}", audience);
+        }
+    }
+
+    internal static void FollowObjectiveTokens(BoardState board)
+    {
+        foreach (var (tokenId, figureId) in board.Interaction.Carriers.ToArray())
+        {
+            var token = board.Tokens.Find(item => item.Id == tokenId);
+            if (token is null)
+            {
+                board.Interaction.Carriers.Remove(tokenId);
+                board.Interaction.RetainedSuccesses.Remove(tokenId);
+                continue;
+            }
+            var figure = board.Figures.Find(item => item.Id == figureId);
+            if (figure is { X: { } x, Y: { } y, Defeated: false })
+            {
+                var state = WithCarrier(board, token);
+                var followed = ObjectiveTokenEngine.FollowCarrier(state, figureId, new(x, y));
+                if (followed != state)
+                    ChangeTokenCarrier(board, token, followed);
+            }
+        }
+    }
+
+    private static ObjectiveTokenState WithCarrier(BoardState board, TokenView token) =>
+        new(token.Id, new(token.X, token.Y), board.Interaction.Carriers.GetValueOrDefault(token.Id));
+
+    private static void ChangeTokenCarrier(BoardState board, TokenView token, ObjectiveTokenState state)
+    {
+        board.Tokens[board.Tokens.IndexOf(token)] = token with { X = state.Cell.X, Y = state.Cell.Y };
+        if (state.CarrierFigureId is { } figureId)
+            board.Interaction.Carriers[token.Id] = figureId;
+        else
+            board.Interaction.Carriers.Remove(token.Id);
     }
 
     private string? SupplyUnavailable(FigureView actor)
