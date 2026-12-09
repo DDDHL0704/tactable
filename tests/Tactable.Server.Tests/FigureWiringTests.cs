@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
@@ -256,6 +258,51 @@ public sealed class FigureWiringTests
         rules.Drain();
         Assert.Empty(board.Figures[0].Conditions);
         Assert.Equal(0, board.Figures[0].Damage);
+    }
+
+    [Fact]
+    public async Task SwitchingFiguresDiscardsOnlyTheFinishedFiguresWeakness()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
+        package["id"] = "weaken-switch-test";
+        package["conditions"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "weakened", ["name"] = "虚弱", ["color"] = "purple"
+        });
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var player = new TableSession(app);
+        var roomId = await TableSession.Create(http, token, packageId: "weaken-switch-test");
+        await player.Join(roomId, "步兵", "p1", token);
+        var created = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = Assert.Single(created.Groups);
+        var first = group.FigureIds[0];
+        var second = group.FigureIds[1];
+        await player.Apply(new { type = "figure.move", figureId = first, x = 1, y = 1 }, token);
+        await player.Apply(new { type = "figure.move", figureId = second, x = 2, y = 1 }, token);
+        await player.Apply(new { type = "figure.adjust", figureId = first, conditionsAdd = new[] { "weakened" } }, token);
+        await player.Apply(new { type = "figure.adjust", figureId = second, conditionsAdd = new[] { "weakened" } }, token);
+        await player.Apply(new { type = "activation.start", groupId = group.Id, figureId = first }, token);
+
+        var invalid = await player.Do(new { type = "activation.figure", figureId = first }, token);
+        Assert.Equal("这个棋子已在本次激活中行动", invalid.Error);
+        var switched = await player.Apply(new { type = "activation.figure", figureId = second }, token);
+        Assert.Equal(second, switched.Activation?.FigureId);
+        Assert.Empty(switched.Figures.Single(item => item.Id == first).Conditions);
+        Assert.Equal("weakened", Assert.Single(switched.Figures.Single(item => item.Id == second).Conditions));
+        Assert.Contains(switched.Log, entry => entry.Seq == switched.Seq && entry.Text.Contains("弃置虚弱"));
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(first, undone.Activation?.FigureId);
+        Assert.Equal("weakened", Assert.Single(undone.Figures.Single(item => item.Id == first).Conditions));
+        await player.Apply(new { type = "activation.figure", figureId = second }, token);
+        var ended = await player.Apply(new { type = "activation.end" }, token);
+        Assert.Empty(ended.Figures.Single(item => item.Id == second).Conditions);
     }
 
     private static void RegisterActionChoice(TactableApp app, string operation)
