@@ -87,7 +87,7 @@ internal sealed record PreparationView(bool SetupComplete)
         {
             SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
             Log = prep.Log.Where(entry => entry.Audience is null || entry.Audience == seat)
-                .Select(entry => entry with { Audience = null }).ToArray()
+                .Select(entry => entry with { Audience = null, Reason = entry.Seat == seat ? entry.Reason : null }).ToArray()
         };
         if (prep.Round is not { InProgress: true } round)
             return view;
@@ -539,7 +539,7 @@ internal static class PreparationRules
 
     private static void Note(Campaign campaign, string seat, string text, OwnedCard? card = null, string? reason = null,
         PreparationLedgerEntry? transaction = null) => campaign.Preparation!.Log.Add(
-            new(DateTimeOffset.UtcNow, seat, text, reason is not null || card?.Visibility == "owner" ? seat : null)
+            new(DateTimeOffset.UtcNow, seat, text, card?.Visibility == "owner" ? seat : null)
             {
                 Reason = reason,
                 Transaction = transaction

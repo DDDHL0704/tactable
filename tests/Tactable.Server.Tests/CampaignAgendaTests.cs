@@ -127,10 +127,10 @@ public sealed class CampaignAgendaTests
         await using var app = new TactableApp();
         var triggered = new List<(string MissionId, string AgendaCardId)>();
         app.Services.GetRequiredService<RuleHooks>()
-            .Register(RuleTiming.MissionStart, RuleHookScope.Mission, 0, "test.agenda", (_, trigger) =>
+            .Register(RuleTiming.RoundStart, RuleHookScope.Mission, 0, "test.agenda", (_, trigger) =>
             {
-                var data = trigger.Data!.Value;
-                triggered.Add((data.GetProperty("missionId").GetString()!, data.GetProperty("agendaCardId").GetString()!));
+                if (trigger.Data is { } data && data.TryGetProperty("agendaCardId", out var agenda))
+                    triggered.Add((data.GetProperty("missionId").GetString()!, agenda.GetString()!));
             });
         using var game = new PreparationGame(app);
         await game.Setup();

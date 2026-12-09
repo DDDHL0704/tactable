@@ -993,7 +993,7 @@ type OwnedCard = {
 - 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
 - 轮到 `p1` 时，议程候选进入该席的 `story.choice`，类别为 `campaign.agenda`。每个 `agenda:<cardDefId>` 选项买一张牌，同一候选只能买一次，按余额可买候选中的任意张。完成选项为 `finish`，未购牌洗回。英雄方只收到等待座位，议程候选、选项数和秘密牌流水仅向本人返回。双方都完成后照第 11 节开启下一任务。
 - `preparation.log` 保留交易流水。买、卖和撤销的 `transaction` 含 `kind, cardDefId, ownedCardId, resource, heroId, delta`。其中 `heroId` 是付款英雄，`delta` 是该笔记入余额的有符号增量。修正条目在本席日志中带 `reason`。
-- 任务型议程买下时公开，`p1` 可按牌面确认。支线进入可打候选，强制任务排入队列，成为必须先打的下一关，沿用上一场已结算任务的威胁等级。补入原节点的支线和强制任务都在结算后恢复原选关。已在原节点配置的支线按该节点的登记和结算规则处理。存档的 `story.agendaSideMissionIds?` 列出 `story.next` 中额外加入、由 `p2` 开房的支线。已确认且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。由玩家按牌面时机确认任务。开对应房间时服务器在开局批次中发 `mission.start`，把 `missionId` 和 `agendaCardId`（持有实例 ID）交给效果钩子。任务型议程无需确认也可完成整备。规则出处见《规则参考手册》第 4、17–18 页。
+- 任务型议程买下时公开，`p1` 可按牌面确认。支线进入可打候选，强制任务排入队列，成为必须先打的下一关，沿用上一场已结算任务的威胁等级。补入原节点的支线和强制任务都在结算后恢复原选关。已在原节点配置的支线按该节点的登记和结算规则处理。存档的 `story.agendaSideMissionIds?` 列出 `story.next` 中额外加入、由 `p2` 开房的支线。已确认且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。由玩家按牌面时机确认任务。开对应房间时服务器在开局批次的首个 `round.start` 中把 `missionId` 和 `agendaCardId`（持有实例 ID）交给效果钩子。任务型议程无需确认也可完成整备。规则出处见《规则参考手册》第 4、17–18 页。
 
 #### 整备接口
 
