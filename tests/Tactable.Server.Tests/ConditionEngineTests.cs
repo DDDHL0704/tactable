@@ -15,7 +15,7 @@ public sealed class ConditionEngineTests
             ["action-tax"] = new("action-tax")
             {
                 SpecialActionDiscard = true,
-                Triggers = [new(ConditionTiming.ActionResolved) { SufferStrain = 1 }]
+                Triggers = [new(ConditionTiming.ActionResolved) { SufferStrain = 1, OwnActivationOnly = true }]
             },
             ["unstable"] = new("unstable")
             {
@@ -90,16 +90,16 @@ public sealed class ConditionEngineTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EveryResolvedActionSuffersStrainIncludingOutOfActivationActions(bool ownActivation)
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void EachResolvedActionDuringOwnActivationSuffersStrain(bool ownActivation, int expectedStrain)
     {
         AppliedCondition[] conditions = [new("action-tax", "tax")];
         var context = new ConditionEvent(ConditionTiming.ActionResolved) { IsOwnActivation = ownActivation };
         var first = ConditionEngine.ResolveEvent(conditions, Definitions, context);
         var second = ConditionEngine.ResolveEvent(first.Conditions, Definitions, context);
-        Assert.Equal(1, first.SufferStrain);
-        Assert.Equal(1, second.SufferStrain);
+        Assert.Equal(expectedStrain, first.SufferStrain);
+        Assert.Equal(expectedStrain, second.SufferStrain);
         Assert.Equal(conditions, second.Conditions);
         Assert.Empty(second.RemovedInstanceIds);
         Assert.Equal(0, ConditionEngine.ResolveEvent(conditions, Definitions,
@@ -193,6 +193,23 @@ public sealed class ConditionEngineTests
             context with { Roll = emptyRoll }).Conditions);
         Assert.Equal(["old"], roll.ParticipatingInstanceIds);
         Assert.Equal(["bonus-die"], roll.Modifier.AddedDice);
+    }
+
+    [Fact]
+    public void ResultModifiersUseCurrentConditionsWithoutChangingTheRolledDice()
+    {
+        AppliedCondition[] atRoll = [new("prepared", "die-used"), new("unstable", "expired")];
+        var roll = ConditionEngine.CaptureRoll(atRoll, Definitions, ConditionRollRole.Attack);
+        AppliedCondition[] atModifiers = [new("prepared", "die-unused"), new("screened", "new-bonus")];
+        var modifiers = ConditionEngine.CaptureResultModifiers(atModifiers, Definitions, ConditionRollRole.Attack);
+
+        Assert.Equal(1, modifiers.Surge);
+        Assert.Empty(modifiers.AddedDice);
+        Assert.Equal(-1, roll.Modifier.Surge);
+        Assert.Equal(["bonus-die"], roll.Modifier.AddedDice);
+        var result = ConditionEngine.ResolveEvent(atModifiers, Definitions,
+            new(ConditionTiming.AttackResolved) { Roll = roll });
+        Assert.Equal("die-unused", Assert.Single(result.Conditions).InstanceId);
     }
 
     [Fact]

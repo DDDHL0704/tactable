@@ -1,11 +1,16 @@
 using Tactable.Server.Content;
+using Tactable.Geometry;
 
 namespace Tactable.Server.Table.Rules;
 
 internal enum FigureDefeatKind { Wounded, Withdrawn, Defeated }
 
 internal sealed record FigureDefeatResult(
-    FigureView Figure, FigureDefeatKind Kind, bool EndActivation, bool DisableHero);
+    FigureView Figure, FigureDefeatKind Kind, bool EndActivation, bool DisableHero)
+{
+    // 规则参考手册第 22 页。
+    internal Cell? TokenDropOrigin { get; init; }
+}
 
 internal static class DamageEngine
 {
@@ -20,6 +25,7 @@ internal static class DamageEngine
         if (!IsDefeatPending(figure, unit))
             throw new InvalidOperationException("这个棋子没有待确认的击败");
 
+        Cell? tokenDropOrigin = figure.X is { } x && figure.Y is { } y ? new Cell(x, y) : null;
         if (isHero && !figure.IsWounded)
         {
             // 棋子的生命覆盖值可能包含奖励加成，换面时保留同一份加成。
@@ -36,7 +42,10 @@ internal static class DamageEngine
                 Strain = face.Strain is { } limit ? Math.Min(figure.Strain, limit) : figure.Strain,
                 Flags = new Dictionary<string, bool>(figure.Flags) { ["wounded"] = true }
             };
-            return new(wounded, FigureDefeatKind.Wounded, activeFigureId == figure.Id, false);
+            return new(wounded, FigureDefeatKind.Wounded, activeFigureId == figure.Id, false)
+            {
+                TokenDropOrigin = tokenDropOrigin
+            };
         }
 
         // 沿用现有退出语义，保留疲劳供结算和撤销，清理地图位置、伤害和状态。
@@ -49,6 +58,9 @@ internal static class DamageEngine
             };
         }
         return new(removed, isHero ? FigureDefeatKind.Withdrawn : FigureDefeatKind.Defeated,
-            activeFigureId == figure.Id, isHero);
+            activeFigureId == figure.Id, isHero)
+        {
+            TokenDropOrigin = tokenDropOrigin
+        };
     }
 }
