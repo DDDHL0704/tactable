@@ -68,6 +68,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
         onExhaust={(c) => void run({ type: "card.setExhausted", cardId: c.id, exhausted: !c.exhausted })}
         onRemove={(c) => void run({ type: "card.removeInstance", cardId: c.id })}
         onAgenda={onAgenda}
+        disabled={z.disabled}
       />
     ) : null;
 
@@ -75,7 +76,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
     <div className="card-zone">
       {row("play", play)}
       {heroZones.map((z) => (
-        <div key={z.id} className="card-hero">
+        <div key={z.id} className={z.disabled ? "card-hero disabled" : "card-hero"} title={z.disabled ? "英雄已退出任务，个人牌保留但不能用" : undefined}>
           <h5>{z.name}</h5>
           {row("play", z)}
         </div>
@@ -147,6 +148,8 @@ function CardRow(p: {
   onExhaust: (c: CardInstance) => void;
   onRemove: (c: CardInstance) => void;
   onAgenda?: OnAgenda;
+  /** 整个区停用（英雄退出任务）：牌照常显示、能悬停看，不给操作。 */
+  disabled?: boolean;
 }) {
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
   const { armed, press } = useArm();
@@ -178,15 +181,16 @@ function CardRow(p: {
         {p.cards.map((c) => {
           const def = c.defId ? p.defs.get(c.defId) : undefined;
           const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
+          const off = p.disabled || c.disabled;
           return (
             <li
               key={c.id}
-              className={["mini-card", p.seat, c.exhausted && "exhausted", c.supply && "supply", agenda && p.kind === "hand" && "secret"].filter(Boolean).join(" ")}
+              className={["mini-card", p.seat, c.exhausted && "exhausted", c.supply && "supply", agenda && p.kind === "hand" && "secret", off && "disabled"].filter(Boolean).join(" ")}
               onMouseEnter={(e) => def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
               onMouseLeave={() => setPeek(null)}
             >
               <CardFace def={def} />
-              {p.mine && (
+              {p.mine && !off && (
                 <span className="card-tools">
                   {agenda ? (
                     agendaTools(c, agenda)

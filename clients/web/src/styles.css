@@ -751,6 +751,28 @@ select {
 .chip.wounded .chip-hp b {
   background: var(--danger);
 }
+/* 负伤、已退出写在单位名旁边和棋子详情标题里，双方都看得到。 */
+.face-tag {
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font: 600 11px/1.4 var(--font-ui);
+  color: var(--danger);
+  border: 1px solid currentColor;
+  vertical-align: 2px;
+}
+/* 退出任务的英雄：卡变暗，个人牌照常显示但停用。 */
+.unit-card.withdrawn > :not(.remove-group) {
+  opacity: 0.5;
+}
+.unit-card.withdrawn .face-tag {
+  color: var(--muted);
+}
+.mini-card.disabled {
+  filter: grayscale(0.85);
+  opacity: 0.55;
+}
 /* 激活标记：右上角一排小圆点，实心是还没用的，空心是这一回合用过的。 */
 .act-dots {
   flex: none;
@@ -3383,4 +3405,18 @@ a.button.primary {
 .hud-end {
   padding: 3px 10px;
   font-size: 12px;
+}
+/* 满伤确认：状态条里单独一行，用被击败一方的颜色。 */
+.hud-defeat {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--float-line);
+  color: var(--text);
+}
+.hud-defeat b {
+  color: var(--seat);
 }

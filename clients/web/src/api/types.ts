@@ -73,7 +73,12 @@ export type UnitDef = {
   surges?: SurgeOption[];
   cost: number;
   notes?: string;
+  /** 检定属性：键是属性编号，值是骰子编号列表。 */
+  attributes?: Record<string, string[]>;
+  /** 负伤面（英雄翻面后）：填了的字段整项替换健康面，没填的照健康面。strain 是耐力。 */
+  wounded?: WoundedFace | null;
 };
+export type WoundedFace = Partial<Pick<UnitDef, "health" | "strain" | "speed" | "attack" | "defense" | "attributes" | "surges" | "textZh" | "notes">>;
 export type CardDef = {
   id: string;
   name: string;
@@ -208,7 +213,8 @@ export type Token = {
 };
 /** ownedCardId：开任务时按战役持有牌自动摆上的实例，指向存档里那张牌。 */
 /** supply：领补给箱抽到的补给牌，只在本任务用，不能交给别人，结算时收回洗进补给牌堆。 */
-export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; ownedCardId?: string | null; supply?: true };
+/** disabled：英雄退出任务后个人牌保留但停用。 */
+export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; ownedCardId?: string | null; supply?: true; heroId?: string | null; disabled?: boolean };
 export type Zone = {
   id: string;
   owner: Seat | null;
@@ -217,6 +223,8 @@ export type Zone = {
   visibility: "none" | "owner" | "all";
   count: number;
   cards: CardInstance[];
+  /** 退出任务的英雄的个人卡区：牌照常显示，操作停用。 */
+  disabled?: boolean;
 };
 export type Tracker = { id: string; name: string; owner: Seat | null; value: number };
 /** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
@@ -277,6 +285,8 @@ export type TableView = {
   map: MapDef;
   groups: Group[];
   activation?: Activation | null;
+  /** 伤害达到生命上限、等玩家确认击败的棋子（当前座位看得到的第一个）。 */
+  pendingDefeat?: { figureId: string } | null;
   figures: Figure[];
   tokens: Token[];
   zones: Zone[];
