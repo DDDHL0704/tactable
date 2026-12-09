@@ -131,6 +131,36 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void InteractionAfterRunsForTheSelectedTargetOnceTheCheckPasses()
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0];
+        var target = room.Board.Tokens[0];
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        var observed = new List<JsonElement>();
+        hooks.Register(RuleTiming.InteractAfter, RuleHookScope.Mission, 0, "test.interact", (_, trigger) =>
+            observed.Add(trigger.Data!.Value));
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var batch = new RuleBatch("互动");
+            var context = new RuleBatchContext(room, room.Board, "p2", null, hooks, batch);
+            var input = new OperationInput(JsonSerializer.SerializeToElement(new { figureId = figure.Id }, Database.Json));
+            new BoardActions(room, room.Board, "p2", input, context).Apply("interact");
+            var choice = Assert.IsType<PendingChoice>(batch.Choice);
+            context.Drain();
+            Assert.Empty(observed);
+            context.Resolve(Assert.Single(choice.Options, option => option.Label.StartsWith("检定")).Id);
+            context.Drain();
+        }
+
+        var data = Assert.Single(observed);
+        Assert.Equal(figure.Id, data.GetProperty("figureId").GetString());
+        Assert.Equal(target.Id, data.GetProperty("values").GetProperty("interact.target").GetString());
+    }
+
+    [Fact]
     public void CheckUsesAndDiscardsFocusFromTheRoll()
     {
         var room = NewRoom(surge: 1);

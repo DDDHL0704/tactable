@@ -5,6 +5,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -225,7 +226,13 @@ internal sealed partial class BoardActions
             var text = context.Story?.Interact(token.Id, figure.Id, seat) ?? $"{figure.Label} 与 {TokenLabel(token)} 互动";
             context.Log("interact", text, audience);
         }
+
+        EnqueueInteractionAfter(context, figure.Id, selected.Target.Id);
     }
+
+    private static void EnqueueInteractionAfter(RuleBatchContext context, string figureId, string targetId) =>
+        EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}", new(context.Seat, figureId,
+            Values: EffectRuntime.Fields(("interact.target", targetId))));
 
     private sealed record DropSelection(string FigureId, string[] TokenIds, Cell[] Cells);
     internal sealed record DefeatedCarrier(string FigureId, Cell[]? Cells = null, Cell? TokenDropOrigin = null);
@@ -248,6 +255,7 @@ internal sealed partial class BoardActions
         if (!legal)
             throw new OperationError("棋子不在任务标记的互动范围内");
         ApplyTokenPickup(figure, token);
+        EnqueueInteractionAfter(InteractionBatch, figure.Id, token.Id);
         return "拾取任务标记";
     }
 
