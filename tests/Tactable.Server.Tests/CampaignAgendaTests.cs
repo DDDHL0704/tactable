@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
@@ -127,10 +128,10 @@ public sealed class CampaignAgendaTests
         await using var app = new TactableApp();
         var triggered = new List<(string MissionId, string AgendaCardId)>();
         app.Services.GetRequiredService<RuleHooks>()
-            .Register(RuleTiming.RoundStart, RuleHookScope.Mission, 0, "test.agenda", (_, trigger) =>
+            .Register(RuleTiming.MissionStart, RuleHookScope.Mission, 0, "test.agenda", (context, trigger) =>
             {
-                if (trigger.Data is { } data && data.TryGetProperty("agendaCardId", out var agenda))
-                    triggered.Add((data.GetProperty("missionId").GetString()!, agenda.GetString()!));
+                var values = EffectRuntime.ReadWindow(context, trigger).Values!;
+                triggered.Add((values["mission.id"].GetString()!, values["agenda.ownedCardId"].GetString()!));
             });
         using var game = new PreparationGame(app);
         await game.Setup();
@@ -177,6 +178,7 @@ public sealed class CampaignAgendaTests
         await using var urgent = new TableSession(app, game.OfficerId);
         var urgentView = await urgent.Connect(urgentId, "守卫", game.Token);
         Assert.Equal(4, urgentView.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+        Assert.Contains(urgentView.Log, entry => entry.Text == "紧急调度生效");
         game.Version = (await game.Settle(urgent)).CampaignVersion!.Value;
         var afterUrgent = await game.Read(game.HeroHttp);
         Assert.DoesNotContain(forcedId, afterUrgent["ownedCards"]!.ToJsonString());
@@ -245,6 +247,12 @@ public sealed class CampaignAgendaTests
             var missions = book["missions"]!.AsArray();
             missions.Add(JsonNode.Parse("""{"id":"extra","scenarioId":"supplies","kind":"side"}"""));
             missions.Add(JsonNode.Parse("""{"id":"urgent","scenarioId":"supplies","kind":"forced"}"""));
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"urgent-opening","schemaVersion":1,"source":{"kind":"mission","ref":"urgent"},
+                  "mode":"triggered","timing":["mission.start"],
+                  "conditions":{"type":"compare","ref":"agenda.cardDefId","operator":"eq","value":"forced-agenda"},
+                  "operations":[{"type":"sequence","operations":[]}],"logZh":"紧急调度生效"}]
+                """);
             package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = new JsonArray();
             using var imported = await StoryDataTests.Import(OfficerHttp, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(Token));

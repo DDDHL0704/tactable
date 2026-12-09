@@ -10,9 +10,6 @@ internal static class CampaignSettlementRules
 {
     public static (RoomState Room, IReadOnlyList<StoryLog> Logs) Run(RoomState room, Campaign campaign, RuleHooks hooks)
     {
-        if (!hooks.Effects(RuleTiming.CampaignSettle).Any())
-            return (room, []);
-
         // 钩子失败时，未提交的副本不能改动房间服务仍在使用的桌面。
         var board = JsonSerializer.Deserialize<BoardState>(JsonSerializer.SerializeToUtf8Bytes(room.Board, Database.Json),
             Database.Json)!;

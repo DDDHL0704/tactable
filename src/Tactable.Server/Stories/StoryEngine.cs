@@ -3,6 +3,7 @@ using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
 
@@ -108,11 +109,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var rules = new RuleBatchContext(room, board, "p1", engine, hooks, batch);
         engine.Setup(campaign);
         var missionId = room.MissionId!;
-        // 本任务的议程只随开局的回合开始触发，同一房间的后续回合没有这份数据。
-        var agenda = flow.AgendaCardForMission(missionId) is { } agendaCardId
-            ? JsonSerializer.SerializeToElement(new { missionId, agendaCardId }, Storage.Database.Json)
-            : (JsonElement?)null;
-        rules.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}", agenda);
+        // 开房时只给本任务的效果提供议程实例。未选中的任务留在战役存档。
+        if (flow.AgendaCardForMission(missionId) is { } agendaId
+            && campaign.OwnedCards.FirstOrDefault(card => card.Id == agendaId) is { } agenda)
+            EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, $"agenda-mission:{agendaId}",
+                new(Seat: agenda.Seat, Values: EffectRuntime.Fields(
+                    ("mission.id", missionId), ("agenda.ownedCardId", agendaId), ("agenda.cardDefId", agenda.CardDefId))));
+        rules.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
         rules.Drain();
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
         var entries = engine.Logs.ToArray();
