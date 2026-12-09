@@ -50,6 +50,39 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task AttackEffectsRunMissionThenAttackerThenDefenderBeforeRolling()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Reward("defend", "unit", Unit, "p1", "防守方效果") with { Timing = [RuleTiming.AttackDeclare] },
+            Reward("attack", "unit", Enemy, "p2", "攻击方效果") with { Timing = [RuleTiming.AttackDeclare] },
+            Reward("mission", "scenario", "supplies", "p1", "任务效果") with { Timing = [RuleTiming.AttackDeclare] }
+        ]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var defender = await Place(red, "p1", 1, 1, token);
+        var attacker = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var view = await blue.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        Assert.Single(view.Rolls);
+        var log = view.Log.Where(entry => entry.Seq == view.Seq).Skip(1).Select(entry => entry.Text).ToArray();
+        Assert.Equal(new[] { "任务效果", "攻击方效果", "防守方效果" }, log.Take(3));
+        Assert.Contains("攻击骰", log[3]);
+    }
+
+    [Fact]
     public async Task ManualNoticeIsPrivateAndHealthExpiresWhenActivationEnds()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
