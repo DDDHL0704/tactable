@@ -5,6 +5,7 @@ import type {
   AttackTarget,
   Campaign,
   CampaignSides,
+  ConditionDef,
   ContentPackage,
   Figure,
   Group,
@@ -21,7 +22,7 @@ import type {
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
-import { IconHeart, IconLayers, IconLock, IconMelee, IconRanged, IconShield, IconSpeed, IconStrain, IconUndo } from "../ui/icons";
+import { IconLayers, IconLock } from "../ui/icons";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
@@ -505,6 +506,7 @@ function TopBar(p: {
       <div className="round-box">
         <span className="round-no">{view.round}</span>
         <span className="round-label">回合</span>
+        <span className="round-label">先手</span>
         {canSwap ? (
           <button className={`initiative ${view.initiative}`} title="先手（点一下交给对方）" onClick={() => void p.run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
             {view.seats[view.initiative].label}
@@ -530,13 +532,13 @@ function TopBar(p: {
             return (
               <div key={s} className={`vp ${s}`}>
                 {t && s === p.me && (
-                  <button className="step" onClick={() => void p.run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
+                  <button className="step" title="胜利点减 1" onClick={() => void p.run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
                     −
                   </button>
                 )}
                 <span className="vp-value">{value}</span>
                 {t && s === p.me && (
-                  <button className="step" onClick={() => void p.run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
+                  <button className="step" title="胜利点加 1" onClick={() => void p.run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
                     +
                   </button>
                 )}
@@ -555,7 +557,7 @@ function TopBar(p: {
         </button>
       )}
       {p.artMode && (
-        <button className={p.overlay ? "icon on" : "icon"} title="地形标注" onClick={p.onOverlay}>
+        <button className={p.overlay ? "icon on" : "icon"} title={p.overlay ? "隐藏地形标注" : "显示地形标注"} onClick={p.onOverlay}>
           <IconLayers size={16} />
         </button>
       )}
@@ -568,11 +570,11 @@ function TopBar(p: {
         ))}
       {view.you !== null && (
         <>
-          <button className="icon" title="撤销" onClick={() => void p.run({ type: "undo" })}>
-            <IconUndo size={16} />
+          <button title="撤销最近一步操作（双方都算）" onClick={() => void p.run({ type: "undo" })}>
+            撤销
           </button>
           {p.onSettle && <button onClick={p.onSettle}>结算任务</button>}
-          <button className="primary" onClick={() => void p.run({ type: "round.end" })}>
+          <button className="primary" title="这一回合打完了：回合数加一，所有部署组变回未激活" onClick={() => void p.run({ type: "round.end" })}>
             结束回合
           </button>
         </>
@@ -593,43 +595,53 @@ function UnitArt({ unit, seat, size, peek }: { unit: UnitDef | undefined; seat: 
 
 type PeekBind = ReturnType<typeof useUnitPeek>["bind"];
 
+/** 一组骰子：每颗一个色块加颜色字（内容包里叫“蓝骰”，这里写“蓝”），新手不用认颜色。 */
 function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
+  if (ids.length === 0) return <span className="dice-row">无</span>;
   return (
     <span className="dice-row">
       {ids.map((id, i) => {
         const d = pkg.dice.find((x) => x.id === id);
-        return <i key={i} className="die" style={{ background: d?.color ?? "#888" }} title={d && zhName(d)} />;
+        return (
+          <i key={i} className="die" title={d ? zhName(d) : id}>
+            <b style={{ background: d?.color ?? "#888" }} />
+            {d ? zhName(d).replace(/骰$/, "") : id}
+          </i>
+        );
       })}
     </span>
   );
 }
 
-/** health=false 时不显示生命和耐力：详情里另有可增减的计数。 */
+/**
+ * 单位的基本数值，每项前面写上名字（生命 5、速度 4、攻击骰 蓝 蓝）：只有图标和数字时新手看不懂。
+ * health=false 时不显示生命和耐力：详情里另有可增减的计数。
+ */
 function UnitStats({ unit, pkg, health = true }: { unit: UnitDef; pkg: ContentPackage; health?: boolean }) {
   return (
     <div className="unit-stats">
       {health && (
-        <span className="st-health" title="生命">
-          <IconHeart size={12} />
+        <span>
+          <small>生命</small>
           {unit.health}
         </span>
       )}
       {health && unit.strain != null && (
-        <span className="st-strain" title="耐力">
-          <IconStrain size={12} />
+        <span title="能承受的疲劳上限">
+          <small>耐力</small>
           {unit.strain}
         </span>
       )}
-      <span className="st-speed" title="速度">
-        <IconSpeed size={12} />
+      <span title="每次移动行动能走的格数">
+        <small>速度</small>
         {unit.speed}
       </span>
-      <span className="st-attack" title={unit.attack.type === "melee" ? "近战" : "远程"}>
-        {unit.attack.type === "melee" ? <IconMelee size={12} /> : <IconRanged size={12} />}
+      <span>
+        <small>{unit.attack.type === "melee" ? "近战攻击骰" : "远程攻击骰"}</small>
         <DiceRow pkg={pkg} ids={unit.attack.dice} />
       </span>
-      <span className="st-defense" title="防御">
-        <IconShield size={12} />
+      <span>
+        <small>防御骰</small>
         <DiceRow pkg={pkg} ids={unit.defense} />
       </span>
     </div>
@@ -666,8 +678,8 @@ function SeatPanel(p: {
         <strong>{info.label}</strong>
         <span className="muted">{info.nickname ?? "空座"}</span>
         {groups.length > 0 && (
-          <span className="army-cost" title="军队费用合计">
-            {armyCost}
+          <span className="army-cost" title="这一方部署组的费用合计">
+            共 {armyCost} 点
           </span>
         )}
       </div>
@@ -700,11 +712,11 @@ function SeatPanel(p: {
           </div>
         ) : (
           <div className="seat-actions">
-            <button className="ghost" onClick={() => setPicking(true)} disabled={roster.length === 0}>
-              + 部署组
+            <button className="ghost" title="从单位列表里挑一组放进备战区" onClick={() => setPicking(true)} disabled={roster.length === 0}>
+              + 加部署组
             </button>
             {deck && (
-              <button className="ghost" onClick={() => setPlanning(true)}>
+              <button className="ghost" title="开局前挑好部署组和指令卡，一次摆上" onClick={() => setPlanning(true)}>
                 开局方案
               </button>
             )}
@@ -745,7 +757,11 @@ function UnitCard(p: {
       <div className="unit-body">
         <div className="unit-title">
           <strong title={origName(unit)}>{unit ? zhName(unit) : g.label}</strong>
-          {unit && <span className="unit-cost">{unit.cost}</span>}
+          {unit && unit.cost > 0 && (
+            <span className="unit-cost" title="部署费用">
+              {unit.cost} 点
+            </span>
+          )}
         </div>
         {unit && <UnitStats unit={unit} pkg={p.pkg} />}
         <div className="chips">
@@ -768,7 +784,7 @@ function UnitCard(p: {
                 key={id}
                 className={cls}
                 onClick={() => p.onSelect(id)}
-                title={f.x === null && !f.defeated ? "备战区，拖到地图上部署" : undefined}
+                title={[`${figureNo(f, unit)} 号`, unit && !f.defeated && `生命 ${Math.max(0, unit.health - f.damage)}/${unit.health}`, f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署"].filter(Boolean).join(" · ")}
                 draggable={p.mine && f.x === null && !f.defeated}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/x-figure", id);
@@ -787,13 +803,13 @@ function UnitCard(p: {
         </div>
       </div>
       {p.mine && (
-        <button className="remove-group" title="删除这个部署组" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
+        <button className="remove-group" title="删掉这个部署组（棋子一起拿走）" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
           ×
         </button>
       )}
       <button
         className="activate"
-        title={g.activated ? "已激活" : "未激活"}
+        title={g.activated ? "已激活（点一下取消）" : "未激活（激活完点一下标记）"}
         disabled={!p.mine}
         onClick={() => void p.run({ type: "group.setActivated", groupId: g.id, activated: !g.activated })}
       />
@@ -802,6 +818,15 @@ function UnitCard(p: {
 }
 
 // ---------- 选中棋子 ----------
+
+/**
+ * 状态悬停时的说明：用内容包里的中文牌面，去掉最后引号里的台词，只留效果（“有害状态。你无法攻击……”）。
+ * 内容包没写效果时，说明这个按钮做什么。
+ */
+function conditionTip(c: ConditionDef, on: boolean): string {
+  const text = c.textZh?.split("「")[0].replace(/\s+/g, " ").trim();
+  return text || (on ? "点一下去掉这个状态" : "点一下给这个棋子加上这个状态");
+}
 
 /** 剧本房间里移除标记物要说明怎么没的，剧情条件靠它区分拿走、拆掉和打爆。 */
 const REMOVE_REASONS = [
@@ -901,12 +926,12 @@ function ObjectDamage({ health, damage, onAdjust }: { health: number; damage: nu
       <button onClick={() => onAdjust(1)} title="受到 1 点伤害">
         −
       </button>
-      <span>
-        <IconHeart size={14} />
+      <span title="剩余生命 / 生命上限">
+        <small className="hp-name">生命</small>
         <b>{Math.max(0, health - damage)}</b>
         <small>/{health}</small>
       </span>
-      <button onClick={() => onAdjust(-1)} disabled={damage === 0} title="恢复 1 点">
+      <button onClick={() => onAdjust(-1)} disabled={damage === 0} title="恢复 1 点生命">
         +
       </button>
     </div>
@@ -992,12 +1017,12 @@ function Inspector(p: {
             <button onClick={() => adjust({ damage: 1 })} title="受到 1 点伤害">
               −
             </button>
-            <span>
-              <IconHeart size={14} />
+            <span title="剩余生命 / 生命上限">
+              <small className="hp-name">生命</small>
               <b>{hp}</b>
               <small>/{unit.health}</small>
             </span>
-            <button onClick={() => adjust({ damage: -1 })} title="恢复 1 点">
+            <button onClick={() => adjust({ damage: -1 })} title="恢复 1 点生命">
               +
             </button>
             {endurance !== null && (
@@ -1005,8 +1030,8 @@ function Inspector(p: {
                 <button onClick={() => adjust({ strain: -1 })} disabled={figure.strain === 0} title="恢复 1 点疲劳">
                   −
                 </button>
-                <span className="strain" title="疲劳 / 耐力">
-                  <IconStrain size={14} />
+                <span className="strain" title="已受的疲劳 / 耐力上限">
+                  <small className="hp-name">疲劳</small>
                   <b>{figure.strain}</b>
                   <small>/{endurance}</small>
                 </span>
@@ -1021,12 +1046,22 @@ function Inspector(p: {
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
         <div className="conditions">
           {endurance !== null && (
-            <button className={wounded ? "cond flag on" : "cond flag"} aria-pressed={wounded} onClick={() => adjust({ flags: { wounded: !wounded } })}>
+            <button
+              className={wounded ? "cond flag on" : "cond flag"}
+              aria-pressed={wounded}
+              title="英雄第一次被击败后负伤，点上做个记号"
+              onClick={() => adjust({ flags: { wounded: !wounded } })}
+            >
               负伤
             </button>
           )}
           {endurance !== null && (wounded || withdrawn) && (
-            <button className={withdrawn ? "cond flag on" : "cond flag"} aria-pressed={withdrawn} onClick={() => adjust({ flags: { withdrawn: !withdrawn } })}>
+            <button
+              className={withdrawn ? "cond flag on" : "cond flag"}
+              aria-pressed={withdrawn}
+              title="负伤后又被击败，英雄退出这次任务"
+              onClick={() => adjust({ flags: { withdrawn: !withdrawn } })}
+            >
               退出任务
             </button>
           )}
@@ -1037,7 +1072,7 @@ function Inspector(p: {
                 key={c.id}
                 className={on ? "cond on" : "cond"}
                 style={{ ["--c" as string]: c.color }}
-                title={[origName(c), c.textZh?.trim()].filter(Boolean).join("\n") || undefined}
+                title={conditionTip(c, on)}
                 onClick={() => adjust(on ? { conditionsRemove: [c.id] } : { conditionsAdd: [c.id] })}
               >
                 {zhName(c)}
@@ -1053,25 +1088,25 @@ function Inspector(p: {
         )}
         <div className="actions">
           {p.onAttack && (
-            <button className={p.targeting ? "primary" : ""} onClick={p.onAttack} disabled={figure.x === null || figure.defeated}>
-              攻击
+            <button className={p.targeting ? "primary" : ""} title="点了以后再到地图上点要攻击的目标" onClick={p.onAttack} disabled={figure.x === null || figure.defeated}>
+              发起攻击
             </button>
           )}
-          <button className={p.reachOn ? "on" : ""} onClick={p.onReach} disabled={figure.x === null}>
-            移动范围
+          <button className={p.reachOn ? "on" : ""} title="在地图上标出这一步能走到的格子" onClick={p.onReach} disabled={figure.x === null}>
+            {p.reachOn ? "收起移动范围" : "看移动范围"}
           </button>
-          <button onClick={() => void p.run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
+          <button title="从地图上拿下来，之后可以再拖上去" onClick={() => void p.run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
             放回备战区
           </button>
           {figure.defeated ? (
-            <button onClick={() => void p.run({ type: "figure.restore", figureId: figure.id })}>恢复</button>
+            <button onClick={() => void p.run({ type: "figure.restore", figureId: figure.id })}>取消击败</button>
           ) : (
-            <button className="danger" onClick={() => void p.run({ type: "figure.defeat", figureId: figure.id })}>
+            <button className="danger" title="这个棋子被击败，移出地图" onClick={() => void p.run({ type: "figure.defeat", figureId: figure.id })}>
               击败
             </button>
           )}
         </div>
-        <p className="hint muted">Shift 点另一个棋子或格子测量 · Alt 点格子标点</p>
+        <p className="hint muted">按住 Shift 点别的棋子或格子测距离和视线，按住 Alt 点格子给对方标个位置。</p>
       </div>
     </section>
   );
@@ -1085,13 +1120,13 @@ function TrackerChip({ tracker: t, editable, removable, run }: { tracker: Tracke
     <span className={t.owner ? `tracker ${t.owner}` : "tracker"}>
       <small>{t.name}</small>
       {editable && (
-        <button className="step" onClick={() => adjust(-1)}>
+        <button className="step" title={`${t.name}减 1`} onClick={() => adjust(-1)}>
           −
         </button>
       )}
       <b>{t.value}</b>
       {editable && (
-        <button className="step" onClick={() => adjust(1)}>
+        <button className="step" title={`${t.name}加 1`} onClick={() => adjust(1)}>
           +
         </button>
       )}
@@ -1128,7 +1163,7 @@ function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: R
             <input name="name" autoFocus maxLength={20} placeholder="名称" onBlur={() => setNaming(false)} />
           </form>
         ) : (
-          <button className="ghost add-tracker" onClick={() => setNaming(true)}>
+          <button className="ghost add-tracker" title="自己记个数，比如某种资源" onClick={() => setNaming(true)}>
             + 计数器
           </button>
         ))}

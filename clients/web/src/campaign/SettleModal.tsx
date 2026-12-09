@@ -135,13 +135,13 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
             ))}
           </ul>
         )}
-        {!settled && <textarea rows={2} placeholder="备注" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} />}
+        {!settled && <textarea rows={2} placeholder="备注（记进战役历史，可不填）" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} />}
         <footer>
           {failure && <span className="error">{failure}</span>}
           <span className="spacer" />
           <button onClick={onClose}>{settled ? "关闭" : "取消"}</button>
           {!settled && (
-            <button className="primary" disabled={!sides || busy || unpicked} title={unpicked ? "先给每项奖励选一位英雄" : undefined} onClick={() => void submit()}>
+            <button className="primary" disabled={!sides || busy || unpicked} title={unpicked ? "先给每项奖励选一位英雄" : "把这局结果记进战役存档，之后桌面不能再操作"} onClick={() => void submit()}>
               结算任务
             </button>
           )}

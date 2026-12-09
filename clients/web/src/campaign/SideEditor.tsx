@@ -62,7 +62,7 @@ export function SideEditor({ side, onChange, readOnly }: { side: CampaignSide; o
                     <>
                       <input value={v.name} placeholder="名称" onChange={(e) => setValue(v, { name: e.target.value })} />
                       <input className="num" type="number" value={v.value} onChange={(e) => setValue(v, { value: Number(e.target.value) || 0 })} />
-                      <button className="row-remove" title="删掉" onClick={() => onChange({ ...side, values: side.values.filter((x) => x !== v) })}>
+                      <button className="row-remove" title="删掉这一行" onClick={() => onChange({ ...side, values: side.values.filter((x) => x !== v) })}>
                         ×
                       </button>
                     </>
@@ -81,7 +81,7 @@ export function SideEditor({ side, onChange, readOnly }: { side: CampaignSide; o
                       <input value={v.name} placeholder="物品" onChange={(e) => setItem(v, { name: e.target.value })} />
                       <span className="times">×</span>
                       <input className="num" type="number" min={0} value={v.count} onChange={(e) => setItem(v, { count: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
-                      <button className="row-remove" title="删掉" onClick={() => onChange({ ...side, items: side.items.filter((x) => x !== v) })}>
+                      <button className="row-remove" title="删掉这一行" onClick={() => onChange({ ...side, items: side.items.filter((x) => x !== v) })}>
                         ×
                       </button>
                     </>
