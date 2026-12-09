@@ -3,7 +3,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
-internal enum RuleHookScope { Mission, P1, P2 }
+internal enum RuleHookScope { Mission, P1, P2, AfterSides }
 
 internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data, string? Seat = null);
 internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger);
@@ -38,9 +38,18 @@ internal sealed class RuleHooks
     {
         var registered = (subscriptions.GetValueOrDefault(trigger.Timing) ?? [])
             .Select(item => (item.Scope, item.Order, item.EffectId));
+        var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
+            || trigger.Timing == RuleTiming.DefenseResolve;
+        var p2Attacks = attackWindow && EffectRuntime.ReadWindow(context, trigger).Seat == "p2";
         return registered.Concat(EffectRuntime.Discover(context, trigger)
                 .Select(item => (item.Scope, item.Order, EffectId: item.Id)))
-            .OrderBy(item => item.Scope).ThenBy(item => item.Order)
+            .OrderBy(item => p2Attacks ? item.Scope switch
+            {
+                RuleHookScope.P1 => RuleHookScope.P2,
+                RuleHookScope.P2 => RuleHookScope.P1,
+                _ => item.Scope
+            } : item.Scope)
+            .ThenBy(item => item.Order)
             .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => item.EffectId);
     }
 
