@@ -43,6 +43,66 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public async Task InteractionChoiceResumesAfterRestartAndUndoesTheWholeBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string doorId;
+        long seq;
+        string choiceId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            roomId = await TableSession.Create(http, token);
+            await using var player = new TableSession(app, playerId);
+            await using var other = new TableSession(app);
+            await player.Join(roomId, "守卫", "p1", token);
+            await other.Join(roomId, "巡逻队", "p2", token);
+            var group = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            var figure = group.Figures[0];
+            doorId = Assert.Single(group.Map.Edges, edge => edge.Kind == "door").Id;
+            await player.Apply(new { type = "figure.move", figureId = figure.Id, x = 5, y = 4 }, token);
+            await player.Apply(new { type = "token.place", label = "终端", x = 5, y = 4 }, token);
+            await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId = figure.Id }, token);
+
+            var paused = await player.Apply(new { type = "interact", figureId = figure.Id }, token);
+            seq = paused.Seq;
+            var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
+            Assert.Equal("interact.choose", choice.Kind);
+            choiceId = Assert.IsType<string>(choice.Id);
+            Assert.Equal(2, choice.OptionCount);
+            Assert.Equal(new ChoiceView(2), (await other.View(view => view.Seq == seq, token)).Action.Choice);
+            var rejected = await other.Do(new
+            {
+                type = "choice.resolve", choiceId, optionId = choice.Options![0].Id, seq, requestId = "other-choice"
+            }, token);
+            Assert.Equal("这个待选由另一方选择", rejected.Error);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        var resumed = await restored.Connect(roomId, "守卫", token);
+        Assert.Equal(seq, resumed.Seq);
+        Assert.Equal(choiceId, resumed.Action.Choice?.Id);
+        var option = Assert.Single(resumed.Action.Choice!.Options!, option => option.Label.StartsWith("打开"));
+        var finished = await restored.Apply(new
+        {
+            type = "choice.resolve", choiceId, optionId = option.Id, seq, requestId = "resume-interaction"
+        }, token);
+        Assert.Equal(seq, finished.Seq);
+        Assert.Null(finished.Action.Choice);
+        Assert.True(Assert.Single(finished.Map.Edges, edge => edge.Id == doorId).Open);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Null(undone.Action.Choice);
+        Assert.False(Assert.Single(undone.Map.Edges, edge => edge.Id == doorId).Open);
+        Assert.All(undone.Log.Where(entry => entry.Seq == seq), entry => Assert.True(entry.Undone));
+    }
+
+    [Fact]
     public void CheckAccumulatesForOneTargetThenClearsOnSuccess()
     {
         var room = NewRoom(surge: 1);
