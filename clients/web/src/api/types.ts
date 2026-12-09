@@ -285,6 +285,11 @@ export type TableView = {
   map: MapDef;
   groups: Group[];
   activation?: Activation | null;
+  /**
+   * 两次整组激活之间轮到哪方开始激活（#104）。双方都没有可激活的组、战役状态阶段或任务结束时为 null。
+   * 旧服务器不发（undefined），前端按先手和已用标记推算。
+   */
+  activationTurn?: Seat | null;
   /** 伤害达到生命上限、等玩家确认击败的棋子（当前座位看得到的第一个）。 */
   pendingDefeat?: { figureId: string } | null;
   figures: Figure[];

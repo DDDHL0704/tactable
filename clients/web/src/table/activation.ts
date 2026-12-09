@@ -21,6 +21,12 @@ export function groupOnMap(view: TableView, g: Group): boolean {
 /** 还能开始激活：在地图上、还有没用的标记。 */
 export const canActivate = (view: TableView, g: Group) => usedOf(g) < tokensOf(g) && groupOnMap(view, g);
 
+/** 服务器有没有发轮到谁（#104）；旧服务器不发，开始激活不按轮次拦。 */
+export const turnKnown = (view: TableView) => view.activationTurn !== undefined;
+
+/** 轮次允许自己开始激活：服务器说轮到自己，或者旧服务器不管轮次。 */
+export const myTurn = (view: TableView) => !turnKnown(view) || (view.you !== null && view.activationTurn === view.you);
+
 /** 棋子的生命上限：服务器发了补偿后的就用它，否则用单位定义。 */
 export const maxHealth = (f: Figure, unit: UnitDef | undefined) => f.health ?? unit?.health ?? 0;
 
