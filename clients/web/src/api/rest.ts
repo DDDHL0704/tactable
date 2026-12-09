@@ -81,6 +81,8 @@ export const api = {
   /** 整备接口（契约第 12 节）：都带 version，成功返回按本人座位投影的存档。 */
   prepare: (id: string, action: PrepAction, body: { version?: number } & Record<string, unknown>) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/preparation/${action}`, player(json(body))),
+  /** 要手选支线的书：英雄方打开邀请链接后先入席（第一关前没有房间可入座），再挑支线。 */
+  joinSideDeck: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/preparation/side-deck/join`, player({ method: "POST" })),
 
   plans: (packageId: string) => request<Plan[]>(`/api/plans?packageId=${encodeURIComponent(packageId)}`, player()),
   savePlan: (plan: Plan) => {
@@ -90,6 +92,6 @@ export const api = {
   deletePlan: (id: string) => request<void>(`/api/plans/${encodeURIComponent(id)}`, player({ method: "DELETE" })),
 };
 
-export type PrepAction = "setup" | "buy" | "sell" | "undo" | "finish" | "adjust" | "resolve-agenda";
+export type PrepAction = "setup" | "buy" | "sell" | "undo" | "finish" | "adjust" | "resolve-agenda" | "side-deck";
 
 export const assetUrl = (assetId: string) => `/api/assets/${encodeURIComponent(assetId)}`;

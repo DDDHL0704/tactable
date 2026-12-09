@@ -1741,3 +1741,223 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- 支线牌堆 ---------- */
+
+/* 星图下面：左边是牌堆（牌背写剩几张），右边并排翻开的支线。牌按真卡 2:3 的比例。 */
+.sd-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.sd-pile,
+.sd-card {
+  flex: none;
+  width: 96px;
+}
+
+.sd-back,
+.sd-face {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 7px;
+}
+
+/* 牌背：深底、细斜纹，内圈一道英雄方的颜色，不放字。 */
+.sd-back {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.035) 0 2px, transparent 2px 9px),
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--side-p2) 22%, transparent), transparent 62%),
+    #10151c;
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    inset 0 0 0 6px #10151c,
+    inset 0 0 0 7px color-mix(in srgb, var(--side-p2) 40%, transparent);
+}
+
+.sd-face {
+  background: var(--panel-2);
+}
+
+.sd-face img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sd-face b {
+  padding: 8px;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 牌堆：底下错开两层，看得出是一叠；数字压在牌背正中。 */
+.sd-pile {
+  position: relative;
+  aspect-ratio: 2 / 3;
+}
+
+.sd-pile .sd-back {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(3px 3px 0 #0b0f15) drop-shadow(3px 3px 0 rgba(200, 210, 220, 0.14));
+}
+
+.sd-pile b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 700 30px/1 var(--font-num);
+  color: var(--text);
+}
+
+.sd-pile.empty {
+  opacity: 0.4;
+}
+
+.sd-pile.empty .sd-back {
+  filter: none;
+}
+
+.sd-open {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sd-card {
+  display: grid;
+  gap: 6px;
+  perspective: 800px;
+}
+
+.sd-flip {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  transform-style: preserve-3d;
+}
+
+.sd-flip > .sd-face,
+.sd-flip > .sd-back {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+
+.sd-flip > .sd-back {
+  transform: rotateY(180deg);
+}
+
+.sd-name {
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--text);
+}
+
+.sd-hint {
+  align-self: center;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/*
+ * 新翻开的牌：从牌堆的位置滑出来再翻到正面，几张依次来，名字最后出现。
+ * --at 是它在这一排里的位置（算离牌堆多远），--i 是这次新翻的第几张（算先后）。
+ * 淡入放在外层：翻转那层透明度一低于 1，浏览器就把 3D 压平，翻到一半会露出镜像的正面。
+ */
+.sd-card.fresh {
+  animation: sd-in 0.15s linear both;
+  animation-delay: calc(var(--i) * 0.4s + 0.25s);
+}
+
+.sd-card.fresh .sd-flip {
+  animation: sd-deal 0.95s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i) * 0.4s + 0.25s);
+}
+
+@keyframes sd-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.sd-card.fresh .sd-name {
+  animation: sd-name 0.35s ease-out both;
+  animation-delay: calc(var(--i) * 0.4s + 1.05s);
+}
+
+@keyframes sd-deal {
+  0% {
+    transform: translateX(calc((var(--at) + 1) * -110px)) rotateY(180deg);
+  }
+  45% {
+    transform: translateX(0) rotateY(180deg);
+  }
+  100% {
+    transform: translateX(0) rotateY(0deg);
+  }
+}
+
+@keyframes sd-name {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-card.fresh,
+  .sd-card.fresh .sd-flip,
+  .sd-card.fresh .sd-name {
+    animation: none;
+  }
+}
+
+/* 英雄方挑支线：和开局设置同一种面板，候选按卡图排。 */
+.sd-choose h3 small {
+  margin-left: 8px;
+  font: 600 12px var(--font-num);
+  color: var(--muted);
+}
+
+.sd-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+}
+
+.sd-option {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 6px;
+  white-space: normal;
+  border-radius: 9px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+}
+
+.sd-option .sd-face {
+  aspect-ratio: 2 / 3;
+}
+
+.sd-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
