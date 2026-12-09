@@ -26,6 +26,29 @@ internal static class CampaignCards
         }
     }
 
+    public static void DisableHero(BoardState board, string groupId)
+    {
+        var story = board.Story!;
+        var heroId = story.HeroIdsByGroup.GetValueOrDefault(groupId);
+        // 旧房间按同一份英雄名单依次建组和建卡区。
+        var zoneId = heroId is not null ? $"p2-hero-{heroId}" : board.Zones
+            .Where(zone => zone.Id.StartsWith("p2-hero-", StringComparison.Ordinal))
+            .ElementAtOrDefault(story.HeroGroups.TakeWhile(id => id != groupId).Count())?.Id;
+        for (var index = 0; index < board.Zones.Count; index++)
+        {
+            var zone = board.Zones[index];
+            var heroZone = zone.Id == zoneId;
+            if (heroZone)
+                board.Zones[index] = zone with { Disabled = true };
+            for (var cardIndex = 0; cardIndex < zone.Cards.Count; cardIndex++)
+            {
+                var card = zone.Cards[cardIndex];
+                if (heroZone || heroId is not null && card.HeroId == heroId)
+                    zone.Cards[cardIndex] = card with { Disabled = true };
+            }
+        }
+    }
+
     public static CardView? Remove(BoardState board, string ownedCardId)
     {
         foreach (var zone in board.Zones)
@@ -53,6 +76,7 @@ internal static class CampaignCards
         new(RoomState.NewId(), card.CardDefId, !secret, false)
         {
             OwnedCardId = card.Id,
+            HeroId = card.HeroId,
             SecretOwner = secret ? card.Seat : null
         };
 }

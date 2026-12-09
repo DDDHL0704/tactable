@@ -74,7 +74,7 @@ internal static class ModePreset
         for (var i = 0; i < zone.Cards.Count; i++)
         {
             // 补给牌与职业、装备共用英雄区，仍按各自牌面使用。
-            if (zone.Cards[i] is { Exhausted: true, Supply: not true } card)
+            if (zone.Cards[i] is { Exhausted: true, Supply: not true, Disabled: false } card)
             {
                 zone.Cards[i] = card with { Exhausted = false };
                 changed = true;
@@ -96,11 +96,11 @@ internal static class ModePreset
         if (next is null)
             return "";
 
-        if (holder >= 0)
+        if (holder >= 0 && heroes[holder].ActivationTokens > 1)
         {
             var previous = heroes[holder];
             board.Groups[board.Groups.IndexOf(previous)] =
-                previous.WithActivations(Math.Max(1, previous.ActivationTokens - 1), 0);
+                previous.WithActivations(previous.ActivationTokens - 1, 0);
         }
         board.Groups[board.Groups.IndexOf(next)] = next.WithActivations(2, 0);
         story.RotatingExtraGroupId = next.Id;
