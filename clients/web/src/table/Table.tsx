@@ -691,7 +691,7 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
               key={i}
               className={left ? "pip on" : "pip"}
               disabled={!mine}
-              title={left ? "用掉一个行动" : "退回一个行动"}
+              title={mine ? (left ? "用掉一个行动" : "退回一个行动") : left ? "还能用的行动" : "用掉的行动"}
               onClick={() => setActions(left ? act.actionsLeft - 1 : act.actionsLeft + 1)}
             />
           );
