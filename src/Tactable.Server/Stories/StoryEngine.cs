@@ -175,7 +175,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var modifiers = (from owned in campaign.OwnedCards
                          join card in room.Package.Cards on owned.CardDefId equals card.Id
                          where owned.HeroId is not null && card.Preparation?.HeroMods is not null
-                         select (owned.HeroId, Mods: OpeningHeroMods(card))).ToLookup(item => item.HeroId, item => item.Mods);
+                         select (owned.HeroId, Mods: OpeningHeroMods(owned, card))).ToLookup(item => item.HeroId, item => item.Mods);
         var rotating = false;
         foreach (var hero in story.Heroes)
         {
@@ -204,9 +204,12 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         RunActions(script.Setup?.Actions, null, logs);
     }
 
-    private HeroMods OpeningHeroMods(CardDef card)
+    private HeroMods OpeningHeroMods(OwnedCard owned, CardDef card)
     {
         var legacy = card.Preparation!.HeroMods!;
+        if (!board.Zones.Any(zone => zone.Kind == "play" && zone.Cards.Any(instance => instance.OwnedCardId == owned.Id)))
+            return legacy;
+
         var opening = (room.Package.Effects ?? []).Where(effect => effect.Source.Kind == "card"
             && effect.Source.Ref == card.Id && effect.Timing.Contains(RuleTiming.MissionStart)
             && effect.Fallback != "manual" && effect.Mode != "activated").SelectMany(effect => effect.Operations).ToArray();

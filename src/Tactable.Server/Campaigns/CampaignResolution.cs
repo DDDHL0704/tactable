@@ -57,7 +57,8 @@ internal sealed record CampaignResolution(
             return remaining;
 
         // 从存档原队列重建，结算重算时也只插入一次。
-        return [.. inserted.Select(id => remaining.FirstOrDefault(task => task.MissionId == id)
-            ?? new ForcedMission(id, threatLevel)), .. remaining.Where(task => !inserted.Contains(task.MissionId))];
+        return inserted.Select(id => remaining.FirstOrDefault(task => task.MissionId == id)
+                ?? new ForcedMission(id, threatLevel))
+            .Concat(remaining).DistinctBy(task => task.MissionId).ToArray();
     }
 }

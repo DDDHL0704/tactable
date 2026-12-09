@@ -70,7 +70,10 @@ public sealed class HeroActivationTests
                   "operations":[
                     {"type":"modifyStat","stat":"health","delta":10,"target":{"kind":"self"},"duration":{"type":"task"}},
                     {"type":"extraActivation","action":"grant","target":{"kind":"self"}}
-                  ]}]
+                  ]},
+                  {"id":"first-round-check","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                   "mode":"triggered","timing":["round.start"],"logZh":"首轮就位",
+                   "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}]}]
                 """);
         if (stackHealth)
         {
@@ -109,7 +112,8 @@ public sealed class HeroActivationTests
         }
 
         if (structured)
-            Assert.Equal(count, initial.Log.Count(entry => entry.Text == "资深巡查就位"));
+            Assert.Equal(["资深巡查就位", "资深巡查就位", "首轮就位"],
+                initial.Log.Select(entry => entry.Text).Where(text => text is "资深巡查就位" or "首轮就位"));
 
         if (count != 3 || stackHealth)
             return;
