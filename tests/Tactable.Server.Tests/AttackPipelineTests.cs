@@ -13,6 +13,49 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Fact]
+    public async Task DefeatDropsCarriedTokenFromAnOccupiedCellAfterRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0);
+        await using var attacker = new TableSession(app);
+        await using var carrier = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await carrier.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var transport = await Deploy(carrier, "p2-unit-1", "p2", 3, 1, token);
+        var placed = await carrier.Apply(new { type = "token.place", label = "任务标记", x = 3, y = 1 }, token);
+        var marker = Assert.Single(placed.Tokens, item => item.Label == "任务标记");
+        await carrier.Apply(new { type = "token.pickup", figureId = transport.Id, tokenId = marker.Id }, token);
+
+        var selecting = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
+        var surges = await attacker.Apply(Choose(selecting, "0"), token);
+        Assert.Equal("surge", surges.Action.Choice?.Kind);
+        var adjusted = await attacker.Apply(Choose(surges, "0"), token);
+        var waiting = await attacker.Apply(Choose(adjusted, "1"), token);
+        Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+        Assert.Equal("p2", waiting.Action.WaitingFor);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, carrier.PlayerId);
+        var resumed = await restored.Connect(roomId, "运输队", token);
+        Assert.Equal(waiting.Seq, resumed.Seq);
+        Assert.Equal("token.chooseDropCell", resumed.Action.Choice?.Kind);
+        var dropped = await restored.Apply(Choose(resumed, "1"), token);
+        Assert.Null(dropped.Action.Choice);
+        Assert.Equal(resumed.Seq, dropped.Seq);
+        Assert.True(dropped.Figures.Single(figure => figure.Id == transport.Id).Defeated);
+        var droppedMarker = Assert.Single(dropped.Tokens, item => item.Id == marker.Id);
+        Assert.Equal((4, 1), (droppedMarker.X, droppedMarker.Y));
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.False(undone.Figures.Single(figure => figure.Id == transport.Id).Defeated);
+        var stored = Assert.Single(restarted.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);
+        Assert.Equal(transport.Id, stored.Board.Interaction.Carriers[marker.Id]);
+    }
+
+    [Fact]
     public async Task SelectedCellRerollsSurgesAndDefeatSurviveRestartAndUndoTogether()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
