@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
 import { applyFixtureOp, fixtureCampaignView, fixturePackage, fixtureView } from "./fixture";
@@ -14,9 +14,13 @@ export function FixtureTable() {
     return location.hash.endsWith("/p2") ? { ...base, you: "p2" as const } : base;
   });
   const [pings, setPings] = useState<Ping[]>([]);
+  // 连着发的操作（比如攻击后自动扣行动）要接在上一步的结果上，不能用渲染时的旧桌面。
+  const latest = useRef(view);
+  latest.current = view;
   const actions: TableActions = {
     do: async (op) => {
-      const r = applyFixtureOp(view, op);
+      const r = applyFixtureOp(latest.current, op);
+      latest.current = r.view;
       setView(r.view);
       return r.result;
     },

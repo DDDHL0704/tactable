@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -22,6 +22,7 @@ import type {
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
+import { useActionSpend } from "./actionSpend";
 import { hintsFor, type HintMoment } from "./conditionHints";
 import { IconLayers, IconLock } from "../ui/icons";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
@@ -71,20 +72,6 @@ type Run = (op: Op) => Promise<boolean>;
 
 /** 遭遇战的胜利分。 */
 const VICTORY = 40;
-/** 够宽时左右两栏都放；窄于这个时左栏并进右栏。 */
-const WIDE = "(min-width: 1360px)";
-
-function useMedia(query: string): boolean {
-  const [match, setMatch] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const m = window.matchMedia(query);
-    const on = () => setMatch(m.matches);
-    on();
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, [query]);
-  return match;
-}
 /** 模式预设的计数器，显示在顶栏；其余自建计数器显示在各自座位面板里。 */
 const PRESET_TRACKERS = new Set(["vp-p1", "vp-p2", "threat", "threat-level"]);
 
@@ -154,11 +141,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 自己一方在近侧（下方），对手在远侧（上方）；旁观者按指挥官方在下。
   const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
-  // 宽屏左右两栏；窄一些时左栏的任务目标并进右栏，把宽度留给地图。没有目标可显示时不开左栏。
-  const wide = useMedia(WIDE);
   const commanding = live.mode === "campaign" && live.you === "p1" && Boolean(live.story) && !live.story?.result && !settled;
   const hasMission = (live.story?.objectives.length ?? 0) > 0 || Boolean(scenarioNotes) || commanding;
-  const withLeft = wide && hasMission;
+  // 任务目标和剧本控制收进顶栏的“目标”，不再单开左栏，把宽度留给地图。
   const mission = (
     <>
       <MissionPanel view={live} pkg={pkg} book={storyBook} me={me} />
@@ -213,6 +198,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       return false;
     }
   };
+  // 移动、攻击之后自动扣一个行动（过渡做法，见 actionSpend.ts）。
+  const actionSpend = useActionSpend(view, run);
 
   /**
    * 结算要在弹窗里显示失败原因，所以单独返回错误文字，成功返回 null。带上开始编辑时的存档版本；
@@ -293,7 +280,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       attackDice: faceOf(units.get(a.unitDefId), a)?.attack.dice ?? [],
       // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
       defenseDice: t ? (faceOf(units.get(t.unitDefId), t)?.defense ?? []) : [],
-    });
+    }).then((ok) => ok && actionSpend.afterAttack(a.id));
   };
 
   const select = (id: string | null) => {
@@ -314,6 +301,20 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     }
   };
 
+  // 状态条上的“移动”“攻击”：选中正在行动的棋子，直接标出能走的格子或进入选目标。
+  const nowMove = async (f: Figure) => {
+    select(f.id);
+    try {
+      setReach((await actions.queryReach(f.id, faceOf(units.get(f.unitDefId), f)?.speed ?? 0)).cells);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const nowAttack = (f: Figure) => {
+    select(f.id);
+    setTargeting(f.id);
+  };
+
   const showReach = async (f: Figure) => {
     if (reach) return setReach(null);
     try {
@@ -325,7 +326,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   return (
     // 没连上（重连中、进房被拒）时整桌只看不能点：这时发的操作结果没法确认。
-    <div className={withLeft ? "table with-left" : "table"} inert={connection !== "online"}>
+    <div className="table" inert={connection !== "online"}>
       <TopBar
         view={view}
         // 剧本任务要等有结局才能结算（后端会拒），没结局前不给这个入口；要提前收场由指挥官在侧栏“结束任务”里选结局。
@@ -344,8 +345,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         onOverlay={() => setOverlay((v) => !v)}
         threeD={threeD}
         onThreeD={toggle3d}
+        mission={hasMission ? mission : null}
       />
-      {withLeft && <aside className="side-left">{mission}</aside>}
       <SeatPanel side="far" view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
       <main className="board">
         {(() => {
@@ -380,7 +381,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
               else select(null);
             },
-            onFigureDrop: (figureId, x, y) => view.you && void run({ type: "figure.move", figureId, x, y }),
+            onFigureDrop: (figureId, x, y) => view.you && void run({ type: "figure.move", figureId, x, y }).then((ok) => ok && actionSpend.afterMove(figureId)),
             onTokenDrop: (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }),
             onSelectToken: (id, e) => {
               const t = view.tokens.find((x) => x.id === id);
@@ -431,7 +432,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             任务已结算 · 回战役
           </a>
         )}
-        <StatusHud view={view} book={storyBook} pkg={pkg} units={units} run={run} regions={p1Regions} onPlace={setPlacing} />
+        <StatusHud view={view} book={storyBook} pkg={pkg} units={units} run={run} regions={p1Regions} onPlace={setPlacing} onMove={(f) => void nowMove(f)} onAttack={nowAttack} />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
           <SettleModal
@@ -460,8 +461,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             {placing.need > 1 ? `按棋子顺序点 ${placing.need} 个格子，还差 ${placing.need - placing.cells.length} 个` : "点要放的格子"} · Esc 取消
           </div>
         )}
-        {/* 棋子、标记物、门的详情浮在地图左下角；掷骰面板在右栏。 */}
+        {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className="board-dock">
+          <div className="dice-slot">
+            <DicePanel view={view} pkg={pkg} units={units} run={run} />
+          </div>
           {selected && (
             <Inspector
               figure={selected}
@@ -506,11 +510,6 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       </main>
       <SeatPanel side="near" view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
       <aside className="side-right">
-        {!withLeft && hasMission && mission}
-        {/* 骰子面板的位置：放在日志上面，高度随内容，最多占右栏一半多。 */}
-        <div className="dice-slot">
-          <DicePanel view={view} pkg={pkg} units={units} run={run} />
-        </div>
         <Log view={view} onChat={actions.chat} />
       </aside>
     </div>
@@ -541,8 +540,11 @@ function TopBar(p: {
   /** 战役任务房间，或写了备注的遭遇战场景才有：重新打开简报。 */
   onBriefing?: () => void;
   locked: boolean;
+  /** 任务目标和指挥官方的剧本控制，点“目标”展开。 */
+  mission: ReactNode;
 }) {
   const { view } = p;
+  const [goals, setGoals] = useState(false);
   const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
   return (
     <header className="topbar">
@@ -554,6 +556,12 @@ function TopBar(p: {
             简报
           </button>
         )}
+        {p.mission && (
+          <button className={goals ? "ghost brief-open on" : "ghost brief-open"} aria-expanded={goals} onClick={() => setGoals((v) => !v)}>
+            目标
+          </button>
+        )}
+        {goals && p.mission && <div className="goals-pop">{p.mission}</div>}
       </div>
       <span className="spacer" />
       {HAS_WEBGL && (
@@ -579,18 +587,7 @@ function TopBar(p: {
             撤销
           </button>
           {p.onSettle && <button onClick={p.onSettle}>结算任务</button>}
-          {/* 战役分阶段：激活阶段打完进入状态阶段，指挥官方部署和增援后才换轮；状态阶段里不再给这个按钮。 */}
-          {view.mode === "campaign" && view.phase ? (
-            view.phase === "activation" && (
-              <button className="primary" title="激活阶段打完了：进入状态阶段，指挥官方部署和增援后换下一轮" onClick={() => void p.run({ type: "round.end" })}>
-                进入状态阶段
-              </button>
-            )
-          ) : (
-            <button className="primary" title="这一回合打完了：回合数加一，所有部署组变回未激活" onClick={() => void p.run({ type: "round.end" })}>
-              结束回合
-            </button>
-          )}
+          {/* 进入状态阶段、结束回合挪到状态条：都激活完了才是主按钮，提前结束收在“手动修正”里。 */}
         </>
       )}
     </header>
@@ -630,6 +627,8 @@ function StatusHud({
   run,
   regions,
   onPlace,
+  onMove,
+  onAttack,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -638,7 +637,11 @@ function StatusHud({
   run: Run;
   regions: StoryRegion[];
   onPlace: (p: Placing) => void;
+  onMove: (f: Figure) => void;
+  onAttack: (f: Figure) => void;
 }) {
+  // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
+  const [manual, setManual] = useState(false);
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   const turn = whoseTurn(view);
@@ -668,7 +671,7 @@ function StatusHud({
         ) : (
           <span className="hud-phase status p1">状态阶段{ended ? "" : `：等${name("p1")}部署和增援`}</span>
         ))}
-      <span className="hud-init">
+      {view.mode === "skirmish" && <span className="hud-init">
         先手
         {canSwap ? (
           <button className={`initiative ${view.initiative}`} title="点一下把先手交给对方" onClick={() => void run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
@@ -677,28 +680,69 @@ function StatusHud({
         ) : (
           <span className={`initiative ${view.initiative}`}>{name(view.initiative)}</span>
         )}
-      </span>
+      </span>}
       {view.activation ? (
-        <ActivationStatus view={view} units={units} run={run} />
+        <ActivationStatus view={view} units={units} run={run} onMove={onMove} onAttack={onAttack} />
       ) : (
         // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替。
         !status &&
         !ended &&
         anyOnMap &&
         (turn ? (
-          <span className={`hud-turn ${turn}`}>
-            轮到{name(turn)}激活
-            <TurnHandOff view={view} name={name} run={run} />
-          </span>
+          view.you === turn ? (
+            // 轮到自己：能开始激活的组直接列成按钮，不用去下面组卡上找。
+            <span className={`hud-turn ${turn}`}>
+              轮到你激活
+              {view.groups
+                .filter((g) => g.owner === turn && hasActivations(view) && canActivate(view, g))
+                .map((g) => {
+                  const u = units.get(g.unitDefId);
+                  return (
+                    <button key={g.id} className="hud-pick" onClick={() => void run({ type: "activation.start", groupId: g.id })}>
+                      {u ? zhName(u) : g.label}
+                    </button>
+                  );
+                })}
+            </span>
+          ) : (
+            <span className={`hud-turn ${turn} wait`}>{view.you === null ? `轮到${name(turn)}激活` : `等${name(turn)}激活`}</span>
+          )
         ) : (
           <span className="hud-turn done">
-            {turnKnown(view) ? "本轮双方都没有可激活的组" : "都激活过了"}，可以{endLabel}
+            {turnKnown(view) ? "本轮都激活完了" : "都激活过了"}
+            {view.you !== null && (
+              <button className="primary hud-end" onClick={() => void run({ type: "round.end" })}>
+                {endLabel}
+              </button>
+            )}
           </span>
         ))
       )}
-      {trackers.map((t) => (
-        <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
-      ))}
+      {!manual && trackers.length > 0 && (
+        <span className="hud-values">
+          {trackers.map((t) => (
+            <span key={t.id} title={t.name}>
+              {t.id === "threat-level" ? "等级" : t.id === "threat" ? "威胁" : t.name} <b>{t.value}</b>
+            </span>
+          ))}
+        </span>
+      )}
+      {view.you !== null && (
+        <button className={manual ? "hud-manual on" : "hud-manual"} aria-expanded={manual} onClick={() => setManual((v) => !v)}>
+          手动修正
+        </button>
+      )}
+      {manual && (
+        <div className="hud-manual-row">
+          {trackers.map((t) => (
+            <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
+          ))}
+          {turn && !view.activation && <TurnHandOff view={view} name={name} run={run} />}
+          {!status && !ended && turn && (
+            <ArmButton label={endLabel} confirm={`还有没激活的组，确定${endLabel}？`} onConfirm={() => void run({ type: "round.end" })} />
+          )}
+        </div>
+      )}
       {view.mode === "skirmish" && (
         <div className="scoreboard">
           {(["p1", "p2"] as Seat[]).map((s) => {
@@ -809,26 +853,33 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
 }
 
 /**
- * 两次整组激活之间手动交棒（activationTurn.set）：按规则让过或纠正轮次时用，收在“更多”里。
+ * 两次整组激活之间手动交棒（activationTurn.set）：按规则让过或纠正轮次时用，收在状态条的“手动修正”里。
  * 只有服务器记轮次、对方还有能激活的组时才给，任一入座玩家都能点。
  */
 function TurnHandOff({ view, name, run }: { view: TableView; name: (s: Seat) => string; run: Run }) {
-  const [open, setOpen] = useState(false);
   const turn = view.activationTurn;
   if (view.you === null || !turn || view.activation) return null;
   const other = otherSeat(turn);
   if (!view.groups.some((g) => g.owner === other && canActivate(view, g))) return null;
   return (
-    <>
-      <button className={open ? "hud-more on" : "hud-more"} aria-expanded={open} title="按规则让过，或者轮次记错了要改" onClick={() => setOpen((v) => !v)}>
-        更多
-      </button>
-      {open && (
-        <button className="hud-end" onClick={() => void run({ type: "activationTurn.set", seat: other }).then((ok) => ok && setOpen(false))}>
-          交给{name(other)}激活
-        </button>
-      )}
-    </>
+    <button className="hud-end" title="按规则让过，或者轮次记错了要改" onClick={() => void run({ type: "activationTurn.set", seat: other })}>
+      交给{name(other)}激活
+    </button>
+  );
+}
+
+/** 点一下变成确认问句，再点一次才执行；过几秒没点就复原。 */
+function ArmButton({ label, confirm, onConfirm }: { label: string; confirm: string; onConfirm: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <button className={armed ? "hud-end danger" : "hud-end"} onClick={() => (armed ? (setArmed(false), onConfirm()) : setArmed(true))}>
+      {armed ? confirm : label}
+    </button>
   );
 }
 
@@ -923,7 +974,7 @@ function DefeatAsk({ view, units, run }: { view: TableView; units: Map<string, U
 /** 战役英雄（有耐力的义军棋子）才能支付、恢复疲劳和休息；服务器同样按这个判断。 */
 const campaignHero = (view: TableView, f: Figure, unit: UnitDef | undefined) => view.mode === "campaign" && f.owner === "p2" && unit?.strain != null;
 
-function ActivationStatus({ view, units, run }: { view: TableView; units: Map<string, UnitDef>; run: Run }) {
+function ActivationStatus({ view, units, run, onMove, onAttack }: { view: TableView; units: Map<string, UnitDef>; run: Run; onMove: (f: Figure) => void; onAttack: (f: Figure) => void }) {
   const act = view.activation!;
   const group = view.groups.find((g) => g.id === act.groupId);
   const unit = group && units.get(group.unitDefId);
@@ -954,8 +1005,10 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
     );
   return (
     <span className={`hud-active ${act.seat}`}>
-      正在激活：{current ? figureName(current, units) : groupName}
-      {current && total > 1 && `（本组第 ${done + 1}/${total} 个）`}，剩 {act.actionsLeft} 个行动
+      {mine ? "" : "对方："}
+      {current ? figureName(current, units) : groupName}
+      {current && total > 1 && `（第 ${done + 1}/${total} 个）`}
+      <span className="act-left">剩 {act.actionsLeft} 行动</span>
       <span className="act-pips">
         {[0, 1].map((i) => {
           const left = i < act.actionsLeft;
@@ -970,6 +1023,16 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
           );
         })}
       </span>
+      {mine && current && act.actionsLeft > 0 && (
+        <>
+          <button className="hud-act" title="标出能走到的格子，把棋子拖过去" onClick={() => onMove(current)}>
+            移动
+          </button>
+          <button className="hud-act" title="再到地图上点要攻击的目标" onClick={() => onAttack(current)}>
+            攻击
+          </button>
+        </>
+      )}
       {mine && current && act.actionsLeft > 0 && campaignHero(view, current, faceOf(units.get(current.unitDefId), current)) && (
         <button className="hud-end" title="花 1 个行动休息：按耐力恢复疲劳，多出来的治伤" onClick={() => void run({ type: "figure.rest", figureId: current.id })}>
           休息
@@ -977,7 +1040,7 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
       )}
       {mine && nexts.length > 0 && (
         <button
-          className="primary hud-end"
+          className={act.actionsLeft > 0 ? "hud-end" : "primary hud-end"}
           title={`${current ? figureName(current, units) : ""}的行动结束（剩下的作废），换 ${figureName(nexts[0], units)}；要换别的棋子就点组卡上它的编号`}
           onClick={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
         >
@@ -985,7 +1048,7 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
         </button>
       )}
       {mine && (
-        <button className={nexts.length ? "hud-end" : "primary hud-end"} title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
+        <button className={nexts.length || act.actionsLeft > 0 ? "hud-end" : "primary hud-end"} title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
           结束激活
         </button>
       )}
@@ -1169,14 +1232,14 @@ function SeatPanel(p: {
               <button className="ghost" title="从单位列表里挑一组放进备战区" aria-pressed={picking} onClick={() => setPicking((v) => !v)} disabled={roster.length === 0}>
                 + 加部署组
               </button>
-              {deck && (
+              {deck && view.mode !== "campaign" && (
                 <button className="ghost" title="开局前挑好部署组和指令卡，一次摆上" onClick={() => setPlanning(true)}>
                   开局方案
                 </button>
               )}
             </div>
           )}
-          <SeatTrackers view={view} seat={seat} run={p.run} />
+          {view.mode !== "campaign" && <SeatTrackers view={view} seat={seat} run={p.run} />}
         </div>
         {groups.length > 0 && (
           <ul className="unit-cards">
@@ -1238,11 +1301,7 @@ function UnitCard(p: {
   const tokens = tokensOf(g);
   const used = usedOf(g);
   const activating = view.activation?.groupId === g.id;
-  // 服务器支持激活标记时才给“开始激活”；同一时间只能有一组在激活。
-  const ready = p.mine && hasActivations(view) && !view.activation && !inStatusPhase(view) && canActivate(view, g);
-  const canStart = ready && myTurn(view);
-  // 能激活但还没轮到自己（#104）：按钮留着、点不了，旁边说一句。
-  const notYet = ready && !canStart;
+  // 开始、结束激活都在状态条上（“现在”栏），组卡上不再放按钮。
   // 补偿后的生命上限按棋子发；一组的棋子上限相同，取第一个。
   const first = view.figures.find((f) => f.id === g.figureIds[0]);
   // 英雄一组只有一个棋子：负伤后卡上的数值换成负伤面，退出后整张卡变暗。
@@ -1339,24 +1398,6 @@ function UnitCard(p: {
               </button>
             );
           })}
-          {canStart && (
-            <button className="act-start" title="这一组开始行动，有 2 个行动可用" onClick={() => void p.run({ type: "activation.start", groupId: g.id })}>
-              开始激活
-            </button>
-          )}
-          {notYet && (
-            <span className="act-wait">
-              <button className="act-start" disabled>
-                开始激活
-              </button>
-              轮到对方激活
-            </span>
-          )}
-          {activating && p.mine && (
-            <button className="act-start primary" title="行动做完了，用掉这一组的一个激活标记" onClick={() => void p.run({ type: "activation.end" })}>
-              结束激活
-            </button>
-          )}
         </div>
       </div>
       {p.mine && (
@@ -1584,6 +1625,7 @@ function Inspector(p: {
   const canStart = ready && myTurn(view);
   // 自己这一组正在激活、这个棋子还没轮到：可以换它行动。
   const canSwitch = own && nextFigures(view).some((f) => f.id === figure.id);
+  const acting = view.activation?.figureId === figure.id && view.you === figure.owner;
   const tokens = group ? tokensOf(group) : 1;
   const setTokens = (n: number) => group && void p.run({ type: "group.setActivationTokens", groupId: group.id, tokens: n });
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
@@ -1594,8 +1636,10 @@ function Inspector(p: {
   const wounded = Boolean(figure.flags.wounded);
   const withdrawn = Boolean(figure.flags.withdrawn);
   const unitPeek = useUnitPeek();
+  const [manual, setManual] = useState(false);
+  const seated = view.you !== null;
   return (
-    <section className={`inspector ${figure.owner}`}>
+    <section className={`inspector ${figure.owner}${manual ? " manual" : ""}`}>
       {unitPeek.layer}
       <UnitArt unit={unit} seat={figure.owner} size="l" peek={unitPeek.bind} />
       <div className="inspector-body">
@@ -1610,36 +1654,46 @@ function Inspector(p: {
         </header>
         {unit && (
           <div className="hp-control">
-            <button onClick={() => adjust({ damage: 1 })} title="受到 1 点伤害">
+            {manual && <button onClick={() => adjust({ damage: 1 })} title="受到 1 点伤害">
               −
-            </button>
+            </button>}
             <span title="剩余生命 / 生命上限">
               <small className="hp-name">生命</small>
               <b>{hp}</b>
               <small>/{max}</small>
             </span>
-            <button onClick={() => adjust({ damage: -1 })} title="恢复 1 点生命">
+            {manual && <button onClick={() => adjust({ damage: -1 })} title="恢复 1 点生命">
               +
-            </button>
+            </button>}
             {endurance !== null && (
               <>
-                <button onClick={() => adjust({ strain: -1 })} disabled={figure.strain === 0} title="恢复 1 点疲劳">
+                {manual && <button onClick={() => adjust({ strain: -1 })} disabled={figure.strain === 0} title="恢复 1 点疲劳">
                   −
-                </button>
+                </button>}
                 <span className="strain" title="已受的疲劳 / 耐力上限">
                   <small className="hp-name">疲劳</small>
                   <b>{figure.strain}</b>
                   <small>/{endurance}</small>
                 </span>
-                <button onClick={() => adjust({ strain: 1 })} disabled={figure.strain >= endurance} title="受到 1 点疲劳">
+                {manual && <button onClick={() => adjust({ strain: 1 })} disabled={figure.strain >= endurance} title="受到 1 点疲劳">
                   +
-                </button>
+                </button>}
               </>
             )}
+            {/* 平时只列身上有的状态；修正时才列全部开关。 */}
+            {!manual &&
+              figure.conditions.map((id) => {
+                const c = pkg.conditions.find((x) => x.id === id);
+                return c ? (
+                  <span key={id} className="cond on" style={{ ["--c" as string]: c.color }} title={conditionTip(c, true)}>
+                    {zhName(c)}
+                  </span>
+                ) : null;
+              })}
           </div>
         )}
 
-        {unit && view.you !== null && !figure.defeated && (
+        {manual && unit && view.you !== null && !figure.defeated && (
           <div className="strain-ops">
             <button className="step" title="少 1 点" disabled={strainN <= 1} onClick={() => setStrainN(strainN - 1)}>
               −
@@ -1665,7 +1719,7 @@ function Inspector(p: {
         )}
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
         {unit?.attributes && <AttributeDice attributes={unit.attributes} pkg={pkg} />}
-        {own && !withdrawn && (
+        {manual && own && !withdrawn && (
           <div className="act-tokens" title="这一组每回合能激活几次">
             <small>激活标记</small>
             <button className="step" title="少一个激活标记" disabled={tokens <= 1} onClick={() => setTokens(tokens - 1)}>
@@ -1677,7 +1731,7 @@ function Inspector(p: {
             </button>
           </div>
         )}
-        <div className="conditions">
+        {manual && <div className="conditions">
           {endurance !== null && (
             <button
               className={wounded ? "cond flag on" : "cond flag"}
@@ -1712,7 +1766,7 @@ function Inspector(p: {
               </button>
             );
           })}
-        </div>
+        </div>}
         {p.measure && (
           <div className="measure">
             到 {p.measure.to}：<b>{p.measure.result.distance ?? "—"}</b> 格 · {p.measure.result.los ? "有视线" : "无视线"}
@@ -1736,22 +1790,32 @@ function Inspector(p: {
               换它行动
             </button>
           )}
-          {p.onAttack && (
+          {p.onAttack && !acting && (
             <button className={p.targeting ? "primary" : ""} title="点了以后再到地图上点要攻击的目标" onClick={p.onAttack} disabled={figure.x === null || figure.defeated}>
               发起攻击
             </button>
           )}
-          <button className={p.reachOn ? "on" : ""} title="在地图上标出这一步能走到的格子" onClick={p.onReach} disabled={figure.x === null}>
-            {p.reachOn ? "收起移动范围" : "看移动范围"}
-          </button>
-          <button title="从地图上拿下来，之后可以再拖上去" onClick={() => void p.run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
-            放回备战区
-          </button>
-          {withdrawn ? null : figure.defeated ? (
-            <button onClick={() => void p.run({ type: "figure.restore", figureId: figure.id })}>取消击败</button>
-          ) : (
-            <button className="danger" title="这个棋子被击败，移出地图" onClick={() => void p.run({ type: "figure.defeat", figureId: figure.id })}>
-              击败
+          {!acting && (
+            <button className={p.reachOn ? "on" : ""} title="在地图上标出这一步能走到的格子" onClick={p.onReach} disabled={figure.x === null}>
+              {p.reachOn ? "收起移动范围" : "看移动范围"}
+            </button>
+          )}
+          {manual && (
+            <button title="从地图上拿下来，之后可以再拖上去" onClick={() => void p.run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
+              放回备战区
+            </button>
+          )}
+          {manual &&
+            (withdrawn ? null : figure.defeated ? (
+              <button onClick={() => void p.run({ type: "figure.restore", figureId: figure.id })}>取消击败</button>
+            ) : (
+              <button className="danger" title="这个棋子被击败，移出地图" onClick={() => void p.run({ type: "figure.defeat", figureId: figure.id })}>
+                击败
+              </button>
+            ))}
+          {seated && (
+            <button className={manual ? "manual-toggle on" : "manual-toggle"} aria-expanded={manual} onClick={() => setManual((v) => !v)}>
+              手动修正
             </button>
           )}
         </div>
@@ -1761,7 +1825,7 @@ function Inspector(p: {
             <b>{zhName(h.condition)}</b>：{h.text}
           </p>
         ))}
-        <p className="hint muted">按住 Shift 点别的棋子或格子测距离和视线，按住 Alt 点格子给对方标个位置。</p>
+        {manual && <p className="hint muted">按住 Shift 点别的棋子或格子测距离和视线，按住 Alt 点格子给对方标个位置。</p>}
       </div>
     </section>
   );
