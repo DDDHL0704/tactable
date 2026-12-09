@@ -61,6 +61,32 @@ public sealed class CampaignSupplyTests
     }
 
     [Fact]
+    public async Task TaskExhaustionSurvivesRestartAndCanBeUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var opened = await game.Open();
+        var card = Assert.Single(HeroZone(opened).Cards, item => item.DefId == "hero-start");
+        var exhaust = new { type = "card.exhaust", cardId = card.Id, forTask = true };
+
+        Assert.False((await game.Officer.Do(exhaust, token)).Ok);
+        var used = await game.Hero.Apply(exhaust, token);
+        Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
+        var restarted = await game.ReconnectHero();
+        Assert.Equal(used.Seq, restarted.Seq);
+        Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
+        Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(new
+        {
+            type = "card.setExhausted", cardId = card.Id, exhausted = false
+        }, token)).Error);
+
+        var restored = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(restarted.Seq + 1, restored.Seq);
+        Assert.True((await game.Hero.Do(exhaust, token)).Ok);
+    }
+
+    [Fact]
     public async Task HeroActivationLeavesSupplyCardsExhausted()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
