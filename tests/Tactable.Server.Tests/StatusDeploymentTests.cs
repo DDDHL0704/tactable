@@ -107,7 +107,8 @@ public sealed class StatusDeploymentTests
               {"id":"reinforcement-discount","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
                "mode":"triggered","timing":["deploy.cost"],
                "conditions":{"type":"compare","ref":"deploy.costKind","operator":"eq","value":"reinforce"},
-               "operations":[{"type":"modifyCost","costKind":"reinforce","delta":-3,"limit":3}]}
+               "operations":[{"type":"modifyCost","costKind":"reinforce","delta":-3,"limit":3,
+                   "target":{"kind":"context","selector":"deploy.figure"}}]}
             ]
             """);
         using var imported = await StoryDataTests.Import(http, package);

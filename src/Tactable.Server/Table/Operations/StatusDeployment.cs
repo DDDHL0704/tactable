@@ -18,14 +18,15 @@ internal sealed partial class BoardActions
     {
         var order = new StatusDeploymentOrder(input.Text("groupId"), reinforce,
             input.Property(reinforce ? "cell" : "cells"), input.OptionalText("regionId"));
-        if (order.Cells.ValueKind == JsonValueKind.Undefined)
-            order = order with { Cells = JsonSerializer.SerializeToElement<object?>(null) };
+        order = order with { Cells = order.Cells.ValueKind == JsonValueKind.Undefined
+            ? JsonSerializer.SerializeToElement<object?>(null) : order.Cells.Clone() };
         return DeployInStatus(order, finish: false);
     }
 
     internal static void FinishStatusDeployment(RuleBatchContext rules, StatusDeploymentOrder order)
     {
-        var actions = new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules);
+        // 效果可以让另一方选择，部署仍由发起操作的指挥官方执行。
+        var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
         rules.Log($"status.{order.CostKind}", actions.DeployInStatus(order, finish: true));
     }
 
