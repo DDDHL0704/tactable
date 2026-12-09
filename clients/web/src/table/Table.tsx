@@ -681,6 +681,8 @@ function StatusHud({
   const status = inStatusPhase(view);
   const ended = Boolean(view.story?.result);
   const endLabel = phased ? "进入状态阶段" : "结束回合";
+  // 有待选时（P0b）整个流程停在待选上：状态条下面的待选区说清谁在选什么，状态条上不再摆别的按钮。
+  const choosing = Boolean(view.action?.choice);
   // 还没入座：状态条先只做这一件事，空着的座位各一个按钮（战役用阵营名）。
   const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
   if (view.you === null && onTakeSeat && freeSeats.length > 0)
@@ -694,8 +696,9 @@ function StatusHud({
         ))}
       </div>
     );
+  const mineChoice = Boolean(view.action?.choice?.id);
   return (
-    <div className="status-hud">
+    <div className={mineChoice ? "status-hud choosing" : "status-hud"}>
       <span className="hud-round">
         第 <b>{view.round}</b> 回合
       </span>
@@ -704,9 +707,12 @@ function StatusHud({
         (view.you === "p1" && !ended ? (
           <span className="hud-phase status p1">
             状态阶段：{name("p1")}部署和增援
-            <button className="primary hud-end" title="部署和增援做完了：结算这一轮的轮末效果，进入下一轮" onClick={() => void run({ type: "round.statusDone" })}>
-              部署和增援完成
-            </button>
+            {!choosing && (
+              // 服务器先弹一个“完成 / 继续部署”的待选（askConfirmation），选了“完成”才结算轮末、进入下一轮。
+              <button className="primary hud-end" title="部署和增援做完了：结算这一轮的轮末效果，进入下一轮" onClick={() => void run({ type: "round.statusDone", askConfirmation: true })}>
+                部署和增援完成
+              </button>
+            )}
           </span>
         ) : (
           <span className="hud-phase status p1">状态阶段{ended ? "" : `：等${name("p1")}部署和增援`}</span>
@@ -724,9 +730,10 @@ function StatusHud({
       {view.activation ? (
         <ActivationStatus view={view} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} />
       ) : (
-        // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替。
+        // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替；有待选时看下面的待选区。
         !status &&
         !ended &&
+        !choosing &&
         anyOnMap &&
         (turn ? (
           view.you === turn ? (
@@ -811,7 +818,8 @@ function StatusHud({
         </div>
       )}
       <DefeatAsk view={view} units={units} run={run} />
-      <StatusDeploy view={view} units={units} regions={regions} onPlace={onPlace} run={run} />
+      {!choosing && <StatusDeploy view={view} units={units} regions={regions} onPlace={onPlace} run={run} />}
+      <ChoicePanel view={view} name={name} run={run} />
       <ActivationHints view={view} pkg={pkg} units={units} run={run} />
     </div>
   );
@@ -906,6 +914,41 @@ function TurnHandOff({ view, name, run }: { view: TableView; name: (s: Seat) => 
       交给{name(other)}激活
     </button>
   );
+}
+
+/**
+ * 待选区（P0b，契约 ChoiceView）：服务器停下来等某一方选择时，贴在状态条下沿、与状态条同宽。
+ * 选择方看到一句提示和每个选项一个大按钮；另一方和旁观者只看到一条“等某方选择”。
+ * 不按 kind 分别做界面：以后的重掷、花涌动、指定格子、互动选项都走 prompt 加 options 这一套。
+ * 提交时新生成 requestId、带当前 seq；断线补发用的是同一个操作对象，requestId 不变（服务器按它去重）。
+ * 撤销照常在顶栏，服务器允许待选时撤销整批。
+ */
+function ChoicePanel({ view, name, run }: { view: TableView; name: (s: Seat) => string; run: Run }) {
+  const choice = view.action?.choice;
+  // 正在提交的待选 ID：结果回来前挡住连点；服务器换了新的待选（新 ID）就自然解开。
+  const [sending, setSending] = useState<string | null>(null);
+  if (!choice) return null;
+  if (choice.id && choice.options?.length) {
+    const id = choice.id;
+    const resolve = (optionId: string) => {
+      setSending(id);
+      void run({ type: "choice.resolve", choiceId: id, optionId, requestId: crypto.randomUUID(), seq: view.seq }).finally(() => setSending(null));
+    };
+    return (
+      <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
+        <p className="choice-prompt">{choice.prompt}</p>
+        <div className="choice-options">
+          {choice.options.map((o) => (
+            <button key={o.id} disabled={sending === id} onClick={() => resolve(o.id)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  const who = view.action?.waitingFor ?? view.action?.activeSeat ?? null;
+  return <div className={`choice-panel wait ${who ?? ""}`}>{who ? `等${name(who)}选择` : "等对方选择"}</div>;
 }
 
 /** 点一下变成确认问句，再点一次才执行；过几秒没点就复原。 */
@@ -1120,7 +1163,7 @@ function ActivationStatus({
             {b.label}
           </button>
         ))}
-      {mine && nexts.length > 0 && (
+      {mine && nexts.length > 0 && !view.action?.choice && (
         <button
           className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
           title={`${current ? figureName(current, units) : ""}的行动结束（剩下的作废），换 ${figureName(nexts[0], units)}；要换别的棋子就点组卡上它的编号`}
