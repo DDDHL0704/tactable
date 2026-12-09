@@ -311,9 +311,10 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |
 | `figure.move` | `figureId, x, y, path?, reason?` | 校验并扣除移动点。省略 `path` 时取可落脚的省点路线。指定路线时传每一步 `{x,y}`，从起点后的第一格开始，最后一步是目标格。手动修正须填 `reason`，回备战区时给两个 null。两次激活之间可把备战区棋子放上地图 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
-| `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | `amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
-| `figure.rest` | `figureId` | 当前行动的本方英雄花 1 个行动，按当前面的耐力一次恢复疲劳和伤害 |
-| `figure.defeatConfirm` | `figureId` | 确认达到生命上限的可见棋子被击败。按第 8 节处理负伤、退出或移除 |
+| `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | 手动修正，不花行动。`amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
+| `figure.rest` | `figureId` | 休息行动。当前行动的本方战役英雄花 1 个行动，以当前面的耐力为恢复量。先清疲劳，余量治伤 |
+| `figure.conditionDiscard` | `figureId, conditionId` | 特殊行动。当前行动的本方棋子花 1 个行动，弃置身上的眩晕或流血 |
+| `figure.defeatConfirm` | `figureId` | 确认手动修正或旧房间留下的可见满伤棋子被击败。按第 8 节处理负伤、退出或移除 |
 | `figure.defeat` | `figureId` | 击败：移出地图，标记 `defeated` |
 | `figure.restore` | `figureId` | 取消击败，回备战区 |
 | `token.place` | `defId?, label?, color?, x, y, faceUp?, owner?` | 放标记物 |
@@ -490,12 +491,20 @@ type Roll = {
 
 `figures[].health` 是应用英雄补偿及负伤面后的棋子生命上限。缺省读取当前面的 `health`。剩余生命按上限扣除 `damage` 计算。
 
-伤害达到生命上限时，桌面发当前座位可见的第一项 `pendingDefeat`。服务器按伤害和上限更新这个提示。修正伤害降到上限以下会消除提示。玩家提交 `figure.defeatConfirm` 确认可见的满伤棋子后，继续显示下一项。确认和相关剧本事件作为一次操作记日志并支持撤销。
+规则伤害达到生命上限时，服务器在同一个批次里立即结算击败，写日志并派发击败事件。整批撤销会一起回退伤害、击败和后续效果。手动修正和旧房间的满伤仍通过 `pendingDefeat` 提示。每个座位只收到可见的第一项。玩家可用 `figure.defeatConfirm` 确认，或把伤害修正到上限以下。
 
 - 故事书的健康英雄清伤、设置 `flags.wounded`，切换到负伤面并保留生命补偿。疲劳超过新耐力的部分移除。英雄正在激活时结束本次激活并用掉一个标记。
 - 负伤英雄再次被击败便退出。棋子离开地图，`defeated` 和 `flags.withdrawn` 置为 true，并保留负伤标志。部署组的标记总数和已用次数都归零，标记数保持为零。个人卡区为 `disabled: true`。个人卡保留并停用，结算仍可分发奖励给该英雄。
-- 其他棋子移出地图，清掉伤害和状态，`defeated` 置为 true。
+- 其他棋子移出地图，清掉伤害、疲劳和状态，`defeated` 置为 true。
 - 旧客户端通过 `figure.adjust` 设置故事书英雄的负伤和退出标志时，也执行上述桌面变更。用撤销回退。
+
+基础状态通过内容包的状态编号或中文名识别。兼容编号为 `stun/stunned`、`bleed/bleeding`、`weaken/weakened`、`focus/focused`、`hidden`。其他状态仍可作为手动标记。
+
+- 眩晕时不能攻击或主动离格。用 `figure.conditionDiscard` 弃置。被推拉不受此限制。
+- 流血棋子在自己的激活中，每个行动结算后承受 1 点疲劳。解除流血的行动先弃置流血。
+- 虚弱使攻击结果少 1 涌动、防御结果少 1 闪避，在该棋子的激活结束时弃置。
+- 专注在准备攻击或属性检定骰池时加入一颗绿骰。结算后弃置当次用到的专注。后来新获得的专注留到下一次。
+- 隐匿时自身攻击多 1 涌动，来袭攻击少 2 精度。完成自身攻击后弃置。
 
 ## 9. 模式预设
 

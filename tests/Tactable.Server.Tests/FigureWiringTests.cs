@@ -1,0 +1,294 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class FigureWiringTests
+{
+    [Fact]
+    public async Task BleedingAfterAnActionContinuesAfterRestartAndCanBeUndoneWithDefeat()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string figureId;
+        string choiceId;
+        long seq;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            RegisterBleedingBatch(app, out var target);
+            using var http = app.CreateClient();
+            roomId = await TableSession.Create(http, token, "campaign");
+            await using var player = new TableSession(app, playerId);
+            await player.Join(roomId, "指挥官", "p1", token);
+            var created = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            figureId = created.Figures[^1].Id;
+            target.FigureId = figureId;
+            await player.Apply(new { type = "figure.move", figureId, x = 3, y = 1 }, token);
+            await player.Apply(new { type = "figure.adjust", figureId, damage = 2, strain = 1, conditionsAdd = new[] { "bleed" } }, token);
+            var paused = await player.Apply(new { type = "round.end" }, token);
+            choiceId = paused.Action.Choice!.Id!;
+            seq = paused.Seq;
+            Assert.False(paused.Figures.Single(figure => figure.Id == figureId).Defeated);
+            Assert.Null(paused.PendingDefeat);
+
+            await using var reconnected = new TableSession(app, playerId);
+            Assert.Equal(choiceId, (await reconnected.Connect(roomId, "指挥官", token)).Action.Choice!.Id);
+            await using var spectator = new TableSession(app);
+            var publicView = await spectator.Connect(roomId, "旁观者", token);
+            Assert.Null(publicView.Action.Choice!.Id);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        RegisterBleedingBatch(restarted, out _);
+        await using var restored = new TableSession(restarted, playerId);
+        Assert.Equal(choiceId, (await restored.Connect(roomId, "指挥官", token)).Action.Choice!.Id);
+        var finished = await restored.Apply(new { type = "choice.resolve", choiceId, optionId = "continue", seq, requestId = "继续行动" }, token);
+        Assert.Equal(seq, finished.Seq);
+        Assert.Null(finished.Action.Choice);
+        var defeated = finished.Figures.Single(figure => figure.Id == figureId);
+        Assert.True(defeated.Defeated);
+        Assert.Null(defeated.X);
+        Assert.Equal(0, defeated.Damage);
+        Assert.Equal(0, defeated.Strain);
+        Assert.Empty(defeated.Conditions);
+        Assert.Null(finished.PendingDefeat);
+        Assert.Contains(finished.Log, entry => entry.Seq == seq && entry.Text == "击败事件已处理");
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        var original = undone.Figures.Single(figure => figure.Id == figureId);
+        Assert.False(original.Defeated);
+        Assert.Equal(3, original.X);
+        Assert.Equal(2, original.Damage);
+        Assert.Equal(1, original.Strain);
+        Assert.Equal("bleed", Assert.Single(original.Conditions));
+        Assert.All(undone.Log.Where(entry => entry.Seq == seq), entry => Assert.True(entry.Undone));
+    }
+
+    [Theory]
+    [InlineData("figure.rest", 0, true)]
+    [InlineData("figure.conditionDiscard", 2, false)]
+    public async Task FigureActionSpendsOneActionAndCanResumeAndUndo(
+        string operation, int expectedDamage, bool expectedBleeding)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string figureId;
+        string choiceId;
+        long seq;
+        int startingActions;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            RegisterActionChoice(app, operation);
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var definition = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+            definition["strain"] = 4;
+            using var imported = await StoryDataTests.Import(http, package);
+            imported.EnsureSuccessStatusCode();
+
+            await using var player = new TableSession(app, playerId);
+            roomId = await StoryEngineTests.Start(http, playerId, token);
+            var table = await player.Connect(roomId, "巡线员", token);
+            var figure = table.Figures.First(item => item.Owner == "p2");
+            figureId = figure.Id;
+            await player.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置测试棋子" }, token);
+            await player.Apply(new { type = "figure.adjust", figureId, strain = 1, damage = 2, conditionsAdd = new[] { "bleed", "stun" } }, token);
+            var attempt = new { type = operation, figureId, conditionId = "bleed" };
+            var rejected = await player.Do(attempt, token);
+            Assert.False(rejected.Ok);
+            Assert.Equal("请先开始激活", rejected.Error);
+
+            var begin = await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
+            startingActions = begin.Action.ActionsLeft;
+            if (operation == "figure.conditionDiscard")
+            {
+                var invalid = await player.Do(new { type = operation, figureId, conditionId = "focus" }, token);
+                Assert.False(invalid.Ok);
+                Assert.Equal("这个状态不能用特殊行动弃置", invalid.Error);
+            }
+
+            var paused = await player.Apply(attempt, token);
+            choiceId = paused.Action.Choice!.Id!;
+            seq = paused.Seq;
+            Assert.Equal(startingActions - 1, paused.Action.ActionsLeft);
+            await using var reconnected = new TableSession(app, playerId);
+            Assert.Equal(choiceId, (await reconnected.Connect(roomId, "巡线员", token)).Action.Choice!.Id);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        RegisterActionChoice(restarted, operation);
+        await using var restored = new TableSession(restarted, playerId);
+        Assert.Equal(choiceId, (await restored.Connect(roomId, "巡线员", token)).Action.Choice!.Id);
+        var finished = await restored.Apply(new { type = "choice.resolve", choiceId, optionId = "continue", seq, requestId = "继续行动" }, token);
+        Assert.Equal(seq, finished.Seq);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(startingActions - 1, finished.Action.ActionsLeft);
+        var after = finished.Figures.Single(item => item.Id == figureId);
+        Assert.Equal(expectedDamage, after.Damage);
+        Assert.Equal(1, after.Strain);
+        Assert.Contains("stun", after.Conditions);
+        Assert.Equal(expectedBleeding, after.Conditions.Contains("bleed"));
+        Assert.Equal(expectedBleeding, finished.Log.Any(entry => entry.Seq == seq && entry.Text.Contains("因流血承受 1 点疲劳")));
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(startingActions, undone.Action.ActionsLeft);
+        var before = undone.Figures.Single(item => item.Id == figureId);
+        Assert.Equal(2, before.Damage);
+        Assert.Equal(1, before.Strain);
+        Assert.Contains("bleed", before.Conditions);
+        Assert.All(undone.Log.Where(entry => entry.Seq == seq), entry => Assert.True(entry.Undone));
+    }
+
+    [Fact]
+    public async Task RuleDamageWoundsAndWithdrawsWithTheOriginalCellAndAnActivationEvent()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await StoryDataTests.StoryPackage(http)).Deserialize<PackageDef>(Database.Json)!;
+        var unit = package.Units.Single(item => item.Id == "p2-unit-3") with
+        {
+            Health = 8, Strain = 4, Wounded = new(6, 3, null, null, null, null, null, null, null)
+        };
+        package = package with { Units = [unit] };
+        var figure = new FigureView("hero", "team", "p2", unit.Id, "巡线员", 1, 2, 1, 1, 0, 4, [], [], false)
+            { Health = 9 };
+        var board = new BoardState(package.Maps[0], 1, "p2")
+        {
+            Figures = [figure],
+            Groups = [new GroupView("team", "p2", unit.Id, "巡线组", false, [figure.Id]).WithActivations(2, 0)],
+            Activation = new("team", "p2", figure.Id, 2, [])
+        };
+        var room = new RoomState("room", "code", "货运站", "campaign", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        var hooks = new RuleHooks();
+        var observed = new List<FigureDefeatEvent>();
+        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0, "test.defeat",
+            (_, trigger) => observed.Add(trigger.Data!.Value.Deserialize<FigureDefeatEvent>(Database.Json)!));
+        var rules = new RuleBatchContext(room, board, "p1", null, hooks, new("伤害"));
+
+        var wounded = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, 9);
+        Assert.True(wounded.IsWounded);
+        Assert.Equal(7, wounded.Health);
+        Assert.Equal(3, wounded.Strain);
+        Assert.Equal(0, wounded.Damage);
+        Assert.NotNull(board.Activation);
+        Assert.Empty(observed);
+        rules.Drain();
+        var first = Assert.Single(observed);
+        Assert.Equal(FigureDefeatKind.Wounded, first.Kind);
+        Assert.True(first.EndActivation);
+        Assert.Equal(new(1, 2), first.TokenDropOrigin);
+
+        var withdrawn = FigureDamage.ApplyDamage(rules, figure.Id, 7);
+        Assert.True(withdrawn.IsWithdrawn);
+        Assert.True(withdrawn.Defeated);
+        Assert.Null(withdrawn.X);
+        Assert.Empty(withdrawn.Conditions);
+        Assert.Equal(0, board.Groups[0].ActivationTokens);
+        Assert.NotNull(board.Activation);
+        rules.Drain();
+        Assert.Equal(FigureDefeatKind.Withdrawn, observed[1].Kind);
+        Assert.True(observed[1].EndActivation);
+        Assert.Equal("英雄已退出任务",
+            Assert.Throws<OperationError>(() => FigureDamage.ApplyDamage(rules, figure.Id, 1)).Message);
+    }
+
+    [Fact]
+    public async Task StateQueriesAndRollConsumptionKeepLaterFocus()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await StoryDataTests.StoryPackage(http)).Deserialize<PackageDef>(Database.Json)!;
+        package = package with
+        {
+            Conditions = [new("stun", "眩晕", ""), new("focus", "专注", ""),
+                new("weak", "虚弱", ""), new("hidden", "隐匿", ""), new("bleed", "流血", "")],
+            Dice = [new("green", "绿骰", "", "attack", [])]
+        };
+        var unit = package.Units[0];
+        var figure = new FigureView("guard", "team", "p1", unit.Id, "守卫", 1, 2, 1, 1, 0, 0,
+            ["stun", "focus", "weak", "hidden", "bleed"], [], false);
+        var board = new BoardState(package.Maps[0], 1, "p1") { Figures = [figure] };
+        var room = new RoomState("room", "code", "货运站", "skirmish", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        var hooks = new RuleHooks();
+        FigureConditionHooks.Register(hooks);
+        var rules = new RuleBatchContext(room, board, "p1", null, hooks, new("状态"));
+
+        Assert.Equal("眩晕不能攻击", FigureConditionHooks.AttackBlocked(package, figure));
+        Assert.Equal("眩晕不能主动离格", FigureConditionHooks.MoveBlocked(package, figure, voluntary: true));
+        Assert.Null(FigureConditionHooks.MoveBlocked(package, figure, voluntary: false));
+        Assert.Equal(new[] { "stun", "bleed" }, FigureConditionHooks.Discardable(package, figure));
+        Assert.Equal("这个状态不能用特殊行动弃置",
+            Assert.Throws<OperationError>(() => FigureConditionHooks.Discard(board, package, figure, "focus")).Message);
+        figure = FigureConditionHooks.Discard(board, package, figure, "stun");
+        Assert.Null(FigureConditionHooks.AttackBlocked(package, figure));
+
+        var roll = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Attack);
+        var saved = JsonSerializer.SerializeToElement(roll, Database.Json).Deserialize<ConditionRollSnapshot>(Database.Json)!;
+        Assert.Equal("green", Assert.Single(saved.Modifier.AddedDice));
+        Assert.Equal(0, roll.Modifier.Surge);
+        var defense = FigureConditionHooks.ResultModifiers(rules, figure.Id, ConditionRollRole.Defense);
+        Assert.Equal(-2, defense.Accuracy);
+        Assert.Equal(-1, defense.Evade);
+        FigureDamage.RemoveCondition(rules, figure.Id, "focus");
+        FigureDamage.AddCondition(rules, figure.Id, "focus");
+        FigureConditionHooks.ResolveRoll(rules, figure.Id, saved);
+        Assert.Contains("focus", board.Figures[0].Conditions);
+        Assert.DoesNotContain("hidden", board.Figures[0].Conditions);
+        var test = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
+        Assert.Equal("green", Assert.Single(test.Modifier.AddedDice));
+        FigureConditionHooks.ResolveRoll(rules, figure.Id, test);
+        Assert.DoesNotContain("focus", board.Figures[0].Conditions);
+
+        var data = JsonSerializer.SerializeToElement(new { figureId = figure.Id, figure.GroupId, seat = figure.Owner }, Database.Json);
+        FigureConditionHooks.Discard(board, package, board.Figures[0], "bleed");
+        rules.Enqueue(RuleTiming.AfterAction, "解除状态", data);
+        rules.Enqueue(RuleTiming.ActivationEnd, "激活结束", data);
+        rules.Drain();
+        Assert.Empty(board.Figures[0].Conditions);
+        Assert.Equal(0, board.Figures[0].Damage);
+    }
+
+    private static void RegisterActionChoice(TactableApp app, string operation)
+    {
+        const string key = "test.figureActionChoice";
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        hooks.RegisterChoice(key, (_, _, _) => { });
+        hooks.Register(RuleTiming.AfterAction, RuleHookScope.Mission, 1, key, (rules, trigger) =>
+        {
+            if (trigger.Data is { } data && data.TryGetProperty("operation", out var actual) && actual.GetString() == operation)
+                rules.Ask(rules.Seat, key, "继续结算行动", [new("continue", "继续")], key);
+        });
+    }
+
+    private static void RegisterBleedingBatch(TactableApp app, out BleedingTarget target)
+    {
+        var fixture = new BleedingTarget();
+        target = fixture;
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        hooks.Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0, "test.bleeding", (rules, _) =>
+        {
+            var figure = rules.Board.Figures.Single(figure => figure.Id == fixture.FigureId);
+            rules.Enqueue(RuleTiming.AfterAction, "已结算行动",
+                JsonSerializer.SerializeToElement(new { figureId = figure.Id, figure.GroupId, seat = figure.Owner }, Database.Json));
+            rules.Ask("p1", "test.bleeding", "继续结算行动", [new("continue", "继续")], "test.bleeding");
+        });
+        hooks.RegisterChoice("test.bleeding", (_, _, _) => { });
+        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0, "test.defeat", (rules, _) =>
+            rules.Log("test.defeat", "击败事件已处理"));
+    }
+
+    private sealed class BleedingTarget
+    {
+        public string? FigureId { get; set; }
+    }
+}

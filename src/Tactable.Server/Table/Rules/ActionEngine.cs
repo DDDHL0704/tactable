@@ -17,6 +17,7 @@ internal static class ActionEngine
         "token.interact" or "token.claimSupply" => "interact",
         "door.toggle" when input.OptionalText("figureId") is not null => "interact",
         "figure.rest" => "rest",
+        "figure.conditionDiscard" => "special",
         _ => null
     };
 

@@ -1,8 +1,10 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Geometry;
+using Tactable.Server.Storage;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
@@ -163,6 +165,71 @@ public sealed class AttackPipelineTests
         Assert.Null(legacy.Action.Choice);
         Assert.Null(legacy.Rolls[0].TargetCell);
         Assert.Null(legacy.Rolls[0].Seed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LethalAttackFlipsHeroOrRemovesOtherFigure(bool isHero)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        var attackerDef = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        attackerDef["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
+        var defenderDef = units.Single(unit => (string?)unit!["id"] == (isHero ? "p2-unit-3" : "p2-unit-1"))!;
+        defenderDef["health"] = 3;
+        defenderDef["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+        defenderDef["defense"] = new JsonArray();
+        if (isHero)
+            defenderDef["wounded"] = JsonNode.Parse("""{"health":2}""");
+        var strike = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!;
+        SetFaces(strike, damage: 3, accuracy: 3);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var defeats = new List<FigureDefeatEvent>();
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0, "test.defeat", (_, trigger) =>
+            defeats.Add(trigger.Data!.Value.Deserialize<FigureDefeatEvent>(Database.Json)!));
+
+        await using var heroes = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, heroes.PlayerId, token);
+        var initial = await heroes.Connect(roomId, "运输队", token);
+        await commander.Join(roomId, "巡逻队", "p1", token);
+        var attacker = await Deploy(commander, "p1-unit-1", "p1", 2, 1, token);
+        var defender = isHero ? initial.Figures.First(figure => figure.Owner == "p2")
+            : await Deploy(heroes, "p2-unit-1", "p2", 3, 1, token);
+        if (isHero)
+            await heroes.Apply(new { type = "figure.move", figureId = defender.Id, x = 3, y = 1, reason = "布置测试棋子" }, token);
+        await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, conditionsAdd = new[] { "bleed" } }, token);
+
+        var settled = await commander.Apply(Attack(attacker.Id, defender.Id), token);
+        Assert.True(Assert.Single(settled.Rolls).Applied);
+        Assert.Null(settled.PendingDefeat);
+        var target = settled.Figures.Single(figure => figure.Id == defender.Id);
+        Assert.Equal(0, target.Damage);
+        Assert.Equal(isHero, target.IsWounded);
+        Assert.Equal(!isHero, target.Defeated);
+        if (isHero)
+        {
+            Assert.Equal(2, target.Health);
+            Assert.Equal(3, target.X);
+        }
+        else
+        {
+            Assert.Null(target.X);
+            Assert.Null(target.Y);
+            Assert.Empty(target.Conditions);
+        }
+        var defeat = Assert.Single(defeats);
+        Assert.Equal(defender.Id, defeat.FigureId);
+        Assert.Equal(isHero ? FigureDefeatKind.Wounded : FigureDefeatKind.Defeated, defeat.Kind);
+        Assert.Equal(new Cell(3, 1), defeat.TokenDropOrigin);
     }
 
     [Fact]
