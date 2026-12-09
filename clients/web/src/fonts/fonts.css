@@ -1,0 +1,26 @@
+/* 仓库自带的字体（来源和授权见 fonts/README.md）。font-display: swap：字体没到之前先用系统字体，不留空白。 */
+@font-face {
+  font-family: "Tactable Display";
+  src: url("./tactable-display/tactable-display-italic.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Saira Condensed";
+  src: url("./saira-condensed/saira-condensed-latin-600-normal.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Saira Condensed";
+  src: url("./saira-condensed/saira-condensed-latin-700-normal.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./jetbrains-mono/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
