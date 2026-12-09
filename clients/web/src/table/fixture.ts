@@ -42,8 +42,10 @@ export const fixturePackage: ContentPackage = {
     // 战役样例的英雄：负伤面只改耐力、速度和攻击骰，生命照健康面（省略的字段取健康面）。
     { id: "u-ranger", name: "巡逻兵", side: "p2", figures: 1, size: { w: 1, h: 1 }, health: 10, speed: 4, strain: 4,
       defense: ["def-agile"], attack: { type: "ranged", dice: ["atk-precise", "atk-heavy"] },
-      surges: [{ cost: 1, damage: 1 }], cost: 0,
-      wounded: { speed: 3, strain: 3, attack: { type: "ranged", dice: ["atk-precise"] }, surges: [] } },
+      surges: [{ cost: 1, damage: 1 }], cost: 0, textZh: "警戒：相邻友方被攻击时，可受到 1 疲劳，让攻击方重掷 1 颗骰。",
+      attributes: { strength: ["atk-heavy"], insight: ["atk-precise", "atk-precise"], tech: ["atk-precise"] },
+      wounded: { speed: 3, strain: 3, attack: { type: "ranged", dice: ["atk-precise"] }, surges: [],
+        attributes: { strength: ["atk-heavy"], insight: ["atk-precise"], tech: ["atk-precise"] }, textZh: "警戒（负伤）：相邻友方被攻击时，可受到 2 疲劳，让攻击方重掷 1 颗骰。" } },
   ],
   cards: [
     { id: "c-rush", name: "快速推进", deck: "command", cost: 1, text: "一名友方棋子获得 2 点移动。" },
