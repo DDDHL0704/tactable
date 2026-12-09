@@ -8,7 +8,7 @@ internal sealed record CampaignResolution(
     StoryText? After, StoryText? Epilogue, RewardPreview RewardPreview)
 {
     public static CampaignResolution Build(Campaign campaign, BoardState board, StoryResultDef result,
-        Func<Reward[]?, IEnumerable<Reward>> eligible)
+        Func<Reward[]?, IEnumerable<Reward>> eligible, bool rewardChoices)
     {
         var flow = campaign.Story!;
         var step = flow.Forced.Length == 0 && !flow.ActiveAgendaSide ? flow.Step : null;
@@ -24,7 +24,8 @@ internal sealed record CampaignResolution(
 
         var opening = campaign.Tasks.Any(task => task.Status == "settled") ? null : flow.Book.Opening?.Rewards;
         var preview = CampaignRewards.Apply(campaign, eligible(opening).Concat(eligible(script.Rewards))
-            .Concat(eligible(result.Rewards)).Concat(eligible(route?.Rewards)), board);
+            .Concat(eligible(result.Rewards)).Concat(eligible(route?.Rewards)), board,
+            mayDefer: rewardChoices && (next is not null || forced.Length > 0));
         return new(step?.Id, next, forced, result.Winner, winner, step?.After, route?.Epilogue, preview);
     }
 }

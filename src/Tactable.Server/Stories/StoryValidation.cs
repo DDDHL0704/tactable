@@ -222,6 +222,7 @@ internal static class StoryValidation
                 && (reward.HeroId is null && reward.ChooseHero != true || reward.Seat == "p2"
                     && (reward.CardDefId is not null || reward.Resource == "xp")
                     && reward.Unit != "eachHero" && (reward.HeroId is null || reward.ChooseHero != true))
+                && (reward.MayDefer != true || reward.CardDefId is not null || reward.Resource is not null)
                 && (reward.Resource != "xp" || reward.Seat != "p2"
                     || reward.HeroId is not null || reward.ChooseHero == true || reward.Unit == "eachHero")
                 && reward.Unit is null or "fixed" or "perHero" or "eachHero" or "perTrackerStep"

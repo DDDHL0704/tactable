@@ -1,7 +1,10 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Storage;
 
 namespace Tactable.Server.Campaigns;
 
@@ -24,7 +27,14 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
 }
 
 public sealed record CardGrant(string Id, string CardDefId, int Count, string Seat, string? HeroId,
-    bool? ChooseHero, string Visibility);
+    bool? ChooseHero, string Visibility)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MayDefer { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Deferred { get; init; }
+}
 public sealed record ResourceGrant(string Id, string Resource, int Amount, string Seat, string? HeroId, bool? ChooseHero)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -32,6 +42,12 @@ public sealed record ResourceGrant(string Id, string Resource, int Amount, strin
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Editable { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MayDefer { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Deferred { get; init; }
 }
 
 internal sealed record ResourceAmountEdit(string GrantId, [property: JsonRequired] int Amount);
@@ -39,7 +55,12 @@ internal sealed record RewardRecipient(string GrantId, string HeroId);
 
 internal static class CampaignRewards
 {
-    public static RewardPreview Apply(Campaign campaign, IEnumerable<Reward> rewards, BoardState board)
+    private const string RewardChoice = "campaign.reward";
+    private const string DeferOption = "defer";
+    private const string AcceptOption = "accept";
+    private const string HeroOptionPrefix = "hero:";
+
+    public static RewardPreview Apply(Campaign campaign, IEnumerable<Reward> rewards, BoardState board, bool mayDefer)
     {
         var heroes = campaign.Story!.Heroes;
         var values = new Dictionary<string, List<CampaignValue>>
@@ -52,8 +73,14 @@ internal static class CampaignRewards
         };
         var notes = new List<string>();
         var ownerNotes = new List<string>();
-        var cardGrants = new List<CardGrant>();
-        var resourceGrants = new List<ResourceGrant>();
+        var cardGrants = campaign.Story.DeferredCards.Select(grant => grant with
+        {
+            Deferred = false, MayDefer = mayDefer && grant.MayDefer
+        }).ToList();
+        var resourceGrants = campaign.Story.DeferredResources.Select(grant => grant with
+        {
+            Deferred = false, MayDefer = mayDefer && grant.MayDefer
+        }).ToList();
         var prepared = campaign.Preparation is not null;
         var fixedBalances = campaign.Sides;
         foreach (var reward in rewards)
@@ -88,13 +115,17 @@ internal static class CampaignRewards
                     {
                         var visibility = campaign.Story.Package.Cards.Single(card => card.Id == cardId)
                             .Preparation?.AgendaKind == "secret" ? "owner" : "all";
-                        cardGrants.Add(new(RoomState.NewId(), cardId, amount, reward.Seat, heroId, pick, visibility));
+                        cardGrants.Add(new(RoomState.NewId(), cardId, amount, reward.Seat, heroId, pick, visibility)
+                        {
+                            MayDefer = mayDefer && reward.MayDefer == true
+                        });
                     }
                     else if (reward.Resource is { } resource)
                     {
-                        resourceGrants.Add(new(RoomState.NewId(), resource, amount, reward.Seat, heroId, pick));
-                        if (pick is null)
-                            fixedBalances = PreparationRules.AddBalance(campaign, fixedBalances, reward.Seat, resource, heroId, amount);
+                        resourceGrants.Add(new(RoomState.NewId(), resource, amount, reward.Seat, heroId, pick)
+                        {
+                            MayDefer = mayDefer && reward.MayDefer == true
+                        });
                     }
                 }
                 continue;
@@ -119,8 +150,11 @@ internal static class CampaignRewards
             {
                 Label = "补给箱", Editable = true
             });
-            fixedBalances = PreparationRules.AddBalance(campaign, fixedBalances, "p2", "credits", null, amount);
         }
+
+        foreach (var grant in resourceGrants.Where(grant => grant.ChooseHero != true && !grant.MayDefer))
+            fixedBalances = PreparationRules.AddBalance(campaign, fixedBalances,
+                grant.Seat, grant.Resource, grant.HeroId, grant.Amount);
 
         var sides = new CampaignSides(new(values["p1"].ToArray(), items["p1"].ToArray()),
             new(values["p2"].ToArray(), items["p2"].ToArray()));
@@ -132,6 +166,80 @@ internal static class CampaignRewards
             ResourceGrants = resourceGrants.Count == 0 ? null : resourceGrants.ToArray(),
             OwnerNotes = ownerNotes.Count == 0 ? null : ownerNotes.ToArray()
         };
+    }
+
+    public static void RegisterChoices(RuleHooks hooks) => hooks.RegisterChoice(RewardChoice, ResolveChoice);
+
+    public static void ContinueChoices(RuleBatchContext context, CampaignResolution resolution)
+    {
+        var preview = resolution.RewardPreview;
+        var card = preview.CardGrants?.FirstOrDefault(grant => !grant.Deferred && (grant.ChooseHero == true || grant.MayDefer));
+        if (card is not null)
+        {
+            var definition = context.Room.Package.Cards.Single(item => item.Id == card.CardDefId);
+            Ask(card.Id, card.Seat, card.ChooseHero == true, card.MayDefer,
+                ContentName.Display(definition.Name, definition.NameZh));
+            return;
+        }
+
+        var resource = preview.ResourceGrants?.FirstOrDefault(grant => !grant.Deferred && (grant.ChooseHero == true || grant.MayDefer));
+        if (resource is not null)
+        {
+            var label = resource.Resource switch
+            {
+                "xp" => "经验",
+                "credits" => "资金",
+                "influence" => "影响力",
+                _ => resource.Resource
+            };
+            Ask(resource.Id, resource.Seat, resource.ChooseHero == true, resource.MayDefer, $"{resource.Amount} {label}");
+        }
+
+        void Ask(string id, string seat, bool chooseHero, bool mayDefer, string label)
+        {
+            var options = chooseHero
+                ? context.Story!.ActiveCampaign().Story!.Heroes.Select(hero =>
+                    new ChoiceOptionView(HeroOptionPrefix + hero.Id, ContentName.Display(hero.Name, hero.NameZh))).ToList()
+                : [new(AcceptOption, "现在领取")];
+            if (mayDefer)
+                options.Add(new(DeferOption, "延后到下次任务结算"));
+            context.Ask(seat, RewardChoice, $"确认奖励「{label}」", [.. options], RewardChoice,
+                JsonSerializer.SerializeToElement(id, Database.Json));
+        }
+    }
+
+    private static void ResolveChoice(RuleBatchContext context, string option, JsonElement? data)
+    {
+        var story = context.Board.Story!;
+        var resolution = story.Resolution!;
+        var preview = resolution.RewardPreview;
+        var grantId = data!.Value.GetString();
+        var defer = option == DeferOption;
+        var chosen = option.StartsWith(HeroOptionPrefix, StringComparison.Ordinal) ? option[HeroOptionPrefix.Length..] : null;
+
+        if (preview.CardGrants?.Any(grant => grant.Id == grantId) == true)
+            preview = preview with
+            {
+                CardGrants = preview.CardGrants.Select(grant => grant.Id != grantId ? grant : defer
+                    ? grant with { Deferred = true }
+                    : grant with { HeroId = chosen ?? grant.HeroId, ChooseHero = null, MayDefer = false }).ToArray()
+            };
+        else
+        {
+            var resource = preview.ResourceGrants!.Single(grant => grant.Id == grantId);
+            var updated = defer ? resource with { Deferred = true }
+                : resource with { HeroId = chosen ?? resource.HeroId, ChooseHero = null, MayDefer = false };
+            var sides = defer ? preview.Sides : PreparationRules.AddBalance(context.Story!.ActiveCampaign(),
+                preview.Sides, updated.Seat, updated.Resource, updated.HeroId, updated.Amount);
+            preview = preview with
+            {
+                ResourceGrants = preview.ResourceGrants!.Select(grant => grant.Id == grantId ? updated : grant).ToArray(),
+                Sides = sides
+            };
+        }
+
+        story.Resolution = resolution with { RewardPreview = preview };
+        context.Log(RewardChoice, defer ? "延后领取任务奖励" : "已确认任务奖励的接收方式", context.Seat);
     }
 
     public static RewardPreview EditAmounts(Campaign campaign, RewardPreview preview, ResourceAmountEdit[] edits)
@@ -156,8 +264,8 @@ internal static class CampaignRewards
 
     public static Campaign Confirm(Campaign campaign, CampaignSettlement settlement, RewardPreview preview)
     {
-        var cards = preview.CardGrants ?? [];
-        var resources = preview.ResourceGrants ?? [];
+        var cards = (preview.CardGrants ?? []).Where(grant => !grant.Deferred).ToArray();
+        var resources = (preview.ResourceGrants ?? []).Where(grant => !grant.Deferred).ToArray();
         var cardRecipients = Recipients(settlement.CardRecipients, cards.Where(grant => grant.ChooseHero == true).Select(grant => grant.Id));
         var resourceRecipients = Recipients(settlement.ResourceRecipients, resources.Where(grant => grant.ChooseHero == true).Select(grant => grant.Id));
         var story = campaign.Story!;
@@ -175,7 +283,16 @@ internal static class CampaignRewards
             var hero = grant.ChooseHero == true ? resourceRecipients[grant.Id] : grant.HeroId;
             sides = PreparationRules.AddBalance(campaign, sides, grant.Seat, grant.Resource, hero, grant.Amount);
         }
-        return campaign with { Sides = sides, OwnedCards = owned.ToArray() };
+        return campaign with
+        {
+            Sides = sides,
+            OwnedCards = owned.ToArray(),
+            Story = story with
+            {
+                DeferredCards = (preview.CardGrants ?? []).Where(grant => grant.Deferred).ToArray(),
+                DeferredResources = (preview.ResourceGrants ?? []).Where(grant => grant.Deferred).ToArray()
+            }
+        };
     }
 
     private static Dictionary<string, string> Recipients(RewardRecipient[]? recipients, IEnumerable<string> expected)

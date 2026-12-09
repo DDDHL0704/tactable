@@ -3,17 +3,29 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules;
 
-internal sealed class RuleBatchContext(
-    RoomState room, BoardState board, string seat, StoryEngine? story, RuleHooks hooks, RuleBatch batch)
+internal sealed class RuleBatchContext
 {
+    private readonly RuleHooks hooks;
+    private readonly RuleBatch batch;
+
+    public RuleBatchContext(RoomState room, BoardState board, string seat, StoryEngine? story, RuleHooks hooks, RuleBatch batch)
+    {
+        Room = room;
+        Board = board;
+        Seat = seat;
+        Story = story;
+        this.hooks = hooks;
+        this.batch = batch;
+        story?.BindBatch(this);
+    }
     internal const int MaxPerEffectAndTiming = 16;
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
 
-    public RoomState Room => room;
-    public BoardState Board => board;
-    public string Seat => seat;
-    public StoryEngine? Story => story;
+    public RoomState Room { get; }
+    public BoardState Board { get; }
+    public string Seat { get; }
+    public StoryEngine? Story { get; }
     public IReadOnlyList<StoryLog> Logs => logs;
 
     public void Enqueue(string timing, string triggerKey, JsonElement? data = null)
@@ -54,11 +66,23 @@ internal sealed class RuleBatchContext(
 
     public void Drain()
     {
-        while (batch.Choice is null && batch.Queue.Count > 0)
+        // 先处理操作本身造成的结果，包括操作同时提出的普通待选。
+        if (Story?.CheckState() == true)
+            batch.Choice = null;
+        do
         {
-            var hook = batch.Queue[0];
-            batch.Queue.RemoveAt(0);
-            hooks.Run(this, hook);
-        }
+            while (batch.Choice is null && batch.Queue.Count > 0)
+            {
+                var hook = batch.Queue[0];
+                batch.Queue.RemoveAt(0);
+                if (Story?.AllowsHook(hook.Trigger.Timing) == false)
+                    continue;
+
+                var previous = Story?.CaptureHookState();
+                hooks.Run(this, hook);
+                if (previous is not null && Story!.AfterHook(previous, hook.Trigger.Timing))
+                    batch.Choice = null;
+            }
+        } while (batch.Choice is null && Story?.AfterRules() == true);
     }
 }

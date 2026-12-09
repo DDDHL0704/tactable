@@ -6,7 +6,7 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
-    private StoryLog Apply(StoryAction action, JsonElement mapMoves) => action.Type switch
+    private StoryLog Apply(StoryAction action, JsonElement mapMoves, string? timing) => action.Type switch
     {
         "map.switch" => SwitchMap(action, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
@@ -21,7 +21,7 @@ internal sealed partial class StoryEngine
         "group.setActivated" => SetActivated(action.GroupRef!, action.Activated!.Value),
         "objective.set" => SetObjective(action.Objective!),
         "objective.remove" => RemoveObjective(action.ObjectiveId!),
-        "event.run" or "event.skip" => FollowEvent(action.EventId!, action.Type),
+        "event.run" or "event.skip" => FollowEvent(action.EventId!, action.Type, timing),
         "mission.end" => EndMission(script.Results.Single(result => result.Id == action.ResultId)),
         _ => throw new OperationError("未知剧本动作")
     };
@@ -254,7 +254,7 @@ internal sealed partial class StoryEngine
         return new("objective.remove", "移除任务目标", objective.Audience ?? objective.Seat);
     }
 
-    private StoryLog FollowEvent(string id, string type)
+    private StoryLog FollowEvent(string id, string type, string? timing)
     {
         var item = script.Events.Single(item => item.Id == id);
         if (type == "event.skip")
@@ -268,7 +268,7 @@ internal sealed partial class StoryEngine
             if (item.Mode == "manual")
                 state.Queued.Add(id);
             else
-                RunEvent(item);
+                RunEvent(item, timing: timing);
         }
         return new(type, "检查后续剧情", "p1");
     }
