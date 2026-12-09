@@ -1,0 +1,200 @@
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget);
+internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigger, EffectWindow Window)
+{
+    public List<EffectStep> Steps { get; init; } = [];
+    public Dictionary<string, JsonElement> Values { get; init; } = [];
+    public Dictionary<string, string> Selections { get; init; } = [];
+    public string? Awaiting { get; set; }
+    public string? SkipOption { get; set; }
+    public int StepsRun { get; set; }
+    public bool Changed { get; set; }
+}
+
+internal static partial class EffectRuntime
+{
+    internal const string ChoiceHandlerId = "content.effect.resume";
+    internal const string Skip = "@skip";
+
+    internal static Dictionary<string, JsonElement> Fields(params (string Key, object? Value)[] values) =>
+        values.ToDictionary(item => item.Key, item => JsonSerializer.SerializeToElement(item.Value, Database.Json));
+
+    internal static JsonElement Field(JsonElement? value, string key) =>
+        value is { ValueKind: JsonValueKind.Object } obj && obj.TryGetProperty(key, out var field) ? field : default;
+
+    internal static string? Text(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    internal static EffectWindow ReadWindow(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var data = trigger.Data;
+        var raw = data?.Deserialize<EffectWindow>(Database.Json) ?? new();
+        var figure = raw.FigureId ?? Text(Field(data, "attackerFigureId"));
+        var attackId = raw.AttackId ?? Text(Field(data, "rollId"));
+        var values = raw.Values is null ? new Dictionary<string, JsonElement>() : new(raw.Values);
+        if (attackId is not null)
+        {
+            if (figure is not null)
+                values.TryAdd("attack.attacker", JsonSerializer.SerializeToElement(figure, Database.Json));
+            var target = Field(data, "target");
+            var targetId = Text(Field(target, "figureId")) ?? Text(Field(target, "tokenId")) ?? Text(Field(target, "doorId"));
+            if (targetId is not null)
+                values.TryAdd("attack.target", JsonSerializer.SerializeToElement(targetId, Database.Json));
+        }
+        if (figure is not null && trigger.Timing is RuleTiming.FigureBeforeDefeat or RuleTiming.FigureDefeated)
+            values.TryAdd("defeat.figure", JsonSerializer.SerializeToElement(figure, Database.Json));
+        return raw with { Seat = raw.Seat ?? rules.Seat, FigureId = figure, AttackId = attackId, Values = values };
+    }
+
+    internal static void Run(RuleBatchContext rules, QueuedRuleHook hook)
+    {
+        // 入队后可能先执行弃牌或移除棋子的效果。
+        var source = Discover(rules, hook.Trigger).FirstOrDefault(item => item.Id == hook.EffectId);
+        if (source is null)
+            return;
+        var state = new EffectContinuation(source, hook.Trigger, ReadWindow(rules, hook.Trigger));
+        var execution = new EffectExecution(rules, state);
+        var effect = source.Definition;
+        if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source))
+            return;
+        if (effect.Fallback == "manual")
+        {
+            var text = $"需手动处理：{effect.TextZh ?? effect.Text ?? source.Label}";
+            var notices = rules.Board.Effects.Notices;
+            notices.Add(new(source.Seat, RoomState.NewId(), text));
+            if (notices.Count > 64)
+                notices.RemoveAt(0);
+            rules.Log("effect.manual", text, source.Seat);
+            return;
+        }
+
+        state.Steps.AddRange((effect.Choices ?? []).Select(choice => new EffectStep(new("choose")
+        {
+            Arguments = Fields(("choiceId", choice.Id), ("source", choice.OptionIds), ("required", true), ("prompt", choice.Prompt))
+        }, null)));
+        state.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation,
+            hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat ? Text(state.Window.Values!.GetValueOrDefault("defeat.figure")) : null)));
+        execution.Continue();
+    }
+
+    internal static void Resume(RuleBatchContext rules, string option, JsonElement? data)
+    {
+        var state = data?.Deserialize<EffectContinuation>(Database.Json) ?? throw new OperationError("找不到待续跑的内容效果");
+        state.Selections[state.Awaiting!] = option;
+        state.Awaiting = null;
+        new EffectExecution(rules, state).Continue();
+    }
+
+    private static bool LimitReached(BoardState board, ActiveEffect source)
+    {
+        if (source.Definition.Limits is not { } limit)
+            return false;
+        var uses = board.Effects.Uses.Where(use => use.EffectId == source.Id).ToArray();
+        return uses.Length >= limit.PerTask || limit.Once == true && uses.Length > 0
+            || uses.Count(use => use.Round == board.Round) >= limit.PerRound
+            || board.Activation?.Id is { } id && uses.Count(use => use.Activation == id) >= limit.PerActivation;
+    }
+}
+
+internal sealed partial class EffectExecution(RuleBatchContext rules, EffectContinuation state)
+{
+    private BoardState Board => rules.Board;
+    private ActiveEffect Source => state.Source;
+    private EffectDef Definition => Source.Definition;
+    private string Seat => Source.Seat;
+    private EffectStep Step => state.Steps[0];
+
+    private string? Audience => Source.Hidden ? Seat : Definition.Visibility switch
+    {
+        "owner" => Seat,
+        "p1" or "p2" => Definition.Visibility,
+        _ => null
+    };
+
+    internal void Continue()
+    {
+        while (state.Steps.Count > 0)
+        {
+            if (state.StepsRun >= 4096)
+                throw new OperationError("效果操作次数超过上限");
+            var step = Step;
+            if (!Operations.TryGetValue(step.Operation.Type, out var execute))
+                throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
+            execute(this);
+            if (rules.IsPaused)
+                return;
+            state.Steps.RemoveAt(0);
+            state.Selections.Clear();
+            state.SkipOption = null;
+            state.StepsRun++;
+        }
+        if (!state.Changed)
+            return;
+        if (Definition.Limits is not null)
+            Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
+        rules.Log("effect.execute", Definition.LogZh ?? $"结算 {Source.Label} 的效果", Audience);
+    }
+
+    private JsonElement Arg(string key) => Step.Operation.Arguments?.GetValueOrDefault(key) ?? default;
+    private string? ArgText(string key) => EffectRuntime.Text(Arg(key));
+    private T? Read<T>(string key) => Arg(key) is { ValueKind: not (JsonValueKind.Undefined or JsonValueKind.Null) } value
+        ? value.Deserialize<T>(Database.Json) : default;
+
+    private int Number(string key, int minimum = 0, int? fallback = null)
+    {
+        var value = Arg(key);
+        if (value.ValueKind == JsonValueKind.Undefined && fallback is { } defaultValue)
+            return defaultValue;
+        if (value.ValueKind == JsonValueKind.Object)
+            value = Value(EffectRuntime.Text(EffectRuntime.Field(value, "ref")));
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number) || number < minimum)
+            throw new OperationError($"效果的「{key}」缺少有效数值");
+        return number;
+    }
+
+    private JsonElement Value(string? key)
+    {
+        if (key is null)
+            return default;
+        if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
+            return local;
+        var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));
+        return tracker is null ? default : JsonSerializer.SerializeToElement(tracker.Value);
+    }
+
+    private string? Reference(string? key) => EffectRuntime.Text(Value(key)) ?? (key switch
+    {
+        "self" or "source" or "source.figure" => Source.FigureId,
+        "source.card" => Source.CardId,
+        "iteration.target" => Step.DefaultTarget,
+        _ => key
+    });
+
+    private string? Pick(string key, ChoiceOptionView[] options, string prompt, bool always = false, bool optional = false)
+    {
+        if (state.Selections.TryGetValue(key, out var selected))
+            return selected == state.SkipOption ? null : options.FirstOrDefault(option => option.Id == selected)?.Id
+                ?? throw new OperationError("效果选项已失效");
+        if (options.Length == 0 || options.Length == 1 && !always && !optional)
+            return options.FirstOrDefault()?.Id;
+        if (optional)
+        {
+            var skip = EffectRuntime.Skip;
+            while (options.Any(option => option.Id == skip))
+                skip += "_";
+            options = [.. options, new(skip, "跳过")];
+            state.SkipOption = skip;
+        }
+        state.Awaiting = key;
+        rules.Ask(Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
+            JsonSerializer.SerializeToElement(state, Database.Json));
+        return null;
+    }
+
+    private void Insert(IEnumerable<EffectOp> operations, string? target = null) =>
+        state.Steps.InsertRange(1, operations.Select(operation => new EffectStep(operation, target ?? Step.DefaultTarget)).ToArray());
+}

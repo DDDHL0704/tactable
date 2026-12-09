@@ -59,6 +59,7 @@ public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Prompt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChoiceOptionView[]? Options = null);
+public sealed record ActionNoticeView(string Id, string Text);
 public sealed record ChoiceOptionView(string Id, string Label);
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,

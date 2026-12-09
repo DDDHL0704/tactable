@@ -4,6 +4,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -28,6 +29,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public const string ActivationPhase = "activation";
     public const string StatusPhase = "status";
 
+    public EffectRoomState Effects { get; init; } = new();
     public string Phase { get; set; } = ActivationPhase;
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
@@ -94,7 +96,11 @@ internal sealed record RoomState(
         {
             Phase = Board.Phase,
             ActivationTurn = BoardActions.ActivationTurn(Board),
-            Action = ActionProjection.Create(this, seat),
+            Action = ActionProjection.Create(this, seat) with
+            {
+                Notices = Board.Effects.Notices.Where(notice => notice.Seat == seat)
+                    .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
+            },
             StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
                 && Board.Story?.ResultId is null ? StatusDeployment.View(this) : null
         };
