@@ -80,7 +80,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     [InlineData("conditions", """{"type":"all","all":[null]}""", "条件对象")]
     [InlineData("conditions", """{"type":"not"}""", "必填字段")]
     [InlineData("conditions", """{"type":"compare","ref":"damage","operator":"gt","value":"1"}""", "必填字段")]
-    [InlineData("fallback", "\"automatic\""", "fallback")]
+    [InlineData("fallback", "\"automatic\"", "fallback")]
     public async Task InvalidEffectReportsItsSourceAndPosition(string key, string json, string field)
     {
         using var http = app.CreateClient();
