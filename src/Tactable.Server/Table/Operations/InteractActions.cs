@@ -224,7 +224,7 @@ internal sealed partial class BoardActions
     }
 
     private sealed record DropSelection(string FigureId, string[] TokenIds, Cell[] Cells);
-    internal sealed record DefeatedCarrier(string FigureId, Cell[] Cells);
+    internal sealed record DefeatedCarrier(string FigureId, Cell[]? Cells = null, Cell? TokenDropOrigin = null);
 
     private bool IsCarriedToken(string tokenId) => board.Interaction.Carriers.ContainsKey(tokenId);
 
@@ -303,12 +303,18 @@ internal sealed partial class BoardActions
             .Select(item => item.Key).ToArray();
         if (ids.Length == 0)
             return;
-        var original = context.Room.Board.Figures.Find(figure => figure.Id == data.FigureId)
-            ?? context.Board.Figures.Find(figure => figure.Id == data.FigureId);
+        var original = context.Room.Board.Figures.Find(figure => figure.Id == data.FigureId);
+        var figure = context.Board.Figures.Find(figure => figure.Id == data.FigureId) ?? original;
+        if (figure is null)
+            return;
+
+        // 同一批次可能先移动再击败。优先用击败事件保存的坐标和棋子尺寸。
         var cells = data.Cells is { Length: > 0 } ? data.Cells
-            : original is not null ? OccupiedCells(context.Room.Board, original) : [];
-        if (cells.Length > 0 && original is not null)
-            DropOrAsk(context, data.FigureId, original.Owner, ids, cells);
+            : data.TokenDropOrigin is { } origin
+                ? OccupiedCells(context.Board, figure with { X = origin.X, Y = origin.Y })
+                : original is not null ? OccupiedCells(context.Room.Board, original) : [];
+        if (cells.Length > 0)
+            DropOrAsk(context, data.FigureId, figure.Owner, ids, cells);
     }
 
     private static void DropOrAsk(RuleBatchContext context, string figureId, string owner, string[] ids, Cell[] cells)

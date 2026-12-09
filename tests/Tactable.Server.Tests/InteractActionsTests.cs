@@ -98,16 +98,19 @@ public sealed class InteractActionsTests
         Assert.Equal(figure.Id, room.Board.Interaction.Carriers[token.Id]);
         Assert.Equal("任务标记已被携带", Assert.Throws<OperationError>(() => Apply(room, "token.pickup", request)).Message);
 
+        var beforeDefeat = Restore(room);
         room.Board.Figures[0] = figure with { X = 1 };
         BoardActions.FollowObjectiveTokens(room.Board);
         Assert.Equal(1, room.Board.Tokens[0].X);
-        var beforeDefeat = Restore(room);
-        var cells = BoardActions.OccupiedCells(beforeDefeat.Board, beforeDefeat.Board.Figures[0]);
         room.Board.Figures[0] = figure with { X = null, Y = null, Defeated = true };
         var batch = new RuleBatch("击败批次");
-        var context = Context(room, batch);
+        var context = Context(beforeDefeat, batch, room.Board);
         context.Enqueue(RuleTiming.FigureDefeated, figure.Id,
-            JsonSerializer.SerializeToElement(new BoardActions.DefeatedCarrier(figure.Id, cells), Database.Json));
+            JsonSerializer.SerializeToElement(new
+            {
+                figureId = figure.Id,
+                tokenDropOrigin = new Cell(1, 0)
+            }, Database.Json));
         context.Drain();
 
         var pending = Assert.IsType<PendingChoice>(batch.Choice);
@@ -158,11 +161,11 @@ public sealed class InteractActionsTests
         return context;
     }
 
-    private static RuleBatchContext Context(RoomState room, RuleBatch batch)
+    private static RuleBatchContext Context(RoomState room, RuleBatch batch, BoardState? board = null)
     {
         var hooks = new RuleHooks();
         BoardActions.RegisterInteractionHooks(hooks);
-        return new(room, room.Board, "p2", null, hooks, batch);
+        return new(room, board ?? room.Board, "p2", null, hooks, batch);
     }
 
     private static T Restore<T>(T state) => JsonSerializer.Deserialize<T>(
