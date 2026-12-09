@@ -166,6 +166,46 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task HiddenTokenAttackOnlyProjectsToTheCommander()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var hidden = package["scenarios"]![0]!["tokens"]![0]!;
+        hidden["audience"] = "p1";
+        hidden["attackable"] = JsonNode.Parse("""{"health":4}""");
+        var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        unit["attack"]!["dice"] = new JsonArray("strike");
+        var strike = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!;
+        SetFaces(strike, damage: 2, accuracy: 3);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "运输队", token);
+        var view = await commander.Join(roomId, "巡逻队", "p1", token);
+        var target = new { kind = "token", id = view.Tokens[0].Id };
+        var attacker = await Deploy(commander, "p1-unit-1", "p1", 5, 1, token);
+        var defender = await Deploy(hero, "p2-unit-1", "p2", 6, 2, token);
+
+        Assert.Equal("找不到标记物", (await hero.Do(new
+        {
+            type = "attack.declare", attackerFigureId = defender.Id, target
+        }, token)).Error);
+        view = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
+        Assert.Equal(2, view.Tokens.Single(item => item.Id == target.id).Damage);
+        Assert.Equal(target.id, Assert.Single(view.Rolls).Target!.Id);
+        var projected = await hero.View(update => update.Seq == view.Seq, token);
+        Assert.Empty(projected.Rolls);
+        Assert.DoesNotContain(projected.Tokens, item => item.Id == target.id);
+        Assert.DoesNotContain(projected.Log, item => item.Seq == view.Seq);
+    }
+
+    [Fact]
     public async Task LegacySnapshotWithoutAttackFieldsCanResumeAndRoll()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
