@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
+import { maxHealth } from "./activation";
 import { figureNo, isTokenBack, TOKEN_BACK, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import type { DoorObject } from "./objects";
@@ -236,6 +237,15 @@ export function MapView(props: MapViewProps) {
             ),
           )}
           {props.tokens.filter((t) => tokenPlace.get(t.id)?.top).map(tokenMark)}
+          <g className="hp-bars">
+            {byArea.map((f) => {
+              // 上限读补偿后的 figures[].health，没发时按单位定义。
+              const health = maxHealth(f, props.units.get(f.unitDefId));
+              return f.x === null || f.y === null || f.defeated || health <= 0 ? null : (
+                <HpBar key={f.id} figure={f} health={health} place={stack.get(f.id)} faded={dragging === f.id} zoom={view.k} />
+              );
+            })}
+          </g>
           {props.doors && <DoorBadges doors={props.doors} />}
           {props.losLines?.map(([x1, y1, x2, y2], i) => (
             <line key={i} className="los" x1={x1 * CELL} y1={y1 * CELL} x2={x2 * CELL} y2={y2 * CELL} />
@@ -540,6 +550,19 @@ function Reach({ cells }: { cells: ReachCell[] }) {
 
 // ---------- 棋子和标记物 ----------
 
+/** 生命条的填充色：满血绿、一半黄、见底红，中间按比例连续过渡（色值同 --hp-high/mid/low）。2D、3D 共用。 */
+const HP_STOPS = [
+  [0xe0, 0x57, 0x4f],
+  [0xe8, 0xb1, 0x4a],
+  [0x5f, 0xc9, 0x8b],
+];
+export function hpBarColor(ratio: number) {
+  const t = Math.max(0, Math.min(1, ratio)) * 2;
+  const i = Math.min(1, Math.floor(t));
+  const [a, b] = [HP_STOPS[i], HP_STOPS[i + 1]];
+  return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * (t - i))).join(",")})`;
+}
+
 function hpColor(ratio: number) {
   if (ratio > 0.6) return "var(--hp-high)";
   if (ratio > 0.3) return "var(--hp-mid)";
@@ -583,7 +606,7 @@ export function tokenLayout(tokens: Token[], figures: Figure[]) {
   }
   const cells = new Map<string, Token[]>();
   for (const t of tokens) cells.set(`${t.x},${t.y}`, [...(cells.get(`${t.x},${t.y}`) ?? []), t]);
-  // 先占右下角：右上是棋子编号、左上是状态点，底边正中是生命小牌。
+  // 先占右下角：右上是棋子编号、左上是状态点，头顶是生命条。
   const corners = [
     [0.33, 0.3],
     [-0.33, 0.3],
@@ -618,10 +641,6 @@ function FigureMark(p: {
   const cy = f.y! * CELL + h / 2;
   const round = f.w === 1 && f.h === 1;
   const r = Math.min(w, h) / 2 - 7;
-  const health = p.unit?.health ?? 0;
-  const hp = Math.max(0, health - f.damage);
-  const ratio = health > 0 ? hp / health : 1;
-  const ring = 2 * Math.PI * (r + 3.5);
   const cls = ["figure", f.owner, p.activated && "activated", p.selected && "selected", p.faded && "faded"].filter(Boolean).join(" ");
   const art = p.unit?.image;
   const base = round
@@ -652,37 +671,46 @@ function FigureMark(p: {
         </text>
       )}
       <Base className="figure-rim" fill="none" />
-      {round && health > 0 && (
-        <>
-          <circle className="hp-track" cx={cx} cy={cy} r={r + 3.5} />
-          <circle
-            className="hp-arc"
-            cx={cx}
-            cy={cy}
-            r={r + 3.5}
-            stroke={hpColor(ratio)}
-            strokeDasharray={`${ring * ratio} ${ring}`}
-            transform={`rotate(-90 ${cx} ${cy})`}
-          />
-        </>
-      )}
       <g className="figure-no">
         <circle cx={cx + r * 0.78} cy={cy - r * 0.78} r={7.5} />
         <text x={cx + r * 0.78} y={cy - r * 0.78 + 3.2}>
           {figureNo(f, p.unit)}
         </text>
       </g>
-      {health > 0 && (
-        <g className="figure-hp">
-          <rect x={cx - 9} y={cy + r - 4} width={18} height={12} rx={6} />
-          <text x={cx} y={cy + r + 5.5} fill={hpColor(ratio)}>
-            {hp}
-          </text>
-        </g>
-      )}
       {f.conditions.map((c, i) => (
         <circle key={c} className="cond-gem" cx={cx - r * 0.82 + i * 8} cy={cy - r * 0.82 + i * 3} r={4.5} fill={p.conditions.get(c)?.color ?? "#999"} />
       ))}
+    </g>
+  );
+}
+
+/**
+ * 头顶生命条：横条按剩余生命 / 上限填充，条上写“5/10”。
+ * 单独一层画在所有棋子和标记物上面，不会被相邻格的棋子压住；不接点击（.hp-bars），点它等于点下面的棋子。
+ * 同格叠放时跟棋子用同一个偏移和缩放。
+ */
+function HpBar(p: { figure: Figure; health: number; place?: { dx: number; dy: number; s: number }; faded: boolean; zoom: number }) {
+  const { figure: f, health, place, faded } = p;
+  const w = f.w * CELL;
+  const cx = f.x! * CELL + w / 2;
+  const cy = (f.y! + f.h / 2) * CELL;
+  const hp = Math.max(0, health - f.damage);
+  const ratio = hp / health;
+  const bw = Math.min(w - 8, 60);
+  // 地图缩得小时字跟着放大一点（屏幕上不小于约 8 像素，最多放到 12），条宽不变，不压到隔壁格的血条。
+  const font = Math.min(12, Math.max(8, 8 / p.zoom));
+  const bh = font + 2;
+  // 底边压在本格顶部的空白里，往上伸进上一格底部的空白，不挡编号和状态点。
+  const x = cx - bw / 2;
+  const y = f.y! * CELL + 2 - bh;
+  const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
+  return (
+    <g className={faded ? "hp-bar faded" : "hp-bar"} transform={transform}>
+      <rect className="hp-bar-track" x={x} y={y} width={bw} height={bh} rx={3} />
+      {hp > 0 && <rect x={x + 1.5} y={y + 1.5} width={(bw - 3) * ratio} height={bh - 3} rx={2} fill={hpBarColor(ratio)} />}
+      <text x={cx} y={y + bh / 2 + font * 0.36} fontSize={font}>
+        {hp}/{health}
+      </text>
     </g>
   );
 }
