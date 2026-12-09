@@ -1,0 +1,190 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Campaigns;
+using Tactable.Server.Storage;
+using Tactable.Server.Stories;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class StoryAutoTests
+{
+    [Fact]
+    public async Task MissionLayerPrecedesSeatsAndResultStopsNormalHooks()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"opening","name":"步兵就位","when":{"type":"timing","timing":"round.start"}},
+              {"id":"status","name":"清点补给箱","when":{"type":"timing","timing":"round.status"}},
+              {"id":"end","name":"清点完毕","when":{"type":"round","timing":"end","rounds":[1]},
+                "actions":[{"type":"tracker.set","id":"threat","value":2},{"type":"tracker.set","id":"threat","value":9}]}
+            ]
+            """);
+        script["results"] = JsonNode.Parse("""
+            [
+              {"id":"priority","when":{"type":"all","conditions":[{"type":"round","timing":"end","rounds":[1]},
+                {"type":"tracker","id":"threat","op":"eq","value":2}]},"winner":"p2","story":{"text":"补给已送达"},
+                "rewards":[{"seat":"p2","kind":"value","name":"资金","amount":10,"unit":"perTrackerStep","trackerId":"threat","step":1}]},
+              {"id":"second","when":{"type":"tracker","id":"threat","op":"eq","value":2},"winner":"p1","story":{"text":"步兵守住了仓库"}}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        var order = new List<string>();
+        hooks.Register(RuleTiming.RoundStart, RuleHookScope.P1, 0, "test.open", (context, _) =>
+            Assert.Contains(context.Board.Story!.Events, entry => entry.Id == "opening" && entry.Seq == 0));
+        hooks.Register(RuleTiming.RoundStatus, RuleHookScope.P2, 0, "test.p2", (_, _) => order.Add("p2"));
+        hooks.Register(RuleTiming.RoundStatus, RuleHookScope.P1, 0, "test.p1", (context, _) =>
+        {
+            Assert.Contains(context.Board.Story!.Events, entry => entry.Id == "status");
+            order.Add("p1");
+        });
+        foreach (var scope in new[] { RuleHookScope.Mission, RuleHookScope.P1, RuleHookScope.P2 })
+            hooks.Register(RuleTiming.RoundEnd, scope, 0, $"test.ordinary:{scope}", (_, _) => order.Add("普通"));
+        hooks.Register(RuleTiming.MissionEnd, RuleHookScope.P1, 0, "test.cleanup", (context, _) =>
+        {
+            order.Add("清理");
+            var index = context.Board.Trackers.FindIndex(tracker => tracker.Id == "threat");
+            context.Board.Trackers[index] = context.Board.Trackers[index] with { Value = 3 };
+        });
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "步兵", token);
+        await officer.Join(room, "守卫", "p1", token);
+        await hero.Apply(new { type = "round.end" }, token);
+        Assert.Equal(new[] { "p1", "p2" }, order);
+
+        var finished = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(new[] { "p1", "p2", "清理" }, order);
+        Assert.Equal(1, finished.Round);
+        var result = finished.Story!.Result!;
+        Assert.Equal("priority", result.Id);
+        Assert.Equal(30, Assert.Single(result.RewardPreview!.Sides.P2.Values).Value);
+        Assert.Equal(3, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Contains(finished.Log, entry => entry.Seq == finished.Seq && entry.Text.Contains("任务结束"));
+        Assert.Contains(finished.Story.Events, entry => entry.Seq == finished.Seq && entry.Id == "end");
+
+        var restored = await officer.Apply(new { type = "undo" }, token);
+        Assert.Null(restored.Story!.Result);
+        Assert.DoesNotContain(restored.Story.Events, entry => entry.Id == "end");
+        Assert.All(restored.Log.Where(entry => entry.Seq == finished.Seq), entry => Assert.True(entry.Undone));
+    }
+
+    [Fact]
+    public async Task RewardChoicesSurviveRestartAndSettlementDoesNotPayTwice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        ChoiceView rewardChoice;
+        string campaignId, roomId, heroId;
+        long seq;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            await using var officer = new TableSession(app);
+            await using var hero = new TableSession(app);
+            heroId = hero.PlayerId;
+            http.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+            var package = await CampaignPreparationTests.PreparationPackage(http);
+            var result = package["scenarios"]![0]!["script"]!["results"]![0]!;
+            result["mode"] = "auto";
+            result["when"] = JsonNode.Parse("""{"type":"timing","timing":"round.status"}""");
+            result["rewards"]![1]!["mayDefer"] = true;
+            result["rewards"]!.AsArray().Add(JsonNode.Parse("""
+                {"seat":"p2","kind":"value","resource":"xp","name":"补给经验","amount":2,"chooseHero":true}
+                """));
+            using var imported = await StoryDataTests.Import(http, package);
+            imported.EnsureSuccessStatusCode();
+
+            var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+            var campaign = await Post(http, "/api/campaigns", new
+            {
+                name = "补给任务", packageId = "story-test", storybookId = "depot", seat = "p1",
+                heroes = StoryDataTests.Heroes(), sides = new { p1 = side, p2 = side }
+            }, token);
+            campaignId = (string)campaign["id"]!;
+            await Post(http, $"/api/campaigns/{campaignId}/preparation/setup",
+                new { version = 0, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } }, token);
+            roomId = (string)(await Post(http, "/api/rooms", new
+            {
+                name = "仓库", mode = "campaign", campaignId, missionId = "first", version = 1
+            }, token))["roomId"]!;
+            await officer.Connect(roomId, "守卫", token);
+            await hero.Join(roomId, "步兵", "p2", token);
+            var ended = await hero.Apply(new { type = "round.end" }, token);
+            seq = ended.Seq;
+            rewardChoice = Assert.IsType<ChoiceView>(ended.Action.Choice);
+            Assert.Equal("campaign.reward", rewardChoice.Kind);
+            Assert.Contains(rewardChoice.Options!, option => option.Id == "defer");
+            var other = await officer.View(view => view.Seq == seq, token);
+            Assert.Null(other.Action.Choice!.Options);
+            Assert.Null(other.Action.Choice.Id);
+            Assert.DoesNotContain(other.Story!.Result!.RewardPreview!.Notes, note => note == "延后领取任务奖励");
+            Assert.False((await hero.Do(new { type = "campaign.settle", sides = ended.Story!.Result!.RewardPreview!.Sides }, token)).Ok);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var player = new TableSession(restarted, heroId);
+        var rejoined = await player.Connect(roomId, "步兵", token);
+        Assert.Equal(seq, rejoined.Seq);
+        Assert.Equal(rewardChoice.Id, rejoined.Action.Choice!.Id);
+        Assert.Equal(rewardChoice.Options, rejoined.Action.Choice.Options);
+        var deferred = await player.Apply(new
+        {
+            type = "choice.resolve", seq, choiceId = rewardChoice.Id, requestId = "defer-card", optionId = "defer"
+        }, token);
+        var selected = await player.Apply(new
+        {
+            type = "choice.resolve", seq, choiceId = deferred.Action.Choice!.Id, requestId = "select-xp", optionId = "hero:scout"
+        }, token);
+        Assert.Equal(seq, selected.Seq);
+        Assert.Null(selected.Action.Choice);
+        var preview = selected.Story!.Result!.RewardPreview!;
+        Assert.True(Assert.Single(preview.CardGrants!).Deferred);
+        Assert.Equal(2, preview.ResourceGrants!.Count(grant => grant.Resource == "xp" && grant.HeroId == "scout"));
+
+        var settle = new { type = "campaign.settle", requestId = "settle", campaignVersion = selected.CampaignVersion, sides = preview.Sides };
+        var settled = await player.Apply(settle, token);
+        Assert.Equal(settled.Seq, (await player.Do(settle, token)).Seq);
+        using var httpAfter = restarted.CreateClient();
+        httpAfter.DefaultRequestHeaders.Add("X-Player-Id", heroId);
+        var campaignAfter = (await httpAfter.GetFromJsonAsync<JsonObject>($"/api/campaigns/{campaignId}", token))!;
+        Assert.Single(campaignAfter["tasks"]!.AsArray());
+        Assert.Equal(2, campaignAfter["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"));
+        Assert.Equal(6, (double)campaignAfter["sides"]!["p2"]!["values"]!.AsArray()
+            .Single(row => (string?)row!["resource"] == "xp" && (string?)row["heroId"] == "scout")!["value"]!);
+    }
+
+    [Fact]
+    public void LegacySnapshotsDefaultToNoContinuationOrDeferredRewards()
+    {
+        var state = JsonSerializer.Deserialize<StoryState>(
+            """{"storybookId":"depot","missionId":"crate-run","missionNo":1}""", Database.Json)!;
+        Assert.False(state.AdvanceAfterRoundEnd);
+        Assert.False(state.UsesRewardChoices);
+        var campaign = JsonSerializer.Deserialize<CampaignStory>(
+            """{"storybookId":"depot","players":{},"heroes":[],"stepId":"opening"}""", Database.Json)!;
+        Assert.Empty(campaign.DeferredCards);
+        Assert.Empty(campaign.DeferredResources);
+    }
+
+    private static async Task<JsonObject> Post(HttpClient http, string path, object payload, CancellationToken token)
+    {
+        using var response = await http.PostAsJsonAsync(path, payload, token);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(token));
+        return (await response.Content.ReadFromJsonAsync<JsonObject>(token))!;
+    }
+}

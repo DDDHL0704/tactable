@@ -23,6 +23,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private string? interactionSeat;
 
     public IReadOnlyList<StoryLog> Logs => logs;
+    public void RecordLog(StoryLog entry) => logs.Add(entry);
     public bool IsEnded => state.ResultId is not null;
 
     public void BindBatch(RuleBatchContext context) => batch = context;
@@ -43,7 +44,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         Tokens = [.. board.Tokens]
     };
 
-    public bool AfterHook(BoardState previous, string timing)
+    public bool AfterHook(BoardState previous, string? timing, bool canRunEvents)
     {
         if (!IsEnded)
         {
@@ -51,19 +52,22 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 || previous.Map != board.Map)
                 CaptureChanges(previous, batch!.Seat);
 
-            if (!CheckResult(timing))
+            if (!CheckResult(timing) && canRunEvents)
                 Check();
         }
 
         return IsEnded;
     }
 
-    public bool CheckState()
+    public bool CheckState(bool canRunEvents)
     {
         if (IsEnded)
             return false;
 
-        Check();
+        if (canRunEvents)
+            Check();
+        else
+            CheckResult(null);
         return IsEnded;
     }
 
@@ -106,7 +110,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         rules.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
         rules.Drain();
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
-        StoryLog[] entries = [.. engine.Logs, .. rules.Logs];
+        var entries = engine.Logs.ToArray();
         var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
             Audience = entry.Audience

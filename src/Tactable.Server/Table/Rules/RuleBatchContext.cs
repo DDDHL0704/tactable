@@ -55,19 +55,30 @@ internal sealed class RuleBatchContext
         batch.Choice = new(RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone());
     }
 
-    public void Log(string type, string text, string? audience = null) => logs.Add(new(type, text, audience));
+    public void Log(string type, string text, string? audience = null)
+    {
+        var entry = new StoryLog(type, text, audience);
+        // 房间入口会合并两种日志。剧本房间统一使用一份列表，保留实际执行顺序。
+        if (Story is { } story)
+            story.RecordLog(entry);
+        else
+            logs.Add(entry);
+    }
 
     public void Resolve(string optionId)
     {
         var choice = batch.Choice!;
         batch.Choice = null;
+        var previous = Story?.CaptureHookState();
         hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
+        if (previous is not null && Story!.AfterHook(previous, timing: null, canRunEvents: batch.Choice is null))
+            batch.Choice = null;
     }
 
     public void Drain()
     {
         // 先处理操作本身造成的结果，包括操作同时提出的普通待选。
-        if (Story?.CheckState() == true)
+        if (Story?.CheckState(canRunEvents: batch.Choice is null) == true)
             batch.Choice = null;
         do
         {
@@ -80,7 +91,7 @@ internal sealed class RuleBatchContext
 
                 var previous = Story?.CaptureHookState();
                 hooks.Run(this, hook);
-                if (previous is not null && Story!.AfterHook(previous, hook.Trigger.Timing))
+                if (previous is not null && Story!.AfterHook(previous, hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }
         } while (batch.Choice is null && Story?.AfterRules() == true);
