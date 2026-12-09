@@ -6,9 +6,11 @@ namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
-    private void ValidateOperations(EffectOp[] operations, string label, TargetSpec? target, bool manual, int depth)
+    private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute);
+
+    private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
-        Require(depth <= 8 && operations.Length <= 32 && (operations.Length > 0 || manual && depth == 0),
+        Require(depth <= 8 && operations.Length <= 32 && (operations.Length > 0 || scope.Manual && depth == 0),
             $"{label}的操作序列需有 1 到 32 项，且嵌套不能超过 8 层");
 
         for (var index = 0; index < operations.Length; index++)
@@ -26,7 +28,7 @@ internal sealed partial class EffectValidation
                 case "recover":
                 case "cleave":
                     args.Value("amount", 0);
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     if (operation.Type == "recover")
                         args.Check("resource", value => String(value) is "damage" or "strain" or "both");
                     if (operation.Type == "damage")
@@ -35,13 +37,13 @@ internal sealed partial class EffectValidation
                 case "applyCondition":
                 case "removeCondition":
                     args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id));
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     if (operation.Type == "applyCondition" && args.Has("duration"))
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
                             args.Label + "的 duration");
                     break;
                 case "defeat":
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     break;
                 case "addDie":
                 case "removeDie":
@@ -72,25 +74,25 @@ internal sealed partial class EffectValidation
                 case "blast":
                     args.Value("radius", 1);
                     args.Value("amount", 0);
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     args.String("damageType", optional: true);
                     break;
                 case "move":
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     args.Check("destination", value => Text(String(value)) || Cell(value) || ArrayOf(value, Cell, 256));
                     args.Value("points", 0, optional: true);
                     break;
                 case "extraMovement":
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     args.Value("points", 1);
                     break;
                 case "extraAttack":
-                    args.Target("attacker", target);
+                    args.Target("attacker", scope.Target);
                     args.Target("target", optional: true);
                     args.String("weapon", optional: true);
                     break;
                 case "extraAction":
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     args.String("actionKind", optional: true);
                     break;
                 case "choose":
@@ -105,11 +107,11 @@ internal sealed partial class EffectValidation
                 case "if":
                     var expression = ReadObject<ConditionExpr>(args["condition"], args.Label + "的 condition");
                     ValidateCondition(expression, args.Label + "的 condition", 0);
-                    ValidateBranch(args, "then", target, manual, depth);
-                    ValidateBranch(args, "else", target, manual, depth, optional: true);
+                    ValidateBranch(args, "then", scope, depth);
+                    ValidateBranch(args, "else", scope, depth, optional: true);
                     break;
                 case "sequence":
-                    ValidateBranch(args, "operations", target, manual, depth);
+                    ValidateBranch(args, "operations", scope, depth);
                     break;
                 case "markOnce":
                     args.String("key");
@@ -135,7 +137,7 @@ internal sealed partial class EffectValidation
                     args.String("resourceId");
                     args.Value("delta", int.MinValue);
                     if (args["target"].ValueKind != JsonValueKind.String)
-                        args.Target("target", target);
+                        args.Target("target", scope.Target);
                     else
                         args.Check("target", value => String(value) is "p1" or "p2" or "owner");
                     break;
@@ -146,25 +148,27 @@ internal sealed partial class EffectValidation
                     break;
                 case "test":
                     args.String("attribute");
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     args.Value("difficulty", 1);
-                    ValidateBranch(args, "onSuccess", target, manual, depth, optional: true);
-                    ValidateBranch(args, "onFailure", target, manual, depth, optional: true);
+                    ValidateBranch(args, "onSuccess", scope, depth, optional: true);
+                    ValidateBranch(args, "onFailure", scope, depth, optional: true);
                     break;
                 case "modifyCost":
                     args.String("costKind");
-                    args.Target("target", target);
+                    args.Target("target", scope.Target);
                     args.Value("delta", int.MinValue);
                     args.Value("limit", 0);
                     break;
                 default:
-                    Require(manual, $"{position}「{operation.Type}」未知，需设置 fallback: manual");
+                    if (ValidateExtendedOperation(operation.Type, args, scope, depth))
+                        break;
+                    Require(scope.Manual, $"{position}「{operation.Type}」未知，需设置 fallback: manual");
                     break;
             }
         }
     }
 
-    private void ValidateBranch(Arguments args, string field, TargetSpec? target, bool manual, int depth,
+    private void ValidateBranch(Arguments args, string field, OperationScope scope, int depth,
         bool optional = false)
     {
         if (optional && !args.Has(field))
@@ -180,7 +184,7 @@ internal sealed partial class EffectValidation
         {
             throw new InvalidDataException($"{label}的字段「{exception.Path}」类型无效", exception);
         }
-        ValidateOperations(operations, label, target, manual, depth + 1);
+        ValidateOperations(operations, label, scope, depth + 1);
     }
 
     private bool Die(JsonElement value) => String(value) is { } id && dice.Contains(id);

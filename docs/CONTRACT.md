@@ -169,36 +169,51 @@ type EffectDef = {
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
   timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" |
-    "round.status" | "round.end" | "mission.end" | "campaign.settle")[];
+    "round.status" | "round.end" | "mission.end" | "campaign.settle" |
+    "attack.beforeDeclare" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
+    "attack.resolve" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
+    "rest.after" | "mission.start" | "effect.activate" | "deploy.cost" | "card.draw")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
-  cost?: { type: string; amount: number };
+  cost?: { type: string; amount: number; actions?: number };
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   duration?: { type: string; amount?: number };
   limits?: { perRound?: number; perActivation?: number; perTask?: number; once?: boolean };
   visibility?: "owner" | "all" | "p1" | "p2";
   text?: string; textZh?: string; log?: string; logZh?: string;
   hint?: { text: string; textZh?: string };
-  fallback?: "choice" | "manual";
+  fallback?: "choice" | "manual"; fallbackReason?: string;
 };
 type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[];
   not?: ConditionExpr; ref?: string; operator?: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in";
   value?: unknown; tag?: string; phase?: string; round?: number; distance?: number;
   lineOfSight?: boolean; state?: string; seat?: Seat };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
-  "range" | "region" | "tag" | "random" | "playerChoice"; relation?: string;
-  seat?: Seat; tags?: string[]; range?: number; selector?: string; limit?: number };
+  "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
+  seat?: Seat; tags?: string[]; range?: number; selector?: string; anchor?: string; limit?: number;
+  objectKind?: "figure" | "hero" | "space" | "damageable"; includeSelf?: boolean; lineOfSight?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
 ```
 
 把 `effects` 写在 `package.json` 顶层。每条用 `source.kind` 和 `source.ref` 指向包内的定义。单位和卡牌用 `unit` 和 `card`，`ref` 写定义编号。同一来源的效果按数组顺序编号，错误会带来源和条数。效果编号全包唯一。
 
-`fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。带人工效果的内容包无法标记为规则完整。后续执行器接入后，省略日志文字时会使用通用中文日志。
+`fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。后续执行器接入后，省略日志文字时会使用通用中文日志。
+
+**第二批时点**
+
+- `attack.beforeDeclare` 在确认攻击声明前。 `attack.dicePool` 在掷攻击和防御骰前。 `attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。每项涌动能力用独立效果编号和 `cost.type: "surge"`，同次攻击默认每项只能选一次。花费属于同一次选择，结算时不再扣一次。
+- `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
+- `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
+- `mission.start` 在任务布置完毕后的开场窗口。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在确认部署费用前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
+- 本批时点开放给内容包导入。对应的运行时事件由各流程接入。
 
 **目标和条件**
 
 - `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags`，`region` 目标要填区域编号 `selector`。
+- `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
+- `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。 `includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
+- `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`counter` 只接收整数。
 - `tag` 需要 `tag`，`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref`。
@@ -237,6 +252,26 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限） |
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
+
+**第二批操作**
+
+| `type` | 参数 |
+|---|---|
+| `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力）、有符号 `delta`、`target`、`duration: {type}` |
+| `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
+| `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
+| `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
+| `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
+| `returnGroup` | `groupRef`（剧本部署组引用） |
+| `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |
+| `missionRoute` | `storybookId`（包内故事书）、`next?`（该书流程节点）、`forced?`（该书不重复的强制任务编号数组）。至少填一项路由 |
+
+- 属性修正针对属性上限或基础值，叠加后按具体属性规则计算。 `duration.type` 只能是 `attack`、`activation`、`round` 或 `task`。在本次攻击、本次激活、本轮或本任务结束时移除修正。适用的周期须在执行时存在。
+- 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
+- 遍历在子操作执行前取得符合条件的目标快照，按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。
+- 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。
+- 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。放置标记时只记账。
+- 任务路由只用于 `mission.end` 或 `campaign.settle`，写入本场任务的战役结算。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序插到下一节点前，任务逐一出队后恢复该路径。路由沿用第 11 节的故事书规则。
 
 ### 完整内容包导出
 
