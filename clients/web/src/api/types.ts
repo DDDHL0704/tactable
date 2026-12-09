@@ -411,4 +411,6 @@ export type ActionContext = {
   available: ActionOption[];
   waitingFor: Seat | null;
   choice?: ChoiceView | null;
+  /** 效果运行时发给控制方的提醒（如“需手动处理：……”），按 id 去重；只提醒，不挡操作。 */
+  notices?: { id: string; text: string }[] | null;
 };

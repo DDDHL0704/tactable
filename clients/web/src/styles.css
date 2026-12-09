@@ -4016,3 +4016,47 @@ button:disabled .deploy-cost {
 .board:has(.status-hud .choice-panel) > .board-dock {
   top: 140px;
 }
+
+/* 效果运行时的提醒：地图左上角、状态条下面一列淡色小条，不挡操作。待选区展开时一起往下让。 */
+.notices {
+  position: absolute;
+  top: 74px;
+  left: 14px;
+  z-index: 4;
+  max-width: min(420px, 45%);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
+}
+.board:has(.status-hud .choice-panel) > .notices {
+  top: 150px;
+}
+.notices li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--panel-2) 88%, transparent);
+  box-shadow: var(--plate), inset 3px 0 0 var(--line-2);
+  pointer-events: auto;
+}
+.notices li span {
+  flex: 1;
+}
+.notices li button {
+  padding: 0 6px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.hud-effects {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
