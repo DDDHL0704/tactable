@@ -29,6 +29,9 @@ public sealed record PreparationDeck(string Id, string Kind, string Currency, st
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? Prerequisites { get; init; }
 }
 
 public sealed record PreparationSupply(string[] CardIds, [property: JsonRequired] int CreditsPerCrate);

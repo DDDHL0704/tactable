@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
@@ -16,6 +19,7 @@ public sealed class CampaignAgendaTests
         await game.Setup();
         var adjusted = await game.Change(game.OfficerHttp, "adjust", new
         {
+            reason = "补记已发放的卡牌",
             addCards = new[] { new { cardDefId = "secret-agenda" }, new { cardDefId = "deployment-award" } }
         });
         var secretId = OwnedId(adjusted, "secret-agenda");
@@ -90,8 +94,8 @@ public sealed class CampaignAgendaTests
 
         var settled = await game.Settle(officer);
         game.Version = settled.CampaignVersion!.Value;
-        await game.Change(game.OfficerHttp, "finish");
         await game.Change(game.HeroHttp, "finish");
+        await game.Change(game.OfficerHttp, "finish");
         var nextId = await game.Open("next");
         await using var restarted = new TactableApp(app.DataPath);
         await using var returned = new TableSession(restarted, game.HeroId);
@@ -122,6 +126,13 @@ public sealed class CampaignAgendaTests
     public async Task AgendaTasksEnterFlowAndPreserveTheOriginalNextMission()
     {
         await using var app = new TactableApp();
+        var triggered = new List<(string MissionId, string AgendaCardId)>();
+        app.Services.GetRequiredService<RuleHooks>()
+            .Register(RuleTiming.MissionStart, RuleHookScope.Mission, 0, "test.agenda", (context, trigger) =>
+            {
+                var values = EffectRuntime.ReadWindow(context, trigger).Values!;
+                triggered.Add((values["mission.id"].GetString()!, values["agenda.ownedCardId"].GetString()!));
+            });
         using var game = new PreparationGame(app);
         await game.Setup();
         await using var officer = new TableSession(app, game.OfficerId);
@@ -132,8 +143,10 @@ public sealed class CampaignAgendaTests
         await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 4 }, game.Token);
         game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
 
+        await game.Change(game.HeroHttp, "finish");
         var manuallyAdded = await game.Change(game.OfficerHttp, "adjust", new
         {
+            reason = "补记已发放的卡牌",
             addCards = new[] { new { cardDefId = "side-agenda" } }
         });
         var sideId = OwnedId(manuallyAdded, "side-agenda");
@@ -157,14 +170,16 @@ public sealed class CampaignAgendaTests
         forcedId = OwnedId(bought, "forced-agenda");
         await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = forcedId });
         await game.Change(game.OfficerHttp, "finish");
-        await game.Change(game.HeroHttp, "finish");
         using var blocked = await game.TryOpen(game.HeroHttp, "extra");
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 
         var urgentId = await game.Open("urgent");
+        Assert.Equal(("urgent", forcedId), Assert.Single(triggered));
         await using var urgent = new TableSession(app, game.OfficerId);
         var urgentView = await urgent.Connect(urgentId, "守卫", game.Token);
         Assert.Equal(4, urgentView.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+        Assert.Equal(1, urgentView.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Contains(urgentView.Log, entry => entry.Text == "紧急调度生效");
         game.Version = (await game.Settle(urgent)).CampaignVersion!.Value;
         var afterUrgent = await game.Read(game.HeroHttp);
         Assert.DoesNotContain(forcedId, afterUrgent["ownedCards"]!.ToJsonString());
@@ -174,6 +189,7 @@ public sealed class CampaignAgendaTests
         using var wrongChooser = await game.TryOpen(game.OfficerHttp, "extra");
         Assert.Equal(HttpStatusCode.Forbidden, wrongChooser.StatusCode);
         var extraId = await game.Open("extra", game.HeroHttp);
+        Assert.Equal(new[] { ("urgent", forcedId), ("extra", sideId) }, triggered);
         await using var extra = new TableSession(app, game.OfficerId);
         await extra.Connect(extraId, "守卫", game.Token);
         game.Version = (await game.Settle(extra)).CampaignVersion!.Value;
@@ -232,6 +248,12 @@ public sealed class CampaignAgendaTests
             var missions = book["missions"]!.AsArray();
             missions.Add(JsonNode.Parse("""{"id":"extra","scenarioId":"supplies","kind":"side"}"""));
             missions.Add(JsonNode.Parse("""{"id":"urgent","scenarioId":"supplies","kind":"forced"}"""));
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"urgent-opening","schemaVersion":1,"source":{"kind":"mission","ref":"urgent"},
+                  "mode":"triggered","timing":["mission.start"],
+                  "conditions":{"type":"compare","ref":"agenda.cardDefId","operator":"eq","value":"forced-agenda"},
+                  "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}],"logZh":"紧急调度生效"}]
+                """);
             package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = new JsonArray();
             using var imported = await StoryDataTests.Import(OfficerHttp, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(Token));

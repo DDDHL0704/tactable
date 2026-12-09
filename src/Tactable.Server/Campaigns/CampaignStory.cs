@@ -45,6 +45,10 @@ internal sealed record CampaignStory(
         && step.MissionId != missionId && step.MissionIds?.Contains(missionId) != true
         && AgendaSides.Any(task => task.MissionId == missionId);
 
+    public string? AgendaCardForMission(string missionId) =>
+        Forced.FirstOrDefault(mission => mission.MissionId == missionId)?.AgendaCardId
+        ?? AgendaSides.FirstOrDefault(mission => mission.MissionId == missionId)?.OwnedCardId;
+
     public CampaignStory RemoveAgendaMission(string ownedCardId) => this with
     {
         Forced = Forced.Where(task => task.AgendaCardId != ownedCardId).ToArray(),
@@ -199,8 +203,8 @@ internal sealed record CampaignStoryView(
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
-            Choice = branch?.View(seat),
-            WaitingFor = branch is not null && branch.Seat != seat ? branch.Seat : null,
+            Choice = PreparationRules.AgendaChoice(campaign, seat) ?? branch?.View(seat),
+            WaitingFor = campaign.Preparation?.Round?.CurrentSeat ?? (branch?.Seat != seat ? branch?.Seat : null),
             ForcedQueue = story.Forced.Length > 0 ? story.Forced.Select(mission => mission.MissionId).ToArray() : null,
             Epilogue = story.Epilogue ?? lastRoute?.Route?.Epilogue,
             NextKind = campaign.ActiveRoomId is not null ? null : story.Finished ? "epilogue"

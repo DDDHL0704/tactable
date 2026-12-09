@@ -82,6 +82,9 @@ internal static class CampaignEndpoints
             var player = Player(http);
             var campaign = store.Get(id, player) ?? throw new CampaignException(StatusCodes.Status404NotFound, "找不到战役存档");
             CampaignStore.CheckVersion(campaign, request.Version, player);
+            if (request.ChoiceId?.StartsWith("agenda:", StringComparison.Ordinal) == true)
+                return Prepare(id, http, store, request.Version, "preparation.agenda-choice",
+                    (current, seat) => PreparationRules.ChooseAgenda(current, seat, request));
             if (campaign.Story?.PendingBranch(campaign) is not { } branch || branch.Id != request.ChoiceId)
                 throw new CampaignException(StatusCodes.Status409Conflict, "选关待选已过期，请刷新战役");
             if (campaign.Story.SeatOf(player) != branch.Seat)

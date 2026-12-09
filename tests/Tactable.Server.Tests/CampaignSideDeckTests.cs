@@ -57,7 +57,7 @@ public sealed class CampaignSideDeckTests
         using var wrongSeat = await game.TryOpen(game.Officer, revealed[0]);
         Assert.Equal(HttpStatusCode.Forbidden, wrongSeat.StatusCode);
 
-        var adjusted = await game.Post(game.Officer, "adjust", new { addCards = new[] { new { cardDefId = "side-agenda" } } });
+        var adjusted = await game.Post(game.Officer, "adjust", new { reason = "补记已发放的卡牌", addCards = new[] { new { cardDefId = "side-agenda" } } });
         var agendaId = (string)adjusted["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == "side-agenda")!["id"]!;
         var agenda = await game.Post(game.Officer, "resolve-agenda", new { ownedCardId = agendaId });
         Assert.Contains("agenda-side", Ids(agenda["story"]!["next"]!));
