@@ -13,7 +13,7 @@ internal sealed partial class EffectValidation
         RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDicePool, RuleTiming.AttackSurgeSpend,
         RuleTiming.AttackSurgeResolve, RuleTiming.AttackResolve, RuleTiming.DefenseResolve,
         RuleTiming.FigureBeforeDefeat, RuleTiming.InteractAfter, RuleTiming.RestAfter,
-        RuleTiming.MissionStart, RuleTiming.EffectActivate, RuleTiming.DeployCost];
+        RuleTiming.MissionStart, RuleTiming.EffectActivate, RuleTiming.DeployCost, RuleTiming.CardDraw];
     private static readonly HashSet<string> TargetKinds = [
         "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice", "context"];
     private static readonly HashSet<string> Relations = ["self", "ally", "enemy", "any"];
@@ -85,7 +85,8 @@ internal sealed partial class EffectValidation
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
             $"{label}的 limits 次数必须大于 0");
         if (effect.Cost is { } cost)
-            Require(Text(cost.Type) && cost.Amount >= 0, $"{label}的 cost 需要费用类型和非负整数");
+            Require(Text(cost.Type) && cost.Amount >= 0 && cost.Actions is null or > 0,
+                $"{label}的 cost 需要费用类型和非负整数，附加行动数必须大于 0");
         if (effect.Duration is { } duration)
             ValidateDuration(duration, $"{label}的 duration");
         if (effect.Choices is { } choices)
@@ -132,6 +133,8 @@ internal sealed partial class EffectValidation
         Require(target.Kind != "tag" || target.Tags is not null, $"{label}缺少 tags");
         Require(target.Kind is not ("region" or "context") || Text(target.Selector), $"{label}缺少 selector");
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
+        Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable",
+            $"{label}的 objectKind 无效");
     }
 
     private static void ValidateCondition(ConditionExpr? expression, string label, int depth)

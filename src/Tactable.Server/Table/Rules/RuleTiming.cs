@@ -27,6 +27,7 @@ internal static class RuleTiming
     public const string MissionStart = "mission.start";
     public const string EffectActivate = "effect.activate";
     public const string DeployCost = "deploy.cost";
+    public const string CardDraw = "card.draw";
 
     private static readonly HashSet<string> Names = [
         RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,

@@ -113,7 +113,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         effect["timing"] = JsonNode.Parse("""
             ["attack.beforeDeclare","attack.dicePool","attack.surgeSpend","attack.surgeResolve",
              "attack.resolve","defense.resolve","figure.beforeDefeat","interact.after",
-             "rest.after","mission.start","effect.activate","deploy.cost"]
+             "rest.after","mission.start","effect.activate","deploy.cost","card.draw"]
             """);
         effect["fallbackReason"] = "等候玩家确认补给箱位置";
         package["effects"] = new JsonArray(effect);
@@ -144,6 +144,9 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     [InlineData("timing", """["after"]""", "时点")]
     [InlineData("timing", """[5]""", "timing")]
     [InlineData("target", """{"kind":"range","range":-1}""", "range")]
+    [InlineData("target", """{"kind":"range","range":1,"objectKind":"unknown"}""", "objectKind")]
+    [InlineData("target", """{"kind":"range","range":1,"includeSelf":1}""", "target")]
+    [InlineData("cost", """{"type":"strain","amount":2,"actions":0}""", "cost")]
     [InlineData("target", """{"kind":"range","range":"1"}""", "range")]
     [InlineData("target", """{"kind":"self","tags":[null]}""", "tags")]
     [InlineData("conditions", """{"type":"all","all":[null]}""", "条件对象")]

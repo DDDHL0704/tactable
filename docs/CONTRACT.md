@@ -172,11 +172,11 @@ type EffectDef = {
     "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "attack.beforeDeclare" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
-    "rest.after" | "mission.start" | "effect.activate" | "deploy.cost")[];
+    "rest.after" | "mission.start" | "effect.activate" | "deploy.cost" | "card.draw")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
-  cost?: { type: string; amount: number };
+  cost?: { type: string; amount: number; actions?: number };
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   duration?: { type: string; amount?: number };
   limits?: { perRound?: number; perActivation?: number; perTask?: number; once?: boolean };
@@ -191,7 +191,8 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
   lineOfSight?: boolean; state?: string; seat?: Seat };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
-  seat?: Seat; tags?: string[]; range?: number; selector?: string; anchor?: string; limit?: number };
+  seat?: Seat; tags?: string[]; range?: number; selector?: string; anchor?: string; limit?: number;
+  objectKind?: "figure" | "hero" | "space" | "damageable"; includeSelf?: boolean; lineOfSight?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
 ```
 
@@ -202,15 +203,17 @@ type EffectOp = { type: string; [key: string]: unknown };
 **第二批时点**
 
 - `attack.beforeDeclare` 在确认攻击声明前。 `attack.dicePool` 在掷攻击和防御骰前。 `attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。
-- `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在计算命中和伤害后、写入本次攻击结果前。需要等整次攻击结束的效果使用已有的 `attack.after`。
+- `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。需要等整次攻击结束的效果使用已有的 `attack.after`。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
-- `mission.start` 在任务布置完毕后的开场窗口。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在确认部署费用前。
+- `mission.start` 在任务布置完毕后的开场窗口。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在确认部署费用前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
 - 本批时点开放给内容包导入。对应的运行时事件由各流程接入。
 
 **目标和条件**
 
 - `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags`，`region` 目标要填区域编号 `selector`。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
+- `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。 `includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
+- `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`counter` 只接收整数。
 - `tag` 需要 `tag`，`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref`。
@@ -264,7 +267,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `missionRoute` | `storybookId`（包内故事书）、`next?`（该书流程节点）、`forced?`（该书不重复的强制任务编号数组）。至少填一项路由 |
 
 - 属性修正针对属性上限或基础值，叠加后按具体属性规则计算。 `duration.type` 只能是 `attack`、`activation`、`round` 或 `task`。在本次攻击、本次激活、本轮或本任务结束时移除修正。适用的周期须在执行时存在。
-- 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。
+- 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
 - 遍历在子操作执行前取得符合条件的目标快照，按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。
 - 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个未消耗标记给 `target`。目标及转出方须是可激活对象，转出方必须持有可用标记。放置标记时只记账。
