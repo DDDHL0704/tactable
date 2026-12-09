@@ -30,6 +30,16 @@ internal readonly struct OperationInput(JsonElement data)
         return result;
     }
 
+    public long? OptionalLong(string key)
+    {
+        var value = Property(key);
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return null;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var result))
+            throw Missing(key);
+        return result;
+    }
+
     public bool Bool(string key) => OptionalBool(key) ?? throw Missing(key);
 
     public bool? OptionalBool(string key) => Property(key).ValueKind switch

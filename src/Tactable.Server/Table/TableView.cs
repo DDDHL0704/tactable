@@ -20,6 +20,8 @@ public sealed record TableView(
 {
     public string Phase { get; init; } = BoardState.ActivationPhase;
     public string? ActivationTurn { get; init; }
+    public ActionContext Action { get; init; } = new(BoardState.ActivationPhase, null, null, null, null,
+        0, 0, 0, 0, [], null, null);
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StatusDeploymentView? StatusDeployment { get; init; }
@@ -42,9 +44,26 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     internal string ActivationCount => $"{Label} 激活 {ActivationsUsed}/{ActivationTokens}";
 }
 
-public sealed record ActivationView(string GroupId, string Seat, string? FigureId, int ActionsLeft, string[] DoneFigureIds);
+public sealed record ActivationView(string GroupId, string Seat, string? FigureId, int ActionsLeft, string[] DoneFigureIds)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; init; }
+}
 public sealed record PendingDefeatView(string FigureId);
 public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds);
+public sealed record ActionContext(
+    string Phase, string? ActiveSeat, string? ActivationId, string? GroupId, string? FigureId,
+    int ActionIndex, int ActionsLeft, int MovementPoints, int StrainMoveUses,
+    ActionOptionView[] Available, string? WaitingFor, ChoiceView? Choice);
+public sealed record ActionOptionView(
+    string Id, string Type, string Label, bool Enabled, string? Reason = null,
+    string[]? TargetIds = null, int[][]? CellOptions = null);
+public sealed record ChoiceView(int OptionCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Prompt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChoiceOptionView[]? Options = null);
+public sealed record ChoiceOptionView(string Id, string Label);
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
     int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated)
@@ -90,6 +109,9 @@ public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhaus
 public sealed record TrackerView(string Id, string Name, string? Owner, int Value);
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BatchId { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Audience { get; init; }
 }
