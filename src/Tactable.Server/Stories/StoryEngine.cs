@@ -88,7 +88,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         return true;
     }
 
-    public static RoomState Initialize(RoomState room, Campaign campaign)
+    public static RoomState Initialize(RoomState room, Campaign campaign, RuleHooks hooks)
     {
         var flow = campaign.Story!;
         var board = room.Board with
@@ -100,19 +100,18 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             board.Story!.Opening = flow.Book.Opening?.Text;
         CampaignCards.Initialize(board, campaign);
         var engine = new StoryEngine(room, board, 0, () => campaign);
-        var hooks = new RuleHooks();
-        StoryBatch.Register(hooks);
         var batch = new RuleBatch(RoomState.NewId());
         var rules = new RuleBatchContext(room, board, "p1", engine, hooks, batch);
         engine.Setup(campaign);
         rules.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
         rules.Drain();
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
-        var log = engine.Logs.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
+        StoryLog[] entries = [.. engine.Logs, .. rules.Logs];
+        var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
             Audience = entry.Audience
         }).ToList();
-        return room with { Log = log, InitialStoryLogs = engine.Logs.ToArray() };
+        return room with { Log = log, InitialStoryLogs = entries };
     }
 
     private void Setup(Campaign campaign)

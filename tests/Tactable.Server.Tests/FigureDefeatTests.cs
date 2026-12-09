@@ -131,11 +131,18 @@ public sealed class FigureDefeatTests
         await officer.Apply(new { type = "figure.adjust", figureId = second.Id, damage = bonus ? 18 : 8 }, token);
         var ended = await heroes.Apply(new { type = "figure.defeatConfirm", figureId = second.Id }, token);
         Assert.Contains(ended.Story!.Events, entry => entry.Id == "all-wounded");
-        var preview = ended.Story.Result!.RewardPreview!;
+        var choice = Assert.IsType<ChoiceView>(ended.Action.Choice);
+        Assert.Equal("campaign.reward", choice.Kind);
+        var selected = await heroes.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, seq = ended.Seq,
+            requestId = "reward-scout", optionId = "hero:scout"
+        }, token);
+        var preview = selected.Story!.Result!.RewardPreview!;
+        Assert.Equal("scout", Assert.Single(preview.CardGrants!).HeroId);
         await heroes.Apply(new
         {
-            type = "campaign.settle", campaignVersion = ended.CampaignVersion, sides = preview.Sides,
-            cardRecipients = new[] { new { grantId = Assert.Single(preview.CardGrants!).Id, heroId = "scout" } }
+            type = "campaign.settle", campaignVersion = selected.CampaignVersion, sides = preview.Sides
         }, token);
         var campaign = (await http.GetFromJsonAsync<JsonObject>($"/api/campaigns/{campaignId}", token))!;
         Assert.Equal(2, campaign["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"
