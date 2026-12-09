@@ -9,13 +9,16 @@ namespace Tactable.Server.Table;
 internal sealed record SeatState(string Label, Guid? PlayerId = null, string? Nickname = null);
 internal sealed record ZoneState(string Id, string? Owner, string Kind, string Name, string Visibility, List<CardView> Cards)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Disabled { get; init; }
+
     public ZoneView View(string? seat)
     {
         var visible = Visibility == "all" || (Visibility == "owner" && seat is not null && seat == Owner);
         var cards = Cards.Where(card => card.SecretOwner is null || card.SecretOwner == seat)
-            .Select((card, index) => visible ? card with { SecretOwner = null } : new CardView(index.ToString(), null, false, false))
+            .Select((card, index) => visible ? card with { SecretOwner = null, HeroId = null } : new CardView(index.ToString(), null, false, false))
             .ToArray();
-        return new(Id, Owner, Kind, Name, Visibility, cards.Length, cards);
+        return new(Id, Owner, Kind, Name, Visibility, cards.Length, cards) { Disabled = Disabled };
     }
 }
 
@@ -73,10 +76,11 @@ internal sealed record RoomState(
             ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
+        var pending = figures.FirstOrDefault(figure => BoardActions.CanConfirmDefeat(figure, Package));
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures, tokens,
             Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
-            CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation) { Phase = Board.Phase };
+            CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id)) { Phase = Board.Phase };
     }
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>

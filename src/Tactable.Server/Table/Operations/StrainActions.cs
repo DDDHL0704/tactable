@@ -11,6 +11,9 @@ internal sealed partial class BoardActions
         if (!StoryVisibility.CanSeeFigure(board, figure.Id, seat))
             throw new OperationError("找不到棋子");
 
+        if (figure.IsWithdrawn)
+            throw new OperationError("英雄已退出任务");
+
         var mode = rest ? "recover" : input.Text("mode");
         var endurance = HeroEndurance(figure);
         if (rest)
@@ -72,6 +75,7 @@ internal sealed partial class BoardActions
             || board.Story is { } story && !story.HeroGroups.Contains(figure.GroupId))
             return null;
 
-        return room.Package.Units.Single(unit => unit.Id == figure.UnitDefId).Strain;
+        var unit = room.Package.Units.Single(unit => unit.Id == figure.UnitDefId);
+        return (figure.IsWounded ? unit.Wounded?.Strain : null) ?? unit.Strain;
     }
 }

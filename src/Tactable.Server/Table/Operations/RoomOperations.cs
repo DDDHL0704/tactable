@@ -202,7 +202,7 @@ internal sealed partial class RoomService
         string? audience = null;
         if (type is "group.remove" or "group.setActivated" or "group.setActivationTokens" or "activation.start" && !StoryVisibility.CanSeeGroup(board, input.Text("groupId"), null))
             audience = "p1";
-        if (type is "figure.move" or "figure.adjust" or "figure.strain" or "figure.rest" or "figure.defeat" or "figure.restore"
+        if (type is "figure.move" or "figure.adjust" or "figure.strain" or "figure.rest" or "figure.defeat" or "figure.defeatConfirm" or "figure.restore"
             && !StoryVisibility.CanSeeFigure(board, input.Text("figureId"), null))
             audience = "p1";
         if (type == "attack.roll")
