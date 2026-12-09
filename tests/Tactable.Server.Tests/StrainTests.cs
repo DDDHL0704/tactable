@@ -36,7 +36,7 @@ public sealed class StrainTests
         Check(await hero.Apply(new { type = "undo" }, token), strain: 4, damage: 2);
 
         await hero.Apply(new { type = "figure.adjust", figureId, strain = -2, damage = 1 }, token);
-        await hero.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
+        await hero.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置测试棋子" }, token);
         view = await hero.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
         Assert.Equal(figureId, view.Activation?.FigureId);
         var otherHeroId = view.Figures.First(item => item.Owner == "p2" && item.GroupId != figure.GroupId).Id;

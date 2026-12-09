@@ -77,7 +77,7 @@ public sealed class StorySampleTests
             Assert.Equal(joined.Tokens, undone.Tokens);
             Assert.Equal(joined.Groups.Count, undone.Groups.Count);
             Assert.Empty(undone.Story!.Events);
-            await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 1 }, token);
+            await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 1, reason = "复现剧本站位" }, token);
             var blocked = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
             var officerBlocked = await officer.View(view => view.Seq == blocked.Seq, token);
             var waiting = Assert.Single(officerBlocked.Figures, figure => figure.UnitDefId == "heavy");
@@ -103,7 +103,7 @@ public sealed class StorySampleTests
             Assert.DoesNotContain(signaled.Story!.Objectives, item => item.Id == "relay");
             var crate = Assert.Single(signaled.Tokens);
             await hero.Apply(new { type = "token.remove", tokenId = crate.Id, reason = "claimed" }, token);
-            var ended = await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 6, y = 3 }, token);
+            var ended = await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 6, y = 3, reason = "复现剧本站位" }, token);
             Assert.Equal("recovered", ended.Story?.Result?.Id);
             var experience = ended.Story!.Result!.RewardPreview!.Sides.P2.Values;
             Assert.Equal(2, experience.Length);

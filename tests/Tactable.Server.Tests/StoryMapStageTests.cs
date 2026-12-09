@@ -149,8 +149,8 @@ public sealed class StoryMapStageTests
         Assert.EndsWith($"移动 {group.Figures.Single(figure => figure.Id == wide).Label} 到第 2 行第 7 列",
             wideMoved.Log[^1].Text);
         await officer.Apply(new { type = "figure.adjust", figureId = wide, damage = 2 }, cancellation);
-        await officer.Apply(new { type = "figure.move", figureId = figures[0], x = 1, y = 2 }, cancellation);
-        var before = await officer.Apply(new { type = "figure.move", figureId = figures[1], x = 11, y = 7 }, cancellation);
+        await officer.Apply(new { type = "figure.move", figureId = figures[0], x = 1, y = 2, reason = "布置换图前棋子" }, cancellation);
+        var before = await officer.Apply(new { type = "figure.move", figureId = figures[1], x = 11, y = 7, reason = "布置换图前棋子" }, cancellation);
 
         async Task Reject(string error, object op)
         {
