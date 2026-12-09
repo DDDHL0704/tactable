@@ -90,6 +90,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 name, mods.Sum(mod => mod.Health ?? 0), mods.Any(mod => mod.Activation == "extra") ? 2 : 1);
             rotating |= mods.Any(mod => mod.Activation == "rotatingExtra");
             state.HeroGroups.Add(group.Id);
+            if (story.Book.Preparation?.Supply is not null)
+                board.Groups[^1] = group with { HeroId = hero.Id };
             logs.Add(PlaceGroup(group, heroCells, "英雄方部署区"));
         }
 
@@ -176,6 +178,30 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var label = token.FaceUp ? token.Label : "暗面标记";
         Check();
         return $"{figure.Label} 与 {label} 互动";
+    }
+
+    public string ClaimSupplyCrate(string tokenId, string figureId, string seat)
+    {
+        if (seat != "p2")
+            throw new OperationError("仅英雄方可领取补给箱");
+        if (!board.Zones.Any(zone => zone.Id == CampaignSupply.ZoneId))
+            throw new OperationError("此任务未配置补给牌堆");
+        var token = StoryVisibility.RequireToken(board, tokenId, seat);
+        if (!CampaignSupply.IsCrate(room.Package, token))
+            throw new OperationError("请选择补给箱");
+        var figure = board.Figures.Find(item => item.Id == figureId && item.Owner == seat && IsDeployed(item));
+        var group = board.Groups.Find(item => item.Id == figure?.GroupId);
+        if (group?.HeroId is not { } heroId)
+            throw new OperationError("请选择在场的英雄");
+
+        var card = CampaignSupply.Draw(board, heroId);
+        board.Tokens.Remove(token);
+        board.ClaimedSupplyCrates++;
+        interacted = tokenId;
+        interactionSeat = seat;
+        AfterOperation(room.Board, seat, tokenId, "claimed");
+        var definition = room.Package.Cards.Single(item => item.Id == card.DefId);
+        return $"{group.Label} 领取补给箱，抽到「{ContentName.Display(definition.Name, definition.NameZh)}」";
     }
 
     public string ToggleDoor(string id)

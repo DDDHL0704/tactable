@@ -12,6 +12,7 @@ internal static class CampaignCards
         if (campaign.Preparation is null)
             return;
         var story = campaign.Story!;
+        CampaignSupply.Initialize(board, story.Book.Preparation?.Supply);
         foreach (var hero in story.Heroes)
             board.Zones.Add(new($"p2-hero-{hero.Id}", "p2", "play", ContentName.Display(hero.Name, hero.NameZh), "all", []));
         foreach (var owned in campaign.OwnedCards)

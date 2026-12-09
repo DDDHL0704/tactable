@@ -20,6 +20,9 @@ public sealed record TableView(
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);
 public sealed record GroupView(string Id, string Owner, string UnitDefId, string Label, bool Activated, string[] FigureIds)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeroId { get; init; }
+
     public int ActivationTokens { get; init; } = 1;
 
     // 较早的房间快照只存了布尔值。
@@ -43,6 +46,9 @@ public sealed record TokenView(
     string Id, string? DefId, string Label, string? Color, int X, int Y, bool FaceUp, string? Owner)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Kind { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Health { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Damage { get; init; }
@@ -54,6 +60,9 @@ public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhaus
     public string? OwnedCardId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SecretOwner { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Supply { get; init; }
 }
 public sealed record TrackerView(string Id, string Name, string? Owner, int Value);
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)

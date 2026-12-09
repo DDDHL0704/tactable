@@ -30,6 +30,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public List<FigureView> Figures { get; init; } = [];
     public List<TokenView> Tokens { get; init; } = [];
     public List<ZoneState> Zones { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ClaimedSupplyCrates { get; set; }
     public List<TrackerView> Trackers { get; init; } = [];
     public List<RollView> Rolls { get; init; } = [];
     public Dictionary<string, DoorObject> DoorObjects { get; init; } = [];
@@ -58,7 +60,7 @@ internal sealed record RoomState(
     public TableView View(Guid player, HashSet<Guid> connected)
     {
         var seat = SeatOf(player);
-        IReadOnlyList<TokenView> tokens = Board.Story is null ? Board.Tokens : StoryVisibility.Tokens(Board, seat);
+        IReadOnlyList<TokenView> tokens = Board.Story is null ? Board.Tokens : StoryVisibility.Tokens(this, seat);
         var log = Board.Story is null ? Log : StoryVisibility.Log(this, seat);
         var hasUnrevealedReserves = seat != "p1" && Board.Story?.UnrevealedReserveGroups.Count > 0;
         IReadOnlyList<GroupView> groups = hasUnrevealedReserves

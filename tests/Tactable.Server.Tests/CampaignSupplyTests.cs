@@ -1,0 +1,264 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Tactable.Server.Campaigns;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class CampaignSupplyTests
+{
+    [Fact]
+    public async Task ClaimIsPublicBelongsToOneHeroAndCanBeUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open();
+        var officerStart = game.OfficerStart!;
+        AssertHiddenDeck(start, 1);
+        AssertHiddenDeck(officerStart, 1);
+        var crate = start.Tokens[0];
+        Assert.Equal("crate", crate.Kind);
+        Assert.Null(crate.DefId);
+        var scout = Hero(start, "scout");
+        var guard = officerStart.Figures.First(figure => figure.Owner == "p1");
+        var claim = new { type = "token.claimSupply", tokenId = crate.Id, figureId = scout.Id };
+        Assert.False((await game.Officer.Do(claim, token)).Ok);
+        Assert.False((await game.Hero.Do(claim with { figureId = guard.Id }, token)).Ok);
+        Assert.False((await game.Hero.Do(claim with { tokenId = start.Tokens[2].Id }, token)).Ok);
+        Assert.False((await game.Hero.Do(new { type = "card.draw", fromZoneId = "supply-deck", toZoneId = "p2-play", count = 1 }, token)).Ok);
+
+        var claimed = await game.Hero.Apply(claim, token);
+        var publicView = await game.Officer.View(view => view.Seq == claimed.Seq, token);
+        Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
+        AssertHiddenDeck(claimed, 0);
+        var drawn = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
+        Assert.Equal("field-kit", drawn.DefId);
+        Assert.True(drawn.FaceUp);
+        Assert.Contains(drawn, HeroZone(publicView).Cards);
+        Assert.Contains(publicView.Log, entry => entry.Text.Contains("巡线员 领取补给箱，抽到「急修包」"));
+        Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
+
+        Assert.False((await game.Hero.Do(claim, token)).Ok);
+        var empty = await game.Hero.Do(claim with { tokenId = start.Tokens[1].Id }, token);
+        Assert.False(empty.Ok);
+        Assert.Equal("补给牌已抽完", empty.Error);
+        Assert.False((await game.Hero.Do(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-hero-hero-2" }, token)).Ok);
+        Assert.False((await game.Hero.Do(new { type = "card.draw", fromZoneId = "p2-hero-scout", toZoneId = "p2-hero-hero-2", count = HeroZone(claimed).Cards.Length }, token)).Ok);
+        Assert.False((await game.Officer.Do(new { type = "card.removeInstance", cardId = drawn.Id }, token)).Ok);
+
+        var restored = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(claimed.Seq + 1, restored.Seq);
+        AssertHiddenDeck(restored, 1);
+        Assert.Equal(start.Tokens, restored.Tokens);
+        Assert.DoesNotContain(HeroZone(restored).Cards, card => card.Supply == true);
+        Assert.Equal(0, restored.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        var replayed = await game.Hero.Apply(claim, token);
+        Assert.Contains(drawn, HeroZone(replayed).Cards);
+        var discarded = await game.Hero.Apply(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-discard" }, token);
+        Assert.Contains(drawn, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+    }
+
+    [Theory]
+    [InlineData(null, 50)]
+    [InlineData(0, 0)]
+    [InlineData(125, 125)]
+    public async Task SettlementPostsEditableCrateCreditsOnceAndReturnsUsedCard(int? overrideAmount, int finalAmount)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open();
+        var claim = new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id };
+        var claimed = await game.Hero.Apply(claim, token);
+        var card = Assert.Single(HeroZone(claimed).Cards, item => item.Supply == true);
+        await game.Hero.Apply(new { type = "card.removeInstance", cardId = card.Id }, token);
+
+        var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        var grant = Assert.Single(preview.ResourceGrants!, row => row.Editable);
+        Assert.Equal(("supply-crates", "credits", "p2", 50, "补给箱"), (grant.Id, grant.Resource, grant.Seat, grant.Amount, grant.Label));
+        Assert.Equal(325, Credits(preview.Sides));
+        var version = ended.CampaignVersion!.Value;
+        var invalid = await game.Hero.Do(new
+        {
+            type = "campaign.settle", campaignVersion = version, sides = preview.Sides,
+            resourceAmounts = new[] { new { grantId = grant.Id, amount = -1 } }
+        }, token);
+        Assert.False(invalid.Ok);
+        Assert.Equal(75, SavedCredits(await game.Load()));
+
+        var settlement = new
+        {
+            type = "campaign.settle", campaignVersion = version, sides = preview.Sides,
+            resourceAmounts = overrideAmount is { } amount ? new[] { new { grantId = grant.Id, amount } } : null
+        };
+        var settled = await game.Hero.Apply(settlement, token);
+        AssertHiddenDeck(settled, 1);
+        Assert.All(settled.Zones, zone => Assert.DoesNotContain(zone.Cards, item => item.Supply == true));
+        Assert.False((await game.Hero.Do(settlement with { campaignVersion = settled.CampaignVersion!.Value }, token)).Ok);
+        var saved = await game.Load();
+        Assert.Equal(275 + finalAmount, SavedCredits(saved));
+        Assert.DoesNotContain(saved["ownedCards"]!.AsArray(), item => (string?)item!["cardDefId"] == "field-kit");
+        var task = Assert.Single(saved["tasks"]!.AsArray())!;
+        var savedGrant = Assert.Single(task["rewardPreview"]!["resourceGrants"]!.AsArray(), row => (string?)row!["id"] == grant.Id);
+        Assert.Equal(finalAmount, (int)savedGrant!["amount"]!);
+    }
+
+    [Fact]
+    public async Task UnconfiguredBookKeepsManualClaimAndNormalCredits()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        await game.Open(configured: false);
+        var start = await game.ReconnectHero();
+        Assert.DoesNotContain(start.Zones, zone => zone.Id == "supply-deck");
+        Assert.All(start.Groups, group => Assert.Null(group.HeroId));
+        var crate = start.Tokens[0].Id;
+        Assert.False((await game.Hero.Do(new
+        {
+            type = "token.claimSupply", tokenId = crate, figureId = start.Figures.First(figure => figure.Owner == "p2").Id
+        }, token)).Ok);
+        await game.Hero.Apply(new { type = "token.remove", tokenId = crate, reason = "claimed" }, token);
+        var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.DoesNotContain(preview.ResourceGrants!, row => row.Editable);
+        Assert.Equal(275, Credits(preview.Sides));
+        await game.Hero.Apply(new { type = "campaign.settle", campaignVersion = ended.CampaignVersion, sides = preview.Sides }, token);
+        Assert.Equal(275, SavedCredits(await game.Load()));
+    }
+
+    [Fact]
+    public async Task UndoBeforeEndingProducesZeroEditableCrateCredits()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open();
+        await game.Hero.Apply(new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = Hero(start, "scout").Id }, token);
+        await game.Hero.Apply(new { type = "undo" }, token);
+        var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(0, Assert.Single(preview.ResourceGrants!, row => row.Editable).Amount);
+        Assert.Equal(275, Credits(preview.Sides));
+    }
+
+    private static ZoneView HeroZone(TableView view) => view.Zones.Single(zone => zone.Id == "p2-hero-scout");
+
+    private static FigureView Hero(TableView view, string heroId) =>
+        view.Figures.Single(figure => figure.GroupId == view.Groups.Single(group => group.HeroId == heroId).Id);
+
+    private static void AssertHiddenDeck(TableView view, int count)
+    {
+        var deck = view.Zones.Single(zone => zone.Id == "supply-deck");
+        Assert.Equal("none", deck.Visibility);
+        Assert.Null(deck.Owner);
+        Assert.Equal(count, deck.Count);
+        Assert.Equal(count, deck.Cards.Length);
+        Assert.All(deck.Cards, card =>
+        {
+            Assert.Null(card.DefId);
+            Assert.False(card.FaceUp);
+        });
+    }
+
+    private static double Credits(CampaignSides sides) => sides.P2.Values.Single(value => value.Resource == "credits").Value;
+
+    private static double SavedCredits(JsonObject campaign) => (double)campaign["sides"]!["p2"]!["values"]!.AsArray()
+        .Single(row => (string?)row!["resource"] == "credits")!["value"]!;
+
+    private sealed class SupplyGame(CancellationToken token) : IAsyncDisposable
+    {
+        private readonly TactableApp app = new();
+        private HttpClient? http;
+        private TactableApp? restarted;
+        private string path = "";
+        private string roomId = "";
+        public TableSession Officer { get; private set; } = null!;
+        public TableSession Hero { get; private set; } = null!;
+        public TableView? OfficerStart { get; private set; }
+
+        public async Task<TableView> Open(bool configured = true)
+        {
+            Officer = new TableSession(app);
+            Hero = new TableSession(app);
+            http = app.CreateClient();
+            http.DefaultRequestHeaders.Add("X-Player-Id", Officer.PlayerId);
+            var package = await CampaignPreparationTests.PreparationPackage(http);
+            if (configured)
+            {
+                package["tokens"]![0]!["kind"] = "crate";
+                package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"field-kit","name":"急修包","deck":"补给","side":"p2"}"""));
+                package["storybooks"]![0]!["preparation"]!["supply"] =
+                    JsonNode.Parse("""{"cardIds":["field-kit"],"creditsPerCrate":50}""");
+            }
+            var scenario = package["scenarios"]![0]!;
+            scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"beacon","x":6,"y":2}"""));
+            var script = scenario["script"]!;
+            script["setup"]!["groups"]![0]!["reserve"] = false;
+            script["setup"]!["groups"]![0]!["regionId"] = "depot";
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+            script["events"] = JsonNode.Parse("""
+                [{"id":"collected","name":"补给入手",
+                  "when":{"type":"all","conditions":[
+                    {"type":"token","refs":["crate"],"state":"interacted","seat":"p2"},
+                    {"type":"token","refs":["crate"],"state":"removed","seat":"p2","reason":"claimed"}]},
+                  "actions":[{"type":"tracker.adjust","id":"threat","delta":2}]}]
+                """);
+            script["results"]![0]!["rewards"] =
+                JsonNode.Parse("""[{"seat":"p2","kind":"value","resource":"credits","name":"信用点","amount":200}]""");
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+            var empty = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+            using var created = await http.PostAsJsonAsync("/api/campaigns", new
+            {
+                name = "巡查记账", packageId = "story-test", storybookId = "depot", seat = "p1",
+                sides = new { p1 = empty, p2 = empty }, heroes = StoryDataTests.Heroes()
+            }, token);
+            created.EnsureSuccessStatusCode();
+            var id = (string)(await created.Content.ReadFromJsonAsync<JsonObject>(token))!["id"]!;
+            path = $"/api/campaigns/{id}";
+            using var setup = await http.PostAsJsonAsync($"{path}/preparation/setup",
+                new { version = 0, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } }, token);
+            setup.EnsureSuccessStatusCode();
+            using var opened = await http.PostAsJsonAsync("/api/rooms",
+                new { name = "货运站", mode = "campaign", campaignId = id, missionId = "first", version = 1 }, token);
+            opened.EnsureSuccessStatusCode();
+            roomId = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+            OfficerStart = await Officer.Connect(roomId, "巡查指挥", token);
+            return await Hero.Join(roomId, "运输队", "p2", token);
+        }
+
+        public async Task<TableView> ReconnectHero()
+        {
+            var player = Hero.PlayerId;
+            var commander = Officer.PlayerId;
+            await Hero.DisposeAsync();
+            await Officer.DisposeAsync();
+            restarted = new TactableApp(app.DataPath);
+            Officer = new TableSession(restarted, commander);
+            Hero = new TableSession(restarted, player);
+            http?.Dispose();
+            http = restarted.CreateClient();
+            http.DefaultRequestHeaders.Add("X-Player-Id", Officer.PlayerId);
+            await Officer.Connect(roomId, "巡查指挥", token);
+            return await Hero.Connect(roomId, "运输队", token);
+        }
+
+        public async Task<JsonObject> Load() => (await http!.GetFromJsonAsync<JsonObject>(path, token))!;
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Hero is not null)
+                await Hero.DisposeAsync();
+            if (Officer is not null)
+                await Officer.DisposeAsync();
+            http?.Dispose();
+            if (restarted is not null)
+                await restarted.DisposeAsync();
+            await app.DisposeAsync();
+        }
+    }
+}
