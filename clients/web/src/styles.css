@@ -264,12 +264,6 @@ select {
   width: 100%;
   height: 100%;
 }
-@media (max-width: 1100px) {
-  .scoreboard {
-    position: static;
-    transform: none;
-  }
-}
 @media (max-width: 920px) {
   .lobby-grid {
     grid-template-columns: 1fr;
@@ -283,19 +277,52 @@ select {
   gap: 6px;
 }
 
-/* ---- 桌面布局 ---- */
+/* ---- 桌面布局 ----
+ * 像面对面打牌：中间是地图，对手的桌面区在上，自己的在下；左栏任务目标，右栏骰子和日志。
+ * 窄一些时左栏并进右栏（Table 里按 1360px 切换），再窄就整列往下排、页面滚动，地图保持够高。
+ */
 
 .table {
   display: grid;
-  grid-template-columns: 288px 1fr 288px;
-  grid-template-rows: 60px 1fr;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: 48px auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "top top"
+    "far right"
+    "board right"
+    "near right";
   height: 100%;
+}
+/* 有任务目标、宽度也够时才开左栏。 */
+.table.with-left {
+  grid-template-columns: 248px minmax(0, 1fr) 300px;
+  grid-template-areas:
+    "top top top"
+    "left far right"
+    "left board right"
+    "left near right";
+}
+@media (max-width: 979px) {
+  .table {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100%;
+  }
+  .table > .board {
+    flex: none;
+    height: max(420px, 72vh);
+  }
+  .table > .side-right {
+    min-height: 60vh;
+  }
 }
 
 /* ---- 顶栏 ---- */
 
 .topbar {
-  grid-column: 1 / -1;
+  grid-area: top;
+  min-height: 48px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -403,13 +430,10 @@ select {
 }
 .scoreboard {
   display: flex;
-  gap: 22px;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  gap: 14px;
 }
 .vp {
-  width: 112px;
+  width: 96px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -419,7 +443,7 @@ select {
   color: var(--seat);
 }
 .vp-value {
-  font: 700 32px/1 var(--font-num);
+  font: 700 24px/1 var(--font-num);
   min-width: 26px;
   text-align: center;
 }
@@ -456,39 +480,63 @@ select {
   color: var(--seat);
 }
 
-/* ---- 座位面板 ---- */
+/* ---- 双方桌面区（上方对手、下方自己） ---- */
 
-.seat-panel {
-  padding: 6px 16px 16px;
-  background: var(--panel);
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 0;
+.seat-area {
+  position: relative;
+  min-width: 0;
 }
-.right {
-  display: grid;
-  grid-template-rows: minmax(0, auto) minmax(160px, 1fr);
-  min-height: 0;
-  background: var(--panel);
+.seat-area.far {
+  grid-area: far;
+}
+.seat-area.near {
+  grid-area: near;
+}
+/* 一条横排，放不下就横着滚；上下留点空，卡牌悬停上浮时不被裁掉。 */
+.seat-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 10px 14px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+/* 座位颜色的一道边朝向地图，看得出哪条是谁的。 */
+.seat-area.far .seat-strip {
+  border-bottom: 2px solid color-mix(in srgb, var(--seat) 55%, transparent);
+}
+.seat-area.near .seat-strip {
+  border-top: 2px solid color-mix(in srgb, var(--seat) 55%, transparent);
 }
 .seat-head {
+  flex: none;
+  width: 156px;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.seat-head .trackers .add-tracker {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.seat-name {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 2px 10px;
-  border-bottom: 2px solid var(--seat);
+  gap: 7px;
+  max-width: 100%;
+}
+.seat-name .muted {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .seat-head strong {
   font-family: var(--font-display);
   color: var(--text);
   font-size: 18px;
   font-weight: 600;
-}
-.seat-head .muted {
-  margin-left: auto;
-  font-size: 12px;
 }
 .seat-dot {
   width: 7px;
@@ -505,10 +553,14 @@ select {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 2px;
+  display: flex;
+  gap: 6px;
+  flex: none;
 }
 .unit-card {
+  flex: none;
+  width: 236px;
+  background: color-mix(in srgb, var(--panel-2) 60%, transparent);
   position: relative;
   display: grid;
   grid-template-columns: 46px 1fr;
@@ -688,17 +740,35 @@ select {
   box-shadow: none;
 }
 
+/* 桌面区里的牌一字排开：场上、各英雄的公开区、手牌、牌堆。 */
 .card-zone {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: none;
 }
 .card-row {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
   gap: 6px;
+}
+.card-row .mini-card {
+  flex: none;
+  width: 76px;
+}
+.seat-area.far .card-row .mini-card {
+  width: 62px;
+}
+/* 屏幕不够高时对手那条只留名字、费用和棋子，数值点棋子在详情里看，把高度让给地图。 */
+@media (max-height: 999px) {
+  .seat-area.far .unit-stats {
+    display: none;
+  }
+  .seat-area.far .seat-strip {
+    padding-block: 6px;
+  }
 }
 /* 场上的牌放在一块浅色底上，弃牌堆压暗，和手牌一眼分开。 */
 .card-row.play {
@@ -715,6 +785,7 @@ select {
 .card-hero h5 {
   position: absolute;
   top: -7px;
+  white-space: nowrap;
   left: 10px;
   z-index: 1;
   margin: 0;
@@ -728,7 +799,6 @@ select {
 /* 英雄多、每人几张牌时一人一行三张太占地方：英雄区一行放四张，小卡只留图和名字，细节看悬停放大。 */
 .card-hero .card-row.play {
   padding-top: 10px;
-  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
 }
 .card-hero .mini-card {
@@ -1123,7 +1193,7 @@ button.initiative:hover {
 
 .victory {
   position: absolute;
-  top: 18px;
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
@@ -1156,7 +1226,7 @@ button.initiative:hover {
   font-weight: 600;
 }
 .chat-form {
-  padding: 10px 16px 16px;
+  padding: 8px 14px 14px;
 }
 .chat-form input {
   width: 100%;
@@ -1187,6 +1257,7 @@ button.initiative:hover {
 /* ---- 地图：桌布 ---- */
 
 .board {
+  grid-area: board;
   position: relative;
   container-type: size;
   min-width: 0;
@@ -1194,8 +1265,7 @@ button.initiative:hover {
   overflow: hidden;
   background: var(--board-bg);
   box-shadow: var(--board-shade);
-  margin: 0 0 14px;
-  border-radius: 16px;
+  border-radius: 14px;
 }
 .map {
   position: absolute;
@@ -2076,7 +2146,6 @@ button.initiative:hover {
 /* ---- 部署组 ---- */
 
 .army-cost {
-  margin-left: 6px;
   font: 700 12px/18px var(--font-num);
   min-width: 22px;
   padding: 0 5px;
@@ -2087,11 +2156,31 @@ button.initiative:hover {
 }
 .seat-actions {
   display: flex;
-  gap: 6px;
+  gap: 4px;
 }
+.seat-actions button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.seat-actions button[aria-pressed="true"] {
+  color: var(--accent);
+}
+/* 加部署组的单位列表：浮在自己那条桌面区上方，不把地图挤下去。 */
 .roster {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 14px;
+  z-index: 6;
+  width: 280px;
+  max-height: 56vh;
+  overflow: auto;
   display: grid;
   gap: 4px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  box-shadow: var(--float-shadow);
 }
 .roster-item {
   display: flex;
@@ -2749,7 +2838,7 @@ a.button.primary {
 }
 .settled-banner {
   position: absolute;
-  top: 18px;
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
@@ -2927,4 +3016,155 @@ a.button.primary {
 .view-switch.on {
   color: var(--accent-ink);
   background: var(--accent);
+}
+
+/* ---- 地图正上方的状态条：回合、先手、轮到谁、威胁或胜利点 ---- */
+
+/* 左右各让出 48px（3D 的复位视角按钮在右上角），宽度随内容居中。 */
+.status-hud {
+  position: absolute;
+  top: 10px;
+  left: 48px;
+  right: 48px;
+  margin: 0 auto;
+  width: fit-content;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 7px 16px;
+  border-radius: 12px;
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  box-shadow: var(--float-shadow);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.hud-round b {
+  font: 700 24px/1 var(--font-num);
+  color: var(--accent);
+  vertical-align: -3px;
+  margin: 0 2px;
+}
+.hud-init {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hud-turn {
+  font-weight: 600;
+  color: var(--seat);
+}
+.hud-turn::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--seat);
+  box-shadow: 0 0 8px var(--seat);
+  vertical-align: 1px;
+}
+.hud-turn.done {
+  color: var(--muted);
+  font-weight: 500;
+}
+.hud-turn.done::before {
+  display: none;
+}
+.status-hud .tracker {
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+}
+.status-hud .tracker small {
+  font-size: 12px;
+}
+.status-hud .tracker b {
+  font-size: 20px;
+}
+
+/* ---- 左栏、右栏：大家都看的东西 ---- */
+
+.side-left,
+.side-right {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0;
+  background: var(--panel);
+  overflow: auto;
+}
+.side-left {
+  grid-area: left;
+}
+.side-right {
+  grid-area: right;
+  overflow: hidden;
+}
+.side-right > .log-box {
+  flex: 1;
+}
+.side-right > .story-pending,
+.side-right > .mission {
+  flex: none;
+  max-height: 34%;
+  overflow: auto;
+}
+.mission {
+  padding: 4px 16px;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.mission h3 {
+  margin: 0;
+  font: 600 12px/1 var(--font-ui);
+  letter-spacing: 0.24em;
+  color: var(--accent);
+}
+.mission h4 {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--seat);
+}
+.mission p {
+  margin: 0;
+}
+.mission ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 4px;
+}
+.mission-side ul {
+  border-left: 2px solid color-mix(in srgb, var(--seat) 60%, transparent);
+  list-style: none;
+  padding-left: 9px;
+}
+/* 骰子面板的位置：在日志上面，最多占右栏六成，多了自己滚。 */
+.dice-slot {
+  flex: none;
+  max-height: 60%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+  min-height: 0;
+}
+.dice-slot > .dice-panel {
+  width: 100%;
+  margin: 0;
+  max-height: 100%;
+}
+.dice-slot > .dice-dock {
+  margin: 0;
 }
