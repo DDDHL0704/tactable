@@ -39,6 +39,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public List<GroupView> Groups { get; init; } = [];
     public HashSet<string> DefeatedUniqueUnits { get; init; } = [];
     public List<FigureView> Figures { get; init; } = [];
+    public FigureConditionState FigureConditions { get; init; } = new();
     public List<TokenView> Tokens { get; init; } = [];
     public List<ZoneState> Zones { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

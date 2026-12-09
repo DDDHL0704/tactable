@@ -49,7 +49,7 @@ internal static class DamageEngine
         }
 
         // 沿用现有退出语义，保留疲劳供结算和撤销，清理地图位置、伤害和状态。
-        var removed = figure with { X = null, Y = null, Damage = 0, Conditions = [], Defeated = true };
+        var removed = RemoveFromMap(figure);
         if (isHero)
         {
             removed = removed with
@@ -63,4 +63,7 @@ internal static class DamageEngine
             TokenDropOrigin = tokenDropOrigin
         };
     }
+
+    internal static FigureView RemoveFromMap(FigureView figure) =>
+        figure with { X = null, Y = null, Damage = 0, Conditions = [], Defeated = true };
 }

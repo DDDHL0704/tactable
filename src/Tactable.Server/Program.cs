@@ -35,6 +35,7 @@ builder.Services.AddSingleton(_ =>
     StatusConfirmation.Register(hooks);
     BoardActions.RegisterAttack(hooks);
     StoryBatch.Register(hooks);
+    FigureConditionHooks.Register(hooks);
     return hooks;
 });
 builder.Services.AddSingleton<RoomService>();

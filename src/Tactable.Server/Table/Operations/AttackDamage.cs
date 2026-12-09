@@ -1,6 +1,4 @@
-using System.Text.Json;
 using Tactable.Geometry;
-using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 
@@ -21,8 +19,6 @@ internal sealed partial class BoardActions
         // 先消费本次掷骰用过的状态，再添加本次攻击造成的新状态。
         if (attacker is not null)
             RemoveAttackConditions(rules, attacker, state.AttackConditionsToRemove, audience);
-        if (board.Figures.Find(figure => figure.Id == roll.TargetFigureId) is { } defender)
-            RemoveAttackConditions(rules, defender, state.DefenseConditionsToRemove, audience);
 
         var attackerConditions = outcome.Conditions.Where(condition => condition.Target == AttackConditionTarget.Attacker)
             .Select(condition => condition.Id).ToArray();
@@ -68,22 +64,23 @@ internal sealed partial class BoardActions
     private void RemoveAttackConditions(RuleBatchContext rules, FigureView figure, string[] conditions, string? audience)
     {
         var removed = figure.Conditions.Intersect(conditions).ToArray();
-        if (removed.Length == 0)
+        if (removed.Length == 0 || figure.Defeated || figure.IsWithdrawn)
             return;
-        board.Figures[board.Figures.IndexOf(figure)] = ApplyFigureAdjustment(figure, 0, 0, [], removed, figure.Flags);
+        foreach (var condition in removed)
+            FigureDamage.RemoveCondition(rules, figure.Id, condition);
         rules.Log("attack.condition", $"{figure.Label} 弃置 {ConditionNames(removed)}", audience);
     }
 
     private void RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome,
         string[] added, string? audience)
     {
-        var index = board.Figures.FindIndex(figure => figure.Id == attackerId);
-        var figure = board.Figures[index];
-        var next = ApplyFigureAdjustment(figure, -outcome.RecoverDamage, -outcome.RecoverStrain, added, [], figure.Flags);
-        board.Figures[index] = next;
+        var figure = FigureDamage.RequireFigure(board, attackerId);
+        var next = FigureDamage.RecoverDamage(rules, attackerId, outcome.RecoverDamage);
+        if (outcome.RecoverStrain > 0 && FigureDamage.Endurance(room, board, figure) is not null)
+            next = FigureDamage.ChangeStrain(rules, attackerId, StrainMode.Recover, outcome.RecoverStrain);
         if (next.Damage != figure.Damage || next.Strain != figure.Strain)
             rules.Log("attack.recover", $"{figure.Label} 恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience);
-        LogAddedAttackConditions(rules, figure, next, audience);
+        AddAttackConditions(rules, next, added, audience);
     }
 
     private void ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage, string[] conditions,
@@ -100,37 +97,20 @@ internal sealed partial class BoardActions
             return;
         }
 
-        var index = board.Figures.FindIndex(figure => figure.Id == target.Id);
-        if (index < 0 || !IsAttackFigure(board.Figures[index]))
-            return;
-        var figure = board.Figures[index];
-        // C 包合入统一入口后，伤害、状态和击败一起由该入口处理。
-        var next = ApplyFigureAdjustment(figure, damage, 0, conditions, [], figure.Flags);
-        board.Figures[index] = next;
-        rules.Log("attack.damage", $"{figure.Label} 受到 {damage} 点{source}伤害", audience);
-        LogAddedAttackConditions(rules, figure, next, audience);
-        if (!CanConfirmDefeat(next, room.Package))
+        if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !IsAttackFigure(figure))
             return;
 
-        var isHero = board.Story?.HeroGroups.Contains(figure.GroupId) == true;
-        string text;
-        if (isHero)
-            text = next.IsWounded ? WithdrawHero(index) : WoundHero(index);
-        else
-        {
-            board.Figures[index] = RemoveDefeatedFigure(next);
-            StatusDeployment.RecordDefeatedUniqueGroup(board, room.Package, next.GroupId);
-            text = $"击败 {next.Label}，移出地图";
-        }
-        rules.Log(RuleTiming.FigureDefeated, text, audience);
-        rules.Enqueue(RuleTiming.FigureDefeated, $"{CurrentAttack.Id}:{figure.Id}",
-            JsonSerializer.SerializeToElement(new { rollId = CurrentAttack.Id, figureId = figure.Id, seat }, Database.Json));
+        rules.Log("attack.damage", $"{figure.Label} 受到 {damage} 点{source}伤害", audience);
+        AddAttackConditions(rules, figure, conditions, audience);
+        FigureDamage.ApplyDamage(rules, figure.Id, damage, audience);
     }
 
-    private void LogAddedAttackConditions(RuleBatchContext rules, FigureView previous, FigureView next, string? audience)
+    private void AddAttackConditions(RuleBatchContext rules, FigureView figure, string[] conditions, string? audience)
     {
-        var added = next.Conditions.Except(previous.Conditions).ToArray();
+        var added = conditions.Except(figure.Conditions).ToArray();
+        foreach (var condition in added)
+            FigureDamage.AddCondition(rules, figure.Id, condition);
         if (added.Length > 0)
-            rules.Log("attack.condition", $"{next.Label} 获得 {ConditionNames(added)}", audience);
+            rules.Log("attack.condition", $"{figure.Label} 获得 {ConditionNames(added)}", audience);
     }
 }
