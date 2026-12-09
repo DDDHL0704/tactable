@@ -40,3 +40,6 @@ export function nextFigures(view: TableView): Figure[] {
     .map((id) => view.figures.find((f) => f.id === id))
     .filter((f): f is Figure => Boolean(f) && !f!.defeated && f!.x !== null && !done.has(f!.id) && f!.id !== a.figureId);
 }
+
+/** 战役停在状态阶段（部署和增援窗口）：这时不能开始激活，也不能再结束回合。 */
+export const inStatusPhase = (view: TableView) => view.mode === "campaign" && view.phase === "status";
