@@ -218,8 +218,23 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
     case "activation.start": {
       const g = v.groups.find((x) => x.id === op.groupId);
       if (!g || v.activation || g.activated) return { view, result: { ok: false, error: "现在不能开始激活这一组" } };
-      v.activation = { groupId: g.id, seat: g.owner, actionsLeft: 2 };
+      // 按棋子记行动（#100）：指定的棋子先行动，没指定就取组里第一个在地图上、没被击败的。
+      const ready = g.figureIds.filter((id) => {
+        const f = figure(id);
+        return f && !f.defeated && f.x !== null;
+      });
+      const first = typeof op.figureId === "string" && ready.includes(op.figureId) ? op.figureId : (ready[0] ?? null);
+      v.activation = { groupId: g.id, seat: g.owner, figureId: first, actionsLeft: 2, doneFigureIds: [] };
       log(`${g.label} 开始激活`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "activation.figure": {
+      const a = v.activation;
+      if (!a) break;
+      if (a.figureId) a.doneFigureIds = [...(a.doneFigureIds ?? []), a.figureId];
+      a.figureId = op.figureId as string;
+      a.actionsLeft = 2;
+      log(`换 ${figure(op.figureId)?.label ?? "?"} 行动`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "activation.setActions": {
