@@ -563,8 +563,8 @@ select {
   background: color-mix(in srgb, var(--panel-2) 60%, transparent);
   position: relative;
   display: grid;
-  grid-template-columns: 46px 1fr;
-  gap: 9px;
+  grid-template-columns: 48px 1fr;
+  gap: 8px;
   padding: 8px 10px 8px 6px;
   border-radius: 10px;
   transition: background 0.12s, opacity 0.2s, filter 0.2s;
@@ -575,6 +575,26 @@ select {
 .unit-card.activated {
   opacity: 0.55;
   filter: grayscale(0.6);
+}
+/*
+ * 部署卡的头像做成竖着的小卡片：激活标记用完（activated）就横过来，像桌上把卡横置，双方一眼能看出谁动过了。
+ * 竖卡 36×48，横过来占 48 宽，正好是这一列的宽度，不压到旁边的字。
+ */
+.unit-card .unit-art.s {
+  justify-self: center;
+  width: 36px;
+  height: 48px;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.25s ease;
+}
+.unit-card.activated .unit-art.s {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .unit-card .unit-art.s {
+    transition: none;
+  }
 }
 .unit-art {
   border-radius: 10px;
