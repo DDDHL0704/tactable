@@ -178,6 +178,7 @@ public sealed class CampaignAgendaTests
         await using var urgent = new TableSession(app, game.OfficerId);
         var urgentView = await urgent.Connect(urgentId, "守卫", game.Token);
         Assert.Equal(4, urgentView.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+        Assert.Equal(1, urgentView.Trackers.Single(tracker => tracker.Id == "threat").Value);
         Assert.Contains(urgentView.Log, entry => entry.Text == "紧急调度生效");
         game.Version = (await game.Settle(urgent)).CampaignVersion!.Value;
         var afterUrgent = await game.Read(game.HeroHttp);
@@ -251,7 +252,7 @@ public sealed class CampaignAgendaTests
                 [{"id":"urgent-opening","schemaVersion":1,"source":{"kind":"mission","ref":"urgent"},
                   "mode":"triggered","timing":["mission.start"],
                   "conditions":{"type":"compare","ref":"agenda.cardDefId","operator":"eq","value":"forced-agenda"},
-                  "operations":[{"type":"sequence","operations":[]}],"logZh":"紧急调度生效"}]
+                  "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}],"logZh":"紧急调度生效"}]
                 """);
             package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = new JsonArray();
             using var imported = await StoryDataTests.Import(OfficerHttp, package);
