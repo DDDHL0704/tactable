@@ -76,6 +76,9 @@ export const api = {
   /** 选关前登记翻开的支线候选，下一步只在这几个里选。 */
   sideChoices: (id: string, missionIds: string[], version?: number) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/side-choices`, player(json({ missionIds, version }, "PUT"))),
+  /** 回答战役流程的分支待选（E2）：任务选项直接开房返回 {roomId, code}，跳过返回更新后的存档。 */
+  storyChoice: (id: string, version: number | undefined, choiceId: string, optionId: string) =>
+    request<{ roomId: string; code: string } | Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/choice`, player(json({ version, choiceId, optionId }))),
   skipStep: (id: string, stepId: string, version?: number) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/story/skip`, player(json({ stepId, version }))),
   /** 整备接口（契约第 12 节）：都带 version，成功返回按本人座位投影的存档。 */

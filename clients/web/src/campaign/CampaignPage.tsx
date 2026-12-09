@@ -268,7 +268,30 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       const r = await api.createRoom({ name, mode: "campaign", packageId: campaign.packageId, scenarioId: sid, campaignId: campaign.id, missionId, version });
       location.hash = `#/room/${encodeURIComponent(r.roomId)}`;
     });
+  /**
+   * 回答服务器的分支待选（E2）：选任务直接开房并进房间，跳过就收下更新后的存档。
+   * 版本过期（别处先动了存档）时重读存档、提示后端原话，再选一次。
+   */
+  const choose = (optionId: string) =>
+    void guard(async () => {
+      const c = campaign.story?.choice;
+      if (!c?.id) return;
+      try {
+        const r = await api.storyChoice(campaign.id, campaign.version, c.id, optionId);
+        if ("roomId" in r) {
+          location.hash = `#/room/${encodeURIComponent(r.roomId)}`;
+          return;
+        }
+        adopt(r);
+        setNotice(null);
+      } catch (e) {
+        if (!conflictCampaign(e)) adopt(await api.campaign(campaign.id));
+        throw e;
+      }
+    });
+  // 服务器有分支待选、而且选项里有这一关时，走待选；没有待选（固定下一关、强制任务、旧服务器）照旧开房。
   const startMission = (missionId: string) => {
+    if (campaign.story?.choice?.options?.some((o) => o.id === `mission:${missionId}`)) return choose(`mission:${missionId}`);
     const sid = book?.missions.find((m) => m.id === missionId)?.scenarioId;
     if (sid) void start(sid, missionId);
   };
@@ -281,7 +304,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   };
   // 跳过失败（409 流程已推进、有房间在打、强制任务没清完；403 座位不对）：提示后端的原话，再按最新存档重画。
   const skip = (stepId: string) =>
-    void guard(async () => {
+    campaign.story?.choice?.options?.some((o) => o.id === "skip") ? choose("skip") : void guard(async () => {
       try {
         adopt(await api.skipStep(campaign.id, stepId, campaign.version));
         setNotice(null);

@@ -271,6 +271,19 @@ export type CampaignStory = {
   agendaSideMissionIds?: string[] | null;
   /** 已确认加入任务的议程牌（持有牌实例 ID），只含本座位看得到的。 */
   resolvedAgendaCardIds?: string[] | null;
+  /**
+   * 没有进行中的房间时下一步是什么（E2）：mission 固定下一关、forced 强制任务、choice 分支、epilogue 战役结束。
+   * 固定和强制任务照旧用 next[0] 开房。
+   */
+  nextKind?: "mission" | "forced" | "choice" | "epilogue" | null;
+  /** 分支待选（整备完成后）：指定座位收到提示和选项（mission:<任务> 或 skip），另一方只有 optionCount。 */
+  choice?: { id?: string; kind?: string; prompt?: string; optionCount: number; options?: { id: string; label: string }[] } | null;
+  /** 另一方在选时，是哪一方。 */
+  waitingFor?: Seat | null;
+  /** 还要先打的强制任务，按顺序。 */
+  forcedQueue?: string[] | null;
+  /** 战役结束的尾声。 */
+  epilogue?: StoryText | null;
 };
 
 /**
