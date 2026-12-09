@@ -1,7 +1,7 @@
-using Microsoft.Data.Sqlite;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 
 namespace Tactable.Server.Tests;
 
@@ -107,8 +107,11 @@ public sealed class CampaignPreparationTests
         officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
         heroHttp.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
         var package = await PreparationPackage(officerHttp);
-        package["storybooks"]![0]!["preparation"]!["decks"]![1]!["prerequisites"] =
-            JsonNode.Parse("""{"hero-veteran":["hero-advance"]}""");
+        var decks = package["storybooks"]![0]!["preparation"]!["decks"]!.AsArray();
+        decks[1]!["prerequisites"] = JsonNode.Parse("""{"hero-veteran":["hero-advance"]}""");
+        decks.Add(JsonNode.Parse("""
+            {"id":"reserve","kind":"shop","tier":"2","currency":"credits","cardIds":["shop-reserve"]}
+            """));
         using var imported = await StoryDataTests.Import(officerHttp, package);
         imported.EnsureSuccessStatusCode();
 
@@ -202,7 +205,7 @@ public sealed class CampaignPreparationTests
             version, reason = "更正任务结算",
             values = new[] { new { resource = "credits", heroId = (string?)null, value = 5 }, new { resource = "xp", heroId = (string?)"scout", value = 1 } }
         });
-        Assert.Contains("更正任务结算", adjustedBefore["preparation"]!["log"]!.ToJsonString());
+        Assert.Contains(adjustedBefore["preparation"]!["log"]!.AsArray(), line => (string?)line!["reason"] == "更正任务结算");
         await Reject(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" }, "信用点不足");
         await Reject(heroHttp, "buy", new { version, cardDefId = "hero-advance", heroId = "scout" }, "经验值不足");
         await Change(heroHttp, "adjust", new
@@ -358,7 +361,6 @@ public sealed class CampaignPreparationTests
               {"id":"commander","kind":"commanderClass","currency":"xp","cardIds":["class-start"],"startingCardIds":["class-start"]},
               {"id":"hero","kind":"heroClass","unitDefId":"p2-unit-3","currency":"xp","cardIds":["hero-start","hero-advance","hero-veteran"],"startingCardIds":["hero-start"]},
               {"id":"shop","kind":"shop","tier":"1","currency":"credits","cardIds":["shop-item"]},
-              {"id":"reserve","kind":"shop","tier":"2","currency":"credits","cardIds":["shop-reserve"]},
               {"id":"agenda","kind":"agenda","currency":"influence","cardIds":["secret-agenda"]}
             ],"agenda":{"setsToChoose":1,"cardsPerSet":1,"draw":1},
               "shop":{"drawPerTier":1,"sellRoundUpTo":25,"sellUnpricedFor":50},

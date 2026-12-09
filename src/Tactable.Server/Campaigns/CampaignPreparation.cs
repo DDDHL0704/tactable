@@ -26,6 +26,7 @@ internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaO
 {
     public HashSet<string> Finished { get; init; } = [];
     public List<PreparationTrade> Trades { get; init; } = [];
+    [JsonIgnore]
     public string? CurrentSeat => !Finished.Contains("p2") ? "p2" : !Finished.Contains("p1") ? "p1" : null;
     public bool InProgress => CurrentSeat is not null;
 
