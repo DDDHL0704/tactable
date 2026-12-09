@@ -2,6 +2,7 @@
 // 规则判断（牌价、余额够不够、能不能卖）以后端为准，这里只按同样的口径把按钮摆对，后端拒绝时显示原话。
 
 import { useState, type ReactNode } from "react";
+import { assetUrl } from "../api/rest";
 import type { CampaignSide, CardDef, Resource, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { useArm } from "./StoryParts";
@@ -227,10 +228,15 @@ export function PrepRound(props: {
                       {t.ids.map((id) => {
                         const cost = cards.get(id)?.cost ?? 0;
                         const to = o.forHero ?? receiver;
+                        const image = cards.get(id)?.image;
+                        // 一张牌一块：牌图（没有图就写牌名）、右上角价格、下面一个“买”；买不起的整块压暗、价格标红。
                         return (
-                          <li key={id}>
-                            <span title={cardTip(cards, id)}>{cardName(cards, id)}</span>
-                            <span className={cost > wallet ? "prep-cost short" : "prep-cost"}>{cost}</span>
+                          <li key={id} className={cost > wallet ? "short" : undefined}>
+                            <figure className="prep-art" title={cardTip(cards, id)}>
+                              {image ? <img src={assetUrl(image)} alt="" loading="lazy" draggable={false} /> : <span>{cardName(cards, id)}</span>}
+                              <b className="prep-cost">{cost}</b>
+                            </figure>
+                            <span className="prep-name">{cardName(cards, id)}</span>
                             <button disabled={busy || cost > wallet || (shop && !to)} title={shop && !to ? "先选给哪位英雄" : cost > wallet ? `${RESOURCE_NAME[o.resource]}不够` : `花 ${cost} ${RESOURCE_NAME[o.resource]}买下`} onClick={() => onBuy(id, to)}>
                               买
                             </button>

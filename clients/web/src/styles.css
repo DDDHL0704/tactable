@@ -2626,12 +2626,11 @@ a.button.primary {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 14px;
 }
+/* 两方资料：各自一块厚面板，左边一根阵营色识别线，阵营名用标题字体。 */
 .cp-side {
-  padding: 12px 14px;
-  border-radius: var(--radius-l);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--seat);
+  padding: 14px 16px 14px 20px;
+  background: var(--panel-2);
+  box-shadow: var(--plate), inset 4px 0 0 var(--seat);
 }
 .cp-side h3,
 .cp-history h3 {
@@ -2639,6 +2638,7 @@ a.button.primary {
   font-size: 14px;
 }
 .cp-side h3 {
+  font: 400 22px/1.2 var(--font-display);
   color: var(--seat);
 }
 .cp-history ol {
@@ -2804,8 +2804,7 @@ a.button.primary {
 /* 一个钱包一组：组头写钱包里有多少，下面是能买的牌和价格。 */
 .prep-offers {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 10px;
+  gap: 14px;
 }
 .prep-offer {
   display: grid;
@@ -2854,41 +2853,75 @@ a.button.primary {
   border-color: var(--primary-line);
   color: var(--accent-ink);
 }
+/* 能买的牌排成牌格：牌图、右上角价格、牌名、一个“买”。 */
 .prep-cards {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 3px;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
 }
-/* 商店有几档时每档前写档位。 */
+/* 商店有几档时每档前写档位，占满一行。 */
 .prep-cards[data-tier]::before {
   content: attr(data-tier) " 档";
-  font-size: 11px;
+  grid-column: 1 / -1;
+  font-size: 12px;
   color: var(--muted);
 }
 .prep-cards li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: grid;
+  gap: 6px;
   font-size: 13px;
 }
-.prep-cards li > span:first-child {
-  flex: 1;
+.prep-art {
+  position: relative;
+  margin: 0;
+  aspect-ratio: 63 / 88;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  overflow: hidden;
+  background: var(--panel-3);
+  box-shadow: var(--plate);
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.prep-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.prep-cost {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 26px;
+  padding: 1px 6px;
+  font: 700 18px/1.2 var(--font-num);
+  text-align: center;
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.prep-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.prep-cost {
-  font: 600 14px var(--font-num);
+.prep-cards li.short .prep-art {
+  filter: grayscale(0.8) brightness(0.6);
 }
-.prep-cost.short {
-  color: var(--muted);
+.prep-cards li.short .prep-cost {
+  color: #fff;
+  background: var(--danger);
 }
 .prep-cards button {
-  padding: 2px 10px;
-  font-size: 12px;
+  padding: 3px 10px;
+  font-size: 13px;
 }
 /* 两方资料上面的余额和持有的牌。 */
 .cp-side {
