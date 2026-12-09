@@ -92,7 +92,9 @@ public sealed class FigureDefeatTests
             attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
         Assert.False(rolled.Rolls.Last().Measure!.Ranged);
 
-        var secondDefeat = await officer.Apply(new { type = "figure.adjust", figureId, damage = bonus ? 16 : 6 }, token);
+        Assert.False((await heroes.Do(new { type = "figure.strain", figureId, amount = 1, mode = "pay" }, token)).Ok);
+        var secondDefeat = await officer.Apply(new { type = "figure.strain", figureId, amount = bonus ? 16 : 6, mode = "suffer" }, token);
+        Assert.Equal(3, secondDefeat.Figures.Single(figure => figure.Id == figureId).Strain);
         Assert.Equal(figureId, secondDefeat.PendingDefeat?.FigureId);
         var withdrawn = await heroes.Apply(new { type = "figure.defeatConfirm", figureId }, token);
         var removed = withdrawn.Figures.Single(figure => figure.Id == figureId);
@@ -117,6 +119,11 @@ public sealed class FigureDefeatTests
         Assert.False(undone.Zones.SelectMany(zone => zone.Cards).Single(card => card.Id == cardId).Disabled);
         Assert.DoesNotContain(undone.Story!.Events, entry => entry.Id == "withdrawal");
         await heroes.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+
+        Assert.False((await heroes.Do(new { type = "figure.strain", figureId, amount = 1, mode = "recover" }, token)).Ok);
+        await officer.Apply(new { type = "round.end" }, token);
+        var nextRound = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(0, nextRound.Groups.Single(group => group.Id == groupId).ActivationTokens);
 
         await officer.Apply(new { type = "figure.adjust", figureId = second.Id, damage = bonus ? 18 : 8 }, token);
         var ended = await heroes.Apply(new { type = "figure.defeatConfirm", figureId = second.Id }, token);

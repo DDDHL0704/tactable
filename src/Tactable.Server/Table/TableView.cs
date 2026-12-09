@@ -15,7 +15,7 @@ public sealed record TableView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignTaskStatus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryView? Story = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CampaignVersion = null,
-[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivationView? Activation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivationView? Activation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PendingDefeatView? PendingDefeat = null)
 {
     public string Phase { get; init; } = BoardState.ActivationPhase;
