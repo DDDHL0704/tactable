@@ -63,7 +63,7 @@ internal sealed partial class BoardActions
 
     internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId) =>
         board.Figures.Where(figure => figure.GroupId == groupId && figure.X is not null && figure.Y is not null
-            && !figure.Defeated && !figure.Flags.GetValueOrDefault("withdrawn"));
+            && !figure.Defeated && !figure.IsWithdrawn);
 
     private string ChangeActivationFigure()
     {

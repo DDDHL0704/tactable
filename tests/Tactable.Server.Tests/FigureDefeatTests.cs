@@ -72,7 +72,8 @@ public sealed class FigureDefeatTests
         var cardId = initial.Zones.Single(zone => zone.Id == zoneId).Cards.First().Id;
         await heroes.Apply(new { type = "card.move", cardId, toZoneId = "p2-play" }, token);
         Assert.False((await heroes.Do(new { type = "figure.defeatConfirm", figureId }, token)).Ok);
-        await heroes.Apply(new { type = "activation.start", groupId }, token);
+        var active = await heroes.Apply(new { type = "activation.start", groupId, figureId }, token);
+        Assert.Equal(figureId, active.Activation?.FigureId);
         var full = await officer.Apply(new { type = "figure.adjust", figureId, damage = bonus ? 18 : 8, strain = 5 }, token);
         Assert.False(full.Figures.Single(figure => figure.Id == figureId).IsWounded);
         Assert.Equal(figureId, full.PendingDefeat?.FigureId);
@@ -146,7 +147,7 @@ public sealed class FigureDefeatTests
         await player.Apply(new { type = "figure.move", figureId = target, x = 1, y = 1 }, token);
         await player.Apply(new { type = "figure.move", figureId = attacker, x = 2, y = 1 }, token);
         var groupId = created.Figures[0].GroupId;
-        await player.Apply(new { type = "activation.start", groupId }, token);
+        await player.Apply(new { type = "activation.start", groupId, figureId = attacker }, token);
         await player.Apply(new { type = "figure.adjust", figureId = target, conditionsAdd = new[] { "stun" } }, token);
         var rolled = await player.Apply(new { type = "attack.roll", attackerFigureId = attacker, targetFigureId = target,
             attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
@@ -163,6 +164,7 @@ public sealed class FigureDefeatTests
         Assert.Empty(defeated.Conditions);
         Assert.Null(removed.PendingDefeat);
         Assert.Equal(groupId, removed.Activation?.GroupId);
+        Assert.Equal(attacker, removed.Activation?.FigureId);
         var undone = await player.Apply(new { type = "undo" }, token);
         Assert.Equal(target, undone.PendingDefeat?.FigureId);
         Assert.Equal("stun", Assert.Single(undone.Figures.Single(figure => figure.Id == target).Conditions));

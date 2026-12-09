@@ -51,15 +51,15 @@ internal sealed partial class BoardActions
             Flags = flags
         };
 
-        EndDefeatedActivation(figure.GroupId);
+        EndWoundedActivation(figure);
         return $"{figure.Label} 负伤";
     }
 
-    private void EndDefeatedActivation(string groupId)
+    private void EndWoundedActivation(FigureView figure)
     {
-        if (board.Activation?.GroupId != groupId)
+        if (board.Activation?.FigureId != figure.Id)
             return;
-        var index = GroupIndex(groupId);
+        var index = GroupIndex(figure.GroupId);
         var group = board.Groups[index];
         UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + 1);
         board.Activation = null;
