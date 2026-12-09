@@ -1,0 +1,69 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Tactable.Server.Content;
+
+public sealed record EffectDef(
+    string Id, int SchemaVersion, EffectSource Source, string Mode, string[] Timing, EffectOp[] Operations)
+{
+    public ConditionExpr? Conditions { get; init; }
+    public TargetSpec? Target { get; init; }
+    public CostSpec? Cost { get; init; }
+    public ChoiceSpec[]? Choices { get; init; }
+    public DurationSpec? Duration { get; init; }
+    public EffectLimits? Limits { get; init; }
+    public string? Visibility { get; init; }
+    public string? Text { get; init; }
+    public string? TextZh { get; init; }
+    public string? Log { get; init; }
+    public string? LogZh { get; init; }
+    public EffectHint? Hint { get; init; }
+    public string? Fallback { get; init; }
+}
+
+public sealed record EffectSource(string Kind, string Ref);
+
+public sealed record ConditionExpr(string Type)
+{
+    public ConditionExpr[]? All { get; init; }
+    public ConditionExpr[]? Any { get; init; }
+    public ConditionExpr? Not { get; init; }
+    public string? Ref { get; init; }
+    public string? Operator { get; init; }
+    public JsonElement? Value { get; init; }
+    public string? Tag { get; init; }
+    public string? Phase { get; init; }
+    public int? Round { get; init; }
+    public int? Distance { get; init; }
+    public bool? LineOfSight { get; init; }
+    public string? State { get; init; }
+    public string? Seat { get; init; }
+}
+
+public sealed record TargetSpec(string Kind)
+{
+    public string? Relation { get; init; }
+    public string? Seat { get; init; }
+    public string[]? Tags { get; init; }
+    public int? Range { get; init; }
+    public string? Selector { get; init; }
+    public int? Limit { get; init; }
+}
+
+public sealed record CostSpec(string Type, int Amount);
+public sealed record ChoiceSpec(string Id, string Prompt, string[] OptionIds);
+public sealed record DurationSpec(string Type, int? Amount = null);
+public sealed record EffectLimits(int? PerRound = null, int? PerActivation = null, int? PerTask = null, bool? Once = null);
+public sealed record EffectHint(string Text, string? TextZh = null);
+
+// 条件分支和组合效果只允许引用有限长度的操作序列。类型先放在内容层，
+// 执行器接线时仍会复用 EffectOp 的统一校验，避免内容包携带可执行代码。
+public sealed record EffectSequence(EffectOp[] Operations);
+
+// Argument fields remain JSON data while the shared operation vocabulary is being reviewed.
+// This keeps package authors declarative without embedding executable code in a package.
+public sealed record EffectOp(string Type)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Arguments { get; init; }
+}
