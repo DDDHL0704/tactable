@@ -68,6 +68,8 @@ public sealed class FigureDefeatTests
         var second = initial.Figures.Last(figure => figure.Owner == "p2");
         var figureId = first.Id;
         var groupId = first.GroupId;
+        var guard = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Figures[^1].Id, x = 4, y = 1 }, token);
         const string zoneId = "p2-hero-scout";
         var cardId = initial.Zones.Single(zone => zone.Id == zoneId).Cards.First().Id;
         await heroes.Apply(new { type = "card.move", cardId, toZoneId = "p2-play" }, token);
@@ -87,6 +89,7 @@ public sealed class FigureDefeatTests
         Assert.Equal(first.X, woundedFigure.X);
         Assert.Null(wounded.PendingDefeat);
         Assert.Null(wounded.Activation);
+        Assert.Equal("p1", wounded.ActivationTurn);
         Assert.Equal(1, wounded.Groups.Single(group => group.Id == groupId).ActivationsUsed);
         var rolled = await heroes.Apply(new { type = "attack.roll", attackerFigureId = figureId, targetFigureId = second.Id,
             attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);

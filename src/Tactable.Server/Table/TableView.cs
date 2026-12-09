@@ -19,6 +19,7 @@ public sealed record TableView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PendingDefeatView? PendingDefeat = null)
 {
     public string Phase { get; init; } = BoardState.ActivationPhase;
+    public string? ActivationTurn { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StatusDeploymentView? StatusDeployment { get; init; }

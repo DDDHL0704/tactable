@@ -188,12 +188,21 @@ internal sealed partial class RoomService
             }
         }
         var description = actions.Apply(type);
+        var completedActivation = (type is "activation.end" or "figure.defeatConfirm") && board.Activation is null
+            ? room.Board.Activation : null;
         if (type == "activation.start" && engine?.ReadyHeroCards(input.Text("groupId")) == true)
             description += "，复位个人卡牌";
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
         engine?.AfterOperation(room.Board, seat, tokenTarget, reason, destroyedDoor);
+        if (completedActivation is not null && board.Story?.ResultId is null)
+        {
+            // 剧本可能在本步部署或横置组，等它执行完再决定交给谁。
+            board.NextActivationSeat = completedActivation.Seat == "p1" ? "p2" : "p1";
+            var next = board.NextActivationSeat = BoardActions.ActivationTurn(board);
+            description += next is null ? "，本轮没有可激活的部署组" : $"，轮到{room.Seats[next].Label}激活";
+        }
         return (description, actions.CardAudience ?? audience);
     }
 
