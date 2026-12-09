@@ -60,8 +60,10 @@ public sealed class CampaignSupplyTests
         Assert.Contains(drawn, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
     }
 
-    [Fact]
-    public async Task AdjacentInteractionDrawsPrivatelyAndRecordsTheClaim()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdjacentInteractionDrawsPrivatelyAndRecordsTheClaim(bool choose)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -73,8 +75,30 @@ public sealed class CampaignSupplyTests
         Assert.Equal("目标不在互动范围内或当前不能互动", (await game.Hero.Do(interact, token)).Error);
 
         await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, x = crate.X, y = crate.Y, reason = "布置互动桌面" }, token);
+        if (choose)
+            await game.Hero.Apply(new { type = "token.place", label = "终端", x = crate.X, y = crate.Y }, token);
         await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
-        var claimed = await game.Hero.Apply(interact, token);
+        TableView claimed;
+        if (choose)
+        {
+            var paused = await game.Hero.Apply(new { type = "interact", figureId = scout.Id }, token);
+            var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
+            Assert.Equal("interact.choose", choice.Kind);
+            Assert.Contains(paused.Tokens, item => item.Id == crate.Id);
+
+            var restored = await game.ReconnectHero();
+            var option = Assert.Single(restored.Action.Choice!.Options!, item => item.Label.StartsWith("领取"));
+            claimed = await game.Hero.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = option.Id, seq = restored.Seq, requestId = "领取补给"
+            }, token);
+            Assert.Equal(paused.Seq, claimed.Seq);
+            Assert.Null(claimed.Action.Choice);
+        }
+        else
+        {
+            claimed = await game.Hero.Apply(interact, token);
+        }
         var other = await game.Officer.View(view => view.Seq == claimed.Seq, token);
         Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
         Assert.Equal("field-kit", Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true).DefId);

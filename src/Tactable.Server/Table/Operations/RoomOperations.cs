@@ -310,7 +310,7 @@ internal sealed partial class RoomService
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
-        engine?.AfterOperation(room.Board, seat, tokenTarget, reason, destroyedDoor);
+        engine?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat, tokenTarget, reason, destroyedDoor);
         return (description, actions.CardAudience ?? audience);
     }
 
