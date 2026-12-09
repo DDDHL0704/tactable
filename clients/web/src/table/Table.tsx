@@ -134,6 +134,22 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [placing, setPlacing] = useState<Placing | null>(null);
   // 点了状态条上的“互动”：底部提示去点门、终端或标记物，点到了（打开它的详情）或按 Esc 就收起。
   const [interacting, setInteracting] = useState(false);
+  // 刚被击败的棋子（C 包起攻击满伤自动击败）：在原格子上留两秒多红叉和名字，看得出谁倒在哪，再淡出。
+  const [fallen, setFallen] = useState<{ key: string; x: number; y: number; w: number; h: number; label: string }[]>([]);
+  const lastFigures = useRef(view.figures);
+  useEffect(() => {
+    const prev = lastFigures.current;
+    lastFigures.current = view.figures;
+    const items = view.figures.flatMap((f) => {
+      const p = prev.find((x) => x.id === f.id);
+      if (!f.defeated || !p || p.defeated || p.x === null || p.y === null) return [];
+      return [{ key: `${f.id}:${view.seq}`, x: p.x, y: p.y, w: p.w, h: p.h, label: figureName(f, units) }];
+    });
+    if (!items.length) return;
+    setFallen((list) => [...list, ...items]);
+    // 不在清理函数里取消：下一次桌面推送来得再快，这一批也要按时淡掉。
+    setTimeout(() => setFallen((list) => list.filter((m) => !items.includes(m))), 2700);
+  }, [view.figures]);
   // 手动修正要写理由（A 包）：放回备战区、激活外挪棋子、手动交棒。先记下要发的操作，地图底部问一句理由再发。
   const [ask, setAsk] = useState<{ label: string; op: Op } | null>(null);
   // 待选（B 包起攻击目标、占格、重掷、涌动、顺劈都走它）：正在提交的待选 ID 挡连点；鼠标指着的选项在地图上加粗。
@@ -431,6 +447,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             selectedId,
             reach: moveCells ?? reach,
             marks,
+            fallen,
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
@@ -869,7 +886,7 @@ function StatusHud({
         )}
       </span>}
       {view.activation ? (
-        <ActivationStatus view={view} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} />
+        <ActivationStatus view={view} pkg={pkg} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} />
       ) : (
         // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替；有待选时看下面的待选区。
         !status &&
@@ -962,7 +979,8 @@ function StatusHud({
       <DefeatAsk view={view} units={units} run={run} />
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onPlace={onPlace} run={run} />}
       <ChoicePanel view={view} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
-      <ActivationHints view={view} pkg={pkg} units={units} run={run} />
+      {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
+      {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
   );
 }
@@ -1121,6 +1139,9 @@ function ReasonAsk({ label, onSubmit, onCancel }: { label: string; onSubmit: (re
   );
 }
 
+/** 能用特殊行动弃置的状态（规则：眩晕、流血），按状态编号或中文名认。 */
+const DISCARDABLE = new Set(["stunned", "bleeding", "眩晕", "流血"]);
+
 /** 点一下变成确认问句，再点一次才执行；过几秒没点就复原。 */
 function ArmButton({ label, confirm, onConfirm }: { label: string; confirm: string; onConfirm: () => void }) {
   const [armed, setArmed] = useState(false);
@@ -1229,6 +1250,7 @@ const campaignHero = (view: TableView, f: Figure, unit: UnitDef | undefined) => 
 
 function ActivationStatus({
   view,
+  pkg,
   units,
   run,
   onMove,
@@ -1236,6 +1258,7 @@ function ActivationStatus({
   onInteract,
 }: {
   view: TableView;
+  pkg: ContentPackage;
   units: Map<string, UnitDef>;
   run: Run;
   onMove: (f: Figure) => void;
@@ -1275,6 +1298,16 @@ function ActivationStatus({
   const hero = Boolean(current && campaignHero(view, current, faceOf(units.get(current.unitDefId), current)));
   // 每类行动在前端怎么做。“花费移动点”不是按钮：可落格直接标在地图上，点格子或拖棋子走过去。
   // “特殊行动”要等服务器给出可选项，先不放。
+  // 能解除的状态（眩晕、流血，花 1 个行动）：服务器在 available 里给了就用它的 targetIds，
+  // 还没给时按当前棋子身上的这两种状态推算。每个状态一个按钮，多个时就是在本机先选一个再提交。
+  const discardOption = view.action?.available.find((o) => o.type === "figure.conditionDiscard" || o.type === "conditionDiscard");
+  const discardIds = discardOption
+    ? (discardOption.targetIds ?? [])
+    : view.action && current
+      ? current.conditions.filter((id) => DISCARDABLE.has(id) || DISCARDABLE.has(pkg.conditions.find((c) => c.id === id)?.nameZh ?? ""))
+      : [];
+  const discardEnabled = discardOption ? discardOption.enabled : actionsLeft > 0;
+  const discardReason = discardOption?.reason ?? (actionsLeft > 0 ? null : "本次激活的行动已用完");
   const handlers: Record<string, () => void> = {
     move: () => current && onMove(current),
     "action.strainMove": () => void run({ type: "action.strainMove" }),
@@ -1343,6 +1376,22 @@ function ActivationStatus({
             {b.label}
           </button>
         ))}
+      {showButtons &&
+        current &&
+        discardIds.map((id) => {
+          const c = pkg.conditions.find((x) => x.id === id);
+          return (
+            <button
+              key={id}
+              className="hud-end"
+              disabled={!discardEnabled}
+              title={discardEnabled ? `花 1 个行动弃置${c ? zhName(c) : "这个状态"}` : (discardReason ?? "")}
+              onClick={() => void run({ type: "figure.conditionDiscard", figureId: current.id, conditionId: id })}
+            >
+              解除{c ? zhName(c) : id}
+            </button>
+          );
+        })}
       {mine && nexts.length > 0 && !view.action?.choice && (
         <button
           className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
@@ -2132,7 +2181,7 @@ function Inspector(p: {
             </button>
           )}
         </div>
-        {hintsFor(figure, "declare", pkg).map((h) => (
+        {(view.action ? [] : hintsFor(figure, "declare", pkg)).map((h) => (
           <p key={h.condition.id} className="cond-hint">
             <i className="cond-dot" style={{ background: h.condition.color }} />
             <b>{zhName(h.condition)}</b>：{h.text}
