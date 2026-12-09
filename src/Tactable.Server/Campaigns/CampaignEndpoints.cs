@@ -20,6 +20,11 @@ internal static class CampaignEndpoints
             var campaign = store.Create(request, player);
             return Results.Created($"/api/campaigns/{campaign.Id}", CampaignView.Create(campaign, player));
         }));
+        endpoints.MapPost("/{id}/join", (string id, HttpRequest http, CampaignStore store) => Run(() =>
+        {
+            var player = Player(http);
+            return Results.Ok(CampaignView.Create(store.Join(id, player), player));
+        }));
         endpoints.MapPut("/{id}", (string id, UpdateCampaign request, HttpRequest http, CampaignStore store) => Run(() =>
         {
             var player = Player(http);
