@@ -22,6 +22,7 @@ internal sealed partial class BoardActions
 {
     private const string InteractionChoice = "interact.choose";
     private const string InteractWithToken = "token.interact";
+    private const string ClaimSupply = "token.claimSupply";
     private const string OpenDoor = "door.open";
 
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId);
@@ -104,16 +105,27 @@ internal sealed partial class BoardActions
         if (target.Kind != "token")
             throw new OperationError("互动目标须为门或标记物");
         var token = RequireInteractionToken(target.Id);
-        var kind = InteractionTargetKind.Terminal;
-        var rules = TokenInteractionRules(token, kind);
+        var crate = (token.FaceUp || seat == "p1") && CampaignSupply.IsCrate(room.Package, token);
+        var kind = crate ? InteractionTargetKind.Crate : InteractionTargetKind.Terminal;
+        var rules = TokenInteractionRules(actor, token, kind, strict);
         return LegalOptions(geometry, actor, target, new(target.Id, kind, [new(token.X, token.Y)]), rules);
     }
 
     private TokenView RequireInteractionToken(string id) => board.Story is null
         ? Find(board.Tokens, id, token => token.Id, "标记物") : StoryVisibility.RequireToken(board, id, seat);
 
-    private (InteractionRule Rule, string Label)[] TokenInteractionRules(TokenView token, InteractionTargetKind kind)
+    private (InteractionRule Rule, string Label)[] TokenInteractionRules(
+        FigureView actor, TokenView token, InteractionTargetKind kind, bool strict)
     {
+        if (kind == InteractionTargetKind.Crate && SupplyUnavailable(actor) is { } reason)
+        {
+            if (strict)
+                throw new OperationError(reason);
+            return [];
+        }
+        if (kind == InteractionTargetKind.Crate)
+            return [(new(ClaimSupply, kind, ClaimSupply), $"领取{TokenLabel(token)}")];
+
         var known = token.FaceUp || seat == "p1";
         var storyToken = board.Story?.Tokens.GetValueOrDefault(token.Id);
         var definitions = known ? (room.Package.Effects ?? []).Where(effect =>
@@ -168,12 +180,34 @@ internal sealed partial class BoardActions
             context.Story?.AfterOperation(room.Board, seat);
             context.Log("interact", $"打开{DoorLabel.For(board.Map, door)}");
         }
+        else if (candidate.Rule.ResultActionId == ClaimSupply)
+            ClaimSupplyAt(context, figure, selected.Target.Id);
         else
         {
             var token = RequireInteractionToken(selected.Target.Id);
             var text = context.Story?.Interact(token.Id, figure.Id, seat) ?? $"{figure.Label} 与 {TokenLabel(token)} 互动";
             context.Log("interact", text, audience);
         }
+    }
+
+    private string? SupplyUnavailable(FigureView actor)
+    {
+        if (seat != "p2" || board.Groups.Find(group => group.Id == actor.GroupId)?.HeroId is null)
+            return "请选择在场的英雄";
+        return board.Zones.Find(zone => zone.Id == CampaignSupply.ZoneId) switch
+        {
+            null => "此任务未配置补给牌堆",
+            { Cards.Count: 0 } => "补给牌已抽完",
+            _ => null
+        };
+    }
+
+    private void ClaimSupplyAt(RuleBatchContext context, FigureView figure, string tokenId)
+    {
+        var story = context.Story ?? throw new OperationError("当前没有战役任务");
+        // 剧本入口在同一次检查里处理 interacted、claimed 和领取数。
+        var receipt = story.ClaimSupplyCrate(tokenId, figure.Id, seat);
+        context.Log(ClaimSupply, receipt, seat);
     }
 
     private string? TokenInteractionAudience(string id)
