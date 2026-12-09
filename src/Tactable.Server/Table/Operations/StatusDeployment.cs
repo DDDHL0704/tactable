@@ -1,0 +1,177 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table;
+
+internal sealed partial class BoardActions
+{
+    private string DeployInStatus(bool reinforce)
+    {
+        if (room.Mode != "campaign" || board.Phase != BoardState.StatusPhase)
+            throw new OperationError("只能在战役的状态阶段部署或增援");
+        if (seat != "p1")
+            throw new OperationError("仅指挥官方可以部署或增援");
+
+        var group = board.Groups[GroupIndex(input.Text("groupId"))];
+        var unit = Find(room.Package.Units, group.UnitDefId, definition => definition.Id, "单位");
+        var figures = board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
+        var (canDeploy, canReinforce) = StatusDeployment.Options(board, room.Package, group, unit, figures);
+        if (reinforce && !canReinforce)
+            throw new OperationError("这个部署组当前不能增援");
+        if (!reinforce && !canDeploy)
+            throw new OperationError("这个部署组当前不能部署");
+
+        var cost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
+        var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
+        var threat = board.Trackers[index];
+        if (cost > threat.Value)
+            throw new OperationError($"威胁值不足，需要 {cost}，当前 {threat.Value}");
+
+        FigureView[] placing = reinforce ? [figures.First(figure => figure.Defeated)] : figures;
+        var requested = input.Property(reinforce ? "cell" : "cells");
+        var regionId = input.OptionalText("regionId");
+        if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            PlaceStatusFigures(placing, DeploymentCells(regionId), automatic: true);
+        else
+        {
+            if (regionId is not null)
+                throw new OperationError("请只提供部署区或指定坐标");
+            Cell[] cells = reinforce ? [ReadCell(requested)]
+                : OperationInput.Elements(requested, "cells").Select(ReadCell).ToArray();
+            if (cells.Length != placing.Length)
+                throw new OperationError("请给每枚部署棋子指定一个格子");
+            PlaceStatusFigures(placing, cells, automatic: false);
+        }
+
+        if (!reinforce)
+            UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, 0);
+        board.Trackers[index] = ModePreset.WithTrackerValue(threat, threat.Value - cost);
+        return $"{(reinforce ? "增援" : "部署")} {group.Label} ×{placing.Length}，花费 {cost} 威胁，剩余 {board.Trackers[index].Value}";
+    }
+
+    private IEnumerable<Cell> DeploymentCells(string? regionId)
+    {
+        var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
+        var story = board.Story;
+        var stageId = story?.MapStageId ?? StoryMapStage.Initial;
+        var stage = story is null ? null : scenario.Script?.FindMapStage(stageId, board.Map);
+        var regions = (stage?.Regions ?? []).Where(region => region.Deployment?.Seat == "p1").ToArray();
+        var region = regions.FirstOrDefault(region => story?.ActiveRegions.Contains(region.Id) == true
+            && (regionId is null || region.Id == regionId));
+        var cells = region?.Cells ?? [];
+        if (regionId is null && regions.Length == 0 && stageId == StoryMapStage.Initial)
+            cells = scenario.Zones.FirstOrDefault(zone => zone.Seat == "p1")?.Cells ?? [];
+        if (cells.Length == 0)
+            throw new OperationError("没有可用部署区，请指定落点");
+
+        // 按数格规则从启用区向外找可落脚的位置。棋子占位只影响落点。
+        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        return geometry.CellsByDistance(cells.Select(cell => new Cell(cell[0], cell[1])))
+            .Select(item => item.Cell);
+    }
+
+    private static Cell ReadCell(JsonElement value)
+    {
+        var cell = new OperationInput(value);
+        return new(cell.Int("x"), cell.Int("y"));
+    }
+
+    private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, bool automatic)
+    {
+        var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
+            .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
+        using var candidates = cells.GetEnumerator();
+        foreach (var figure in placing)
+        {
+            Cell? selected = null;
+            while (candidates.MoveNext())
+            {
+                var cell = candidates.Current;
+                if (CanPlace(figure, cell, occupied, automatic))
+                {
+                    selected = cell;
+                    break;
+                }
+                if (!automatic)
+                    throw new OperationError("指定的部署格不可用");
+            }
+
+            if (selected is not { } target)
+                throw new OperationError("部署区附近放不下全部棋子，请指定落点");
+            occupied.UnionWith(Footprint(figure, target));
+            var index = board.Figures.FindIndex(item => item.Id == figure.Id);
+            board.Figures[index] = figure with
+            {
+                X = target.X, Y = target.Y, Defeated = false, Damage = 0, Strain = 0, Conditions = [], Flags = []
+            };
+        }
+    }
+
+    private bool CanPlace(FigureView figure, Cell cell, HashSet<Cell> occupied, bool automatic) =>
+        PackageValidation.InMap(board.Map, cell.X, cell.Y)
+        && figure.W <= board.Map.Width - cell.X && figure.H <= board.Map.Height - cell.Y
+        && Footprint(figure, cell).All(point => !occupied.Contains(point)
+            && (automatic ? board.Map.Terrain[point.Y][point.X] is '.' or '~'
+                : PackageValidation.IsPlayableCell(board.Map, point.X, point.Y)));
+
+    private static IEnumerable<Cell> Footprint(FigureView figure, Cell cell)
+    {
+        for (var y = 0; y < figure.H; y++)
+        for (var x = 0; x < figure.W; x++)
+            yield return new(cell.X + x, cell.Y + y);
+    }
+}
+
+internal static class StatusDeployment
+{
+    public static StatusDeploymentView View(RoomState room)
+    {
+        var units = room.Package.Units.ToDictionary(unit => unit.Id);
+        var figures = room.Board.Figures.ToLookup(figure => figure.GroupId);
+        var deployable = new List<string>();
+        var reinforceable = new List<string>();
+        foreach (var group in room.Board.Groups.Where(group => group.Owner == "p1"))
+        {
+            var (canDeploy, canReinforce) = Options(room.Board, room.Package, group, units[group.UnitDefId],
+                figures[group.Id].ToArray());
+            if (canDeploy)
+                deployable.Add(group.Id);
+            if (canReinforce)
+                reinforceable.Add(group.Id);
+        }
+        return new(deployable.ToArray(), reinforceable.ToArray());
+    }
+
+    public static (bool Deploy, bool Reinforce) Options(BoardState board, PackageDef package, GroupView group, UnitDef unit,
+        FigureView[] figures)
+    {
+        if (group.Owner != "p1" || unit.Side == "p2" || figures.Length == 0
+            || board.Story?.UnrevealedReserveGroups.ContainsKey(group.Id) == true
+            || unit.Unique && board.DefeatedUniqueUnits.Contains(unit.Name))
+            return (false, false);
+
+        var onMap = figures.Count(IsOnMap);
+        var defeated = figures.Count(figure => figure.Defeated);
+        if (onMap > 0)
+            return (false, unit.ReinforceCost is not null && defeated > 0);
+
+        var anotherUniqueInPlay = unit.Unique && board.Groups.Any(other => other.Id != group.Id && other.Owner == "p1"
+            && package.Units.Any(definition => definition.Id == other.UnitDefId && definition.Unique && definition.Name == unit.Name)
+            && board.Figures.Any(figure => figure.GroupId == other.Id && IsOnMap(figure)));
+        return (!anotherUniqueInPlay && (defeated == 0 || defeated == figures.Length && !unit.Unique), false);
+    }
+
+    public static bool IsOnMap(FigureView figure) =>
+        !figure.Defeated && figure.X is not null && figure.Y is not null;
+
+    public static void RecordDefeatedUniqueGroup(BoardState board, PackageDef package, string groupId)
+    {
+        var group = board.Groups.Find(group => group.Id == groupId && group.Owner == "p1");
+        if (group is not null && group.FigureIds.Length > 0
+            && package.Units.FirstOrDefault(unit => unit.Id == group.UnitDefId) is { Unique: true } unit
+            && board.Figures.Where(figure => figure.GroupId == groupId).All(figure => figure.Defeated))
+            board.DefeatedUniqueUnits.Add(unit.Name);
+    }
+}

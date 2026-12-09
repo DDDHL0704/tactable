@@ -4,7 +4,7 @@ internal static class ModePreset
 {
     private const string RedScore = "vp-p1";
     private const string BlueScore = "vp-p2";
-    private const string Threat = "threat";
+    public const string Threat = "threat";
     private const string ThreatLevel = "threat-level";
 
     public static List<TrackerView> Trackers(string mode) => mode == "campaign"
@@ -13,6 +13,9 @@ internal static class ModePreset
 
     public static bool IsPresetTracker(string id) => id is RedScore or BlueScore or Threat or ThreatLevel;
 
+    public static TrackerView WithTrackerValue(TrackerView tracker, long value) =>
+        tracker with { Value = tracker.Id == Threat ? (int)Math.Clamp(value, 0, 20) : checked((int)value) };
+
     public static RoomState EnsureTrackers(RoomState room)
     {
         // 模式预设上线以前的房间可能已有自定义计数器，保留它们。
@@ -20,7 +23,12 @@ internal static class ModePreset
         var missing = Trackers(room.Mode).Where(preset => board.Trackers.All(tracker => tracker.Id != preset.Id));
         board.Trackers.InsertRange(0, missing.ToArray());
         if (room.Mode == "campaign")
+        {
             board.Initiative = "p2";
+            var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
+            var tracker = board.Trackers[index];
+            board.Trackers[index] = WithTrackerValue(tracker, tracker.Value);
+        }
         return room;
     }
 
@@ -29,13 +37,13 @@ internal static class ModePreset
         var level = board.Trackers.Single(tracker => tracker.Id == ThreatLevel).Value;
         var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
         var threat = board.Trackers[index];
-        var updated = checked(threat.Value + level);
-        board.Trackers[index] = threat with { Value = updated };
+        var updated = WithTrackerValue(threat, (long)threat.Value + level);
+        board.Trackers[index] = updated;
         ReadyGroups(board);
         foreach (var zone in board.Zones.Where(zone => zone.Owner == "p1"))
             ReadyCards(zone);
         board.Phase = BoardState.StatusPhase;
-        return $"第 {board.Round} 回合进入部署和增援，复位指挥官方卡牌和激活标记，威胁值 {threat.Value} → {updated}";
+        return $"第 {board.Round} 回合进入部署和增援，复位指挥官方卡牌和激活标记，威胁值 {threat.Value} → {updated.Value}";
     }
 
     public static string AdvanceCampaignRound(BoardState board)
