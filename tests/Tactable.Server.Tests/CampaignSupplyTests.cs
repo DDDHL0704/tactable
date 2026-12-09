@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Table;
 
@@ -138,6 +139,33 @@ public sealed class CampaignSupplyTests
         var restored = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.Equal(restarted.Seq + 1, restored.Seq);
         Assert.True((await game.Hero.Do(exhaust, token)).Ok);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissionEndClearsTaskExhaustionAndUndoRestoresIt(bool configured)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var opened = await game.Open(configured);
+        var card = Assert.Single(HeroZone(opened).Cards, item => item.DefId == "hero-start");
+        var exhaust = new { type = "card.exhaust", cardId = card.Id, forTask = true };
+
+        await game.Hero.Apply(exhaust, token);
+        Assert.Contains(card.Id, game.SavedBoard().Interaction.ExhaustedCardIds);
+
+        var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        Assert.NotNull(ended.Story!.Result);
+        Assert.Empty(game.SavedBoard().Interaction.ExhaustedCardIds);
+        var restarted = await game.ReconnectHero();
+        Assert.Equal(ended.Seq, restarted.Seq);
+        Assert.Empty(game.SavedBoard().Interaction.ExhaustedCardIds);
+
+        await game.Officer.Apply(new { type = "undo" }, token);
+        Assert.Contains(card.Id, game.SavedBoard().Interaction.ExhaustedCardIds);
+        Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
     }
 
     [Fact]
@@ -352,6 +380,9 @@ public sealed class CampaignSupplyTests
         }
 
         public async Task<JsonObject> Load() => (await http!.GetFromJsonAsync<JsonObject>(path, token))!;
+
+        public BoardState SavedBoard() =>
+            (restarted ?? app).Services.GetRequiredService<RoomStore>().LoadActive().Single(room => room.RoomId == roomId).Board;
 
         public async ValueTask DisposeAsync()
         {
