@@ -565,7 +565,7 @@ select {
   display: grid;
   grid-template-columns: 46px 1fr;
   gap: 9px;
-  padding: 8px 28px 8px 6px;
+  padding: 8px 10px 8px 6px;
   border-radius: 10px;
   transition: background 0.12s, opacity 0.2s, filter 0.2s;
 }
@@ -718,11 +718,19 @@ select {
 .chip.wounded .chip-hp b {
   background: var(--danger);
 }
-/* 激活灯：亮着表示本回合还没激活 */
+/* 激活标记：右上角一排小圆点，实心是还没用的，空心是这一回合用过的。 */
+.act-dots {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+}
+.act-dots small {
+  font: 600 10.5px/1 var(--font-num);
+  color: var(--muted);
+}
 .activate {
-  position: absolute;
-  top: 13px;
-  right: 10px;
   width: 8px;
   height: 8px;
   padding: 0;
@@ -734,10 +742,46 @@ select {
   opacity: 1;
   cursor: default;
 }
-.unit-card.activated .activate {
+.activate.spent {
   background: transparent;
   border-color: var(--muted);
   box-shadow: none;
+}
+/* 正在激活的那一组：座位色描边，暗着的“已激活”样式不压它。 */
+.unit-card.activating {
+  opacity: 1;
+  filter: none;
+  box-shadow: inset 0 0 0 1.5px var(--seat), 0 0 14px color-mix(in srgb, var(--seat) 35%, transparent);
+}
+.act-start {
+  margin-left: auto;
+  padding: 2px 7px;
+  font-size: 12px;
+  border-color: color-mix(in srgb, var(--seat) 60%, var(--line-2));
+  color: var(--seat);
+}
+.act-start.primary {
+  color: var(--accent-ink);
+}
+.act-tokens {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.act-tokens small {
+  color: var(--muted);
+}
+.act-tokens b {
+  min-width: 14px;
+  text-align: center;
+  font: 700 15px/1 var(--font-num);
+}
+.act-tokens .step {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  line-height: 1;
 }
 
 /* 桌面区里的牌一字排开：场上、各英雄的公开区、手牌、牌堆。 */
@@ -2201,15 +2245,17 @@ button.initiative:hover {
 .chip[draggable="true"] {
   cursor: grab;
 }
+/* 删除部署组：悬停时出现在头像左上角，不和右边的激活按钮挤在一起。 */
 .remove-group {
   position: absolute;
-  right: 5px;
-  bottom: 5px;
+  left: 2px;
+  top: 2px;
   width: 18px;
   height: 18px;
   padding: 0;
   border: 0;
-  background: transparent;
+  border-radius: 50%;
+  background: var(--panel);
   color: var(--muted);
   font-size: 14px;
   line-height: 1;
@@ -3167,4 +3213,37 @@ a.button.primary {
 }
 .dice-slot > .dice-dock {
   margin: 0;
+}
+
+/* 状态条里的“正在激活”：名字、剩几个行动、两个行动点、结束激活 */
+.hud-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--seat);
+}
+.act-pips {
+  display: inline-flex;
+  gap: 4px;
+}
+.pip {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--seat);
+  background: transparent;
+}
+.pip.on {
+  background: var(--seat);
+  box-shadow: 0 0 6px var(--seat);
+}
+.pip:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.hud-end {
+  padding: 3px 10px;
+  font-size: 12px;
 }
