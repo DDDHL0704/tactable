@@ -1,0 +1,281 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules;
+
+internal static class ActionEngine
+{
+    public static ActionContext Context(RuleBatchContext rules) =>
+        ActionProjection.Create(rules.Room with { Board = rules.Board, PendingBatch = null }, rules.Seat);
+
+    public static string? ActionType(string operation) => operation switch
+    {
+        "action.move" => "move",
+        "attack.roll" => "attack",
+        "token.interact" or "token.claimSupply" => "interact",
+        "figure.rest" => "rest",
+        _ => null
+    };
+
+    public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input)
+    {
+        var kind = ActionType(operation);
+        if (kind is null)
+            return null;
+
+        // 旧桌面在没有激活时仍可手动掷攻击骰或处理剧情标记。
+        if (rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.claimSupply")
+            return null;
+
+        var figureKey = operation == "attack.roll" ? "attackerFigureId" : "figureId";
+        var figure = RequireFigure(rules.Board, rules.Seat, input.OptionalText(figureKey));
+        var active = rules.Board.Activation!;
+        if (active.ActionsLeft <= 0)
+            throw new OperationError("本次激活的行动已用完");
+        if (kind is "move" or "attack" && Stunned(figure))
+            throw new OperationError(kind == "move" ? "眩晕不能主动离格" : "眩晕不能攻击");
+        return active;
+    }
+
+    public static void CompleteAction(RuleBatchContext rules, string operation, ActivationView? before)
+    {
+        if (before is null)
+            return;
+
+        var board = rules.Board;
+        var remaining = before.ActionsLeft - 1;
+        if (board.Activation is { } current && current.Id == before.Id)
+            board.Activation = current with { ActionsLeft = remaining };
+
+        // 当前休息入口有旧扣减，统一按调用前快照写回一次。C 包可直接移除旧扣减。
+        if (remaining == 0)
+            board.ActionState = board.ActionState with
+            {
+                ActionsSpent = true,
+                FinishWhenMovesSpent = operation == "action.move"
+            };
+
+        rules.Enqueue(RuleTiming.AfterAction, $"action:{before.Id}:{RoomState.NewId()}",
+            JsonSerializer.SerializeToElement(new
+            {
+                before.Seat, before.GroupId, before.FigureId, kind = ActionType(operation), operation
+            }, Storage.Database.Json));
+    }
+
+    public static void Drain(RuleBatchContext rules, Func<bool> isPaused, string operation)
+    {
+        var board = rules.Board;
+        var previous = operation == "round.end" ? null : rules.Room.Board.Activation;
+        if (operation == "activation.start" && board.Activation is { } started)
+            EnqueueActivation(rules, RuleTiming.ActivationStart, started);
+
+        var close = operation == "activation.end";
+        var round = rules.Room.Board.Round;
+        while (true)
+        {
+            if (round != board.Round)
+            {
+                round = board.Round;
+                rules.Enqueue(RuleTiming.RoundStart, $"round-start:{round}");
+            }
+
+            var active = board.Activation ?? previous;
+            var figure = CurrentFigure(board);
+            var forced = active is not null && (figure is null || BecameWounded(rules, figure));
+            if (active is not null && (close || forced))
+                EndActivation(rules, active);
+            close = false;
+            previous = board.Activation;
+
+            rules.Drain();
+            if (isPaused())
+            {
+                // 击败或负伤可能发生在提出待选的同一个钩子里。
+                if (previous is not null && (CurrentFigure(board) is not { } current || BecameWounded(rules, current)))
+                    EndActivation(rules, previous);
+                return;
+            }
+
+            if (previous is not null && (CurrentFigure(board) is not { } remaining || BecameWounded(rules, remaining)))
+            {
+                EndActivation(rules, previous);
+                previous = null;
+                continue;
+            }
+
+            if (board.Activation is { ActionsLeft: 0 } spent && board.ActionState.ActionsSpent
+                && (!board.ActionState.FinishWhenMovesSpent || board.ActionState.MovementPoints == 0))
+            {
+                EndActivation(rules, spent);
+                previous = null;
+                continue;
+            }
+
+            if (board.ActionState.EndingSeat is not { } endedSeat)
+                return;
+
+            board.ActionState = new();
+            if (board.Story?.ResultId is not null)
+                return;
+            board.NextActivationSeat = endedSeat == "p1" ? "p2" : "p1";
+            var next = board.NextActivationSeat = BoardActions.ActivationTurn(board);
+            if (next is not null)
+            {
+                rules.Log("activation.turn", $"轮到{rules.Room.Seats[next].Label}激活");
+                return;
+            }
+
+            rules.Log("round.status", StartStatus(rules));
+        }
+    }
+
+    private static bool BecameWounded(RuleBatchContext rules, FigureView figure) =>
+        figure.IsWounded && rules.Room.Board.Figures.Find(item => item.Id == figure.Id) is { IsWounded: false };
+
+    public static void EndActivation(RuleBatchContext rules, ActivationView active)
+    {
+        var board = rules.Board;
+        if (board.ActionState.EndingSeat is not null || board.Phase != BoardState.ActivationPhase)
+            return;
+        var index = board.Groups.FindIndex(group => group.Id == active.GroupId);
+        if (board.Activation is not null && index >= 0)
+        {
+            var group = board.Groups[index];
+            BoardActions.UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + 1);
+        }
+        board.Activation = null;
+        board.ActionState = new() { EndingSeat = active.Seat };
+        EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
+        var count = index < 0 ? null : board.Groups[index].ActivationCount;
+        rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
+    }
+
+    private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active) =>
+        rules.Enqueue(timing, $"{timing}:{active.Id ?? active.GroupId}", JsonSerializer.SerializeToElement(
+            new { active.Id, active.Seat, active.GroupId, active.FigureId }, Storage.Database.Json));
+
+    public static string StartStatus(RuleBatchContext rules)
+    {
+        var board = rules.Board;
+        board.ActionState = new();
+        var text = rules.Room.Mode == "campaign"
+            ? rules.Story?.StartStatus() ?? ModePreset.StartStatus(board)
+            : $"第 {board.Round} 回合进入状态阶段";
+        if (rules.Room.Mode != "campaign")
+            board.Phase = BoardState.StatusPhase;
+        if (board.Phase == BoardState.StatusPhase && board.Story?.ResultId is null)
+            rules.Enqueue(RuleTiming.RoundStatus, $"round:{board.Round}");
+        return text;
+    }
+
+    public static string FinishSkirmishStatus(RuleBatchContext rules)
+    {
+        rules.Board.Phase = BoardState.ActivationPhase;
+        rules.Board.ActionState = new();
+        return ModePreset.EndSkirmishRound(rules.Board, rules.Room.Seats);
+    }
+
+    public static FigureView RequireFigure(BoardState board, string seat, string? figureId = null)
+    {
+        var activation = board.Activation ?? throw new OperationError("请先开始激活");
+        if (activation.Seat != seat)
+            throw new OperationError("当前轮到对方");
+        if (figureId is not null && figureId != activation.FigureId)
+            throw new OperationError("只能操作当前激活的棋子");
+        return CurrentFigure(board) ?? throw new OperationError("当前没有可行动的棋子");
+    }
+
+    internal static FigureView? CurrentFigure(BoardState board) => board.Activation is { } activation
+        ? BoardActions.DeployedActivationFigures(board, activation.GroupId).FirstOrDefault(figure => figure.Id == activation.FigureId)
+        : null;
+
+    internal static bool Stunned(FigureView figure) => figure.Conditions.Contains("stun");
+
+    internal static UnitDef Unit(RoomState room, FigureView figure) =>
+        room.Package.Units.First(unit => unit.Id == figure.UnitDefId);
+
+    internal static int? Endurance(RoomState room, BoardState board, FigureView figure) =>
+        FigureRules.Endurance(figure, Unit(room, figure), room.Mode == "campaign" && figure.Owner == "p2"
+            && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId)));
+
+    public static string GrantMovement(RoomState room, BoardState board, string seat)
+    {
+        var figure = RequireFigure(board, seat);
+        var speed = FigureRules.CurrentFace(Unit(room, figure), figure.IsWounded).Speed;
+        board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints + speed };
+        return $"{figure.Label} 获得 {speed} 点移动";
+    }
+
+    public static string BuyMovement(RoomState room, BoardState board, string seat)
+    {
+        var figure = RequireFigure(board, seat);
+        var state = board.ActionState;
+        var error = StrainMoveReason(room, board, figure);
+        if (error is not null)
+            throw new OperationError(error);
+        var index = board.Figures.FindIndex(item => item.Id == figure.Id);
+        board.Figures[index] = FigureRules.ChangeStrain(figure, Endurance(room, board, figure), StrainMode.Pay, 1);
+        board.ActionState = state with { MovementPoints = state.MovementPoints + 1, StrainMoveUses = state.StrainMoveUses + 1 };
+        return $"{figure.Label} 支付 1 点疲劳，获得 1 点移动";
+    }
+
+    internal static string? StrainMoveReason(RoomState room, BoardState board, FigureView figure) =>
+        Stunned(figure) ? "眩晕不能主动离格"
+        : Endurance(room, board, figure) is not { } limit ? "只有英雄可以用疲劳换移动点"
+        : board.ActionState.StrainMoveUses >= 2 ? "本次激活已用过两次疲劳换移动点"
+        : figure.Strain >= limit ? "疲劳已达上限"
+        : null;
+
+    public static int SpendMovement(RoomState room, BoardState board, string seat, FigureView figure,
+        Cell destination, JsonElement path)
+    {
+        RequireFigure(board, seat, figure.Id);
+        if (Stunned(figure))
+            throw new OperationError("眩晕不能主动离格");
+        var points = board.ActionState.MovementPoints;
+        var movement = Movement(room, board, figure);
+        if (path.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            var reachable = movement.Reach(points).FirstOrDefault(cell => cell.Cell == destination && cell.CanEnd);
+            if (reachable is null)
+                throw new OperationError("移动点不足或无法到达目标格");
+            return Deduct(reachable.Cost);
+        }
+
+        var route = OperationInput.Elements(path, "path").Select(element =>
+        {
+            var cell = new OperationInput(element);
+            return new Cell(cell.Int("x"), cell.Int("y"));
+        }).ToArray();
+        if (route.Length == 0 || route[^1] != destination)
+            throw new OperationError("路径必须以目标格结束");
+        var result = movement.ValidatePath(route, points);
+        if (result.Reason is { } reason)
+            throw new OperationError(reason);
+        return Deduct((int)result.Cost!.Value);
+
+        int Deduct(int cost)
+        {
+            board.ActionState = board.ActionState with { MovementPoints = points - cost };
+            return cost;
+        }
+    }
+
+    internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null)
+    {
+        var map = board.Map;
+        var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
+            && (visibleTo is null || StoryVisibility.CanSeeGroup(board, other.GroupId, visibleTo)))
+            .Select(other => new Figure(other.Id, other.Owner,
+                [.. from dy in Enumerable.Range(0, other.H)
+                    from dx in Enumerable.Range(0, other.W)
+                    select new Cell(other.X!.Value + dx, other.Y!.Value + dy)])).ToArray();
+        var settings = room.Package.Settings?.Geometry;
+        return new(map.Width, map.Height, map.Terrain, map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
+            figures.Single(item => item.Id == figure.Id), figures,
+            new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute",
+                settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
+    }
+}

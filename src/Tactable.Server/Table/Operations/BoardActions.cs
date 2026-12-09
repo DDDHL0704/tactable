@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules;
+using Tactable.Geometry;
 
 namespace Tactable.Server.Table;
 
@@ -15,6 +17,9 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "activation.figure" => ChangeActivationFigure(),
         "activation.setActions" => SetActions(),
         "activation.end" => EndActivation(),
+        "activation.passTurn" => SetActivationTurn(),
+        "action.move" => ActionEngine.GrantMovement(room, board, seat),
+        "action.strainMove" => ActionEngine.BuyMovement(room, board, seat),
         "status.deploy" => DeployInStatus(reinforce: false),
         "status.reinforce" => DeployInStatus(reinforce: true),
         "activationTurn.set" => SetActivationTurn(),
@@ -102,44 +107,27 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var y = input.OptionalInt("y");
         if ((x is null) != (y is null))
             throw new OperationError("横纵坐标必须一起提供");
-        var destination = "到 备战区";
         if (x is { } mapX && y is { } mapY)
-        {
             CheckCell(mapX, mapY);
-            destination = $"到{CellLabel.For(mapX, mapY)}";
-        }
 
+        var reason = input.OptionalText("reason");
+        if (reason is not null && string.IsNullOrWhiteSpace(reason))
+            throw new OperationError("手动修正须填写理由");
+        var destination = x is { } left && y is { } top ? CellLabel.For(left, top) : "备战区";
         var path = input.Property("path");
-        var cost = path.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
-            ? "" : $"，花费 {PathCost(path, figure)} 点";
-        board.Figures[index] = figure with { X = x, Y = y };
-        return $"移动 {figure.Label} {destination}{cost}";
-    }
-
-    private int PathCost(JsonElement path, FigureView figure)
-    {
-        var cost = 0;
-        int? previousX = figure.X;
-        int? previousY = figure.Y;
-        foreach (var element in OperationInput.Elements(path, "path"))
+        if (reason is null && figure.X is not null && figure.Y is not null)
         {
-            var cell = new OperationInput(element);
-            var x = cell.Int("x");
-            var y = cell.Int("y");
-            CheckCell(x, y);
-            if (previousX != x || previousY != y)
-            {
-                cost = checked(cost + 1 + (board.Map.Terrain[y][x] == '~' ? 1 : 0)
-                    + (board.Figures.Any(other => other.Owner != figure.Owner && !other.Defeated
-                        && other.X is { } left && other.Y is { } top
-                        && x >= left && y >= top && x < (long)left + other.W && y < (long)top + other.H) ? 1 : 0));
-            }
-
-            previousX = x;
-            previousY = y;
+            if (x is null || y is null)
+                throw new OperationError("移回备战区须填写手动修正理由");
+            var cost = ActionEngine.SpendMovement(room, board, seat, figure, new Cell(x.Value, y.Value), path);
+            board.Figures[index] = figure with { X = x, Y = y };
+            return $"移动 {figure.Label} 到 {destination}，花费 {cost} 点";
         }
 
-        return cost;
+        if (reason is null && (figure.Defeated || board.Activation is not null))
+            throw new OperationError("此摆放须填写手动修正理由");
+        board.Figures[index] = figure with { X = x, Y = y };
+        return reason is null ? $"移动 {figure.Label} 到{destination}" : $"手动修正 {figure.Label} 到 {destination}，理由：{reason}";
     }
 
     private string AdjustFigure()
