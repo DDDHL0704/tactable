@@ -43,6 +43,8 @@ public sealed class AttackPipelineTests
         var resumed = await restored.Connect(roomId, "运输队", token);
         Assert.Equal(waiting.Seq, resumed.Seq);
         Assert.Equal("token.chooseDropCell", resumed.Action.Choice?.Kind);
+        Assert.Equal(new[] { "坐标（3，1）", "坐标（4，1）" },
+            resumed.Action.Choice!.Options!.Select(option => option.Label));
         var dropped = await restored.Apply(Choose(resumed, "1"), token);
         Assert.Null(dropped.Action.Choice);
         Assert.Equal(resumed.Seq, dropped.Seq);

@@ -330,7 +330,7 @@ internal sealed partial class BoardActions
         }
 
         var options = cells.Select((cell, index) => new ChoiceOptionView(
-            index.ToString(System.Globalization.CultureInfo.InvariantCulture), CellLabel.For(cell.X, cell.Y))).ToArray();
+            index.ToString(System.Globalization.CultureInfo.InvariantCulture), $"坐标（{cell.X}，{cell.Y}）")).ToArray();
         context.Ask(owner, DropChoice, "请选择任务标记的掉落格", options, DropChoice,
             JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json));
     }
