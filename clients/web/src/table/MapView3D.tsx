@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { assetUrl } from "../api/rest";
+import { retryLater } from "../api/retry";
 import type { Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
 import { IconRecenter } from "../ui/icons";
 import { maxHealth } from "./activation";
@@ -32,17 +33,29 @@ const FLOOR = 0.03;
 
 // ---------- 贴图和模型缓存（跨挂载复用，切回 2D 再切回来不用重下） ----------
 
-const texLoader = new THREE.TextureLoader();
+const imgLoader = new THREE.ImageLoader();
 const texCache = new Map<string, THREE.Texture>();
 /** 图还没下载完时就复制出去的贴图（见 coverFace）；下载完要通知它们重新上传。 */
 const texWaiters = new Map<THREE.Texture, THREE.Texture[]>();
 function texture(url: string) {
   let t = texCache.get(url);
   if (!t) {
-    t = texLoader.load(url, (done) => {
-      for (const c of texWaiters.get(done) ?? []) c.needsUpdate = true;
-      texWaiters.delete(done);
-    });
+    // 和 TextureLoader 一样先给空贴图、图到了再填；网络断开时按 retryLater 再读几次。
+    const tex = new THREE.Texture();
+    const load = (attempt: number) =>
+      imgLoader.load(
+        url,
+        (img) => {
+          tex.image = img;
+          tex.needsUpdate = true;
+          for (const c of texWaiters.get(tex) ?? []) c.needsUpdate = true;
+          texWaiters.delete(tex);
+        },
+        undefined,
+        () => retryLater(attempt, () => load(attempt + 1)),
+      );
+    load(0);
+    t = tex;
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     texCache.set(url, t);
