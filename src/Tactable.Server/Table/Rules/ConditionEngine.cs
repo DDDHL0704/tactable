@@ -7,11 +7,11 @@ internal enum ConditionTiming { ActionResolved, ActivationEnded, AttackResolved,
 
 internal sealed record ConditionModifier(ConditionRollRole Role)
 {
-    internal int Surge { get; init; }
-    internal int Evade { get; init; }
+    public int Surge { get; init; }
+    public int Evade { get; init; }
     // 防御角色的精度修正作用于来袭攻击，调用方在汇总攻击结果时应用。
-    internal int Accuracy { get; init; }
-    internal string[] AddedDice { get; init; } = [];
+    public int Accuracy { get; init; }
+    public string[] AddedDice { get; init; } = [];
 }
 
 internal sealed record ConditionTrigger(ConditionTiming Timing)

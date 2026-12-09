@@ -153,7 +153,7 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 UPDATE rooms
-                SET snapshot = json_remove(snapshot, '$.undoSnapshots', '$.requestReplays', '$.log[0].batchId')
+                SET snapshot = json_remove(snapshot, '$.undoSnapshots', '$.requestReplays', '$.log[0].batchId', '$.board.figureConditions')
                 WHERE id = $id
                 """;
             command.Parameters.AddWithValue("$id", roomId);
@@ -162,6 +162,7 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
 
         await using var restarted = new TactableApp(storage.DataPath);
         var persisted = Assert.Single(restarted.Services.GetRequiredService<RoomStore>().LoadActive());
+        Assert.Empty(persisted.Board.FigureConditions.Instances);
         Assert.Empty(persisted.UndoSnapshots);
         Assert.Empty(persisted.RequestReplays);
         Assert.Null(persisted.PendingBatch);

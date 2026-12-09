@@ -180,7 +180,8 @@ internal static class FigureDamage
         var index = board.Groups.FindIndex(group => group.Id == groupId);
         if (index >= 0)
             board.Groups[index] = board.Groups[index].WithActivations(0, 0);
-        CampaignCards.DisableHero(board, groupId);
+        if (board.Story is not null)
+            CampaignCards.DisableHero(board, groupId);
     }
 
     internal static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result)
