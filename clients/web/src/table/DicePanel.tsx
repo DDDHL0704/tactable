@@ -238,7 +238,9 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   const latest = rolls[0];
   const shown = (expanded?.under === latest?.id && rolls.find((r) => r.id === expanded?.id)) || latest;
 
-  if (!latest && !trayOpen) {
+  // 结算完的攻击，等攻击方这次激活结束就收起来，不留在地图上挡视线；历史在日志里。
+  const stale = latest && latest.applied && view.activation?.figureId !== latest.attackerFigureId && !expanded;
+  if ((!latest || stale) && !trayOpen) {
     return (
       <div className="dice-dock">
         <button className="dice-toggle" disabled={!seated} onClick={() => setTrayOpen(true)} title="自由掷骰">

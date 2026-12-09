@@ -294,15 +294,6 @@ select {
     "near right";
   height: 100%;
 }
-/* 有任务目标、宽度也够时才开左栏。 */
-.table.with-left {
-  grid-template-columns: 248px minmax(0, 1fr) 300px;
-  grid-template-areas:
-    "top top top"
-    "left far right"
-    "left board right"
-    "left near right";
-}
 @media (max-width: 979px) {
   .table {
     display: flex;
@@ -807,16 +798,6 @@ select {
   opacity: 1;
   filter: none;
   box-shadow: inset 0 0 0 1.5px var(--seat), 0 0 14px color-mix(in srgb, var(--seat) 35%, transparent);
-}
-.act-start {
-  margin-left: auto;
-  padding: 2px 7px;
-  font-size: 12px;
-  border-color: color-mix(in srgb, var(--seat) 60%, var(--line-2));
-  color: var(--seat);
-}
-.act-start.primary {
-  color: var(--accent-ink);
 }
 .act-tokens {
   display: flex;
@@ -3307,7 +3288,6 @@ a.button.primary {
 
 /* ---- 左栏、右栏：大家都看的东西 ---- */
 
-.side-left,
 .side-right {
   min-height: 0;
   min-width: 0;
@@ -3317,9 +3297,6 @@ a.button.primary {
   padding: 10px 0;
   background: var(--panel);
   overflow: auto;
-}
-.side-left {
-  grid-area: left;
 }
 .side-right {
   grid-area: right;
@@ -3463,12 +3440,6 @@ button:disabled .deploy-cost {
   font-size: 12px;
   color: var(--muted);
 }
-/* 轮到谁旁边的“更多”：手动交棒收在里面。 */
-.hud-more {
-  margin-left: 8px;
-  padding: 1px 8px;
-  font-size: 12px;
-}
 .hud-defeat,
 .hud-hint {
   flex-basis: 100%;
@@ -3511,4 +3482,119 @@ button:disabled .deploy-cost {
   margin-left: 6px;
   padding: 1px 8px;
   font-size: 12px;
+}
+
+/* ---- “现在要做的事”布局 ----
+ * 左栏收掉，地图更宽；任务目标在顶栏“目标”里展开。掷骰结果浮在地图左下，棋子详情浮在右下。
+ * 状态条只说现在轮到谁、还剩几个行动、能做的一到三件事；威胁值等修正收在“手动修正”。 */
+.topbar .brand {
+  position: relative;
+}
+.goals-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  width: 340px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  box-shadow: var(--float-shadow);
+}
+.brief-open.on {
+  color: var(--accent);
+}
+/* 掷骰结果和棋子详情叠在地图右侧：掷骰在上，详情在下，地图左边和中间留给棋子。 */
+.board-dock {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  top: 64px;
+}
+.board-dock > .dice-slot {
+  width: 320px;
+  max-height: none;
+  min-height: 0;
+  flex: 0 1 auto;
+  padding: 0;
+  overflow: auto;
+}
+.board-dock > .inspector {
+  flex: none;
+}
+.board-dock > .dice-slot:not(:has(.dice-panel)) {
+  width: auto;
+}
+.hud-pick,
+.hud-act {
+  padding: 3px 12px;
+  font-size: 13px;
+  border-color: var(--seat);
+  color: var(--text);
+}
+.hud-pick:hover,
+.hud-act:hover {
+  background: var(--seat-soft);
+}
+.hud-turn.wait {
+  color: var(--muted);
+  font-weight: 500;
+}
+.hud-turn.wait::before {
+  display: none;
+}
+.hud-values {
+  display: inline-flex;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.hud-values b {
+  color: var(--text);
+  font-family: var(--font-num);
+}
+.hud-manual,
+.manual-toggle {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.hud-manual.on,
+.manual-toggle.on {
+  color: var(--text);
+  border-color: var(--float-line);
+}
+.manual-toggle {
+  margin-left: auto;
+}
+.hud-manual-row {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--float-line);
+}
+.seat-area .unit-card .unit-stats {
+  display: none;
+}
+.inspector .hp-control .cond {
+  pointer-events: none;
+}
+.act-left {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+/* 有正在结算的掷骰时，掷骰是“现在要做的事”：先把棋子详情让开，结算完再回来。 */
+.board-dock:has(.roll-actions) > .inspector {
+  display: none;
 }
