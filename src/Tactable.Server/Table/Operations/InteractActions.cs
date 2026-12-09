@@ -45,7 +45,18 @@ internal sealed partial class BoardActions
         });
 
         hooks.RegisterChoice(DropChoice, ResolveDropChoice);
+        CampaignCards.RegisterLifecycleHooks(hooks);
         hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, int.MaxValue, DropChoice, OnFigureDefeated);
+    }
+
+    internal static bool NeedsInteractionBatch(string type) => type is "interact" or "token.pickup" or "token.drop" or ClaimSupply;
+
+    private string LegacyClaimSupply()
+    {
+        var tokenId = input.Text("tokenId");
+        var figure = RequireInteractingFigure(input.Text("figureId"));
+        ClaimSupplyAt(InteractionBatch, figure, tokenId);
+        return "领取补给箱";
     }
 
     private string Interact()

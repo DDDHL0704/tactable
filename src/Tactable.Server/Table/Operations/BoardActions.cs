@@ -35,6 +35,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "figure.defeat" => DefeatFigure(true),
         "figure.restore" => DefeatFigure(false),
         "interact" => Interact(),
+        "token.claimSupply" => LegacyClaimSupply(),
         "token.pickup" => PickUpToken(),
         "token.drop" => DropToken(),
         "token.move" when IsCarriedToken(input.Text("tokenId")) => throw new OperationError("请先放下携带的任务标记"),

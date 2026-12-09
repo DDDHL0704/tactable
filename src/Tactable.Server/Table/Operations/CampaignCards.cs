@@ -27,6 +27,59 @@ internal static class CampaignCards
         }
     }
 
+    internal static void RegisterLifecycleHooks(RuleHooks hooks)
+    {
+        hooks.Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0, "card.ready.status",
+            (context, _) => ReadyAtStatus(context.Board));
+        hooks.Register(RuleTiming.ActivationStart, RuleHookScope.Mission, 0, "card.ready.hero", (context, trigger) =>
+        {
+            if (trigger.Data is { } data && data.TryGetProperty("groupId", out var groupId))
+                ReadyAtHeroActivation(context.Board, groupId.GetString()!);
+        });
+        hooks.Register(RuleTiming.MissionEnd, RuleHookScope.Mission, int.MaxValue, "card.ready.task",
+            (context, _) => ClearTaskExhaustion(context.Board));
+    }
+
+    internal static void ReadyAtStatus(BoardState board)
+    {
+        foreach (var zone in board.Zones)
+            ReadyZone(board, zone, CardLifecycle.ReadyAtStatus);
+    }
+
+    internal static bool ReadyAtHeroActivation(BoardState board, string groupId)
+    {
+        var group = board.Groups.Find(item => item.Id == groupId);
+        var heroId = group?.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(groupId);
+        if (heroId is null)
+            return false;
+        var zone = board.Zones.Find(item => item.Id == $"p2-hero-{heroId}");
+        return zone is not null && ReadyZone(board, zone, card =>
+            CardLifecycle.ReadyAtHeroActivation(card with { HeroId = card.HeroId ?? heroId }, heroId));
+    }
+
+    private static bool ReadyZone(BoardState board, ZoneState zone, Func<LifecycleCard, LifecycleCard> ready)
+    {
+        var changed = false;
+        for (var index = 0; index < zone.Cards.Count; index++)
+        {
+            var old = zone.Cards[index];
+            var current = ready(Lifecycle(board, zone, old)).Card;
+            if (current != old)
+            {
+                zone.Cards[index] = current;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    internal static void ClearTaskExhaustion(BoardState board)
+    {
+        foreach (var zone in board.Zones)
+            ReadyZone(board, zone, CardLifecycle.EndTask);
+        board.Interaction.ExhaustedCardIds.Clear();
+    }
+
     internal static LifecycleCard Lifecycle(BoardState board, ZoneState zone, CardView card) =>
         new(card, card.SecretOwner ?? zone.Owner, card.HeroId,
             board.Interaction.ExhaustedCardIds.Contains(card.Id), zone.Disabled);
