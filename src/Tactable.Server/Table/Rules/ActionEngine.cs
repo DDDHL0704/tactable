@@ -10,24 +10,31 @@ internal static class ActionEngine
     public static ActionContext Context(RuleBatchContext rules) =>
         ActionProjection.Create(rules.Room with { Board = rules.Board, PendingBatch = null }, rules.Seat);
 
-    public static string? ActionType(string operation) => operation switch
+    public static string? ActionType(string operation, OperationInput input) => operation switch
     {
         "action.move" => "move",
         "attack.roll" => "attack",
         "token.interact" or "token.claimSupply" => "interact",
+        "door.toggle" when input.OptionalText("figureId") is not null => "interact",
         "figure.rest" => "rest",
         _ => null
     };
 
     public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input)
     {
-        var kind = ActionType(operation);
+        var kind = ActionType(operation, input);
         if (kind is null)
             return null;
 
         // 旧桌面在没有激活时仍可手动掷攻击骰或处理剧情标记。
         if (rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.claimSupply")
+        {
+            if (operation == "attack.roll" && rules.Board.Figures.Find(figure =>
+                    figure.Id == input.OptionalText("attackerFigureId")) is { } attacker
+                && StoryVisibility.CanSeeFigure(rules.Board, attacker.Id, rules.Seat) && Stunned(attacker))
+                throw new OperationError("眩晕不能攻击");
             return null;
+        }
 
         var figureKey = operation == "attack.roll" ? "attackerFigureId" : "figureId";
         var figure = RequireFigure(rules.Board, rules.Seat, input.OptionalText(figureKey));
@@ -39,7 +46,7 @@ internal static class ActionEngine
         return active;
     }
 
-    public static void CompleteAction(RuleBatchContext rules, string operation, ActivationView? before)
+    public static void CompleteAction(RuleBatchContext rules, string operation, OperationInput input, ActivationView? before)
     {
         if (before is null)
             return;
@@ -60,7 +67,7 @@ internal static class ActionEngine
         rules.Enqueue(RuleTiming.AfterAction, $"action:{before.Id}:{RoomState.NewId()}",
             JsonSerializer.SerializeToElement(new
             {
-                before.Seat, before.GroupId, before.FigureId, kind = ActionType(operation), operation
+                before.Seat, before.GroupId, before.FigureId, kind = ActionType(operation, input), operation
             }, Storage.Database.Json));
     }
 

@@ -309,7 +309,7 @@ public sealed class HeroActivationTests
         await using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE rooms
-            SET snapshot = json_remove(snapshot, '$.board.activation.figureId', '$.board.activation.doneFigureIds')
+            SET snapshot = json_remove(snapshot, '$.board.activation.figureId', '$.board.activation.doneFigureIds', '$.board.actionState')
             WHERE id = $id
             """;
         command.Parameters.AddWithValue("$id", roomId);
@@ -322,6 +322,8 @@ public sealed class HeroActivationTests
         Assert.Equal(figureId, resumed.Activation.FigureId);
         Assert.Equal(1, resumed.Activation.ActionsLeft);
         Assert.Empty(resumed.Activation.DoneFigureIds);
+        Assert.Equal(0, resumed.Action.MovementPoints);
+        Assert.Equal(0, resumed.Action.StrainMoveUses);
         await reconnected.Apply(new { type = "activation.setActions", actionsLeft = 0 }, token);
     }
 

@@ -88,7 +88,7 @@ internal sealed partial class RoomService
                     var rules = CreateRules(room, board, seat, room.Seq + 1, batch);
                     var action = ActionEngine.BeginAction(rules, type, input);
                     (text, audience) = ApplyOperation(rules, client, type, input);
-                    ActionEngine.CompleteAction(rules, type, action);
+                    ActionEngine.CompleteAction(rules, type, input, action);
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
                     pending = batch.Choice is null ? null : batch;
                     storyActions = RuleLogs(rules);
@@ -274,7 +274,7 @@ internal sealed partial class RoomService
             }
         }
 
-        var actions = new BoardActions(room, board, seat, input);
+        var actions = new BoardActions(room, board, seat, input, rules);
         if (type == "plan.apply")
         {
             if (!Guid.TryParse(input.Text("planId"), out var planId) || Plans.Get(client.PlayerId, planId) is not { } plan)

@@ -5,8 +5,11 @@ using Tactable.Geometry;
 
 namespace Tactable.Server.Table;
 
-internal sealed partial class BoardActions(RoomState room, BoardState board, string seat, OperationInput input)
+internal sealed partial class BoardActions(RoomState room, BoardState board, string seat, OperationInput input,
+    RuleBatchContext? rules = null)
 {
+    internal ActionContext? Action => rules is null ? null : ActionEngine.Context(rules);
+
     public string Apply(string type) => type switch
     {
         "group.create" => CreateGroup(),
