@@ -296,6 +296,8 @@ export type TableView = {
   activationTurn?: Seat | null;
   /** 战役状态阶段只发给 p1（#106）：能从备战区整组部署的组、能补回一枚棋子的组。余额在执行时校验。 */
   statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] } | null;
+  /** 现在该谁做什么（自动结算地基 P0a，按座位投影）。旧服务器没有，前端按原来的字段推算。 */
+  action?: ActionContext;
   /** 伤害达到生命上限、等玩家确认击败的棋子（当前座位看得到的第一个）。 */
   pendingDefeat?: { figureId: string } | null;
   figures: Figure[];
@@ -374,3 +376,33 @@ export type Measure = {
 };
 
 export const otherSeat = (s: Seat): Seat => (s === "p1" ? "p2" : "p1");
+
+// ---- 现在该谁做什么（契约 TableView.action，自动结算地基） ----
+
+export type ActionPhase = "setup" | "activation" | "status" | "resolution" | "ended";
+/** 这个座位现在能做的一件事；禁用的也发，reason 写为什么不能做。targetIds 只含本座位看得见的实例。 */
+export type ActionOption = {
+  id: string;
+  type: string;
+  label: string;
+  enabled: boolean;
+  reason?: string | null;
+  targetIds?: string[] | null;
+  cellOptions?: [number, number][] | null;
+};
+/** 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。 */
+export type ChoiceView = { optionCount: number; id?: string; kind?: string; prompt?: string; options?: { id: string; label: string }[] };
+export type ActionContext = {
+  phase: ActionPhase;
+  activeSeat: Seat | null;
+  activationId: string | null;
+  groupId: string | null;
+  figureId: string | null;
+  actionIndex: number;
+  actionsLeft: number;
+  movementPoints: number;
+  strainMoveUses: number;
+  available: ActionOption[];
+  waitingFor: Seat | null;
+  choice?: ChoiceView | null;
+};

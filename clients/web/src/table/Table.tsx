@@ -29,7 +29,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, myTurn, nextFigures, perFigure, tokensOf, turnKnown, usedOf } from "./activation";
+import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
@@ -132,6 +132,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [targeting, setTargeting] = useState<string | null>(null);
   // 状态阶段指挥官方指定落点部署或增援（#106）：在地图上依次点够格子就提交。
   const [placing, setPlacing] = useState<Placing | null>(null);
+  // 点了状态条上的“互动”：底部提示去点门、终端或标记物，点到了（打开它的详情）或按 Esc 就收起。
+  const [interacting, setInteracting] = useState(false);
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
@@ -243,15 +245,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const onAgenda = live.campaignId ? agenda : undefined;
 
   useEffect(() => {
-    if (!targeting && !placing) return;
+    if (!targeting && !placing && !interacting) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setTargeting(null);
       setPlacing(null);
+      setInteracting(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [targeting, placing]);
+  }, [targeting, placing, interacting]);
+  // 点到了门或标记物、或者这次激活结束了，互动提示就收起。
+  const activationId = view.action?.activationId ?? view.activation?.groupId ?? null;
+  useEffect(() => setInteracting(false), [doorId, tokenId, activationId]);
   // 离开状态阶段（确认完成、撤销）就不再等落点。
   const statusNow = inStatusPhase(view);
   useEffect(() => {
@@ -313,6 +319,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const nowAttack = (f: Figure) => {
     select(f.id);
     setTargeting(f.id);
+  };
+  const nowInteract = (f: Figure) => {
+    select(f.id);
+    setTargeting(null);
+    setInteracting(true);
   };
 
   const showReach = async (f: Figure) => {
@@ -442,6 +453,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onPlace={setPlacing}
           onMove={(f) => void nowMove(f)}
           onAttack={nowAttack}
+          onInteract={nowInteract}
           onTakeSeat={settled ? undefined : (s) => void actions.takeSeat(s)}
         />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
@@ -465,6 +477,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {targeting && (
           <div className="targeting" onClick={() => setTargeting(null)}>
             点要攻击的目标 · Esc 取消
+          </div>
+        )}
+        {interacting && !targeting && !placing && (
+          <div className="targeting" onClick={() => setInteracting(false)}>
+            点要互动的门、终端或标记物 · Esc 取消
           </div>
         )}
         {placing && (
@@ -605,6 +622,8 @@ function TopBar(p: {
  * 返回 null 表示双方都激活完了（或者还没摆棋子）。平台不强制顺序，这里只是推算出来提示玩家。
  */
 export function whoseTurn(view: TableView): Seat | null {
+  // 服务器给了 action（自动结算地基）就照它：activeSeat 是现在能推进流程的一方，状态阶段里是指挥官方。
+  if (view.action) return view.action.phase === "activation" ? view.action.activeSeat : null;
   if (view.activation) return view.activation.seat;
   // 服务器记了轮到谁（#104）就照它；下面的推算只给不发这个字段的旧服务器用。
   if (turnKnown(view)) return view.activationTurn ?? null;
@@ -632,6 +651,7 @@ function StatusHud({
   onPlace,
   onMove,
   onAttack,
+  onInteract,
   onTakeSeat,
 }: {
   view: TableView;
@@ -643,6 +663,7 @@ function StatusHud({
   onPlace: (p: Placing) => void;
   onMove: (f: Figure) => void;
   onAttack: (f: Figure) => void;
+  onInteract: (f: Figure) => void;
   /** 还没入座时在状态条上选座位（任务已结算时不给）。 */
   onTakeSeat?: (s: Seat) => void;
 }) {
@@ -701,7 +722,7 @@ function StatusHud({
         )}
       </span>}
       {view.activation ? (
-        <ActivationStatus view={view} units={units} run={run} onMove={onMove} onAttack={onAttack} />
+        <ActivationStatus view={view} units={units} run={run} onMove={onMove} onAttack={onAttack} onInteract={onInteract} />
       ) : (
         // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替。
         !status &&
@@ -709,11 +730,11 @@ function StatusHud({
         anyOnMap &&
         (turn ? (
           view.you === turn ? (
-            // 轮到自己：能开始激活的组直接列成按钮，不用去下面组卡上找。
+            // 轮到自己：能开始激活的组直接列成按钮，不用去下面组卡上找。有 action 时按服务器给的候选组。
             <span className={`hud-turn ${turn}`}>
               轮到你激活
               {view.groups
-                .filter((g) => g.owner === turn && hasActivations(view) && canActivate(view, g))
+                .filter((g) => startable(view, g))
                 .map((g) => {
                   const u = units.get(g.unitDefId);
                   return (
@@ -993,7 +1014,21 @@ function DefeatAsk({ view, units, run }: { view: TableView; units: Map<string, U
 /** 战役英雄（有耐力的义军棋子）才能支付、恢复疲劳和休息；服务器同样按这个判断。 */
 const campaignHero = (view: TableView, f: Figure, unit: UnitDef | undefined) => view.mode === "campaign" && f.owner === "p2" && unit?.strain != null;
 
-function ActivationStatus({ view, units, run, onMove, onAttack }: { view: TableView; units: Map<string, UnitDef>; run: Run; onMove: (f: Figure) => void; onAttack: (f: Figure) => void }) {
+function ActivationStatus({
+  view,
+  units,
+  run,
+  onMove,
+  onAttack,
+  onInteract,
+}: {
+  view: TableView;
+  units: Map<string, UnitDef>;
+  run: Run;
+  onMove: (f: Figure) => void;
+  onAttack: (f: Figure) => void;
+  onInteract: (f: Figure) => void;
+}) {
   const act = view.activation!;
   const group = view.groups.find((g) => g.id === act.groupId);
   const unit = group && units.get(group.unitDefId);
@@ -1022,53 +1057,81 @@ function ActivationStatus({ view, units, run, onMove, onAttack }: { view: TableV
         )}
       </span>
     );
+  // 剩余行动：有 action 时用服务器的 actionsLeft，旧服务器用激活里的。
+  const actionsLeft = view.action?.actionsLeft ?? act.actionsLeft;
+  const hero = Boolean(current && campaignHero(view, current, faceOf(units.get(current.unitDefId), current)));
+  // 每类行动在前端怎么做。服务器还没给落点和目标前，移动、攻击照旧在地图上点；“特殊行动”要等服务器给出可选项，先不放。
+  const handlers: Record<string, () => void> = {
+    move: () => current && onMove(current),
+    attack: () => current && onAttack(current),
+    interact: () => current && onInteract(current),
+    rest: () => current && void run({ type: "figure.rest", figureId: current.id }),
+    endActivation: () => void run({ type: "activation.end" }),
+  };
+  const titles: Record<string, string> = {
+    move: "标出能走到的格子，把棋子拖过去",
+    attack: "再到地图上点要攻击的目标",
+    interact: "再到地图上点要互动的门、终端或标记物",
+    rest: "花 1 个行动休息：按耐力恢复疲劳，多出来的治伤",
+    endActivation: "用掉这一组的一个激活标记，轮到下一组",
+  };
+  // 有 action：按服务器给的 available 摆按钮，禁用的灰着、悬停看原因；休息只给英雄。旧服务器按剩余行动推算。
+  const buttons: { type: string; label: string; enabled: boolean; title: string }[] = view.action
+    ? view.action.available
+        .filter((o) => handlers[o.type] && (o.type !== "rest" || hero))
+        .map((o) => ({ type: o.type, label: o.label, enabled: o.enabled, title: o.enabled ? titles[o.type] : (o.reason ?? "") }))
+    : [
+        ...(current && actionsLeft > 0
+          ? [
+              { type: "move", label: "移动", enabled: true, title: titles.move },
+              { type: "attack", label: "攻击", enabled: true, title: titles.attack },
+              ...(hero ? [{ type: "rest", label: "休息", enabled: true, title: titles.rest }] : []),
+            ]
+          : []),
+        { type: "endActivation", label: "结束激活", enabled: true, title: titles.endActivation },
+      ];
+  // 只有正在行动的一方摆按钮；对方的选项全是禁用的，摆出来只是噪音。
+  const showButtons = mine && buttons.some((b) => b.enabled);
+  const ending = buttons.find((b) => b.type === "endActivation");
+  const actions = buttons.filter((b) => b.type !== "endActivation");
   return (
     <span className={`hud-active ${act.seat}`}>
       {mine ? "" : "对方："}
       {current ? figureName(current, units) : groupName}
       {current && total > 1 && `（第 ${done + 1}/${total} 个）`}
-      <span className="act-left">剩 {act.actionsLeft} 行动</span>
+      <span className="act-left">剩 {actionsLeft} 行动</span>
       <span className="act-pips">
         {[0, 1].map((i) => {
-          const left = i < act.actionsLeft;
+          const left = i < actionsLeft;
           return (
             <button
               key={i}
               className={left ? "pip on" : "pip"}
               disabled={!mine}
               title={mine ? (left ? "用掉一个行动" : "退回一个行动") : left ? "还能用的行动" : "用掉的行动"}
-              onClick={() => setActions(left ? act.actionsLeft - 1 : act.actionsLeft + 1)}
+              onClick={() => setActions(left ? actionsLeft - 1 : actionsLeft + 1)}
             />
           );
         })}
       </span>
-      {mine && current && act.actionsLeft > 0 && (
-        <>
-          <button className="hud-act" title="标出能走到的格子，把棋子拖过去" onClick={() => onMove(current)}>
-            移动
+      {showButtons &&
+        actions.map((b) => (
+          <button key={b.type} className={b.type === "rest" ? "hud-end" : "hud-act"} disabled={!b.enabled} title={b.title} onClick={handlers[b.type]}>
+            {b.label}
           </button>
-          <button className="hud-act" title="再到地图上点要攻击的目标" onClick={() => onAttack(current)}>
-            攻击
-          </button>
-        </>
-      )}
-      {mine && current && act.actionsLeft > 0 && campaignHero(view, current, faceOf(units.get(current.unitDefId), current)) && (
-        <button className="hud-end" title="花 1 个行动休息：按耐力恢复疲劳，多出来的治伤" onClick={() => void run({ type: "figure.rest", figureId: current.id })}>
-          休息
-        </button>
-      )}
+        ))}
       {mine && nexts.length > 0 && (
         <button
-          className={act.actionsLeft > 0 ? "hud-end" : "primary hud-end"}
+          className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
           title={`${current ? figureName(current, units) : ""}的行动结束（剩下的作废），换 ${figureName(nexts[0], units)}；要换别的棋子就点组卡上它的编号`}
           onClick={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
         >
           换下一个
         </button>
       )}
-      {mine && (
-        <button className={nexts.length || act.actionsLeft > 0 ? "hud-end" : "primary hud-end"} title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
-          结束激活
+      {showButtons && ending && (
+        <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end"} disabled={!ending.enabled} title={ending.title} onClick={handlers.endActivation}>
+          {ending.label}
         </button>
       )}
     </span>
@@ -1641,7 +1704,9 @@ function Inspector(p: {
   const group = view.groups.find((g) => g.id === figure.groupId);
   const own = view.you === figure.owner && hasActivations(view) && group;
   const ready = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
-  const canStart = ready && myTurn(view);
+  // 能不能开始：有 action 时以服务器为准（见 startable），旧服务器按轮次推算。
+  const canStart = Boolean(ready && group && startable(view, group));
+  const startReason = option(view, "activation.start")?.reason ?? "轮到对方激活";
   // 自己这一组正在激活、这个棋子还没轮到：可以换它行动。
   const canSwitch = own && nextFigures(view).some((f) => f.id === figure.id);
   const acting = view.activation?.figureId === figure.id && view.you === figure.owner;
@@ -1793,7 +1858,7 @@ function Inspector(p: {
           </div>
         )}
         <div className="actions">
-          {canStart && (
+          {canStart && group && (
             // 状态条上已有主按钮，这里是次按钮：同屏只留一个信号黄。
             <button title="这一组开始激活，这个棋子先行动，有 2 个行动" onClick={() => void p.run({ type: "activation.start", groupId: group.id, ...(figure.x !== null && !figure.defeated ? { figureId: figure.id } : {}) })}>
               开始激活
@@ -1802,7 +1867,7 @@ function Inspector(p: {
           {ready && !canStart && (
             <span className="act-wait">
               <button disabled>开始激活</button>
-              轮到对方激活
+              {startReason}
             </span>
           )}
           {canSwitch && (
