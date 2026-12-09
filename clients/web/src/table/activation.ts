@@ -1,4 +1,4 @@
-import type { Activation, Figure, Group, TableView, UnitDef } from "../api/types";
+import type { ActionOption, Activation, Figure, Group, TableView, UnitDef } from "../api/types";
 
 /**
  * 激活标记（契约第 8 节）。部署组默认 1 个标记，两名英雄的战役每位英雄 2 个，三名英雄时全队轮转 1 个额外的。
@@ -26,6 +26,22 @@ export const turnKnown = (view: TableView) => view.activationTurn !== undefined;
 
 /** 轮次允许自己开始激活：服务器说轮到自己，或者旧服务器不管轮次。 */
 export const myTurn = (view: TableView) => !turnKnown(view) || (view.you !== null && view.activationTurn === view.you);
+
+/** 服务器给的这一类选项（view.action.available，按座位投影）；旧服务器没有 action 时是 undefined。 */
+export const option = (view: TableView, type: string): ActionOption | undefined => view.action?.available.find((o) => o.type === type);
+
+/**
+ * 这一组现在能不能由自己开始激活。有 action 时以服务器为准（activation.start 可用且组在 targetIds 里），
+ * 旧服务器按标记、在不在地图上和轮次推算。
+ */
+export function startable(view: TableView, g: Group): boolean {
+  if (view.you === null || view.activation || inStatusPhase(view)) return false;
+  if (view.action) {
+    const start = option(view, "activation.start");
+    return Boolean(start?.enabled && start.targetIds?.includes(g.id));
+  }
+  return g.owner === view.you && hasActivations(view) && canActivate(view, g) && myTurn(view);
+}
 
 /** 棋子的生命上限：服务器发了补偿后的就用它，否则用单位定义。 */
 export const maxHealth = (f: Figure, unit: UnitDef | undefined) => f.health ?? unit?.health ?? 0;
