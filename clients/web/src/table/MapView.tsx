@@ -21,6 +21,8 @@ export type MapViewProps = {
   groupsActivated: Set<string>;
   selectedId: string | null;
   reach: ReachCell[] | null;
+  /** 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。 */
+  marks?: { x: number; y: number; key: string; hot?: boolean }[];
   losLines: [number, number, number, number][] | null;
   pings: Ping[];
   /** 部署区。默认开局还没人上图、或正从备战区拖棋子时才显示；zonesPinned 时一直显示（剧本启用的部署区）。 */
@@ -247,6 +249,13 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.doors && <DoorBadges doors={props.doors} />}
+          {props.marks && (
+            <g className="choice-marks" pointerEvents="none">
+              {props.marks.map((m) => (
+                <rect key={m.key} className={m.hot ? "choice-mark hot" : "choice-mark"} x={m.x * CELL + 2} y={m.y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} />
+              ))}
+            </g>
+          )}
           {props.losLines?.map(([x1, y1, x2, y2], i) => (
             <line key={i} className="los" x1={x1 * CELL} y1={y1 * CELL} x2={x2 * CELL} y2={y2 * CELL} />
           ))}

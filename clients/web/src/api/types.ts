@@ -233,7 +233,7 @@ export type Zone = {
 export type Tracker = { id: string; name: string; owner: Seat | null; value: number };
 /** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
 export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
-export type RollDie = { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean };
+export type RollDie = { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean; rerollCount?: 0 | 1 };
 export type Roll = {
   id: string;
   seq: number;
@@ -244,6 +244,12 @@ export type Roll = {
   /** 目标是标记物或门时为 null，看 target。 */
   targetFigureId: string | null;
   target?: AttackTarget | null;
+  /** 服务器的自动攻击（B 包）：骰面、重掷、涌动都由服务器定，界面只展示。 */
+  automatic?: boolean;
+  /** 大型目标本次瞄准的格子，距离和视线按它算。 */
+  targetCell?: { x: number; y: number } | null;
+  /** 自动攻击结束后给出的十六进制随机种子，可复核。 */
+  seed?: string | null;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
   dice: RollDie[];
   modifiers: {

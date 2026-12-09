@@ -3937,3 +3937,20 @@ button:disabled .deploy-cost {
   font: 700 17px var(--font-num);
   color: var(--text);
 }
+
+/* 待选和选攻击目标时的准星格：警示红描边，鼠标指着待选区里的那一项时填色加粗。 */
+.choice-mark {
+  fill: rgba(255, 79, 69, 0.1);
+  stroke: rgba(255, 79, 69, 0.85);
+  stroke-width: 2;
+  stroke-dasharray: 10 6;
+}
+.choice-mark.hot {
+  fill: rgba(255, 79, 69, 0.28);
+  stroke-width: 3.5;
+  stroke-dasharray: none;
+}
+/* 待选区展开时状态条变高：骰卡和详情往下让，不被待选区盖住。 */
+.board:has(.status-hud .choice-panel) > .board-dock {
+  top: 140px;
+}

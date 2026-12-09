@@ -239,7 +239,8 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   const shown = (expanded?.under === latest?.id && rolls.find((r) => r.id === expanded?.id)) || latest;
 
   // 结算完的攻击，等攻击方这次激活结束就收起来，不留在地图上挡视线；历史在日志里。
-  const stale = latest && latest.applied && view.activation?.figureId !== latest.attackerFigureId && !expanded;
+  // 自动攻击打完最后一个行动，服务器当场结束激活：两次激活之间骰卡先留着，等下一个棋子开始行动再收。
+  const stale = latest && latest.applied && Boolean(view.activation) && view.activation?.figureId !== latest.attackerFigureId && !expanded;
   if ((!latest || stale) && !trayOpen) {
     return (
       <div className="dice-dock">
@@ -365,7 +366,8 @@ function RollCard(p: {
 }) {
   const { roll: r, dice, units, anim } = p;
   const [adjusting, setAdjusting] = useState(false);
-  const locked = !p.seated || r.applied;
+  // 自动攻击（B 包）由服务器结算：骰面、重掷、涌动都已定，只展示结果，不给加骰、改值和结算按钮；要选的在状态条下的待选区。
+  const locked = !p.seated || r.applied || Boolean(r.automatic);
   const op = (o: Omit<Op, "type"> & { type: string }) => void p.run({ rollId: r.id, ...o });
   const attacker = p.view.figures.find((f) => f.id === r.attackerFigureId);
   // 负伤的英雄用负伤面的涌动效果。
@@ -377,6 +379,9 @@ function RollCard(p: {
   const settled = anim ? Math.max(...anim.land.values()) : undefined;
   const m = r.measure;
   const ranged = m?.ranged !== false;
+  // 只有占多格的棋子才需要说瞄准哪一格；单格目标写了也是重复。
+  const targetFigure = r.targetFigureId ? p.view.figures.find((f) => f.id === r.targetFigureId) : undefined;
+  const bigTarget = Boolean(targetFigure && targetFigure.w * targetFigure.h > 1);
 
   return (
     <div className={`roll-card ${r.seat}`}>
@@ -387,6 +392,12 @@ function RollCard(p: {
           <span className="roll-measure">
             {!ranged && `近战，相距 ${m.distance ?? "?"} 格`}
             {!m.los && <em>无视线</em>}
+          </span>
+        )}
+        {/* 大型目标指定的那一格：距离和视线按它算。 */}
+        {r.targetCell && bigTarget && (
+          <span className="roll-measure">
+            瞄准第 {r.targetCell.y + 1} 行第 {r.targetCell.x + 1} 列
           </span>
         )}
       </header>
@@ -510,7 +521,7 @@ function RollCard(p: {
           )}
         </div>
       )}
-      {r.applied && <div className="applied">已结算：伤害已记到目标身上</div>}
+      {r.applied && <div className="applied">{r.automatic && r.tally?.hit === false ? "已结算：未命中" : "已结算：伤害已记到目标身上"}</div>}
       {adjusting && !locked && (
         <div className="modifiers">
           {(r.kind === "attack" ? (["damage", "surge", "accuracy", "pierce", "block", "evade"] as const) : (["damage", "surge", "accuracy", "block", "evade"] as const)).map((k) => (

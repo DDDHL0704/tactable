@@ -135,6 +135,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [interacting, setInteracting] = useState(false);
   // 手动修正要写理由（A 包）：放回备战区、激活外挪棋子、手动交棒。先记下要发的操作，地图底部问一句理由再发。
   const [ask, setAsk] = useState<{ label: string; op: Op } | null>(null);
+  // 待选（B 包起攻击目标、占格、重掷、涌动、顺劈都走它）：正在提交的待选 ID 挡连点；鼠标指着的选项在地图上加粗。
+  const [choiceSending, setChoiceSending] = useState<string | null>(null);
+  const [hoverOption, setHoverOption] = useState<string | null>(null);
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
@@ -190,6 +193,18 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setDoorId(null);
     setTargeting(null);
   }, [view.map.id]);
+
+  /**
+   * 提交待选：每次新提交生成新的 requestId，带当前 seq；断线补发用同一个操作对象，requestId 不变（服务器按它去重）。
+   * 待选区的按钮和地图上的准星格都走这里。
+   */
+  const resolveChoice = (optionId: string) => {
+    const c = view.action?.choice;
+    if (!c?.id || choiceSending === c.id) return;
+    setChoiceSending(c.id);
+    setHoverOption(null);
+    void run({ type: "choice.resolve", choiceId: c.id, optionId, requestId: crypto.randomUUID(), seq: view.seq }).finally(() => setChoiceSending(null));
+  };
 
   /** 手动修正：服务器给了 action（A 包起要理由）就先问理由；旧服务器不收理由，直接发。 */
   const askReason = (label: string, op: Op) => (view.action ? setAsk({ label, op }) : void run(op));
@@ -280,6 +295,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const t = target.kind === "figure" ? view.figures.find((f) => f.id === target.id) : undefined;
     if (!a || (target.kind === "figure" && !t)) return;
     setTargeting(null);
+    // 自动攻击（B 包）：服务器掷骰、算结果，重掷、涌动、顺劈这些在待选区里选。
+    if (view.action && attackerId === view.action.figureId) {
+      void run({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id } });
+      return;
+    }
     void run({
       type: "attack.roll",
       attackerFigureId: a.id,
@@ -335,6 +355,30 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setInteracting(true);
   };
 
+  // 待选的选项里带格子坐标的（攻击目标“冲锋队员 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
+  // 不按 kind 分别处理，以后别的待选带坐标也一样。
+  const myChoice = view.action?.choice?.id ? view.action.choice : null;
+  const choiceMarks = useMemo(
+    () =>
+      (myChoice?.options ?? []).flatMap((o) => {
+        const m = /（(\d+)，(\d+)）/.exec(o.label);
+        return m ? [{ x: Number(m[1]), y: Number(m[2]), key: o.id }] : [];
+      }),
+    [myChoice],
+  );
+  const choiceAt = (cells: { x: number; y: number }[]) => choiceMarks.find((m) => cells.some((c) => c.x === m.x && c.y === m.y))?.key;
+  const figureCells = (f: Figure) =>
+    f.x === null || f.y === null ? [] : Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
+  // 选攻击目标时：服务器给的合法目标（攻击选项的 targetIds）画准星，点别的就当取消。
+  const attackTargets = targeting && view.action ? (option(view, "attack")?.targetIds ?? []) : [];
+  const targetMarks = attackTargets.flatMap((id) => {
+    const f = view.figures.find((x) => x.id === id);
+    if (f) return figureCells(f).map((c, i) => ({ ...c, key: `${id}:${i}` }));
+    const t = view.tokens.find((x) => x.id === id);
+    return t ? [{ x: t.x, y: t.y, key: id }] : [];
+  });
+  const marks = choiceMarks.length ? choiceMarks.map((m) => ({ ...m, hot: m.key === hoverOption })) : targetMarks.length ? targetMarks : undefined;
+
   // 自己正在行动、还有移动点：服务器给的可落格一直标在地图上，点格子或拖棋子就走过去。
   const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
   const moveCells: ReachCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y]) => ({ x, y, cost: -1, canEnd: true })) : null;
@@ -385,6 +429,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             groupsActivated: activated,
             selectedId,
             reach: moveCells ?? reach,
+            marks,
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
@@ -392,7 +437,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             zonesPinned: storyZones !== null,
             overlay,
             onSelectFigure: (id, e) => {
-              if (targeting) {
+              const f = id ? view.figures.find((x) => x.id === id) : undefined;
+              const picked = f && !e.altKey && !e.shiftKey ? choiceAt(figureCells(f)) : undefined;
+              if (picked) resolveChoice(picked);
+              else if (targeting) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id });
                 else setTargeting(null);
               } else if (id && e.shiftKey && selected && id !== selected.id) {
@@ -404,6 +452,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (placing && !e.altKey && !e.shiftKey) place(x, y);
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
+              else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
               else if (movingId && moveCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
               else select(null);
             },
@@ -419,6 +468,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             onTokenDrop: (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }),
             onSelectToken: (id, e) => {
               const t = view.tokens.find((x) => x.id === id);
+              const picked = t && !e.altKey && !e.shiftKey ? choiceAt([{ x: t.x, y: t.y }]) : undefined;
+              if (picked) return resolveChoice(picked);
               if (targeting) {
                 // 攻击时点标记物：能攻击的就打它，不能的当取消。同格的棋子另点，是另一个目标。
                 if (t?.health != null) attack(targeting, { kind: "token", id });
@@ -479,6 +530,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onInteract={nowInteract}
           onTakeSeat={settled ? undefined : (s) => void actions.takeSeat(s)}
           askReason={askReason}
+          choiceSending={choiceSending !== null}
+          onResolveChoice={resolveChoice}
+          onHoverChoice={setHoverOption}
         />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
@@ -500,7 +554,20 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         )}
         {targeting && (
           <div className="targeting" onClick={() => setTargeting(null)}>
-            点要攻击的目标 · Esc 取消
+            点要攻击的目标
+            {view.action && targeting === view.action.figureId && (
+              <button
+                className="hud-end"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setTargeting(null);
+                  void run({ type: "attack.declare", attackerFigureId: targeting });
+                }}
+              >
+                让服务器列出
+              </button>
+            )}
+            · Esc 取消
           </div>
         )}
         {ask && (
@@ -690,6 +757,9 @@ function StatusHud({
   onInteract,
   onTakeSeat,
   askReason,
+  choiceSending,
+  onResolveChoice,
+  onHoverChoice,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -704,6 +774,9 @@ function StatusHud({
   /** 还没入座时在状态条上选座位（任务已结算时不给）。 */
   onTakeSeat?: (s: Seat) => void;
   askReason: (label: string, op: Op) => void;
+  choiceSending: boolean;
+  onResolveChoice: (optionId: string) => void;
+  onHoverChoice: (optionId: string | null) => void;
 }) {
   // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
@@ -873,7 +946,7 @@ function StatusHud({
       )}
       <DefeatAsk view={view} units={units} run={run} />
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onPlace={onPlace} run={run} />}
-      <ChoicePanel view={view} name={name} run={run} />
+      <ChoicePanel view={view} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
       <ActivationHints view={view} pkg={pkg} units={units} run={run} />
     </div>
   );
@@ -977,23 +1050,28 @@ function TurnHandOff({ view, name, askReason }: { view: TableView; name: (s: Sea
  * 提交时新生成 requestId、带当前 seq；断线补发用的是同一个操作对象，requestId 不变（服务器按它去重）。
  * 撤销照常在顶栏，服务器允许待选时撤销整批。
  */
-function ChoicePanel({ view, name, run }: { view: TableView; name: (s: Seat) => string; run: Run }) {
+function ChoicePanel({
+  view,
+  name,
+  sending,
+  onResolve,
+  onHover,
+}: {
+  view: TableView;
+  name: (s: Seat) => string;
+  sending: boolean;
+  onResolve: (optionId: string) => void;
+  onHover: (optionId: string | null) => void;
+}) {
   const choice = view.action?.choice;
-  // 正在提交的待选 ID：结果回来前挡住连点；服务器换了新的待选（新 ID）就自然解开。
-  const [sending, setSending] = useState<string | null>(null);
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
-    const id = choice.id;
-    const resolve = (optionId: string) => {
-      setSending(id);
-      void run({ type: "choice.resolve", choiceId: id, optionId, requestId: crypto.randomUUID(), seq: view.seq }).finally(() => setSending(null));
-    };
     return (
       <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">{choice.prompt}</p>
-        <div className="choice-options">
+        <div className="choice-options" onMouseLeave={() => onHover(null)}>
           {choice.options.map((o) => (
-            <button key={o.id} disabled={sending === id} onClick={() => resolve(o.id)}>
+            <button key={o.id} disabled={sending} onMouseEnter={() => onHover(o.id)} onFocus={() => onHover(o.id)} onClick={() => onResolve(o.id)}>
               {o.label}
             </button>
           ))}
