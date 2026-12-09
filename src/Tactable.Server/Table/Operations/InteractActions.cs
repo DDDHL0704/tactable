@@ -58,8 +58,7 @@ internal sealed partial class BoardActions
         var figure = RequireInteractingFigure(input.Text("figureId"));
         var requested = input.Property("target").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);
         var targets = requested ? [AttackTarget.Read(input)] : InteractionTargets();
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
-        var candidates = targets.SelectMany(target => InteractionOptions(geometry, figure, target, strict: requested)).ToArray();
+        var candidates = InteractionOptions(figure, targets, strict: requested).ToArray();
         if (candidates.Length == 0)
             throw new OperationError(targets.Length == 1 ? "目标不在互动范围内或当前不能互动" : "附近没有可互动的目标");
 
@@ -75,6 +74,16 @@ internal sealed partial class BoardActions
                 index.ToString(System.Globalization.CultureInfo.InvariantCulture), candidate.Label)).ToArray(),
             InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
         return "请求选择互动";
+    }
+
+    internal string[] InteractionTargetIds(FigureView figure) =>
+        InteractionOptions(figure, InteractionTargets(), strict: false)
+            .Select(candidate => candidate.Target.Id).Distinct().ToArray();
+
+    private IEnumerable<InteractionCandidate> InteractionOptions(FigureView figure, AttackTarget[] targets, bool strict)
+    {
+        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        return targets.SelectMany(target => InteractionOptions(geometry, figure, target, strict));
     }
 
     private FigureView RequireInteractingFigure(string figureId) => board.Figures.Find(item =>

@@ -235,6 +235,19 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void InteractionTargetIdsUseTheSameDoorAndRangeRules()
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0];
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        Assert.Equal(new[] { "v:1,0", room.Board.Tokens[0].Id }, actions.InteractionTargetIds(figure));
+        room.Board.DoorObjects["v:1,0"] = new("门实例", null, 0, true);
+        Assert.Equal(room.Board.Tokens[0].Id, Assert.Single(actions.InteractionTargetIds(figure)));
+        room.Board.Figures[0] = figure = figure with { X = 3 };
+        Assert.Empty(actions.InteractionTargetIds(figure));
+    }
+
+    [Fact]
     public void CarriedTokenFollowsAndDefeatedLargeFigureOffersItsOldCells()
     {
         var room = NewRoom(surge: 1);
