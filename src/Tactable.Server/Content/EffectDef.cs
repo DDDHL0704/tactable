@@ -20,6 +20,9 @@ public sealed record EffectDef(
     public string? LogZh { get; init; }
     public EffectHint? Hint { get; init; }
     public string? Fallback { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FallbackReason { get; init; }
 }
 
 public sealed record EffectSource(string Kind, string Ref);
@@ -52,11 +55,26 @@ public sealed record TargetSpec(string Kind)
     public string[]? Tags { get; init; }
     public int? Range { get; init; }
     public string? Selector { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Anchor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObjectKind { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IncludeSelf { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LineOfSight { get; init; }
     public int? Limit { get; init; }
 }
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]
-public sealed record CostSpec(string Type, int Amount);
+public sealed record CostSpec(string Type, int Amount)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Actions { get; init; }
+}
 public sealed record ChoiceSpec(string Id, string Prompt, string[] OptionIds);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record DurationSpec(string Type, int? Amount = null);

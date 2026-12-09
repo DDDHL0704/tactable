@@ -55,6 +55,75 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"modifyCost","costKind":"supply","delta":-2,"limit":-3}""" }
     };
 
+    public static TheoryData<string, string, string> ExtendedOperations => new()
+    {
+        { "mission.start", """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task"}}""",
+            """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task","amount":2}}""" },
+        { "figure.beforeDefeat", """{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":1}]}""",
+            """{"type":"replaceDefeat","operations":[{"type":"replaceDefeat","operations":[{"type":"damage","amount":1}]}]}""" },
+        { "attack.resolve", """{"type":"forEachTarget","target":{"kind":"adjacent","anchor":"attack.target"},"limit":8,"operations":[{"type":"damage","amount":1}]}""",
+            """{"type":"forEachTarget","limit":257,"operations":[{"type":"damage","amount":1}]}""" },
+        { "rest.after", """{"type":"returnCard","card":"source.card","position":"top"}""",
+            """{"type":"returnCard","card":"source.card","position":"discard"}""" },
+        { "effect.activate", """{"type":"deploy","groupRef":"guard","regionId":"depot"}""",
+            """{"type":"deploy","groupRef":"guard","regionId":1}""" },
+        { "interact.after", """{"type":"returnGroup","groupRef":"guard"}""",
+            """{"type":"returnGroup","groupRef":""}""" },
+        { "round.end", """{"type":"extraActivation","action":"transfer","from":{"kind":"self"},"target":{"kind":"ally"}}""",
+            """{"type":"extraActivation","action":"transfer","target":{"kind":"ally"}}""" },
+        { "campaign.settle", """{"type":"missionRoute","storybookId":"depot","next":"choose","forced":["reinforce"]}""",
+            """{"type":"missionRoute","storybookId":"depot","forced":["crate-run"]}""" }
+    };
+
+    [Theory]
+    [MemberData(nameof(ExtendedOperations))]
+    public async Task ImportValidatesSecondBatchOperations(string timing, string legal, string illegal)
+    {
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["id"] = "extended-effect-demo";
+        package["cards"]![0]!["name"] = "补给箱";
+        package["storybooks"]![0]!["missions"]!.AsArray().Add(JsonNode.Parse(
+            """{"id":"reinforce","scenarioId":"supplies","kind":"forced"}"""));
+        var valid = Effect("card", "p1-card-01", legal);
+        valid["timing"] = new JsonArray(timing);
+        if (timing == "figure.beforeDefeat")
+            valid["mode"] = "replacement";
+        package["effects"] = new JsonArray(valid);
+        using var success = await StoryDataTests.Import(http, package);
+        Assert.True(success.IsSuccessStatusCode, await success.Content.ReadAsStringAsync());
+
+        valid["operations"] = new JsonArray(JsonNode.Parse(illegal));
+        Assert.Contains("卡牌「补给箱（p1-card-01）」第 1 条效果", await Error(http, package));
+
+        if (timing is "figure.beforeDefeat" or "campaign.settle")
+        {
+            valid["operations"] = new JsonArray(JsonNode.Parse(legal));
+            valid["timing"] = new JsonArray(timing, "attack.after");
+            Assert.Contains("只能用于", await Error(http, package));
+        }
+    }
+
+    [Fact]
+    public async Task ImportAcceptsSecondBatchTimingsAndManualReason()
+    {
+        using var http = app.CreateClient();
+        var package = await Demo(http);
+        var effect = Effect("card", "p1-card-01", """{"type":"damage","amount":1}""");
+        effect["timing"] = JsonNode.Parse("""
+            ["attack.beforeDeclare","attack.dicePool","attack.surgeSpend","attack.surgeResolve",
+             "attack.resolve","defense.resolve","figure.beforeDefeat","interact.after",
+             "rest.after","mission.start","effect.activate","deploy.cost","card.draw"]
+            """);
+        effect["fallbackReason"] = "等候玩家确认补给箱位置";
+        package["effects"] = new JsonArray(effect);
+        Assert.Contains("fallbackReason", await Error(http, package));
+
+        effect["fallback"] = "manual";
+        using var success = await StoryDataTests.Import(http, package);
+        Assert.True(success.IsSuccessStatusCode, await success.Content.ReadAsStringAsync());
+    }
+
     [Theory]
     [MemberData(nameof(Operations))]
     public async Task ImportValidatesEachFrozenOperation(string legal, string illegal)
@@ -75,6 +144,9 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     [InlineData("timing", """["after"]""", "时点")]
     [InlineData("timing", """[5]""", "timing")]
     [InlineData("target", """{"kind":"range","range":-1}""", "range")]
+    [InlineData("target", """{"kind":"range","range":1,"objectKind":"unknown"}""", "objectKind")]
+    [InlineData("target", """{"kind":"range","range":1,"includeSelf":1}""", "target")]
+    [InlineData("cost", """{"type":"strain","amount":2,"actions":0}""", "cost")]
     [InlineData("target", """{"kind":"range","range":"1"}""", "range")]
     [InlineData("target", """{"kind":"self","tags":[null]}""", "tags")]
     [InlineData("conditions", """{"type":"all","all":[null]}""", "条件对象")]
