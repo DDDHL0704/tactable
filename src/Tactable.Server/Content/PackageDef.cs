@@ -12,6 +12,7 @@ public sealed record PackageDef(
     public Storybook[] Storybooks { get; init; } = [];
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(EffectArrayJsonConverter))]
     public EffectDef[]? Effects { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
