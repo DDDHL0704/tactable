@@ -51,10 +51,6 @@ public sealed record ActivationView(string GroupId, string Seat, string? FigureI
 }
 public sealed record PendingDefeatView(string FigureId);
 public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds);
-public sealed record ActionContext(
-    string Phase, string? ActiveSeat, string? ActivationId, string? GroupId, string? FigureId,
-    int ActionIndex, int ActionsLeft, int MovementPoints, int StrainMoveUses,
-    ActionOptionView[] Available, string? WaitingFor, ChoiceView? Choice);
 public sealed record ActionOptionView(
     string Id, string Type, string Label, bool Enabled, string? Reason = null,
     string[]? TargetIds = null, int[][]? CellOptions = null);
