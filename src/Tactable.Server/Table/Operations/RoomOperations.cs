@@ -188,6 +188,8 @@ internal sealed partial class RoomService
             }
         }
         var description = actions.Apply(type);
+        if (type == "activation.start" && engine?.ReadyHeroCards(input.Text("groupId")) == true)
+            description += "，复位个人卡牌";
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;

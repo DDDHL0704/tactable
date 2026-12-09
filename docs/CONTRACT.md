@@ -184,12 +184,14 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.remove` | `groupId` | 删组和它的棋子 |
 | `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
-| `activation.start` | `groupId, figureId?` | 开始激活本方已公开且有可用标记的组，同时只能激活一个组。可选组内在地图上且未被击败的棋子。省略时取第一个符合条件的棋子。初始剩 2 个行动 |
+| `activation.start` | `groupId, figureId?` | 开始激活本方已公开且有可用标记的组，同时只能激活一个组。可选组内在地图上且未被击败的棋子。省略时取第一个符合条件的棋子。初始剩 2 个行动。战役部署和增援期间不能开始激活。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的牌 |
 | `activation.figure` | `figureId` | 结束本方当前棋子的行动并记入 `doneFigureIds`。换到同组尚未行动且可激活的另一枚棋子，剩 2 个行动 |
 | `activation.setActions` | `actionsLeft` | 设置本方当前棋子的剩余行动，范围 0～2 |
 | `activation.end` | 无 | 用掉本方当前激活组的一个标记，清空当前激活 |
 | `figure.move` | `figureId, x, y, path?` | 放到格子；`x`、`y` 为 null 表示放回备战区。`path` 可给经过的 `[{x,y}]`，按进入的格子记花费 |
-| `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 伤害、体力是增减量；`flags` 如 `{wounded: true}` |
+| `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
+| `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | `amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
+| `figure.rest` | `figureId` | 当前行动的本方英雄花 1 个行动，按当前面的耐力一次恢复疲劳和伤害 |
 | `figure.defeat` | `figureId` | 击败：移出地图，标记 `defeated` |
 | `figure.restore` | `figureId` | 取消击败，回备战区 |
 | `token.place` | `defId?, label?, color?, x, y, faceUp?, owner?` | 放标记物 |
@@ -216,7 +218,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `tracker.adjust` | `trackerId, delta` | |
 | `tracker.remove` | `trackerId` | |
 | `initiative.set` | `seat` | |
-| `round.end` | 无 | 清空当前激活和各组已用次数，按第 12 节轮转额外标记，再按模式预设复位卡牌和推进回合 |
+| `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
+| `round.statusDone` | 无 | 战役中仅 p1 可确认部署和增援完成。此时判当前轮末剧本条件，任务仍进行才推进回合 |
 | `undo` | 无 | 撤销最近一个还没撤销的操作（任何一方都可以），本身也记日志；至少能连续撤 50 步 |
 
 牌库最前面是顶牌。暗区只允许所属座位操作，牌库只能按区加牌、抽牌或洗牌。对外隐藏真实实例 id，避免追踪暗牌。
@@ -241,7 +244,7 @@ type Seat = "p1" | "p2";
 type TableView = {
   roomId: string; code: string; name: string;
   mode: "skirmish" | "campaign"; packageId: string; scenarioId: string;
-  seq: number; round: number; initiative: Seat;
+  seq: number; round: number; initiative: Seat; phase: "activation" | "status";
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
@@ -298,9 +301,15 @@ type Roll = {
 | 计数器 | 双方胜利点（目标 40） | 威胁值、威胁等级（属于 p1） |
 | 卡区 | 每方：牌库、手牌、弃牌堆、场上 | 同左 |
 | 先手 | 开局 p1，每回合结束交换 | 固定 p2（英雄方先动） |
-| 回合结束 | 复位部署组和卡牌，回合加一，交换先手 | 复位部署组和卡牌，回合加一，威胁值加威胁等级 |
+| 回合结束 | 复位部署组和卡牌，回合加一，交换先手 | 进入状态阶段，确认部署和增援完成后才换轮 |
 
 遭遇战胜利点用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
+
+战役 `round.end` 先处理剧本的状态阶段开始事件。任务仍进行时，威胁值加威胁等级，清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，用现有操作部署、增援和扣威胁。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
+
+阶段随房间保存。没有阶段字段的旧房间从 `activation` 开始。遭遇战始终显示 `activation`。进入状态阶段、确认完成各记一批日志，分别可撤销。确认后若任务结束，桌面保留当时的轮号和阶段，以结局为准。
+
+规则参考手册第 23 页对应状态阶段与疲劳，第 3、12、21 页对应激活和卡牌复位，第 22 页对应恢复和休息。遭遇战承受疲劳时的弃牌防伤由玩家按牌面用通用操作记录。
 
 ## 10. M2 战役存档与开局方案
 
@@ -500,7 +509,7 @@ type StoryResultDef = {
 
 `figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}` 或 `{heroes: true}`，加 `match: "any" | "all"`，默认 `any`。全体条件须有已登记的非空集合。击败和退出分别按实例状态判断，默认以操作记录为准。`entered` 从区域外到内，检查这次操作的移动终点。需要判断未记录的中途路径、携带关系、支付费用或检定结果时由玩家确认。
 
-`opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。轮末按当前轮号发出 `statusStart`、执行原战役轮末处理，再发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。原有威胁增加和复位仍只执行一次。初始布置之后发出第一轮 `start`。
+`opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 时才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
 
 ### 动作与撤销
 

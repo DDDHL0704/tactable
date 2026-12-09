@@ -92,6 +92,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             state.HeroGroups.Add(group.Id);
             if (story.Book.Preparation?.Supply is not null)
                 board.Groups[^1] = group with { HeroId = hero.Id };
+            state.HeroIdsByGroup.Add(group.Id, hero.Id);
             logs.Add(PlaceGroup(group, heroCells, "英雄方部署区"));
         }
 
@@ -111,6 +112,26 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     }
 
     public static StoryEventDef[] Pending(RoomState room) => new StoryEngine(room, room.Board, room.Seq).Pending().ToArray();
+
+    public bool ReadyHeroCards(string groupId)
+    {
+        if (!state.HeroGroups.Contains(groupId))
+            return false;
+
+        var heroId = state.HeroIdsByGroup.GetValueOrDefault(groupId);
+        if (heroId is null && loadCampaign?.Invoke()?.Story is { } story)
+        {
+            // 旧快照依开局英雄名单顺序保存英雄组 ID。
+            var index = Array.IndexOf(state.HeroGroups.ToArray(), groupId);
+            heroId = story.Heroes.ElementAtOrDefault(index)?.Id;
+        }
+
+        var zone = board.Zones.Find(zone => zone.Id == $"p2-hero-{heroId}");
+        if (zone is null || !zone.Cards.Any(card => card.Exhausted))
+            return false;
+        ModePreset.ReadyCards(zone);
+        return true;
+    }
 
     public string StartStatus()
     {

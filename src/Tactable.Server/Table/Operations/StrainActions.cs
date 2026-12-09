@@ -13,8 +13,16 @@ internal sealed partial class BoardActions
 
         var mode = rest ? "recover" : input.Text("mode");
         var endurance = HeroEndurance(figure);
-        if (rest && (endurance is null || figure.Owner != seat))
-            throw new OperationError("只能让本方英雄休息");
+        if (rest)
+        {
+            if (endurance is null || figure.Owner != seat)
+                throw new OperationError("只能让本方英雄休息");
+            var activation = CurrentActivation();
+            if (activation.FigureId != figure.Id || activation.ActionsLeft == 0
+                || !DeployedActivationFigures(board, activation.GroupId).Any(item => item.Id == figure.Id))
+                throw new OperationError("英雄须在自己的激活中花 1 个行动休息");
+            board.Activation = activation with { ActionsLeft = activation.ActionsLeft - 1 };
+        }
 
         var amount = rest ? endurance!.Value : input.Int("amount");
         if (!rest && amount <= 0)
@@ -43,7 +51,7 @@ internal sealed partial class BoardActions
                 var removed = Math.Min(strain, amount);
                 strain -= removed;
                 damage = Math.Max(0, damage - (amount - removed));
-                action = rest ? "休息" : $"恢复 {amount} 点疲劳";
+                action = rest ? "休息（花费 1 个行动）" : $"恢复 {amount} 点疲劳";
                 break;
             default:
                 throw new OperationError("疲劳模式无效");
