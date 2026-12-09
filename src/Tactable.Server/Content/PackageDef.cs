@@ -62,6 +62,12 @@ public sealed record UnitDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WoundedUnitDef? Wounded { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ReinforceCost { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Unique { get; init; }
 }
 
 public sealed record WoundedUnitDef(

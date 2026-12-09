@@ -62,6 +62,7 @@ internal static partial class PackageValidation
                 && unit.Attack.Dice is not null && unit.Attack.Dice.All(dice.Contains)
                 && unit.Defense is not null && unit.Defense.All(dice.Contains) && unit.Surges is not null,
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
+            Require(unit.Cost >= 0 && unit.ReinforceCost is null or >= 0, $"单位 {unit.Id} 的部署或增援费用无效");
             Require(ValidAttributes(unit.Attributes, dice), $"单位 {unit.Id} 的属性检定骰无效");
             if (unit.Wounded is { } wounded)
             {

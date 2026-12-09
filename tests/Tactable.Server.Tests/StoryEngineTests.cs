@@ -91,7 +91,7 @@ public sealed class StoryEngineTests
         var package = await StoryDataTests.StoryPackage(http);
         package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
             [{"id":"spike","name":"警报","when":{"type":"tracker","id":"threat","op":"gte","value":1},
-              "actions":[{"type":"tracker.adjust","id":"threat","delta":2147483647}]}]
+              "actions":[{"type":"tracker.adjust","id":"threat-level","delta":2147483647}]}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
@@ -103,7 +103,7 @@ public sealed class StoryEngineTests
         Assert.Equal("数值超出范围", failed.Error);
         var safe = await hero.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = -1 }, token);
         Assert.Equal(1, safe.Seq);
-        Assert.Equal(-1, safe.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Equal(0, safe.Trackers.Single(tracker => tracker.Id == "threat").Value);
         Assert.DoesNotContain(safe.Log, entry => entry.Text.Contains("警报"));
     }
 

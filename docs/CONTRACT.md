@@ -149,6 +149,7 @@
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
+- 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
@@ -221,6 +222,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `tracker.remove` | `trackerId` | |
 | `initiative.set` | `seat` | |
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
+| `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段仅 p1 可用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
+| `status.reinforce` | `groupId, cell?, regionId?` | 战役状态阶段仅 p1 可用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `round.statusDone` | 无 | 战役中仅 p1 可确认部署和增援完成。此时判当前轮末剧本条件，任务仍进行才推进回合 |
 | `undo` | 无 | 撤销最近一个还没撤销的操作（任何一方都可以），本身也记日志；至少能连续撤 50 步 |
 
@@ -252,6 +255,7 @@ type TableView = {
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
   activation?: { groupId: string; seat: Seat; figureId: string | null; actionsLeft: number; doneFigureIds: string[] } | null;
   pendingDefeat?: { figureId: string };
+  statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1
   groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
@@ -313,9 +317,13 @@ type Roll = {
 | 先手 | 开局 p1，每回合结束交换 | 固定 p2（英雄方先动） |
 | 回合结束 | 复位部署组和卡牌，回合加一，交换先手 | 进入状态阶段，确认部署和增援完成后才换轮 |
 
-遭遇战胜利点用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
+遭遇战胜利点用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
 
-战役 `round.end` 先处理剧本的状态阶段开始事件。任务仍进行时，威胁值加威胁等级，清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，用现有操作部署、增援和扣威胁。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
+战役 `round.end` 先处理剧本的状态阶段开始事件。任务仍进行时，威胁值加威胁等级，清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
+
+- 备战区的部署组可通过手动建组或载入方案准备。未揭示的剧本预备组继续等剧本部署。首次部署付整组费用，非独特组全灭后回手，再部署也付整组费用。独特组按名称限制重复上场，全灭后本任务不能再次部署。旧房间从仍保存的全灭组补记独特组。依据《规则参考手册》第 10–11、25 页。
+- 增援按每枚棋子的费用支付。费用缺省时不能增援。威胁不足时操作报错。扣费和摆放一起保存和撤销。候选投影按组的状态列出，余额在执行时校验。依据《规则参考手册》第 22–23 页。
+- 指挥官方可指定落点或 `regionId`。省略落点时，从当前地图第一个启用的 p1 部署区按数格距离由近到远摆放，也可用 `regionId` 选另一个启用区。初始地图未定义 p1 剧本部署区时用场景的第一个 p1 部署区。没有可用区或自动摆不下时请指定落点。
 
 阶段随房间保存。没有阶段字段的旧房间从 `activation` 开始。遭遇战始终显示 `activation`。进入状态阶段、确认完成各记一批日志，分别可撤销。确认后若任务结束，桌面保留当时的轮号和阶段，以结局为准。
 
