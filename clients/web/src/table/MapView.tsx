@@ -624,6 +624,14 @@ export function tokenLayout(tokens: Token[], figures: Figure[]) {
   return out;
 }
 
+/** 正八角形的顶点，平边朝上下。 */
+function octagon(cx: number, cy: number, radius: number): string {
+  return Array.from({ length: 8 }, (_, i) => {
+    const a = Math.PI / 8 + (i * Math.PI) / 4;
+    return `${(cx + radius * Math.cos(a)).toFixed(1)},${(cy + radius * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+}
+
 function FigureMark(p: {
   figure: Figure;
   unit: UnitDef | undefined;
@@ -643,11 +651,14 @@ function FigureMark(p: {
   const r = Math.min(w, h) / 2 - 7;
   const cls = ["figure", f.owner, p.activated && "activated", p.selected && "selected", p.faded && "faded"].filter(Boolean).join(" ");
   const art = p.unit?.image;
+  // 单格棋子：p1（战役的指挥官方）底座是八角形、p2 是圆形，只看形状也分得出两边；颜色另由阵营色区分。
   const base = round
-    ? { el: "circle" as const, attrs: { cx, cy, r } }
-    : { el: "rect" as const, attrs: { x: cx - w / 2 + 6, y: cy - h / 2 + 6, width: w - 12, height: h - 12, rx: 10 } };
-  const Base = (extra: React.SVGProps<SVGCircleElement & SVGRectElement>) =>
-    base.el === "circle" ? <circle {...base.attrs} {...extra} /> : <rect {...base.attrs} {...extra} />;
+    ? f.owner === "p1"
+      ? { el: "polygon" as const, attrs: { points: octagon(cx, cy, r * 1.06) } }
+      : { el: "circle" as const, attrs: { cx, cy, r } }
+    : { el: "rect" as const, attrs: { x: cx - w / 2 + 6, y: cy - h / 2 + 6, width: w - 12, height: h - 12, rx: 4 } };
+  const Base = (extra: React.SVGProps<SVGCircleElement & SVGRectElement & SVGPolygonElement>) =>
+    base.el === "circle" ? <circle {...base.attrs} {...extra} /> : base.el === "polygon" ? <polygon {...base.attrs} {...extra} /> : <rect {...base.attrs} {...extra} />;
   const pl = p.place;
   const transform = pl ? `translate(${cx + pl.dx * CELL} ${cy + pl.dy * CELL}) scale(${pl.s}) translate(${-cx} ${-cy})` : undefined;
   return (
