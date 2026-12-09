@@ -52,6 +52,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "tracker.remove" => ChangeTracker("移除"),
         "initiative.set" => SetInitiative(),
         "dice.roll" => CreateRoll(false),
+        "attack.declare" => DeclareAttack(rules ?? throw new OperationError("自动攻击需要规则批次")),
         "attack.roll" => CreateRoll(true),
         "roll.reroll" => Reroll(),
         "roll.addDice" => AddDice(),

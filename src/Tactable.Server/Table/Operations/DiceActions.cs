@@ -75,10 +75,15 @@ internal sealed partial class BoardActions
         {
             Target = legacy ? null : target, TargetInstanceId = instanceId, TargetAudience = audience
         });
+        AddRoll(roll);
+        return $"掷骰{(label is null ? "" : $"（{label}）")}，{DiceText(dice)}";
+    }
+
+    private void AddRoll(RollView roll)
+    {
         board.Rolls.Add(roll);
         if (board.Rolls.Count > RollLimit)
             board.Rolls.RemoveAt(0);
-        return $"掷骰{(label is null ? "" : $"（{label}）")}，{DiceText(dice)}";
     }
 
     private string Reroll()
@@ -193,6 +198,8 @@ internal sealed partial class BoardActions
     private int EditableRollIndex()
     {
         var index = Index(board.Rolls, input.Text("rollId"), roll => roll.Id, "掷骰");
+        if (board.Rolls[index].Automatic)
+            throw new OperationError("自动攻击由规则批次结算");
         if (board.Rolls[index].Applied)
             throw new OperationError("这次攻击已结算");
         return index;
