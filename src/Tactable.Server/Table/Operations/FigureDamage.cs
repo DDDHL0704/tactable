@@ -1,0 +1,179 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Table;
+
+internal sealed record FigureDefeatEvent(
+    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin);
+
+internal sealed record FigureConditionState
+{
+    public Dictionary<string, Dictionary<string, string>> Instances { get; init; } = [];
+}
+
+internal static class FigureDamage
+{
+    internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(amount);
+        var figure = RequireFigure(context.Board, figureId);
+        if (amount == 0)
+            return figure;
+
+        return Apply(context, figure, figure with { Damage = checked(figure.Damage + amount) });
+    }
+
+    internal static FigureView RecoverDamage(RuleBatchContext context, string figureId, int amount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(amount);
+        var figure = RequireFigure(context.Board, figureId);
+        return Store(context.Board, figure with { Damage = Math.Max(0, figure.Damage - amount) });
+    }
+
+    internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount)
+    {
+        var figure = RequireFigure(context.Board, figureId);
+        var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount);
+        return Apply(context, figure, changed);
+    }
+
+    // 手动修正保留待确认流程。规则效果走带批次的重载。
+    internal static FigureView ChangeStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount)
+    {
+        var endurance = FigureRules.Endurance(figure, Unit(room.Package, figure), IsHero(room, board, figure));
+        try
+        {
+            var changed = FigureRules.ChangeStrain(figure, endurance, mode, amount);
+            return endurance is null ? changed with { Strain = 0 } : changed;
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new OperationError(error.Message);
+        }
+    }
+
+    internal static FigureView AddCondition(RuleBatchContext context, string figureId, string conditionId)
+    {
+        var figure = RequireFigure(context.Board, figureId);
+        if (!context.Room.Package.Conditions.Any(condition => condition.Id == conditionId))
+            throw new OperationError("找不到状态");
+        return SetConditions(context.Board, figure,
+            ConditionEngine.Add(Conditions(context.Board, figure), new(conditionId, RoomState.NewId())));
+    }
+
+    internal static FigureView RemoveCondition(RuleBatchContext context, string figureId, string conditionId)
+    {
+        var figure = RequireFigure(context.Board, figureId);
+        return SetConditions(context.Board, figure, Conditions(context.Board, figure)
+            .Where(condition => condition.Id != conditionId).ToArray());
+    }
+
+    internal static bool CanConfirmDefeat(FigureView figure, PackageDef package) =>
+        package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId) is { } unit
+        && DamageEngine.IsDefeatPending(figure, unit);
+
+    internal static bool IsHero(RoomState room, BoardState board, FigureView figure) =>
+        room.Mode == "campaign" && figure.Owner == "p2"
+        && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId));
+
+    internal static string? Audience(BoardState board, string figureId) =>
+        StoryVisibility.CanSeeFigure(board, figureId, null) ? null : "p1";
+
+    private static FigureView Apply(RuleBatchContext context, FigureView before, FigureView after)
+    {
+        if (after.Damage > before.Damage && CanConfirmDefeat(after, context.Room.Package))
+        {
+            var result = ResolveDefeat(context.Room, context.Board, after);
+            EnqueueDefeat(context, before, result);
+            return result.Figure;
+        }
+        return Store(context.Board, after);
+    }
+
+    internal static FigureDefeatResult ResolveDefeat(RoomState room, BoardState board, FigureView figure)
+    {
+        FigureDefeatResult result;
+        try
+        {
+            result = DamageEngine.ResolveDefeat(figure, Unit(room.Package, figure), IsHero(room, board, figure),
+                board.Activation?.FigureId);
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new OperationError(error.Message);
+        }
+
+        if (result.Kind == FigureDefeatKind.Defeated)
+            result = result with { Figure = result.Figure with { Strain = 0 } };
+        Store(board, result.Figure);
+        if (result.Kind != FigureDefeatKind.Wounded)
+            board.FigureConditions.Instances.Remove(figure.Id);
+        if (result.DisableHero)
+        {
+            // A 包收到事件后消费激活。这里直接清零，避免通用组更新提前清除激活。
+            var index = board.Groups.FindIndex(group => group.Id == figure.GroupId);
+            if (index >= 0)
+                board.Groups[index] = board.Groups[index].WithActivations(0, 0);
+            CampaignCards.DisableHero(board, figure.GroupId);
+        }
+        if (result.Kind == FigureDefeatKind.Defeated)
+            StatusDeployment.RecordDefeatedUniqueGroup(board, room.Package, figure.GroupId);
+        return result;
+    }
+
+    internal static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result)
+    {
+        var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
+            result.EndActivation, result.TokenDropOrigin);
+        context.Enqueue(RuleTiming.FigureDefeated, $"defeat:{before.Id}:{RoomState.NewId()}",
+            JsonSerializer.SerializeToElement(data, Database.Json));
+        context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result), Audience(context.Board, before.Id));
+    }
+
+    internal static string DescribeDefeat(FigureDefeatResult result) => result.Kind switch
+    {
+        FigureDefeatKind.Wounded => $"{result.Figure.Label} 负伤",
+        FigureDefeatKind.Withdrawn => $"{result.Figure.Label} 退出",
+        _ => $"击败 {result.Figure.Label}，移出地图"
+    };
+
+    internal static AppliedCondition[] Conditions(BoardState board, FigureView figure)
+    {
+        board.FigureConditions.Instances.TryGetValue(figure.Id, out var instances);
+        // 旧房间只有状态编号。用固定编号重建旧实例，重新获得时才分配新编号。
+        return figure.Conditions.Select(id => new AppliedCondition(id,
+            instances?.GetValueOrDefault(id) ?? $"legacy:{figure.Id}:{id}")).ToArray();
+    }
+
+    internal static FigureView SetConditions(BoardState board, FigureView figure, AppliedCondition[] conditions)
+    {
+        if (conditions.Length == 0)
+            board.FigureConditions.Instances.Remove(figure.Id);
+        else
+            board.FigureConditions.Instances[figure.Id] = conditions.ToDictionary(item => item.Id, item => item.InstanceId);
+        return Store(board, figure with { Conditions = conditions.Select(item => item.Id).ToArray() });
+    }
+
+    internal static FigureView RequireFigure(BoardState board, string figureId)
+    {
+        var figure = board.Figures.Find(item => item.Id == figureId) ?? throw new OperationError("找不到棋子");
+        if (figure.IsWithdrawn)
+            throw new OperationError("英雄已退出任务");
+        if (figure.Defeated)
+            throw new OperationError("棋子已被击败");
+        return figure;
+    }
+
+    internal static UnitDef Unit(PackageDef package, FigureView figure) =>
+        package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId) ?? throw new OperationError("找不到单位");
+
+    private static FigureView Store(BoardState board, FigureView figure)
+    {
+        board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
+        return figure;
+    }
+}
