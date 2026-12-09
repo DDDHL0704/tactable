@@ -58,8 +58,7 @@ internal static class ConditionEngine
         !voluntary || !conditions.Any(condition =>
             definitions[condition.Id].Restrictions.HasFlag(ConditionRestriction.VoluntaryLeaveSpace));
 
-    // 在掷骰前冻结修正和参与实例，之后获得的状态不会追溯改变本次骰池。
-    // 是否只消耗参与过掷骰的实例，由各状态的 RequiresRollParticipation 决定。
+    // 规则参考手册第 6、12、13 页。
     internal static ConditionRollSnapshot CaptureRoll(IReadOnlyList<AppliedCondition> conditions,
         IReadOnlyDictionary<string, FigureConditionDefinition> definitions, ConditionRollRole role)
     {
@@ -85,6 +84,11 @@ internal static class ConditionEngine
         return new(new(role) { Surge = surge, Evade = evade, Accuracy = accuracy, AddedDice = dice.ToArray() },
             participants.ToArray());
     }
+
+    // 规则参考手册第 5、6 页。
+    internal static ConditionModifier CaptureResultModifiers(IReadOnlyList<AppliedCondition> conditions,
+        IReadOnlyDictionary<string, FigureConditionDefinition> definitions, ConditionRollRole role) =>
+        CaptureRoll(conditions, definitions, role).Modifier with { AddedDice = [] };
 
     internal static ConditionEventResult ResolveEvent(IReadOnlyList<AppliedCondition> conditions,
         IReadOnlyDictionary<string, FigureConditionDefinition> definitions, ConditionEvent context)

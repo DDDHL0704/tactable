@@ -39,26 +39,28 @@ internal static class FigureRules
         if (figure.IsWithdrawn)
             throw new InvalidOperationException("英雄已退出任务");
 
+        // 规则参考手册第 23 页。
+        var strain = endurance is { } limit ? Math.Min(figure.Strain, limit) : figure.Strain;
         switch (mode)
         {
             case StrainMode.Pay:
-                if (endurance is null || amount > endurance.Value - figure.Strain)
+                if (endurance is null || amount > endurance.Value - strain)
                     throw new InvalidOperationException("无法支付疲劳，剩余耐力不足");
-                return figure with { Strain = checked(figure.Strain + amount) };
+                return figure with { Strain = checked(strain + amount) };
             case StrainMode.Suffer:
-                var accepted = Math.Min(amount, Math.Max(0, (endurance ?? 0) - figure.Strain));
+                var accepted = endurance is null ? 0 : Math.Min(amount, endurance.Value - strain);
                 return figure with
                 {
-                    Strain = checked(figure.Strain + accepted),
+                    Strain = checked(strain + accepted),
                     Damage = checked(figure.Damage + (amount - accepted))
                 };
             case StrainMode.Recover:
                 if (endurance is null)
                     throw new InvalidOperationException("只有战役英雄可以恢复疲劳");
-                var removed = Math.Min(figure.Strain, amount);
+                var removed = Math.Min(strain, amount);
                 return figure with
                 {
-                    Strain = figure.Strain - removed,
+                    Strain = strain - removed,
                     Damage = Math.Max(0, figure.Damage - (amount - removed))
                 };
             default:
