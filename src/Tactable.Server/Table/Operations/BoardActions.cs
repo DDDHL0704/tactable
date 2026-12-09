@@ -19,6 +19,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "figure.adjust" => AdjustFigure(),
         "figure.strain" => ChangeStrain(),
         "figure.rest" => ChangeStrain(rest: true),
+        "figure.defeatConfirm" => ConfirmDefeat(),
         "figure.defeat" => DefeatFigure(true),
         "figure.restore" => DefeatFigure(false),
         "token.place" => PlaceToken(),
@@ -92,6 +93,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
         var figure = board.Figures[index];
+        if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
+            throw new OperationError("英雄已退出任务");
         var x = input.OptionalInt("x");
         var y = input.OptionalInt("y");
         if ((x is null) != (y is null))
@@ -140,6 +143,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
         var figure = board.Figures[index];
+        if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
+            throw new OperationError("英雄已退出任务");
         var added = input.TextArray("conditionsAdd") ?? [];
         var removed = input.TextArray("conditionsRemove") ?? [];
         var flags = new Dictionary<string, bool>(figure.Flags);
@@ -158,6 +163,19 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
 
         var adjusted = ApplyFigureAdjustment(figure, input.OptionalInt("damage") ?? 0, input.OptionalInt("strain") ?? 0, added, removed, flags);
         board.Figures[index] = adjusted;
+        if (board.Story?.HeroGroups.Contains(figure.GroupId) == true)
+        {
+            // 兼容旧客户端直接点负伤和退出的按钮，也执行完整的桌面变更。
+            if (adjusted.IsWithdrawn)
+                return WithdrawHero(index);
+            if (adjusted.IsWounded && !figure.IsWounded)
+            {
+                board.Figures[index] = adjusted with { Flags = figure.Flags };
+                return WoundHero(index);
+            }
+            if (figure.IsWounded && !adjusted.IsWounded)
+                throw new OperationError("请用撤销取消负伤");
+        }
         var changes = new List<string> { $"调整 {figure.Label}" };
         if (adjusted.Damage != figure.Damage)
             changes.Add($"伤害 {figure.Damage} → {adjusted.Damage}");
@@ -216,6 +234,10 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
         var figure = board.Figures[index];
+        if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
+            throw new OperationError("英雄已退出任务");
+        if (defeated && CanConfirmDefeat(figure, room.Package))
+            return ConfirmDefeat();
         board.Figures[index] = figure with { Defeated = defeated, X = null, Y = null };
         return defeated ? $"击败 {figure.Label}，移出地图" : $"恢复 {figure.Label} 到备战区";
     }

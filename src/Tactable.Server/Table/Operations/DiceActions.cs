@@ -22,19 +22,22 @@ internal sealed partial class BoardActions
         if (attack)
         {
             attacker = Find(board.Figures, input.Text("attackerFigureId"), figure => figure.Id, "攻击棋子");
+            if (attacker.IsWithdrawn)
+                throw new OperationError("英雄已退出任务");
             legacy = input.Property("target").ValueKind == System.Text.Json.JsonValueKind.Undefined;
             if (!legacy && input.Property("targetFigureId").ValueKind != System.Text.Json.JsonValueKind.Undefined)
                 throw new OperationError("一次只能指定一个攻击目标");
             target = legacy ? new("figure", input.Text("targetFigureId")) : AttackTarget.Read(input);
             var unit = Find(room.Package.Units, attacker.UnitDefId, def => def.Id, "单位");
             var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
-            var ranged = unit.Attack.Type == "ranged";
+            var attackDef = (attacker.IsWounded ? unit.Wounded?.Attack : null) ?? unit.Attack;
+            var ranged = attackDef.Type == "ranged";
             var from = MeasureTarget.ForFigure(attacker.Id);
             string targetLabel;
             if (target.Kind == "figure")
             {
                 var figure = Find(board.Figures, target.Id, figure => figure.Id, "目标棋子");
-                if (!legacy && (figure.X is null || figure.Y is null || figure.Defeated))
+                if (figure.IsWithdrawn || !legacy && (figure.X is null || figure.Y is null || figure.Defeated))
                     throw new OperationError("目标棋子不在场");
                 var measured = geometry.Measure(from, MeasureTarget.ForFigure(figure.Id));
                 measure = new(measured.Distance, measured.Los, ranged);
@@ -146,7 +149,7 @@ internal sealed partial class BoardActions
         {
             var figureIndex = Index(board.Figures, figureId, figure => figure.Id, "目标棋子");
             var figure = board.Figures[figureIndex];
-            if (roll.Target is not null && (figure.X is null || figure.Y is null || figure.Defeated))
+            if (figure.IsWithdrawn || roll.Target is not null && (figure.X is null || figure.Y is null || figure.Defeated))
                 throw new OperationError("目标棋子不在场");
             board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
             label = figure.Label;

@@ -34,6 +34,8 @@ internal sealed partial class BoardActions
     private string SetActivationTokens()
     {
         var index = OwnGroupIndex(input.Text("groupId"));
+        if (board.Groups[index].ActivationTokens == 0)
+            throw new OperationError("英雄已退出任务");
         var tokens = input.Int("tokens");
         if (tokens is < 1 or > 3)
             throw new OperationError("激活标记必须为 1～3 个");

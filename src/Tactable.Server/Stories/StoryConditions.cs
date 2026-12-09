@@ -114,8 +114,8 @@ internal sealed partial class StoryEngine
         {
             "deployed" => IsDeployed(figure),
             "defeated" => figure.Defeated,
-            "wounded" => figure.Flags.GetValueOrDefault("wounded"),
-            "withdrawn" => figure.Flags.GetValueOrDefault("withdrawn"),
+            "wounded" => figure.IsWounded || figure.IsWithdrawn,
+            "withdrawn" => figure.IsWithdrawn,
             "inside" => region is not null && InRegion(figure, region),
             "entered" => region is not null && includeSignals && before is not null && InRegion(figure, region)
                 && !InRegion(before.Figures.Find(item => item.Id == figure.Id), region),
@@ -125,7 +125,7 @@ internal sealed partial class StoryEngine
     }
 
     private static bool IsDeployed(FigureView figure) => figure.X is not null && figure.Y is not null
-        && !figure.Defeated && !figure.Flags.GetValueOrDefault("withdrawn");
+        && !figure.Defeated && !figure.IsWithdrawn;
 
     private static bool InRegion(FigureView? figure, StoryRegion region) =>
         figure is not null && IsDeployed(figure) && region.Cells.Any(cell =>

@@ -56,7 +56,24 @@ public sealed record UnitDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TextZh { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? Attributes { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WoundedUnitDef? Wounded { get; init; }
 }
+
+public sealed record WoundedUnitDef(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Health,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Strain,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Speed,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AttackDef? Attack,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Defense,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string[]>? Attributes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurgeDef[]? Surges,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TextZh,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Notes);
 
 public sealed record UnitSize(int W, int H);
 public sealed record AttackDef(string Type, string[] Dice);

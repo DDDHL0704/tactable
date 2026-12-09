@@ -1,0 +1,186 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class FigureDefeatTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeroWoundsWithdrawsAndStillReceivesSettlement(bool bonus)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var officer = new TableSession(app);
+        await using var heroes = new TableSession(app);
+        http.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        var package = await CampaignPreparationTests.PreparationPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
+        unit["health"] = 8;
+        unit["strain"] = 5;
+        unit["attributes"] = JsonNode.Parse("""{"strength":["strike","aim"]}""");
+        unit["wounded"] = JsonNode.Parse("""
+            {"health":6,"strain":3,"speed":2,"attack":{"type":"melee","dice":["strike"]},"defense":["guard"],
+             "attributes":{"strength":["strike"]},"surges":[],"textZh":"检查装备。"}
+            """);
+        if (bonus)
+        {
+            var card = package["cards"]!.AsArray().Single(item => (string?)item!["id"] == "reward")!;
+            card["preparation"] = JsonNode.Parse("""{"heroMods":{"health":10,"activation":"extra"}}""");
+        }
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [
+              {"id":"withdrawal","name":"一名队员退出","when":{"type":"figure","selector":{"heroes":true},"state":"withdrawn"}},
+              {"id":"all-wounded","name":"全体负伤","when":{"type":"figure","selector":{"heroes":true,"match":"all"},
+                "state":"wounded"},"actions":[{"type":"mission.end","resultId":"done"}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        var definitions = await http.GetFromJsonAsync<JsonObject>("/api/packages/story-test", token);
+        var woundedDef = definitions!["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!["wounded"]!;
+        Assert.Equal(2, (int)woundedDef["speed"]!);
+        Assert.Equal("strike", (string?)Assert.Single(woundedDef["attributes"]!["strength"]!.AsArray()));
+        Assert.Equal("guard", (string?)Assert.Single(woundedDef["defense"]!.AsArray()));
+        Assert.Equal("检查装备。", (string?)woundedDef["textZh"]);
+
+        var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+        using var created = await http.PostAsJsonAsync("/api/campaigns",
+            new { name = "巡查", packageId = "story-test", storybookId = "depot", seat = "p1",
+                heroes = StoryDataTests.Heroes(), sides = new { p1 = side, p2 = side } }, token);
+        created.EnsureSuccessStatusCode();
+        var campaignId = (string)(await created.Content.ReadFromJsonAsync<JsonObject>(token))!["id"]!;
+        using var setup = await http.PostAsJsonAsync($"/api/campaigns/{campaignId}/preparation/setup",
+            new { version = 0, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } }, token);
+        setup.EnsureSuccessStatusCode();
+        using var opened = await http.PostAsJsonAsync("/api/rooms",
+            new { name = "补给点", mode = "campaign", campaignId, missionId = "first", version = 1 }, token);
+        opened.EnsureSuccessStatusCode();
+        var roomId = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        await officer.Connect(roomId, "指挥官", token);
+        var initial = await heroes.Join(roomId, "巡查队", "p2", token);
+        var first = initial.Figures.First(figure => figure.Owner == "p2");
+        var second = initial.Figures.Last(figure => figure.Owner == "p2");
+        var figureId = first.Id;
+        var groupId = first.GroupId;
+        const string zoneId = "p2-hero-scout";
+        var cardId = initial.Zones.Single(zone => zone.Id == zoneId).Cards.First().Id;
+        await heroes.Apply(new { type = "card.move", cardId, toZoneId = "p2-play" }, token);
+        Assert.False((await heroes.Do(new { type = "figure.defeatConfirm", figureId }, token)).Ok);
+        await heroes.Apply(new { type = "activation.start", groupId }, token);
+        var full = await officer.Apply(new { type = "figure.adjust", figureId, damage = bonus ? 18 : 8, strain = 5 }, token);
+        Assert.False(full.Figures.Single(figure => figure.Id == figureId).IsWounded);
+        Assert.Equal(figureId, full.PendingDefeat?.FigureId);
+        Assert.Equal(full.PendingDefeat, (await heroes.View(view => view.Seq == full.Seq, token)).PendingDefeat);
+        var wounded = await heroes.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+        var woundedFigure = wounded.Figures.Single(figure => figure.Id == figureId);
+        Assert.True(woundedFigure.IsWounded);
+        Assert.Equal(bonus ? 16 : 6, woundedFigure.Health);
+        Assert.Equal(0, woundedFigure.Damage);
+        Assert.Equal(3, woundedFigure.Strain);
+        Assert.Equal(first.X, woundedFigure.X);
+        Assert.Null(wounded.PendingDefeat);
+        Assert.Null(wounded.Activation);
+        Assert.Equal(1, wounded.Groups.Single(group => group.Id == groupId).ActivationsUsed);
+        var rolled = await heroes.Apply(new { type = "attack.roll", attackerFigureId = figureId, targetFigureId = second.Id,
+            attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        Assert.False(rolled.Rolls.Last().Measure!.Ranged);
+
+        var secondDefeat = await officer.Apply(new { type = "figure.adjust", figureId, damage = bonus ? 16 : 6 }, token);
+        Assert.Equal(figureId, secondDefeat.PendingDefeat?.FigureId);
+        var withdrawn = await heroes.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+        var removed = withdrawn.Figures.Single(figure => figure.Id == figureId);
+        Assert.True(removed.IsWithdrawn);
+        Assert.True(removed.IsWounded);
+        Assert.True(removed.Defeated);
+        Assert.Null(removed.X);
+        Assert.Null(removed.Y);
+        Assert.Equal(0, withdrawn.Groups.Single(group => group.Id == groupId).ActivationTokens);
+        Assert.True(withdrawn.Zones.Single(zone => zone.Id == zoneId).Disabled);
+        Assert.True(withdrawn.Zones.SelectMany(zone => zone.Cards).Single(card => card.Id == cardId).Disabled);
+        Assert.False((await heroes.Do(new { type = "card.setExhausted", cardId, exhausted = true }, token)).Ok);
+        Assert.False((await heroes.Do(new { type = "activation.start", groupId }, token)).Ok);
+        Assert.False((await heroes.Do(new { type = "group.setActivationTokens", groupId, tokens = 2 }, token)).Ok);
+        Assert.False((await heroes.Do(new { type = "figure.move", figureId, x = 1, y = 1 }, token)).Ok);
+        Assert.Contains(withdrawn.Story!.Events, entry => entry.Id == "withdrawal");
+
+        var undone = await heroes.Apply(new { type = "undo" }, token);
+        Assert.Equal(figureId, undone.PendingDefeat?.FigureId);
+        Assert.False(undone.Figures.Single(figure => figure.Id == figureId).IsWithdrawn);
+        Assert.False(undone.Zones.Single(zone => zone.Id == zoneId).Disabled);
+        Assert.False(undone.Zones.SelectMany(zone => zone.Cards).Single(card => card.Id == cardId).Disabled);
+        Assert.DoesNotContain(undone.Story!.Events, entry => entry.Id == "withdrawal");
+        await heroes.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+
+        await officer.Apply(new { type = "figure.adjust", figureId = second.Id, damage = bonus ? 18 : 8 }, token);
+        var ended = await heroes.Apply(new { type = "figure.defeatConfirm", figureId = second.Id }, token);
+        Assert.Contains(ended.Story!.Events, entry => entry.Id == "all-wounded");
+        var preview = ended.Story.Result!.RewardPreview!;
+        await heroes.Apply(new
+        {
+            type = "campaign.settle", campaignVersion = ended.CampaignVersion, sides = preview.Sides,
+            cardRecipients = new[] { new { grantId = Assert.Single(preview.CardGrants!).Id, heroId = "scout" } }
+        }, token);
+        var campaign = (await http.GetFromJsonAsync<JsonObject>($"/api/campaigns/{campaignId}", token))!;
+        Assert.Equal(2, campaign["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"
+            && (string?)card["heroId"] == "scout"));
+    }
+
+    [Fact]
+    public async Task AttackDamagePromptsBeforeDiscardingAnOrdinaryFiguresDamageAndConditions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var player = new TableSession(app);
+        await player.Join(await TableSession.Create(http, token), "巡查", "p1", token);
+        var created = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var target = created.Figures[0].Id;
+        var attacker = created.Figures[1].Id;
+        await player.Apply(new { type = "figure.move", figureId = target, x = 1, y = 1 }, token);
+        await player.Apply(new { type = "figure.move", figureId = attacker, x = 2, y = 1 }, token);
+        await player.Apply(new { type = "figure.adjust", figureId = target, conditionsAdd = new[] { "stun" } }, token);
+        var rolled = await player.Apply(new { type = "attack.roll", attackerFigureId = attacker, targetFigureId = target,
+            attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        var rollId = rolled.Rolls.Last().Id;
+        await player.Apply(new { type = "roll.modify", rollId, damage = 3, accuracy = 2 }, token);
+        var damaged = await player.Apply(new { type = "attack.apply", rollId }, token);
+        Assert.Equal(target, damaged.PendingDefeat?.FigureId);
+        Assert.Equal(1, damaged.Figures.Single(figure => figure.Id == target).X);
+        var removed = await player.Apply(new { type = "figure.defeatConfirm", figureId = target }, token);
+        var defeated = removed.Figures.Single(figure => figure.Id == target);
+        Assert.True(defeated.Defeated);
+        Assert.Null(defeated.X);
+        Assert.Equal(0, defeated.Damage);
+        Assert.Empty(defeated.Conditions);
+        Assert.Null(removed.PendingDefeat);
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(target, undone.PendingDefeat?.FigureId);
+        Assert.Equal("stun", Assert.Single(undone.Figures.Single(figure => figure.Id == target).Conditions));
+    }
+
+    [Fact]
+    public void OldRoomSnapshotsKeepDefaultsAndRepairFlagOnlyWithdrawal()
+    {
+        var board = JsonSerializer.Deserialize<BoardState>("""
+            {"map":{},"round":1,"initiative":"p2","story":{"heroGroups":["hero-group"]},
+              "groups":[{"id":"hero-group","owner":"p2","figureIds":["hero-figure"]}],
+              "figures":[{"id":"hero-figure","groupId":"hero-group","x":1,"y":1,"flags":{"withdrawn":true}}],
+              "zones":[{"id":"p2-hero-scout","cards":[{"id":"card"}]}]}
+            """, JsonSerializerOptions.Web)!;
+        Assert.Equal(1, Assert.Single(board.Groups).ActivationTokens);
+        Assert.Null(Assert.Single(board.Figures).Health);
+        Assert.False(Assert.Single(board.Zones).Disabled);
+        BoardActions.RepairLegacyWithdrawals(board);
+        Assert.Null(Assert.Single(board.Figures).X);
+        Assert.Equal(0, Assert.Single(board.Groups).ActivationTokens);
+        Assert.True(Assert.Single(board.Zones).Disabled);
+        Assert.True(Assert.Single(board.Zones[0].Cards).Disabled);
+    }
+}

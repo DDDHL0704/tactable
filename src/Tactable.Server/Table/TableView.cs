@@ -15,7 +15,8 @@ public sealed record TableView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignTaskStatus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryView? Story = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CampaignVersion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivationView? Activation = null)
+[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivationView? Activation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PendingDefeatView? PendingDefeat = null)
 {
     public string Phase { get; init; } = BoardState.ActivationPhase;
 }
@@ -38,12 +39,16 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
 }
 
 public sealed record ActivationView(string GroupId, string Seat, string? FigureId, int ActionsLeft, string[] DoneFigureIds);
+public sealed record PendingDefeatView(string FigureId);
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
     int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Health { get; init; }
+
+    internal bool IsWounded => Flags.GetValueOrDefault("wounded");
+    internal bool IsWithdrawn => Flags.GetValueOrDefault("withdrawn");
 }
 public sealed record TokenView(
     string Id, string? DefId, string Label, string? Color, int X, int Y, bool FaceUp, string? Owner)
@@ -56,7 +61,11 @@ public sealed record TokenView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Damage { get; init; }
 }
-public sealed record ZoneView(string Id, string? Owner, string Kind, string Name, string Visibility, int Count, CardView[] Cards);
+public sealed record ZoneView(string Id, string? Owner, string Kind, string Name, string Visibility, int Count, CardView[] Cards)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Disabled { get; init; }
+}
 public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhausted)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -66,6 +75,12 @@ public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhaus
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Supply { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HeroId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Disabled { get; init; }
 }
 public sealed record TrackerView(string Id, string Name, string? Owner, int Value);
 public sealed record LogEntry(long Seq, DateTimeOffset At, string? Seat, string Text, bool Undone)

@@ -149,6 +149,7 @@
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
+- 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
@@ -192,6 +193,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
 | `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | `amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
 | `figure.rest` | `figureId` | 当前行动的本方英雄花 1 个行动，按当前面的耐力一次恢复疲劳和伤害 |
+| `figure.defeatConfirm` | `figureId` | 确认达到生命上限的可见棋子被击败。按第 8 节处理负伤、退出或移除 |
 | `figure.defeat` | `figureId` | 击败：移出地图，标记 `defeated` |
 | `figure.restore` | `figureId` | 取消击败，回备战区 |
 | `token.place` | `defId?, label?, color?, x, y, faceUp?, owner?` | 放标记物 |
@@ -249,6 +251,7 @@ type TableView = {
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
   activation?: { groupId: string; seat: Seat; figureId: string | null; actionsLeft: number; doneFigureIds: string[] } | null;
+  pendingDefeat?: { figureId: string };
   groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
@@ -258,8 +261,8 @@ type TableView = {
   tokens: { id: string; defId: string | null; label: string; color: string | null;
             x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" }[];
   zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
-           name: string; visibility: "none" | "owner" | "all"; count: number;
-           cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true }[] }[];
+           name: string; visibility: "none" | "owner" | "all"; count: number; disabled?: boolean;
+           cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true; disabled?: boolean }[] }[];
   trackers: { id: string; name: string; owner: Seat | null; value: number }[];
   rolls: Roll[];                           // 最近 20 次
   log: { seq: number; at: string; seat: Seat | null; text: string; undone: boolean }[];  // 最近 200 条
@@ -289,7 +292,14 @@ type Roll = {
 
 `figureId` 指向正在行动的棋子。开始激活时组里没有可行动棋子就填 null。`doneFigureIds` 按结束行动的顺序记录棋子。切换后，上一枚棋子剩下的行动用完或放弃。旧快照载入时，把原剩余行动交给组里第一枚在地图上且未被击败的棋子。
 
-`figures[].health` 是补偿后的棋子生命上限。缺省读取单位定义的 `health`，剩余生命仍按上限扣除 `damage` 计算。
+`figures[].health` 是应用英雄补偿及负伤面后的棋子生命上限。缺省读取当前面的 `health`。剩余生命按上限扣除 `damage` 计算。
+
+伤害达到生命上限时，桌面发当前座位可见的第一项 `pendingDefeat`。服务器按伤害和上限更新这个提示。修正伤害降到上限以下会消除提示。玩家提交 `figure.defeatConfirm` 确认可见的满伤棋子后，继续显示下一项。确认和相关剧本事件作为一次操作记日志并支持撤销。
+
+- 故事书的健康英雄清伤、设置 `flags.wounded`，切换到负伤面并保留生命补偿。疲劳超过新耐力的部分移除。英雄正在激活时结束本次激活并用掉一个标记。
+- 负伤英雄再次被击败便退出。棋子离开地图，`defeated` 和 `flags.withdrawn` 置为 true，并保留负伤标志。部署组的标记总数和已用次数都归零，标记数保持为零。个人卡区为 `disabled: true`。个人卡保留并停用，结算仍可分发奖励给该英雄。
+- 其他棋子移出地图，清掉伤害和状态，`defeated` 置为 true。若该组正在激活，结束本次激活并用掉一个标记。
+- 旧客户端通过 `figure.adjust` 设置故事书英雄的负伤和退出标志时，也执行上述桌面变更。用撤销回退。
 
 ## 9. 模式预设
 
@@ -507,7 +517,7 @@ type StoryResultDef = {
 | `storybook` | `storybookId`，用于同场景在不同战役中的结果或奖励。 |
 | `manual` | 指挥官方确认才成立。可与可机读的前置条件组合。 |
 
-`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}` 或 `{heroes: true}`，加 `match: "any" | "all"`，默认 `any`。全体条件须有已登记的非空集合。击败和退出分别按实例状态判断，默认以操作记录为准。`entered` 从区域外到内，检查这次操作的移动终点。需要判断未记录的中途路径、携带关系、支付费用或检定结果时由玩家确认。
+`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}` 或 `{heroes: true}`，加 `match: "any" | "all"`，默认 `any`。全体条件须有已登记的非空集合。击败和退出按棋子状态判断。已退出的英雄仍计入全体英雄负伤。`entered` 从区域外到内，检查这次操作的移动终点。需要判断未记录的中途路径、携带关系、支付费用或检定结果时由玩家确认。
 
 `opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 时才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
 
