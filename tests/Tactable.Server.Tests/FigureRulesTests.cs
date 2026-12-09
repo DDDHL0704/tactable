@@ -1,3 +1,4 @@
+using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
@@ -64,7 +65,7 @@ public sealed class FigureRulesTests
     [Theory]
     [InlineData(5, 2, 2, 4, 1)]
     [InlineData(5, 2, 5, 5, 3)]
-    [InlineData(3, 5, 2, 5, 3)]
+    [InlineData(3, 5, 2, 3, 3)]
     [InlineData(null, 0, 3, 0, 4)]
     [InlineData(null, 2, 3, 2, 4)]
     public void SufferingConvertsOnlyExcessToDamage(int? endurance, int strain, int amount, int expectedStrain, int expectedDamage)
@@ -97,9 +98,24 @@ public sealed class FigureRulesTests
         var result = FigureRules.Rest(figure, unit, true);
         Assert.Equal(0, result.Strain);
         Assert.Equal(3, result.Damage);
-        Assert.Equal(figure, FigureRules.Rest(figure, unit with { Wounded = Wounded() with { Strain = 0 } }, true));
+        var noStrain = figure with { Strain = 0 };
+        Assert.Equal(noStrain, FigureRules.Rest(noStrain, unit with { Wounded = Wounded() with { Strain = 0 } }, true));
         Assert.Throws<InvalidOperationException>(() => FigureRules.Rest(figure, unit, false));
         Assert.Throws<InvalidOperationException>(() => FigureRules.ChangeStrain(figure, null, StrainMode.Recover, 1));
+    }
+
+    [Fact]
+    public void ExistingExcessStrainDoesNotConsumeRecovery()
+    {
+        var figure = Figure() with { Strain = 5, Damage = 4, Flags = new() { ["wounded"] = true } };
+        var unit = Unit() with { Wounded = Wounded() };
+        var recovered = FigureRules.ChangeStrain(figure, 3, StrainMode.Recover, 4);
+        var rested = FigureRules.Rest(figure, unit, true);
+
+        Assert.Equal(0, recovered.Strain);
+        Assert.Equal(3, recovered.Damage);
+        Assert.Equal(0, rested.Strain);
+        Assert.Equal(4, rested.Damage);
     }
 
     [Fact]
@@ -176,6 +192,20 @@ public sealed class FigureRulesTests
         Assert.False(DamageEngine.IsDefeatPending(result.Figure, Unit()));
         Assert.Single(figure.Conditions);
         Assert.False(figure.Defeated);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void EveryDefeatKeepsTheOriginalTokenDropLocation(bool hero, bool wounded)
+    {
+        var figure = Figure() with { W = 2, Damage = 8, Flags = new() { ["wounded"] = wounded } };
+        var result = DamageEngine.ResolveDefeat(figure, Unit(), hero);
+
+        Assert.Equal(new Cell(1, 2), result.TokenDropOrigin);
+        Assert.Equal(2, result.Figure.W);
+        Assert.Null(DamageEngine.ResolveDefeat(figure with { X = null, Y = null }, Unit(), hero).TokenDropOrigin);
     }
 
     [Fact]
