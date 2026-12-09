@@ -133,6 +133,7 @@ public sealed class CampaignAgendaTests
         await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 4 }, game.Token);
         game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
 
+        await game.Change(game.HeroHttp, "finish");
         var manuallyAdded = await game.Change(game.OfficerHttp, "adjust", new
         {
             reason = "补记已发放的卡牌",
@@ -147,7 +148,6 @@ public sealed class CampaignAgendaTests
         using var duplicate = await game.Post(game.OfficerHttp, "resolve-agenda", new { ownedCardId = sideId });
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
 
-        await game.Change(game.HeroHttp, "finish");
         var bought = await game.Change(game.OfficerHttp, "buy", new { cardDefId = "forced-agenda" });
         var forcedId = OwnedId(bought, "forced-agenda");
         var queued = await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = forcedId });

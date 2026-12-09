@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
 
@@ -53,6 +54,8 @@ internal sealed record PreparationView(bool SetupComplete)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? AgendaSetIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AgendaSetsToChoose { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? Status { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ShopOffer[]? ShopOffers { get; init; }
@@ -74,7 +77,8 @@ internal sealed record PreparationView(bool SetupComplete)
             {
                 SideDeck = SideDeckView.Create(null, config.SideDeck, seat),
                 CommanderDeckIds = seat == "p1" ? config.Decks.Where(deck => deck.Kind == "commanderClass").Select(deck => deck.Id).ToArray() : null,
-                AgendaSetIds = seat == "p1" ? config.Decks.Where(deck => deck.Kind == "agenda").Select(deck => deck.Id).ToArray() : null
+                AgendaSetIds = seat == "p1" ? config.Decks.Where(deck => deck.Kind == "agenda").Select(deck => deck.Id).ToArray() : null,
+                AgendaSetsToChoose = seat == "p1" ? config.Agenda?.SetsToChoose : null
             };
         }
 
@@ -105,7 +109,7 @@ internal sealed record PreparationView(bool SetupComplete)
     }
 }
 
-internal sealed record SetupPreparation(int? Version, string? CommanderDeckId, string[]? AgendaSetIds);
+internal sealed record SetupPreparation(int? Version, string? CommanderDeckId, string[]? AgendaSetIds, string? ChoiceId);
 internal sealed record BuyPreparation(int? Version, string? CardDefId, string? HeroId);
 internal sealed record SellPreparation(int? Version, string? OwnedCardId);
 internal sealed record VersionPreparation(int? Version);
@@ -130,6 +134,8 @@ internal static class PreparationRules
         var config = story.Book.Preparation!;
         var commander = config.Decks.SingleOrDefault(deck => deck.Kind == "commanderClass" && deck.Id == request.CommanderDeckId)
             ?? throw BadRequest("请选择有效的指挥官方职业组");
+        if (request.ChoiceId is not null && request.ChoiceId != SetupChoiceId(campaign))
+            throw Conflict("议程套组待选已过期，请刷新战役");
         var agendaSets = request.AgendaSetIds;
         if (agendaSets is null || agendaSets.Length != (config.Agenda?.SetsToChoose ?? 0)
             || agendaSets.Distinct().Count() != agendaSets.Length
@@ -154,6 +160,40 @@ internal static class PreparationRules
         }
 
         return campaign with { Sides = sides, Preparation = prepared, OwnedCards = [.. campaign.OwnedCards, .. starting] };
+    }
+
+    private static string SetupChoiceId(Campaign campaign) => $"agenda-setup:{campaign.Id}";
+
+    // 候选和回合状态都在存档里。读档和重连时按原样投影，无须重新抽牌。
+    public static ChoiceView? AgendaChoice(Campaign campaign, string? seat)
+    {
+        if (seat != "p1" || campaign.Story?.Book.Preparation is not { Agenda: { } agenda } config)
+            return null;
+        if (campaign.Preparation is null && campaign.ActiveRoomId is null && campaign.Tasks.Length == 0)
+        {
+            var sets = config.Decks.Where(deck => deck.Kind == "agenda")
+                .Select(deck => new ChoiceOptionView(deck.Id, ContentName.Display(deck.Name ?? deck.Id, deck.NameZh))).ToArray();
+            return new(sets.Length, SetupChoiceId(campaign), "campaign.agendaSetup", $"请选择 {agenda.SetsToChoose} 组议程", sets);
+        }
+        if (campaign.Preparation?.Round?.CurrentSeat != "p1")
+            return null;
+        var options = Available(campaign, config, seat).Where(offer => offer.Resource == "influence")
+            .Select(offer => new ChoiceOptionView($"agenda:{offer.CardDefId}", CardName(campaign.Story, offer.CardDefId)))
+            .Append(new("finish", "完成整备")).ToArray();
+        return new(options.Length, $"agenda:{campaign.Id}:{campaign.Tasks.Length}", "campaign.agenda",
+            "选择要购买的议程，或完成整备", options);
+    }
+
+    public static Campaign ChooseAgenda(Campaign campaign, string seat, ChooseStoryBranch request)
+    {
+        if (seat != "p1")
+            throw Forbidden("仅指挥官方可以选择议程");
+        if (AgendaChoice(campaign, seat) is not { Kind: "campaign.agenda" } choice || choice.Id != request.ChoiceId)
+            throw Conflict("议程待选已过期，请刷新战役");
+        if (!choice.Options!.Any(option => option.Id == request.OptionId))
+            throw BadRequest("议程待选没有这个选项");
+        return request.OptionId == "finish" ? Finish(campaign, seat)
+            : Buy(campaign, seat, new(request.Version, request.OptionId["agenda:".Length..], null));
     }
 
     public static void RequireReady(Campaign campaign)
@@ -338,6 +378,8 @@ internal static class PreparationRules
         if (campaign.Preparation is not { } prep || campaign.ActiveRoomId is not null
             || (story.Step is null && story.Forced.Length == 0))
             throw Conflict("当前不能加入议程任务");
+        if (prep.Round is { CurrentSeat: not null })
+            ActiveRound(campaign, seat);
         var card = RequireOwned(campaign, seat, request.OwnedCardId);
         var definition = story.Package.Cards.Single(item => item.Id == card.CardDefId);
         var agenda = definition.Preparation;

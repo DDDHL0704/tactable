@@ -199,7 +199,7 @@ internal sealed record CampaignStoryView(
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
-            Choice = branch?.View(seat),
+            Choice = PreparationRules.AgendaChoice(campaign, seat) ?? branch?.View(seat),
             WaitingFor = campaign.Preparation?.Round?.CurrentSeat ?? (branch?.Seat != seat ? branch?.Seat : null),
             ForcedQueue = story.Forced.Length > 0 ? story.Forced.Select(mission => mission.MissionId).ToArray() : null,
             Epilogue = story.Epilogue ?? lastRoute?.Route?.Epilogue,
