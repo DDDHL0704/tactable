@@ -27,7 +27,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type Storybook } from "../campaign/story";
-import { canActivate, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, usedOf } from "./activation";
+import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, usedOf } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
@@ -269,9 +269,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       attackerFigureId: a.id,
       // 棋子目标照旧传 targetFigureId；标记物和门用第 12 节的 target。
       ...(t ? { targetFigureId: t.id } : { target }),
-      attackDice: units.get(a.unitDefId)?.attack.dice ?? [],
+      // 负伤的英雄按负伤面的骰池。
+      attackDice: faceOf(units.get(a.unitDefId), a)?.attack.dice ?? [],
       // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
-      defenseDice: t ? (units.get(t.unitDefId)?.defense ?? []) : [],
+      defenseDice: t ? (faceOf(units.get(t.unitDefId), t)?.defense ?? []) : [],
     });
   };
 
@@ -296,7 +297,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const showReach = async (f: Figure) => {
     if (reach) return setReach(null);
     try {
-      setReach((await actions.queryReach(f.id, units.get(f.unitDefId)?.speed ?? 0)).cells);
+      setReach((await actions.queryReach(f.id, faceOf(units.get(f.unitDefId), f)?.speed ?? 0)).cells);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -440,7 +441,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               figure={selected}
               view={view}
               pkg={pkg}
-              unit={units.get(selected.unitDefId)}
+              unit={faceOf(units.get(selected.unitDefId), selected)}
               reachOn={reach !== null}
               measure={measure}
               onReach={() => void showReach(selected)}
@@ -668,6 +669,40 @@ function StatusHud({ view, book, units, run }: { view: TableView; book: Storyboo
           })}
         </div>
       )}
+      <DefeatAsk view={view} units={units} run={run} />
+    </div>
+  );
+}
+
+/**
+ * 伤害到了生命上限：服务器发 pendingDefeat，这里写清确认后会怎样（英雄负伤翻面、负伤英雄退出、其他棋子移出地图），
+ * 坐下的任一方都能确认。“先不”只在本机收起，伤害或棋子变了会再出来；把伤害改回上限以下，服务器会撤掉提示。
+ */
+function DefeatAsk({ view, units, run }: { view: TableView; units: Map<string, UnitDef>; run: Run }) {
+  const [later, setLater] = useState<string | null>(null);
+  const f = view.pendingDefeat ? view.figures.find((x) => x.id === view.pendingDefeat!.figureId) : undefined;
+  if (!f || view.you === null) return null;
+  const key = `${f.id}:${f.damage}`;
+  if (later === key) return null;
+  const hero = Boolean(view.groups.find((g) => g.id === f.groupId)?.heroId);
+  const acting = view.activation?.figureId === f.id;
+  const [what, detail, label] =
+    hero && !f.flags.wounded
+      ? ["负伤", `清掉伤害，翻到负伤面${acting ? "，这次激活随即结束" : ""}`, "确认负伤"]
+      : hero
+        ? ["退出任务", "离开地图，个人牌保留但停用", "确认退出"]
+        : ["被击败", "移出地图", "确认击败"];
+  return (
+    <div className={`hud-defeat ${f.owner}`}>
+      <span>
+        <b>{figureName(f, units)}</b> 生命归零，{what}：{detail}
+      </span>
+      <button className="primary hud-end" onClick={() => void run({ type: "figure.defeatConfirm", figureId: f.id })}>
+        {label}
+      </button>
+      <button className="hud-end" title="先收起，改完伤害或撤销后再说" onClick={() => setLater(key)}>
+        先不
+      </button>
     </div>
   );
 }
@@ -726,7 +761,7 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
           );
         })}
       </span>
-      {mine && current && act.actionsLeft > 0 && campaignHero(view, current, units.get(current.unitDefId)) && (
+      {mine && current && act.actionsLeft > 0 && campaignHero(view, current, faceOf(units.get(current.unitDefId), current)) && (
         <button className="hud-end" title="花 1 个行动休息：按耐力恢复疲劳，多出来的治伤" onClick={() => void run({ type: "figure.rest", figureId: current.id })}>
           休息
         </button>
@@ -979,15 +1014,20 @@ function UnitCard(p: {
   const canStart = p.mine && hasActivations(view) && !view.activation && !inStatusPhase(view) && canActivate(view, g);
   // 补偿后的生命上限按棋子发；一组的棋子上限相同，取第一个。
   const first = view.figures.find((f) => f.id === g.figureIds[0]);
+  // 英雄一组只有一个棋子：负伤后卡上的数值换成负伤面，退出后整张卡变暗。
+  const face = faceOf(unit, first);
+  const wounded = Boolean(first?.flags.wounded);
+  const withdrawn = Boolean(first?.flags.withdrawn);
   // 按棋子记行动时：正在行动的、这次已行动完的棋子各有标记；还没轮到的，自己点一下就换它行动。
   const act = activating && perFigure(view.activation) ? view.activation! : null;
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
   return (
-    <li className={`unit-card ${g.owner}${g.activated ? " activated" : ""}${activating ? " activating" : ""}`}>
+    <li className={`unit-card ${g.owner}${g.activated && !withdrawn ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}`}>
       <UnitArt unit={unit} seat={g.owner} size="s" peek={p.peek} />
       <div className="unit-body">
         <div className="unit-title">
           <strong title={origName(unit)}>{unit ? zhName(unit) : g.label}</strong>
+          {(wounded || withdrawn) && <span className="face-tag">{withdrawn ? "已退出" : "负伤"}</span>}
           {unit && unit.cost > 0 && (
             <span className="unit-cost" title="部署费用">
               {unit.cost} 点
@@ -1014,7 +1054,7 @@ function UnitCard(p: {
             )}
           </span>
         </div>
-        {unit && <UnitStats unit={unit} pkg={p.pkg} hp={first && maxHealth(first, unit)} />}
+        {face && <UnitStats unit={face} pkg={p.pkg} hp={first && maxHealth(first, face)} />}
         <div className="chips">
           {g.figureIds.map((id) => {
             const f = p.view.figures.find((x) => x.id === id);
@@ -1048,7 +1088,7 @@ function UnitCard(p: {
                   act?.doneFigureIds?.includes(id) && "这次已行动",
                   p.mine && waiting.has(id) && "点一下换它行动",
                   unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
-                  f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署",
+                  f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署",
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -1307,6 +1347,7 @@ function Inspector(p: {
         <header>
           <strong title={origName(unit)}>
             {unit ? zhName(unit) : "?"} <span className="muted">{figureNo(figure, unit)}</span>
+            {(wounded || withdrawn) && <span className="face-tag">{withdrawn ? "已退出" : "负伤"}</span>}
           </strong>
           <button className="close" onClick={p.onClose} title="关闭">
             ×
@@ -1343,7 +1384,7 @@ function Inspector(p: {
           </div>
         )}
 
-        {unit && view.you !== null && (
+        {unit && view.you !== null && !figure.defeated && (
           <div className="strain-ops">
             <button className="step" title="少 1 点" disabled={strainN <= 1} onClick={() => setStrainN(strainN - 1)}>
               −
@@ -1368,7 +1409,7 @@ function Inspector(p: {
           </div>
         )}
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
-        {own && (
+        {own && !withdrawn && (
           <div className="act-tokens" title="这一组每回合能激活几次">
             <small>激活标记</small>
             <button className="step" title="少一个激活标记" disabled={tokens <= 1} onClick={() => setTokens(tokens - 1)}>
@@ -1444,7 +1485,7 @@ function Inspector(p: {
           <button title="从地图上拿下来，之后可以再拖上去" onClick={() => void p.run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
             放回备战区
           </button>
-          {figure.defeated ? (
+          {withdrawn ? null : figure.defeated ? (
             <button onClick={() => void p.run({ type: "figure.restore", figureId: figure.id })}>取消击败</button>
           ) : (
             <button className="danger" title="这个棋子被击败，移出地图" onClick={() => void p.run({ type: "figure.defeat", figureId: figure.id })}>

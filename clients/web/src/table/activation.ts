@@ -43,3 +43,14 @@ export function nextFigures(view: TableView): Figure[] {
 
 /** 战役停在状态阶段（部署和增援窗口）：这时不能开始激活，也不能再结束回合。 */
 export const inStatusPhase = (view: TableView) => view.mode === "campaign" && view.phase === "status";
+
+/**
+ * 棋子当前这一面的单位数据：负伤的英雄用单位的 wounded 覆盖健康面（填了的字段整项替换），其余照原样。
+ * 生命上限另外优先读 figures[].health（服务器已算好补偿和负伤面）。
+ */
+export function faceOf(unit: UnitDef | undefined, f: Figure | undefined): UnitDef | undefined {
+  const w = unit?.wounded;
+  if (!unit || !w || !f?.flags.wounded) return unit;
+  const picked = Object.fromEntries(Object.entries(w).filter(([, v]) => v !== undefined && v !== null)) as Partial<UnitDef>;
+  return { ...unit, ...picked };
+}
