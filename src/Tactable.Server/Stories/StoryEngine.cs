@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
@@ -13,7 +14,6 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         map.Id == room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).MapId))!;
     private StoryRegion[] Regions => CurrentStage.Regions ?? [];
     private StoryDoor[] Doors => CurrentStage.Doors ?? [];
-    private readonly HashSet<string> triggered = [];
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> opened = [];
     private readonly Dictionary<string, string?> flipped = [];
@@ -109,7 +109,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
 
         RunActions(script.Setup?.Actions, null, logs);
-        Check("start");
+        Check(RuleTiming.RoundStart);
     }
 
     public static StoryEventDef[] Pending(RoomState room) => new StoryEngine(room, room.Board, room.Seq).Pending().ToArray();
@@ -133,7 +133,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public string StartStatus()
     {
-        Check("statusStart");
+        Check(RuleTiming.RoundStatus);
         if (state.ResultId is not null)
             return $"结束第 {board.Round} 回合";
 
@@ -145,13 +145,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public string FinishStatus()
     {
-        Check("end");
+        Check(RuleTiming.RoundEnd);
         if (state.ResultId is not null)
             return "部署和增援完成";
 
         var text = ModePreset.AdvanceCampaignRound(board);
         ClearSignals();
-        Check("start");
+        Check(RuleTiming.RoundStart);
         return text;
     }
 
@@ -262,7 +262,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private void Check(string? timing = null)
     {
-        while (state.ResultId is null)
+        while (state.ResultId is null && !CheckResult(timing))
         {
             var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item)
                 && Matches(item.When, timing) && (!Matches(item.When, null, includeSignals: false) || !state.Matched.Contains(item.Id)));
@@ -275,21 +275,27 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
 
         state.Matched = PersistentMatches();
+    }
+
+    private bool CheckResult(string? timing)
+    {
         if (state.ResultId is null && script.Results.FirstOrDefault(result =>
                 result.Mode != "manual" && Matches(result.When, timing)) is { } result)
             logs.Add(EndMission(result));
+        return state.ResultId is not null;
     }
+
+    private bool TriggeredThisBatch(string id) => state.Events.Any(entry => entry.Seq == seq && entry.Id == id);
 
     private HashSet<string> PersistentMatches() => script.Events
         .Where(item => Matches(item.When, null, includeSignals: false)).Select(item => item.Id).ToHashSet();
 
-    private bool CanRun(StoryEventDef item) => !triggered.Contains(item.Id) && !state.Skipped.Contains(item.Id)
+    private bool CanRun(StoryEventDef item) => !TriggeredThisBatch(item.Id) && !state.Skipped.Contains(item.Id)
         && (!state.LastTriggered.TryGetValue(item.Id, out var round) || item.Repeat == "eachMatch"
             || item.Repeat == "perRound" && round != board.Round);
 
     private void RunEvent(StoryEventDef item, JsonElement mapMoves = default)
     {
-        triggered.Add(item.Id);
         state.Queued.Remove(item.Id);
         state.LastTriggered[item.Id] = board.Round;
         var details = new List<StoryLog>();
@@ -298,7 +304,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         RunActions(item.Actions, item.Audience, details, mapMoves);
     }
 
-    private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details, JsonElement mapMoves = default)
+    private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details,
+        JsonElement mapMoves = default)
     {
         foreach (var action in actions ?? [])
         {
