@@ -1,0 +1,132 @@
+using Tactable.Geometry;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class MovementEngineTests
+{
+    [Fact]
+    public void ReturnsCheapestPathAndValidatesAnAlternativeRoute()
+    {
+        var engine = Engine([".~~.", "...."], [new(0, 0)]);
+        Cell destination = new(3, 0);
+        var reach = engine.Reach(5).Single(entry => entry.Cell == destination);
+        Assert.Equal(3, reach.Cost);
+        Assert.Equal(new Cell[] { new(1, 1), new(2, 1), destination }, reach.Path);
+        Assert.Equal(new MovementPathValidation(3, null), engine.ValidatePath(reach.Path, 3));
+        Cell[] alternative = [new(1, 0), new(2, 0), destination];
+        Assert.Equal(new MovementPathValidation(5, null), engine.ValidatePath(alternative, 5));
+        Assert.Equal(new MovementPathValidation(5, "移动点不足"), engine.ValidatePath(alternative, 4));
+    }
+
+    [Fact]
+    public void OccupiedCellsCanBePassedThroughButCannotBeDestinations()
+    {
+        var engine = Engine([".~.."], [new(0, 0)], figures:
+        [
+            new("敌一", "p2", [new(1, 0)]), new("敌二", "p2", [new(1, 0)]),
+            new("友军", "p1", [new(2, 0)])
+        ]);
+        Cell hostile = new(1, 0);
+        Cell friendly = new(2, 0);
+        Cell destination = new(3, 0);
+        Assert.DoesNotContain(engine.Reach(3), entry => entry.Cell == hostile);
+        Assert.DoesNotContain(engine.Reach(4), entry => entry.Cell == friendly);
+        var reach = engine.Reach(5);
+        Assert.Contains(reach, entry => entry.Cell == hostile && entry.Cost == 3 && !entry.CanEnd);
+        Assert.Contains(reach, entry => entry.Cell == friendly && entry.Cost == 4 && !entry.CanEnd);
+        Assert.Contains(reach, entry => entry.Cell == destination && entry.Cost == 5 && entry.CanEnd);
+        Assert.Equal(new MovementPathValidation(3, "不能停在其他棋子上"), engine.ValidatePath([hostile], 5));
+        Assert.Equal(new MovementPathValidation(4, "不能停在其他棋子上"), engine.ValidatePath([hostile, friendly], 5));
+        Assert.Equal(new MovementPathValidation(5, null), engine.ValidatePath([hostile, friendly, destination], 5));
+    }
+
+    [Theory]
+    [InlineData("#")]
+    [InlineData("x")]
+    [InlineData("_")]
+    public void BlockingAndOutsideTerrainRejectMovement(string terrain)
+    {
+        var engine = Engine(["." + terrain + "."], [new(0, 0)]);
+        Assert.Equal(new Cell(0, 0), Assert.Single(engine.Reach(4)).Cell);
+        Assert.False(engine.ValidatePath([new(1, 0)], 4).IsLegal);
+    }
+
+    [Theory]
+    [InlineData("door", true, true)]
+    [InlineData("door", false, false)]
+    [InlineData("wall", true, false)]
+    [InlineData("blocking", false, false)]
+    public void UsesCurrentEdgeState(string kind, bool open, bool allowed)
+    {
+        var engine = Engine([".."], [new(0, 0)], [new("v:1,0", kind, open)]);
+        Cell destination = new(1, 0);
+        Assert.Equal(allowed, engine.Reach(1).Any(entry => entry.Cell == destination));
+        Assert.Equal(allowed, engine.ValidatePath([destination], 1).IsLegal);
+    }
+
+    [Fact]
+    public void UsesTheConfiguredCornerRuleAndRejectsOutOfBoundsSteps()
+    {
+        Cell[] start = [new(0, 0)];
+        Cell[] diagonal = [new(1, 1)];
+        Assert.True(Engine([".x", ".."], start).ValidatePath(diagonal, 1).IsLegal);
+        Assert.False(Engine([".x", "x."], start).ValidatePath(diagonal, 1).IsLegal);
+        Assert.False(Engine([".x", ".."], start, settings: new("bothRoutes")).ValidatePath(diagonal, 1).IsLegal);
+        var engine = Engine(["..."], start);
+        Assert.False(engine.ValidatePath([new(-1, 0)], 1).IsLegal);
+        Assert.False(engine.ValidatePath([new(2, 0)], 2).IsLegal);
+        Assert.False(engine.ValidatePath(start, 1).IsLegal);
+        Assert.Equal(new MovementPathValidation(0, null), engine.ValidatePath([], 0));
+        Assert.Empty(engine.Reach(-1));
+        Assert.Empty(Engine(["."], []).Reach(2));
+    }
+
+    [Fact]
+    public void LargeFootprintChecksEveryCellAndChargesEachSurchargeOnce()
+    {
+        Cell[] start = [new(0, 0), new(1, 0), new(0, 1), new(1, 1)];
+        var engine = Engine(["..~..", "..~..", "....."], start, figures:
+        [
+            new("敌一", "p2", [new(2, 0)]), new("敌二", "p2", [new(2, 1)])
+        ]);
+        Cell first = new(1, 0);
+        Cell second = new(2, 0);
+        Cell third = new(3, 0);
+        Assert.False(engine.ValidatePath([new(1, 1)], 5).IsLegal);
+        Assert.False(engine.ValidatePath([first, second, third, new(4, 0)], 6).IsLegal);
+        Assert.Equal(new MovementPathValidation(4, "不能停在其他棋子上"), engine.ValidatePath([first, second], 5));
+        var reach = engine.Reach(5).Single(entry => entry.Cell == third);
+        Assert.True(reach.CanEnd);
+        Assert.Equal(5, reach.Cost);
+        Assert.Equal(new Cell[] { first, second, third }, reach.Path);
+        Assert.Equal(new MovementPathValidation(5, null), engine.ValidatePath(reach.Path, 5));
+    }
+
+    [Fact]
+    public void LargeFootprintCannotCrossOrStraddleClosedEdges()
+    {
+        Cell[] start = [new(0, 1), new(0, 0)];
+        Cell[] right = [new(1, 0)];
+        Assert.False(Engine(["..", ".."], start, [new("v:1,1", "wall")]).ValidatePath(right, 1).IsLegal);
+        Assert.False(Engine(["..", ".."], start, [new("h:1,1", "door")]).ValidatePath(right, 1).IsLegal);
+        Assert.True(Engine(["..", ".."], start, [new("h:1,1", "door", true)]).ValidatePath(right, 1).IsLegal);
+        Assert.False(Engine(["..", ".x"], start).ValidatePath(right, 1).IsLegal);
+    }
+
+    [Fact]
+    public void TakesDifficultTerrainCostFromTheInput()
+    {
+        var engine = Engine([".~"], [new(0, 0)], difficultTerrainCost: 4);
+        Assert.Equal(new MovementPathValidation(4, "移动点不足"), engine.ValidatePath([new(1, 0)], 3));
+        Assert.Contains(engine.Reach(4), entry => entry.Cost == 4 && entry.CanEnd);
+    }
+
+    private static MovementEngine Engine(string[] terrain, Cell[] start, MapEdge[]? edges = null,
+        Figure[]? figures = null, GeometrySettings? settings = null, int difficultTerrainCost = 2)
+    {
+        var mover = new Figure("步兵", "p1", start);
+        return new MovementEngine(terrain[0].Length, terrain.Length, terrain, edges ?? [], mover,
+            [mover, .. figures ?? []], settings, difficultTerrainCost);
+    }
+}
