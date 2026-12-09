@@ -80,6 +80,13 @@ internal sealed partial class BoardActions
     private void OfferSurge(RuleBatchContext rules)
     {
         var roll = CurrentAttackRoll;
+        // 重掷结束后按当前状态汇总，掷骰时已经确定的骰池照常保留。
+        var offense = AttackResultModifier(rules, roll.AttackerFigureId, ConditionRollRole.Attack);
+        var defense = AttackResultModifier(rules, roll.TargetFigureId, ConditionRollRole.Defense);
+        roll = roll with
+        {
+            Modifiers = roll.Modifiers with { Surge = offense.Surge, Accuracy = defense.Accuracy, Evade = defense.Evade }
+        };
         var definitions = CurrentAttack.Surges;
         var abilities = SurgeAbilities(definitions, roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
@@ -101,6 +108,11 @@ internal sealed partial class BoardActions
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点，{text}，{next.SummaryZh}，剩余 {next.Surges.Remaining} 点涌动");
             }), new(Pass, "结束花费")], SurgeChoice);
     }
+
+    private ConditionModifier AttackResultModifier(RuleBatchContext rules, string? figureId, ConditionRollRole role) =>
+        board.Figures.Find(figure => figure.Id == figureId) is { Defeated: false, IsWithdrawn: false } figure
+            ? FigureConditionHooks.ResultModifiers(rules, figure.Id, role)
+            : new(role);
 
     private void ResolveSurge(RuleBatchContext rules, string option)
     {

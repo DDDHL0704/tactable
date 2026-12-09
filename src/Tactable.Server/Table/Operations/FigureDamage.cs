@@ -17,14 +17,14 @@ internal sealed record FigureConditionState
 
 internal static class FigureDamage
 {
-    internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount)
+    internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount, string? audience = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
         if (amount == 0)
             return figure;
 
-        return Apply(context, figure, figure with { Damage = checked(figure.Damage + amount) });
+        return Apply(context, figure, figure with { Damage = checked(figure.Damage + amount) }, audience);
     }
 
     internal static FigureView RecoverDamage(RuleBatchContext context, string figureId, int amount)
@@ -47,7 +47,7 @@ internal static class FigureDamage
 
     private static FigureView ChangeStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount)
     {
-        var endurance = FigureRules.Endurance(figure, Unit(room.Package, figure), IsHero(room, board, figure));
+        var endurance = Endurance(room, board, figure);
         try
         {
             var changed = FigureRules.ChangeStrain(figure, endurance, mode, amount);
@@ -96,15 +96,18 @@ internal static class FigureDamage
         room.Mode == "campaign" && figure.Owner == "p2"
         && (board.Story?.HeroGroups.Contains(figure.GroupId) ?? Unit(room.Package, figure).Strain is not null);
 
+    internal static int? Endurance(RoomState room, BoardState board, FigureView figure) =>
+        FigureRules.Endurance(figure, Unit(room.Package, figure), IsHero(room, board, figure));
+
     internal static string? Audience(BoardState board, string figureId) =>
         StoryVisibility.CanSeeFigure(board, figureId, null) ? null : "p1";
 
-    private static FigureView Apply(RuleBatchContext context, FigureView before, FigureView after)
+    private static FigureView Apply(RuleBatchContext context, FigureView before, FigureView after, string? audience = null)
     {
         if (after.Damage > before.Damage && CanConfirmDefeat(after, context.Room.Package))
         {
             var result = ResolveDefeat(context.Room, context.Board, after);
-            EnqueueDefeat(context, before, result);
+            EnqueueDefeat(context, before, result, audience);
             return result.Figure;
         }
         return Store(context.Board, after);
@@ -155,12 +158,6 @@ internal static class FigureDamage
         return changed;
     }
 
-    internal static FigureView RemoveDefeatedFigure(BoardState board, FigureView figure)
-    {
-        board.FigureConditions.Instances.Remove(figure.Id);
-        return DamageEngine.RemoveFromMap(figure) with { Strain = 0 };
-    }
-
     internal static void RepairLegacyWithdrawals(BoardState board)
     {
         if (board.Story is not { } story)
@@ -190,13 +187,14 @@ internal static class FigureDamage
             CampaignCards.DisableHero(board, groupId);
     }
 
-    internal static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result)
+    private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result, string? audience)
     {
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
             result.EndActivation, result.TokenDropOrigin);
         context.Enqueue(RuleTiming.FigureDefeated, $"defeat:{before.Id}:{RoomState.NewId()}",
             JsonSerializer.SerializeToElement(data, Database.Json));
-        context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result), Audience(context.Board, before.Id));
+        context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),
+            StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)));
     }
 
     internal static string DescribeDefeat(FigureDefeatResult result) => result.Kind switch
