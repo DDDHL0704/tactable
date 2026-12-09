@@ -1,14 +1,12 @@
 using System.Text.Json;
 using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules;
 using static Tactable.Server.Content.PackageValidation;
 
 namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
-    private static readonly HashSet<string> Timings = [
-        "round.start", "activation.start", "action.after", "attack.declare", "attack.roll", "attack.after",
-        "figure.defeated", "activation.end", "round.status", "round.end", "mission.end", "campaign.settle"];
     private static readonly HashSet<string> TargetKinds = [
         "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice"];
     private static readonly HashSet<string> Relations = ["self", "ally", "enemy", "any"];
@@ -70,7 +68,7 @@ internal sealed partial class EffectValidation
         var manual = effect.Fallback == "manual";
         Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
         foreach (var timing in effect.Timing ?? [])
-            Require(Timings.Contains(timing), $"{label}的时点「{timing}」无效");
+            Require(RuleTiming.IsKnown(timing), $"{label}的时点「{timing}」无效");
         Require(effect.Operations is not null, $"{label}缺少 operations 操作");
         Require(effect.Visibility is null || Visibility(effect.Visibility), $"{label}的 visibility 无效");
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },

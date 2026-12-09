@@ -6,6 +6,7 @@ using Tactable.Server.Hubs;
 using Tactable.Server.Plans;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 var exporting = args is ["export-package", _, _, ..];
 var builder = WebApplication.CreateBuilder(exporting ? args[3..] : args);
@@ -27,6 +28,12 @@ builder.Services.AddSingleton<PackageFiles>();
 builder.Services.AddSingleton<CampaignStore>();
 builder.Services.AddSingleton<PlanStore>();
 builder.Services.AddSingleton<RoomStore>();
+builder.Services.AddSingleton(_ =>
+{
+    var hooks = new RuleHooks();
+    StatusConfirmation.Register(hooks);
+    return hooks;
+});
 builder.Services.AddSingleton<RoomService>();
 
 var app = builder.Build();

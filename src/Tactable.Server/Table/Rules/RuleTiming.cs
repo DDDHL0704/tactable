@@ -1,0 +1,23 @@
+namespace Tactable.Server.Table.Rules;
+
+internal static class RuleTiming
+{
+    public const string RoundStart = "round.start";
+    public const string ActivationStart = "activation.start";
+    public const string AfterAction = "action.after";
+    public const string AttackDeclare = "attack.declare";
+    public const string AttackRoll = "attack.roll";
+    public const string AttackAfter = "attack.after";
+    public const string FigureDefeated = "figure.defeated";
+    public const string ActivationEnd = "activation.end";
+    public const string RoundStatus = "round.status";
+    public const string RoundEnd = "round.end";
+    public const string MissionEnd = "mission.end";
+    public const string CampaignSettle = "campaign.settle";
+
+    private static readonly HashSet<string> Names = [
+        RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
+        FigureDefeated, ActivationEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle];
+
+    public static bool IsKnown(string timing) => Names.Contains(timing);
+}
