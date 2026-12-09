@@ -2693,6 +2693,15 @@ a.button.primary {
   font-size: 12px;
   color: var(--muted);
 }
+/* 整备顺序提示：一句话，轮到别人先整备时用提醒色。 */
+.prep-order {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.prep-order.wait {
+  color: var(--accent);
+}
 /* 一个钱包一组：组头写钱包里有多少，下面是能买的牌和价格。 */
 .prep-offers {
   display: grid;
@@ -3407,7 +3416,8 @@ a.button.primary {
   font-size: 12px;
 }
 /* 满伤确认：状态条里单独一行，用被击败一方的颜色。 */
-.hud-defeat {
+.hud-defeat,
+.hud-hint {
   flex-basis: 100%;
   display: flex;
   justify-content: center;
@@ -3419,4 +3429,33 @@ a.button.primary {
 }
 .hud-defeat b {
   color: var(--seat);
+}
+/* 状态到点提醒：状态名前一个色点（内容包里的状态色），只是提醒，不挡操作。 */
+.cond-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+.cond-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.roll-hints {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.roll-hints li + li {
+  margin-top: 2px;
+}
+.roll-hints button {
+  margin-left: 6px;
+  padding: 1px 8px;
+  font-size: 12px;
 }

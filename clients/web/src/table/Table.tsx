@@ -22,6 +22,7 @@ import type {
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
+import { hintsFor, type HintMoment } from "./conditionHints";
 import { IconLayers, IconLock } from "../ui/icons";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
@@ -386,8 +387,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                     else setTargeting(null);
                     return;
                   }
-                  // 能攻击的门点开详情（开关、伤害、摧毁都在里面）；普通门点一下就开关。
-                  if (door.health !== null) {
+                  // 关着的普通门点一下就开（最常用）；开着的门和能攻击的门点开详情，关门收在详情的“更多”里，免得误关又触发剧本。
+                  if (door.health !== null || door.open) {
                     setSelectedId(null);
                     setTokenId(null);
                     setDoorId(door.id);
@@ -410,7 +411,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             任务已结算 · 回战役
           </a>
         )}
-        <StatusHud view={view} book={storyBook} units={units} run={run} />
+        <StatusHud view={view} book={storyBook} pkg={pkg} units={units} run={run} />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
           <SettleModal
@@ -594,7 +595,7 @@ export function whoseTurn(view: TableView): Seat | null {
  * 回合、先手、轮到谁、威胁（战役）、胜利点（遭遇战）放在地图正上方，双方抬眼就能看到。
  * 遭遇战的先手能点着换；威胁值由指挥官方调，胜利点各调各的。
  */
-function StatusHud({ view, book, units, run }: { view: TableView; book: Storybook | null; units: Map<string, UnitDef>; run: Run }) {
+function StatusHud({ view, book, pkg, units, run }: { view: TableView; book: Storybook | null; pkg: ContentPackage; units: Map<string, UnitDef>; run: Run }) {
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   const turn = whoseTurn(view);
@@ -670,8 +671,60 @@ function StatusHud({ view, book, units, run }: { view: TableView; book: Storyboo
         </div>
       )}
       <DefeatAsk view={view} units={units} run={run} />
+      <ActivationHints view={view} pkg={pkg} units={units} run={run} />
     </div>
   );
+}
+
+type ActHint = { key: string; figureId: string; moment: Extract<HintMoment, "action" | "activationEnd"> };
+
+/**
+ * 激活里到点的状态提醒：当前棋子的剩余行动变少（结算了一个行动）时提醒流血这类；
+ * 棋子的激活结束（换下一个或结束激活）时提醒虚弱这类。看前后两次桌面的变化推出来，
+ * 只提醒身上有这个状态的棋子，不挡操作，点“知道了”或处理完就收起；状态没了也自动收起。
+ */
+function ActivationHints({ view, pkg, units, run }: { view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; run: Run }) {
+  const act = view.activation ?? null;
+  const prev = useRef(act);
+  const [items, setItems] = useState<ActHint[]>([]);
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = act;
+    if (!before?.figureId) return;
+    const f = view.figures.find((x) => x.id === before.figureId);
+    const add: ActHint[] = [];
+    if (act && act.groupId === before.groupId && act.figureId === before.figureId && act.actionsLeft < before.actionsLeft) add.push({ key: `a:${view.seq}`, figureId: before.figureId, moment: "action" });
+    if (!act || act.figureId !== before.figureId) add.push({ key: `e:${view.seq}`, figureId: before.figureId, moment: "activationEnd" });
+    const due = add.filter((h) => hintsFor(f, h.moment, pkg).length > 0);
+    if (due.length) setItems((list) => [...list, ...due].slice(-4));
+    // 只在激活的这几个值变化时比较；桌面别的变化不算到点。
+  }, [act?.groupId, act?.figureId, act?.actionsLeft]);
+  if (view.you === null) return null;
+  const drop = (key: string) => setItems((list) => list.filter((x) => x.key !== key));
+  const rows = items.flatMap((it) => {
+    const f = view.figures.find((x) => x.id === it.figureId);
+    return f ? hintsFor(f, it.moment, pkg).map((h) => ({ it, f, h })) : [];
+  });
+  return rows.map(({ it, f, h }) => (
+    <div key={`${it.key}:${h.condition.id}`} className="hud-hint">
+      <span>
+        <i className="cond-dot" style={{ background: h.condition.color }} />
+        <b>{zhName(h.condition)}</b>（{figureName(f, units)}）：{h.text}
+      </span>
+      {it.moment === "action" ? (
+        <button className="hud-end" title="承受 1 点疲劳，超出耐力的部分变成伤害" onClick={() => void run({ type: "figure.strain", figureId: f.id, amount: 1, mode: "suffer" }).then((ok) => ok && drop(it.key))}>
+          受 1 点疲劳
+        </button>
+      ) : (
+        <button className="hud-end" onClick={() => void run({ type: "figure.adjust", figureId: f.id, conditionsRemove: [h.condition.id] }).then((ok) => ok && drop(it.key))}>
+          弃置
+        </button>
+      )}
+      <button className="hud-end" onClick={() => drop(it.key)}>
+        知道了
+      </button>
+    </div>
+  ));
 }
 
 /**
@@ -1276,6 +1329,7 @@ const toggleDoor = (door: DoorObject): Op =>
 function DoorInspector({ door, onClose, run }: { door: DoorObject; onClose: () => void; run: Run }) {
   const target = { kind: "door", id: door.id };
   const broken = door.health !== null && door.damage >= door.health;
+  const [more, setMore] = useState(false);
   return (
     <section className="inspector door-inspector">
       <div className="inspector-body">
@@ -1292,12 +1346,25 @@ function DoorInspector({ door, onClose, run }: { door: DoorObject; onClose: () =
         </header>
         {door.health !== null && <ObjectDamage health={door.health} damage={door.damage} onAdjust={(damage) => void run({ type: "object.adjust", target, damage })} />}
         <div className="actions">
-          <button disabled={door.locked && !door.open} title={door.locked && !door.open ? "门已锁" : undefined} onClick={() => void run(toggleDoor(door))}>
-            {door.open ? "关门" : "开门"}
-          </button>
+          {/* 开门是常用操作；要检定的门由玩家先掷骰，通过了再点。关门只在规则或任务要求时用，收在“更多”里。 */}
+          {!door.open && (
+            <button className={broken ? undefined : "primary"} disabled={door.locked} title={door.locked ? "门已锁" : "要检定的门先掷骰，通过了再开"} onClick={() => void run(toggleDoor(door))}>
+              开门
+            </button>
+          )}
           {door.health !== null && !door.open && (
             <button className={broken ? "primary" : undefined} onClick={() => void run({ type: "door.destroy", target }).then((ok) => ok && onClose())}>
               摧毁
+            </button>
+          )}
+          {door.open && (
+            <button className={more ? "on" : ""} aria-expanded={more} onClick={() => setMore((v) => !v)}>
+              更多
+            </button>
+          )}
+          {door.open && more && (
+            <button title="只在规则效果或任务要求关门时用；挡住的大型棋子按规则推开" onClick={() => void run(toggleDoor(door)).then((ok) => ok && onClose())}>
+              关门
             </button>
           )}
         </div>
@@ -1493,6 +1560,12 @@ function Inspector(p: {
             </button>
           )}
         </div>
+        {hintsFor(figure, "declare", pkg).map((h) => (
+          <p key={h.condition.id} className="cond-hint">
+            <i className="cond-dot" style={{ background: h.condition.color }} />
+            <b>{zhName(h.condition)}</b>：{h.text}
+          </p>
+        ))}
         <p className="hint muted">按住 Shift 点别的棋子或格子测距离和视线，按住 Alt 点格子给对方标个位置。</p>
       </div>
     </section>
