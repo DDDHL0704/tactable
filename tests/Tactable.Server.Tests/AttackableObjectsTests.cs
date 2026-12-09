@@ -30,7 +30,7 @@ public sealed class AttackableObjectsTests
         var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
         await hero.Connect(roomId, "英雄", token);
         var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
-        var figures = view.Figures.Where(figure => figure.Owner == "p2").ToArray();
+        var figures = view.Figures.Where(figure => figure.UnitDefId == "p2-unit-1").ToArray();
         var attackerFigureId = figures[0].Id;
         await hero.Apply(new { type = "figure.move", figureId = attackerFigureId, x = attackerX, y = 4 }, token);
         if (otherX is { } x)
@@ -79,7 +79,7 @@ public sealed class AttackableObjectsTests
         Assert.Equal("门已锁", (await hero.Do(new { type = "door.toggle", doorId = "north" }, token)).Error);
         Assert.Equal("门已锁", (await hero.Do(new { type = "door.toggle", edgeId = "v:6,4" }, token)).Error);
         view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
-        var attackerFigureId = view.Figures.First().Id;
+        var attackerFigureId = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1").Id;
         await hero.Apply(new { type = "figure.move", figureId = attackerFigureId, x = 5, y = 4 }, token);
 
         var target = new { kind = "door", id = "north" };
