@@ -1,5 +1,8 @@
 using Tactable.Server.Stories;
 
+using Tactable.Server.Table.Rules;
+using Tactable.Geometry;
+
 namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions
@@ -43,6 +46,18 @@ internal sealed partial class BoardActions
         return $"设置 {group.Label} 的激活标记为 {tokens} 个，已用 {group.ActivationsUsed} 个";
     }
 
+    internal IEnumerable<string> ActionDoors(BoardGeometry geometry, FigureView actor, bool ranged)
+    {
+        foreach (var door in DoorObjects.Groups(room, board))
+        {
+            if (board.DoorObjects.GetValueOrDefault(door.Id)?.Health is null || DoorObjects.IsOpen(board, door))
+                continue;
+            var measure = MeasureDoor(geometry, actor, door, ranged);
+            if (ranged ? measure.Los : measure.Distance == 1)
+                yield return door.Id;
+        }
+    }
+
     private string StartActivation()
     {
         if (board.Phase == BoardState.StatusPhase)
@@ -66,6 +81,7 @@ internal sealed partial class BoardActions
         var figureId = input.OptionalText("figureId");
         var figure = figureId is null ? figures[0] : Find(figures, figureId, item => item.Id, "组内可激活棋子");
         board.NextActivationSeat = seat;
+        board.ActionState = new();
         board.Activation = new(group.Id, seat, figure.Id, 2, []) { Id = RoomState.NewId() };
         return StartFigureLog(figure, 1, figures.Length);
     }
@@ -76,7 +92,7 @@ internal sealed partial class BoardActions
     private static bool CanAct(FigureView figure) =>
         figure.X is not null && figure.Y is not null && !figure.Defeated && !figure.IsWithdrawn;
 
-    private static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
+    internal static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
         var ready = board.Groups.Where(group => !group.Activated && deployedGroups.Contains(group.Id)
@@ -110,8 +126,11 @@ internal sealed partial class BoardActions
         var next = Seat(input.Text("seat"))!;
         if (!AvailableActivationGroups(board).Any(group => group.Owner == next))
             throw new OperationError("该方没有可激活的部署组");
+        var reason = input.OptionalText("reason");
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new OperationError("手动交棒须填写理由");
         board.NextActivationSeat = next;
-        return $"手动交棒，轮到{room.Seats[next].Label}激活";
+        return $"手动交棒，轮到{room.Seats[next].Label}激活，理由：{reason}";
     }
 
     private string ChangeActivationFigure()
@@ -123,7 +142,8 @@ internal sealed partial class BoardActions
             throw new OperationError("这个棋子已在本次激活中行动");
         var figure = Find(figures, figureId, item => item.Id, "组内可激活棋子");
         string[] done = activation.FigureId is { } current ? [..activation.DoneFigureIds, current] : activation.DoneFigureIds;
-        board.Activation = activation with { FigureId = figure.Id, ActionsLeft = 2, DoneFigureIds = done };
+        board.Activation = activation with { FigureId = figure.Id, DoneFigureIds = done };
+        board.ActionState = board.ActionState with { MovementPoints = 0 };
         var total = done.Length + figures.Count(item => !done.Contains(item.Id));
         return StartFigureLog(figure, done.Length + 1, total);
     }
@@ -148,15 +168,13 @@ internal sealed partial class BoardActions
         if (actionsLeft is < 0 or > 2)
             throw new OperationError("剩余行动必须为 0～2");
         board.Activation = activation with { ActionsLeft = actionsLeft };
+        board.ActionState = board.ActionState with { ActionsSpent = false, FinishWhenMovesSpent = false };
         return $"调整 {figure.Label} 的剩余行动为 {actionsLeft}";
     }
 
     private string EndActivation()
     {
-        var index = GroupIndex(CurrentActivation().GroupId);
-        var group = board.Groups[index];
-        var updated = UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + 1);
-        board.Activation = null;
-        return $"结束激活，{updated.ActivationCount}";
+        var group = board.Groups[GroupIndex(CurrentActivation().GroupId)];
+        return $"结束激活，{group.Label}";
     }
 }
