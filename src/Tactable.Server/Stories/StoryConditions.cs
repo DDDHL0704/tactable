@@ -132,6 +132,12 @@ internal sealed partial class StoryEngine
                 && !InRegion(before.Figures.Find(item => item.Id == figure.Id), region),
             _ => false
         };
+        if (selector is { Heroes: true, Match: "all" } && condition.State == "wounded")
+        {
+            // 移除部署组只是桌面操作。全体负伤仍以开场登记的英雄为准。
+            return state.HeroGroups.Count > 0
+                && state.HeroGroups.IsSubsetOf(figures.Where(Match).Select(figure => figure.GroupId));
+        }
         return selector.Match == "all" ? figures.Any() && figures.All(Match) : figures.Any(Match);
     }
 
