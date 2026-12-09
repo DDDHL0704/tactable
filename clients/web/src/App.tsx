@@ -7,7 +7,7 @@ import { LiveTable } from "./table/LiveTable";
 import { Lobby } from "./ui/Lobby";
 
 // 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/campaign/<id> 战役存档，#/fixture 本地样例（#/fixture/p2 从英雄方看，#/fixture/campaign 战役版），#/fixture/story 战役剧本样例。
-// #/campaign/<id>/join 是指挥官方发给英雄方的入席邀请（要手选支线的书第一关前就要入席）。
+// #/campaign/<id>/join 是入席邀请：打开的人点“加入战役”就绑定存档里空着的座位（第一关前就要对方入席时用）。
 type Route =
   | { page: "lobby" }
   | { page: "room"; roomId: string }
