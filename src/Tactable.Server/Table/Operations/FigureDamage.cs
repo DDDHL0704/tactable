@@ -42,13 +42,29 @@ internal static class FigureDamage
     }
 
     // 手动修正保留待确认流程。规则效果走带批次的重载。
-    internal static FigureView ChangeStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount)
+    internal static FigureView AdjustStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount) =>
+        Store(board, ChangeStrain(room, board, figure, mode, amount));
+
+    private static FigureView ChangeStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount)
     {
         var endurance = FigureRules.Endurance(figure, Unit(room.Package, figure), IsHero(room, board, figure));
         try
         {
             var changed = FigureRules.ChangeStrain(figure, endurance, mode, amount);
             return endurance is null ? changed with { Strain = 0 } : changed;
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new OperationError(error.Message);
+        }
+    }
+
+    internal static FigureView Rest(RoomState room, BoardState board, FigureView figure)
+    {
+        var unit = Unit(room.Package, figure);
+        try
+        {
+            return Store(board, FigureRules.Rest(figure, unit, IsHero(room, board, figure)));
         }
         catch (InvalidOperationException error)
         {
@@ -78,7 +94,7 @@ internal static class FigureDamage
 
     internal static bool IsHero(RoomState room, BoardState board, FigureView figure) =>
         room.Mode == "campaign" && figure.Owner == "p2"
-        && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId));
+        && (board.Story?.HeroGroups.Contains(figure.GroupId) ?? Unit(room.Package, figure).Strain is not null);
 
     internal static string? Audience(BoardState board, string figureId) =>
         StoryVisibility.CanSeeFigure(board, figureId, null) ? null : "p1";
@@ -94,12 +110,12 @@ internal static class FigureDamage
         return Store(context.Board, after);
     }
 
-    internal static FigureDefeatResult ResolveDefeat(RoomState room, BoardState board, FigureView figure)
+    internal static FigureDefeatResult ResolveDefeat(RoomState room, BoardState board, FigureView figure, bool? hero = null)
     {
         FigureDefeatResult result;
         try
         {
-            result = DamageEngine.ResolveDefeat(figure, Unit(room.Package, figure), IsHero(room, board, figure),
+            result = DamageEngine.ResolveDefeat(figure, Unit(room.Package, figure), hero ?? IsHero(room, board, figure),
                 board.Activation?.FigureId);
         }
         catch (InvalidOperationException error)
@@ -114,15 +130,57 @@ internal static class FigureDamage
             board.FigureConditions.Instances.Remove(figure.Id);
         if (result.DisableHero)
         {
-            // A 包收到事件后消费激活。这里直接清零，避免通用组更新提前清除激活。
-            var index = board.Groups.FindIndex(group => group.Id == figure.GroupId);
-            if (index >= 0)
-                board.Groups[index] = board.Groups[index].WithActivations(0, 0);
-            CampaignCards.DisableHero(board, figure.GroupId);
+            DisableHero(board, figure.GroupId);
         }
         if (result.Kind == FigureDefeatKind.Defeated)
             StatusDeployment.RecordDefeatedUniqueGroup(board, room.Package, figure.GroupId);
         return result;
+    }
+
+    internal static FigureDefeatResult ForceHeroDefeat(RoomState room, BoardState board, FigureView figure, bool withdraw)
+    {
+        var flags = new Dictionary<string, bool>(figure.Flags);
+        flags.Remove("withdrawn");
+        if (withdraw)
+            flags["wounded"] = true;
+        var damage = Math.Max(figure.Damage, FigureRules.CurrentHealth(figure, Unit(room.Package, figure)));
+        return ResolveDefeat(room, board, figure with { Flags = flags, Damage = damage }, hero: true);
+    }
+
+    internal static FigureView SetDefeated(RoomState room, BoardState board, FigureView figure, bool defeated)
+    {
+        var changed = Store(board, figure with { Defeated = defeated, X = null, Y = null });
+        if (defeated)
+            StatusDeployment.RecordDefeatedUniqueGroup(board, room.Package, figure.GroupId);
+        return changed;
+    }
+
+    internal static void RepairLegacyWithdrawals(BoardState board)
+    {
+        if (board.Story is not { } story)
+            return;
+        for (var index = 0; index < board.Figures.Count; index++)
+        {
+            var figure = board.Figures[index];
+            if (!figure.IsWithdrawn || !story.HeroGroups.Contains(figure.GroupId))
+                continue;
+
+            // 旧房间的退出操作只记录旗标。
+            board.Figures[index] = figure with { X = null, Y = null, Damage = 0, Conditions = [], Defeated = true };
+            board.FigureConditions.Instances.Remove(figure.Id);
+            DisableHero(board, figure.GroupId);
+            if (board.Activation?.GroupId == figure.GroupId)
+                board.Activation = null;
+        }
+    }
+
+    private static void DisableHero(BoardState board, string groupId)
+    {
+        // A 包收到事件后消费激活。这里直接清零，避免通用组更新提前清除激活。
+        var index = board.Groups.FindIndex(group => group.Id == groupId);
+        if (index >= 0)
+            board.Groups[index] = board.Groups[index].WithActivations(0, 0);
+        CampaignCards.DisableHero(board, groupId);
     }
 
     internal static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result)

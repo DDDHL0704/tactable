@@ -29,7 +29,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "figure.move" => MoveFigure(),
         "figure.adjust" => AdjustFigure(),
         "figure.strain" => ChangeStrain(),
-        "figure.rest" => ChangeStrain(rest: true),
+        "figure.rest" => RestFigure(),
+        "figure.conditionDiscard" => DiscardFigureCondition(),
         "figure.defeatConfirm" => ConfirmDefeat(),
         "figure.defeat" => DefeatFigure(true),
         "figure.restore" => DefeatFigure(false),
@@ -224,20 +225,6 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var def = room.Package.Conditions.FirstOrDefault(condition => condition.Id == id);
         return def is null ? id : ContentName.Display(def.Name, def.NameZh);
     }));
-
-    private string DefeatFigure(bool defeated)
-    {
-        var index = Index(board.Figures, input.Text("figureId"), figure => figure.Id, "棋子");
-        var figure = board.Figures[index];
-        if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
-            throw new OperationError("英雄已退出任务");
-        if (defeated && CanConfirmDefeat(figure, room.Package))
-            return ConfirmDefeat();
-        board.Figures[index] = figure with { Defeated = defeated, X = null, Y = null };
-        if (defeated)
-            StatusDeployment.RecordDefeatedUniqueGroup(board, room.Package, figure.GroupId);
-        return defeated ? $"击败 {figure.Label}，移出地图" : $"恢复 {figure.Label} 到备战区";
-    }
 
     private string PlaceToken()
     {
