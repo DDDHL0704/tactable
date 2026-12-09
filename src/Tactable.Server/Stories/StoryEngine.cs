@@ -53,7 +53,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 || previous.Map != board.Map)
                 CaptureChanges(previous, batch!.Seat);
 
-            if (!CheckResult(timing) && canRunEvents)
+            if (!state.OpeningRulesPending && !CheckResult(timing) && canRunEvents)
                 Check();
         }
 
@@ -62,7 +62,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public bool CheckState(bool canRunEvents)
     {
-        if (IsEnded)
+        if (IsEnded || state.OpeningRulesPending)
             return false;
 
         if (canRunEvents)
@@ -74,6 +74,15 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public bool AfterRules()
     {
+        if (state.OpeningRulesPending)
+        {
+            state.OpeningRulesPending = false;
+            Check();
+            if (!IsEnded)
+                batch!.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
+            return true;
+        }
+
         if (IsEnded)
         {
             if (state.Resolution is null)
@@ -107,15 +116,17 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var engine = new StoryEngine(room, board, 0, () => campaign);
         var batch = new RuleBatch(RoomState.NewId());
         var rules = new RuleBatchContext(room, board, "p1", engine, hooks, batch);
+        board.Story!.OpeningRulesPending = true;
         engine.Setup(campaign);
         var missionId = room.MissionId!;
-        // 开房时只给本任务的效果提供议程实例。未选中的任务留在战役存档。
-        if (flow.AgendaCardForMission(missionId) is { } agendaId
-            && campaign.OwnedCards.FirstOrDefault(card => card.Id == agendaId) is { } agenda)
-            EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, $"agenda-mission:{agendaId}",
-                new(Seat: agenda.Seat, Values: EffectRuntime.Fields(
-                    ("mission.id", missionId), ("agenda.ownedCardId", agendaId), ("agenda.cardDefId", agenda.CardDefId))));
-        rules.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
+        var agendaId = flow.AgendaCardForMission(missionId);
+        var agenda = campaign.OwnedCards.FirstOrDefault(card => card.Id == agendaId);
+        // 议程和普通开场效果共用一个窗口，首轮等开场待选完成后再开始。
+        var values = agenda is null ? EffectRuntime.Fields(("mission.id", missionId))
+            : EffectRuntime.Fields(("mission.id", missionId), ("agenda.ownedCardId", agenda.Id),
+                ("agenda.cardDefId", agenda.CardDefId));
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, $"mission-start:{missionId}",
+            new(Seat: "p1", Values: values));
         rules.Drain();
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
         var entries = engine.Logs.ToArray();
@@ -382,7 +393,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private bool CheckResult(string? timing)
     {
-        if (state.ResultId is null && script.Results.FirstOrDefault(result =>
+        if (!state.OpeningRulesPending && state.ResultId is null && script.Results.FirstOrDefault(result =>
                 result.Mode != "manual" && Matches(result.When, timing)) is { } result)
             logs.Add(EndMission(result));
         return state.ResultId is not null;
