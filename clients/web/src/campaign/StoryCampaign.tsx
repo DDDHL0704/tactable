@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
-import { Emblem, skin, useArm } from "./StoryParts";
+import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { bookName, cn, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
 import "./story.css";
 
@@ -291,6 +291,25 @@ export function Journey(props: {
       else next.add(id);
       return next;
     });
+  /**
+   * 战役现在走到哪、接下来是什么、轮到谁选（E2 的 nextKind、choice、waitingFor、forcedQueue）：星图上面一行说清。
+   * 真正的按钮还在星图的站点上（开始任务、跳过），这里只说一句话。任务进行中、整备没做完时不说（站点上已经写了）。
+   */
+  const forced = full.forcedQueue ?? [];
+  const nowText =
+    activeRoomId || hold
+      ? null
+      : full.choice?.id && full.choice.prompt
+        ? full.choice.prompt
+        : full.waitingFor
+          ? `等${sideName(book, full.waitingFor)}选择下一个任务`
+          : full.nextKind === "forced" && progress.next[0]
+            ? `强制任务：${title(progress.next[0])}${forced.length > 1 ? `，之后还有 ${forced.length - 1} 个` : ""}`
+            : full.nextKind === "mission" && progress.next[0]
+              ? `下一关：${title(progress.next[0])}`
+              : null;
+  const now = nowText && <p className={full.choice?.id ? "jr-now mine" : full.waitingFor ? "jr-now wait" : "jr-now"}>{nowText}</p>;
+
   // 候选太多时排在星图下面（见 layout）；任务进行中只有一站，不会走到这里。
   const missionKind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
   const crowd = stops.some((st) => st.fork) ? [...progress.next].sort((a, b) => Number(missionKind(a) === "side") - Number(missionKind(b) === "side")) : null;
@@ -322,6 +341,7 @@ export function Journey(props: {
           </p>
         )}
       </header>
+      {now}
       {props.current}
       <div className="jr-map">
         <svg className="jr-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
@@ -446,7 +466,12 @@ export function Journey(props: {
           </ul>
         </section>
       )}
-      {finished && <p className="jr-end">{progress.campaignWinner ? `战役结束，${sideName(book, progress.campaignWinner)}胜利` : "战役完成"}</p>}
+      {(finished || full.nextKind === "epilogue") && (
+        <section className="jr-end">
+          <p>{progress.campaignWinner ? `战役结束，${sideName(book, progress.campaignWinner)}胜利` : "战役完成"}</p>
+          {full.epilogue && <Paras className="jr-epilogue" text={storyZh(full.epilogue)} />}
+        </section>
+      )}
     </section>
   );
 }

@@ -74,7 +74,7 @@ export function Emblem({ book, seat, className }: { book?: Storybook | null; sea
 /** 自己这方排前面；旁观按英雄方先。 */
 const sidesFor = (seat: Seat | null): Seat[] => (seat === "p1" ? ["p1", "p2"] : ["p2", "p1"]);
 
-function Paras({ text, className }: { text: string; className: string }) {
+export function Paras({ text, className }: { text: string; className: string }) {
   const parts = text.split(/\n+/).filter((p) => p.trim());
   return (
     <div className={className}>
