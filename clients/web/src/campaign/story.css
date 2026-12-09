@@ -201,11 +201,14 @@
 
 /* ---------- 简报：全息战术台 ---------- */
 
+/* 简报不超过一屏：正文在中间滚动，底栏（第一步和“开始”）一直看得见。 */
 .briefing {
   width: min(1120px, 100%);
-  padding: 30px 36px 28px;
+  max-height: calc(100vh - 64px);
+  padding: 30px 36px 24px;
   display: grid;
-  gap: 24px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 20px;
 }
 
 .brief-head {
@@ -247,6 +250,8 @@
 }
 
 .brief-body {
+  min-height: 0;
+  overflow: auto;
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   gap: 34px;
@@ -354,7 +359,16 @@
 
 .brief-foot {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sk-line);
+}
+.brief-first {
+  margin-right: auto;
+  font-size: 15px;
+  color: var(--sk-text, var(--text));
 }
 
 .skin-p1 .briefing {

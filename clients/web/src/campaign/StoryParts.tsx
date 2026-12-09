@@ -117,6 +117,8 @@ export function Briefing(props: { book?: Storybook | null; story?: StoryState | 
   const text = story?.briefing ? storyZh(story.briefing) : scenario?.notes?.trim();
   const objectivesOf = (o: Seat) => story?.objectives.filter((x) => x.seat === o) ?? [];
   const objectives = sidesFor(seat).filter((o) => objectivesOf(o).length);
+  // 底栏一句话说第一步：战役每轮英雄方先手（规则参考第 3 页）。
+  const first = story && book ? `${sideName(book, "p2")}先手，先激活一名英雄。` : null;
   const s = skin(book, seat, "story-veil brief-veil");
   return toBody(
     <div className={s.className} style={s.style}>
@@ -164,6 +166,7 @@ export function Briefing(props: { book?: Storybook | null; story?: StoryState | 
           </div>
         </div>
         <footer className="brief-foot">
+          {first && <p className="brief-first">{first}</p>}
           <button className="story-go" autoFocus onClick={onStart}>
             开始
           </button>
