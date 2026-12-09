@@ -193,6 +193,7 @@ internal static partial class EffectRuntime
                 RefreshHealth(room, board, id);
         }
         ExpireConditions(board);
+        board.Effects.Choices.RemoveAll(choice => choice.Round != board.Round || choice.ActivationId != board.Activation?.Id);
         board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
     }
 }
