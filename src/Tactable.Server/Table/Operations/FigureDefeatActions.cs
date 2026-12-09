@@ -27,6 +27,7 @@ internal sealed partial class BoardActions
             return figure.IsWounded ? WithdrawHero(index) : WoundHero(index);
 
         board.Figures[index] = RemoveDefeatedFigure(figure);
+        StatusDeployment.RecordDefeatedUniqueGroup(board, room.Package, figure.GroupId);
         return $"击败 {figure.Label}，移出地图";
     }
 

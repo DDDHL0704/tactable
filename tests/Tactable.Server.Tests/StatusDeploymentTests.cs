@@ -1,0 +1,202 @@
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class StatusDeploymentTests
+{
+    [Fact]
+    public async Task DeployAndReinforceChargeThreatAndUndoPlacement()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["reinforceCost"] = 2;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [
+              {"id":"depot","name":"仓库","cells":[[0,0]],"deployment":{"seat":"p1","active":true}},
+              {"id":"gate","name":"入口","cells":[[11,0]],"deployment":{"seat":"p1","active":true}},
+              {"id":"yard","name":"货场","cells":[[5,0]],"deployment":{"seat":"p1","active":false}}
+            ]
+            """);
+        script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"threat","name":"威胁","owner":"p1","value":-4}]""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"reserve","name":"预备组","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"摆放预备组"},"actions":[{"type":"deploy","groupRef":"guard","regionId":"depot"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "巡查员", token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        Assert.Equal(0, Threat(initial));
+        var pending = await commander.Apply(new { type = "story.trigger", eventId = "reserve" }, token);
+        var reserveId = Assert.Single(pending.Groups, group => group.Owner == "p1").Id;
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var groupId = Assert.Single(staging.Groups, group => group.Owner == "p1" && group.Id != reserveId).Id;
+        var deploy = new { type = "status.deploy", groupId };
+        Assert.Null(staging.StatusDeployment);
+        Assert.False((await commander.Do(deploy, token)).Ok);
+
+        var status = await commander.Apply(new { type = "round.end" }, token);
+        Assert.Equal(groupId, Assert.Single(status.StatusDeployment!.DeployableGroupIds));
+        var heroStatus = await hero.View(view => view.Seq == status.Seq, token);
+        Assert.Null(heroStatus.StatusDeployment);
+        Assert.DoesNotContain(heroStatus.Groups, group => group.Id == reserveId);
+        Assert.False((await hero.Do(deploy, token)).Ok);
+        var unaffordable = await commander.Do(deploy, token);
+        Assert.False(unaffordable.Ok);
+        Assert.Contains("威胁值不足", unaffordable.Error);
+
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
+        Assert.False((await commander.Do(new { type = "status.deploy", groupId, regionId = "yard" }, token)).Ok);
+        var overlap = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 1, y = 0 } };
+        Assert.False((await commander.Do(new { type = "status.deploy", groupId, cells = overlap }, token)).Ok);
+        var deployed = await commander.Apply(deploy, token);
+        Assert.Equal(3, Threat(deployed));
+        var figures = deployed.Figures.Where(figure => figure.GroupId == groupId).ToArray();
+        Assert.Equal(3, figures.Length);
+        Assert.Equal((0, 0), (figures[0].X!.Value, figures[0].Y!.Value));
+        Assert.All(figures, figure => Assert.InRange(figure.X!.Value, 0, 1));
+        Assert.Equal(3, figures.Select(figure => (figure.X, figure.Y)).Distinct().Count());
+        Assert.Empty(deployed.StatusDeployment!.DeployableGroupIds);
+        var stagedAgain = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(8, Threat(stagedAgain));
+        Assert.All(stagedAgain.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.Null(figure.X));
+
+        await commander.Apply(new { type = "status.deploy", groupId, regionId = "gate" }, token);
+        var figureId = figures[0].Id;
+        var afterDefeat = await commander.Apply(new { type = "figure.defeat", figureId }, token);
+        Assert.Equal(groupId, Assert.Single(afterDefeat.StatusDeployment!.ReinforceableGroupIds));
+        var reinforce = new { type = "status.reinforce", groupId, cell = new { x = 5, y = 0 } };
+        var reinforced = await commander.Apply(reinforce, token);
+        Assert.Equal(1, Threat(reinforced));
+        Assert.Empty(reinforced.StatusDeployment!.ReinforceableGroupIds);
+        var returned = Assert.Single(reinforced.Figures, figure => figure.Id == figureId);
+        Assert.False(returned.Defeated);
+        Assert.Equal(5, returned.X);
+        var undone = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(3, Threat(undone));
+        Assert.True(Assert.Single(undone.Figures, figure => figure.Id == figureId).Defeated);
+        await commander.Apply(new { type = "round.statusDone" }, token);
+        Assert.False((await commander.Do(reinforce, token)).Ok);
+    }
+
+    [Fact]
+    public async Task DefeatedGroupsReturnToHandExceptUniqueGroups()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 2;
+        package["units"]![1]!["figures"] = 1;
+        package["units"]![1]!["unique"] = true;
+        var units = (JsonArray)package["units"]!;
+        var variant = units[1]!.DeepClone();
+        variant["id"] = "p1-unit-variant";
+        units.Add(variant);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        var room = await TableSession.Create(http, token, "campaign", "story-test");
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var groups = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var regular = Assert.Single(groups.Groups);
+        groups = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var unique = Assert.Single(groups.Groups, group => group.UnitDefId == "p1-unit-2");
+        await commander.Apply(new { type = "round.end" }, token);
+        var capped = await commander.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = int.MaxValue }, token);
+        Assert.Equal(20, Threat(capped));
+        await commander.Apply(new { type = "status.deploy", groupId = regular.Id }, token);
+        await commander.Apply(new { type = "status.deploy", groupId = unique.Id }, token);
+
+        var figureId = regular.FigureIds[0];
+        var partial = await commander.Apply(new { type = "figure.defeat", figureId }, token);
+        Assert.DoesNotContain(regular.Id, partial.StatusDeployment!.ReinforceableGroupIds);
+        Assert.False((await commander.Do(new { type = "status.reinforce", groupId = regular.Id }, token)).Ok);
+        var returned = await commander.Apply(new { type = "figure.defeat", figureId = regular.FigureIds[1] }, token);
+        Assert.Contains(regular.Id, returned.StatusDeployment!.DeployableGroupIds);
+
+        figureId = Assert.Single(unique.FigureIds);
+        await commander.Apply(new { type = "figure.adjust", figureId, damage = 4 }, token);
+        var defeated = await commander.Apply(new { type = "figure.defeatConfirm", figureId }, token);
+        Assert.DoesNotContain(unique.Id, defeated.StatusDeployment!.DeployableGroupIds);
+        await commander.Apply(new { type = "group.remove", groupId = unique.Id }, token);
+        var refreshed = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-variant", owner = "p1" }, token);
+        var replacement = Assert.Single(refreshed.Groups, group => group.UnitDefId == "p1-unit-variant");
+        Assert.False((await commander.Do(new { type = "status.deploy", groupId = replacement.Id }, token)).Ok);
+
+        var redeployed = await commander.Apply(new { type = "status.deploy", groupId = regular.Id }, token);
+        Assert.Equal(4, Threat(redeployed));
+        Assert.All(redeployed.Figures.Where(figure => figure.GroupId == regular.Id), figure =>
+        {
+            Assert.NotNull(figure.X);
+            Assert.False(figure.Defeated);
+        });
+    }
+
+    [Fact]
+    public async Task LegacyCampaignSnapshotRepairsThreatAndDefeatedUniqueGroup()
+    {
+        await using var storage = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        var player = Guid.NewGuid().ToString();
+        string room;
+        string groupId;
+        await using (var old = new TactableApp(storage.DataPath))
+        {
+            using var http = old.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            package["units"]![0]!["unique"] = true;
+            package["units"]![0]!["figures"] = 1;
+            using var imported = await StoryDataTests.Import(http, package);
+            imported.EnsureSuccessStatusCode();
+            room = await TableSession.Create(http, token, "campaign", "story-test");
+            await using var commander = new TableSession(old, player);
+            await commander.Join(room, "指挥员", "p1", token);
+            var created = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            groupId = Assert.Single(created.Groups).Id;
+            await commander.Apply(new { type = "figure.defeat", figureId = Assert.Single(created.Figures).Id }, token);
+        }
+
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(storage.DataPath, "tactable.db")
+        }.ToString()))
+        {
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE rooms
+                SET snapshot = json_set(json_remove(snapshot, '$.board.defeatedUniqueUnits'), '$.board.trackers[0].value', 30)
+                WHERE id = $id
+                """;
+            command.Parameters.AddWithValue("$id", room);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        }
+
+        await using var upgraded = new TactableApp(storage.DataPath);
+        await using var rejoined = new TableSession(upgraded, player);
+        var legacy = await rejoined.Connect(room, "指挥员", token);
+        Assert.Equal(20, Threat(legacy));
+        var status = await rejoined.Apply(new { type = "round.end" }, token);
+        Assert.Equal(20, Threat(status));
+        Assert.Empty(status.StatusDeployment!.DeployableGroupIds);
+        await rejoined.Apply(new { type = "group.remove", groupId }, token);
+        var replacement = await rejoined.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        Assert.Empty(replacement.StatusDeployment!.DeployableGroupIds);
+        var drained = await rejoined.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = int.MinValue }, token);
+        Assert.Equal(0, Threat(drained));
+    }
+
+    private static int Threat(TableView view) => view.Trackers.Single(tracker => tracker.Id == "threat").Value;
+}

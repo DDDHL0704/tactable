@@ -19,6 +19,9 @@ public sealed record TableView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PendingDefeatView? PendingDefeat = null)
 {
     public string Phase { get; init; } = BoardState.ActivationPhase;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StatusDeploymentView? StatusDeployment { get; init; }
 }
 
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);
@@ -40,6 +43,7 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
 
 public sealed record ActivationView(string GroupId, string Seat, string? FigureId, int ActionsLeft, string[] DoneFigureIds);
 public sealed record PendingDefeatView(string FigureId);
+public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds);
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
     int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated)

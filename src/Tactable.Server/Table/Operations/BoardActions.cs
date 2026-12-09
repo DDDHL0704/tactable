@@ -15,6 +15,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "activation.figure" => ChangeActivationFigure(),
         "activation.setActions" => SetActions(),
         "activation.end" => EndActivation(),
+        "status.deploy" => DeployInStatus(reinforce: false),
+        "status.reinforce" => DeployInStatus(reinforce: true),
         "figure.move" => MoveFigure(),
         "figure.adjust" => AdjustFigure(),
         "figure.strain" => ChangeStrain(),
@@ -239,6 +241,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (defeated && CanConfirmDefeat(figure, room.Package))
             return ConfirmDefeat();
         board.Figures[index] = figure with { Defeated = defeated, X = null, Y = null };
+        if (defeated)
+            StatusDeployment.RecordDefeatedUniqueGroup(board, room.Package, figure.GroupId);
         return defeated ? $"击败 {figure.Label}，移出地图" : $"恢复 {figure.Label} 到备战区";
     }
 
@@ -317,9 +321,10 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             return $"移除计数器 {tracker.Name}";
         }
 
-        var value = verb == "设置" ? input.Int("value") : checked(tracker.Value + input.Int("delta"));
-        board.Trackers[index] = tracker with { Value = value };
-        return $"{verb}计数器 {tracker.Name}，{tracker.Value} → {value}";
+        var value = verb == "设置" ? input.Int("value") : (long)tracker.Value + input.Int("delta");
+        var updated = ModePreset.WithTrackerValue(tracker, value);
+        board.Trackers[index] = updated;
+        return $"{verb}计数器 {tracker.Name}，{tracker.Value} → {updated.Value}";
     }
 
     private string SetInitiative()

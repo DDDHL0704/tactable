@@ -41,6 +41,9 @@ internal sealed class RoomStore(Database database, PackageStore packages)
             var snapshot = JsonSerializer.Deserialize<RoomState>(reader.GetString(0), SnapshotJson)!;
             var package = JsonSerializer.Deserialize<PackageDef>(reader.GetString(1), Database.Json)!;
             BoardActions.RepairLegacyWithdrawals(snapshot.Board);
+            if (snapshot.Mode == "campaign")
+                foreach (var group in snapshot.Board.Groups)
+                    StatusDeployment.RecordDefeatedUniqueGroup(snapshot.Board, package, group.Id);
             if (snapshot.Board.Activation is { DoneFigureIds: null } activation)
             {
                 // 旧快照只有整组的剩余行动，把它交给当前组第一枚可行动棋子。

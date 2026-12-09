@@ -148,6 +148,17 @@ public sealed partial class BoardGeometry
             return null;
         }
 
+        foreach (var (cell, distance) in CellsByDistance(sources))
+        {
+            if (goal.Contains(cell))
+                return distance;
+        }
+
+        return null;
+    }
+
+    public IEnumerable<(Cell Cell, int Distance)> CellsByDistance(IEnumerable<Cell> sources)
+    {
         var seen = sources.Where(cell => !BlocksStep(cell, moving: false)).ToHashSet();
         var queue = new Queue<(Cell Cell, int Distance)>();
         foreach (var cell in seen)
@@ -157,10 +168,7 @@ public sealed partial class BoardGeometry
 
         while (queue.TryDequeue(out var item))
         {
-            if (goal.Contains(item.Cell))
-            {
-                return item.Distance;
-            }
+            yield return item;
 
             foreach (var next in Neighbors(item.Cell, moving: false))
             {
@@ -170,8 +178,6 @@ public sealed partial class BoardGeometry
                 }
             }
         }
-
-        return null;
     }
 
     private IEnumerable<Cell> Neighbors(Cell from, bool moving)

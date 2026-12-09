@@ -191,18 +191,18 @@ internal sealed partial class StoryEngine
         return new("door.set", $"{verb}{DoorLabel.For(board.Map, door)}");
     }
 
-    private int Amount(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetInt32()
-        : checked(Tracker(value.GetProperty("trackerId").GetString()!).Value * value.GetProperty("multiplier").GetInt32());
+    private long Amount(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetInt32()
+        : (long)Tracker(value.GetProperty("trackerId").GetString()!).Value * value.GetProperty("multiplier").GetInt32();
 
     private TrackerView Tracker(string id) => board.Trackers.Find(tracker => tracker.Id == id)
         ?? throw new OperationError("找不到剧本计数器");
 
-    private StoryLog SetTracker(string id, int amount, bool adjust)
+    private StoryLog SetTracker(string id, long amount, bool adjust)
     {
         var tracker = Tracker(id);
-        var value = adjust ? checked(tracker.Value + amount) : amount;
-        board.Trackers[board.Trackers.IndexOf(tracker)] = tracker with { Value = value };
-        return new(adjust ? "tracker.adjust" : "tracker.set", $"调整计数器 {tracker.Name}，{tracker.Value} → {value}");
+        var updated = ModePreset.WithTrackerValue(tracker, adjust ? tracker.Value + amount : amount);
+        board.Trackers[board.Trackers.IndexOf(tracker)] = updated;
+        return new(adjust ? "tracker.adjust" : "tracker.set", $"调整计数器 {tracker.Name}，{tracker.Value} → {updated.Value}");
     }
 
     private StoryLog AdjustFigures(StoryAction action)
