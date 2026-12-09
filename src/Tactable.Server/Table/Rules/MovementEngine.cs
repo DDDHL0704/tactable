@@ -9,6 +9,11 @@ internal sealed record MovementPathValidation(long? Cost, string? Reason)
     public bool IsLegal => Reason is null;
 }
 
+internal sealed record MovementRotationValidation(long? Cost, string? Reason)
+{
+    public bool IsLegal => Reason is null;
+}
+
 internal sealed class MovementEngine
 {
     private readonly BoardGeometry _geometry;
@@ -110,6 +115,51 @@ internal sealed class MovementEngine
         return new(cost, null);
     }
 
+    public MovementRotationValidation ValidateRotation(IReadOnlyList<Cell> targetCells, int movementPoints)
+    {
+        if (_start is not { } start)
+            return new(null, "棋子没有可用的起点");
+        if (movementPoints < 0)
+            return new(null, "移动点不能为负");
+        if (_offsets.Length is not (2 or 6))
+            return new(null, "只有两格或六格棋子可以转向");
+
+        var before = Footprint(start);
+        var after = targetCells.ToArray();
+        if (after.Length != before.Length || after.Distinct().Count() != after.Length)
+            return new(null, "转向后的底座形状不合法");
+        if (!IsQuarterTurn(after))
+            return new(null, "转向后的底座不是九十度转向");
+        if (after.Intersect(before).Count() < (before.Length + 1) / 2)
+            return new(null, "转向后没有保留一半底座");
+        if (!CanOccupy(after) || after.Any(_occupied.Contains))
+            return new(null, "转向后的底座不能占用该位置");
+        if (movementPoints < 1)
+            return new(1, "移动点不足");
+        return new(1, null);
+
+        bool IsQuarterTurn(Cell[] cells)
+        {
+            foreach (var clockwise in new[] { true, false })
+            {
+                var rotated = _offsets.Select(offset => clockwise
+                    ? new Cell(-offset.Y, offset.X)
+                    : new Cell(offset.Y, -offset.X)).ToArray();
+                foreach (var rotatedCell in rotated)
+                foreach (var targetCell in cells)
+                {
+                    var translation = new Cell(targetCell.X - rotatedCell.X, targetCell.Y - rotatedCell.Y);
+                    var translated = rotated.Select(cell => new Cell(
+                        cell.X + translation.X, cell.Y + translation.Y));
+                    if (translated.ToHashSet().SetEquals(cells))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     private long? StepCost(Cell from, Cell to)
     {
         // 参考规则第 16、27 页。大型底座只能正交平移，每个占格沿同一方向过边。
@@ -121,8 +171,8 @@ internal sealed class MovementEngine
             || (_offsets.Length > 1 && !CanOccupy(after)))
             return null;
 
-        // 参考规则第 11、16、19 页。只计新进入的格，同类附加费每步只收一次。
-        var entered = after.Except(before).ToArray();
+        // 规则参考手册第 11、16、19 页。
+        var entered = after;
         var terrainCost = entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
         return (long)terrainCost + (entered.Any(_hostile.Contains) ? 1 : 0);
     }
