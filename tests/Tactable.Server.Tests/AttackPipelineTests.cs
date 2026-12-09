@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Geometry;
 using Tactable.Server.Table;
@@ -138,7 +139,7 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
-    public async Task IllegalDeclarationsKeepLegacyRollsAndOldRoomsUsable()
+    public async Task IllegalDeclarationsKeepManualRollsUsable()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -165,6 +166,53 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task LegacySnapshotWithoutAttackFieldsCanResumeAndRoll()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            roomId = await CreateRoom(app, token);
+            await using var player = new TableSession(app, playerId);
+            await player.Join(roomId, "巡逻队", "p1", token);
+            await player.Apply(new { type = "dice.roll", dice = new[] { "strike" } }, token);
+        }
+
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(storage.DataPath, "tactable.db")
+        }.ToString()))
+        {
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE rooms SET snapshot = json_remove(snapshot,
+                  '$.board.attack', '$.board.rolls[0].automatic', '$.board.rolls[0].targetCell',
+                  '$.board.rolls[0].seed', '$.board.rolls[0].dice[0].rerollCount')
+                WHERE id = $id
+                """;
+            command.Parameters.AddWithValue("$id", roomId);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var reconnected = new TableSession(restarted, playerId);
+        var resumed = await reconnected.Connect(roomId, "巡逻队", token);
+        var roll = Assert.Single(resumed.Rolls);
+        Assert.False(roll.Automatic);
+        Assert.Null(roll.TargetCell);
+        Assert.Null(roll.Seed);
+        Assert.Equal(0, Assert.Single(roll.Dice).RerollCount);
+        Assert.Null(resumed.Action.Choice);
+        var next = await reconnected.Apply(new { type = "dice.roll", dice = new[] { "strike" } }, token);
+        Assert.Equal(2, next.Rolls.Count);
+    }
+
+    [Fact]
     public async Task BlastUsesTheSelectedCellAndCleaveAddsPurchasedEffects()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -177,8 +225,8 @@ public sealed class AttackPipelineTests
         await enemy.Join(roomId, "运输队", "p2", token);
         var attacker = (await Deploy(player, "p1-unit-1", "p1", 1, 1, token)).Id;
         var primary = (await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token)).Id;
-        var adjacent = (await Deploy(enemy, "p2-unit-1", "p2", 4, 2, token)).Id;
-        var distant = (await Deploy(enemy, "p2-unit-1", "p2", 1, 3, token)).Id;
+        var adjacent = (await Deploy(enemy, "p2-unit-1", "p2", 4, 0, token)).Id;
+        var distant = (await Deploy(enemy, "p2-unit-1", "p2", 0, 3, token)).Id;
         var flank = (await Deploy(player, "p1-unit-1", "p1", 2, 2, token)).Id;
 
         var choosing = await player.Apply(new { type = "attack.declare", attackerFigureId = attacker }, token);
