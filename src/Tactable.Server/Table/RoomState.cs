@@ -90,7 +90,8 @@ internal sealed record RoomState(
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
         var action = ActionProjection.Create(this, seat);
-        var pending = figures.FirstOrDefault(figure => BoardActions.CanConfirmDefeat(figure, Package));
+        var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
+            && BoardActions.CanConfirmDefeat(figure, Package));
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures.Select(figure => figure with { EffectHealthDelta = 0, EffectHealthInherited = false }).ToArray(), tokens,
             Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),

@@ -4,6 +4,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -17,6 +18,8 @@ internal sealed record FigureConditionState
 
 internal static class FigureDamage
 {
+    internal const string DefeatContinuation = "figure.completeDefeat";
+
     internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount, string? audience = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
@@ -104,13 +107,46 @@ internal static class FigureDamage
 
     private static FigureView Apply(RuleBatchContext context, FigureView before, FigureView after, string? audience = null)
     {
-        if (after.Damage > before.Damage && CanConfirmDefeat(after, context.Room.Package))
+        if (after.Damage <= before.Damage || !CanConfirmDefeat(after, context.Room.Package) ||
+            context.PendingDefeats.Contains(after.Id))
+            return Store(context.Board, after);
+
+        // 第一次负伤只翻面。击败和退出才在移除前开放替代窗口。
+        if (after.IsWounded || !IsHero(context.Room, context.Board, after))
         {
-            var result = ResolveDefeat(context.Room, context.Board, after);
-            EnqueueDefeat(context, before, result, audience);
-            return result.Figure;
+            var visibility = StoryVisibility.Intersect(audience, Audience(context.Board, after.Id));
+            var window = new EffectWindow(visibility ?? after.Owner, FigureId: after.Id,
+                Values: EffectRuntime.Fields(("defeat.audience", visibility)));
+            if (context.Enqueue(RuleTiming.FigureBeforeDefeat, $"defeat:{after.Id}:{RoomState.NewId()}",
+                JsonSerializer.SerializeToElement(window, Database.Json), DefeatContinuation))
+            {
+                context.PendingDefeats.Add(after.Id);
+                return Store(context.Board, after);
+            }
         }
-        return Store(context.Board, after);
+        return Defeat(context, after, audience);
+    }
+
+    internal static void CompleteDefeat(RuleBatchContext context, RuleTrigger trigger)
+    {
+        var window = EffectRuntime.ReadWindow(context, trigger);
+        var id = window.FigureId!;
+        context.PendingDefeats.Remove(id);
+        var outputs = EffectRuntime.TakeOutputs(context, trigger.Key);
+        if (outputs.Any(output => output.Type == "replaceDefeat" &&
+            EffectRuntime.Text(output.Arguments.GetValueOrDefault("targetId")) == id))
+            return;
+
+        var figure = context.Board.Figures.Find(item => item.Id == id);
+        if (figure is not null && CanConfirmDefeat(figure, context.Room.Package))
+            Defeat(context, figure, EffectRuntime.Text(window.Values!["defeat.audience"]));
+    }
+
+    private static FigureView Defeat(RuleBatchContext context, FigureView figure, string? audience)
+    {
+        var result = ResolveDefeat(context.Room, context.Board, figure);
+        EnqueueDefeat(context, figure, result, audience);
+        return result.Figure;
     }
 
     internal static FigureDefeatResult ResolveDefeat(RoomState room, BoardState board, FigureView figure, bool? hero = null)
