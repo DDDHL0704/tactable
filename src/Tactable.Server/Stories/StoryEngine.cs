@@ -35,7 +35,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             board.Story!.Opening = flow.Book.Opening?.Text;
         CampaignCards.Initialize(board, campaign);
         var engine = new StoryEngine(room, board, 0, () => campaign);
-        engine.Setup(flow);
+        engine.Setup(campaign);
         var log = engine.Logs.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
             Audience = entry.Audience
@@ -43,8 +43,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         return room with { Log = log, InitialStoryLogs = engine.Logs.ToArray() };
     }
 
-    private void Setup(CampaignStory campaign)
+    private void Setup(Campaign campaign)
     {
+        var story = campaign.Story!;
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
         DoorObjects.Initialize(board, Doors);
         board.Tokens.Clear();
@@ -69,19 +70,40 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 logs.Add(Deploy(group.Ref));
         }
 
-        var level = campaign.Forced.FirstOrDefault()?.ThreatLevel ?? campaign.Step?.ThreatLevel;
+        var level = story.Forced.FirstOrDefault()?.ThreatLevel ?? story.Step?.ThreatLevel;
         if (level is { } threatLevel)
             SetTracker("threat-level", threatLevel, false);
         var heroCells = Regions.Where(region => region.Deployment?.Seat == "p2" && state.ActiveRegions.Contains(region.Id))
             .SelectMany(region => region.Cells).ToArray();
         if (heroCells.Length == 0)
             heroCells = scenario.Zones.Where(zone => zone.Seat == "p2").SelectMany(zone => zone.Cells).ToArray();
-        foreach (var hero in campaign.Heroes)
+        var modifiers = (from owned in campaign.OwnedCards
+                         join card in room.Package.Cards on owned.CardDefId equals card.Id
+                         where owned.HeroId is not null && card.Preparation?.HeroMods is not null
+                         select (owned.HeroId, Mods: card.Preparation!.HeroMods!)).ToLookup(item => item.HeroId, item => item.Mods);
+        var rotating = false;
+        foreach (var hero in story.Heroes)
         {
+            var mods = modifiers[hero.Id];
             var name = ContentName.Display(hero.Name, hero.NameZh);
-            var group = BoardActions.AddGroup(board, room.Package.Units.Single(unit => unit.Id == hero.UnitDefId), "p2", name);
+            var group = BoardActions.AddGroup(board, room.Package.Units.Single(unit => unit.Id == hero.UnitDefId), "p2",
+                name, mods.Sum(mod => mod.Health ?? 0), mods.Any(mod => mod.Activation == "extra") ? 2 : 1);
+            rotating |= mods.Any(mod => mod.Activation == "rotatingExtra");
             state.HeroGroups.Add(group.Id);
+            if (story.Book.Preparation?.Supply is not null)
+                board.Groups[^1] = group with { HeroId = hero.Id };
             logs.Add(PlaceGroup(group, heroCells, "英雄方部署区"));
+        }
+
+        if (rotating)
+        {
+            var index = board.Groups.FindIndex(group => state.HeroGroups.Contains(group.Id) && group.ActivationTokens == 1);
+            if (index >= 0)
+            {
+                var group = board.Groups[index];
+                board.Groups[index] = group.WithActivations(2, 0);
+                state.RotatingExtraGroupId = group.Id;
+            }
         }
 
         RunActions(script.Setup?.Actions, null, logs);
@@ -94,7 +116,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     {
         Check("statusStart");
         if (state.ResultId is not null)
-            return $"结束第 {board.Round} 回合";
+            return $"结束第 {board.Round} 回合{ModePreset.ResetActivations(board)}";
         ClearSignals();
         var text = ModePreset.EndRound(board, room.Mode, room.Seats, advance: false);
         Check("end");
@@ -156,6 +178,30 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var label = token.FaceUp ? token.Label : "暗面标记";
         Check();
         return $"{figure.Label} 与 {label} 互动";
+    }
+
+    public string ClaimSupplyCrate(string tokenId, string figureId, string seat)
+    {
+        if (seat != "p2")
+            throw new OperationError("仅英雄方可领取补给箱");
+        if (!board.Zones.Any(zone => zone.Id == CampaignSupply.ZoneId))
+            throw new OperationError("此任务未配置补给牌堆");
+        var token = StoryVisibility.RequireToken(board, tokenId, seat);
+        if (!CampaignSupply.IsCrate(room.Package, token))
+            throw new OperationError("请选择补给箱");
+        var figure = board.Figures.Find(item => item.Id == figureId && item.Owner == seat && IsDeployed(item));
+        var group = board.Groups.Find(item => item.Id == figure?.GroupId);
+        if (group?.HeroId is not { } heroId)
+            throw new OperationError("请选择在场的英雄");
+
+        var card = CampaignSupply.Draw(board, heroId);
+        board.Tokens.Remove(token);
+        board.ClaimedSupplyCrates++;
+        interacted = tokenId;
+        interactionSeat = seat;
+        AfterOperation(room.Board, seat, tokenId, "claimed");
+        var definition = room.Package.Cards.Single(item => item.Id == card.DefId);
+        return $"{group.Label} 领取补给箱，抽到「{ContentName.Display(definition.Name, definition.NameZh)}」";
     }
 
     public string ToggleDoor(string id)

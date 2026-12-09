@@ -64,6 +64,19 @@ internal static class PreparationValidation
                 $"故事书 {book.Id} 的节点 {step.Id} 的 preparationAfter.shopTiers 无效");
         }
 
+        if (config.SideDeck is { } sideDeck)
+            ValidateSideDeck(sideDeck, $"{label}.sideDeck", cards, missions, heroes);
+
+        if (config.Supply is { } supply)
+        {
+            Require(supply.CardIds is { Length: > 0 } && supply.CreditsPerCrate >= 0
+                && (long)supply.CreditsPerCrate * supply.CardIds.Length <= int.MaxValue
+                && supply.CardIds.All(id => id is not null && cards.TryGetValue(id, out var card)
+                    && card.Side is null or "" or "p2" && card.Preparation is not { AgendaKind: not null }
+                    && !deckCards.Contains(id)),
+                $"{label}.supply 的 cardIds 或 creditsPerCrate 无效");
+        }
+
         var awards = config.StartingAwards ?? [];
         Require(awards.All(award => award is { HeroCount: > 0, EachHeroCardIds: not null }
             && award.EachHeroCardIds.All(id => id is not null && cards.TryGetValue(id, out var card)
@@ -84,6 +97,32 @@ internal static class PreparationValidation
                 && (card.Preparation?.AgendaKind is null || reward.Seat == "p1" && ValidAgenda(card, "agenda", missions))),
                 $"故事书 {book.Id} 的卡牌奖励 {reward.Name} 无效");
         }
+    }
+
+    private static void ValidateSideDeck(StorySideDeck deck, string label, Dictionary<string, CardDef> cards,
+        Dictionary<string, StoryMission> missions, HashSet<string> heroes)
+    {
+        Require(deck.Personal is not null && deck.Chosen is not null && deck.Random is not null,
+            $"{label} 缺少 personal、chosen 或 random");
+        Require(deck.ChooseCount >= 0 && deck.ChooseCount <= deck.Chosen!.Length
+            && deck.RandomCount >= 0 && deck.RandomCount <= deck.Random!.Length
+            && deck.DrawAfterFirst >= 0 && deck.DrawAfterSide >= 0, $"{label} 的选取或翻牌数量无效");
+        var seenMissions = new HashSet<string>();
+        var seenCards = new HashSet<string>();
+        bool ValidCard(string? cardId, string? missionId) => cardId is not null && cards.ContainsKey(cardId)
+            && missionId is not null && missions.GetValueOrDefault(missionId)?.Kind == "side"
+            && seenMissions.Add(missionId) && seenCards.Add(cardId);
+
+        Require(deck.Personal!.All(card => card is not null && heroes.Contains(card.HeroUnitDefId)
+            && ValidCard(card.CardDefId, card.MissionId)), $"{label}.personal 的英雄、卡牌或任务无效或重复");
+        var chosen = deck.Chosen!;
+        Require(chosen.All(card => card is not null && ValidCard(card.CardDefId, card.MissionId)),
+            $"{label}.chosen 的卡牌或任务无效或重复");
+        Require(deck.Random!.All(card => card is not null && ValidCard(card.CardDefId, card.MissionId)),
+            $"{label}.random 的卡牌或任务无效或重复");
+        var allyKeys = chosen.Where(card => card.AllyKey is not null).Select(card => card.AllyKey);
+        Require(chosen.Count(card => card.AllyKey is null) + allyKeys.Distinct().Count() >= deck.ChooseCount,
+            $"{label}.chosen 无法选出规定数量且盟友不重复的卡");
     }
 
     private static bool ValidAgenda(CardDef card, string kind, Dictionary<string, StoryMission> missions) =>

@@ -41,6 +41,9 @@ export const fixturePackage: ContentPackage = {
   cards: [
     { id: "c-rush", name: "快速推进", deck: "command", cost: 1, text: "一名友方棋子获得 2 点移动。" },
     { id: "c-cover", name: "掩护射击", deck: "command", cost: 2, text: "下一次攻击加 1 颗防御骰。" },
+    // 补给牌（第 12 节）：领补给箱抽到，只在本任务用。
+    { id: "c-medkit", name: "急救包", deck: "supply", cost: 0, text: "恢复 3 点生命，然后弃掉。" },
+    { id: "c-flare", name: "信号弹", deck: "supply", cost: 0, text: "本回合一名友方棋子的攻击加 1 颗骰子。" },
   ],
   tokens: [
     { id: "t-crate", name: "补给箱", color: "#e8b14a" },
@@ -106,10 +109,12 @@ export const fixtureView: TableView = {
   },
   map,
   groups: [
-    { id: "g1", owner: "p1", unitDefId: "u-assault", label: "突击兵", activated: false, figureIds: ["f1", "f2", "f3"] },
-    { id: "g2", owner: "p1", unitDefId: "u-heavy", label: "重装兵", activated: true, figureIds: ["f4"] },
-    { id: "g3", owner: "p2", unitDefId: "u-raider", label: "游击手", activated: false, figureIds: ["f5", "f6"] },
-    { id: "g4", owner: "p2", unitDefId: "u-scout", label: "侦察兵", activated: false, figureIds: ["f7", "f8"] },
+    // 激活标记照契约第 8 节：游击手有 2 个标记（像两名英雄的战役），其余 1 个。
+    { id: "g1", owner: "p1", unitDefId: "u-assault", label: "突击兵", activated: false, activationTokens: 2, activationsUsed: 0, figureIds: ["f1", "f2", "f3"] },
+    { id: "g2", owner: "p1", unitDefId: "u-heavy", label: "重装兵", activated: true, activationTokens: 1, activationsUsed: 1, figureIds: ["f4"] },
+    // 游击手当作已登记的英雄组（heroId），用来看领补给箱和英雄区里的补给牌。
+    { id: "g3", owner: "p2", unitDefId: "u-raider", label: "游击手", activated: false, activationTokens: 2, activationsUsed: 1, figureIds: ["f5", "f6"], heroId: "h1" },
+    { id: "g4", owner: "p2", unitDefId: "u-scout", label: "侦察兵", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["f7", "f8"] },
   ],
   figures: [
     fig("f1", "g1", "p1", "u-assault", "1", 1, 1),
@@ -122,7 +127,7 @@ export const fixtureView: TableView = {
     fig("f8", "g4", "p2", "u-scout", "2", 14, 4),
   ],
   tokens: [
-    { id: "k1", defId: "t-crate", label: "补给箱", color: "#e8b14a", x: 7, y: 5, faceUp: true, owner: null },
+    { id: "k1", defId: "t-crate", label: "补给箱", color: "#e8b14a", x: 7, y: 5, faceUp: true, owner: null, kind: "crate" },
     // 终端和游击手 1 同格，两个都要能点到。
     { id: "k2", defId: "t-terminal", label: "终端", color: "#4fc1c9", x: 13, y: 8, faceUp: true, owner: null, health: 4, damage: 1 },
   ],
@@ -131,6 +136,11 @@ export const fixtureView: TableView = {
     { id: "z-p1-hand", owner: "p1", kind: "hand", name: "手牌", visibility: "owner", count: 2,
       cards: [{ id: "c1", defId: "c-rush", faceUp: true, exhausted: false }, { id: "c2", defId: "c-cover", faceUp: true, exhausted: false }] },
     { id: "z-p2-deck", owner: "p2", kind: "deck", name: "牌库", visibility: "none", count: 12, cards: [] },
+    { id: "p2-play", owner: "p2", kind: "play", name: "场上", visibility: "all", count: 0, cards: [] },
+    { id: "supply-deck", owner: null, kind: "deck", name: "补给牌", visibility: "none", count: 5, cards: [] },
+    { id: "p2-hero-h1", owner: "p2", kind: "play", name: "游击手", visibility: "all", count: 1,
+      cards: [{ id: "c6", defId: "c-medkit", faceUp: true, exhausted: false, supply: true }] },
+    { id: "z-p2-discard", owner: "p2", kind: "discard", name: "弃牌堆", visibility: "all", count: 0, cards: [] },
     { id: "z-p2-hand", owner: "p2", kind: "hand", name: "手牌", visibility: "owner", count: 3,
       cards: [{ id: "c3", defId: null, faceUp: false, exhausted: false }, { id: "c4", defId: null, faceUp: false, exhausted: false }, { id: "c5", defId: null, faceUp: false, exhausted: false }] },
   ],
@@ -189,8 +199,56 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
     case "group.setActivated": {
       const g = v.groups.find((x) => x.id === op.groupId);
       if (!g) break;
-      g.activated = op.activated as boolean;
-      log(`标记 ${g.label} ${g.activated ? "已激活" : "未激活"}`);
+      const tokens = g.activationTokens ?? 1;
+      g.activationsUsed = Math.max(0, Math.min(tokens, (g.activationsUsed ?? 0) + (op.activated ? 1 : -1)));
+      g.activated = g.activationsUsed >= tokens;
+      if (g.activated && v.activation?.groupId === g.id) v.activation = null;
+      log(`标记 ${g.label} 已用 ${g.activationsUsed}/${tokens}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "group.setActivationTokens": {
+      const g = v.groups.find((x) => x.id === op.groupId);
+      if (!g) break;
+      g.activationTokens = Math.max(1, Math.min(3, op.tokens as number));
+      g.activationsUsed = Math.min(g.activationsUsed ?? 0, g.activationTokens);
+      g.activated = g.activationsUsed >= g.activationTokens;
+      log(`${g.label} 激活标记改为 ${g.activationTokens}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "activation.start": {
+      const g = v.groups.find((x) => x.id === op.groupId);
+      if (!g || v.activation || g.activated) return { view, result: { ok: false, error: "现在不能开始激活这一组" } };
+      // 按棋子记行动（#100）：指定的棋子先行动，没指定就取组里第一个在地图上、没被击败的。
+      const ready = g.figureIds.filter((id) => {
+        const f = figure(id);
+        return f && !f.defeated && f.x !== null;
+      });
+      const first = typeof op.figureId === "string" && ready.includes(op.figureId) ? op.figureId : (ready[0] ?? null);
+      v.activation = { groupId: g.id, seat: g.owner, figureId: first, actionsLeft: 2, doneFigureIds: [] };
+      log(`${g.label} 开始激活`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "activation.figure": {
+      const a = v.activation;
+      if (!a) break;
+      if (a.figureId) a.doneFigureIds = [...(a.doneFigureIds ?? []), a.figureId];
+      a.figureId = op.figureId as string;
+      a.actionsLeft = 2;
+      log(`换 ${figure(op.figureId)?.label ?? "?"} 行动`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "activation.setActions": {
+      if (!v.activation) break;
+      v.activation.actionsLeft = Math.max(0, Math.min(2, op.actionsLeft as number));
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "activation.end": {
+      const g = v.groups.find((x) => x.id === v.activation?.groupId);
+      if (!g) break;
+      g.activationsUsed = Math.min(g.activationTokens ?? 1, (g.activationsUsed ?? 0) + 1);
+      g.activated = g.activationsUsed >= (g.activationTokens ?? 1);
+      v.activation = null;
+      log(`${g.label} 结束激活`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "tracker.adjust": {
@@ -219,6 +277,22 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
       const id = (op.target as AttackTarget).id;
       v.map = { ...v.map, edges: v.map.edges.filter((e) => e.id !== id) };
       log("摧毁门");
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "token.claimSupply": {
+      // 拿走箱子，补给牌堆顶一张正面放进这位英雄的区；本地样例轮流抽两种牌。
+      const t = v.tokens.find((x) => x.id === op.tokenId);
+      const f = figure(op.figureId as string);
+      const heroId = v.groups.find((g) => g.id === f?.groupId)?.heroId;
+      const deck = v.zones.find((z) => z.id === "supply-deck");
+      if (!t || !heroId || !deck || deck.count === 0) return { view, result: { ok: false, error: "领不了这个补给箱" } };
+      v.tokens = v.tokens.filter((x) => x !== t);
+      deck.count -= 1;
+      let zone = v.zones.find((z) => z.id === `p2-hero-${heroId}`);
+      if (!zone) v.zones.push((zone = { id: `p2-hero-${heroId}`, owner: "p2", kind: "play", name: f!.label, visibility: "all", count: 0, cards: [] }));
+      zone.cards.push({ id: `s${v.seq}`, defId: deck.count % 2 ? "c-flare" : "c-medkit", faceUp: true, exhausted: false, supply: true });
+      zone.count = zone.cards.length;
+      log(`${f!.label} 领取补给箱`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "token.remove": {
@@ -262,7 +336,11 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "round.end": {
-      v.groups.forEach((g) => (g.activated = false));
+      v.groups.forEach((g) => {
+        g.activated = false;
+        g.activationsUsed = 0;
+      });
+      v.activation = null;
       v.round += 1;
       v.initiative = v.initiative === "p1" ? "p2" : "p1";
       log(`结束回合，进入第 ${v.round} 回合`);

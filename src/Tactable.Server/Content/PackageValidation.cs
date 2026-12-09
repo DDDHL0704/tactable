@@ -30,7 +30,10 @@ internal static partial class PackageValidation
         Ids(package.Conditions, condition => condition.Id);
         Ids(package.Units, unit => unit.Id);
         Ids(package.Cards, card => card.Id);
+        Require(package.Cards.All(card => card.Preparation?.HeroMods?.Activation is null or "extra" or "rotatingExtra"),
+            "英雄激活标记补偿无效");
         var tokens = Ids(package.Tokens, token => token.Id);
+        Require(package.Tokens.All(token => token.Kind is null or "crate"), "标记物 kind 无效");
         Require(package.Tokens.All(token => token.Attackable is null or { Health: > 0 }), "标记物生命值必须大于零");
         Ids(package.Maps, map => map.Id);
         Ids(package.Scenarios, scenario => scenario.Id);

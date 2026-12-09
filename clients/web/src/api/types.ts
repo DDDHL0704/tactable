@@ -151,7 +151,28 @@ export type RoomSummary = {
 
 // ---- 桌面状态（CONTRACT 第 8 节） ----
 
-export type Group = { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean; figureIds: string[] };
+/**
+ * activated 等于“已用次数到了标记总数”。activationTokens、activationsUsed 是第 8 节新加的，
+ * 旧服务器不发，前端按 1 个标记、activated 时用掉 1 个来算（见 table/activation.ts）。
+ */
+export type Group = {
+  id: string;
+  owner: Seat;
+  unitDefId: string;
+  label: string;
+  activated: boolean;
+  activationTokens?: number;
+  activationsUsed?: number;
+  figureIds: string[];
+  /** 战役里已登记的英雄组才有，对应存档里的英雄。 */
+  heroId?: string;
+};
+/**
+ * 正在激活的部署组，双方都能看到；没有时省略或为 null。
+ * 组里每个棋子各做 2 个行动，一个做完再换下一个：figureId 是正在行动的棋子（组里暂时没有能行动的棋子时为 null），
+ * actionsLeft 是它剩下的行动，doneFigureIds 是这次激活里已经行动完的棋子。旧服务器没有这两个字段，按整组算。
+ */
+export type Activation = { groupId: string; seat: Seat; actionsLeft: number; figureId?: string | null; doneFigureIds?: string[] };
 export type Figure = {
   id: string;
   groupId: string;
@@ -162,6 +183,8 @@ export type Figure = {
   y: number | null;
   w: number;
   h: number;
+  /** 补偿后的生命上限（两人、三人战役的英雄会加）；缺省用单位定义的 health。 */
+  health?: number;
   damage: number;
   strain: number;
   conditions: string[];
@@ -177,12 +200,15 @@ export type Token = {
   y: number;
   faceUp: boolean;
   owner: Seat | null;
+  /** 通用补给箱（第 12 节）：启用补给的任务里英雄能领取。 */
+  kind?: "crate";
   /** 当前可攻击才有：生命值和已受伤害。 */
   health?: number | null;
   damage?: number;
 };
 /** ownedCardId：开任务时按战役持有牌自动摆上的实例，指向存档里那张牌。 */
-export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; ownedCardId?: string | null };
+/** supply：领补给箱抽到的补给牌，只在本任务用，不能交给别人，结算时收回洗进补给牌堆。 */
+export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; ownedCardId?: string | null; supply?: true };
 export type Zone = {
   id: string;
   owner: Seat | null;
@@ -248,6 +274,7 @@ export type TableView = {
   seats: Record<Seat, SeatInfo>;
   map: MapDef;
   groups: Group[];
+  activation?: Activation | null;
   figures: Figure[];
   tokens: Token[];
   zones: Zone[];

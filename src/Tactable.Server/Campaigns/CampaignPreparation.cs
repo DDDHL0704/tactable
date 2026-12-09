@@ -14,6 +14,7 @@ public sealed record OwnedCard(string Id, string CardDefId, string Seat,
 internal sealed record CampaignPreparation(
     string CommanderDeckId, string[] AgendaSetIds, List<string> AgendaPool, HashSet<string> SoldShopCards)
 {
+    public CampaignSideDeck? SideDeck { get; init; }
     public PreparationRound? Round { get; init; }
     public int? LastThreatLevel { get; init; }
     public HashSet<string> ResolvedAgendaCards { get; init; } = [];
@@ -46,6 +47,9 @@ internal sealed record PreparationView(bool SetupComplete)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationLog[]? Log { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SideDeckView? SideDeck { get; init; }
+
     public static PreparationView? Create(Campaign campaign, string? seat)
     {
         if (campaign.Story?.Book.Preparation is not { } config || seat is null)
@@ -54,6 +58,7 @@ internal sealed record PreparationView(bool SetupComplete)
         {
             return new(false)
             {
+                SideDeck = SideDeckView.Create(null, config.SideDeck, seat),
                 CommanderDeckIds = seat == "p1" ? config.Decks.Where(deck => deck.Kind == "commanderClass").Select(deck => deck.Id).ToArray() : null,
                 AgendaSetIds = seat == "p1" ? config.Decks.Where(deck => deck.Kind == "agenda").Select(deck => deck.Id).ToArray() : null
             };
@@ -61,6 +66,7 @@ internal sealed record PreparationView(bool SetupComplete)
 
         var view = new PreparationView(true)
         {
+            SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
             Log = prep.Log.Where(entry => entry.Audience is null || entry.Audience == seat)
                 .Select(entry => entry with { Audience = null }).ToArray()
         };
@@ -117,6 +123,8 @@ internal static class PreparationRules
         var pool = config.Decks.Where(deck => agendaSets.Contains(deck.Id)).SelectMany(deck => deck.CardIds).ToArray();
         Random.Shared.Shuffle(pool);
         var prepared = new CampaignPreparation(commander.Id, agendaSets, [.. pool], []);
+        if (config.SideDeck is { } sideDeck && sideDeck.Chosen.Length == sideDeck.ChooseCount)
+            prepared = prepared with { SideDeck = CampaignSideDeck.Build(sideDeck, story.Heroes, sideDeck.Chosen) };
         var sides = SetBalance(campaign, campaign.Sides, "p1", "xp", null, config.StartingBalances.CommanderXp);
         sides = SetBalance(campaign, sides, "p1", "influence", null, config.StartingBalances.Influence);
         sides = SetBalance(campaign, sides, "p2", "credits", null, config.StartingBalances.Credits);
@@ -138,6 +146,8 @@ internal static class PreparationRules
             return;
         if (campaign.Preparation is null)
             throw Conflict("请先完成战役开局设置");
+        if (campaign.Story.Book.Preparation.SideDeck is not null && campaign.Preparation.SideDeck is null)
+            throw Conflict("等英雄方挑支线");
         if (campaign.Preparation.Round is { InProgress: true })
             throw Conflict("请等待双方完成整备");
     }

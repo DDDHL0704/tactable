@@ -48,11 +48,16 @@ export function BookPicker({ books, busy, onPick, onFree }: { books: Storybook[]
   );
 }
 
+/** 一场战役带的英雄人数（规则手册：2～4 名）。 */
+const HEROES_MIN = 2;
+const HEROES_MAX = 4;
+
 /**
  * 选好书之后建战役：自己扮演哪一方（p1 指挥官方、p2 英雄方，另一方由对手第一次入座时占上），
  * 英雄方带哪几位英雄。英雄从英雄方能用的单位里挑（没写阵营的也算），有体力值的单位先列，
  * 存进存档后每个任务开局按场景的部署区自动摆上。
  * 启用整备的书由指挥官方建档，英雄只能选书里配了职业组的单位（契约第 12 节）。
+ * 战役按规则带 2～4 名英雄（两人、三人时服务器开任务会发补偿），人数不对时不能建，按钮旁写原因。
  */
 export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boolean; onBack: () => void; onCreate: (seat: Seat, heroes: CampaignHero[]) => void }) {
   const { book, units, busy, onBack, onCreate } = props;
@@ -74,6 +79,7 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
   const rank = (source: string | null) => (source === null ? 2 : source === book.source?.trim() ? 0 : 1);
   groups.sort((a, b) => rank(a.source) - rank(b.source));
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const why = picked.length < HEROES_MIN ? `至少选 ${HEROES_MIN} 名英雄` : picked.length > HEROES_MAX ? `最多 ${HEROES_MAX} 名英雄` : null;
   const create = () =>
     onCreate(
       seat,
@@ -131,7 +137,8 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
         </button>
       )}
       <footer className="bs-foot">
-        <button className="story-go" disabled={busy || picked.length === 0} onClick={create}>
+        {why && <span className="bs-why">{why}</span>}
+        <button className="story-go" disabled={busy || why !== null} onClick={create}>
           建立战役
         </button>
       </footer>

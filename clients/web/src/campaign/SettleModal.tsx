@@ -1,12 +1,26 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import type { Campaign, CampaignSides, CardDef, Seat } from "../api/types";
+import type { Campaign, CampaignSide, CampaignSides, CardDef, Seat } from "../api/types";
 import { cardIndex, GrantList, ledgerSide, plainSide, withLedger } from "./Preparation";
 import { campaignSeatLabel, cleanSides, SideEditor } from "./SideEditor";
-import type { CampaignHero, RewardPreview, RewardRecipient } from "./story";
+import type { CampaignHero, ResourceAmount, ResourceGrant, RewardPreview, RewardRecipient } from "./story";
 
-/** 结算时一起提交的奖励去向（契约第 12 节），没有要选人的项时为空。 */
-export type Recipients = { cardRecipients?: RewardRecipient[]; resourceRecipients?: RewardRecipient[] };
+/** 结算时一起提交的奖励去向和改过的金额（契约第 12 节），没有这些项时为空。 */
+export type Recipients = { cardRecipients?: RewardRecipient[]; resourceRecipients?: RewardRecipient[]; resourceAmounts?: ResourceAmount[] };
+
+/**
+ * 余额行加上改过的奖励金额：预填的余额已经算进了原金额（不用选人的那些），改了多少就在对应那一行上加减多少，
+ * 和服务器确认时的算法一样。要选人的奖励去向还没定，不在这里算。
+ */
+function withEdits(side: CampaignSide, seat: Seat, grants: ResourceGrant[], amounts: Record<string, number>): CampaignSide {
+  let values = side.values;
+  for (const g of grants) {
+    const edited = amounts[g.id];
+    if (g.seat !== seat || g.chooseHero || edited === undefined || edited === g.amount) continue;
+    values = values.map((v) => (v.resource === g.resource && (v.heroId ?? null) === (g.heroId ?? null) ? { ...v, value: v.value + edited - g.amount } : v));
+  }
+  return { ...side, values };
+}
 
 /**
  * 任务结算：从存档当前资料出发，双方商量着改成任务后的样子，一次提交。
@@ -43,11 +57,13 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   const resourceGrants = preview?.resourceGrants ?? [];
   const granting = cardGrants.length + resourceGrants.length > 0;
   const [picks, setPicks] = useState<Record<string, string>>({});
-  // 选英雄要英雄名单，桌面上没有，读一次存档拿。
+  const [amounts, setAmounts] = useState<Record<string, number>>({});
+  // 选英雄、显示发给哪位英雄要英雄名单，桌面上没有，读一次存档拿；只有团队奖励（比如补给箱）时用不着。
   const [heroes, setHeroes] = useState<CampaignHero[] | null>(null);
+  const needHeroes = [...cardGrants, ...resourceGrants].some((g) => g.chooseHero || g.heroId);
   useEffect(() => {
-    if (granting) api.campaign(campaignId).then((c) => setHeroes(c.story?.heroes ?? []), (e) => setFailure(e.message));
-  }, [granting, campaignId]);
+    if (needHeroes) api.campaign(campaignId).then((c) => setHeroes(c.story?.heroes ?? []), (e) => setFailure(e.message));
+  }, [needHeroes, campaignId]);
   const choosing = [...cardGrants, ...resourceGrants].filter((g) => g.chooseHero);
   const unpicked = choosing.some((g) => !picks[g.id]);
 
@@ -74,9 +90,11 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
     const to = (ids: string[]) => ids.filter((id) => picks[id]).map((grantId) => ({ grantId, heroId: picks[grantId] }));
     const cardRecipients = to(cardGrants.filter((g) => g.chooseHero).map((g) => g.id));
     const resourceRecipients = to(resourceGrants.filter((g) => g.chooseHero).map((g) => g.id));
+    const resourceAmounts = resourceGrants.filter((g) => g.editable && amounts[g.id] !== undefined && amounts[g.id] !== g.amount).map((g) => ({ grantId: g.id, amount: amounts[g.id] }));
     const r = await onSettle(cleanSides(sides), notes.trim() || null, version, {
       ...(cardRecipients.length ? { cardRecipients } : {}),
       ...(resourceRecipients.length ? { resourceRecipients } : {}),
+      ...(resourceAmounts.length ? { resourceAmounts } : {}),
     });
     setBusy(false);
     if (!r) return onClose();
@@ -111,7 +129,7 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
               <section key={seat} className={`cp-side ${seat}`}>
                 <h3>{seatName(seat)}</h3>
                 {/* 余额行只读：结算时服务器按奖励记账，这里改了也不算。 */}
-                {sides[seat].values.some((v) => v.resource) && <SideEditor side={ledgerSide(sides[seat])} onChange={() => {}} readOnly />}
+                {sides[seat].values.some((v) => v.resource) && <SideEditor side={ledgerSide(withEdits(sides[seat], seat, resourceGrants, amounts))} onChange={() => {}} readOnly />}
                 <SideEditor side={plainSide(sides[seat])} readOnly={settled} onChange={(s) => setSides({ ...sides, [seat]: withLedger(s, sides[seat]) })} />
               </section>
             ))}
@@ -126,6 +144,8 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
             picks={picks}
             readOnly={settled}
             onPick={(grantId, heroId) => setPicks((p) => ({ ...p, [grantId]: heroId }))}
+            amounts={amounts}
+            onAmount={(grantId, amount) => setAmounts((a) => ({ ...a, [grantId]: amount }))}
           />
         )}
         {preview?.notes && preview.notes.length > 0 && (
@@ -135,13 +155,13 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
             ))}
           </ul>
         )}
-        {!settled && <textarea rows={2} placeholder="备注" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} />}
+        {!settled && <textarea rows={2} placeholder="备注（记进战役历史，可不填）" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} />}
         <footer>
           {failure && <span className="error">{failure}</span>}
           <span className="spacer" />
           <button onClick={onClose}>{settled ? "关闭" : "取消"}</button>
           {!settled && (
-            <button className="primary" disabled={!sides || busy || unpicked} title={unpicked ? "先给每项奖励选一位英雄" : undefined} onClick={() => void submit()}>
+            <button className="primary" disabled={!sides || busy || unpicked} title={unpicked ? "先给每项奖励选一位英雄" : "把这局结果记进战役存档，之后桌面不能再操作"} onClick={() => void submit()}>
               结算任务
             </button>
           )}

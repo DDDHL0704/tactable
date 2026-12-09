@@ -77,10 +77,11 @@ internal static class StoryVisibility
         };
     }
 
-    public static TokenView[] Tokens(BoardState board, string? seat) => board.Tokens
-        .Where(token => CanSeeToken(board.Story!, token.Id, seat))
+    public static TokenView[] Tokens(RoomState room, string? seat) => room.Board.Tokens
+        .Where(token => CanSeeToken(room.Board.Story!, token.Id, seat))
         .Select(token => token with
         {
+            Kind = CampaignSupply.IsCrate(room.Package, token) ? "crate" : null,
             Damage = token.Health is null ? null : token.Damage,
             DefId = token.FaceUp || seat == "p1" ? token.DefId : null,
             Label = token.FaceUp || seat == "p1" ? token.Label : "暗面标记",

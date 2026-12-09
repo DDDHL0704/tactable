@@ -108,7 +108,7 @@ public sealed class CampaignPreparationTests
         using var creation = await officerHttp.PostAsJsonAsync("/api/campaigns", new
         {
             name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p1", sides = new { p1 = side, p2 = side },
-            heroes = new[] { new { id = "scout", unitDefId = "p2-unit-3", name = "巡线员" } }
+            heroes = StoryDataTests.Heroes()
         }, token);
         creation.EnsureSuccessStatusCode();
         var initial = (await creation.Content.ReadFromJsonAsync<JsonObject>(token))!;
@@ -125,7 +125,7 @@ public sealed class CampaignPreparationTests
 
         var setup = await Change(officerHttp, "setup", new { version, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } });
         Assert.True((bool)setup["preparation"]!["setupComplete"]!);
-        Assert.Equal(3, setup["ownedCards"]!.AsArray().Count);
+        Assert.Equal(5, setup["ownedCards"]!.AsArray().Count);
         Assert.Equal(75, Balance(setup, "p2", "credits"));
         using var replay = await Attempt(officerHttp, "setup", new { version, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } });
         Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
@@ -151,7 +151,7 @@ public sealed class CampaignPreparationTests
         version = settled.CampaignVersion!.Value;
         var heroAfter = (await heroHttp.GetFromJsonAsync<JsonObject>(path, token))!;
         Assert.Equal(4, Balance(heroAfter, "p2", "xp", "scout"));
-        Assert.Equal(2, heroAfter["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"));
+        Assert.Equal(3, heroAfter["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"));
         Assert.DoesNotContain("secret-reward", heroAfter.ToJsonString());
         Assert.DoesNotContain("secret-agenda", heroAfter.ToJsonString());
         Assert.DoesNotContain("密封奖励提示", heroAfter.ToJsonString());
@@ -251,7 +251,7 @@ public sealed class CampaignPreparationTests
             ],"agenda":{"setsToChoose":1,"cardsPerSet":1,"draw":1},
               "shop":{"drawPerTier":1,"sellRoundUpTo":25,"sellUnpricedFor":50},
               "startingBalances":{"heroXp":2,"commanderXp":1,"credits":75,"influence":4},
-              "startingAwards":[{"heroCount":1,"eachHeroCardIds":["reward"]}]}
+              "startingAwards":[{"heroCount":2,"eachHeroCardIds":["reward"]}]}
             """);
         package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = JsonNode.Parse("""
             [

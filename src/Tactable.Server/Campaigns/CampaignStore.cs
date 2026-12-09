@@ -51,6 +51,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             var book = package.Storybooks.FirstOrDefault(item => item.Id == request.StorybookId)
                 ?? throw new CampaignException(StatusCodes.Status400BadRequest, "找不到故事书");
             var heroes = request.Heroes ?? [];
+            if (heroes.Length is < 2 or > 4)
+                throw new CampaignException(StatusCodes.Status400BadRequest, "战役需要 2～4 名英雄");
             if (heroes.Any(hero => hero is null || string.IsNullOrWhiteSpace(hero.Id) || string.IsNullOrWhiteSpace(hero.Name)
                 || !package.Units.Any(unit => unit.Id == hero.UnitDefId && unit.Side is null or "" or "p2"))
                 || heroes.Select(hero => hero.Id).Distinct().Count() != heroes.Length)
@@ -110,6 +112,30 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return campaign;
     }
 
+    public Campaign JoinSideDeck(string id, Guid? player)
+    {
+        if (player is not { } hero)
+            throw PreparationRules.BadRequest("请用 X-Player-Id 提交玩家 UUID");
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var campaign = Read(connection, id, transaction)
+            ?? throw new CampaignException(StatusCodes.Status404NotFound, "找不到战役存档");
+        if (campaign.Story is not { } story
+            || story.Book.Preparation?.SideDeck is not { } config || config.Chosen.Length == config.ChooseCount)
+            throw PreparationRules.Conflict("本存档不需要提前入座挑支线");
+        if (story.SeatOf(hero) == "p2")
+            return campaign;
+        if (story.SeatOf(hero) is not null || story.Players.ContainsKey("p2"))
+            throw PreparationRules.Forbidden("英雄方座位已绑定");
+
+        // 首关开房需要牌堆。手选绿牌的战役用存档邀请先绑定英雄方。
+        story.Players.Add("p2", hero);
+        campaign = Save(transaction, campaign with { UpdatedAt = DateTimeOffset.UtcNow });
+        transaction.Commit();
+        logger.LogInformation("战役存档 {CampaignId} 座位 p2 执行 {Operation}", id, "preparation.side-deck.join");
+        return campaign;
+    }
+
     public void Delete(string id, Guid? player, int? version)
     {
         using var connection = database.Open();
@@ -128,6 +154,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         var campaign = RequireIdle(transaction, id, player, request.Version);
+        if (campaign.Story?.Book.Preparation?.SideDeck is not null)
+            throw PreparationRules.Conflict("支线候选由支线牌堆决定，无需登记");
         if (campaign.Story is not { CanRegisterSideChoices: true } story)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前没有可登记的支线任务");
         var (eligible, _) = (story with { SideChoices = null }).FlowAvailable(campaign.Tasks);
@@ -153,7 +181,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         PreparationRules.RequireReady(campaign);
         if (campaign.Story is not { SkippableStep: { } step } story || step.Id != request.StepId)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能跳过这个节点");
-        var seat = step.ChooseBy!;
+        var seat = story.SkipSeat!;
         if (story.SeatOf(player) != seat)
             throw new CampaignException(StatusCodes.Status403Forbidden, "仅选择任务的座位可以跳过");
         campaign = campaign with
@@ -183,7 +211,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw new CampaignException(StatusCodes.Status400BadRequest, "内容包与战役存档不一致");
         if (campaign.Story is { } story)
         {
-            var (next, chooseBy) = story.Available(campaign.Tasks);
+            var (next, chooseBy) = story.Available(campaign.Tasks, campaign.Preparation?.SideDeck);
             if (!next.Contains(request.MissionId))
                 throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能开启这个任务");
             if (story.IsAgendaSide(request.MissionId))
@@ -314,6 +342,12 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 CampaignWinner = resolved.NextStepId is null && resolved.Forced.Length == 0 ? resolved.CampaignWinner : null
             };
         }
+
+        if (settlement is not null && campaign.Preparation is { } prep)
+            campaign = campaign with
+            {
+                Preparation = CampaignSideDeck.AfterSettlement(campaign, prep, task, story!.SeatOf(settlement.Player)!)
+            };
 
         campaign = campaign with
         {

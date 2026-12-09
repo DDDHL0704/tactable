@@ -28,10 +28,7 @@ internal static class ModePreset
     {
         if (advance)
             board.Round = checked(board.Round + 1);
-        for (var i = 0; i < board.Groups.Count; i++)
-        {
-            board.Groups[i] = board.Groups[i] with { Activated = false };
-        }
+        var rotated = ResetActivations(board);
 
         foreach (var zone in board.Zones)
         {
@@ -50,10 +47,41 @@ internal static class ModePreset
             var updated = checked(threat.Value + level);
             board.Trackers[index] = threat with { Value = updated };
             var transition = advance ? $"结束回合，进入第 {board.Round} 回合" : $"结束第 {board.Round} 回合";
-            return $"{transition}，复位部署组和卡牌，英雄方先手，威胁值 {threat.Value} → {updated}";
+            return $"{transition}，复位部署组和卡牌，英雄方先手，威胁值 {threat.Value} → {updated}{rotated}";
         }
 
         board.Initiative = board.Initiative == "p1" ? "p2" : "p1";
         return $"结束回合，进入第 {board.Round} 回合，复位部署组和卡牌，{seats[board.Initiative].Label} 先手";
+    }
+
+    public static string ResetActivations(BoardState board)
+    {
+        board.Activation = null;
+        for (var i = 0; i < board.Groups.Count; i++)
+        {
+            var group = board.Groups[i];
+            board.Groups[i] = group.WithActivations(group.ActivationTokens, 0);
+        }
+
+        if (board.Story is not { RotatingExtraGroupId: { } holderId } story)
+            return "";
+
+        // 开局按照存档的英雄名单加入部署组，保持这个顺序轮转。
+        var heroes = board.Groups.Where(group => story.HeroGroups.Contains(group.Id)).ToArray();
+        var holder = Array.FindIndex(heroes, group => group.Id == holderId);
+        var next = heroes.Skip(holder + 1).Concat(heroes.Take(holder))
+            .FirstOrDefault(group => group.ActivationTokens == 1);
+        if (next is null)
+            return "";
+
+        if (holder >= 0)
+        {
+            var previous = heroes[holder];
+            board.Groups[board.Groups.IndexOf(previous)] =
+                previous.WithActivations(Math.Max(1, previous.ActivationTokens - 1), 0);
+        }
+        board.Groups[board.Groups.IndexOf(next)] = next.WithActivations(2, 0);
+        story.RotatingExtraGroupId = next.Id;
+        return $"，额外激活标记交给 {next.Label}";
     }
 }

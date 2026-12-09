@@ -1,4 +1,5 @@
 :root {
+  --supply: #c9963b;
   --bg: #11151b;
   --panel: #11151b;
   --panel-2: #192029;
@@ -264,12 +265,6 @@ select {
   width: 100%;
   height: 100%;
 }
-@media (max-width: 1100px) {
-  .scoreboard {
-    position: static;
-    transform: none;
-  }
-}
 @media (max-width: 920px) {
   .lobby-grid {
     grid-template-columns: 1fr;
@@ -283,19 +278,52 @@ select {
   gap: 6px;
 }
 
-/* ---- 桌面布局 ---- */
+/* ---- 桌面布局 ----
+ * 像面对面打牌：中间是地图，对手的桌面区在上，自己的在下；左栏任务目标，右栏骰子和日志。
+ * 窄一些时左栏并进右栏（Table 里按 1360px 切换），再窄就整列往下排、页面滚动，地图保持够高。
+ */
 
 .table {
   display: grid;
-  grid-template-columns: 288px 1fr 288px;
-  grid-template-rows: 60px 1fr;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: 48px auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "top top"
+    "far right"
+    "board right"
+    "near right";
   height: 100%;
+}
+/* 有任务目标、宽度也够时才开左栏。 */
+.table.with-left {
+  grid-template-columns: 248px minmax(0, 1fr) 300px;
+  grid-template-areas:
+    "top top top"
+    "left far right"
+    "left board right"
+    "left near right";
+}
+@media (max-width: 979px) {
+  .table {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100%;
+  }
+  .table > .board {
+    flex: none;
+    height: max(420px, 72vh);
+  }
+  .table > .side-right {
+    min-height: 60vh;
+  }
 }
 
 /* ---- 顶栏 ---- */
 
 .topbar {
-  grid-column: 1 / -1;
+  grid-area: top;
+  min-height: 48px;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -403,13 +431,10 @@ select {
 }
 .scoreboard {
   display: flex;
-  gap: 22px;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  gap: 14px;
 }
 .vp {
-  width: 112px;
+  width: 96px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -419,7 +444,7 @@ select {
   color: var(--seat);
 }
 .vp-value {
-  font: 700 32px/1 var(--font-num);
+  font: 700 24px/1 var(--font-num);
   min-width: 26px;
   text-align: center;
 }
@@ -456,39 +481,63 @@ select {
   color: var(--seat);
 }
 
-/* ---- 座位面板 ---- */
+/* ---- 双方桌面区（上方对手、下方自己） ---- */
 
-.seat-panel {
-  padding: 6px 16px 16px;
-  background: var(--panel);
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 0;
+.seat-area {
+  position: relative;
+  min-width: 0;
 }
-.right {
-  display: grid;
-  grid-template-rows: minmax(0, auto) minmax(160px, 1fr);
-  min-height: 0;
-  background: var(--panel);
+.seat-area.far {
+  grid-area: far;
+}
+.seat-area.near {
+  grid-area: near;
+}
+/* 一条横排，放不下就横着滚；上下留点空，卡牌悬停上浮时不被裁掉。 */
+.seat-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 10px 14px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+/* 座位颜色的一道边朝向地图，看得出哪条是谁的。 */
+.seat-area.far .seat-strip {
+  border-bottom: 2px solid color-mix(in srgb, var(--seat) 55%, transparent);
+}
+.seat-area.near .seat-strip {
+  border-top: 2px solid color-mix(in srgb, var(--seat) 55%, transparent);
 }
 .seat-head {
+  flex: none;
+  width: 156px;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.seat-head .trackers .add-tracker {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.seat-name {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 2px 10px;
-  border-bottom: 2px solid var(--seat);
+  gap: 7px;
+  max-width: 100%;
+}
+.seat-name .muted {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .seat-head strong {
   font-family: var(--font-display);
   color: var(--text);
   font-size: 18px;
   font-weight: 600;
-}
-.seat-head .muted {
-  margin-left: auto;
-  font-size: 12px;
 }
 .seat-dot {
   width: 7px;
@@ -505,15 +554,19 @@ select {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 2px;
+  display: flex;
+  gap: 6px;
+  flex: none;
 }
 .unit-card {
+  flex: none;
+  width: 236px;
+  background: color-mix(in srgb, var(--panel-2) 60%, transparent);
   position: relative;
   display: grid;
-  grid-template-columns: 46px 1fr;
-  gap: 9px;
-  padding: 8px 28px 8px 6px;
+  grid-template-columns: 48px 1fr;
+  gap: 8px;
+  padding: 8px 10px 8px 6px;
   border-radius: 10px;
   transition: background 0.12s, opacity 0.2s, filter 0.2s;
 }
@@ -523,6 +576,26 @@ select {
 .unit-card.activated {
   opacity: 0.55;
   filter: grayscale(0.6);
+}
+/*
+ * 部署卡的头像做成竖着的小卡片：激活标记用完（activated）就横过来，像桌上把卡横置，双方一眼能看出谁动过了。
+ * 竖卡 36×48，横过来占 48 宽，正好是这一列的宽度，不压到旁边的字。
+ */
+.unit-card .unit-art.s {
+  justify-self: center;
+  width: 36px;
+  height: 48px;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.25s ease;
+}
+.unit-card.activated .unit-art.s {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .unit-card .unit-art.s {
+    transition: none;
+  }
 }
 .unit-art {
   border-radius: 10px;
@@ -588,33 +661,32 @@ select {
 .unit-stats > span {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
-.st-health svg {
-  color: #e66b5f;
-}
-.st-speed svg {
-  color: #7cc7a0;
-}
-.st-strain svg,
-.hp-control .strain svg {
-  color: #7fb2e5;
-}
-.st-attack svg {
-  color: var(--accent);
-}
-.st-defense svg {
-  color: #77a6e6;
+/* 数值前面的名字：小一号、灰一点，数字仍是主角 */
+.unit-stats small,
+.hp-control .hp-name {
+  font: 500 11.5px/1 var(--font-ui);
+  color: var(--muted);
 }
 .dice-row {
   display: inline-flex;
-  gap: 2px;
+  gap: 5px;
+  font-weight: 500;
 }
+/* 每颗骰子：色块加颜色字 */
 .die {
-  width: 10px;
-  height: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-style: normal;
+}
+.die b {
+  width: 9px;
+  height: 9px;
   border-radius: 2.5px;
-  border: 1px solid rgba(0, 0, 0, 0.55);
+  /* 浅色描边：黑骰在深色底上也看得见 */
+  border: 1px solid rgba(255, 255, 255, 0.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 .chips {
@@ -651,6 +723,18 @@ select {
   border-color: var(--accent);
   color: var(--accent);
 }
+/* 按棋子激活：正在行动的亮座位色，这次行动完的变暗，还没轮到的（自己的）虚线框，点了换它行动。 */
+.chip.acting {
+  color: var(--accent-ink);
+  background: var(--seat);
+  box-shadow: 0 0 8px var(--seat);
+}
+.chip.acted {
+  opacity: 0.45;
+}
+.chip.waiting {
+  border: 1px dashed var(--seat);
+}
 .chip.reserve {
   border-style: dashed;
   color: var(--muted);
@@ -667,11 +751,19 @@ select {
 .chip.wounded .chip-hp b {
   background: var(--danger);
 }
-/* 激活灯：亮着表示本回合还没激活 */
+/* 激活标记：右上角一排小圆点，实心是还没用的，空心是这一回合用过的。 */
+.act-dots {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+}
+.act-dots small {
+  font: 600 10.5px/1 var(--font-num);
+  color: var(--muted);
+}
 .activate {
-  position: absolute;
-  top: 13px;
-  right: 10px;
   width: 8px;
   height: 8px;
   padding: 0;
@@ -683,23 +775,77 @@ select {
   opacity: 1;
   cursor: default;
 }
-.unit-card.activated .activate {
+.activate.spent {
   background: transparent;
   border-color: var(--muted);
   box-shadow: none;
 }
-
-.card-zone {
-  display: grid;
+/* 正在激活的那一组：座位色描边，暗着的“已激活”样式不压它。 */
+.unit-card.activating {
+  opacity: 1;
+  filter: none;
+  box-shadow: inset 0 0 0 1.5px var(--seat), 0 0 14px color-mix(in srgb, var(--seat) 35%, transparent);
+}
+.act-start {
+  margin-left: auto;
+  padding: 2px 7px;
+  font-size: 12px;
+  border-color: color-mix(in srgb, var(--seat) 60%, var(--line-2));
+  color: var(--seat);
+}
+.act-start.primary {
+  color: var(--accent-ink);
+}
+.act-tokens {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  font-size: 12px;
+}
+.act-tokens small {
+  color: var(--muted);
+}
+.act-tokens b {
+  min-width: 14px;
+  text-align: center;
+  font: 700 15px/1 var(--font-num);
+}
+.act-tokens .step {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  line-height: 1;
+}
+
+/* 桌面区里的牌一字排开：场上、各英雄的公开区、手牌、牌堆。 */
+.card-zone {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: none;
 }
 .card-row {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
   gap: 6px;
+}
+.card-row .mini-card {
+  flex: none;
+  width: 76px;
+}
+.seat-area.far .card-row .mini-card {
+  width: 62px;
+}
+/* 屏幕不够高时对手那条只留名字、费用和棋子，数值点棋子在详情里看，把高度让给地图。 */
+@media (max-height: 999px) {
+  .seat-area.far .unit-stats {
+    display: none;
+  }
+  .seat-area.far .seat-strip {
+    padding-block: 6px;
+  }
 }
 /* 场上的牌放在一块浅色底上，弃牌堆压暗，和手牌一眼分开。 */
 .card-row.play {
@@ -716,6 +862,7 @@ select {
 .card-hero h5 {
   position: absolute;
   top: -7px;
+  white-space: nowrap;
   left: 10px;
   z-index: 1;
   margin: 0;
@@ -729,7 +876,6 @@ select {
 /* 英雄多、每人几张牌时一人一行三张太占地方：英雄区一行放四张，小卡只留图和名字，细节看悬停放大。 */
 .card-hero .card-row.play {
   padding-top: 10px;
-  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
 }
 .card-hero .mini-card {
@@ -862,6 +1008,16 @@ select {
 }
 .pile:disabled b {
   color: var(--muted);
+}
+/* 补给牌堆和补给牌用同一种琥珀色，一眼对上：牌是从这堆抽的、只在本任务用。 */
+.card-back.supply {
+  --seat: var(--supply);
+}
+.supply-pile {
+  cursor: default;
+}
+.mini-card.supply {
+  box-shadow: inset 0 2px 0 var(--supply);
 }
 .pile .card-back {
   margin-left: 0;
@@ -1124,7 +1280,7 @@ button.initiative:hover {
 
 .victory {
   position: absolute;
-  top: 18px;
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
@@ -1157,7 +1313,7 @@ button.initiative:hover {
   font-weight: 600;
 }
 .chat-form {
-  padding: 10px 16px 16px;
+  padding: 8px 14px 14px;
 }
 .chat-form input {
   width: 100%;
@@ -1188,6 +1344,7 @@ button.initiative:hover {
 /* ---- 地图：桌布 ---- */
 
 .board {
+  grid-area: board;
   position: relative;
   container-type: size;
   min-width: 0;
@@ -1195,8 +1352,7 @@ button.initiative:hover {
   overflow: hidden;
   background: var(--board-bg);
   box-shadow: var(--board-shade);
-  margin: 0 0 14px;
-  border-radius: 16px;
+  border-radius: 14px;
 }
 .map {
   position: absolute;
@@ -1352,7 +1508,7 @@ button.initiative:hover {
 .figure text {
   text-anchor: middle;
 }
-/* 只有底座接点击：选中环、血条、阴影会伸出格子，压住门的点击区（门在棋子下面画） */
+/* 只有底座接点击：选中环、阴影会伸出格子，压住门的点击区（门在棋子下面画） */
 .figure > * {
   pointer-events: none;
 }
@@ -1392,16 +1548,26 @@ button.initiative:hover {
 .figure.selected .figure-rim {
   stroke: var(--accent);
 }
-.hp-track {
-  fill: none;
-  stroke: rgba(0, 0, 0, 0.6);
-  stroke-width: 3.5;
+/* 头顶生命条：整层不接点击，点到的是下面的棋子。 */
+.hp-bars {
+  pointer-events: none;
 }
-.hp-arc {
-  fill: none;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  transition: stroke-dasharray 0.3s;
+.hp-bar.faded {
+  opacity: 0.3;
+}
+.hp-bar-track {
+  fill: rgba(10, 14, 19, 0.88);
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 0.8;
+}
+.hp-bar text {
+  fill: #fff;
+  font-family: var(--font-num);
+  font-weight: 700;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.75);
+  stroke-width: 2;
 }
 .figure-no circle {
   fill: #0f1115;
@@ -1606,9 +1772,9 @@ button.initiative:hover {
   min-width: 64px;
   justify-content: center;
 }
-.hp-control svg {
-  color: #e66b5f;
+.hp-control .hp-name {
   align-self: center;
+  margin-right: 2px;
 }
 .hp-control b {
   font: 700 26px/1 var(--font-num);
@@ -1778,9 +1944,15 @@ button.initiative:hover {
 }
 .roll-measure {
   margin-left: auto;
-  font: 600 12px var(--font-num);
+  display: inline-flex;
+  gap: 6px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
+}
+.roll-measure em {
+  font-style: normal;
+  color: #ff8a7f;
 }
 .roll-pool {
   display: flex;
@@ -1794,6 +1966,17 @@ button.initiative:hover {
 .roll-pool.defense {
   background: rgba(79, 143, 224, 0.08);
 }
+/* 骰池前的“攻击骰”“防御骰”，固定宽度，两行骰子对齐。 */
+.pool-name {
+  width: 3.6em;
+  flex: none;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.pool-empty {
+  font-size: 12px;
+  color: var(--muted);
+}
 .die-face {
   position: relative;
   min-width: 38px;
@@ -1806,17 +1989,19 @@ button.initiative:hover {
   border: 1px solid color-mix(in srgb, var(--die) 50%, #000);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 4px rgba(0, 0, 0, 0.4);
   color: #fff;
-  animation: die-in 0.35s ease-out;
+}
+.die-face.light {
+  color: #1f252d;
+}
+.die-face.light .die-symbols {
+  filter: none;
+}
+.die-face.light .die-symbols i {
+  color: inherit;
 }
 .die-face.rerolled {
   outline: 2px dashed rgba(255, 255, 255, 0.5);
   outline-offset: 1px;
-}
-@keyframes die-in {
-  from {
-    transform: rotate(-25deg) scale(0.6);
-    opacity: 0;
-  }
 }
 .die-symbols {
   display: inline-flex;
@@ -1887,16 +2072,34 @@ button.initiative:hover {
   border: 1px solid var(--line-2);
   box-shadow: var(--float-shadow);
 }
+.roll-result {
+  display: grid;
+  gap: 6px;
+}
+.roll-result:empty {
+  display: none;
+}
+/* 汇总：图标、中文名、数字一组，放不下就换行。 */
 .tally {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  font: 700 14px var(--font-num);
+  gap: 4px 12px;
+  font-size: 12.5px;
 }
-.tally > span {
+.stat {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  white-space: nowrap;
+}
+.stat b {
+  margin-left: 1px;
+  font: 700 14px var(--font-num);
+}
+.stat small {
+  color: var(--muted);
+  font-size: 11.5px;
 }
 .s-damage {
   color: #ff8a6a;
@@ -1913,35 +2116,40 @@ button.initiative:hover {
 .s-dodge {
   color: #ff6f6f;
 }
-.tally .acc {
+.s-accuracy {
   color: #d9dde5;
-  font-size: 13px;
 }
-.tally .acc small {
-  color: var(--muted);
-}
-.tally .acc.short {
+.stat.warn,
+.stat.warn small {
   color: #ff6f6f;
 }
+/* 结论一句话，比汇总大一号。 */
 .verdict {
-  font-size: 22px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 17px;
+  font-weight: 650;
   color: #ffb08a;
 }
 .verdict small {
   font-size: 12px;
+  font-weight: 400;
   color: var(--muted);
 }
 .verdict.miss {
-  font-size: 15px;
   color: #ff6f6f;
-}
-.verdict.unknown {
-  opacity: 0.8;
 }
 .surge-buttons {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
+}
+.surge-lead {
+  font-size: 12px;
+  color: var(--text-2);
 }
 .surge-buttons button {
   display: inline-flex;
@@ -2077,7 +2285,6 @@ button.initiative:hover {
 /* ---- 部署组 ---- */
 
 .army-cost {
-  margin-left: 6px;
   font: 700 12px/18px var(--font-num);
   min-width: 22px;
   padding: 0 5px;
@@ -2088,11 +2295,31 @@ button.initiative:hover {
 }
 .seat-actions {
   display: flex;
-  gap: 6px;
+  gap: 4px;
 }
+.seat-actions button {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.seat-actions button[aria-pressed="true"] {
+  color: var(--accent);
+}
+/* 加部署组的单位列表：浮在自己那条桌面区上方，不把地图挤下去。 */
 .roster {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 14px;
+  z-index: 6;
+  width: 280px;
+  max-height: 56vh;
+  overflow: auto;
   display: grid;
   gap: 4px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  box-shadow: var(--float-shadow);
 }
 .roster-item {
   display: flex;
@@ -2113,15 +2340,17 @@ button.initiative:hover {
 .chip[draggable="true"] {
   cursor: grab;
 }
+/* 删除部署组：悬停时出现在头像左上角，不和右边的激活按钮挤在一起。 */
 .remove-group {
   position: absolute;
-  right: 5px;
-  bottom: 5px;
+  left: 2px;
+  top: 2px;
   width: 18px;
   height: 18px;
   padding: 0;
   border: 0;
-  background: transparent;
+  border-radius: 50%;
+  background: var(--panel);
   color: var(--muted);
   font-size: 14px;
   line-height: 1;
@@ -2739,6 +2968,14 @@ a.button.primary {
 .settle-grants li > span:first-child {
   flex: 1;
 }
+.grant-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.grant-amount input {
+  width: 76px;
+}
 .settle-modal textarea {
   width: 100%;
   resize: vertical;
@@ -2750,7 +2987,7 @@ a.button.primary {
 }
 .settled-banner {
   position: absolute;
-  top: 18px;
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
@@ -2928,4 +3165,188 @@ a.button.primary {
 .view-switch.on {
   color: var(--accent-ink);
   background: var(--accent);
+}
+
+/* ---- 地图正上方的状态条：回合、先手、轮到谁、威胁或胜利点 ---- */
+
+/* 左右各让出 48px（3D 的复位视角按钮在右上角），宽度随内容居中。 */
+.status-hud {
+  position: absolute;
+  top: 10px;
+  left: 48px;
+  right: 48px;
+  margin: 0 auto;
+  width: fit-content;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 7px 16px;
+  border-radius: 12px;
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  box-shadow: var(--float-shadow);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.hud-round b {
+  font: 700 24px/1 var(--font-num);
+  color: var(--accent);
+  vertical-align: -3px;
+  margin: 0 2px;
+}
+.hud-init {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hud-turn {
+  font-weight: 600;
+  color: var(--seat);
+}
+.hud-turn::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--seat);
+  box-shadow: 0 0 8px var(--seat);
+  vertical-align: 1px;
+}
+.hud-turn.done {
+  color: var(--muted);
+  font-weight: 500;
+}
+.hud-turn.done::before {
+  display: none;
+}
+.status-hud .tracker {
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+}
+.status-hud .tracker small {
+  font-size: 12px;
+}
+.status-hud .tracker b {
+  font-size: 20px;
+}
+
+/* ---- 左栏、右栏：大家都看的东西 ---- */
+
+.side-left,
+.side-right {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0;
+  background: var(--panel);
+  overflow: auto;
+}
+.side-left {
+  grid-area: left;
+}
+.side-right {
+  grid-area: right;
+  overflow: hidden;
+}
+.side-right > .log-box {
+  flex: 1;
+}
+.side-right > .story-pending,
+.side-right > .mission {
+  flex: none;
+  max-height: 34%;
+  overflow: auto;
+}
+.mission {
+  padding: 4px 16px;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.mission h3 {
+  margin: 0;
+  font: 600 12px/1 var(--font-ui);
+  letter-spacing: 0.24em;
+  color: var(--accent);
+}
+.mission h4 {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--seat);
+}
+.mission p {
+  margin: 0;
+}
+.mission ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 4px;
+}
+.mission-side ul {
+  border-left: 2px solid color-mix(in srgb, var(--seat) 60%, transparent);
+  list-style: none;
+  padding-left: 9px;
+}
+/* 骰子面板的位置：在日志上面，最多占右栏六成，多了自己滚。 */
+.dice-slot {
+  flex: none;
+  max-height: 60%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+  min-height: 0;
+}
+.dice-slot > .dice-panel {
+  width: 100%;
+  margin: 0;
+  max-height: 100%;
+}
+.dice-slot > .dice-dock {
+  margin: 0;
+}
+
+/* 状态条里的“正在激活”：名字、剩几个行动、两个行动点、结束激活 */
+.hud-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--seat);
+}
+.act-pips {
+  display: inline-flex;
+  gap: 4px;
+}
+.pip {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--seat);
+  background: transparent;
+}
+.pip.on {
+  background: var(--seat);
+  box-shadow: 0 0 6px var(--seat);
+}
+.pip:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.hud-end {
+  padding: 3px 10px;
+  font-size: 12px;
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
 import { figureName, zhName } from "./labels";
@@ -37,6 +37,18 @@ const sym = {
   ),
 };
 
+/** 符号的中文名，和术语表、日志里的叫法一致。dodge 是整次攻击落空，叫“闪避成功”，和 evade（闪避，抵涌动）分开。 */
+const symName = { damage: "伤害", surge: "涌动", accuracy: "精度", block: "格挡", evade: "闪避", dodge: "闪避成功" } as const;
+
+/** 一个骰面写成一句话，放在骰子的悬停提示里，比如“精度 3、伤害 2”。 */
+function faceText(face: DieFace | undefined) {
+  if (!face) return "未知面";
+  if (face.label) return face.label;
+  const parts = (["accuracy", "damage", "surge", "block", "evade"] as const).filter((k) => face[k]).map((k) => `${symName[k]} ${face[k]}`);
+  if (face.dodge) parts.push(symName.dodge);
+  return parts.join("、") || "空白面";
+}
+
 function FaceView({ face }: { face: DieFace | undefined }) {
   if (!face) return <span className="face-blank">?</span>;
   if (face.label) return <span className="face-label-text">{face.label}</span>;
@@ -49,18 +61,143 @@ function FaceView({ face }: { face: DieFace | undefined }) {
   return parts.length ? <>{parts}</> : <span className="face-blank">·</span>;
 }
 
-function Die({ die, def, onReroll, onRemove, disabled }: { die: RollDie; def: DieDef | undefined; onReroll: () => void; onRemove: () => void; disabled: boolean }) {
+// ---------- 掷骰动画 ----------
+
+/** 单颗骰子从开滚到落定的时长（毫秒）。几颗一起掷时依次晚一点落定，最后一颗不晚于 ROLL_LAST。 */
+const ROLL_FIRST = 650;
+const ROLL_LAST = 1050;
+/** 落定前这么久就换成服务器给的面，最后一下小弹跳时看得清结果。 */
+const SETTLE = 150;
+/** 翻滚途中换面的间隔。 */
+const FLASH_EVERY = 70;
+
+/** 骰子翻滚：从上方落下、转着弹两下停住。只动 transform 和透明度，不影响布局和点击。落下段加速、弹起段减速。 */
+const TUMBLE: Keyframe[] = [
+  { transform: "translateY(-16px) rotate(-170deg) scale(0.7)", opacity: 0.35, offset: 0, easing: "ease-in" },
+  { transform: "translateY(2px) rotate(-70deg) scale(1)", opacity: 1, offset: 0.32, easing: "ease-out" },
+  { transform: "translateY(-9px) rotate(28deg)", offset: 0.52, easing: "ease-in" },
+  { transform: "translateY(1px) rotate(-10deg)", offset: 0.7, easing: "ease-out" },
+  { transform: "translateY(-3px) rotate(4deg)", offset: 0.84, easing: "ease-in" },
+  { transform: "none", offset: 1 },
+];
+
+/** 浅色骰子（白、黄）上的彩色符号看不清，改用深色。 */
+function isLight(color: string | undefined) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color ?? "");
+  if (!m) return false;
+  const [r, g, b] = m.slice(1).map((h) => parseInt(h, 16) / 255);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 0.62;
+}
+
+/** 这次要播的动画：哪一次掷骰，里面哪几颗骰子（下标）在第几毫秒落定。token 每次不同，连着重掷同一颗也会重播。 */
+type RollAnim = { rollId: string; token: number; land: Map<number, number> };
+
+const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+const dieSig = (d: RollDie) => `${d.dieId}:${d.face}:${d.rerolled ? 1 : 0}`;
+
+/**
+ * 找出这份桌面里刚掷出来的骰子：新的掷骰、重掷、加骰。结果都是服务器定的，这里只决定播不播动画。
+ * 只认紧接着上一份桌面的那一步（序号正好加 1）：第一次打开、刷新、断线重连拿到的整份桌面，里面的结果都当旧的，不播。
+ * 每一步操作只改一次掷骰，找到一处就够。
+ */
+function useRollAnimation(rolls: Roll[], seq: number) {
+  const seen = useRef<{ seq: number; dice: Map<string, string[]> } | null>(null);
+  const [anim, setAnim] = useState<RollAnim | null>(null);
+  // 布局阶段比较：新骰子第一次画出来之前就进入翻滚，不会先闪一下结果。
+  useLayoutEffect(() => {
+    const prev = seen.current;
+    seen.current = { seq, dice: new Map(rolls.map((r) => [r.id, r.dice.map(dieSig)])) };
+    if (!prev || seq !== prev.seq + 1 || reducedMotion()) return;
+    for (const r of rolls) {
+      const before = prev.dice.get(r.id);
+      const now = r.dice.map(dieSig);
+      let fresh: number[] = [];
+      if (!before) {
+        if (r.seq === seq) fresh = now.map((_, i) => i);
+      } else if (now.length > before.length && before.every((s, i) => s === now[i])) {
+        fresh = now.slice(before.length).map((_, i) => before.length + i);
+      } else if (now.length === before.length) {
+        // 重掷会把 rerolled 置真；撤销第一次重掷时它变回假，不算新掷。
+        fresh = now.flatMap((s, i) => (s !== before[i] && r.dice[i].rerolled ? [i] : []));
+      }
+      if (!fresh.length) continue;
+      const step = fresh.length > 1 ? Math.min(90, (ROLL_LAST - ROLL_FIRST) / (fresh.length - 1)) : 0;
+      setAnim({ rollId: r.id, token: seq, land: new Map(fresh.map((d, i) => [d, Math.round(ROLL_FIRST + i * step)])) });
+      console.debug(`[tactable] 第 ${seq} 步掷出 ${fresh.length} 颗骰子，播动画`);
+      return;
+    }
+  }, [rolls, seq]);
+  // 播完就清掉，之后的重绘不再重播。
+  useEffect(() => {
+    if (!anim) return;
+    const t = window.setTimeout(() => setAnim(null), Math.max(...anim.land.values()) + 100);
+    return () => window.clearTimeout(t);
+  }, [anim]);
+  return anim;
+}
+
+function Die({
+  die,
+  def,
+  landAt,
+  token,
+  onReroll,
+  onRemove,
+  disabled,
+}: {
+  die: RollDie;
+  def: DieDef | undefined;
+  /** 在播动画时：第几毫秒落定。 */
+  landAt: number | undefined;
+  token: number | undefined;
+  onReroll: () => void;
+  onRemove: () => void;
+  disabled: boolean;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  // 翻滚途中显示的面；null 时显示服务器给的面。
+  const [flash, setFlash] = useState<number | null>(null);
+  // 只按这次动画（落定时刻和 token）重播；骰子定义跟着内容包，播放途中不会变。
+  useLayoutEffect(() => {
+    if (landAt === undefined) return;
+    const motion = ref.current?.animate(TUMBLE, { duration: landAt });
+    // 从随机一面开始按顺序闪过这颗骰子的各个面。
+    const n = def?.faces.length ?? 0;
+    let k = Math.floor(Math.random() * n);
+    let tick: number | undefined;
+    if (n > 1) {
+      setFlash(k);
+      tick = window.setInterval(() => setFlash((k = (k + 1) % n)), FLASH_EVERY);
+    }
+    const stop = window.setTimeout(() => {
+      window.clearInterval(tick);
+      setFlash(null);
+    }, landAt - SETTLE);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(stop);
+      motion?.cancel();
+      setFlash(null);
+    };
+  }, [landAt, token]);
+  const shown = def?.faces[flash ?? die.face];
+  const name = def ? zhName(def) : die.dieId;
   return (
-    <span className={die.rerolled ? "die-face rerolled" : "die-face"} style={{ ["--die" as string]: def?.color ?? "#777" }} title={def && zhName(def)}>
+    <span
+      ref={ref}
+      className={["die-face", die.rerolled && "rerolled", isLight(def?.color) && "light"].filter(Boolean).join(" ")}
+      style={{ ["--die" as string]: def?.color ?? "#777" }}
+      title={flash === null ? `${name}：${faceText(shown)}${die.rerolled ? "（重掷过）" : ""}` : name}
+    >
       <span className="die-symbols">
-        <FaceView face={def?.faces[die.face]} />
+        <FaceView face={shown} />
       </span>
       {!disabled && (
         <span className="die-tools">
-          <button title="重掷" onClick={onReroll}>
+          <button title="重掷这颗" onClick={onReroll}>
             ⟳
           </button>
-          <button title="去掉" onClick={onRemove}>
+          <button title="去掉这颗" onClick={onRemove}>
             ×
           </button>
         </span>
@@ -69,17 +206,35 @@ function Die({ die, def, onReroll, onRemove, disabled }: { die: RollDie; def: Di
   );
 }
 
+/** 汇总和结论在骰子都落定后淡入，先看骰子滚、再看结果；淡入期间照样能点。 */
+function Reveal({ after, token, className, children }: { after: number | undefined; token: number | undefined; className: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (after === undefined) return;
+    const a = ref.current?.animate([{ opacity: 0 }, { opacity: 0, offset: after / (after + 200) }, { opacity: 1 }], { duration: after + 200 });
+    return () => a?.cancel();
+  }, [after, token]);
+  return (
+    <div ref={ref} className={className}>
+      {children}
+    </div>
+  );
+}
+
+// ---------- 面板 ----------
 
 export function DicePanel({ view, pkg, units, run }: Props) {
   const [tray, setTray] = useState<string[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  // 点开的历史记录；记下当时最新的是哪一次，来了新的掷骰就自动换回最新的。
+  const [expanded, setExpanded] = useState<{ id: string; under: string } | null>(null);
+  const anim = useRollAnimation(view.rolls, view.seq);
   const dice = new Map(pkg.dice.map((d) => [d.id, d]));
   const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
   const seated = view.you !== null;
   const rolls = view.rolls.slice(-6).reverse();
   const latest = rolls[0];
-  const shown = rolls.find((r) => r.id === expanded) ?? latest;
+  const shown = (expanded?.under === latest?.id && rolls.find((r) => r.id === expanded?.id)) || latest;
 
   if (!latest && !trayOpen) {
     return (
@@ -94,17 +249,30 @@ export function DicePanel({ view, pkg, units, run }: Props) {
 
   return (
     <section className="dice-panel">
-      {shown && <RollCard key={shown.id} roll={shown} view={view} pkg={pkg} dice={dice} units={units} tokenDefs={tokenDefs} run={run} seated={seated} />}
+      {shown && (
+        <RollCard
+          key={shown.id}
+          roll={shown}
+          anim={anim?.rollId === shown.id ? anim : null}
+          view={view}
+          pkg={pkg}
+          dice={dice}
+          units={units}
+          tokenDefs={tokenDefs}
+          run={run}
+          seated={seated}
+        />
+      )}
       {rolls.length > 1 && (
         <ol className="roll-history">
           {rolls
             .filter((r) => r !== shown)
             .map((r) => (
               <li key={r.id}>
-                <button onClick={() => setExpanded(r.id)}>
+                <button onClick={() => setExpanded({ id: r.id, under: latest.id })}>
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
-                  {r.tally && <b>{r.tally.hit === false ? "未命中" : r.tally.netDamage}</b>}
+                  {r.tally && <b>{r.tally.hit === false ? "未命中" : `${r.tally.netDamage} 伤害`}</b>}
                 </button>
               </li>
             ))}
@@ -158,8 +326,40 @@ function rollTitle(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenD
   return `${figureName(a, units)} → ${targetName(r, view, units, tokenDefs)}`;
 }
 
-function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: Map<string, DieDef>; units: Map<string, UnitDef>; tokenDefs: Map<string, TokenDef>; run: Props["run"]; seated: boolean }) {
-  const { roll: r, dice, units } = p;
+/** 一项汇总：图标、中文名、数字，后面可以跟一句括号里的补充。 */
+function Stat({ k, n, note, warn }: { k: keyof typeof symName; n?: number; note?: string; warn?: boolean }) {
+  return (
+    <span className={`stat s-${k}${warn ? " warn" : ""}`}>
+      {k !== "accuracy" && sym[k]}
+      {symName[k]}
+      {n !== undefined && <b>{n}</b>}
+      {note && <small>（{note}）</small>}
+    </span>
+  );
+}
+
+/** 攻击的结论，一句话。 */
+function verdictText(r: Roll) {
+  const t = r.tally!;
+  const d = r.measure?.distance;
+  if (t.hit === false && t.dodge > 0) return "未命中：防御方闪避成功";
+  if (t.hit === false) return d != null ? `未命中：精度差 ${d - t.accuracy} 格` : "未命中";
+  if (t.netDamage > 0) return `造成 ${t.netDamage} 点伤害`;
+  return t.damage > 0 ? "命中，但伤害被格挡完了" : "命中，没有伤害";
+}
+
+function RollCard(p: {
+  roll: Roll;
+  anim: RollAnim | null;
+  view: TableView;
+  pkg: ContentPackage;
+  dice: Map<string, DieDef>;
+  units: Map<string, UnitDef>;
+  tokenDefs: Map<string, TokenDef>;
+  run: Props["run"];
+  seated: boolean;
+}) {
+  const { roll: r, dice, units, anim } = p;
   const [adjusting, setAdjusting] = useState(false);
   const locked = !p.seated || r.applied;
   const op = (o: Omit<Op, "type"> & { type: string }) => void p.run({ rollId: r.id, ...o });
@@ -168,15 +368,20 @@ function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: M
   const t = r.tally;
   const pools = r.kind === "attack" ? (["attack", "defense"] as const) : (["free"] as const);
   const [adding, setAdding] = useState<"attack" | "defense" | "free" | null>(null);
+  // 骰子都落定的时刻：汇总和结论这时再淡入。
+  const settled = anim ? Math.max(...anim.land.values()) : undefined;
+  const m = r.measure;
+  const ranged = m?.ranged !== false;
 
   return (
     <div className={`roll-card ${r.seat}`}>
       <header>
         <i className={`seat-tick ${r.seat}`} />
         <strong>{rollTitle(r, p.view, units, p.tokenDefs)}</strong>
-        {r.measure && (
+        {m && (!ranged || !m.los) && (
           <span className="roll-measure">
-            {r.measure.distance ?? "—"} 格{r.measure.los ? "" : " · 无视线"}
+            {!ranged && `近战，相距 ${m.distance ?? "?"} 格`}
+            {!m.los && <em>无视线</em>}
           </span>
         )}
       </header>
@@ -184,19 +389,23 @@ function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: M
         const list = r.dice.map((d, i) => [d, i] as const).filter(([d]) => d.pool === pool);
         return (
           <div key={pool} className={`roll-pool ${pool}`}>
+            {pool !== "free" && <span className="pool-name">{pool === "attack" ? "攻击骰" : "防御骰"}</span>}
             {list.map(([d, i]) => (
               <Die
                 key={i}
                 die={d}
                 def={dice.get(d.dieId)}
+                landAt={anim?.land.get(i)}
+                token={anim?.token}
                 disabled={locked}
                 onReroll={() => op({ type: "roll.reroll", dieIndex: i })}
                 onRemove={() => op({ type: "roll.removeDie", dieIndex: i })}
               />
             ))}
+            {pool !== "free" && !list.length && <span className="pool-empty">无</span>}
             {!locked && (
               <span className="add-die">
-                <button className="die-plus" onClick={() => setAdding(adding === pool ? null : pool)} title="加骰">
+                <button className="die-plus" onClick={() => setAdding(adding === pool ? null : pool)} title="加一颗骰">
                   +
                 </button>
                 {adding === pool && (
@@ -224,74 +433,78 @@ function RollCard(p: { roll: Roll; view: TableView; pkg: ContentPackage; dice: M
         );
       })}
       {t && (
-        <div className="tally">
-          <span title="伤害" className="s-damage">
-            {sym.damage}
-            {t.damage}
-          </span>
-          <span title="涌动（已抵掉闪避）" className="s-surge">
-            {sym.surge}
-            {t.netSurge}
-          </span>
-          {r.measure?.ranged !== false && (
-            <span title="精度 / 距离" className={t.hit === false && t.dodge === 0 ? "acc short" : "acc"}>
-              精 {t.accuracy}
-              {r.measure?.distance != null && <small>/{r.measure.distance}</small>}
-            </span>
-          )}
-          <span title="格挡" className="s-block">
-            {sym.block}
-            {t.block}
-          </span>
-          {t.dodge > 0 && (
-            <span title="躲开" className="s-dodge">
-              {sym.dodge}
-            </span>
-          )}
-          <span className="spacer" />
-          <span className={t.hit === false ? "verdict miss" : t.hit === null ? "verdict unknown" : "verdict"}>
-            {t.hit === false ? "未命中" : <>{t.netDamage}<small> 伤</small></>}
-          </span>
-        </div>
+        <Reveal after={settled} token={anim?.token} className="roll-result">
+          {/* 两行和上面两排骰子对应：攻击方掷出的、防御方挡掉的。 */}
+          <div className="tally">
+            <Stat k="damage" n={t.damage} />
+            <Stat k="surge" n={t.surge} note={t.evade > 0 || r.modifiers.surgeSpent > 0 ? `可用 ${t.netSurge}` : undefined} />
+            {ranged && (
+              <Stat
+                k="accuracy"
+                n={t.accuracy}
+                warn={t.hit === false && t.dodge === 0}
+                note={m?.distance == null ? "距离未知" : t.accuracy >= m.distance ? `目标 ${m.distance} 格，够得到` : `目标 ${m.distance} 格，差 ${m.distance - t.accuracy} 格`}
+              />
+            )}
+          </div>
+          <div className="tally">
+            <Stat k="block" n={t.block} note={r.modifiers.pierce > 0 ? `穿透后 ${Math.max(0, t.block - r.modifiers.pierce)}` : undefined} />
+            {t.evade > 0 && <Stat k="evade" n={t.evade} note="抵掉涌动" />}
+            {t.dodge > 0 && <Stat k="dodge" />}
+          </div>
+          <div className={t.hit === false ? "verdict miss" : "verdict"}>
+            {verdictText(r)}
+            {t.hit === null && <small>距离未知，自己确认够不够得到</small>}
+          </div>
+        </Reveal>
       )}
+      {/* 花涌动和结算按钮带着结果（够不够花、伤害几点），也跟汇总一起落定后淡入。 */}
       {t && !locked && unit && (unit.surges?.length ?? 0) > 0 && (
-        <div className="surge-buttons">
+        <Reveal after={settled} token={anim?.token} className="surge-buttons">
+          <span className="surge-lead">花涌动：</span>
           {unit.surges!.map((s, i) => {
-            // 有中文说明就按中文显示、记日志，原文放悬停提示。
+            // 有中文说明就按中文显示、记日志，原文放悬停提示；有说明时不再重复按数值拼的“+1 伤害”。
             const text = s.textZh?.trim() || s.text || "";
             return (
-            <button
-              key={i}
-              disabled={t.netSurge < s.cost}
-              title={s.textZh?.trim() && s.text ? s.text : undefined}
-              onClick={() => op({ type: "roll.modify", surgeSpent: s.cost, damage: s.damage ?? 0, pierce: s.pierce ?? 0, note: text || undefined })}
-            >
-              <span className="s-surge">
-                {sym.surge}
-                {s.cost}
-              </span>
-              {[s.damage ? `+${s.damage} 伤` : "", s.pierce ? `穿 ${s.pierce}` : "", text].filter(Boolean).join(" ")}
-            </button>
+              <button
+                key={i}
+                disabled={t.netSurge < s.cost}
+                title={s.textZh?.trim() && s.text ? s.text : undefined}
+                onClick={() => op({ type: "roll.modify", surgeSpent: s.cost, damage: s.damage ?? 0, pierce: s.pierce ?? 0, note: text || undefined })}
+              >
+                <span className="s-surge">
+                  {sym.surge}
+                  {s.cost}
+                </span>
+                {text || [s.damage ? `+${s.damage} 伤害` : "", s.pierce ? `穿透 ${s.pierce}` : ""].filter(Boolean).join(" ")}
+              </button>
             );
           })}
-        </div>
+        </Reveal>
       )}
-      {!t && <FreeTotal roll={r} dice={dice} />}
+      {!t && (
+        <Reveal after={settled} token={anim?.token} className="roll-result">
+          <FreeTotal roll={r} dice={dice} />
+        </Reveal>
+      )}
       {r.modifiers.notes.length > 0 && <p className="roll-notes muted">{r.modifiers.notes.join(" · ")}</p>}
       {!locked && (
         <div className="roll-actions">
           <button className={adjusting ? "on" : ""} onClick={() => setAdjusting((v) => !v)}>
-            修正
+            手动修正
           </button>
           <span className="spacer" />
-          {r.kind === "attack" && (
-            <button className="primary" disabled={t?.hit === false} onClick={() => op({ type: "attack.apply" })}>
-              结算 {t?.netDamage ?? 0} 伤
-            </button>
+          {/* 未命中不能结算，结论里已经写了；修正到命中后按钮再出来。 */}
+          {r.kind === "attack" && t?.hit !== false && (
+            <Reveal after={settled} token={anim?.token} className="apply-slot">
+              <button className="primary" onClick={() => op({ type: "attack.apply" })}>
+                结算 {t?.netDamage ?? 0} 点伤害
+              </button>
+            </Reveal>
           )}
         </div>
       )}
-      {r.applied && <div className="applied">已结算</div>}
+      {r.applied && <div className="applied">已结算：伤害已记到目标身上</div>}
       {adjusting && !locked && (
         <div className="modifiers">
           {(r.kind === "attack" ? (["damage", "surge", "accuracy", "pierce", "block", "evade"] as const) : (["damage", "surge", "accuracy", "block", "evade"] as const)).map((k) => (
@@ -324,22 +537,7 @@ function FreeTotal({ roll, dice }: { roll: Roll; dice: Map<string, DieDef> }) {
   sum.evade += m.evade;
   const shown = keys.filter((k) => sum[k]);
   if (!shown.length) return null;
-  return (
-    <div className="tally">
-      {shown.map((k) =>
-        k === "accuracy" ? (
-          <span key={k} className="acc">
-            精 {sum[k]}
-          </span>
-        ) : (
-          <span key={k} className={`s-${k}`}>
-            {sym[k]}
-            {sum[k]}
-          </span>
-        ),
-      )}
-    </div>
-  );
+  return <div className="tally">{shown.map((k) => (k === "dodge" ? <Stat key={k} k={k} /> : <Stat key={k} k={k} n={sum[k]} />))}</div>;
 }
 
 const modName = { damage: "伤害", surge: "涌动", accuracy: "精度", pierce: "穿透", block: "格挡", evade: "闪避" };

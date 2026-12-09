@@ -3,7 +3,23 @@ using System.Text.Json.Serialization;
 namespace Tactable.Server.Stories;
 
 public sealed record StoryPreparation(PreparationDeck[] Decks, PreparationAgenda? Agenda, PreparationShop? Shop,
-    PreparationBalances StartingBalances, PreparationAward[]? StartingAwards);
+    PreparationBalances StartingBalances, PreparationAward[]? StartingAwards)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StorySideDeck? SideDeck { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreparationSupply? Supply { get; init; }
+}
+
+public sealed record StorySideDeck(StoryPersonalSideCard[] Personal, StoryChosenSideCard[] Chosen, StorySideCard[] Random,
+    [property: JsonRequired] int ChooseCount, [property: JsonRequired] int RandomCount,
+    [property: JsonRequired] int DrawAfterFirst, [property: JsonRequired] int DrawAfterSide);
+
+public sealed record StorySideCard(string CardDefId, string MissionId);
+public sealed record StoryPersonalSideCard(string CardDefId, string MissionId, string HeroUnitDefId);
+public sealed record StoryChosenSideCard(string CardDefId, string MissionId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AllyKey);
 
 public sealed record PreparationDeck(string Id, string Kind, string Currency, string[] CardIds,
     string? UnitDefId, string? Tier, string[]? StartingCardIds)
@@ -14,6 +30,8 @@ public sealed record PreparationDeck(string Id, string Kind, string Currency, st
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
 }
+
+public sealed record PreparationSupply(string[] CardIds, [property: JsonRequired] int CreditsPerCrate);
 
 public sealed record PreparationAgenda(
     [property: JsonRequired] int SetsToChoose, [property: JsonRequired] int CardsPerSet, [property: JsonRequired] int Draw);
