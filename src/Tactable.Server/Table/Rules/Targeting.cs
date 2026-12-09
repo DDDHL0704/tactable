@@ -24,7 +24,7 @@ internal static class Targeting
         {
             if (!inPlay)
                 return new(candidate.Id, null, "攻击棋子不在场");
-            if (candidate.Location == from)
+            if (candidate.Location.FigureId == attacker.Id)
                 return new(candidate.Id, null, "不能攻击自己");
             if (candidate.Owner == attacker.Owner)
                 return new(candidate.Id, null, "不能攻击友方棋子");
