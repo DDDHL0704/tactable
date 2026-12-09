@@ -24,6 +24,7 @@ internal sealed class RuleBatchContext
     internal const int MaxPerEffectAndTiming = 16;
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
+    private readonly HashSet<string> recordedTokenRemovals = [];
 
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
 
@@ -51,6 +52,13 @@ internal sealed class RuleBatchContext
 
     public void DeferAfterAttackAction(string triggerKey, JsonElement data) =>
         batch.AfterAttackAction = new(RuleTiming.AfterAction, triggerKey, data);
+
+    public void MarkTokenRemovalRecorded(string tokenId) => recordedTokenRemovals.Add(tokenId);
+
+    // 领取等操作已经记录了明确原因，通用差异检查不能再记为普通移除。
+    public BoardState BeforeUnrecordedChanges(BoardState previous) => recordedTokenRemovals.Count == 0
+        ? previous
+        : previous with { Tokens = previous.Tokens.Where(token => !recordedTokenRemovals.Contains(token.Id)).ToList() };
 
     public void Enqueue(string timing, string triggerKey, JsonElement? data = null)
     {
@@ -96,7 +104,7 @@ internal sealed class RuleBatchContext
         batch.Choice = null;
         var previous = Story?.CaptureHookState();
         hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
-        if (previous is not null && Story!.AfterHook(previous, timing: null, canRunEvents: batch.Choice is null))
+        if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), timing: null, canRunEvents: batch.Choice is null))
             batch.Choice = null;
     }
 
@@ -119,7 +127,7 @@ internal sealed class RuleBatchContext
                     EffectRuntime.Expire(Room, Board);
                 var previous = Story?.CaptureHookState();
                 hooks.Run(this, hook);
-                if (previous is not null && Story!.AfterHook(previous, hook.Trigger.Timing, canRunEvents: batch.Choice is null))
+                if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }
         } while (batch.Choice is null && (CompleteStatusDeployment() || Story?.AfterRules() == true || EnqueueAfterAttackAction()));

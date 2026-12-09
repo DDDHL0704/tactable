@@ -269,8 +269,6 @@ internal sealed partial class RoomService
 
         if (engine is not null)
         {
-            if (type == "token.claimSupply")
-                return (engine.ClaimSupplyCrate(input.Text("tokenId"), input.Text("figureId"), seat), null);
             if (type == "door.toggle" && input.OptionalText("doorId") is { } doorId)
                 return (engine.ToggleDoor(doorId), null);
             if (type == "token.interact")
@@ -312,7 +310,7 @@ internal sealed partial class RoomService
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
-        engine?.AfterOperation(room.Board, seat, tokenTarget, reason, destroyedDoor);
+        engine?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat, tokenTarget, reason, destroyedDoor);
         return (description, actions.CardAudience ?? audience);
     }
 

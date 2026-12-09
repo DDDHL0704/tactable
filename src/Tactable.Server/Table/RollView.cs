@@ -21,7 +21,10 @@ public sealed record RollView(
     public Cell? TargetCell { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Seed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InteractionTestView? Test { get; init; }
 }
+public sealed record InteractionTestView(string RuleId, int Required, int Rolled, int Total, int Retained, bool Passed);
 public sealed record AttackTarget(string Kind, string Id)
 {
     internal static AttackTarget Read(OperationInput input)

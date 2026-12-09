@@ -34,6 +34,11 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "figure.defeatConfirm" => ConfirmDefeat(),
         "figure.defeat" => DefeatFigure(true),
         "figure.restore" => DefeatFigure(false),
+        "interact" => Interact(),
+        "token.claimSupply" => LegacyClaimSupply(),
+        "token.pickup" => PickUpToken(),
+        "token.drop" => DropToken(),
+        "token.move" when IsCarriedToken(input.Text("tokenId")) => throw new OperationError("请先放下携带的任务标记"),
         "token.place" => PlaceToken(),
         "token.move" => Token("移动"),
         "token.flip" => Token("翻面"),
@@ -46,6 +51,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "card.draw" => DrawCards(),
         "card.move" => MoveCard(),
         "card.shuffle" => Shuffle(),
+        "card.exhaust" => ExhaustCard(),
         "card.setExhausted" => ChangeCard(input.Bool("exhausted") ? "横置" : "复位"),
         "tracker.create" => CreateTracker(),
         "tracker.set" => ChangeTracker("设置"),
@@ -245,6 +251,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (verb == "移除")
         {
             board.Tokens.RemoveAt(index);
+            board.Interaction.Carriers.Remove(token.Id);
+            board.Interaction.RetainedSuccesses.Remove(token.Id);
             verb = TokenRemovalVerb(input.OptionalText("reason"));
         }
         else if (verb == "翻面")

@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Table;
 
@@ -8,7 +9,7 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignSupplyTests
 {
     [Fact]
-    public async Task ClaimIsPublicBelongsToOneHeroAndCanBeUndone()
+    public async Task ClaimKeepsDrawPrivateBelongsToOneHeroAndCanBeUndone()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -35,8 +36,9 @@ public sealed class CampaignSupplyTests
         var drawn = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
         Assert.Equal("field-kit", drawn.DefId);
         Assert.True(drawn.FaceUp);
-        Assert.Contains(drawn, HeroZone(publicView).Cards);
-        Assert.Contains(publicView.Log, entry => entry.Text.Contains("巡线员 领取补给箱，抽到「急修包」"));
+        Assert.DoesNotContain(HeroZone(publicView).Cards, card => card.Supply == true);
+        Assert.DoesNotContain(publicView.Log, entry => entry.Text.Contains("急修包"));
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员 领取补给箱"));
         Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
         Assert.False((await game.Hero.Do(claim, token)).Ok);
@@ -55,8 +57,120 @@ public sealed class CampaignSupplyTests
         Assert.Equal(0, restored.Trackers.Single(tracker => tracker.Id == "threat").Value);
         var replayed = await game.Hero.Apply(claim, token);
         Assert.Contains(drawn, HeroZone(replayed).Cards);
+        var exhausted = await game.Hero.Apply(new { type = "card.exhaust", cardId = drawn.Id }, token);
+        Assert.DoesNotContain((await game.Officer.View(view => view.Seq == exhausted.Seq, token)).Log,
+            entry => entry.Text.Contains("急修包"));
         var discarded = await game.Hero.Apply(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-discard" }, token);
-        Assert.Contains(drawn, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+        Assert.Contains(drawn with { Exhausted = true }, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+        Assert.DoesNotContain((await game.Officer.View(view => view.Seq == discarded.Seq, token)).Log,
+            entry => entry.Text.Contains("急修包"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdjacentInteractionDrawsPrivatelyAndRecordsTheClaim(bool choose)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var opened = await game.Open();
+        var crate = opened.Tokens[0];
+        var scout = Hero(opened, "scout");
+        var interact = new { type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id } };
+        Assert.Equal("目标不在互动范围内或当前不能互动", (await game.Hero.Do(interact, token)).Error);
+
+        await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, x = crate.X, y = crate.Y, reason = "布置互动桌面" }, token);
+        if (choose)
+            await game.Hero.Apply(new { type = "token.place", label = "终端", x = crate.X, y = crate.Y }, token);
+        await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        TableView claimed;
+        if (choose)
+        {
+            var paused = await game.Hero.Apply(new { type = "interact", figureId = scout.Id }, token);
+            var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
+            Assert.Equal("interact.choose", choice.Kind);
+            Assert.Contains(paused.Tokens, item => item.Id == crate.Id);
+
+            var restored = await game.ReconnectHero();
+            var option = Assert.Single(restored.Action.Choice!.Options!, item => item.Label.StartsWith("领取"));
+            claimed = await game.Hero.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = option.Id, seq = restored.Seq, requestId = "领取补给"
+            }, token);
+            Assert.Equal(paused.Seq, claimed.Seq);
+            Assert.Null(claimed.Action.Choice);
+        }
+        else
+        {
+            claimed = await game.Hero.Apply(interact, token);
+        }
+        var other = await game.Officer.View(view => view.Seq == claimed.Seq, token);
+        Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
+        Assert.Equal("field-kit", Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true).DefId);
+        Assert.DoesNotContain(HeroZone(other).Cards, card => card.Supply == true);
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("领取补给箱"));
+        Assert.DoesNotContain(claimed.Log, entry => entry.Text.Contains("急修包"));
+        Assert.DoesNotContain(other.Log, entry => entry.Text.Contains("急修包"));
+        Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
+
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Contains(undone.Tokens, item => item.Id == crate.Id);
+        Assert.DoesNotContain(HeroZone(undone).Cards, card => card.Supply == true);
+        Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "threat").Value);
+    }
+
+    [Fact]
+    public async Task TaskExhaustionSurvivesRestartAndCanBeUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var opened = await game.Open();
+        var card = Assert.Single(HeroZone(opened).Cards, item => item.DefId == "hero-start");
+        var exhaust = new { type = "card.exhaust", cardId = card.Id, forTask = true };
+
+        Assert.False((await game.Officer.Do(exhaust, token)).Ok);
+        var used = await game.Hero.Apply(exhaust, token);
+        Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
+        var restarted = await game.ReconnectHero();
+        Assert.Equal(used.Seq, restarted.Seq);
+        Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
+        Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(new
+        {
+            type = "card.setExhausted", cardId = card.Id, exhausted = false
+        }, token)).Error);
+
+        var restored = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(restarted.Seq + 1, restored.Seq);
+        Assert.True((await game.Hero.Do(exhaust, token)).Ok);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissionEndClearsTaskExhaustionAndUndoRestoresIt(bool configured)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var opened = await game.Open(configured);
+        var card = Assert.Single(HeroZone(opened).Cards, item => item.DefId == "hero-start");
+        var exhaust = new { type = "card.exhaust", cardId = card.Id, forTask = true };
+
+        await game.Hero.Apply(exhaust, token);
+        Assert.Contains(card.Id, game.SavedBoard().Interaction.ExhaustedCardIds);
+
+        var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        Assert.NotNull(ended.Story!.Result);
+        Assert.Empty(game.SavedBoard().Interaction.ExhaustedCardIds);
+        var restarted = await game.ReconnectHero();
+        Assert.Equal(ended.Seq, restarted.Seq);
+        Assert.Empty(game.SavedBoard().Interaction.ExhaustedCardIds);
+
+        await game.Officer.Apply(new { type = "undo" }, token);
+        Assert.Contains(card.Id, game.SavedBoard().Interaction.ExhaustedCardIds);
+        Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
     }
 
     [Fact]
@@ -271,6 +385,9 @@ public sealed class CampaignSupplyTests
         }
 
         public async Task<JsonObject> Load() => (await http!.GetFromJsonAsync<JsonObject>(path, token))!;
+
+        public BoardState SavedBoard() =>
+            (restarted ?? app).Services.GetRequiredService<RoomStore>().LoadActive().Single(room => room.RoomId == roomId).Board;
 
         public async ValueTask DisposeAsync()
         {
