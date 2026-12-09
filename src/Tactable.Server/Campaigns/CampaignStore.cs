@@ -51,6 +51,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             var book = package.Storybooks.FirstOrDefault(item => item.Id == request.StorybookId)
                 ?? throw new CampaignException(StatusCodes.Status400BadRequest, "找不到故事书");
             var heroes = request.Heroes ?? [];
+            if (heroes.Length is < 2 or > 4)
+                throw new CampaignException(StatusCodes.Status400BadRequest, "战役需要 2～4 名英雄");
             if (heroes.Any(hero => hero is null || string.IsNullOrWhiteSpace(hero.Id) || string.IsNullOrWhiteSpace(hero.Name)
                 || !package.Units.Any(unit => unit.Id == hero.UnitDefId && unit.Side is null or "" or "p2"))
                 || heroes.Select(hero => hero.Id).Distinct().Count() != heroes.Length)

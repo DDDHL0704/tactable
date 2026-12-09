@@ -14,13 +14,31 @@ public sealed record TableView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignTaskStatus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryView? Story = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CampaignVersion = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CampaignVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivationView? Activation = null);
 
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);
-public sealed record GroupView(string Id, string Owner, string UnitDefId, string Label, bool Activated, string[] FigureIds);
+public sealed record GroupView(string Id, string Owner, string UnitDefId, string Label, bool Activated, string[] FigureIds)
+{
+    public int ActivationTokens { get; init; } = 1;
+
+    // 较早的房间快照只存了布尔值。
+    public int ActivationsUsed { get; init; } = Activated ? 1 : 0;
+
+    internal GroupView WithActivations(int tokens, int used) =>
+        this with { ActivationTokens = tokens, ActivationsUsed = used, Activated = used >= tokens };
+
+    internal string ActivationCount => $"{Label} 激活 {ActivationsUsed}/{ActivationTokens}";
+}
+
+public sealed record ActivationView(string GroupId, string Seat, int ActionsLeft);
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
-    int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated);
+    int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Health { get; init; }
+}
 public sealed record TokenView(
     string Id, string? DefId, string Label, string? Color, int X, int Y, bool FaceUp, string? Owner)
 {

@@ -180,7 +180,7 @@ internal sealed partial class RoomService
     private static string? StoryTargetAudience(BoardState board, string type, OperationInput input, string seat)
     {
         string? audience = null;
-        if (type is "group.remove" or "group.setActivated" && !StoryVisibility.CanSeeGroup(board, input.Text("groupId"), null))
+        if (type is "group.remove" or "group.setActivated" or "group.setActivationTokens" or "activation.start" && !StoryVisibility.CanSeeGroup(board, input.Text("groupId"), null))
             audience = "p1";
         if (type is "figure.move" or "figure.adjust" or "figure.defeat" or "figure.restore"
             && !StoryVisibility.CanSeeFigure(board, input.Text("figureId"), null))

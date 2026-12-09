@@ -23,6 +23,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
 {
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
+    public ActivationView? Activation { get; set; }
     public int Round { get; set; } = Round;
     public string Initiative { get; set; } = Initiative;
     public List<GroupView> Groups { get; init; } = [];
@@ -69,7 +70,7 @@ internal sealed record RoomState(
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures, tokens,
             Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
-            CampaignVersion ?? (CampaignId is null ? null : 0));
+            CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation);
     }
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>
