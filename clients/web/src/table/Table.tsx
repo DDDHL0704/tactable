@@ -24,6 +24,7 @@ import type {
 import { otherSeat } from "../api/types";
 import { hintsFor, type HintMoment } from "./conditionHints";
 import { IconLayers, IconLock } from "../ui/icons";
+import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
@@ -534,7 +535,21 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
         />
-        <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
+        <StoryLayer
+          view={live}
+          pkg={pkg}
+          ask={storyAsk}
+          onSettle={() => setSettling(true)}
+          onResolveChoice={resolveChoice}
+          choiceSending={choiceSending !== null}
+          onConfirm={async () => {
+            // 服务器自动结束的任务：按最新预填（待选选完后的资料和版本）直接结算。
+            const p = live.story?.result?.rewardPreview;
+            if (!p) return "还没有结算预填";
+            const r = await settle(cleanSides(p.sides), null, p.campaignVersion ?? live.campaignVersion, {});
+            return r ? r.error : null;
+          }}
+        />
         {settling && live.campaignId && (
           <SettleModal
             campaignId={live.campaignId}

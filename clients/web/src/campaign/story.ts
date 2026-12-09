@@ -180,7 +180,8 @@ export type RewardPreview = {
   cardGrants?: CardGrant[] | null;
   resourceGrants?: ResourceGrant[] | null;
 };
-export type CardGrant = { id: string; cardDefId: string; count: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null };
+/** deferred：选了延后，这次不入账，下一场任务结算时再出现；mayDefer：可以延后（服务器在奖励待选里给“延后”）。 */
+export type CardGrant = { id: string; cardDefId: string; count: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null; deferred?: boolean | null; mayDefer?: boolean | null };
 /** label 是这项奖励的叫法（如“补给箱”）；editable 的金额结算时可以改，用 resourceAmounts 提交。 */
 export type ResourceGrant = {
   id: string;
@@ -191,6 +192,8 @@ export type ResourceGrant = {
   chooseHero?: boolean | null;
   label?: string | null;
   editable?: boolean;
+  deferred?: boolean | null;
+  mayDefer?: boolean | null;
 };
 /** 结算时改过的奖励金额。 */
 export type ResourceAmount = { grantId: string; amount: number };
