@@ -21,6 +21,10 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
 
 internal sealed record BoardState(MapDef Map, int Round, string Initiative)
 {
+    public const string ActivationPhase = "activation";
+    public const string StatusPhase = "status";
+
+    public string Phase { get; set; } = ActivationPhase;
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
     public ActivationView? Activation { get; set; }
@@ -72,7 +76,7 @@ internal sealed record RoomState(
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures, tokens,
             Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
-            CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation);
+            CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation) { Phase = Board.Phase };
     }
 
     public Dictionary<string, SeatView> SeatViews(HashSet<Guid> connected) =>

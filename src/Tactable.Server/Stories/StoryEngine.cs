@@ -92,6 +92,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             state.HeroGroups.Add(group.Id);
             if (story.Book.Preparation?.Supply is not null)
                 board.Groups[^1] = group with { HeroId = hero.Id };
+            state.HeroIdsByGroup.Add(group.Id, hero.Id);
             logs.Add(PlaceGroup(group, heroCells, "英雄方部署区"));
         }
 
@@ -112,21 +113,44 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public static StoryEventDef[] Pending(RoomState room) => new StoryEngine(room, room.Board, room.Seq).Pending().ToArray();
 
-    public string EndRound()
+    public bool ReadyHeroCards(string groupId)
+    {
+        if (!state.HeroGroups.Contains(groupId))
+            return false;
+
+        var heroId = state.HeroIdsByGroup.GetValueOrDefault(groupId);
+        if (heroId is null && loadCampaign?.Invoke()?.Story is { } story)
+        {
+            // 旧快照依开局英雄名单顺序保存英雄组 ID。
+            var index = Array.IndexOf(state.HeroGroups.ToArray(), groupId);
+            heroId = story.Heroes.ElementAtOrDefault(index)?.Id;
+        }
+
+        var zone = board.Zones.Find(zone => zone.Id == $"p2-hero-{heroId}");
+        return zone is not null && ModePreset.ReadyCards(zone);
+    }
+
+    public string StartStatus()
     {
         Check("statusStart");
         if (state.ResultId is not null)
-            return $"结束第 {board.Round} 回合{ModePreset.ResetActivations(board)}";
+            return $"结束第 {board.Round} 回合";
+
         ClearSignals();
-        var text = ModePreset.EndRound(board, room.Mode, room.Seats, advance: false);
+        var text = ModePreset.StartStatus(board);
+        Check();
+        return text;
+    }
+
+    public string FinishStatus()
+    {
         Check("end");
-        if (state.ResultId is null)
-        {
-            board.Round = checked(board.Round + 1);
-            ClearSignals();
-            Check("start");
-            text += $"，进入第 {board.Round} 回合";
-        }
+        if (state.ResultId is not null)
+            return "部署和增援完成";
+
+        var text = ModePreset.AdvanceCampaignRound(board);
+        ClearSignals();
+        Check("start");
         return text;
     }
 

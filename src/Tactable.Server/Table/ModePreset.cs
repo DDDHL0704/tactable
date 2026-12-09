@@ -24,37 +24,41 @@ internal static class ModePreset
         return room;
     }
 
-    public static string EndRound(BoardState board, string mode, Dictionary<string, SeatState> seats, bool advance = true)
+    public static string StartStatus(BoardState board)
     {
-        if (advance)
-            board.Round = checked(board.Round + 1);
-        var rotated = ResetActivations(board);
+        var level = board.Trackers.Single(tracker => tracker.Id == ThreatLevel).Value;
+        var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
+        var threat = board.Trackers[index];
+        var updated = checked(threat.Value + level);
+        board.Trackers[index] = threat with { Value = updated };
+        ReadyGroups(board);
+        foreach (var zone in board.Zones.Where(zone => zone.Owner == "p1"))
+            ReadyCards(zone);
+        board.Phase = BoardState.StatusPhase;
+        return $"第 {board.Round} 回合进入部署和增援，复位指挥官方卡牌和激活标记，威胁值 {threat.Value} → {updated}";
+    }
 
+    public static string AdvanceCampaignRound(BoardState board)
+    {
+        var rotated = RotateExtraActivation(board);
+        board.Round = checked(board.Round + 1);
+        board.Phase = BoardState.ActivationPhase;
+        board.Initiative = "p2";
+        return $"部署和增援完成，进入第 {board.Round} 回合，英雄方先手{rotated}";
+    }
+
+    public static string EndSkirmishRound(BoardState board, Dictionary<string, SeatState> seats)
+    {
+        board.Round = checked(board.Round + 1);
+        ReadyGroups(board);
         foreach (var zone in board.Zones)
-        {
-            for (var i = 0; i < zone.Cards.Count; i++)
-            {
-                zone.Cards[i] = zone.Cards[i] with { Exhausted = false };
-            }
-        }
-
-        if (mode == "campaign")
-        {
-            board.Initiative = "p2";
-            var level = board.Trackers.Single(tracker => tracker.Id == ThreatLevel).Value;
-            var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
-            var threat = board.Trackers[index];
-            var updated = checked(threat.Value + level);
-            board.Trackers[index] = threat with { Value = updated };
-            var transition = advance ? $"结束回合，进入第 {board.Round} 回合" : $"结束第 {board.Round} 回合";
-            return $"{transition}，复位部署组和卡牌，英雄方先手，威胁值 {threat.Value} → {updated}{rotated}";
-        }
+            ReadyCards(zone);
 
         board.Initiative = board.Initiative == "p1" ? "p2" : "p1";
         return $"结束回合，进入第 {board.Round} 回合，复位部署组和卡牌，{seats[board.Initiative].Label} 先手";
     }
 
-    public static string ResetActivations(BoardState board)
+    private static void ReadyGroups(BoardState board)
     {
         board.Activation = null;
         for (var i = 0; i < board.Groups.Count; i++)
@@ -62,7 +66,25 @@ internal static class ModePreset
             var group = board.Groups[i];
             board.Groups[i] = group.WithActivations(group.ActivationTokens, 0);
         }
+    }
 
+    public static bool ReadyCards(ZoneState zone)
+    {
+        var changed = false;
+        for (var i = 0; i < zone.Cards.Count; i++)
+        {
+            // 补给牌与职业、装备共用英雄区，仍按各自牌面使用。
+            if (zone.Cards[i] is { Exhausted: true, Supply: not true } card)
+            {
+                zone.Cards[i] = card with { Exhausted = false };
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static string RotateExtraActivation(BoardState board)
+    {
         if (board.Story is not { RotatingExtraGroupId: { } holderId } story)
             return "";
 

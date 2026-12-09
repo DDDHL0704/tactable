@@ -119,7 +119,8 @@ public sealed class StorySampleTests
             Assert.Equal("p2", sideStart.You);
             Assert.Equal(2, sideStart.Story?.MissionNo);
             await hero.Apply(new { type = "token.interact", tokenId = Assert.Single(sideStart.Tokens).Id, figureId = sideStart.Figures.Single(figure => figure.Label == scout.Label).Id }, token);
-            var sideEnd = await hero.Apply(new { type = "round.end" }, token);
+            await hero.Apply(new { type = "round.end" }, token);
+            var sideEnd = await officer.Apply(new { type = "round.statusDone" }, token);
             Assert.Equal("online", sideEnd.Story?.Result?.Id);
             Assert.Equal("补给路线恢复了。", sideEnd.Story?.Result?.Epilogue?.TextZh);
             await Confirm(sideEnd);

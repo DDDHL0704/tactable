@@ -59,6 +59,29 @@ public sealed class CampaignSupplyTests
         Assert.Contains(drawn, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
     }
 
+    [Fact]
+    public async Task HeroActivationLeavesSupplyCardsExhausted()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open();
+        var hero = Hero(start, "scout");
+        var claimed = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = hero.Id
+        }, token);
+        var cards = HeroZone(claimed).Cards;
+        var supply = Assert.Single(cards, card => card.Supply == true);
+        var item = Assert.Single(cards, card => card.DefId == "hero-start");
+        await game.Hero.Apply(new { type = "card.setExhausted", cardId = supply.Id, exhausted = true }, token);
+        await game.Hero.Apply(new { type = "card.setExhausted", cardId = item.Id, exhausted = true }, token);
+
+        var activated = await game.Hero.Apply(new { type = "activation.start", groupId = hero.GroupId }, token);
+        Assert.True(Assert.Single(HeroZone(activated).Cards, card => card.Id == supply.Id).Exhausted);
+        Assert.False(Assert.Single(HeroZone(activated).Cards, card => card.Id == item.Id).Exhausted);
+    }
+
     [Theory]
     [InlineData(null, 50)]
     [InlineData(0, 0)]
