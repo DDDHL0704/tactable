@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Tactable.Server.Data;
+using Tactable.Server.Storage;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
