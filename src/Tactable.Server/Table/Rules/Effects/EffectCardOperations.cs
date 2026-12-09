@@ -57,8 +57,8 @@ internal sealed partial class EffectExecution
         {
             var card = cards[i] with { FaceUp = visibility == "all", SecretOwner = visibility == "all" ? null : owner };
             destination.Cards.Add(card);
-            EffectRuntime.Enqueue(rules, RuleTiming.CardDraw, $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}",
-                new(owner, CardId: card.Id, Values: EffectRuntime.Fields(("card.id", card.Id), ("card.deck", deck.Id))));
+            var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";
+            EffectRuntime.EnqueueDraw(rules, drawEvent, owner, card.Id, deck.Id);
         }
         state.Changed = true;
     }

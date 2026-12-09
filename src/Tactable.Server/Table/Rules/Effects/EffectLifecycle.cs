@@ -34,11 +34,17 @@ internal static partial class EffectRuntime
                 {
                     var card = drawn[i];
                     rules.Board.Effects.CardOrigins.TryAdd(card.Id, new(from.Id, i, card.SecretOwner));
-                    Enqueue(rules, RuleTiming.CardDraw, $"draw:{rules.Sequence}:{i}", new(to.Owner ?? rules.Seat, CardId: card.Id,
-                        Values: Fields(("card.id", card.Id), ("card.deck", from.Id))));
+                    EnqueueDraw(rules, $"draw:{rules.Sequence}:{i}", to.Owner ?? rules.Seat, card.Id, from.Id);
                 }
                 break;
         }
+    }
+
+    internal static void EnqueueDraw(RuleBatchContext rules, string drawEvent, string seat, string cardId, string deckId)
+    {
+        // 同一次抽牌及其替代抽牌中，同一张牌实例只触发一次。
+        Enqueue(rules, RuleTiming.CardDraw, $"{drawEvent}:{cardId}",
+            new(seat, CardId: cardId, Values: Fields(("card.id", cardId), ("card.deck", deckId)), DrawEvent: drawEvent));
     }
 
     // 投影只读房间快照，主动效果仍在执行时重新校验。

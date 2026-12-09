@@ -17,8 +17,10 @@ internal static partial class EffectRuntime
         var package = rules.Room.Package;
         var window = ReadWindow(rules, trigger);
         var figures = board.Figures.Where(InPlay).ToLookup(figure => figure.UnitDefId);
-        var cards = board.Zones.Where(zone => zone.Kind == "play" && !zone.Disabled)
-            .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
+        var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
+                trigger.Timing == RuleTiming.CardDraw && zone.Kind == "hand"))
+            .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null &&
+                (zone.Kind == "play" || card.Id == window.CardId))
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
         var definitions = package.Effects ?? [];
 

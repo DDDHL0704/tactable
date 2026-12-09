@@ -4,6 +4,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
@@ -242,6 +243,108 @@ public sealed class EffectRuntimeTests
         var ended = await player.Apply(new { type = "activation.end" }, token);
         Assert.Empty(ended.Figures.Single(figure => figure.Id == actor.Id).Conditions);
     }
+
+    [Fact]
+    public async Task ChoiceIsReusedInAnotherWindowAfterRestoringBoardAndIsolatedByAttack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var effect = Effect("signal", "scenario", "supplies", RuleTiming.AttackDeclare,
+            """{"type":"if","condition":{"type":"compare","ref":"choice.signal","operator":"eq","value":"advance"},"then":[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]}""") with
+        {
+            Timing = [RuleTiming.AttackDeclare, RuleTiming.AttackAfter],
+            Choices = [new("signal", "请选择信号", ["hold", "advance"])]
+        };
+        var room = TestRoom(package with { Effects = [effect] });
+        var hooks = new RuleHooks();
+        var batch = new RuleBatch("first");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackDeclare, "a1", new(AttackId: "a1"));
+        rules.Drain();
+        Assert.NotNull(batch.Choice);
+        rules.Resolve("advance");
+        Assert.Equal(1, room.Board.Trackers.Single().Value);
+
+        var board = JsonSerializer.Deserialize<BoardState>(JsonSerializer.Serialize(room.Board, Database.Json), Database.Json)!;
+        batch = new RuleBatch("second");
+        rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "a1", new(AttackId: "a1"));
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal(2, board.Trackers.Single().Value);
+
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackDeclare, "a2", new(AttackId: "a2"));
+        rules.Drain();
+        Assert.NotNull(batch.Choice);
+    }
+
+    [Theory]
+    [InlineData(false, 0, 0)]
+    [InlineData(true, 0, 1)]
+    [InlineData(true, 2, 4)]
+    public async Task HitAndAppliedDamageUseDistinctValues(bool hit, int actualDamage, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var onHit = Reward("hit", "scenario", "supplies", "p1", "命中") with
+        {
+            Timing = [RuleTiming.AttackAfter],
+            Conditions = new("compare") { Ref = "attack.hit", Operator = "eq", Value = JsonSerializer.SerializeToElement(true) }
+        };
+        var onDamage = Effect("damage", "scenario", "supplies", RuleTiming.AttackAfter,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":3}""") with
+        {
+            Conditions = new("compare") { Ref = "attack.damage", Operator = "gt", Value = JsonSerializer.SerializeToElement(0) }
+        };
+        var room = TestRoom(package with { Effects = [onHit, onDamage] });
+        room.Board.Rolls.Add(new("a1", 1, "p1", "attack", null, null, null, null, [],
+            new(0, 0, 0, 0, 0, 0, 0, []), new(5, 0, 0, 0, 0, 0, 0, 5, hit), Applied: true));
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("attack"));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "a1", new(AttackId: "a1", Values: EffectRuntime.Fields(("attack.damage", actualDamage))));
+        rules.Drain();
+        Assert.Equal(expected, room.Board.Trackers.Single().Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADrawnCardCanReturnItselfAndDrawAgainInTheSameBatch(bool hasReplacement)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var replacement = Effect("replace-supply", "card", "p1-card-01", RuleTiming.CardDraw,
+            """{"type":"sequence","operations":[{"type":"returnCard","card":"source.card","position":"bottom"},{"type":"draw","deck":"card.deck","count":1,"visibility":"owner"}]}""") with { LogZh = "换抽补给" };
+        var room = await Create(http, token, [replacement]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
+        var before = await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-01" }, token);
+        if (hasReplacement)
+            before = await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-02" }, token);
+
+        var drawn = await red.Apply(new { type = "card.draw", fromZoneId = "p1-deck", toZoneId = "p1-hand", count = 1 }, token);
+        Assert.Equal(hasReplacement ? "p1-card-02" : "p1-card-01",
+            Assert.Single(drawn.Zones.Single(zone => zone.Id == "p1-hand").Cards).DefId);
+        Assert.Equal(hasReplacement ? 1 : 0, drawn.Zones.Single(zone => zone.Id == "p1-deck").Count);
+        Assert.Single(drawn.Log, entry => entry.Seq == drawn.Seq && entry.Text == "换抽补给");
+        var opponent = await blue.View(view => view.Seq == drawn.Seq, token);
+        Assert.DoesNotContain(opponent.Log, entry => entry.Text == "换抽补给");
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Zones.Single(zone => zone.Id == "p1-hand").Cards);
+        Assert.Equal(before.Zones.Single(zone => zone.Id == "p1-deck").Count, undone.Zones.Single(zone => zone.Id == "p1-deck").Count);
+    }
+
+    private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
+        package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
+        { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
 
     private static EffectDef Effect(string id, string kind, string source, string timing, string operation) =>
         new(id, 1, new(kind, source), "triggered", [timing], [JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!]);
