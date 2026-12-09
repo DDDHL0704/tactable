@@ -4,6 +4,7 @@ import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
 import { cardIndex, Holdings, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
+import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
 import { sideName } from "./story";
@@ -50,8 +51,9 @@ function rebase(e: Edit, c: Campaign): { edit: Edit; clash: Clash } {
  * 还没入座的人打开链接会被后端挡住（403），这时等对方开任务，房间一出现就给进房间的按钮。
  * 启用整备的书（契约第 12 节）：指挥官方先做开局设置；任务结算后双方各自整备，都完成了才能开下一个任务。
  * 两方资料上面列各自的余额和持有的牌，余额只能通过整备的买卖和修正改。
+ * 配了支线牌堆的书：牌堆摆在星图下面；要英雄方挑支线时先挑，建好堆才能开第一关。
  */
-export function CampaignPage({ campaignId }: { campaignId: string }) {
+export function CampaignPage({ campaignId, invite }: { campaignId: string; invite?: boolean }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [clash, setClash] = useState<Clash>({});
@@ -69,6 +71,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
   now.current = { campaign, edit };
   // 只放出错信息；保存成功看按钮上的"已保存"。
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [joining, setJoining] = useState(false);
 
   /** 收下一份最新存档：草稿按 rebase 跟上，对方动了自己正改着的那一方就标出来。 */
   const adopt = (c: Campaign) => {
@@ -97,7 +100,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
         if (e instanceof ApiError && e.status === 403) {
           // 还没入座：首次绑定发生在对方开的任务房间里入座时（契约第 11 节），这里只能等房间出现。
           const rooms = await api.rooms().catch(() => null);
-          if (live) setWaiting((w) => (rooms ? rooms.filter((r) => r.campaignId === campaignId) : (w ?? [])));
+          if (live && at === epoch.current) setWaiting((w) => (rooms ? rooms.filter((r) => r.campaignId === campaignId) : (w ?? [])));
         } else if (!now.current.campaign) setNotice({ text: `读不到战役：${e instanceof Error ? e.message : String(e)}`, bad: true });
         // 读到过以后偶尔读不到（断网一下）不提示，下一轮再读。
       }
@@ -130,7 +133,24 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
   const book = campaign?.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
   useSeatPalette(book);
 
-  if (waiting) return <JoinWait rooms={waiting} />;
+  /** 打开入席邀请的英雄方：入席成功就直接收下存档，地址换回普通的战役页。 */
+  const join = async () => {
+    setJoining(true);
+    epoch.current++;
+    try {
+      const c = await api.joinSideDeck(campaignId);
+      // 本函数下面有个叫 history 的任务记录，这里要用 window 上的。
+      window.history.replaceState(null, "", `#/campaign/${encodeURIComponent(campaignId)}`);
+      setNotice(null);
+      adopt(c);
+    } catch (e) {
+      setNotice({ text: e instanceof Error ? e.message : String(e), bad: true });
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  if (waiting) return <JoinWait rooms={waiting} onJoin={invite ? () => void join() : undefined} busy={joining} error={notice?.text} />;
   if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
@@ -145,6 +165,7 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
   const heroes = campaign.story?.heroes ?? [];
   const owned = campaign.ownedCards ?? [];
   const foe: Seat = you === "p1" ? "p2" : "p1";
+  const deck = prep?.sideDeck ?? null;
   const hold =
     !prep || !config || !you
       ? null
@@ -152,7 +173,11 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
         ? you === "p1"
           ? "先完成开局设置"
           : `等${seatName("p1")}做开局设置`
-        : prep.status
+        : deck?.needsChoice && !deck.built
+          ? you === "p2"
+            ? "先挑支线"
+            : `等${seatName("p2")}挑支线`
+          : prep.status
           ? prep.status[you] === "finished"
             ? `等${seatName(foe)}整备完`
             : "整备完再开下一个任务"
@@ -323,6 +348,9 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
           onChoices={registerChoices}
           onSkip={skip}
           hold={hold}
+          sideDeck={Boolean(deck)}
+          deck={deck?.built && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={campaign.story} cards={cards} />}
+          invite={you === "p1" && deck?.needsChoice && !deck.built ? `${location.origin}${location.pathname}#/campaign/${encodeURIComponent(campaign.id)}/join` : undefined}
         />
         )
       ) : (
@@ -362,6 +390,9 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
 
       {book && config && prep && you && !prep.setupComplete && (
         <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds })} />
+      )}
+      {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you && (
+        <SideDeckChoice book={book} deck={deck} config={config?.sideDeck ?? null} cards={cards} you={you} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
       )}
       {book && config && prep?.status && you && (
         <PrepRound
@@ -470,8 +501,9 @@ export function CampaignPage({ campaignId }: { campaignId: string }) {
 /**
  * 还没入座的人打开战役链接：后端只给入座的两个人看存档，第二个人要在对方开的任务房间里入座才算加入。
  * 所以这里等房间出现（外面几秒读一次），出现了就给进房间的按钮；入座以后这页自己就能打开。
+ * 打开的是入席邀请（onJoin）时不用等房间：点“加入战役”就入席，接着挑支线。
  */
-function JoinWait({ rooms }: { rooms: RoomSummary[] }) {
+function JoinWait({ rooms, onJoin, busy, error }: { rooms: RoomSummary[]; onJoin?: () => void; busy?: boolean; error?: string }) {
   return (
     <div className="campaign-page">
       <header className="cp-bar">
@@ -480,7 +512,14 @@ function JoinWait({ rooms }: { rooms: RoomSummary[] }) {
         </a>
       </header>
       <section className="cp-join">
-        {rooms.length === 0 ? (
+        {onJoin && rooms.length === 0 ? (
+          <>
+            <button className="primary" disabled={busy} onClick={onJoin}>
+              加入战役
+            </button>
+            {error && <p className="error">{error}</p>}
+          </>
+        ) : rooms.length === 0 ? (
           <p>
             <span className="cp-live" />
             这个战役还没有你的座位。对方开了任务，这里会出现房间，进去入座就加入了。

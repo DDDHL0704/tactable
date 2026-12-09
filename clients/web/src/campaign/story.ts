@@ -51,6 +51,37 @@ export type StoryPreparation = {
   decks: PreparationDeck[];
   agenda?: { setsToChoose: number; cardsPerSet: number; draw: number } | null;
   shop?: { drawPerTier: number; sellRoundUpTo: number; sellUnpricedFor: number } | null;
+  /** 支线牌堆；没有就是英雄方在全部支线里挑的旧做法。 */
+  sideDeck?: SideDeckConfig | null;
+};
+
+/** 支线牌堆里的一张：哪张卡、对应书里的哪个任务。 */
+export type SideDeckCard = { cardDefId: string; missionId: string };
+/** 要挑的那组（绿色）的一张：allyKey 相同的是同一个盟友的牌，只能挑一张。 */
+export type SideDeckOption = SideDeckCard & { allyKey?: string | null };
+/**
+ * 书上的支线牌堆配置：出战英雄的个人支线（红）、英雄方挑的（绿）、随机抽的（灰）洗成一堆，
+ * 首关结算后翻 drawAfterFirst 张，之后每结算一场翻开的支线再翻 drawAfterSide 张。
+ */
+export type SideDeckConfig = {
+  personal: (SideDeckCard & { heroUnitDefId: string })[];
+  chosen: SideDeckOption[];
+  random: SideDeckCard[];
+  chooseCount: number;
+  randomCount: number;
+  drawAfterFirst: number;
+  drawAfterSide: number;
+};
+/**
+ * 存档里的支线牌堆（Campaign.preparation.sideDeck）。revealed 是翻开过的，双方都看得到；没翻的只给张数。
+ * needsChoice 时英雄方要先挑绿色的，chooseOptions 只发给英雄方；挑完（或者不用挑）后端建堆，built 变 true。
+ */
+export type SideDeckState = {
+  built: boolean;
+  revealed: SideDeckCard[];
+  remaining: number;
+  needsChoice: boolean;
+  chooseOptions?: SideDeckOption[] | null;
 };
 
 /** 战役里持有的一张牌。英雄个人牌带 heroId，团队牌没有；visibility 为 owner 的只给持有方看（秘密议程）。 */
@@ -76,6 +107,8 @@ export type PreparationState = {
   shopOffers?: { tier: string; cardDefIds: string[] }[] | null;
   availableCardIds?: string[] | null;
   log?: { at: string; seat: Seat; text: string }[] | null;
+  /** 书上配了支线牌堆才有。 */
+  sideDeck?: SideDeckState | null;
 };
 
 /** 目标：属于哪一方，audience 缺省时只给所属一方看（后端已按座位过滤）。 */

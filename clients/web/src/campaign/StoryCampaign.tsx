@@ -1,6 +1,6 @@
 // 战役页上和故事书有关的两块：新建战役时选故事书，存档页上的战役星图。
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
@@ -190,11 +190,11 @@ function layout(book: Storybook, progress: CampaignStory): { stops: Stop[]; line
   return { stops, lines };
 }
 
-/** 复制当前页的链接。局域网的 http 地址没有 navigator.clipboard，退回老办法，再不行就弹出来让人自己复制。 */
-function CopyLink() {
+/** 复制链接，默认是当前页。局域网的 http 地址没有 navigator.clipboard，退回老办法，再不行就弹出来让人自己复制。 */
+function CopyLink({ href }: { href?: string }) {
   const [done, setDone] = useState(false);
   const copy = async () => {
-    const url = location.href;
+    const url = href ?? location.href;
     let ok = false;
     try {
       await navigator.clipboard.writeText(url);
@@ -227,6 +227,8 @@ function CopyLink() {
  * hold 是暂时不能开任务的原因（整备书没做开局设置、整备没做完）：这时不给开任务和跳过，在下一站写这句话。
  * 指挥官议程加进来的支线（agendaSideMissionIds）也在 next 里，但不是选关的候选：从星图里拿出来单独列在下面，
  * 由英雄方开房；强制任务确认后就是 next 里唯一的一关，照常显示。
+ * 配了支线牌堆的存档（sideDeck）：后端给的候选已经只有翻开的支线，不再登记；牌堆（deck）摆在星图下面。
+ * 要英雄方手选支线的书，英雄方得在第一关前就入席：invite 是发给对方的入席链接，代替“开了任务对方就能进”的说法。
  */
 export function Journey(props: {
   book: Storybook;
@@ -239,8 +241,11 @@ export function Journey(props: {
   onChoices?: (missionIds: string[]) => void;
   onSkip?: (stepId: string) => void;
   hold?: string | null;
+  sideDeck?: boolean;
+  deck?: ReactNode;
+  invite?: string;
 }) {
-  const { book, progress: full, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold } = props;
+  const { book, progress: full, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold, sideDeck, deck, invite } = props;
   const agendaSides = full.agendaSideMissionIds ?? [];
   const progress = agendaSides.length ? { ...full, next: full.next.filter((id) => !agendaSides.includes(id)) } : full;
   const { armed, press } = useArm();
@@ -265,7 +270,7 @@ export function Journey(props: {
   const choosing = Boolean(onChoices) && !activeRoomId && Boolean(chooser);
   // 登记只用于支线选关；主线选关的候选全是主线，书上没有翻牌这一步。
   const sideChoice = progress.next.every((id) => book.missions.find((m) => m.id === id)?.kind === "side");
-  const canRegister = choosing && !registered && sideChoice && progress.next.length > 1;
+  const canRegister = choosing && !sideDeck && !registered && sideChoice && progress.next.length > 1;
   const skipId = onSkip && !activeRoomId && !picking && !hold ? (progress.skippableStepId ?? null) : null;
   // 选关这一步一个能打的都没有（也没登记过）：轮到谁处理就提示谁。
   const waiting = Boolean(chooser) && !activeRoomId && progress.next.length === 0 && !registered;
@@ -300,8 +305,10 @@ export function Journey(props: {
         {book.intro && <p className="jr-intro">{storyZh(book.intro)}</p>}
         {!progress.seats[foe] && (
           <p className="jr-hint">
-            {sideName(book, foe)}还没加入：把这页的链接发给对方，你开了任务，对方那页就会出现进房间的按钮。
-            <CopyLink />
+            {invite
+              ? `${sideName(book, foe)}还没加入：把这个链接发给对方，对方加入后先挑支线。`
+              : `${sideName(book, foe)}还没加入：把这页的链接发给对方，你开了任务，对方那页就会出现进房间的按钮。`}
+            <CopyLink href={invite} />
           </p>
         )}
       </header>
@@ -388,6 +395,7 @@ export function Journey(props: {
           </div>
         )}
       </div>
+      {deck}
       {crowd && (
         <ul className="jr-choices">
           {crowd.map((id) => {

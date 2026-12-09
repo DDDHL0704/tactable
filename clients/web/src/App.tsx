@@ -7,11 +7,12 @@ import { LiveTable } from "./table/LiveTable";
 import { Lobby } from "./ui/Lobby";
 
 // 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/campaign/<id> 战役存档，#/fixture 本地样例，#/fixture/story 战役剧本样例。
+// #/campaign/<id>/join 是指挥官方发给英雄方的入席邀请（要手选支线的书第一关前就要入席）。
 type Route =
   | { page: "lobby" }
   | { page: "room"; roomId: string }
   | { page: "content"; packageId: string }
-  | { page: "campaign"; campaignId: string }
+  | { page: "campaign"; campaignId: string; invite: boolean }
   | { page: "fixture" }
   | { page: "story-fixture" };
 
@@ -20,8 +21,8 @@ function parse(hash: string): Route {
   if (room) return { page: "room", roomId: decodeURIComponent(room[1]) };
   const content = /^#\/content\/([^/]+)$/.exec(hash);
   if (content) return { page: "content", packageId: decodeURIComponent(content[1]) };
-  const campaign = /^#\/campaign\/([^/]+)$/.exec(hash);
-  if (campaign) return { page: "campaign", campaignId: decodeURIComponent(campaign[1]) };
+  const campaign = /^#\/campaign\/([^/]+)(\/join)?$/.exec(hash);
+  if (campaign) return { page: "campaign", campaignId: decodeURIComponent(campaign[1]), invite: Boolean(campaign[2]) };
   if (hash === "#/fixture") return { page: "fixture" };
   if (hash.startsWith("#/fixture/story")) return { page: "story-fixture" };
   return { page: "lobby" };
@@ -38,7 +39,7 @@ export function App() {
   if (route.page === "fixture") return <FixtureTable />;
   if (route.page === "story-fixture") return <StoryGallery />;
   if (route.page === "content") return <Editor key={route.packageId} packageId={route.packageId} />;
-  if (route.page === "campaign") return <CampaignPage key={route.campaignId} campaignId={route.campaignId} />;
+  if (route.page === "campaign") return <CampaignPage key={route.campaignId} campaignId={route.campaignId} invite={route.invite} />;
   if (route.page === "room") return <LiveTable key={route.roomId} roomId={route.roomId} />;
   return <Lobby onEnter={(id) => (location.hash = `#/room/${encodeURIComponent(id)}`)} />;
 }
