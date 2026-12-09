@@ -46,6 +46,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "card.draw" => DrawCards(),
         "card.move" => MoveCard(),
         "card.shuffle" => Shuffle(),
+        "card.exhaust" => ExhaustCard(),
         "card.setExhausted" => ChangeCard(input.Bool("exhausted") ? "横置" : "复位"),
         "tracker.create" => CreateTracker(),
         "tracker.set" => ChangeTracker("设置"),

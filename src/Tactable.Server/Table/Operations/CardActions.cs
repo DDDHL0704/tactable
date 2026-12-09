@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
@@ -57,13 +58,42 @@ internal sealed partial class BoardActions
         return $"从 {from.Name} 移动 {label} 到 {to.Name}";
     }
 
+    private string ExhaustCard()
+    {
+        var (zone, index, card) = Card();
+        if ((card.SecretOwner ?? zone.Owner) is { } owner && owner != seat)
+            throw new OperationError("只能耗用本方的卡牌");
+
+        var forTask = input.OptionalBool("forTask") ?? false;
+        var state = CampaignCards.Lifecycle(board, zone, card);
+        if (CardLifecycle.UnavailableReason(state) is { } reason)
+            throw new OperationError(reason);
+
+        var exhausted = CardLifecycle.Exhaust(state, forTask);
+        zone.Cards[index] = exhausted.Card;
+        if (exhausted.ExhaustedForTask)
+            board.Interaction.ExhaustedCardIds.Add(card.Id);
+
+        var label = PublicCardName(zone, card) ?? "1 张牌";
+        if (card.Supply == true)
+            return $"耗用 {label}，补给牌效果请按牌面手动处理";
+        return $"{(forTask ? "本任务耗用" : "横置")} {label}";
+    }
+
     private string ChangeCard(string verb)
     {
         var (zone, index, card) = Card();
         if (verb == "移除")
+        {
             zone.Cards.RemoveAt(index);
+            board.Interaction.ExhaustedCardIds.Remove(card.Id);
+        }
         else
+        {
+            if (board.Interaction.ExhaustedCardIds.Contains(card.Id))
+                throw new OperationError("这张牌本任务已耗用");
             zone.Cards[index] = card with { Exhausted = input.Bool("exhausted") };
+        }
         var label = PublicCardName(zone, card) ?? "1 张牌";
         return $"{verb} {zone.Name} 的 {label}";
     }

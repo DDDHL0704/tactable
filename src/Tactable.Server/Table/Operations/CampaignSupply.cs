@@ -30,6 +30,7 @@ internal static class CampaignSupply
 
     public static BoardState Collect(BoardState board, PreparationSupply supply)
     {
+        board = CampaignCards.EndTask(board);
         if (!board.Zones.Any(zone => zone.Id == ZoneId))
             return board;
         // 按配置收回整副牌，包含本局已弃置或从桌面移除的牌。

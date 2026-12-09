@@ -1,5 +1,6 @@
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
@@ -24,6 +25,23 @@ internal static class CampaignCards
             var zoneId = secret ? $"{owned.Seat}-hand" : owned.HeroId is { } hero ? $"p2-hero-{hero}" : $"{owned.Seat}-play";
             board.Zones.Single(zone => zone.Id == zoneId).Cards.Add(Instance(owned, secret));
         }
+    }
+
+    internal static LifecycleCard Lifecycle(BoardState board, ZoneState zone, CardView card) =>
+        new(card, card.SecretOwner ?? zone.Owner, card.HeroId,
+            board.Interaction.ExhaustedCardIds.Contains(card.Id), zone.Disabled);
+
+    internal static BoardState EndTask(BoardState board)
+    {
+        if (board.Interaction.ExhaustedCardIds.Count == 0)
+            return board;
+
+        // 结算可能还会失败。先生成新卡区，旧桌面留给重试。
+        var zones = board.Zones.Select(zone => zone with
+        {
+            Cards = zone.Cards.Select(card => CardLifecycle.EndTask(Lifecycle(board, zone, card)).Card).ToList()
+        }).ToList();
+        return board with { Zones = zones, Interaction = board.Interaction with { ExhaustedCardIds = [] } };
     }
 
     public static void DisableHero(BoardState board, string groupId)
