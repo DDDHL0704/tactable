@@ -182,7 +182,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           : prep.status
           ? prep.status[you] === "finished"
             ? `等${seatName(foe)}整备完`
-            : "整备完再开下一个任务"
+            : prep.status[you] === "waiting"
+              ? `等${seatName(foe)}先整备`
+              : "整备完再开下一个任务"
           : null;
   // 任务记录：最新的在上面。跳过的可选任务按 afterTasks（跳过时已有几条记录）插到对应位置。
   type HistoryItem = { kind: "task"; task: CampaignTask } | { kind: "skip"; stepId: string; by: Seat };
@@ -343,12 +345,15 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     setClash(({ [seat]: _, ...rest }) => rest);
   };
 
+  // 指挥官方的议程待选：整备时买议程、开局时选套组，都在 story.choice 里，按 kind 分。
+  const storyChoice = campaign.story?.choice ?? null;
+  const agendaChoice = storyChoice?.kind === "campaign.agenda" && storyChoice.id ? { id: storyChoice.id, options: storyChoice.options ?? [] } : null;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
       {/* 开局设置只有指挥官方做；英雄方等的那句话已经写在星图的下一站上，这里不再重复。 */}
       {book && config && prep && you === "p1" && !prep.setupComplete && (
-        <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds })} />
+        <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds, ...(storyChoice?.kind === "campaign.agendaSetup" && storyChoice.id ? { choiceId: storyChoice.id } : {}) })} />
       )}
       {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you && (
         <SideDeckChoice book={book} deck={deck} config={config?.sideDeck ?? null} cards={cards} you={you} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
@@ -363,9 +368,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           cards={cards}
           you={you}
           busy={busy}
+          agenda={agendaChoice}
           onBuy={(cardDefId, heroId) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId })}
+          onAgenda={choose}
           onUndo={() => void prepare("undo")}
-          onFinish={() => void prepare("finish")}
+          // 轮到指挥官方时议程待选里有“完成整备”选项，走待选完成（服务器洗回没买的议程）；否则走整备接口。
+          onFinish={() => (agendaChoice?.options.some((o) => o.id === "finish") ? choose("finish") : void prepare("finish"))}
         />
       )}
     </>

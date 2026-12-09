@@ -44,6 +44,8 @@ export type PreparationDeck = {
   currency: Resource;
   cardIds: string[];
   unitDefId?: string | null;
+  /** 职业组：每张可买的牌要先有哪些同组的牌（英雄组按同一位英雄算）；缺省就没有前置。 */
+  prerequisites?: Record<string, string[]> | null;
   tier?: string | null;
   startingCardIds?: string[] | null;
 };
@@ -103,7 +105,10 @@ export type PreparationState = {
   setupComplete: boolean;
   commanderDeckIds?: string[] | null;
   agendaSetIds?: string[] | null;
-  status?: Record<Seat, "inProgress" | "finished"> | null;
+  /** 开局要选几组议程，服务器给的数（只给指挥官方）。 */
+  agendaSetsToChoose?: number | null;
+  /** 整备按英雄方、指挥官方的顺序：正在整备的是 inProgress，排在后面的是 waiting。 */
+  status?: Record<Seat, "waiting" | "inProgress" | "finished"> | null;
   shopOffers?: { tier: string; cardDefIds: string[] }[] | null;
   availableCardIds?: string[] | null;
   log?: { at: string; seat: Seat; text: string }[] | null;
