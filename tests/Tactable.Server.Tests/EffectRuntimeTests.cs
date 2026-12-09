@@ -135,6 +135,43 @@ public sealed class EffectRuntimeTests
         Assert.All(undone.Log.Where(entry => entry.Seq == paused.Seq), entry => Assert.True(entry.Undone));
     }
 
+    [Fact]
+    public async Task RoundEndChoiceFinishesBeforeNextRoundStarts()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("end", "unit", Unit, RuleTiming.RoundEnd,
+                """{"type":"modifyStat","target":{"kind":"enemy"},"stat":"health","delta":2,"duration":{"type":"round"}}""")
+                with { Conditions = new("round") { Round = 1 }, LogZh = "第一轮结束效果" },
+            Reward("start", "scenario", "supplies", "p1", "第二轮开始效果")
+                with { Timing = [RuleTiming.RoundStart], Conditions = new("round") { Round = 2 } }
+        ]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        await Place(red, "p1", 1, 1, token);
+        var target = (await Place(blue, "p2", 3, 1, token)).FigureIds[0];
+        await Place(blue, "p2", 3, 2, token);
+
+        var paused = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(1, paused.Round);
+        Assert.Equal(2, paused.Action.Choice!.Options!.Length);
+        var finished = await red.Apply(new { type = "choice.resolve", choiceId = paused.Action.Choice.Id,
+            optionId = target, seq = paused.Seq, requestId = "round-end" }, token);
+        Assert.Equal(2, finished.Round);
+        Assert.Null(finished.Action.Choice);
+        Assert.Null(finished.Figures.Single(figure => figure.Id == target).Health);
+        Assert.Equal(["第一轮结束效果", "第二轮开始效果"], finished.Log
+            .Where(entry => entry.Text is "第一轮结束效果" or "第二轮开始效果").Select(entry => entry.Text));
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Round);
+        Assert.Equal(0, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
     private static EffectDef Effect(string id, string kind, string source, string timing, string operation) =>
         new(id, 1, new(kind, source), "triggered", [timing], [JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!]);
 

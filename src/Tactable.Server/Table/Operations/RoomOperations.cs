@@ -250,7 +250,7 @@ internal sealed partial class RoomService
         if (type == "round.end")
         {
             if (room.Mode != "campaign")
-                return (ActionEngine.FinishSkirmishStatus(rules), null);
+                return (ActionEngine.EndRound(rules), null);
             if (board.Phase == BoardState.StatusPhase)
                 throw new OperationError("请先完成部署和增援");
             return (ActionEngine.StartStatus(rules), null);
@@ -262,7 +262,7 @@ internal sealed partial class RoomService
             {
                 if (seat != board.Initiative)
                     throw new OperationError("请由本轮先手方确认进入下一回合");
-                return (ActionEngine.FinishSkirmishStatus(rules), null);
+                return (ActionEngine.EndRound(rules), null);
             }
             return (StatusConfirmation.Complete(rules, input.OptionalBool("askConfirmation") == true), null);
         }

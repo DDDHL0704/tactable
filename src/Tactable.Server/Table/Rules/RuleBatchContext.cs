@@ -29,6 +29,11 @@ internal sealed class RuleBatchContext
 
     public long Sequence { get; }
     public bool IsPaused => batch.Choice is not null;
+    internal bool RoundEndPending
+    {
+        get => batch.RoundEndPending;
+        set => batch.RoundEndPending = value;
+    }
 
     public RoomState Room { get; }
     public BoardState Board { get; }

@@ -133,6 +133,20 @@ internal static class ActionEngine
                 continue;
             }
 
+            // 轮末待选及其后续钩子都在旧轮执行，跑完才进入新轮。
+            if (rules.RoundEndPending)
+            {
+                rules.RoundEndPending = false;
+                if (board.Story?.ResultId is not null)
+                    return;
+                var text = rules.Room.Mode == "campaign"
+                    ? rules.Story?.FinishStatus() ?? ModePreset.AdvanceCampaignRound(board)
+                    : FinishSkirmishStatus(rules);
+                rules.Log("round.end", text);
+                previous = null;
+                continue;
+            }
+
             if (board.ActionState.EndingSeat is not { } endedSeat)
                 return;
 
@@ -190,7 +204,14 @@ internal static class ActionEngine
         return text;
     }
 
-    public static string FinishSkirmishStatus(RuleBatchContext rules)
+    public static string EndRound(RuleBatchContext rules)
+    {
+        rules.RoundEndPending = true;
+        rules.Enqueue(RuleTiming.RoundEnd, $"round-end:{rules.Board.Round}");
+        return $"确认结束第 {rules.Board.Round} 回合";
+    }
+
+    private static string FinishSkirmishStatus(RuleBatchContext rules)
     {
         rules.Board.Phase = BoardState.ActivationPhase;
         rules.Board.ActionState = new();
