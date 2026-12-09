@@ -183,7 +183,7 @@ export function PrepRound(props: {
           {status[foe] === "finished" ? "已完成" : "整备中"}
         </span>
         <span className="spacer" />
-        <button className="ghost" disabled={busy} onClick={onUndo}>
+        <button className="ghost" disabled={busy} title="退回最近一次买、卖或修正" onClick={onUndo}>
           撤销上一笔
         </button>
         <button className="primary" disabled={busy} onClick={() => press("finish", onFinish)}>
@@ -222,7 +222,7 @@ export function PrepRound(props: {
                           <li key={id}>
                             <span title={cardTip(cards, id)}>{cardName(cards, id)}</span>
                             <span className={cost > wallet ? "prep-cost short" : "prep-cost"}>{cost}</span>
-                            <button disabled={busy || cost > wallet || (shop && !to)} title={shop && !to ? "先选给哪位英雄" : undefined} onClick={() => onBuy(id, to)}>
+                            <button disabled={busy || cost > wallet || (shop && !to)} title={shop && !to ? "先选给哪位英雄" : cost > wallet ? `${RESOURCE_NAME[o.resource]}不够` : `花 ${cost} ${RESOURCE_NAME[o.resource]}买下`} onClick={() => onBuy(id, to)}>
                               买
                             </button>
                           </li>
@@ -323,7 +323,7 @@ export function Holdings(props: {
   return (
     <div className={fix ? "prep-hold fixing" : "prep-hold"}>
       {editable && !fix && (
-        <button className="ghost prep-fix" disabled={busy} onClick={open}>
+        <button className="ghost prep-fix" disabled={busy} title="漏记、记错时手动增减持有的牌" onClick={open}>
           修正
         </button>
       )}
@@ -362,19 +362,19 @@ export function Holdings(props: {
                     <span title={[cardTip(cards, o.cardDefId), o.visibility === "owner" ? "对方看不到" : ""].filter(Boolean).join("\n") || undefined}>{cardName(cards, o.cardDefId)}</span>
                     {joined && !fix && <small className="prep-joined">已加入</small>}
                     {mission && !joined && onResolve && !fix && price === null && (
-                      <button className="prep-sell" disabled={busy} onClick={() => onResolve(o.id)}>
+                      <button className="prep-sell" disabled={busy} title="放进接下来可选的任务" onClick={() => onResolve(o.id)}>
                         加入任务
                       </button>
                     )}
                     {price !== null && (
-                      <button className="prep-sell" disabled={busy} onClick={() => onSell(o.id)}>
+                      <button className="prep-sell" disabled={busy} title={`卖掉，拿回 ${price} 信用点`} onClick={() => onSell(o.id)}>
                         卖 +{price}
                       </button>
                     )}
                     {fix && (
                       <button
                         className="row-remove"
-                        title={gone ? "留下" : "移除"}
+                        title={gone ? "不去掉了" : "从存档里去掉这张"}
                         onClick={() => setFix({ ...fix, remove: gone ? fix.remove.filter((x) => x !== o.id) : [...fix.remove, o.id] })}
                       >
                         {gone ? "↺" : "×"}

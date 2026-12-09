@@ -588,33 +588,32 @@ select {
 .unit-stats > span {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
-.st-health svg {
-  color: #e66b5f;
-}
-.st-speed svg {
-  color: #7cc7a0;
-}
-.st-strain svg,
-.hp-control .strain svg {
-  color: #7fb2e5;
-}
-.st-attack svg {
-  color: var(--accent);
-}
-.st-defense svg {
-  color: #77a6e6;
+/* 数值前面的名字：小一号、灰一点，数字仍是主角 */
+.unit-stats small,
+.hp-control .hp-name {
+  font: 500 11.5px/1 var(--font-ui);
+  color: var(--muted);
 }
 .dice-row {
   display: inline-flex;
-  gap: 2px;
+  gap: 5px;
+  font-weight: 500;
 }
+/* 每颗骰子：色块加颜色字 */
 .die {
-  width: 10px;
-  height: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-style: normal;
+}
+.die b {
+  width: 9px;
+  height: 9px;
   border-radius: 2.5px;
-  border: 1px solid rgba(0, 0, 0, 0.55);
+  /* 浅色描边：黑骰在深色底上也看得见 */
+  border: 1px solid rgba(255, 255, 255, 0.3);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 .chips {
@@ -1606,9 +1605,9 @@ button.initiative:hover {
   min-width: 64px;
   justify-content: center;
 }
-.hp-control svg {
-  color: #e66b5f;
+.hp-control .hp-name {
   align-self: center;
+  margin-right: 2px;
 }
 .hp-control b {
   font: 700 26px/1 var(--font-num);

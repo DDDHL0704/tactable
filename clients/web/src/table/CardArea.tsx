@@ -79,7 +79,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
         ? row("hand", hand)
         : hand &&
           hand.count > 0 && (
-            <div className="card-backs" title={`手牌 ${hand.count}`}>
+            <div className="card-backs" title={`对方手牌 ${hand.count} 张`}>
               {Array.from({ length: Math.min(hand.count, 7) }, (_, i) => (
                 <i key={i} className={`card-back ${seat}`} />
               ))}
@@ -90,7 +90,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
         {deck && (
           <button
             className="pile"
-            title="牌库：点一下抽一张"
+            title={mine ? `牌库还剩 ${deck.count} 张，点一下抽一张` : `牌库还剩 ${deck.count} 张`}
             disabled={!mine || deck.count === 0 || !hand}
             onClick={() => hand && void run({ type: "card.draw", fromZoneId: deck.id, toZoneId: hand.id, count: 1 })}
           >
@@ -99,12 +99,12 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
           </button>
         )}
         {mine && deck && (
-          <button className="icon" title="洗牌" disabled={deck.count < 2} onClick={() => void run({ type: "card.shuffle", zoneId: deck.id })}>
+          <button className="icon" title="洗牌库" disabled={deck.count < 2} onClick={() => void run({ type: "card.shuffle", zoneId: deck.id })}>
             <IconShuffle size={15} />
           </button>
         )}
         {discard && (
-          <button className={showDiscard ? "pile on" : "pile"} title="弃牌堆" disabled={discard.count === 0} onClick={() => setShowDiscard((v) => !v)}>
+          <button className={showDiscard ? "pile on" : "pile"} title={`弃牌堆 ${discard.count} 张，点一下${showDiscard ? "收起" : "翻看"}`} disabled={discard.count === 0} onClick={() => setShowDiscard((v) => !v)}>
             <i className="card-face" />
             <b>{discard.count}</b>
           </button>
@@ -151,7 +151,11 @@ function CardRow(p: {
       </button>
     ) : (
       <>
-        {p.kind === "play" && <button onClick={() => p.onExhaust(c)}>{c.exhausted ? "复位" : "横置"}</button>}
+        {p.kind === "play" && (
+                        <button title={c.exhausted ? "转回竖着，表示又能用了" : "横过来，表示这一轮用过了"} onClick={() => p.onExhaust(c)}>
+                          {c.exhausted ? "复位" : "横置"}
+                        </button>
+                      )}
         <button title="从战役存档里去掉这张议程" onClick={() => press(`discard:${c.id}`, () => p.onAgenda!(id, "discard"))}>
           {armed === `discard:${c.id}` ? "确认移出" : "移出"}
         </button>
@@ -177,13 +181,21 @@ function CardRow(p: {
                     agendaTools(c, agenda)
                   ) : (
                     <>
-                      {p.kind === "play" && <button onClick={() => p.onExhaust(c)}>{c.exhausted ? "复位" : "横置"}</button>}
+                      {p.kind === "play" && (
+                        <button title={c.exhausted ? "转回竖着，表示又能用了" : "横过来，表示这一轮用过了"} onClick={() => p.onExhaust(c)}>
+                          {c.exhausted ? "复位" : "横置"}
+                        </button>
+                      )}
                       {moves[p.kind].map((m) => (
                         <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
                           {m.label}
                         </button>
                       ))}
-                      {p.kind === "discard" && <button onClick={() => p.onRemove(c)}>移出游戏</button>}
+                      {p.kind === "discard" && (
+                        <button title="这一局不再用这张牌" onClick={() => p.onRemove(c)}>
+                          移出游戏
+                        </button>
+                      )}
                     </>
                   )}
                 </span>
