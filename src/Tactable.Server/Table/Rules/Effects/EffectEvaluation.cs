@@ -82,6 +82,7 @@ internal sealed partial class EffectExecution
     }
 
     private BoardGeometry Geometry => TableGeometry.For(Board, rules.Room.Package.Settings?.Geometry);
+    private string? DefaultTarget => state.Steps.FirstOrDefault()?.DefaultTarget;
     private EffectTarget? Anchor(string? reference) => FindTarget(Reference(reference) ?? Source.FigureId ?? state.Window.FigureId);
     private EffectTarget? DistanceTarget(string? reference) => FindTarget(Reference(reference) ?? Reference("attack.target"));
 

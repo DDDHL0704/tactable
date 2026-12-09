@@ -38,18 +38,45 @@ internal static partial class EffectRuntime
         }
     }
 
-    internal static string Activate(RuleBatchContext rules, string id)
+    // 投影只读房间快照，主动效果仍在执行时重新校验。
+    private static readonly RuleHooks ProjectedHooks = new();
+
+    internal static IEnumerable<ActionOptionView> Options(RoomState room, string? seat, ActionContext action)
+    {
+        if (seat is null || action.ActiveSeat != seat || action.Choice is not null ||
+            action.Phase != BoardState.ActivationPhase || room.Package.Effects is not { Length: > 0 })
+            return [];
+        var rules = new RuleBatchContext(room, room.Board, seat, null, ProjectedHooks, new("view"));
+        var trigger = ActivationTrigger(rules, null);
+        return Discover(rules, trigger, offerActivated: true)
+            .Where(effect => CanActivate(rules, effect, trigger))
+            .Select(effect => new ActionOptionView(effect.Id, "effect.activate",
+                effect.Definition.Hint?.TextZh ?? effect.Definition.Hint?.Text ?? effect.Label, true));
+    }
+
+    private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id)
     {
         var window = new EffectWindow(rules.Seat, ActionEngine.CurrentFigure(rules.Board)?.Id, EffectId: id);
-        var trigger = new RuleTrigger(RuleTiming.EffectActivate, $"effect:{rules.Sequence}",
+        return new(RuleTiming.EffectActivate, $"effect:{rules.Sequence}",
             JsonSerializer.SerializeToElement(window, Database.Json), rules.Seat);
-        var available = Discover(rules, trigger)
-            .Where(effect => effect.Scope != RuleHookScope.Mission && effect.Definition.Mode == "activated" && effect.Seat == rules.Seat)
-            .Take(2).ToArray();
+    }
+
+    private static bool CanActivate(RuleBatchContext rules, ActiveEffect effect, RuleTrigger trigger) =>
+        effect.Scope != RuleHookScope.Mission && effect.Definition.Mode == "activated" && effect.Seat == rules.Seat
+        && !LimitReached(rules.Board, effect) &&
+        new EffectExecution(rules, new(effect, trigger, ReadWindow(rules, trigger))).Matches(effect.Definition.Conditions);
+
+    internal static string Activate(RuleBatchContext rules, string id)
+    {
+        if (rules.Board.Phase != BoardState.ActivationPhase ||
+            (rules.Board.Activation?.Seat ?? BoardActions.ActivationTurn(rules.Board)) != rules.Seat)
+            throw new OperationError("当前不能使用主动效果");
+        var trigger = ActivationTrigger(rules, id);
+        var available = Discover(rules, trigger).Where(effect => CanActivate(rules, effect, trigger)).Take(2).ToArray();
         if (available.Length != 1)
             throw new OperationError("找不到可用的主动效果，请指定场上实例");
 
-        Enqueue(rules, trigger.Timing, trigger.Key, window with { EffectId = available[0].Id });
+        Enqueue(rules, trigger.Timing, trigger.Key, ReadWindow(rules, trigger) with { EffectId = available[0].Id });
         // 日志可能在双方可见的操作条目中，效果内容由独立日志按座位投影。
         return "使用主动效果";
     }

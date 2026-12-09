@@ -199,7 +199,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 把 `effects` 写在 `package.json` 顶层。每条用 `source.kind` 和 `source.ref` 指向包内的定义。单位和卡牌用 `unit` 和 `card`，`ref` 写定义编号。同一来源的效果按数组顺序编号，错误会带来源和条数。效果编号全包唯一。
 
-`fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。后续执行器接入后，省略日志文字时会使用通用中文日志。
+`fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。效果执行成功后记中文日志，优先使用 `logZh`。有时点的人工效果触发后写入「需手动处理」日志，并向控制座位发提醒。提醒不会暂停批次。
 
 **第二批时点**
 
@@ -207,7 +207,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
 - `mission.start` 在任务布置完毕后的开场窗口。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在确认部署费用前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
-- 本批时点开放给内容包导入。对应的运行时事件由各流程接入。
+- 服务端按当前在场实例调度效果。每个时点按任务、p1、p2 三层排序，同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
 
 **目标和条件**
 
@@ -273,6 +273,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。放置标记时只记账。
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，写入本场任务的战役结算。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序插到下一节点前，任务逐一出队后恢复该路径。路由沿用第 11 节的故事书规则。
+
+在普通目标操作里，如果合法候选超过一个，控制方通过通用待选选一个。 `playerChoice` 即使只有一个候选也请求选择。待选和同批次余下的效果随桌面存档，选完后接着结算。
 
 ### 完整内容包导出
 
@@ -346,6 +348,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段仅 p1 可用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
 | `status.reinforce` | `groupId, cell?, regionId?` | 战役状态阶段仅 p1 可用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
+| `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
 | `undo` | 无 | 任何一方都可以撤销最近一个未撤销的批次。撤销本身也记日志，最多保存 50 个撤销快照 |
 
@@ -439,6 +442,7 @@ type ActionContext = {
   available: ActionOption[];
   waitingFor: Seat | null;
   choice?: ChoiceView | null;
+  notices?: { id: string; text: string }[];
 };
 type ActionOption = {
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;

@@ -173,7 +173,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         "self" or "source" or "source.figure" => Source.FigureId,
         "source.card" => Source.CardId,
-        "iteration.target" => Step.DefaultTarget,
+        "iteration.target" => DefaultTarget,
         _ => key
     });
 

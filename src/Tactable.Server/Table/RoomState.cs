@@ -88,6 +88,7 @@ internal sealed record RoomState(
             ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
+        var action = ActionProjection.Create(this, seat);
         var pending = figures.FirstOrDefault(figure => BoardActions.CanConfirmDefeat(figure, Package));
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures.Select(figure => figure with { EffectHealthDelta = 0, EffectHealthInherited = false }).ToArray(), tokens,
@@ -96,8 +97,9 @@ internal sealed record RoomState(
         {
             Phase = Board.Phase,
             ActivationTurn = BoardActions.ActivationTurn(Board),
-            Action = ActionProjection.Create(this, seat) with
+            Action = action with
             {
+                Available = [.. action.Available, .. EffectRuntime.Options(this, seat, action)],
                 Notices = Board.Effects.Notices.Where(notice => notice.Seat == seat)
                     .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
             },

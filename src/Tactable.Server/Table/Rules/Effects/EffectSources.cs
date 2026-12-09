@@ -11,7 +11,7 @@ internal static partial class EffectRuntime
 {
     internal const string IdPrefix = "content:";
 
-    internal static IEnumerable<ActiveEffect> Discover(RuleBatchContext rules, RuleTrigger trigger)
+    internal static IEnumerable<ActiveEffect> Discover(RuleBatchContext rules, RuleTrigger trigger, bool offerActivated = false)
     {
         var board = rules.Board;
         var package = rules.Room.Package;
@@ -27,7 +27,7 @@ internal static partial class EffectRuntime
             var effect = definitions[order];
             if (!effect.Timing.Contains(trigger.Timing) ||
                 window.EffectId is { } selected && selected != effect.Id && !selected.StartsWith(IdPrefix, StringComparison.Ordinal) ||
-                effect.Mode == "activated" && window.EffectId is null && effect.Fallback != "manual")
+                effect.Mode == "activated" && window.EffectId is null && !offerActivated && effect.Fallback != "manual")
                 continue;
 
             foreach (var source in Sources(effect))
