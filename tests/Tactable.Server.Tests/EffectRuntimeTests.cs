@@ -197,6 +197,52 @@ public sealed class EffectRuntimeTests
         Assert.Equal("剩余行动不能用于此操作", (await player.Do(new { type = "action.move" }, token)).Error);
     }
 
+    [Fact]
+    public async Task FigureEffectsApplyAndUndoDamageDefeatAndConditions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+        [
+            Effect("practice", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"sequence","operations":[
+                    {"type":"damage","amount":1,"target":{"kind":"self"}},
+                    {"type":"strain","amount":1,"target":{"kind":"self"}},
+                    {"type":"recover","resource":"damage","amount":1,"target":{"kind":"self"}},
+                    {"type":"applyCondition","conditionId":"stalled","target":{"kind":"self"}},
+                    {"type":"removeCondition","conditionId":"stalled","target":{"kind":"self"}},
+                    {"type":"applyCondition","conditionId":"stalled","duration":{"type":"activation"},"target":{"kind":"self"}},
+                    {"type":"defeat","target":{"kind":"enemy","objectKind":"figure"}}
+                ]}
+                """) with { LogZh = "步兵完成演习" }
+        ]);
+
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await enemy.Join(room, "蓝方", "p2", token);
+        var own = await Place(player, "p1", 1, 1, token);
+        var opposing = await Place(enemy, "p2", 3, 1, token);
+        var started = await player.Apply(new { type = "activation.start", groupId = own.Id }, token);
+        var actor = started.Figures.Single(figure => figure.Id == own.FigureIds[0]);
+        Assert.Equal(1, actor.Damage);
+        Assert.Equal(new[] { "stalled" }, actor.Conditions);
+        Assert.True(started.Figures.Single(figure => figure.Id == opposing.FigureIds[0]).Defeated);
+        Assert.Contains(started.Log, entry => entry.Text.Contains("步兵完成演习"));
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        var restored = undone.Figures.Single(figure => figure.Id == actor.Id);
+        Assert.Equal(0, restored.Damage);
+        Assert.Empty(restored.Conditions);
+        Assert.False(undone.Figures.Single(figure => figure.Id == opposing.FigureIds[0]).Defeated);
+
+        await player.Apply(new { type = "activation.start", groupId = own.Id }, token);
+        var ended = await player.Apply(new { type = "activation.end" }, token);
+        Assert.Empty(ended.Figures.Single(figure => figure.Id == actor.Id).Conditions);
+    }
+
     private static EffectDef Effect(string id, string kind, string source, string timing, string operation) =>
         new(id, 1, new(kind, source), "triggered", [timing], [JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!]);
 

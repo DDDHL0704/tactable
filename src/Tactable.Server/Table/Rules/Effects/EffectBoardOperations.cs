@@ -23,8 +23,8 @@ internal sealed partial class EffectExecution
     {
         if (Target() is not { Figure: { } figure })
             return;
-        if (ActionEngine.Stunned(figure))
-            throw new OperationError("眩晕不能主动离格");
+        if (FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true) is { } blocked)
+            throw new OperationError(blocked);
         var raw = Arg("destination");
         if (raw.ValueKind == JsonValueKind.String)
         {
@@ -192,6 +192,7 @@ internal static partial class EffectRuntime
             foreach (var id in expired.Where(stat => stat.Stat == "health").Select(stat => stat.FigureId).Distinct())
                 RefreshHealth(room, board, id);
         }
+        ExpireConditions(board);
         board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
     }
 }

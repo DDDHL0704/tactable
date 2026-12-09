@@ -31,14 +31,14 @@ internal sealed partial class EffectExecution
         ["missionRoute"] = effect => effect.Route(),
         ["modifyCost"] = effect => effect.ModifyCost(),
         ["replaceDefeat"] = effect => effect.ReplaceDefeat(),
-        ["damage"] = effect => effect.DamageOrCondition(),
-        ["strain"] = effect => effect.DamageOrCondition(),
-        ["recover"] = effect => effect.DamageOrCondition(),
-        ["applyCondition"] = effect => effect.DamageOrCondition(),
-        ["removeCondition"] = effect => effect.DamageOrCondition(),
-        ["defeat"] = effect => effect.DamageOrCondition(),
-        ["cleave"] = effect => effect.DamageOrCondition(),
-        ["blast"] = effect => effect.DamageOrCondition(),
+        ["damage"] = effect => effect.Damage(),
+        ["strain"] = effect => effect.SufferStrain(),
+        ["recover"] = effect => effect.Recover(),
+        ["applyCondition"] = effect => effect.ApplyCondition(),
+        ["removeCondition"] = effect => effect.RemoveCondition(),
+        ["defeat"] = effect => effect.Defeat(),
+        ["cleave"] = effect => effect.AreaDamageOutput(),
+        ["blast"] = effect => effect.AreaDamageOutput(),
         ["addDie"] = effect => effect.AttackOutput(),
         ["removeDie"] = effect => effect.AttackOutput(),
         ["rerollDie"] = effect => effect.AttackOutput(),
@@ -154,11 +154,11 @@ internal sealed partial class EffectExecution
             Output("extraAttack", ("attackerId", attacker.Id), ("targetId", target?.Id), ("weapon", ArgText("weapon")));
     }
 
-    private void DamageOrCondition()
+    private void AreaDamageOutput()
     {
         if (Target() is not { } target)
             return;
-        // TD 的统一伤害入口合入后接收这些已求值的参数。
+        // 攻击流程负责按结算结果应用爆破和顺劈。
         var operation = Step.Operation;
         var arguments = new Dictionary<string, JsonElement>(operation.Arguments ?? []);
         arguments["targetId"] = JsonSerializer.SerializeToElement(target.Id);

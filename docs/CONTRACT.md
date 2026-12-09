@@ -228,7 +228,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `damage` | `amount` ≥ 0、`target`、`damageType?` |
 | `strain`、`cleave` | `amount` ≥ 0、`target` |
 | `recover` | `resource`（`damage`、`strain` 或 `both`）、`amount` ≥ 0、`target` |
-| `applyCondition`、`removeCondition` | `conditionId`（包内状态编号）、`target`。添加时可加 `duration` |
+| `applyCondition`、`removeCondition` | `conditionId`（包内状态编号）、`target`。添加时可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `removeDie`、`rerollDie` | `pool`、`count` ≥ 1、`selector?` |
@@ -267,6 +267,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |
 | `missionRoute` | `storybookId`（包内故事书）、`next?`（该书流程节点）、`forced?`（该书不重复的强制任务编号数组）。至少填一项路由 |
 
+- 附带时长的状态在对应周期结束时移除。已有同一状态时沿用现有状态实例。
 - 属性修正针对属性上限或基础值，叠加后按具体属性规则计算。 `duration.type` 只能是 `attack`、`activation`、`round` 或 `task`。在本次攻击、本次激活、本轮或本任务结束时移除修正。适用的周期须在执行时存在。
 - 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
 - 遍历在子操作执行前取得符合条件的目标快照，按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。

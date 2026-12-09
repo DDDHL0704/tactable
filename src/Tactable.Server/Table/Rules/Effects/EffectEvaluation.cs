@@ -92,13 +92,15 @@ internal sealed partial class EffectExecution
     private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
         ? Geometry.Measure(from.Point, to.Point).Los : null;
 
-    private EffectTarget? Target(string key = "target")
+    private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null)
     {
         var explicitSpec = Read<TargetSpec>(key);
         var spec = explicitSpec ?? (Step.DefaultTarget is null ? Definition.Target : null);
         if (spec is null)
-            return FindTarget(Step.DefaultTarget);
+            return FindTarget(Step.DefaultTarget) is { } target && (legal?.Invoke(target) ?? true) ? target : null;
         var candidates = Candidates(spec, limit: false);
+        if (legal is not null)
+            candidates = candidates.Where(legal).ToArray();
         if (spec.Kind == "random" && candidates.Length > 1)
         {
             if (!state.Selections.TryGetValue(key, out var id))

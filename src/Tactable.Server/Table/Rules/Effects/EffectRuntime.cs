@@ -33,6 +33,7 @@ internal sealed record EffectNotice(string Seat, string Id, string Text);
 internal sealed record EffectUse(string EffectId, int Round, string? Activation);
 internal sealed record EffectMark(string EffectId, string Key, string Scope, string Period);
 internal sealed record EffectStat(string FigureId, string Stat, int Delta, string Scope, string Period);
+internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
 internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments);
 
 internal sealed record EffectRoomState
@@ -41,6 +42,7 @@ internal sealed record EffectRoomState
     public List<EffectUse> Uses { get; init; } = [];
     public List<EffectMark> Marks { get; init; } = [];
     public List<EffectStat> Stats { get; init; } = [];
+    public List<TimedEffectCondition> TimedConditions { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];
     public EffectRoute? Route { get; set; }
 }
