@@ -10,6 +10,7 @@ internal static class CampaignSettlementRules
 {
     public static (RoomState Room, IReadOnlyList<StoryLog> Logs) Run(RoomState room, Campaign campaign, RuleHooks hooks)
     {
+        var original = room;
         // 钩子失败时，未提交的副本不能改动房间服务仍在使用的桌面。
         var board = JsonSerializer.Deserialize<BoardState>(JsonSerializer.SerializeToUtf8Bytes(room.Board, Database.Json),
             Database.Json)!;
@@ -21,6 +22,8 @@ internal static class CampaignSettlementRules
         rules.Enqueue(RuleTiming.CampaignSettle, $"campaign-settle:{room.RoomId}",
             JsonSerializer.SerializeToElement(new { room.MissionId, board.Story?.ResultId, board.Story?.Resolution?.Winner },
                 Database.Json));
+        if (batch.Queue.Count == 0)
+            return (original, []);
         rules.Drain();
         if (batch.Choice is not null)
             throw new OperationError("战役结算钩子须在同一次提交中完成");
