@@ -87,7 +87,7 @@ public sealed class AttackResolverTests
     [InlineData(1, 1)]
     [InlineData(1, 4)]
     [InlineData(0, 4)]
-    public void AResolvedMissHasNoDamageOrSecondarySurgeEffects(int dodge, int distance)
+    public void AResolvedMissStillAllowsRecoveryButNotDamageEffects(int dodge, int distance)
     {
         var result = AttackResolver.Resolve([Face(damage: 2, surge: 1, accuracy: 1)], [Face(dodge: dodge)],
             new(), [WithSecondaryEffects], [WithSecondaryEffects.Id], distance, ranged: true);
@@ -100,8 +100,8 @@ public sealed class AttackResolverTests
         Assert.Empty(outcome.Conditions);
         Assert.Null(outcome.Blast);
         Assert.Null(outcome.Cleave);
-        Assert.Equal(0, outcome.RecoverDamage);
-        Assert.Equal(0, outcome.RecoverStrain);
+        Assert.Equal(2, outcome.RecoverDamage);
+        Assert.Equal(1, outcome.RecoverStrain);
         Assert.Contains(dodge == 1 ? "闪避成功" : "精度 2，需要 4", result.SummaryZh);
     }
 
