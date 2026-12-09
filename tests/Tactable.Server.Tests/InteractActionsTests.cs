@@ -11,6 +11,38 @@ namespace Tactable.Server.Tests;
 public sealed class InteractActionsTests
 {
     [Fact]
+    public async Task AdjacentDoorOpensThroughSignalRAndCanBeUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await TableSession.Create(http, token);
+        await using var session = new TableSession(app);
+        await session.Join(roomId, "守卫", "p1", token);
+        var group = await session.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figureId = group.Figures[0].Id;
+        var door = Assert.Single(group.Map.Edges, edge => edge.Kind == "door");
+        var interact = new { type = "interact", figureId, target = new { kind = "door", id = door.Id } };
+
+        Assert.Equal("请选择本方在场的棋子", (await session.Do(interact, token)).Error);
+        await session.Apply(new { type = "figure.move", figureId, x = 4, y = 4 }, token);
+        await session.Apply(new { type = "activation.start", groupId = group.Figures[0].GroupId, figureId }, token);
+        Assert.Equal("目标不在互动范围内或当前不能互动", (await session.Do(interact, token)).Error);
+        await session.Apply(new { type = "action.move" }, token);
+        await session.Apply(new { type = "figure.move", figureId, x = 5, y = 4 }, token);
+        var opened = await session.Apply(interact, token);
+        Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == door.Id).Open);
+
+        await using var reconnected = new TableSession(app, session.PlayerId);
+        var latest = await reconnected.Connect(roomId, "守卫", token);
+        Assert.Equal(opened.Seq, latest.Seq);
+        Assert.True(Assert.Single(latest.Map.Edges, edge => edge.Id == door.Id).Open);
+        var restored = await reconnected.Apply(new { type = "undo" }, token);
+        Assert.False(Assert.Single(restored.Map.Edges, edge => edge.Id == door.Id).Open);
+    }
+
+    [Fact]
     public void CheckAccumulatesForOneTargetThenClearsOnSuccess()
     {
         var room = NewRoom(surge: 1);
@@ -178,7 +210,7 @@ public sealed class InteractActionsTests
     {
         var context = Context(room, batch ?? new RuleBatch("操作"));
         var input = new OperationInput(JsonSerializer.SerializeToElement(payload, Database.Json));
-        new BoardActions(room, room.Board, "p2", input) { Rules = context }.Apply(operation);
+        new BoardActions(room, room.Board, "p2", input, context).Apply(operation);
         return context;
     }
 

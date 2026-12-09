@@ -31,8 +31,7 @@ internal sealed partial class BoardActions
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label);
 
-    internal RuleBatchContext? Rules { private get; init; }
-    private RuleBatchContext InteractionBatch => Rules ?? throw new OperationError("当前操作没有规则批次");
+    private RuleBatchContext InteractionBatch => rules ?? throw new OperationError("当前操作没有规则批次");
 
     internal static void RegisterInteractionHooks(RuleHooks hooks)
     {
@@ -40,7 +39,7 @@ internal sealed partial class BoardActions
         {
             var choices = data!.Value.Deserialize<InteractionSelection[]>(Database.Json)!;
             var selected = choices[int.Parse(option, System.Globalization.CultureInfo.InvariantCulture)];
-            var actions = new BoardActions(context.Room, context.Board, context.Seat, default) { Rules = context };
+            var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
             actions.ResolveInteraction(selected);
         });
 
@@ -48,8 +47,6 @@ internal sealed partial class BoardActions
         CampaignCards.RegisterLifecycleHooks(hooks);
         hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, int.MaxValue, DropChoice, OnFigureDefeated);
     }
-
-    internal static bool NeedsInteractionBatch(string type) => type is "interact" or "token.pickup" or "token.drop" or ClaimSupply;
 
     private string LegacyClaimSupply()
     {
