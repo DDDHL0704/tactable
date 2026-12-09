@@ -41,6 +41,14 @@ internal sealed class RuleBatchContext
     public StoryEngine? Story { get; }
     public IReadOnlyList<StoryLog> Logs => logs;
 
+    public bool DeferStatusDeployment(StatusDeploymentOrder order)
+    {
+        if (batch.Queue.Count == 0)
+            return false;
+        batch.PendingDeployment = order;
+        return true;
+    }
+
     public void DeferAfterAttackAction(string triggerKey, JsonElement data) =>
         batch.AfterAttackAction = new(RuleTiming.AfterAction, triggerKey, data);
 
@@ -114,7 +122,23 @@ internal sealed class RuleBatchContext
                 if (previous is not null && Story!.AfterHook(previous, hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }
-        } while (batch.Choice is null && (Story?.AfterRules() == true || EnqueueAfterAttackAction()));
+        } while (batch.Choice is null && (CompleteStatusDeployment() || Story?.AfterRules() == true || EnqueueAfterAttackAction()));
+    }
+
+    private bool CompleteStatusDeployment()
+    {
+        if (batch.PendingDeployment is not { } order)
+            return false;
+
+        batch.PendingDeployment = null;
+        if (Story?.IsEnded == true)
+            return false;
+
+        var previous = Story?.CaptureHookState();
+        BoardActions.FinishStatusDeployment(this, order);
+        if (previous is not null)
+            Story!.AfterHook(previous, timing: null, canRunEvents: true);
+        return true;
     }
 
     private bool EnqueueAfterAttackAction()

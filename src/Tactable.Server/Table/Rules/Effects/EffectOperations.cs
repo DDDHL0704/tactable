@@ -130,7 +130,10 @@ internal sealed partial class EffectExecution
 
     private void ModifyCost()
     {
-        if (Target() is not { } target)
+        var target = state.Trigger.Timing == RuleTiming.DeployCost && Step.DefaultTarget is null
+            && Definition.Target is null && Step.Operation.Arguments?.ContainsKey("target") != true
+            ? FindTarget(Reference("deploy.figure")) : Target();
+        if (target is null)
             return;
         var limit = Number("limit");
         Output("modifyCost", ("costKind", ArgText("costKind")), ("targetId", target.Id),

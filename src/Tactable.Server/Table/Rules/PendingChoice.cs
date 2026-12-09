@@ -18,6 +18,7 @@ internal sealed record RuleBatch(string Id)
     public PendingChoice? Choice { get; set; }
     public List<QueuedRuleHook> Queue { get; init; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
+    public StatusDeploymentOrder? PendingDeployment { get; set; }
     public RuleTrigger? AfterAttackAction { get; set; }
     public List<EffectOutput> EffectOutputs { get; init; } = [];
     public bool RoundEndPending { get; set; }

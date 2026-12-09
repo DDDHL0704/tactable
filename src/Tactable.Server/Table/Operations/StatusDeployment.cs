@@ -2,19 +2,42 @@ using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
+
+internal sealed record StatusDeploymentOrder(string GroupId, bool Reinforce, JsonElement Cells, string? RegionId)
+{
+    public string CostKind => Reinforce ? "reinforce" : "deploy";
+}
 
 internal sealed partial class BoardActions
 {
     private string DeployInStatus(bool reinforce)
     {
+        var order = new StatusDeploymentOrder(input.Text("groupId"), reinforce,
+            input.Property(reinforce ? "cell" : "cells"), input.OptionalText("regionId"));
+        if (order.Cells.ValueKind == JsonValueKind.Undefined)
+            order = order with { Cells = JsonSerializer.SerializeToElement<object?>(null) };
+        return DeployInStatus(order, finish: false);
+    }
+
+    internal static void FinishStatusDeployment(RuleBatchContext rules, StatusDeploymentOrder order)
+    {
+        var actions = new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules);
+        rules.Log($"status.{order.CostKind}", actions.DeployInStatus(order, finish: true));
+    }
+
+    private string DeployInStatus(StatusDeploymentOrder order, bool finish)
+    {
+        var reinforce = order.Reinforce;
         if (room.Mode != "campaign" || board.Phase != BoardState.StatusPhase)
             throw new OperationError("只能在战役的状态阶段部署或增援");
         if (seat != "p1")
             throw new OperationError("仅指挥官方可以部署或增援");
 
-        var group = board.Groups[GroupIndex(input.Text("groupId"))];
+        var group = board.Groups[GroupIndex(order.GroupId)];
         var unit = Find(room.Package.Units, group.UnitDefId, definition => definition.Id, "单位");
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
         var (canDeploy, canReinforce) = StatusDeployment.Options(board, room.Package, group, unit, figures);
@@ -23,15 +46,32 @@ internal sealed partial class BoardActions
         if (!reinforce && !canDeploy)
             throw new OperationError("这个部署组当前不能部署");
 
-        var cost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
+        FigureView[] placing = reinforce ? [figures.First(figure => figure.Defeated)] : figures;
+        var baseCost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
+        var triggerKey = $"{order.CostKind}:{group.Id}";
+        var targetId = placing[0].Id;
+        if (!finish && rules is not null)
+        {
+            EffectRuntime.Enqueue(rules, RuleTiming.DeployCost, triggerKey, new(Seat: seat, FigureId: targetId,
+                Values: EffectRuntime.Fields(("deploy.figure", targetId), ("deploy.groupId", group.Id),
+                    ("deploy.costKind", order.CostKind), ("deploy.baseCost", baseCost))));
+            if (rules.DeferStatusDeployment(order))
+                return $"{(reinforce ? "准备增援" : "准备部署")} {group.Label}，进入费用窗口";
+        }
+
+        var delta = finish ? EffectRuntime.TakeOutputs(rules!, triggerKey)
+            .Where(output => output.Type == "modifyCost"
+                && EffectRuntime.Text(output.Arguments["targetId"]) == targetId
+                && EffectRuntime.Text(output.Arguments["costKind"]) == order.CostKind)
+            .Sum(output => (long)output.Arguments["delta"].GetInt32()) : 0;
+        var cost = Math.Max(0, baseCost + delta);
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         var threat = board.Trackers[index];
         if (cost > threat.Value)
             throw new OperationError($"威胁值不足，需要 {cost}，当前 {threat.Value}");
 
-        FigureView[] placing = reinforce ? [figures.First(figure => figure.Defeated)] : figures;
-        var requested = input.Property(reinforce ? "cell" : "cells");
-        var regionId = input.OptionalText("regionId");
+        var requested = order.Cells;
+        var regionId = order.RegionId;
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             PlaceStatusFigures(placing, DeploymentCells(regionId), automatic: true);
         else
