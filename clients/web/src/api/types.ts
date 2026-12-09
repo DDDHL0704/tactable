@@ -167,8 +167,12 @@ export type Group = {
   /** 战役里已登记的英雄组才有，对应存档里的英雄。 */
   heroId?: string;
 };
-/** 正在激活的部署组，双方都能看到；没有时省略或为 null。 */
-export type Activation = { groupId: string; seat: Seat; actionsLeft: number };
+/**
+ * 正在激活的部署组，双方都能看到；没有时省略或为 null。
+ * 组里每个棋子各做 2 个行动，一个做完再换下一个：figureId 是正在行动的棋子（组里暂时没有能行动的棋子时为 null），
+ * actionsLeft 是它剩下的行动，doneFigureIds 是这次激活里已经行动完的棋子。旧服务器没有这两个字段，按整组算。
+ */
+export type Activation = { groupId: string; seat: Seat; actionsLeft: number; figureId?: string | null; doneFigureIds?: string[] };
 export type Figure = {
   id: string;
   groupId: string;
