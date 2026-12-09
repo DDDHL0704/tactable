@@ -16,6 +16,7 @@ public sealed class CampaignAgendaTests
         await game.Setup();
         var adjusted = await game.Change(game.OfficerHttp, "adjust", new
         {
+            reason = "补记已发放的卡牌",
             addCards = new[] { new { cardDefId = "secret-agenda" }, new { cardDefId = "deployment-award" } }
         });
         var secretId = OwnedId(adjusted, "secret-agenda");
@@ -134,6 +135,7 @@ public sealed class CampaignAgendaTests
 
         var manuallyAdded = await game.Change(game.OfficerHttp, "adjust", new
         {
+            reason = "补记已发放的卡牌",
             addCards = new[] { new { cardDefId = "side-agenda" } }
         });
         var sideId = OwnedId(manuallyAdded, "side-agenda");
