@@ -1775,7 +1775,8 @@ function Inspector(p: {
         )}
         <div className="actions">
           {canStart && (
-            <button className="primary" title="这一组开始激活，这个棋子先行动，有 2 个行动" onClick={() => void p.run({ type: "activation.start", groupId: group.id, ...(figure.x !== null && !figure.defeated ? { figureId: figure.id } : {}) })}>
+            // 状态条上已有主按钮，这里是次按钮：同屏只留一个信号黄。
+            <button title="这一组开始激活，这个棋子先行动，有 2 个行动" onClick={() => void p.run({ type: "activation.start", groupId: group.id, ...(figure.x !== null && !figure.defeated ? { figureId: figure.id } : {}) })}>
               开始激活
             </button>
           )}

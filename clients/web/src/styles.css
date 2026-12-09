@@ -1,47 +1,56 @@
 :root {
+  /* 视觉方向“战地终端”：不透明的涂装金属面板、硬边；信号黄只给“现在该你做的那一步”。
+     阵营色由故事书运行时覆盖 --p1/--p2（见 useSeatPalette），这里的红、蓝是遭遇战的座位色。 */
   --supply: #c9963b;
-  --bg: #11151b;
-  --panel: #11151b;
-  --panel-2: #192029;
-  --panel-3: #212a35;
-  --line: #1e2630;
-  --line-2: #2a3441;
-  --text: #e9edf2;
-  --text-2: #aeb8c5;
-  --muted: #727e8e;
-  --accent: #d8b169;
-  --accent-ink: #1f1806;
-  --danger: #d65a4f;
-  --ok: #3fae7a;
+  --well: #0d0f11;
+  --bg: #15181b;
+  --panel: #15181b;
+  --panel-2: #1d2125;
+  --panel-3: #272c31;
+  --line: #0a0b0d;
+  --line-2: #3a4047;
+  --text: #e8e3d5;
+  --text-2: #a8a69c;
+  --muted: #74767a;
+  --accent: #f2c230;
+  --accent-ink: #15130a;
+  --accent-edge: #b88f14;
+  --danger: #ff4f45;
+  --ok: #7cc254;
   --p1: #e3625b;
   --p1-soft: rgba(227, 98, 91, 0.12);
   --p2: #5b95ec;
   --p2-soft: rgba(91, 149, 236, 0.12);
-  --hp-high: #5fc98b;
-  --hp-mid: #e8b14a;
-  --hp-low: #e0574f;
+  --hp-high: #7cc254;
+  --hp-mid: #e3b33a;
+  --hp-low: #ff4f45;
+  --reach: 143, 208, 200;
   --door: #d08c3a;
   --blocking-edge: #d9a43c;
-  --font-num: "DIN Alternate", "Bahnschrift", "DIN Condensed", -apple-system, BlinkMacSystemFont, sans-serif;
+  /* 数字用窄体（生命、行动数、回合、价格）；标题用仓库自带的 Tactable Display（得意黑子集）；正文用系统中文字体。 */
+  --font-num: "Saira Condensed", "DIN Alternate", "Bahnschrift", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
-  /* 房间名、座位名、单位名这类标题用的字体。 */
-  --font-display: "Avenir Next", "Segoe UI Variable Display", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  /* 两侧栏和顶栏跟页面同色、不描边，只有地图是亮处；层次靠 panel-2/3 和留白。 */
-  --well: #0c1015;
-  --btn-bg: #1a212a;
-  --primary-bg: #d8b169;
-  --primary-line: #d8b169;
-  --card-top: #232d39;
-  --card-base: #161d26;
-  --card-line: #2a3542;
-  --float-bg: rgba(22, 28, 36, 0.95);
-  --float-line: #27313e;
-  --float-shadow: 0 18px 44px rgba(2, 5, 9, 0.6);
-  --modal-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-  --board-bg: radial-gradient(ellipse 65% 60% at 50% 46%, #1d2733 0%, #121920 60%, #0b0f14 100%);
+  --font-display: "Tactable Display", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --btn-bg: #272c31;
+  --primary-bg: #f2c230;
+  --primary-line: #f2c230;
+  --card-top: #272c31;
+  --card-base: #1d2125;
+  --card-line: #3a4047;
+  --float-bg: #1d2125;
+  --float-line: #3a4047;
+  /* 金属板的厚度：上沿一道亮边、下沿一道暗边，外面一圈缝线；不用大模糊阴影。 */
+  --plate: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.5), 0 0 0 1px #0a0b0d;
+  --float-shadow: var(--plate), 0 10px 24px rgba(0, 0, 0, 0.45);
+  --modal-shadow: 0 0 0 1px #0a0b0d, 0 20px 50px rgba(0, 0, 0, 0.6);
+  /* 地图外的桌面：细网格加中间稍亮。 */
+  --board-bg: linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 48px 48px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 48px 48px,
+    radial-gradient(ellipse 70% 60% at 50% 46%, #1b1f23 0%, #0d0f11 72%);
   --board-shade: inset 0 0 0 1px rgba(255, 255, 255, 0.035);
-  --radius: 8px;
-  --radius-l: 14px;
+  --radius: 2px;
+  --radius-l: 4px;
   color-scheme: dark;
 }
 
@@ -85,8 +94,8 @@ select {
 
 button {
   background: var(--btn-bg);
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
   padding: 4px 11px;
   cursor: pointer;
   white-space: nowrap;
@@ -106,10 +115,23 @@ button.primary {
   font-weight: 650;
 }
 button.primary:hover:not(:disabled) {
-  background: #e3c07f;
+  background: #f6cf55;
 }
+/* 主按钮按下时下沉 1px，下沿的厚度消失。 */
+button.primary:not(:disabled) {
+  box-shadow: inset 0 -2px 0 var(--accent-edge);
+}
+button.primary:active:not(:disabled) {
+  box-shadow: none;
+  transform: translateY(1px);
+}
+/* 危险操作：淡红底、左边一条红黑斜纹。 */
 button.danger {
-  color: #ff8a7f;
+  color: #ff8a80;
+  border-color: rgba(255, 79, 69, 0.6);
+  padding-left: 14px;
+  background: linear-gradient(90deg, transparent 4px, rgba(255, 79, 69, 0.12) 4px),
+    repeating-linear-gradient(-45deg, var(--danger) 0 4px, var(--accent-ink) 4px 8px) left / 4px 100% no-repeat;
 }
 button.on {
   border-color: var(--accent);
@@ -147,7 +169,7 @@ input,
 select {
   background: var(--panel-2);
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 7px 10px;
 }
 
@@ -221,7 +243,7 @@ select {
   gap: 10px;
   padding: 12px 14px;
   text-align: left;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--panel-2);
 }
 .room .seats {
@@ -232,7 +254,7 @@ select {
 .seat {
   font-size: 12px;
   padding: 1px 9px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   color: var(--muted);
   border: 1px solid var(--line);
 }
@@ -375,7 +397,7 @@ select {
   transform: translate(-50%, -50%);
   z-index: 50;
   padding: 8px 16px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--panel-2);
   border: 1px solid var(--line-2);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
@@ -416,7 +438,7 @@ select {
 .initiative {
   font-size: 12px;
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   color: var(--seat);
   background: var(--seat-soft);
 }
@@ -558,7 +580,7 @@ select {
   grid-template-columns: 48px 1fr;
   gap: 8px;
   padding: 8px 10px 8px 6px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   transition: background 0.12s, opacity 0.2s, filter 0.2s;
 }
 .unit-card:hover {
@@ -576,7 +598,7 @@ select {
   justify-self: center;
   width: 36px;
   height: 48px;
-  border-radius: 5px;
+  border-radius: var(--radius);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.35);
   transition: transform 0.25s ease;
 }
@@ -589,7 +611,7 @@ select {
   }
 }
 .unit-art {
-  border-radius: 10px;
+  border-radius: var(--radius);
   overflow: hidden;
   display: grid;
   place-items: center;
@@ -612,7 +634,7 @@ select {
   width: 68px;
   height: 68px;
   font-size: 30px;
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 .unit-body {
   min-width: 0;
@@ -696,7 +718,7 @@ select {
   text-align: center;
   background: var(--panel-2);
   border-color: transparent;
-  border-radius: 5px;
+  border-radius: var(--radius);
 }
 .chip-hp {
   display: block;
@@ -876,7 +898,7 @@ select {
 /* 场上的牌放在一块浅色底上，弃牌堆压暗，和手牌一眼分开。 */
 .card-row.play {
   padding: 6px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--seat-soft);
   border: 1px dashed color-mix(in srgb, var(--seat) 50%, transparent);
 }
@@ -923,7 +945,7 @@ select {
 }
 .card-row.discard {
   padding: 6px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--well);
 }
 .card-row.discard .mini-card:not(:hover) {
@@ -933,7 +955,7 @@ select {
   position: relative;
   aspect-ratio: 5 / 7;
   padding: 18px 6px 6px;
-  border-radius: 7px;
+  border-radius: var(--radius);
   overflow: hidden;
   background: linear-gradient(170deg, var(--card-top) 0%, var(--card-base) 60%, color-mix(in srgb, var(--seat) 25%, var(--card-base)));
   border: 1px solid var(--card-line);
@@ -1098,11 +1120,11 @@ select {
 }
 .card-peek {
   padding: 30px 14px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7);
 }
 .unit-peek {
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   overflow: hidden;
   border: 1px solid var(--float-line);
   border-top: 3px solid var(--seat);
@@ -1115,7 +1137,7 @@ select {
 }
 .peek-zh {
   padding: 10px 12px 11px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--float-bg);
   border: 1px solid var(--float-line);
   box-shadow: var(--float-shadow);
@@ -1174,7 +1196,7 @@ select {
   max-height: calc(100vh - 60px);
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  border-radius: 14px;
+  border-radius: var(--radius-l);
   background: var(--panel);
   border: 1px solid var(--line-2);
   border-top: 3px solid var(--seat);
@@ -1214,7 +1236,7 @@ select {
   min-width: 24px;
   height: 24px;
   padding: 0 6px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   font: 700 13px/1 var(--font-num);
   color: #fff;
   background: var(--seat);
@@ -1254,7 +1276,7 @@ select {
   align-items: center;
   gap: 5px;
   padding: 3px 6px 3px 9px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--well);
   border: 1px solid var(--line);
 }
@@ -1311,7 +1333,7 @@ button.initiative:hover {
   transform: translateX(-50%);
   z-index: 5;
   padding: 10px 26px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   font-size: 18px;
   font-weight: 700;
   color: #fff;
@@ -1378,7 +1400,7 @@ button.initiative:hover {
   overflow: hidden;
   background: var(--board-bg);
   box-shadow: var(--board-shade);
-  border-radius: 14px;
+  border-radius: var(--radius-l);
 }
 .map {
   position: absolute;
@@ -1509,16 +1531,16 @@ button.initiative:hover {
 
 /* 移动范围 */
 .reach {
-  fill: rgba(232, 177, 74, 0.2);
-  stroke: rgba(232, 177, 74, 0.8);
+  fill: rgba(var(--reach), 0.18);
+  stroke: rgba(var(--reach), 0.65);
   stroke-width: 1.5;
 }
 .reach.pass {
-  fill: rgba(232, 177, 74, 0.07);
+  fill: rgba(var(--reach), 0.07);
   stroke-dasharray: 3 3;
 }
 .reach-cost {
-  fill: #ffd27a;
+  fill: #cfeee9;
   font: 700 11px var(--font-num);
   text-anchor: end;
   paint-order: stroke;
@@ -1747,7 +1769,7 @@ button.initiative:hover {
   grid-template-columns: 68px 1fr;
   gap: 12px;
   align-items: start;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--float-bg);
   border: 1px solid var(--float-line);
   border-top: 3px solid var(--seat);
@@ -1821,7 +1843,7 @@ button.initiative:hover {
 .cond {
   font-size: 12px;
   padding: 1px 9px;
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: transparent;
   border-color: var(--line-2);
   color: var(--muted);
@@ -1908,7 +1930,7 @@ button.initiative:hover {
   width: max-content;
   max-width: calc(100% - 24px);
   padding: 8px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--danger);
   color: #fff;
   cursor: pointer;
@@ -1939,7 +1961,7 @@ button.initiative:hover {
   display: grid;
   gap: 8px;
   padding: 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--float-bg);
   border: 1px solid var(--float-line);
   box-shadow: var(--float-shadow);
@@ -1986,7 +2008,7 @@ button.initiative:hover {
   gap: 5px;
   align-items: center;
   padding: 6px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: rgba(0, 0, 0, 0.22);
 }
 .roll-pool.defense {
@@ -2008,7 +2030,7 @@ button.initiative:hover {
   min-width: 38px;
   height: 38px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   display: grid;
   place-items: center;
   background: linear-gradient(160deg, color-mix(in srgb, var(--die) 92%, #fff), color-mix(in srgb, var(--die) 70%, #000));
@@ -2056,7 +2078,7 @@ button.initiative:hover {
   position: absolute;
   inset: 0;
   display: none;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: rgba(0, 0, 0, 0.6);
 }
 .die-face:hover .die-tools {
@@ -2093,7 +2115,7 @@ button.initiative:hover {
   flex-direction: column;
   gap: 4px;
   padding: 6px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--panel-2);
   border: 1px solid var(--line-2);
   box-shadow: var(--float-shadow);
@@ -2202,7 +2224,7 @@ button.initiative:hover {
   justify-self: end;
   font-size: 12px;
   padding: 1px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   color: #8fe0b0;
   background: rgba(63, 174, 122, 0.15);
 }
@@ -2302,7 +2324,7 @@ button.initiative:hover {
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 14px;
-  border-radius: 16px;
+  border-radius: var(--radius-l);
   background: rgba(232, 177, 74, 0.92);
   color: var(--accent-ink);
   font-weight: 600;
@@ -2344,7 +2366,7 @@ button.initiative:hover {
   display: grid;
   gap: 4px;
   padding: 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--float-bg);
   border: 1px solid var(--float-line);
   box-shadow: var(--float-shadow);
@@ -2397,7 +2419,7 @@ a.button {
   display: inline-flex;
   align-items: center;
   padding: 4px 11px;
-  border-radius: 7px;
+  border-radius: var(--radius);
   border: 1px solid var(--line-2);
   color: inherit;
   text-decoration: none;
@@ -2456,7 +2478,7 @@ a.button.primary {
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--panel);
   border: 1px solid var(--line);
 }
@@ -2466,7 +2488,7 @@ a.button.primary {
   justify-items: start;
   gap: 10px;
   padding: 18px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--panel);
   border: 1px solid var(--line);
 }
@@ -2497,7 +2519,7 @@ a.button.primary {
   gap: 10px;
   margin: 0 0 10px;
   padding: 6px 6px 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   font-size: 13px;
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, transparent);
@@ -2512,7 +2534,7 @@ a.button.primary {
 }
 .cp-side {
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--panel);
   border: 1px solid var(--line);
   border-top: 3px solid var(--seat);
@@ -2534,7 +2556,7 @@ a.button.primary {
 }
 .cp-history li {
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--panel);
   border: 1px solid var(--line);
   display: grid;
@@ -2570,7 +2592,7 @@ a.button.primary {
 .cp-tag {
   font-size: 11px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--line-2);
   color: var(--muted);
 }
@@ -2585,7 +2607,7 @@ a.button.primary {
   display: grid;
   gap: 10px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--panel);
   border: 1px solid var(--line);
 }
@@ -2639,7 +2661,7 @@ a.button.primary {
   padding: 10px 12px;
   text-align: left;
   white-space: normal;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--panel-2);
   border: 1px solid var(--line-2);
 }
@@ -2696,7 +2718,7 @@ a.button.primary {
   align-content: start;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--panel-2);
 }
 .prep-offer h4 {
@@ -2837,7 +2859,7 @@ a.button.primary {
   gap: 4px;
   min-height: 24px;
   padding: 1px 4px 1px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 12px;
   background: var(--panel-2);
   border: 1px solid var(--line-2);
@@ -2972,7 +2994,7 @@ a.button.primary {
   display: grid;
   gap: 12px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-l);
   background: var(--bg);
   border: 1px solid var(--line-2);
   box-shadow: var(--modal-shadow);
@@ -2997,7 +3019,7 @@ a.button.primary {
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   font-size: 13px;
   background: var(--panel-2);
   border-left: 3px solid var(--seat);
@@ -3029,7 +3051,7 @@ a.button.primary {
   transform: translateX(-50%);
   z-index: 5;
   padding: 8px 20px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   font-weight: 600;
   color: var(--text);
   text-decoration: none;
@@ -3070,7 +3092,7 @@ a.button.primary {
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--panel-2);
   border: 1px solid var(--line-2);
   cursor: pointer;
@@ -3086,7 +3108,7 @@ a.button.primary {
   display: grid;
   place-items: center;
   overflow: hidden;
-  border-radius: 7px;
+  border-radius: var(--radius);
   font-weight: 700;
   background: color-mix(in srgb, var(--seat) 45%, var(--card-base));
 }
@@ -3135,7 +3157,7 @@ a.button.primary {
   gap: 6px;
   padding: 5px 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius);
   background: none;
   color: var(--muted);
   font-size: 13px;
@@ -3157,7 +3179,7 @@ a.button.primary {
 .pb-decks b {
   min-width: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   background: var(--seat);
   color: #fff;
   font-size: 11px;
@@ -3221,7 +3243,7 @@ a.button.primary {
   align-items: center;
   gap: 6px 16px;
   padding: 7px 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--float-bg);
   border: 1px solid var(--float-line);
   box-shadow: var(--float-shadow);
@@ -3499,7 +3521,7 @@ button:disabled .deploy-cost {
   max-height: 70vh;
   overflow: auto;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   background: var(--float-bg);
   border: 1px solid var(--float-line);
   box-shadow: var(--float-shadow);
@@ -3597,4 +3619,107 @@ button:disabled .deploy-cost {
 /* 有正在结算的掷骰时，掷骰是“现在要做的事”：先把棋子详情让开，结算完再回来。 */
 .board-dock:has(.roll-actions) > .inspector {
   display: none;
+}
+
+/* ---- 战地终端的组件皮肤 ----
+ * 面板不透明、硬边；左边一根阵营色识别线代替彩色描边；“现在”栏是一块与地图同宽的厚面板，
+ * 左边竖条：轮到你是信号黄，你在等就是灰的。 */
+.topbar {
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.seat-area {
+  background: var(--bg);
+}
+.seat-area.far {
+  box-shadow: inset 0 -2px 0 var(--seat);
+}
+.seat-area.near {
+  box-shadow: inset 0 2px 0 var(--seat);
+}
+.unit-card {
+  box-shadow: var(--plate), inset 3px 0 0 var(--seat);
+}
+.status-hud {
+  left: 14px;
+  right: 14px;
+  width: auto;
+  justify-content: flex-start;
+  min-height: 52px;
+  padding: 6px 16px 6px 20px;
+  border: 0;
+  background: var(--panel-2);
+  box-shadow: var(--plate), inset 6px 0 0 var(--line-2), 0 8px 20px rgba(0, 0, 0, 0.45);
+  backdrop-filter: none;
+}
+.status-hud:has(.hud-pick),
+.status-hud:has(.hud-act) {
+  box-shadow: var(--plate), inset 6px 0 0 var(--accent), inset 0 2px 0 var(--accent), 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.status-hud:has(.hud-turn.wait),
+.status-hud:has(.hud-active:not(:has(.hud-act))) {
+  background: var(--bg);
+}
+.hud-round {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--text-2);
+}
+.hud-round b {
+  font: 700 26px/1 var(--font-num);
+  color: var(--text);
+}
+.hud-phase {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.hud-turn,
+.hud-active {
+  font: 400 21px/1.2 var(--font-display);
+  letter-spacing: 0.02em;
+}
+.hud-turn.wait {
+  font: 500 15px var(--font-ui);
+  color: var(--text-2);
+}
+.act-left {
+  font: 600 15px var(--font-num);
+}
+.pip {
+  border-radius: var(--radius);
+}
+.hud-pick,
+.hud-act {
+  padding: 6px 16px;
+  font: 600 14px var(--font-ui);
+  background: var(--panel-3);
+  border-color: var(--line-2);
+}
+/* 轮到你时，第一组是主按钮：同屏只有一个信号黄。 */
+.hud-pick:first-of-type {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 -2px 0 var(--accent-edge);
+}
+.hud-values b {
+  font: 700 18px var(--font-num);
+}
+.inspector,
+.roll-card,
+.dice-panel {
+  border: 0;
+  background: var(--panel-2);
+  box-shadow: var(--float-shadow), inset 3px 0 0 var(--seat);
+  backdrop-filter: none;
+}
+.hp-control b {
+  font: 700 28px/1 var(--font-num);
+}
+.verdict {
+  font: 400 24px/1.2 var(--font-display);
+}
+.log-box .log {
+  font-size: 13px;
 }
