@@ -723,6 +723,18 @@ select {
   border-color: var(--accent);
   color: var(--accent);
 }
+/* 按棋子激活：正在行动的亮座位色，这次行动完的变暗，还没轮到的（自己的）虚线框，点了换它行动。 */
+.chip.acting {
+  color: var(--accent-ink);
+  background: var(--seat);
+  box-shadow: 0 0 8px var(--seat);
+}
+.chip.acted {
+  opacity: 0.45;
+}
+.chip.waiting {
+  border: 1px dashed var(--seat);
+}
 .chip.reserve {
   border-style: dashed;
   color: var(--muted);

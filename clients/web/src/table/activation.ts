@@ -1,4 +1,4 @@
-import type { Figure, Group, TableView, UnitDef } from "../api/types";
+import type { Activation, Figure, Group, TableView, UnitDef } from "../api/types";
 
 /**
  * 激活标记（契约第 8 节）。部署组默认 1 个标记，两名英雄的战役每位英雄 2 个，三名英雄时全队轮转 1 个额外的。
@@ -23,3 +23,20 @@ export const canActivate = (view: TableView, g: Group) => usedOf(g) < tokensOf(g
 
 /** 棋子的生命上限：服务器发了补偿后的就用它，否则用单位定义。 */
 export const maxHealth = (f: Figure, unit: UnitDef | undefined) => f.health ?? unit?.health ?? 0;
+
+/** 服务器按棋子记行动：激活里带 doneFigureIds（figureId 可能为 null）。旧服务器两个都不带，按整组算。 */
+export const perFigure = (a: Activation | null | undefined): a is Activation => a != null && (a.figureId !== undefined || Array.isArray(a.doneFigureIds));
+
+/**
+ * 当前激活组里还能轮到的棋子：在地图上、没被击败、这次还没行动过、也不是正在行动的那个，按组里的顺序。
+ * 不按棋子记的旧服务器返回空。
+ */
+export function nextFigures(view: TableView): Figure[] {
+  const a = view.activation;
+  if (!perFigure(a)) return [];
+  const group = view.groups.find((g) => g.id === a.groupId);
+  const done = new Set(a.doneFigureIds ?? []);
+  return (group?.figureIds ?? [])
+    .map((id) => view.figures.find((f) => f.id === id))
+    .filter((f): f is Figure => Boolean(f) && !f!.defeated && f!.x !== null && !done.has(f!.id) && f!.id !== a.figureId);
+}

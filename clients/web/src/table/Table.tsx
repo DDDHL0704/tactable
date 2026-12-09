@@ -27,7 +27,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type Storybook } from "../campaign/story";
-import { canActivate, groupOnMap, hasActivations, maxHealth, tokensOf, usedOf } from "./activation";
+import { canActivate, groupOnMap, hasActivations, maxHealth, nextFigures, perFigure, tokensOf, usedOf } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
@@ -656,9 +656,33 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
   const unit = group && units.get(group.unitDefId);
   const mine = view.you === act.seat;
   const setActions = (n: number) => void run({ type: "activation.setActions", actionsLeft: n });
+  // 按棋子记行动：写出正在行动的是组里第几个；组里还有没行动的就给“换下一个”。
+  const byFigure = perFigure(act);
+  const current = act.figureId ? view.figures.find((f) => f.id === act.figureId) : undefined;
+  const nexts = nextFigures(view);
+  const done = act.doneFigureIds?.length ?? 0;
+  const total = done + (current ? 1 : 0) + nexts.length;
+  const groupName = unit ? zhName(unit) : (group?.label ?? "?");
+  if (byFigure && !current)
+    return (
+      <span className={`hud-active ${act.seat}`}>
+        正在激活：{groupName}，{nexts.length > 0 ? "选一个棋子行动" : "组里没有能行动的棋子"}
+        {mine && nexts.length > 0 && (
+          <button className="hud-end" title={`让 ${figureName(nexts[0], units)} 先行动`} onClick={() => void run({ type: "activation.figure", figureId: nexts[0].id })}>
+            {figureName(nexts[0], units)}
+          </button>
+        )}
+        {mine && (
+          <button className={nexts.length ? "hud-end" : "primary hud-end"} title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
+            结束激活
+          </button>
+        )}
+      </span>
+    );
   return (
     <span className={`hud-active ${act.seat}`}>
-      正在激活：{unit ? zhName(unit) : (group?.label ?? "?")}，剩 {act.actionsLeft} 个行动
+      正在激活：{current ? figureName(current, units) : groupName}
+      {current && total > 1 && `（本组第 ${done + 1}/${total} 个）`}，剩 {act.actionsLeft} 个行动
       <span className="act-pips">
         {[0, 1].map((i) => {
           const left = i < act.actionsLeft;
@@ -667,14 +691,23 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
               key={i}
               className={left ? "pip on" : "pip"}
               disabled={!mine}
-              title={left ? "用掉一个行动" : "退回一个行动"}
+              title={mine ? (left ? "用掉一个行动" : "退回一个行动") : left ? "还能用的行动" : "用掉的行动"}
               onClick={() => setActions(left ? act.actionsLeft - 1 : act.actionsLeft + 1)}
             />
           );
         })}
       </span>
+      {mine && nexts.length > 0 && (
+        <button
+          className="primary hud-end"
+          title={`${current ? figureName(current, units) : ""}的行动结束（剩下的作废），换 ${figureName(nexts[0], units)}；要换别的棋子就点组卡上它的编号`}
+          onClick={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
+        >
+          换下一个
+        </button>
+      )}
       {mine && (
-        <button className="primary hud-end" title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
+        <button className={nexts.length ? "hud-end" : "primary hud-end"} title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
           结束激活
         </button>
       )}
@@ -912,6 +945,9 @@ function UnitCard(p: {
   const canStart = p.mine && hasActivations(view) && !view.activation && canActivate(view, g);
   // 补偿后的生命上限按棋子发；一组的棋子上限相同，取第一个。
   const first = view.figures.find((f) => f.id === g.figureIds[0]);
+  // 按棋子记行动时：正在行动的、这次已行动完的棋子各有标记；还没轮到的，自己点一下就换它行动。
+  const act = activating && perFigure(view.activation) ? view.activation! : null;
+  const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
   return (
     <li className={`unit-card ${g.owner}${g.activated ? " activated" : ""}${activating ? " activating" : ""}`}>
       <UnitArt unit={unit} seat={g.owner} size="s" peek={p.peek} />
@@ -958,6 +994,9 @@ function UnitCard(p: {
               f.flags.wounded && "wounded",
               f.flags.withdrawn && "withdrawn",
               p.selectedId === id && "selected",
+              act?.figureId === id && "acting",
+              act?.doneFigureIds?.includes(id) && "acted",
+              p.mine && waiting.has(id) && "waiting",
             ]
               .filter(Boolean)
               .join(" ");
@@ -965,8 +1004,20 @@ function UnitCard(p: {
               <button
                 key={id}
                 className={cls}
-                onClick={() => p.onSelect(id)}
-                title={[`${figureNo(f, unit)} 号`, unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`, f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署"].filter(Boolean).join(" · ")}
+                onClick={() => {
+                  if (p.mine && waiting.has(id)) void p.run({ type: "activation.figure", figureId: id });
+                  p.onSelect(id);
+                }}
+                title={[
+                  `${figureNo(f, unit)} 号`,
+                  act?.figureId === id && "正在行动",
+                  act?.doneFigureIds?.includes(id) && "这次已行动",
+                  p.mine && waiting.has(id) && "点一下换它行动",
+                  unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
+                  f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
                 draggable={p.mine && f.x === null && !f.defeated}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/x-figure", id);
@@ -1202,6 +1253,8 @@ function Inspector(p: {
   const group = view.groups.find((g) => g.id === figure.groupId);
   const own = view.you === figure.owner && hasActivations(view) && group;
   const canStart = own && !view.activation && canActivate(view, group);
+  // 自己这一组正在激活、这个棋子还没轮到：可以换它行动。
+  const canSwitch = own && nextFigures(view).some((f) => f.id === figure.id);
   const tokens = group ? tokensOf(group) : 1;
   const setTokens = (n: number) => group && void p.run({ type: "group.setActivationTokens", groupId: group.id, tokens: n });
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
@@ -1310,8 +1363,13 @@ function Inspector(p: {
         )}
         <div className="actions">
           {canStart && (
-            <button className="primary" title="这一组开始行动，有 2 个行动可用" onClick={() => void p.run({ type: "activation.start", groupId: group.id })}>
+            <button className="primary" title="这一组开始激活，这个棋子先行动，有 2 个行动" onClick={() => void p.run({ type: "activation.start", groupId: group.id, ...(figure.x !== null && !figure.defeated ? { figureId: figure.id } : {}) })}>
               开始激活
+            </button>
+          )}
+          {canSwitch && (
+            <button className="primary" title="正在行动的棋子到此为止（剩下的行动作废），换这个棋子行动" onClick={() => void p.run({ type: "activation.figure", figureId: figure.id })}>
+              换它行动
             </button>
           )}
           {p.onAttack && (
