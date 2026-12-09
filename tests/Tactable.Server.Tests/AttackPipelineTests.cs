@@ -28,6 +28,7 @@ public sealed class AttackPipelineTests
         var placed = await carrier.Apply(new { type = "token.place", label = "任务标记", x = 3, y = 1 }, token);
         var marker = Assert.Single(placed.Tokens, item => item.Label == "任务标记");
         await carrier.Apply(new { type = "token.pickup", figureId = transport.Id, tokenId = marker.Id }, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
 
         var selecting = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
         var surges = await attacker.Apply(Choose(selecting, "0"), token);
