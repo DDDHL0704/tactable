@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
 import { faceOf } from "./activation";
+import { hintsFor } from "./conditionHints";
 import { figureName, zhName } from "./labels";
 import { targetName } from "./objects";
 
@@ -387,6 +388,7 @@ function RollCard(p: {
           </span>
         )}
       </header>
+      {r.kind === "attack" && <RollHints roll={r} view={p.view} pkg={p.pkg} units={units} seated={p.seated} run={p.run} />}
       {pools.map((pool) => {
         const list = r.dice.map((d, i) => [d, i] as const).filter(([d]) => d.pool === pool);
         return (
@@ -520,6 +522,33 @@ function RollCard(p: {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 攻防双方身上要顾及的状态：掷骰时提醒骰池和结果的修正（专注加骰、虚弱和隐匿的增减），
+ * 结算后提醒攻击方弃置用掉的状态，坐下的人能一键弃置。只提醒，平台不改骰子和数值。
+ */
+function RollHints(p: { roll: Roll; view: TableView; pkg: ContentPackage; units: Map<string, UnitDef>; seated: boolean; run: Props["run"] }) {
+  const { roll: r, view, pkg, units } = p;
+  const attacker = view.figures.find((f) => f.id === r.attackerFigureId);
+  const target = r.targetFigureId ? view.figures.find((f) => f.id === r.targetFigureId) : undefined;
+  const lines = r.applied
+    ? hintsFor(attacker, "afterAttack", pkg).map((h) => ({ h, f: attacker!, discard: true }))
+    : [...hintsFor(attacker, "attack", pkg).map((h) => ({ h, f: attacker!, discard: false })), ...hintsFor(target, "defend", pkg).map((h) => ({ h, f: target!, discard: false }))];
+  if (!lines.length) return null;
+  return (
+    <ul className="roll-hints">
+      {lines.map(({ h, f, discard }) => (
+        <li key={`${f.id}:${h.condition.id}`}>
+          <i className="cond-dot" style={{ background: h.condition.color }} />
+          <b>{zhName(h.condition)}</b>（{figureName(f, units)}）：{h.text}
+          {discard && p.seated && (
+            <button onClick={() => void p.run({ type: "figure.adjust", figureId: f.id, conditionsRemove: [h.condition.id] })}>弃置</button>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
