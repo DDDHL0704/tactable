@@ -99,17 +99,29 @@ public sealed class HeroActivationTests
             return;
 
         var groupId = groups[0].Id;
+        const string firstHeroZone = "p2-hero-scout";
+        const string secondHeroZone = "p2-hero-hero-2";
+        await Exhaust(officer, initial, "p1-play");
+        await Exhaust(hero, initial, firstHeroZone);
+        await Exhaust(hero, initial, secondHeroZone);
         await hero.Apply(new { type = "group.setActivated", groupId, activated = true }, token);
+        var activated = await hero.Apply(new { type = "activation.start", groupId }, token);
+        Assert.False(CardIn(activated, firstHeroZone).Exhausted);
+        Assert.True(CardIn(activated, secondHeroZone).Exhausted);
+        Assert.True(CardIn(activated, "p1-play").Exhausted);
+        var beforeActivation = await hero.Apply(new { type = "undo" }, token);
+        Assert.True(CardIn(beforeActivation, firstHeroZone).Exhausted);
+        Assert.Null(beforeActivation.Activation);
+
         await hero.Apply(new { type = "activation.start", groupId }, token);
-        var second = await officer.Apply(new { type = "round.end" }, token);
-        Assert.Null(second.Activation);
-        Assert.All(second.Groups, group =>
-        {
-            Assert.False(group.Activated);
-            Assert.Equal(0, group.ActivationsUsed);
-            Assert.Equal(group.Id == groups[1].Id ? 2 : 1, group.ActivationTokens);
-        });
-        Assert.Contains(second.Log, entry => entry.Seq == second.Seq && entry.Text.Contains("额外激活标记交给"));
+        await Exhaust(hero, initial, firstHeroZone);
+        var status = await officer.Apply(new { type = "round.end" }, token);
+        Assert.Null(status.Activation);
+        Assert.All(status.Groups, group => Assert.Equal(0, group.ActivationsUsed));
+        Assert.Equal(groupId, Assert.Single(status.Groups, group => group.ActivationTokens == 2).Id);
+        Assert.False(CardIn(status, "p1-play").Exhausted);
+        Assert.True(CardIn(status, firstHeroZone).Exhausted);
+        Assert.True(CardIn(status, secondHeroZone).Exhausted);
 
         var undone = await hero.Apply(new { type = "undo" }, token);
         Assert.NotNull(undone.Activation);
@@ -117,15 +129,35 @@ public sealed class HeroActivationTests
         Assert.Equal("p2", undone.Activation.Seat);
         Assert.Equal(2, undone.Activation.ActionsLeft);
         Assert.Empty(undone.Activation.DoneFigureIds);
+        Assert.True(CardIn(undone, "p1-play").Exhausted);
         var restored = undone.Groups.Single(group => group.Id == groupId);
         Assert.Equal(2, restored.ActivationTokens);
         Assert.Equal(1, restored.ActivationsUsed);
 
-        await officer.Apply(new { type = "round.end" }, token);
-        var third = await officer.Apply(new { type = "round.end" }, token);
+        var second = await NextRound();
+        Assert.All(second.Groups, group =>
+        {
+            Assert.False(group.Activated);
+            Assert.Equal(group.Id == groups[1].Id ? 2 : 1, group.ActivationTokens);
+        });
+        Assert.Contains(second.Log, entry => entry.Seq == second.Seq && entry.Text.Contains("额外激活标记交给"));
+        var third = await NextRound();
         Assert.Equal(groups[2].Id, Assert.Single(third.Groups, group => group.ActivationTokens == 2).Id);
-        var wrap = await officer.Apply(new { type = "round.end" }, token);
+        var wrap = await NextRound();
         Assert.Equal(groupId, Assert.Single(wrap.Groups, group => group.ActivationTokens == 2).Id);
+
+        CardView CardIn(TableView view, string zoneId) =>
+            Assert.Single(view.Zones.Single(zone => zone.Id == zoneId).Cards,
+                card => card.DefId == (zoneId == "p1-play" ? "class-start" : "hero-start"));
+
+        Task<TableView> Exhaust(TableSession player, TableView view, string zoneId) =>
+            player.Apply(new { type = "card.setExhausted", cardId = CardIn(view, zoneId).Id, exhausted = true }, token);
+
+        async Task<TableView> NextRound()
+        {
+            await officer.Apply(new { type = "round.end" }, token);
+            return await officer.Apply(new { type = "round.statusDone" }, token);
+        }
     }
 
     [Fact]

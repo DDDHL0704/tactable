@@ -17,6 +17,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "activation.end" => EndActivation(),
         "figure.move" => MoveFigure(),
         "figure.adjust" => AdjustFigure(),
+        "figure.strain" => ChangeStrain(),
+        "figure.rest" => ChangeStrain(rest: true),
         "figure.defeat" => DefeatFigure(true),
         "figure.restore" => DefeatFigure(false),
         "token.place" => PlaceToken(),
@@ -37,7 +39,6 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "tracker.adjust" => ChangeTracker("调整"),
         "tracker.remove" => ChangeTracker("移除"),
         "initiative.set" => SetInitiative(),
-        "round.end" => EndRound(),
         "dice.roll" => CreateRoll(false),
         "attack.roll" => CreateRoll(true),
         "roll.reroll" => Reroll(),
@@ -298,8 +299,6 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         board.Trackers[index] = tracker with { Value = value };
         return $"{verb}计数器 {tracker.Name}，{tracker.Value} → {value}";
     }
-
-    private string EndRound() => ModePreset.EndRound(board, room.Mode, room.Seats);
 
     private string SetInitiative()
     {

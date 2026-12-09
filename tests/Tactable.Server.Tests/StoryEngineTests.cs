@@ -30,7 +30,7 @@ public sealed class StoryEngineTests
               {"id":"uncover","name":"补给到达","when":{"type":"event","eventId":"open","timing":"now"},
                 "actions":[{"type":"token.flip","ref":"crate"}]},
               {"id":"end","name":"补给齐全","when":{"type":"all","conditions":[
-                {"type":"round","timing":"end","rounds":[2]},{"type":"tracker","id":"threat","op":"eq","value":4}]},
+                {"type":"round","timing":"end","rounds":[2]},{"type":"tracker","id":"threat","op":"eq","value":3}]},
                 "actions":[{"type":"mission.end","resultId":"done"}]}
             ]
             """);
@@ -47,21 +47,36 @@ public sealed class StoryEngineTests
         Assert.Equal(3, first.Trackers.Single(item => item.Id == "threat-level").Value);
         Assert.Equal("暗面标记", first.Tokens[0].Label);
 
-        var ended = await hero.Apply(new { type = "round.end" }, token);
+        await using var officer = new TableSession(app);
+        await officer.Join(roomId, "守卫", "p1", token);
+        var status = await hero.Apply(new { type = "round.end" }, token);
+        Assert.Equal(2, status.Round);
+        Assert.Equal("status", status.Phase);
+        Assert.Null(status.Story?.Result);
+        Assert.Equal(4, status.Trackers.Single(item => item.Id == "threat").Value);
+        Assert.True(status.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Single(status.Groups, group => group.Owner == "p1");
+        Assert.Equal(new int?[] { 1, 2, 3 }, status.Figures.Where(figure => figure.Owner == "p1").Select(figure => figure.X));
+        Assert.True(status.Tokens[0].FaceUp);
+        var deployed = await officer.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = -1 }, token);
+        Assert.Null(deployed.Story?.Result);
+        var ended = await officer.Apply(new { type = "round.statusDone" }, token);
         Assert.Equal(2, ended.Round);
-        Assert.Equal(4, ended.Trackers.Single(item => item.Id == "threat").Value);
-        Assert.True(ended.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
-        Assert.Single(ended.Groups, group => group.Owner == "p1");
-        Assert.Equal(new int?[] { 1, 2, 3 }, ended.Figures.Where(figure => figure.Owner == "p1").Select(figure => figure.X));
-        Assert.True(ended.Tokens[0].FaceUp);
+        Assert.Equal("done", ended.Story?.Result?.Id);
         Assert.Contains(ended.Log, entry => entry.Seq == ended.Seq && entry.Text.Contains("任务结束"));
         Assert.False((await hero.Do(new { type = "round.end" }, token)).Ok);
+        var reopened = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal("status", reopened.Phase);
+        Assert.Null(reopened.Story?.Result);
+        Assert.Equal(deployed.Trackers, reopened.Trackers);
+        Assert.All(reopened.Log.Where(entry => entry.Seq == ended.Seq), entry => Assert.True(entry.Undone));
+        await hero.Apply(new { type = "undo" }, token);
         var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal("activation", undone.Phase);
         Assert.Equal(first.Trackers, undone.Trackers);
         Assert.Equal(first.Tokens, undone.Tokens);
         Assert.Equal(first.Map.Edges, undone.Map.Edges);
         Assert.DoesNotContain(undone.Groups, group => group.Owner == "p1");
-        Assert.All(undone.Log.Where(entry => entry.Seq == ended.Seq), entry => Assert.True(entry.Undone));
         var replayed = await hero.Apply(new { type = "round.end" }, token);
         Assert.Single(replayed.Groups, group => group.Owner == "p1");
     }

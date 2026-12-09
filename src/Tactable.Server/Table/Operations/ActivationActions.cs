@@ -43,6 +43,8 @@ internal sealed partial class BoardActions
 
     private string StartActivation()
     {
+        if (board.Phase == BoardState.StatusPhase)
+            throw new OperationError("请先完成部署和增援");
         var group = board.Groups[OwnGroupIndex(input.Text("groupId"))];
         if (!StoryVisibility.CanSeeGroup(board, group.Id, null))
             throw new OperationError("请先公开部署组");
