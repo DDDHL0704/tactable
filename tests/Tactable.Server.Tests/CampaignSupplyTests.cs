@@ -57,8 +57,13 @@ public sealed class CampaignSupplyTests
         Assert.Equal(0, restored.Trackers.Single(tracker => tracker.Id == "threat").Value);
         var replayed = await game.Hero.Apply(claim, token);
         Assert.Contains(drawn, HeroZone(replayed).Cards);
+        var exhausted = await game.Hero.Apply(new { type = "card.exhaust", cardId = drawn.Id }, token);
+        Assert.DoesNotContain((await game.Officer.View(view => view.Seq == exhausted.Seq, token)).Log,
+            entry => entry.Text.Contains("急修包"));
         var discarded = await game.Hero.Apply(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-discard" }, token);
-        Assert.Contains(drawn, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+        Assert.Contains(drawn with { Exhausted = true }, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+        Assert.DoesNotContain((await game.Officer.View(view => view.Seq == discarded.Seq, token)).Log,
+            entry => entry.Text.Contains("急修包"));
     }
 
     [Theory]

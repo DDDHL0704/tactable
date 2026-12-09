@@ -102,7 +102,7 @@ internal sealed partial class BoardActions
     private string? PublicCardName(ZoneState zone, CardView card)
     {
         // 操作日志对双方可见，只有公开区的正面牌可以记名字。
-        if (zone.Visibility != "all" || !card.FaceUp)
+        if (zone.Visibility != "all" || !card.FaceUp || card.SecretOwner is not null || card.Supply == true)
             return null;
 
         var def = room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
