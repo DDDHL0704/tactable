@@ -107,6 +107,37 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   );
 }
 
+type StoryChoice = { book: Storybook; seat: Seat; heroes: CampaignHero[] };
+
+/** 建战役，建好直接进战役页。没给名字时，按书建的用书名，不按书的叫“新战役”。 */
+function createCampaign(packageId: string, story?: StoryChoice, name?: string) {
+  const title = name?.trim() || (story ? story.book.nameZh?.trim() || story.book.name : "新战役");
+  const extra = story ? { storybookId: story.book.id, seat: story.seat, heroes: story.heroes } : {};
+  return api.createCampaign({ name: title, packageId, sides: emptySides(), ...extra }).then((c) => {
+    location.hash = `#/campaign/${encodeURIComponent(c.id)}`;
+  });
+}
+
+/**
+ * 选书、再选扮演哪一方和带哪些英雄的浮层。
+ * 给了 initial 就直接进那本书的设置，“换一本”回到 books 列的书架。
+ */
+function StoryVeil(props: { pkg: ContentPackage; books: Storybook[]; initial?: Storybook; busy: boolean; onClose: () => void; onCreate: (story: StoryChoice) => void; onFree?: () => void }) {
+  const { pkg, books, initial, busy, onClose, onCreate, onFree } = props;
+  const [book, setBook] = useState<Storybook | null>(initial ?? null);
+  return (
+    <div className="story-veil book-veil" onClick={() => !busy && onClose()}>
+      <div onClick={(e) => e.stopPropagation()}>
+        {book ? (
+          <BookSetup book={book} units={pkg.units} busy={busy} onBack={() => setBook(null)} onCreate={(seat, heroes) => onCreate({ book, seat, heroes })} />
+        ) : (
+          <BookPicker books={books} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={onFree} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * 新战役先用默认名字建出来，进战役页再改名、填资料。内容包多于一个时先选。
  * 内容包里有故事书时先选一本（也可以不按故事书），再选自己扮演哪一方、带哪些英雄；战役名默认用书名。
@@ -115,22 +146,12 @@ function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFa
   const [packageId, setPackageId] = useState(packages[0].id);
   const [busy, setBusy] = useState(false);
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
-  const [book, setBook] = useState<Storybook | null>(null);
-  const close = () => {
-    setPkg(null);
-    setBook(null);
-  };
-  const create = (story?: { book: Storybook; seat: Seat; heroes: CampaignHero[] }) => {
+  const create = (story?: StoryChoice) => {
     setBusy(true);
-    const name = story ? story.book.nameZh?.trim() || story.book.name : "新战役";
-    const extra = story ? { storybookId: story.book.id, seat: story.seat, heroes: story.heroes } : {};
-    api.createCampaign({ name, packageId, sides: emptySides(), ...extra }).then(
-      (c) => (location.hash = `#/campaign/${encodeURIComponent(c.id)}`),
-      (e) => {
-        setBusy(false);
-        onFailure(`新建失败：${e.message}`);
-      },
-    );
+    createCampaign(packageId, story).catch((e) => {
+      setBusy(false);
+      onFailure(`新建失败：${e.message}`);
+    });
   };
   // 列表里的内容包摘要不带故事书，点“新建”时再读整包。
   const begin = () => {
@@ -161,17 +182,7 @@ function NewCampaign({ packages, onFailure }: { packages: PackageSummary[]; onFa
       <button className="ghost" disabled={busy} onClick={begin}>
         + 新建战役
       </button>
-      {pkg?.storybooks && (
-        <div className="story-veil book-veil" onClick={() => !busy && close()}>
-          <div onClick={(e) => e.stopPropagation()}>
-            {book ? (
-              <BookSetup book={book} units={pkg.units} busy={busy} onBack={() => setBook(null)} onCreate={(seat, heroes) => create({ book, seat, heroes })} />
-            ) : (
-              <BookPicker books={pkg.storybooks} busy={busy} onPick={(id) => setBook(pkg.storybooks!.find((b) => b.id === id) ?? null)} onFree={() => create()} />
-            )}
-          </div>
-        </div>
-      )}
+      {pkg?.storybooks && <StoryVeil pkg={pkg} books={pkg.storybooks} busy={busy} onClose={() => setPkg(null)} onCreate={create} onFree={() => create()} />}
     </div>
   );
 }
@@ -220,6 +231,7 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
   const [scenarioId, setScenarioId] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [veil, setVeil] = useState(false);
 
   useEffect(() => {
     api.package(packageId).then(setPkg, (e) => setFailure(e.message));
@@ -238,6 +250,18 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
       setFailure(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
+  };
+
+  // 故事书里的任务要从战役开：直接开房只有一张空地图，没有简报、自动部署和剧情。
+  // 同一个任务可能在几本书里（扩展书会复用基础书的支线）：书架只列这几本，只有一本就直接进它的设置。
+  const books = mode === "campaign" ? (pkg?.storybooks ?? []).filter((b) => b.missions.some((m) => m.scenarioId === scenarioId)) : [];
+  const story = books.length > 0;
+  const startCampaign = (choice: StoryChoice) => {
+    setBusy(true);
+    createCampaign(packageId, choice, name).catch((e) => {
+      setBusy(false);
+      setFailure(`新建失败：${e.message}`);
+    });
   };
 
   const scenario = pkg?.scenarios.find((s) => s.id === scenarioId);
@@ -272,10 +296,12 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
           ))}
         </select>
       )}
+      {story && <p className="muted">战役任务从战役开始</p>}
       {failure && <p className="error">{failure}</p>}
-      <button className="primary" disabled={busy || !scenarioId} onClick={() => void create()}>
-        开房间
+      <button className="primary" disabled={busy || !scenarioId} onClick={() => (story ? setVeil(true) : void create())}>
+        {story ? "新建战役" : "开房间"}
       </button>
+      {veil && story && pkg && <StoryVeil pkg={pkg} books={books} initial={books.length === 1 ? books[0] : undefined} busy={busy} onClose={() => setVeil(false)} onCreate={startCampaign} />}
     </section>
   );
 }
