@@ -89,6 +89,69 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task CostChoiceSurvivesRestartAndUndoRestoresPlacementAndThreat()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["reinforceCost"] = 2;
+        package["effects"] = JsonNode.Parse("""
+            [
+              {"id":"deployment-discount","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+               "mode":"triggered","timing":["deploy.cost"],"logZh":"部署费用已减免",
+               "conditions":{"type":"compare","ref":"deploy.costKind","operator":"eq","value":"deploy"},
+               "operations":[{"type":"modifyCost","costKind":"deploy","delta":-8,"limit":3,
+                   "target":{"kind":"playerChoice","selector":"deploy.figure"}}]},
+              {"id":"reinforcement-discount","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+               "mode":"triggered","timing":["deploy.cost"],
+               "conditions":{"type":"compare","ref":"deploy.costKind","operator":"eq","value":"reinforce"},
+               "operations":[{"type":"modifyCost","costKind":"reinforce","delta":-3,"limit":3}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = staging.Groups.Last(item => item.Owner == "p1");
+        await commander.Apply(new { type = "round.end" }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 3 }, token);
+        var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+        Assert.Equal(group.FigureIds[0], Assert.Single(choice.Options!).Id);
+        Assert.Equal(3, Threat(waiting));
+        Assert.All(waiting.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.Null(figure.X));
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, commander.PlayerId);
+        var persisted = await restored.Connect(room, "指挥员", token);
+        Assert.Equal(choice.Id, persisted.Action.Choice!.Id);
+        var selection = new { type = "choice.resolve", choiceId = choice.Id, optionId = group.FigureIds[0], seq = waiting.Seq,
+            requestId = "resume-deploy" };
+        var deployed = await restored.Apply(selection, token);
+        Assert.Equal(waiting.Seq, deployed.Seq);
+        Assert.Equal(1, Threat(deployed));
+        Assert.All(deployed.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.NotNull(figure.X));
+        Assert.Equal(deployed.Seq, (await restored.Do(selection, token)).Seq);
+        Assert.Single(deployed.Log, entry => entry.Text == "部署费用已减免");
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(3, Threat(undone));
+        Assert.All(undone.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.Null(figure.X));
+
+        waiting = await restored.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        await restored.Apply(new { type = "choice.resolve", choiceId = waiting.Action.Choice!.Id, optionId = group.FigureIds[0],
+            seq = waiting.Seq, requestId = "redo-deploy" }, token);
+        await restored.Apply(new { type = "figure.defeat", figureId = group.FigureIds[0] }, token);
+        var reinforced = await restored.Apply(new { type = "status.reinforce", groupId = group.Id }, token);
+        Assert.Equal(1, Threat(reinforced));
+        Assert.False(reinforced.Figures.Single(figure => figure.Id == group.FigureIds[0]).Defeated);
+    }
+
+    [Fact]
     public async Task DefeatedGroupsReturnToHandExceptUniqueGroups()
     {
         await using var app = new TactableApp();
