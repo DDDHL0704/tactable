@@ -28,6 +28,9 @@ internal sealed class RuleBatchContext
     public StoryEngine? Story { get; }
     public IReadOnlyList<StoryLog> Logs => logs;
 
+    public void DeferAfterAttackAction(string triggerKey, JsonElement data) =>
+        batch.AfterAttackAction = new(RuleTiming.AfterAction, triggerKey, data);
+
     public void Enqueue(string timing, string triggerKey, JsonElement? data = null)
     {
         foreach (var effectId in hooks.Effects(timing))
@@ -94,6 +97,16 @@ internal sealed class RuleBatchContext
                 if (previous is not null && Story!.AfterHook(previous, hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }
-        } while (batch.Choice is null && Story?.AfterRules() == true);
+        } while (batch.Choice is null && (Story?.AfterRules() == true || EnqueueAfterAttackAction()));
+    }
+
+    private bool EnqueueAfterAttackAction()
+    {
+        // 攻击状态在结算完成时清空。继续执行前先跑完攻击后钩子及它们产生的待选。
+        if (Board.Attack is not null || batch.AfterAttackAction is not { } action)
+            return false;
+        batch.AfterAttackAction = null;
+        Enqueue(action.Timing, action.Key, action.Data);
+        return true;
     }
 }

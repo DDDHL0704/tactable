@@ -38,6 +38,7 @@ public sealed class AttackPipelineTests
             var targetFigure = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
             attacker = attackFigure.Id;
             defender = targetFigure.Id;
+            await player.Apply(new { type = "activation.start", groupId = attackFigure.GroupId }, token);
             before = await player.Apply(new { type = "figure.adjust", figureId = attacker, damage = 1,
                 conditionsAdd = new[] { "focus" } }, token);
 
@@ -45,7 +46,9 @@ public sealed class AttackPipelineTests
             var choice = Assert.IsType<ChoiceView>(selecting.Action.Choice);
             Assert.Equal("attack.cell", choice.Kind);
             Assert.Equal(2, choice.OptionCount);
+            Assert.Equal(1, selecting.Action.ActionsLeft);
             Assert.Empty(selecting.Rolls);
+            Assert.Empty(stages);
             var waiting = await opponent.View(view => view.Seq == selecting.Seq, token);
             Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
             Assert.Equal("p1", waiting.Action.WaitingFor);
@@ -77,12 +80,14 @@ public sealed class AttackPipelineTests
         Assert.Equal(rolled.Action.Choice!.Id, current.Action.Choice!.Id);
         Assert.Equal(Assert.Single(rolled.Rolls).Dice, Assert.Single(current.Rolls).Dice);
         current = await restored.Apply(Choose(current, "0"), token);
+        Assert.DoesNotContain(RuleTiming.AfterAction, stages);
         Assert.Equal(1, Assert.Single(current.Rolls).Dice[0].RerollCount);
         Assert.DoesNotContain(current.Action.Choice!.Options!, option => option.Id == "0");
         Assert.Equal("这个待选没有该选项", (await restored.Do(Choose(current, "0"), token)).Error);
 
         current = await restored.Apply(Choose(current, "finish"), token);
         Assert.Equal("surge", current.Action.Choice!.Kind);
+        Assert.DoesNotContain(RuleTiming.AfterAction, stages);
         Assert.Contains(current.Action.Choice.Options!, option => option.Id == "0"
             && option.Label.Contains("花 1 点") && option.Label.Contains("剩余 1 点涌动"));
         current = await restored.Apply(Choose(current, "0"), token);
@@ -90,7 +95,9 @@ public sealed class AttackPipelineTests
         current = await restored.Apply(Choose(current, "1"), token);
         Assert.Null(current.Action.Choice);
         Assert.Equal(rolled.Seq, current.Seq);
-        Assert.Equal(new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll, RuleTiming.FigureDefeated, RuleTiming.AttackAfter }, stages);
+        Assert.Equal(new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll, RuleTiming.FigureDefeated,
+            RuleTiming.AttackAfter, RuleTiming.AfterAction }, stages);
+        Assert.Equal(1, current.Action.ActionsLeft);
 
         var completed = Assert.Single(current.Rolls);
         Assert.True(completed.Applied);
@@ -110,6 +117,7 @@ public sealed class AttackPipelineTests
             undone.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)));
         Assert.Contains("focus", undone.Figures.Single(figure => figure.Id == attacker).Conditions);
         Assert.Null(undone.Action.Choice);
+        Assert.Equal(2, undone.Action.ActionsLeft);
     }
 
     [Theory]
@@ -125,8 +133,10 @@ public sealed class AttackPipelineTests
         await using var enemy = new TableSession(app);
         await player.Join(roomId, "巡逻队", "p1", token);
         await enemy.Join(roomId, "运输队", "p2", token);
-        var attacker = (await Deploy(player, "p1-unit-1", "p1", 1, 1, token)).Id;
+        var attacking = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var attacker = attacking.Id;
         var defender = (await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token)).Id;
+        await player.Apply(new { type = "activation.start", groupId = attacking.GroupId }, token);
         var declaration = await player.Apply(Attack(attacker, defender), token);
         var current = await player.Apply(Choose(declaration, "0"), token);
         current = await player.Apply(Choose(current, "0"), token);
@@ -151,14 +161,20 @@ public sealed class AttackPipelineTests
         await using var enemy = new TableSession(app);
         await player.Join(roomId, "巡逻队", "p1", token);
         await enemy.Join(roomId, "运输队", "p2", token);
-        var attacker = (await Deploy(player, "p1-unit-1", "p1", 1, 1, token)).Id;
+        var attacking = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var attacker = attacking.Id;
         var defender = (await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token)).Id;
 
-        Assert.Equal("只能用自己的棋子攻击", (await enemy.Do(Attack(attacker, defender), token)).Error);
+        Assert.Equal("请先开始激活", (await player.Do(Attack(attacker, defender), token)).Error);
+        var active = await player.Apply(new { type = "activation.start", groupId = attacking.GroupId }, token);
+        Assert.Equal("没有合法目标", active.Action.Available.Single(item => item.Type == "attack").Reason);
+        Assert.Equal("当前轮到对方", (await enemy.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal("不能攻击自己", (await player.Do(Attack(attacker, attacker), token)).Error);
         Assert.Equal("目标不相邻", (await player.Do(Attack(attacker, defender), token)).Error);
-        await player.Apply(new { type = "figure.adjust", figureId = attacker, conditionsAdd = new[] { "stun" } }, token);
-        Assert.Equal("眩晕时不能攻击", (await player.Do(Attack(attacker, defender), token)).Error);
+        var stunned = await player.Apply(new { type = "figure.adjust", figureId = attacker, conditionsAdd = new[] { "stun" } }, token);
+        Assert.Equal("眩晕不能攻击", stunned.Action.Available.Single(item => item.Type == "attack").Reason);
+        Assert.Equal("眩晕不能攻击", (await player.Do(Attack(attacker, defender), token)).Error);
+        Assert.Equal(2, stunned.Action.ActionsLeft);
 
         var legacy = await player.Apply(new { type = "dice.roll", dice = new[] { "strike" } }, token);
         Assert.False(Assert.Single(legacy.Rolls).Automatic);
@@ -259,10 +275,15 @@ public sealed class AttackPipelineTests
         var attacker = await Deploy(commander, "p1-unit-1", "p1", 5, 1, token);
         var defender = await Deploy(hero, "p2-unit-1", "p2", 6, 2, token);
 
+        view = await hero.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
+        Assert.DoesNotContain(target.id, view.Action.Available.Single(item => item.Type == "attack").TargetIds!);
         Assert.Equal("找不到标记物", (await hero.Do(new
         {
             type = "attack.declare", attackerFigureId = defender.Id, target
         }, token)).Error);
+        await hero.Apply(new { type = "activation.end" }, token);
+        view = await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        Assert.Contains(target.id, view.Action.Available.Single(item => item.Type == "attack").TargetIds!);
         view = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
         Assert.Equal(2, view.Tokens.Single(item => item.Id == target.id).Damage);
         Assert.Equal(target.id, Assert.Single(view.Rolls).Target!.Id);
@@ -326,15 +347,20 @@ public sealed class AttackPipelineTests
         var token = timeout.Token;
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, area: true);
+        var stages = new List<string>();
+        ObserveStages(app, stages);
         await using var player = new TableSession(app);
         await using var enemy = new TableSession(app);
         await player.Join(roomId, "巡逻队", "p1", token);
         await enemy.Join(roomId, "运输队", "p2", token);
-        var attacker = (await Deploy(player, "p1-unit-1", "p1", 1, 1, token)).Id;
+        var attacking = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var attacker = attacking.Id;
         var primary = (await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token)).Id;
         var adjacent = (await Deploy(enemy, "p2-unit-1", "p2", 4, 0, token)).Id;
         var distant = (await Deploy(enemy, "p2-unit-1", "p2", 0, 3, token)).Id;
         var flank = (await Deploy(player, "p1-unit-1", "p1", 2, 2, token)).Id;
+        var active = await player.Apply(new { type = "activation.start", groupId = attacking.GroupId }, token);
+        Assert.Equal(new[] { primary, adjacent, distant }, active.Action.Available.Single(item => item.Type == "attack").TargetIds);
 
         var choosing = await player.Apply(new { type = "attack.declare", attackerFigureId = attacker }, token);
         Assert.Equal("attack.target", choosing.Action.Choice!.Kind);
@@ -342,17 +368,30 @@ public sealed class AttackPipelineTests
         var abandoned = await player.Apply(new { type = "undo" }, token);
         Assert.Empty(abandoned.Rolls);
         Assert.Null(abandoned.Action.Choice);
+        Assert.Equal(2, abandoned.Action.ActionsLeft);
         var current = await player.Apply(Attack(attacker, primary), token);
         current = await player.Apply(Choose(current, "1"), token);
         current = await player.Apply(Choose(current, "0"), token);
         current = await player.Apply(Choose(current, "1"), token);
         Assert.Equal("attack.cleave", current.Action.Choice!.Kind);
+        Assert.DoesNotContain(RuleTiming.AfterAction, stages);
         current = await player.Apply(Choose(current, "0"), token);
         Assert.Null(current.Action.Choice);
+        Assert.Equal(RuleTiming.AfterAction, stages[^1]);
         Assert.Equal(1, Damage(primary));
         Assert.Equal(6, Damage(adjacent));
         Assert.Equal(0, Damage(distant));
         Assert.Equal(0, Damage(flank));
+
+        current = await player.Apply(Attack(attacker, primary), token);
+        Assert.Equal(0, current.Action.ActionsLeft);
+        Assert.NotNull(current.Activation);
+        current = await player.Apply(Choose(current, "0"), token);
+        current = await player.Apply(Choose(current, "finish"), token);
+        Assert.Null(current.Action.Choice);
+        Assert.Null(current.Activation);
+        Assert.Equal("p2", current.Action.ActiveSeat);
+        Assert.Equal("请先开始激活", (await player.Do(Attack(attacker, primary), token)).Error);
 
         int Damage(string id) => current.Figures.Single(figure => figure.Id == id).Damage;
     }
@@ -426,7 +465,8 @@ public sealed class AttackPipelineTests
     private static void ObserveStages(TactableApp app, List<string> stages)
     {
         var hooks = app.Services.GetRequiredService<RuleHooks>();
-        foreach (var timing in new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll, RuleTiming.FigureDefeated, RuleTiming.AttackAfter })
+        foreach (var timing in new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll, RuleTiming.FigureDefeated,
+            RuleTiming.AttackAfter, RuleTiming.AfterAction })
             hooks.Register(timing, RuleHookScope.Mission, 0, $"observe-{timing}", (context, trigger) =>
             {
                 if (trigger.Timing == RuleTiming.FigureDefeated)

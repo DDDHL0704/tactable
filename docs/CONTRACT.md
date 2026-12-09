@@ -373,7 +373,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 ### 自动攻击
 
-`attack.declare` 在激活阶段使用，算攻击行动。目标省略时，只有一个合法目标就直接选择，有多个就发出待选。大型棋子的合法占格有多个时，攻击者选一格。距离和视线都以指定格计算。
+`attack.declare` 由当前激活的棋子使用。宣告成功扣 1 个攻击行动。目标省略时，只有一个合法目标就直接选择，有多个就发出待选。大型棋子的合法占格有多个时，攻击者选一格。距离和视线都以指定格计算。
 
 攻击骰取自攻击者当前面的定义，防御骰取自受击棋子当前面的定义。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
 
@@ -381,7 +381,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
-时点依次为 `attack.declare`、`attack.roll`、`attack.after`。时点数据有 `rollId`、`attackerFigureId`、`target`、`targetCell` 和 `seat`。
+攻击时点依次为 `attack.declare`、`attack.roll`、`attack.after`。时点数据有 `rollId`、`attackerFigureId`、`target`、`targetCell` 和 `seat`。攻击待选与攻击后钩子全部结算后才触发 `action.after`。撤销会退回攻击结果及宣告消耗的行动。
 
 ### 攻击汇总规则
 

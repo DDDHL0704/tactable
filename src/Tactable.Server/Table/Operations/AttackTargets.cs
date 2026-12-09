@@ -18,13 +18,26 @@ internal sealed partial class BoardActions
             throw new OperationError("只能用自己的棋子攻击");
         if (!IsAttackFigure(attacker))
             throw new OperationError("攻击棋子不在场");
-        if (AttackConditions(attacker).Any(condition => condition.Kind == "stunned"))
-            throw new OperationError("眩晕时不能攻击");
+        if (AttackStunned(attacker))
+            throw new OperationError("眩晕不能攻击");
         return attacker;
     }
 
     private UnitDef AttackFace(FigureView figure) =>
         FigureRules.CurrentFace(Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位"), figure.IsWounded);
+
+    internal bool AttackStunned(FigureView figure) =>
+        AttackConditions(figure).Any(condition => condition.Kind == "stunned");
+
+    internal string[] AttackTargetIds(FigureView attacker)
+    {
+        if (!IsAttackFigure(attacker))
+            return [];
+        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        return AvailableAttackTargets(geometry, attacker, AttackFace(attacker).Attack)
+            .Where(candidate => candidate.Positions.Length > 0)
+            .Select(candidate => candidate.Target.Id).ToArray();
+    }
 
     private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target)
     {

@@ -13,7 +13,7 @@ internal static class ActionEngine
     public static string? ActionType(string operation, OperationInput input) => operation switch
     {
         "action.move" => "move",
-        "attack.roll" => "attack",
+        "attack.declare" or "attack.roll" => "attack",
         "token.interact" or "token.claimSupply" => "interact",
         "door.toggle" when input.OptionalText("figureId") is not null => "interact",
         "figure.rest" => "rest",
@@ -37,7 +37,7 @@ internal static class ActionEngine
             return null;
         }
 
-        var figureKey = operation == "attack.roll" ? "attackerFigureId" : "figureId";
+        var figureKey = kind == "attack" ? "attackerFigureId" : "figureId";
         var figure = RequireFigure(rules.Board, rules.Seat, input.OptionalText(figureKey));
         var active = rules.Board.Activation!;
         if (active.ActionsLeft <= 0)
@@ -65,11 +65,15 @@ internal static class ActionEngine
                 FinishWhenMovesSpent = operation == "action.move"
             };
 
-        rules.Enqueue(RuleTiming.AfterAction, $"action:{before.Id}:{RoomState.NewId()}",
-            JsonSerializer.SerializeToElement(new
-            {
-                before.Seat, before.GroupId, before.FigureId, kind = ActionType(operation, input), operation
-            }, Storage.Database.Json));
+        var triggerKey = $"action:{before.Id}:{RoomState.NewId()}";
+        var data = JsonSerializer.SerializeToElement(new
+        {
+            before.Seat, before.GroupId, before.FigureId, kind = ActionType(operation, input), operation
+        }, Storage.Database.Json);
+        if (operation == "attack.declare")
+            rules.DeferAfterAttackAction(triggerKey, data);
+        else
+            rules.Enqueue(RuleTiming.AfterAction, triggerKey, data);
     }
 
     public static void Drain(RuleBatchContext rules, Func<bool> isPaused, string operation)
