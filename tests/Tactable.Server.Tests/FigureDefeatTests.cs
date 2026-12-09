@@ -145,6 +145,8 @@ public sealed class FigureDefeatTests
         var attacker = created.Figures[1].Id;
         await player.Apply(new { type = "figure.move", figureId = target, x = 1, y = 1 }, token);
         await player.Apply(new { type = "figure.move", figureId = attacker, x = 2, y = 1 }, token);
+        var groupId = created.Figures[0].GroupId;
+        await player.Apply(new { type = "activation.start", groupId }, token);
         await player.Apply(new { type = "figure.adjust", figureId = target, conditionsAdd = new[] { "stun" } }, token);
         var rolled = await player.Apply(new { type = "attack.roll", attackerFigureId = attacker, targetFigureId = target,
             attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
@@ -160,6 +162,7 @@ public sealed class FigureDefeatTests
         Assert.Equal(0, defeated.Damage);
         Assert.Empty(defeated.Conditions);
         Assert.Null(removed.PendingDefeat);
+        Assert.Equal(groupId, removed.Activation?.GroupId);
         var undone = await player.Apply(new { type = "undo" }, token);
         Assert.Equal(target, undone.PendingDefeat?.FigureId);
         Assert.Equal("stun", Assert.Single(undone.Figures.Single(figure => figure.Id == target).Conditions));

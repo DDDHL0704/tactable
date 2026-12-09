@@ -27,7 +27,6 @@ internal sealed partial class BoardActions
             return figure.IsWounded ? WithdrawHero(index) : WoundHero(index);
 
         board.Figures[index] = RemoveDefeatedFigure(figure);
-        EndDefeatedActivation(figure.GroupId);
         return $"击败 {figure.Label}，移出地图";
     }
 
