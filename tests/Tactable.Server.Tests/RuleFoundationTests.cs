@@ -1,0 +1,207 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<TactableApp>
+{
+    [Fact]
+    public async Task RetryingRequestReturnsFirstResultWithoutApplyingAgain()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var roomId = await TableSession.Create(http, token);
+        await using var first = new TableSession(app);
+        await using var second = new TableSession(app);
+        await first.Join(roomId, "守卫", "p1", token);
+        await second.Join(roomId, "运输队", "p2", token);
+        var before = await first.Apply(new { type = "tracker.create", name = "货物", value = 0 }, token);
+        var trackerId = Assert.Single(before.Trackers, tracker => tracker.Name == "货物").Id;
+        var operation = new { type = "tracker.adjust", trackerId, delta = 1, requestId = "adjust-once", seq = before.Seq };
+
+        var original = await first.Do(operation, token);
+        Assert.True(original.Ok, original.Error);
+        Assert.Equal(before.Seq + 1, original.Seq);
+        Assert.Equal(original, await first.Do(operation, token));
+
+        // 另一位玩家可以使用同一个 requestId。原玩家再次重试仍拿到原 seq。
+        var secondResult = await second.Do(operation with { seq = original.Seq!.Value }, token);
+        Assert.True(secondResult.Ok, secondResult.Error);
+        Assert.Equal(before.Seq + 2, secondResult.Seq);
+        Assert.Equal(original, await first.Do(operation, token));
+
+        await using var reconnected = new TableSession(app, first.PlayerId);
+        var latest = await reconnected.Connect(roomId, "守卫", token);
+        Assert.Equal(secondResult.Seq, latest.Seq);
+        Assert.Equal(2, Assert.Single(latest.Trackers, tracker => tracker.Id == trackerId).Value);
+        Assert.Single(latest.Log, entry => entry.Seq == original.Seq);
+    }
+
+    [Fact]
+    public async Task OneUndoRevertsAnOperationAndAllItsStoryActions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var storyApp = new TactableApp();
+        using var http = storyApp.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"]![0]!["actions"] = JsonNode.Parse("""
+            [
+              {"type":"tracker.adjust","id":"threat","delta":2},
+              {"type":"token.flip","ref":"crate"}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), token);
+        await using var officer = new TableSession(storyApp);
+        var before = await officer.Join(roomId, "守卫", "p1", token);
+        var triggered = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        Assert.Equal(before.Seq + 1, triggered.Seq);
+        Assert.Equal(before.Trackers.Single(tracker => tracker.Id == "threat").Value + 2,
+            triggered.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.False(before.Tokens[0].FaceUp);
+        Assert.True(triggered.Tokens[0].FaceUp);
+        var entries = triggered.Log.Where(entry => entry.Seq == triggered.Seq).ToArray();
+        Assert.True(entries.Length >= 3);
+        var batchId = Assert.Single(entries.Select(entry => entry.BatchId).Distinct());
+        Assert.False(string.IsNullOrWhiteSpace(batchId));
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(triggered.Seq + 1, undone.Seq);
+        Assert.Equal(before.Trackers, undone.Trackers);
+        Assert.Equal(before.Tokens, undone.Tokens);
+        var undoneEntries = undone.Log.Where(entry => entry.BatchId == batchId).ToArray();
+        Assert.Equal(entries.Length, undoneEntries.Length);
+        Assert.All(undoneEntries, entry => Assert.True(entry.Undone));
+        Assert.NotEqual(batchId, undone.Log[^1].BatchId);
+    }
+
+    [Fact]
+    public async Task ActionProjectionOnlyIncludesGroupsVisibleToTheSeat()
+    {
+        using var http = app.CreateClient();
+        var package = (await StoryDataTests.StoryPackage(http)).Deserialize<PackageDef>(JsonSerializerOptions.Web)!;
+        var visible = new GroupView("visible", "p1", "p1-unit-1", "巡逻队", false, ["visible-figure"]);
+        var hidden = new GroupView("hidden", "p1", "p1-unit-1", "暗哨", false, ["hidden-figure"]);
+        var board = new BoardState(package.Maps[0], 1, "p1")
+        {
+            Story = new("depot", "crate-run", 1)
+            {
+                UnrevealedReserveGroups = { [hidden.Id] = hidden.FigureIds }
+            },
+            Groups = [visible, hidden],
+            Figures =
+            [
+                new(visible.FigureIds[0], visible.Id, "p1", visible.UnitDefId, visible.Label, 1, 1, 1, 1, 0, 0, [], [], false),
+                new(hidden.FigureIds[0], hidden.Id, "p1", hidden.UnitDefId, hidden.Label, 2, 1, 1, 1, 0, 0, [], [], false)
+            ]
+        };
+        var officer = Guid.NewGuid();
+        var hero = Guid.NewGuid();
+        var room = new RoomState("room", "code", "货运站", "campaign", package, "supplies", DateTimeOffset.UtcNow,
+            new() { ["p1"] = new("守卫", officer), ["p2"] = new("运输队", hero) }, board);
+
+        var own = room.View(officer, []).Action;
+        Assert.Equal("p1", own.ActiveSeat);
+        Assert.Null(own.WaitingFor);
+        var ownStart = Assert.Single(own.Available);
+        Assert.Equal("activation.start", ownStart.Type);
+        Assert.True(ownStart.Enabled);
+        Assert.Equal(new[] { visible.Id, hidden.Id }, ownStart.TargetIds);
+
+        var other = room.View(hero, []).Action;
+        Assert.Equal("p1", other.ActiveSeat);
+        Assert.Equal("p1", other.WaitingFor);
+        var otherStart = Assert.Single(other.Available);
+        Assert.False(otherStart.Enabled);
+        Assert.NotNull(otherStart.Reason);
+        Assert.Equal(visible.Id, Assert.Single(otherStart.TargetIds!));
+        Assert.DoesNotContain(hidden.Id, JsonSerializer.Serialize(other, JsonSerializerOptions.Web));
+    }
+
+    [Fact]
+    public async Task LegacyRoomSnapshotLoadsWithFoundationDefaults()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        await using (var original = new TactableApp(storage.DataPath))
+        {
+            using var http = original.CreateClient();
+            roomId = await TableSession.Create(http, token);
+            await using var player = new TableSession(original, playerId);
+            await player.Join(roomId, "守卫", "p1", token);
+            await player.Apply(new { type = "tracker.create", name = "货物", value = 3, requestId = "old-write" }, token);
+        }
+
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(storage.DataPath, "tactable.db")
+        }.ToString()))
+        {
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE rooms
+                SET snapshot = json_remove(snapshot, '$.undoSnapshots', '$.requestReplays', '$.log[0].batchId')
+                WHERE id = $id
+                """;
+            command.Parameters.AddWithValue("$id", roomId);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        var persisted = Assert.Single(restarted.Services.GetRequiredService<RoomStore>().LoadActive());
+        Assert.Empty(persisted.UndoSnapshots);
+        Assert.Empty(persisted.RequestReplays);
+        Assert.Null(Assert.Single(persisted.Log).BatchId);
+
+        await using var reconnected = new TableSession(restarted, playerId);
+        var view = await reconnected.Connect(roomId, "守卫", token);
+        Assert.Equal("p1", view.You);
+        Assert.Equal(3, Assert.Single(view.Trackers, tracker => tracker.Name == "货物").Value);
+        Assert.Equal("activation", view.Action.Phase);
+        Assert.Null(view.Action.ActivationId);
+        Assert.Equal(0, view.Action.ActionsLeft);
+        Assert.Equal(0, view.Action.MovementPoints);
+        Assert.Equal(0, view.Action.StrainMoveUses);
+        Assert.Null(view.Action.Choice);
+    }
+
+    [Fact]
+    public async Task PackageImportAcceptsMissingEffectsAndRejectsUnknownEffectOpInChinese()
+    {
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
+        package["id"] = "legacy-effects";
+        package.Remove("effects");
+        using var legacy = await StoryDataTests.Import(http, package);
+        legacy.EnsureSuccessStatusCode();
+        var loaded = (await http.GetFromJsonAsync<JsonObject>("/api/packages/legacy-effects"))!;
+        Assert.False(loaded.ContainsKey("effects"));
+
+        package["id"] = "invalid-effect-op";
+        package["effects"] = JsonNode.Parse("""
+            [{
+              "id":"guard-effect","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["activation.start"],"operations":[{"type":"unknownOp"}]
+            }]
+            """);
+        using var invalid = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var error = (await invalid.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("效果 guard-effect 的版本、模式、时点或操作无效", (string?)error["error"]);
+    }
+}

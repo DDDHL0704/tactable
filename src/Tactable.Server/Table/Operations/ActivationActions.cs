@@ -66,7 +66,7 @@ internal sealed partial class BoardActions
         var figureId = input.OptionalText("figureId");
         var figure = figureId is null ? figures[0] : Find(figures, figureId, item => item.Id, "组内可激活棋子");
         board.NextActivationSeat = seat;
-        board.Activation = new(group.Id, seat, figure.Id, 2, []);
+        board.Activation = new(group.Id, seat, figure.Id, 2, []) { Id = RoomState.NewId() };
         return StartFigureLog(figure, 1, figures.Length);
     }
 

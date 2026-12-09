@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
@@ -59,6 +60,8 @@ internal sealed record RoomState(
     public string? CampaignTaskStatus { get; init; }
     public string? MissionId { get; init; }
     public long Seq { get; init; }
+    public List<UndoSnapshot> UndoSnapshots { get; init; } = [];
+    public List<RequestReplay> RequestReplays { get; init; } = [];
     [JsonIgnore]
     public StoryLog[] InitialStoryLogs { get; init; } = [];
     public List<LogEntry> Log { get; init; } = [];
@@ -86,6 +89,7 @@ internal sealed record RoomState(
         {
             Phase = Board.Phase,
             ActivationTurn = BoardActions.ActivationTurn(Board),
+            Action = ActionProjection.Create(this, seat),
             StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
                 && Board.Story?.ResultId is null ? StatusDeployment.View(this) : null
         };
@@ -140,6 +144,9 @@ internal sealed record RoomState(
 
 internal sealed record CreateRoom(string Name, string Mode, string? PackageId, string? ScenarioId,
     string? CampaignId = null, string? MissionId = null, int? Version = null);
+internal sealed record UndoSnapshot(
+    string BatchId, long Seq, BoardState Board, string? Audience = null, OwnedCard? DiscardedAgenda = null);
+internal sealed record RequestReplay(string Id, Guid PlayerId, TableResult Result);
 internal sealed record RoomSummary(
     string RoomId, string Code, string Name, string Mode, string PackageId,
     Dictionary<string, SeatView> Seats, DateTimeOffset UpdatedAt,

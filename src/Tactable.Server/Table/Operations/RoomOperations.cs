@@ -9,7 +9,6 @@ namespace Tactable.Server.Table;
 internal sealed partial class RoomService
 {
     private const int UndoLimit = 50;
-    private readonly Dictionary<string, LinkedList<UndoStep>> undo = [];
 
     public Task<TableResult> Do(string connectionId, JsonElement op) => Locked(() =>
     {
@@ -20,7 +19,21 @@ internal sealed partial class RoomService
             return new TableResult(false, "请先入座");
 
         var input = new OperationInput(op);
-        var history = undo.GetValueOrDefault(room.RoomId);
+        string? requestId;
+        try
+        {
+            requestId = input.OptionalText("requestId");
+        }
+        catch (OperationError exception)
+        {
+            return new TableResult(false, exception.Message);
+        }
+        if (requestId is { Length: 0 or > 100 })
+            return new TableResult(false, "requestId 须为 1 到 100 个字符");
+        if (requestId is not null && room.RequestReplays.LastOrDefault(replay =>
+                replay.Id == requestId && replay.PlayerId == client.PlayerId) is { } replay)
+            return replay.Result;
+
         var previous = room.Board;
         long? undoneSeq = null;
         string type;
@@ -30,16 +43,20 @@ internal sealed partial class RoomService
         string? audience = null;
         AgendaChange? agenda = null;
         IReadOnlyList<StoryLog>? storyActions;
+        var batchId = RoomState.NewId();
         try
         {
             type = input.Text("type");
+            if (input.OptionalLong("seq") is { } expectedSeq && expectedSeq != room.Seq)
+                return Remember(room, client.PlayerId, requestId,
+                    new TableResult(false, "桌面已更新，请重新操作", Code: "staleSeq"));
             if (type == "campaign.settle")
-                return Settle(room, seat, client.PlayerId, input);
+                return ExecuteSettle(room, seat, client.PlayerId, input, requestId);
             if (room.CampaignTaskStatus == RoomState.SettledTask)
-                return new TableResult(false, "任务已结算");
+                return Remember(room, client.PlayerId, requestId, new TableResult(false, "任务已结算"));
             if (type == "undo")
             {
-                var step = history?.Last?.Value ?? throw new OperationError("没有可撤销的操作");
+                var step = room.UndoSnapshots.LastOrDefault() ?? throw new OperationError("没有可撤销的操作");
                 undoneSeq = step.Seq;
                 board = step.Board;
                 audience = step.Audience;
@@ -72,39 +89,38 @@ internal sealed partial class RoomService
                 }
             }
             storyActions = engine?.Logs;
-            var recorded = RecordOperation(room with { Board = board }, seat, text, undoneSeq, storyActions, audience);
+            var recorded = RecordOperation(room with { Board = board }, seat, text, undoneSeq, storyActions, audience, batchId);
+            var snapshots = room.UndoSnapshots.ToList();
+            if (undoneSeq is not null)
+                snapshots.RemoveAt(snapshots.Count - 1);
+            else
+            {
+                snapshots.Add(new(batchId, recorded.Seq, previous, audience,
+                    agenda is { Action: "discard" } ? agenda.Card : null));
+                // 揭示后的公开信息也保留在更早的桌面快照中。
+                if (agenda is { Action: "reveal" })
+                    foreach (var step in snapshots)
+                        CampaignCards.Reveal(step.Board, agenda.Card, placeIfMissing: false);
+                if (snapshots.Count > UndoLimit)
+                    snapshots.RemoveAt(0);
+            }
+            var result = new TableResult(true, Seq: recorded.Seq);
+            recorded = WithReplay(recorded with { UndoSnapshots = snapshots }, requestId, client.PlayerId, result);
             room = Save(recorded, type, undoneSeq, storyActions: storyActions, agenda: agenda);
         }
         catch (OperationError exception)
         {
-            return new TableResult(false, exception.Message);
+            return Remember(room, client.PlayerId, requestId, new TableResult(false, exception.Message));
         }
         catch (CampaignException exception)
         {
-            return exception.Latest is { } campaign
+            return Remember(room, client.PlayerId, requestId, exception.Latest is { } campaign
                 ? new TableResult(false, exception.Message, Code: CampaignException.VersionConflict, Campaign: campaign)
-                : new TableResult(false, exception.Message);
+                : new TableResult(false, exception.Message));
         }
         catch (OverflowException)
         {
-            return new TableResult(false, "数值超出范围");
-        }
-
-        if (undoneSeq is not null)
-        {
-            history!.RemoveLast();
-        }
-        else
-        {
-            if (history is null)
-                undo[room.RoomId] = history = new();
-            history.AddLast(new UndoStep(room.Seq, previous, audience, agenda is { Action: "discard" } ? agenda.Card : null));
-            // 揭示后的公开信息也保留在更早的桌面快照中。
-            if (agenda is { Action: "reveal" })
-                foreach (var step in history)
-                    CampaignCards.Reveal(step.Board, agenda.Card, placeIfMissing: false);
-            if (history.Count > UndoLimit)
-                history.RemoveFirst();
+            return Remember(room, client.PlayerId, requestId, new TableResult(false, "数值超出范围"));
         }
 
         Log(room, seat, type);
@@ -113,6 +129,45 @@ internal sealed partial class RoomService
         Broadcast(room);
         return new TableResult(true, Seq: room.Seq);
     });
+
+    private static RoomState WithReplay(RoomState room, string? requestId, Guid player, TableResult result)
+    {
+        if (requestId is null)
+            return room;
+        var replays = room.RequestReplays.Where(item => item.Id != requestId || item.PlayerId != player)
+            .Append(new(requestId, player, result)).TakeLast(256).ToList();
+        return room with { RequestReplays = replays };
+    }
+
+    private TableResult Remember(RoomState room, Guid player, string? requestId, TableResult result)
+    {
+        if (requestId is not null)
+            Save(WithReplay(room, requestId, player, result));
+        return result;
+    }
+
+    private TableResult ExecuteSettle(RoomState room, string seat, Guid player, OperationInput input, string? requestId)
+    {
+        try
+        {
+            var result = Settle(room, seat, player, input, requestId);
+            return result.Ok ? result : Remember(room, player, requestId, result);
+        }
+        catch (OperationError exception)
+        {
+            return Remember(room, player, requestId, new TableResult(false, exception.Message));
+        }
+        catch (CampaignException exception)
+        {
+            return Remember(room, player, requestId, exception.Latest is { } campaign
+                ? new TableResult(false, exception.Message, Code: CampaignException.VersionConflict, Campaign: campaign)
+                : new TableResult(false, exception.Message));
+        }
+        catch (OverflowException)
+        {
+            return Remember(room, player, requestId, new TableResult(false, "数值超出范围"));
+        }
+    }
 
     private (string Text, string? Audience) ApplyOperation(RoomState room, BoardState board, string seat,
         Client client, string type, OperationInput input, StoryEngine? engine)
@@ -243,18 +298,27 @@ internal sealed partial class RoomService
     }
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
-        IReadOnlyList<StoryLog>? storyActions = null, string? audience = null)
+        IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null)
     {
         var seq = room.Seq + 1;
-        var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false) { Audience = audience };
+        batchId ??= RoomState.NewId();
+        var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false)
+        {
+            BatchId = batchId,
+            Audience = audience
+        };
         var details = (storyActions ?? []).TakeLast(199).ToArray();
         var log = room.Log.TakeLast(199 - details.Length).Select(item => item.Seq == undoneSeq ? item with { Undone = true } : item).ToList();
         log.Add(entry);
-        log.AddRange(details.Select(detail => new LogEntry(seq, entry.At, seat, detail.Text, false) { Audience = detail.Audience }));
+        log.AddRange(details.Select(detail => new LogEntry(seq, entry.At, seat, detail.Text, false)
+        {
+            BatchId = batchId,
+            Audience = detail.Audience
+        }));
         return room with { Seq = seq, Log = log };
     }
 
-    private TableResult Settle(RoomState room, string seat, Guid player, OperationInput input)
+    private TableResult Settle(RoomState room, string seat, Guid player, OperationInput input, string? requestId)
     {
         if (room.CampaignId is null)
             return new TableResult(false, "房间未关联战役存档");
@@ -314,12 +378,14 @@ internal sealed partial class RoomService
             room = room with { Board = CampaignSupply.Collect(room.Board, supply) };
 
         const string operation = "campaign.settle";
-        room = RecordOperation(room with { CampaignTaskStatus = RoomState.SettledTask }, seat, "结算战役任务");
+        room = RecordOperation(room with { CampaignTaskStatus = RoomState.SettledTask, UndoSnapshots = [] }, seat,
+            "结算战役任务", batchId: RoomState.NewId());
+        var result = new TableResult(true, Seq: room.Seq);
+        room = WithReplay(room, requestId, player, result);
         room = Save(room, operation, settlement: new(sides!, input.OptionalText("notes"), version, player, cardRecipients, resourceRecipients));
-        undo.Remove(room.RoomId);
         Log(room, seat, operation);
         Broadcast(room);
-        return new TableResult(true, Seq: room.Seq);
+        return result;
 
         RewardRecipient[]? ReadRecipients(string field)
         {
@@ -388,5 +454,4 @@ internal sealed partial class RoomService
         }
     }
 
-    private sealed record UndoStep(long Seq, BoardState Board, string? Audience, OwnedCard? DiscardedAgenda);
 }

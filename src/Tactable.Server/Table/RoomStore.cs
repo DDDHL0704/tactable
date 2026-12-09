@@ -163,6 +163,13 @@ internal sealed class RoomStore(Database database, PackageStore packages)
 
     private static void SaveStoryActions(SqliteTransaction transaction, RoomState state, IReadOnlyList<StoryLog> actions)
     {
+        using var nextPositionCommand = transaction.Connection!.CreateCommand();
+        nextPositionCommand.Transaction = transaction;
+        nextPositionCommand.CommandText = "SELECT COALESCE(MAX(position) + 1, 0) FROM room_story_actions WHERE room_id = $id AND seq = $seq";
+        nextPositionCommand.Parameters.AddWithValue("$id", state.RoomId);
+        nextPositionCommand.Parameters.AddWithValue("$seq", state.Seq);
+        var nextPosition = Convert.ToInt32(nextPositionCommand.ExecuteScalar());
+
         using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -177,7 +184,7 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         var audience = command.Parameters.Add("$audience", SqliteType.Text);
         for (var i = 0; i < actions.Count; i++)
         {
-            position.Value = i;
+            position.Value = nextPosition + i;
             type.Value = actions[i].Type;
             text.Value = actions[i].Text;
             audience.Value = (object?)actions[i].Audience ?? DBNull.Value;

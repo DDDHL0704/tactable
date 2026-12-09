@@ -158,6 +158,44 @@
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
 - `surges` 是该单位可花涌动买的效果，`cost` 是花几点涌动；带数值的字段会进攻击修正，只有 `text` 的只记日志。
 
+### 自动效果定义（P0）
+
+内容包可以省略 `effects`。省略时按旧内容包导入，平台不会因为缺少效果定义而拒绝整包。填写时使用声明式数据，不能携带脚本、表达式代码或任意可执行内容。
+
+```ts
+type EffectDef = {
+  id: string; schemaVersion: 1;
+  source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string };
+  mode: "passive" | "triggered" | "activated" | "replacement" | "script";
+  timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
+    "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" |
+    "round.status" | "round.end" | "mission.end" | "campaign.settle")[];
+  operations: EffectOp[];
+  conditions?: ConditionExpr;
+  target?: TargetSpec;
+  cost?: { type: string; amount: number };
+  choices?: { id: string; prompt: string; optionIds: string[] }[];
+  duration?: { type: string; amount?: number };
+  limits?: { perRound?: number; perActivation?: number; perTask?: number; once?: boolean };
+  visibility?: "owner" | "all" | "p1" | "p2";
+  text?: string; textZh?: string; log?: string; logZh?: string;
+  hint?: { text: string; textZh?: string };
+  fallback?: "choice" | "manual";
+};
+type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[];
+  not?: ConditionExpr; ref?: string; operator?: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in";
+  value?: unknown; tag?: string; phase?: string; round?: number; distance?: number;
+  lineOfSight?: boolean; state?: string; seat?: Seat };
+type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
+  "range" | "region" | "tag" | "random" | "playerChoice"; relation?: string;
+  seat?: Seat; tags?: string[]; range?: number; selector?: string; limit?: number };
+type EffectOp = { type: string; [key: string]: unknown };
+```
+
+P0 冻结的操作类型是 `damage`、`strain`、`recover`、`applyCondition`、`removeCondition`、`defeat`、`addDie`、`removeDie`、`rerollDie`、`modifyRoll`、`pierce`、`replaceDie`、`blast`、`cleave`、`move`、`extraMovement`、`extraAttack`、`extraAction`、`choose`、`if`、`sequence`、`markOnce`、`exhaust`、`discard`、`draw`、`reveal` 和 `resource`。`sequence` 和 `if` 只能包含有限长度的操作序列，导入时限制嵌套深度和每层数量。
+
+P0a 提供效果类型和导入校验。后续执行器接入后，效果没有 `log` 或 `logZh` 时用通用中文模板记录日志。`roll`、`test` 和 `modifyCost` 还在导入时校验必填字段。未知操作直接报导入错误。`setStat`、`setFlag`、`ready`、`shuffle`、`returnToDeck`、`random`、`schedule`、`forEachTarget` 以及部署和任务路由操作留给后续版本。`fallback: "manual"` 表示暂时由玩家按提示处理。带这种效果的内容包无法标记为规则完整。
+
 ### 完整内容包导出
 
 在服务器上运行以下命令导出已保存的内容包。ZIP 包含完整的 `package.json` 和引用的资源，可通过 `POST /api/packages/import` 重新导入。
@@ -178,7 +216,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 ## 7. 操作（`Do(op)`）
 
-`op` 是带 `type` 的对象。服务器做最基本的校验（对象存不存在、暗区的牌是不是自己的），不做规则校验。每个成功的操作写一条中文日志，`seq` 加一。只有入座的连接能调用 `Do` 和 `Ping`。
+`op` 是带 `type` 的对象。写操作可以带可选的 `requestId` 和发起时看到的 `seq`。服务器在房间锁内按顺序执行，成功操作写中文日志并递增 `seq`。只有入座的连接能调用 `Do` 和 `Ping`。
 
 | type | 字段 | 说明 |
 |---|---|---|
@@ -226,7 +264,14 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段仅 p1 可用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
 | `status.reinforce` | `groupId, cell?, regionId?` | 战役状态阶段仅 p1 可用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `round.statusDone` | 无 | 战役中仅 p1 可确认部署和增援完成。此时判当前轮末剧本条件，任务仍进行才推进回合 |
-| `undo` | 无 | 撤销最近一个还没撤销的操作（任何一方都可以），本身也记日志；至少能连续撤 50 步 |
+| `choice.resolve`（P0b） | `choiceId, optionId, requestId?, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
+| `undo` | 无 | 任何一方都可以撤销最近一个未撤销的批次。撤销本身也记日志，最多保存 50 个撤销快照 |
+
+同一房间内，已入座玩家用同一个 `requestId` 重试时直接拿到第一次的结果。房间持久化最近 256 条结果，按玩家 ID 和 `requestId` 查找。一次成功的 `Do` 和它触发的剧本连锁共用一个 `batchId` 和 `seq`。日志、状态变化和可撤销操作的快照属于同一批次。整批错误不写入桌面，`undo` 一次撤回整批。
+
+带 `seq` 的普通写操作在桌面版本不一致时返回 `staleSeq`，并带中文错误短句。旧客户端可继续省略 `requestId` 和 `seq`。
+
+P0b 接入待选后，连锁中产生的待选和剩余队列会持久化，断线重连或重启后仍停在同一个待选。`choice.resolve` 必须带当前 `seq`，版本不一致返回 `staleChoice`。待选已消失返回 `choiceExpired`，座位不符返回 `choiceSeat`，选项不符返回 `choiceOption`。
 
 牌库最前面是顶牌。暗区只允许所属座位操作，牌库只能按区加牌、抽牌或洗牌。对外隐藏真实实例 id，避免追踪暗牌。
 
@@ -250,7 +295,7 @@ type Seat = "p1" | "p2";
 type TableView = {
   roomId: string; code: string; name: string;
   mode: "skirmish" | "campaign"; packageId: string; scenarioId: string;
-  seq: number; round: number; initiative: Seat; phase: "activation" | "status";
+  seq: number; round: number; initiative: Seat; phase: "activation" | "status" | "resolution" | "ended";
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
@@ -258,6 +303,7 @@ type TableView = {
   activation?: { groupId: string; seat: Seat; figureId: string | null; actionsLeft: number; doneFigureIds: string[] } | null;
   pendingDefeat?: { figureId: string };
   statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1
+  action: ActionContext;                    // 当前阶段、轮到谁和可做的事
   groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
@@ -271,8 +317,30 @@ type TableView = {
            cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true; disabled?: boolean }[] }[];
   trackers: { id: string; name: string; owner: Seat | null; value: number }[];
   rolls: Roll[];                           // 最近 20 次
-  log: { seq: number; at: string; seat: Seat | null; text: string; undone: boolean }[];  // 最近 200 条
+  log: { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean }[];  // 最近 200 条
   chat: { at: string; seat: Seat | null; nickname: string; text: string }[];             // 最近 50 条
+};
+type ActionContext = {
+  phase: "setup" | "activation" | "status" | "resolution" | "ended";
+  activeSeat: Seat | null;
+  activationId: string | null;
+  groupId: string | null;
+  figureId: string | null;
+  actionIndex: number;
+  actionsLeft: number;
+  movementPoints: number;
+  strainMoveUses: number;
+  available: ActionOption[];
+  waitingFor: Seat | null;
+  choice?: ChoiceView | null;
+};
+type ActionOption = {
+  id: string; type: string; label: string; enabled: boolean; reason?: string | null;
+  targetIds?: string[] | null; cellOptions?: [number, number][] | null;
+};
+type ChoiceView = {
+  optionCount: number; id?: string; kind?: string; prompt?: string;
+  options?: { id: string; label: string }[];
 };
 type Roll = {
   id: string; seq: number; seat: Seat; kind: "free" | "attack"; label: string | null;
@@ -285,6 +353,8 @@ type Roll = {
   applied: boolean;
 };
 ```
+
+`action.available` 在每份视图中按座位投影。禁用的选项保留并带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。P0a 中 `movementPoints` 和 `strainMoveUses` 为 0，`cellOptions` 和 `choice` 为 null。P0b 接入待选后，所属座位收到 `id`、`kind`、`prompt` 和选项，其他座位只收到 `optionCount`。
 
 `seats[*].playerId` 在房间列表和桌面里是不可用于入房的公开占位标识，空位为 null。当前座位由 `you` 表示。浏览器本地的 UUID 只用于自己调用 `JoinRoom`。
 

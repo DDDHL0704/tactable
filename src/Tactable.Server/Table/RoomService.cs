@@ -50,7 +50,6 @@ internal sealed partial class RoomService(
             return false;
         store.Archive(room with { UpdatedAt = DateTimeOffset.UtcNow }, player);
         rooms.Remove(id);
-        undo.Remove(id);
         // 连接仍可能加入别的房间，保留它的推送队列到下次进房或断开。
 
         Log(room, null, room.CampaignTaskStatus == RoomState.ActiveTask ? "campaign.abandon" : "room.archive");
