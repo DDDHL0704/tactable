@@ -3,7 +3,7 @@
 
 import type { CampaignSides, MapDef, TableView } from "../api/types";
 import { fixturePackage, fixtureView } from "../table/fixture";
-import type { CampaignStory, Objective, PendingEvent, StoryEvent, Storybook, StoryState, StoryText } from "./story";
+import type { CampaignStory, Objective, PendingEvent, RewardPreview, StoryEvent, Storybook, StoryState, StoryText } from "./story";
 
 const harbor: MapDef = {
   id: "story-harbor",
@@ -151,6 +151,19 @@ export const sampleSides: CampaignSides = {
 const previewSides: CampaignSides = {
   p1: { values: [{ name: "经验", value: 3, group: null }, { name: "影响力", value: 4, group: null }], items: [] },
   p2: { values: [{ name: "经验", value: 3, group: null }, { name: "资金", value: 350, group: null }], items: [{ name: "医疗包", count: 1, group: null }] },
+};
+
+/**
+ * 启用整备的存档的结算预填：余额行由服务器记账（带 resource），英雄方领了 2 个补给箱，每箱 50，
+ * 这 100 已经算进英雄方的信用点里；“补给箱”这一项金额可改。
+ */
+export const sampleSettlePreview: RewardPreview = {
+  sides: {
+    p1: { values: [{ name: "经验", value: 3, group: null }, { name: "影响力", value: 4, group: null, resource: "influence" }], items: [] },
+    p2: { values: [{ name: "经验", value: 3, group: null }, { name: "信用点", value: 400, group: null, resource: "credits" }], items: [{ name: "医疗包", count: 1, group: null }] },
+  },
+  notes: ["游击队选一名英雄拿走船期表（任务物品）。"],
+  resourceGrants: [{ id: "supply-crates", resource: "credits", amount: 100, seat: "p2", heroId: null, chooseHero: null, label: "补给箱", editable: true }],
 };
 
 export const sampleStory: StoryState = {

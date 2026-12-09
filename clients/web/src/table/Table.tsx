@@ -28,7 +28,7 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type Storybook } from "../campaign/story";
 import { canActivate, groupOnMap, hasActivations, maxHealth, tokensOf, usedOf } from "./activation";
-import { CardArea, type AgendaAction } from "./CardArea";
+import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
@@ -1041,8 +1041,14 @@ function TokenInspector(p: {
   run: Run;
 }) {
   const { token, view, def } = p;
+  // 启用补给的任务（桌上有公共补给牌堆）里，英雄方点通用补给箱：只能由在场的已登记英雄领取，领了就抽一张补给牌。
+  const supplyDeck = view.zones.find((z) => z.id === SUPPLY_DECK);
+  const crate = token.kind === "crate" && Boolean(supplyDeck) && view.you === "p2";
+  const isHero = (f: Figure) => Boolean(view.groups.find((g) => g.id === f.groupId)?.heroId) && !f.flags.withdrawn;
   const mine = view.you
-    ? view.figures.filter((f) => f.owner === view.you && f.x !== null && !f.defeated).sort((a, b) => reachOf(a, token.x, token.y) - reachOf(b, token.x, token.y))
+    ? view.figures
+        .filter((f) => f.owner === view.you && f.x !== null && !f.defeated && (!crate || isHero(f)))
+        .sort((a, b) => reachOf(a, token.x, token.y) - reachOf(b, token.x, token.y))
     : [];
   const [figureId, setFigureId] = useState(() => mine.find((f) => f.id === p.lastFigure)?.id ?? mine[0]?.id ?? "");
   const back = isTokenBack(token);
@@ -1066,7 +1072,7 @@ function TokenInspector(p: {
         {view.you && token.health != null && (
           <ObjectDamage health={token.health} damage={token.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: token.id }, damage })} />
         )}
-        {view.you && p.story && mine.length > 0 && (
+        {view.you && (p.story || crate) && mine.length > 0 && (
           <div className="token-interact">
             <select value={figureId} onChange={(e) => setFigureId(e.target.value)}>
               {mine.map((f) => {
@@ -1079,9 +1085,20 @@ function TokenInspector(p: {
                 );
               })}
             </select>
-            <button className="primary" disabled={!figureId} onClick={() => void p.run({ type: "token.interact", tokenId: token.id, figureId })}>
-              互动
-            </button>
+            {crate ? (
+              <button
+                className="primary"
+                disabled={!figureId || supplyDeck!.count === 0}
+                title={supplyDeck!.count === 0 ? "补给牌抽完了" : "拿走箱子，从补给牌堆顶抽一张给这位英雄"}
+                onClick={() => void p.run({ type: "token.claimSupply", tokenId: token.id, figureId }).then((ok) => ok && p.onClose())}
+              >
+                领取补给箱
+              </button>
+            ) : (
+              <button className="primary" disabled={!figureId} onClick={() => void p.run({ type: "token.interact", tokenId: token.id, figureId })}>
+                互动
+              </button>
+            )}
           </div>
         )}
         {view.you && (
