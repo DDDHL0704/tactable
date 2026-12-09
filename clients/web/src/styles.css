@@ -1421,7 +1421,7 @@ button.initiative:hover {
 .figure text {
   text-anchor: middle;
 }
-/* 只有底座接点击：选中环、血条、阴影会伸出格子，压住门的点击区（门在棋子下面画） */
+/* 只有底座接点击：选中环、阴影会伸出格子，压住门的点击区（门在棋子下面画） */
 .figure > * {
   pointer-events: none;
 }
@@ -1461,16 +1461,26 @@ button.initiative:hover {
 .figure.selected .figure-rim {
   stroke: var(--accent);
 }
-.hp-track {
-  fill: none;
-  stroke: rgba(0, 0, 0, 0.6);
-  stroke-width: 3.5;
+/* 头顶生命条：整层不接点击，点到的是下面的棋子。 */
+.hp-bars {
+  pointer-events: none;
 }
-.hp-arc {
-  fill: none;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  transition: stroke-dasharray 0.3s;
+.hp-bar.faded {
+  opacity: 0.3;
+}
+.hp-bar-track {
+  fill: rgba(10, 14, 19, 0.88);
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 0.8;
+}
+.hp-bar text {
+  fill: #fff;
+  font-family: var(--font-num);
+  font-weight: 700;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.75);
+  stroke-width: 2;
 }
 .figure-no circle {
   fill: #0f1115;
@@ -1847,9 +1857,15 @@ button.initiative:hover {
 }
 .roll-measure {
   margin-left: auto;
-  font: 600 12px var(--font-num);
+  display: inline-flex;
+  gap: 6px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
+}
+.roll-measure em {
+  font-style: normal;
+  color: #ff8a7f;
 }
 .roll-pool {
   display: flex;
@@ -1863,6 +1879,17 @@ button.initiative:hover {
 .roll-pool.defense {
   background: rgba(79, 143, 224, 0.08);
 }
+/* 骰池前的“攻击骰”“防御骰”，固定宽度，两行骰子对齐。 */
+.pool-name {
+  width: 3.6em;
+  flex: none;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.pool-empty {
+  font-size: 12px;
+  color: var(--muted);
+}
 .die-face {
   position: relative;
   min-width: 38px;
@@ -1875,17 +1902,19 @@ button.initiative:hover {
   border: 1px solid color-mix(in srgb, var(--die) 50%, #000);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 4px rgba(0, 0, 0, 0.4);
   color: #fff;
-  animation: die-in 0.35s ease-out;
+}
+.die-face.light {
+  color: #1f252d;
+}
+.die-face.light .die-symbols {
+  filter: none;
+}
+.die-face.light .die-symbols i {
+  color: inherit;
 }
 .die-face.rerolled {
   outline: 2px dashed rgba(255, 255, 255, 0.5);
   outline-offset: 1px;
-}
-@keyframes die-in {
-  from {
-    transform: rotate(-25deg) scale(0.6);
-    opacity: 0;
-  }
 }
 .die-symbols {
   display: inline-flex;
@@ -1956,16 +1985,34 @@ button.initiative:hover {
   border: 1px solid var(--line-2);
   box-shadow: var(--float-shadow);
 }
+.roll-result {
+  display: grid;
+  gap: 6px;
+}
+.roll-result:empty {
+  display: none;
+}
+/* 汇总：图标、中文名、数字一组，放不下就换行。 */
 .tally {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  font: 700 14px var(--font-num);
+  gap: 4px 12px;
+  font-size: 12.5px;
 }
-.tally > span {
+.stat {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  white-space: nowrap;
+}
+.stat b {
+  margin-left: 1px;
+  font: 700 14px var(--font-num);
+}
+.stat small {
+  color: var(--muted);
+  font-size: 11.5px;
 }
 .s-damage {
   color: #ff8a6a;
@@ -1982,35 +2029,40 @@ button.initiative:hover {
 .s-dodge {
   color: #ff6f6f;
 }
-.tally .acc {
+.s-accuracy {
   color: #d9dde5;
-  font-size: 13px;
 }
-.tally .acc small {
-  color: var(--muted);
-}
-.tally .acc.short {
+.stat.warn,
+.stat.warn small {
   color: #ff6f6f;
 }
+/* 结论一句话，比汇总大一号。 */
 .verdict {
-  font-size: 22px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 17px;
+  font-weight: 650;
   color: #ffb08a;
 }
 .verdict small {
   font-size: 12px;
+  font-weight: 400;
   color: var(--muted);
 }
 .verdict.miss {
-  font-size: 15px;
   color: #ff6f6f;
-}
-.verdict.unknown {
-  opacity: 0.8;
 }
 .surge-buttons {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
+}
+.surge-lead {
+  font-size: 12px;
+  color: var(--text-2);
 }
 .surge-buttons button {
   display: inline-flex;
