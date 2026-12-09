@@ -5,6 +5,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Hubs;
 using Tactable.Server.Plans;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
@@ -33,6 +34,7 @@ builder.Services.AddSingleton(_ =>
     var hooks = new RuleHooks();
     StatusConfirmation.Register(hooks);
     BoardActions.RegisterAttack(hooks);
+    StoryBatch.Register(hooks);
     return hooks;
 });
 builder.Services.AddSingleton<RoomService>();

@@ -356,6 +356,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `choice.resolve` 提交 `action.choice.id`、选项 ID、当前视图的 `seq` 和新请求的 `requestId`。网络重试沿用原 ID 和参数。续跑和原操作共用 `seq`、`batchId` 和撤销快照，同一个 `seq` 可以收到多份桌面更新。下一次待选有新的待选 ID。状态确认样板的 `finish` 完成本轮部署，`continue` 返回部署窗口。
 
+任务结束后的 `action.choice.kind: "campaign.reward"` 也用 `choice.resolve`，由奖励所属座位选择。选项可能包含 `hero:<heroId>`、`accept`（现在领取）和 `defer`（延后领取）。以服务器发来的选项为准。奖励待选全部处理后，用最新的 `rewardPreview` 打开结算确认。
+
 | 错误码 | 中文提示 |
 | --- | --- |
 | `choicePending` | 还有待选，请先完成选择或撤销 |
@@ -706,6 +708,7 @@ type StoryResultDef = {
 |---|---|
 | `all`、`any`、`not` | `conditions` 或 `condition`。组合触发和当前状态。 |
 | `round` | `timing: "start" \| "end" \| "statusStart"`，可加 `rounds: number[]`。省略轮次表示每轮。 |
+| `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "entered" \| "inside"`，区域状态还要 `regionId`。 |
@@ -736,9 +739,11 @@ type StoryResultDef = {
 
 事件自带 `story` 时一并揭示。持续规则可以写在剧情或目标里。如果达不到全自动条件，编为 `manual`，可先执行能固定表达的动作，再由玩家按提示处理。摆放和攻击等桌面操作继续使用第 7 节。增援、条件性强制行动和临时修改单位定义可写提示。事件需要解释后再选的选项，由指挥官方确认后只宣读实际选项。
 
-服务器在房间串行处理一次 `Do`。成功操作后按事件数组顺序找匹配，结束条件按结果数组顺序比较。同一时点先执行事件及其连锁，再按第一项成立的结果结束。动作引发的变化也参加检查。每条事件本批至多执行一次，`perRound` 同轮至多一次，`eachMatch` 可在之后的匹配再次执行。导入时检查引用和显式调用环。手动触发或连锁指向已触发的一次性事件时跳过已完成项。若由门动作替代了某个事件，先登记同批的 `event.skip`，再检查开门触发。
+服务器在房间串行处理一次 `Do`。同一时点按任务、p1、p2 的顺序运行钩子。操作和后续动作改动桌面时检查结果，在状态阶段开始和当前轮末也检查。每次按结果数组顺序取第一项满足的自动结果。没有结果时按事件数组顺序找匹配。结果一旦确定就写日志，停止后续普通钩子，运行任务结束清理，再算奖励预填。全体英雄负伤可用 `figure` 的 `heroes: true, match: "all"` 和 `state: "wounded"` 自动判断。
 
-发起操作、事件动作、结局和预填作为同一个桌面批次写入。每个动作记一条中文日志并共享这次 `seq`，用数组顺序展示。提交前失败则整批回退，双方只收到提交后的 `View`。一次 `undo` 撤销整个批次，包括标记、事件记录、已揭示目标和未确认的结算。重启保存已触发项、轮次、待触发项和已揭示结果，仍按第 10 节恢复桌面。玩家后来手工操作的每一步沿用现有撤销粒度。
+每条事件本批至多执行一次，`perRound` 同轮至多一次，`eachMatch` 可在之后的匹配再次执行。导入时检查引用和显式调用环。手动触发或连锁指向已触发的一次性事件时跳过已完成项。若由门动作替代了某个事件，先登记同批的 `event.skip`，再检查开门触发。
+
+发起操作、事件动作、结局、预填和奖励待选属于同一个桌面批次，日志共享这次 `seq`，用数组顺序展示。无待选时提交后推送一次 `View`。有待选时，每次保存待选或续跑结果后推送同一 `seq` 的新视图。一次 `undo` 撤销整个批次，包括标记、事件记录、已揭示目标、待选和未确认的奖励。重启后恢复该批次的已触发项、待选和已揭示结果。确认结算后沿用第 10 节的结算规则。
 
 ### 房间操作和可见范围
 
@@ -764,8 +769,8 @@ type StoryResultDef = {
 - 存档房间按绑定自动恢复本人座位。两座绑定后，`TakeSeat` 只允许回到本人座位。`LeaveSeat` 和断线保留存档的绑定。服务器保存内容包版本和书的快照。对外只发座位占用及本人座位，沿用第 8 节的公开标识。战役存档的剧本状态由已绑定的参与者用 `X-Player-Id` 读取和写入。
 - `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, sideChoices?: string[], campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
 - 未启用第 12 节支线牌堆时，`PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。非空列表按当前可选支线取交集，并在存档详情的 `story.sideChoices` 返回已登记的候选。`missionIds: []` 清除登记，省略响应中的 `sideChoices`，`story.next` 恢复为当前全部可选支线。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
-- `Reward` 为 `{seat, kind: "value" | "item" | "note", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, group?, when?, text?, textZh?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。物品引用已有卡定义。需要选接收者或产生延后效果时用 `note`，待玩家确认。
-- 结束时服务器按当前快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes}`，其中 `sides` 是可直接编辑的双方结算后资料，`notes` 是说明文本数组。重复推送仍发同一份预填。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。跳过剧本的普通战役继续用第 10 节的手动结算。
+- `Reward` 为 `{seat, kind: "value" | "item" | "note", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, group?, when?, text?, textZh?, mayDefer?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。物品引用已有卡定义。结构化资源、奖励牌和接收者字段见第 12 节。
+- 结束时服务器按清理后的快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes}`，其中 `sides` 是可编辑的双方结算后资料，`notes` 是说明文本数组。自动结束用第 7 节的待选处理接收者和延后领取。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。同一个 `requestId` 重试复用结果，该房间只入账一次。手动 `story.end` 可用于人工裁定，仍在结算时指定接收者。普通战役继续用第 10 节的手动结算。
 
 ### 示例
 
@@ -952,7 +957,8 @@ type OwnedCard = {
 - `heroMods?: { health?: number; activation?: "extra" | "rotatingExtra" }`。开任务时叠加英雄持有卡上的 `health` 到该英雄棋子的生命上限，开场满血。持有 `extra` 的英雄组有 2 个激活标记。只要有英雄持有 `rotatingExtra`，全队共用 1 个轮转标记。开场给英雄名单里第一名只有 1 个标记的英雄。每轮结束把它交给名单中下一名只有 1 个标记的英雄，遍历到末尾时从头找。没有可交接的英雄时留在原组。
 - 存档新增 `ownedCards: OwnedCard[]`。同一卡定义的多份奖励各有一个持有实例。英雄个人牌用开局登记的 `heroId`，团队牌省略 `heroId`。原有 `sides.*.items` 继续记录文字物品，含旧的可选卡定义引用。它们可以照常读取和编辑。旧存档按原模式继续，持有卡从显式发放、交易或手动修正产生。
 - 统一使用 `sides.*.values` 记账，每行可加稳定的 `resource: "xp" | "credits" | "influence"` 与 `heroId?`。按座位、资源和英雄 ID 找唯一一行，`name`、`group` 用于展示。英雄经验值每名英雄一行，信用点只记英雄方团队一行，指挥官方的经验值和影响力各记一行。整备自动维护这些行，旧账本的无资源键行照常手填。启用整备的书可在第 11 节数值奖励加 `resource`。服务器用同一账行预填和确认奖励。`eachHero` 按英雄 ID 展开。单个英雄的奖励可带 `heroId`，或用 `chooseHero: true` 让玩家在结算时选择。数值奖励的 `resourceGrants` 项含 `id, resource, amount, seat, heroId?, chooseHero?`。需要选人的项通过 `resourceRecipients?: {grantId, heroId}[]` 提交。
-- 奖励有 `cardDefId` 时，启用整备的存档在 `rewardPreview` 另给 `cardGrants`，每项包含 `id, cardDefId, count, seat, heroId?, chooseHero?`。固定奖励由服务器列出。个人卡奖励可带 `heroId` 或 `chooseHero: true`，也可用 `eachHero` 给每名英雄各发一份。结算用 `campaign.settle` 的 `cardRecipients?: {grantId, heroId}[]` 确认分配，到账时只生成 `ownedCards` 实例。重复预填或重试不会再次发同笔奖励。`Reward.kind: "item"` 无卡引用时仍走旧账本。首关开场奖励仍按第 11 节结算，起始牌和起始余额由开局配置发放。
+- 奖励有 `cardDefId` 时，启用整备的存档在 `rewardPreview` 另给 `cardGrants`，每项包含 `id, cardDefId, count, seat, heroId?, chooseHero?`。固定奖励由服务器列出。个人卡奖励可带 `heroId` 或 `chooseHero: true`，也可用 `eachHero` 给每名英雄各发一份。手动结束的任务用 `campaign.settle` 的 `cardRecipients?: {grantId, heroId}[]` 确认分配，到账时生成 `ownedCards` 实例。重复预填或重试不会再次发同笔奖励。`Reward.kind: "item"` 无卡引用时仍走旧账本。首关开场奖励仍按第 11 节结算，起始牌和起始余额由开局配置发放。
+- 自动结束时，待选完成后服务器把选中的 `heroId` 写回 `cardGrants` 或 `resourceGrants`。数值奖励同时更新 `sides`。结构化资源和带 `cardDefId` 的奖励可设 `mayDefer: true`。战役还有后续任务时会提供延后选项。选了延后的条目带 `deferred: true`，本次跳过入账，下一任务结束时用原奖励 ID 重新预填。手动结束仍支持 `cardRecipients` 和 `resourceRecipients`。
 
 #### 开局与阶段
 

@@ -4,11 +4,12 @@ using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 using Microsoft.Data.Sqlite;
 
 namespace Tactable.Server.Table;
 
-internal sealed class RoomStore(Database database, PackageStore packages)
+internal sealed class RoomStore(Database database, PackageStore packages, RuleHooks hooks)
 {
     private static readonly JsonSerializerOptions SnapshotJson = new(Database.Json)
     {
@@ -106,11 +107,11 @@ internal sealed class RoomStore(Database database, PackageStore packages)
         return RoomState.Create(request, package, scenario, code, story);
     }
 
-    private static RoomState InitializeStory(RoomState state, Campaign campaign)
+    private RoomState InitializeStory(RoomState state, Campaign campaign)
     {
         try
         {
-            return StoryEngine.Initialize(state, campaign);
+            return StoryEngine.Initialize(state, campaign, hooks);
         }
         catch (Exception exception) when (exception is OperationError or OverflowException)
         {

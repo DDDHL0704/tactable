@@ -1,4 +1,5 @@
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
@@ -9,20 +10,30 @@ internal sealed partial class StoryEngine
         "all" => condition.Conditions!.All(item => Matches(item, timing, manual, includeSignals)),
         "any" => condition.Conditions!.Any(item => Matches(item, timing, manual, includeSignals)),
         "not" => !Matches(condition.Condition!, timing, manual, includeSignals),
-        "round" => includeSignals && timing == condition.Timing && (condition.Rounds?.Contains(board.Round) ?? true),
+        "round" => includeSignals && timing == RoundTiming(condition.Timing)
+            && (condition.Rounds?.Contains(board.Round) ?? true),
+        "timing" => includeSignals && timing == condition.Timing,
         "door" => MatchDoor(condition, includeSignals),
         "token" => MatchToken(condition, includeSignals),
         "figure" => MatchFigures(condition, includeSignals),
         "tracker" => board.Trackers.Find(item => item.Id == condition.Id) is { } tracker
             && Compare(tracker.Value, condition.Op, condition.Number),
         "objectDamage" => MatchObjectDamage(condition),
-        "event" => condition.Timing == "now" ? includeSignals && triggered.Contains(condition.EventId!)
+        "event" => condition.Timing == "now" ? includeSignals && TriggeredThisBatch(condition.EventId!)
             : state.LastTriggered.TryGetValue(condition.EventId!, out var round) && (condition.Timing != "thisRound" || round == board.Round),
         "result" => state.ResultId == condition.ResultId,
         "storybook" => state.StorybookId == condition.StorybookId,
         "mapStage" => state.MapStageId == condition.StageId,
         "manual" => manual,
         _ => false
+    };
+
+    private static string RoundTiming(string? timing) => timing switch
+    {
+        "start" => RuleTiming.RoundStart,
+        "statusStart" => RuleTiming.RoundStatus,
+        "end" => RuleTiming.RoundEnd,
+        _ => throw new InvalidOperationException("未知剧本回合时点")
     };
 
     private bool MatchDoor(StoryCondition condition, bool includeSignals)
