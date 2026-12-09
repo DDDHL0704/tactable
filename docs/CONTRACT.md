@@ -267,11 +267,13 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定组内可行动的棋子。省略时取第一个可行动棋子。初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
-| `activation.figure` | `figureId` | 结束本方当前棋子的行动并记入 `doneFigureIds`。换到同组尚未行动且可激活的另一枚棋子，剩 2 个行动 |
-| `activation.setActions` | `actionsLeft` | 设置本方当前棋子的剩余行动，范围 0～2 |
+| `activation.figure` | `figureId` | 换到同组尚未行动的棋子。上一枚记入 `doneFigureIds`，它的未用移动点清零。全组共用 2 个行动 |
+| `activation.setActions` | `actionsLeft` | 手动修正剩余行动，范围 0～2。普通操作由服务器扣减 |
 | `activation.end` | 无 | 用掉本方当前激活组的一个标记，清空当前激活，再按下文规则交棒 |
-| `activationTurn.set` | `seat` | 激活阶段、两次组激活之间，任一入座玩家可手动交给仍有可激活组的一方。记日志，可撤销 |
-| `figure.move` | `figureId, x, y, path?` | 放到格子；`x`、`y` 为 null 表示放回备战区。`path` 可给经过的 `[{x,y}]`，按进入的格子记花费 |
+| `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
+| `action.move` | 无 | 当前棋子花 1 个行动，获得当前速度对应的移动点 |
+| `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |
+| `figure.move` | `figureId, x, y, path?, reason?` | 校验并扣除移动点。省略 `path` 时取可落脚的省点路线。指定路线时传每一步 `{x,y}`，从起点后的第一格开始，最后一步是目标格。手动修正须填 `reason`，回备战区时给两个 null。两次激活之间可把备战区棋子放上地图 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
 | `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | `amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
 | `figure.rest` | `figureId` | 当前行动的本方英雄花 1 个行动，按当前面的耐力一次恢复疲劳和伤害 |
@@ -305,7 +307,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
 | `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段仅 p1 可用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
 | `status.reinforce` | `groupId, cell?, regionId?` | 战役状态阶段仅 p1 可用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
-| `round.statusDone` | `askConfirmation?: boolean` | 战役中仅 p1 可确认部署和增援完成。直接调用会判当前轮末剧本条件，任务仍进行才推进回合。传 `askConfirmation: true` 时，先弹出 `status.confirmFinish` 待选 |
+| `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
 | `undo` | 无 | 任何一方都可以撤销最近一个未撤销的批次。撤销本身也记日志，最多保存 50 个撤销快照 |
 
@@ -406,7 +408,9 @@ type Roll = {
 };
 ```
 
-`action.available` 在每份视图中按座位投影。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。当前 `movementPoints` 和 `strainMoveUses` 为 0，`cellOptions` 为 null。
+`action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
+
+`actionIndex` 和 `actionsLeft` 分别是这组本次激活已用和剩余的行动数。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是本次激活已支付疲劳换点的次数。无激活时均为 0。旧存档的移动点和换点次数默认 0。
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。
 
@@ -420,13 +424,15 @@ type Roll = {
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
 
-`figureId` 指向正在行动的棋子。`doneFigureIds` 按结束行动的顺序记录棋子。切换后，上一枚棋子剩下的行动用完或放弃。旧快照载入时，把原剩余行动交给组里第一枚可行动的棋子。旧组没有可行动棋子时，`figureId` 为 null。
+`figureId` 指向正在行动的棋子。`doneFigureIds` 按结束行动的顺序记录棋子。切换时该组剩余行动继续有效。旧快照载入时使用原有剩余行动，并选择组里第一枚可行动的棋子补上缺失的 `figureId`。
 
 每轮激活阶段优先由先手方开始。组须已公开、有可用的激活标记，且至少有一枚在地图上、未击败且未退出任务的棋子。战役英雄须等其他能激活的英雄完成第一次激活，才能使用额外标记。预备组部署后才参与轮转。
 
-整组用 `activation.end` 结束激活后，优先交给对方。对方没有可激活的组时，本方继续。英雄负伤或退出导致当前激活结束时，也按这套规则交棒。双方都没有可激活的组、战役进入状态阶段或任务结束时，`activationTurn` 为 null。旧房间没有交棒记录时，从当前先手方找起。若已有正在激活的组，继续由该组所属方行动。
+两次行动用完后，会自动结束激活。最后一个行动是移动时，可花完已获得的移动点，或提交 `activation.end` 放弃余点。当前棋子被击败、负伤或退出时立即结束。结束钩子完成后优先交给对方。对方无组可激活时由本方继续。双方都用完后进入状态阶段。`activationTurn` 在状态阶段和任务结束后为 null。旧存档没有交棒记录时，从当前先手方找起。
 
-遭遇战中，待激活部署卡较少的一方可以让过。玩家可用 `activationTurn.set` 记录让过和其他规则允许的修正。让过条件由玩家判断。
+激活内 `attack.roll`、`token.interact`、`token.claimSupply`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
+
+遭遇战中，待激活部署卡较少的一方可以让过。玩家可用 `activation.passTurn` 记录让过和其他规则允许的修正。让过条件由玩家判断。
 
 `figures[].health` 是应用英雄补偿及负伤面后的棋子生命上限。缺省读取当前面的 `health`。剩余生命按上限扣除 `damage` 计算。
 
@@ -447,7 +453,7 @@ type Roll = {
 | 计数器 | 双方胜利点（目标 40） | 威胁值、威胁等级（属于 p1） |
 | 卡区 | 每方：牌库、手牌、弃牌堆、场上 | 同左 |
 | 先手 | 开局 p1，每回合结束交换 | 固定 p2（英雄方先动） |
-| 回合结束 | 复位部署组和卡牌，回合加一，交换先手 | 进入状态阶段，确认部署和增援完成后才换轮 |
+| 回合结束 | 进入状态阶段，先手方确认后复位部署组和卡牌、回合加一并交换先手 | 进入状态阶段，确认部署和增援完成后才换轮 |
 
 遭遇战胜利点用 `vp-p1` 和 `vp-p2`，初始值为 0。战役威胁值用 `threat`，初始值为 0，按《规则参考手册》第 24 页限制在 0～20。手调、剧本配置和动作、每轮增加及部署扣费统一按此范围取值。威胁等级用 `threat-level`，初始值为 1。预设计数器可以调值，删除操作只用于自定义计数器。战役的 `initiative.set` 只接受 `p2`。
 
@@ -457,7 +463,7 @@ type Roll = {
 - 增援按每枚棋子的费用支付。费用缺省时不能增援。威胁不足时操作报错。扣费和摆放一起保存和撤销。候选投影按组的状态列出，余额在执行时校验。依据《规则参考手册》第 22–23 页。
 - 指挥官方可指定落点或 `regionId`。省略落点时，从当前地图第一个启用的 p1 部署区按数格距离由近到远摆放，也可用 `regionId` 选另一个启用区。初始地图未定义 p1 剧本部署区时用场景的第一个 p1 部署区。没有可用区或自动摆不下时请指定落点。
 
-阶段随房间保存。没有阶段字段的旧房间从 `activation` 开始。遭遇战始终显示 `activation`。进入状态阶段、确认完成各记一批日志，分别可撤销。确认后若任务结束，桌面保留当时的轮号和阶段，以结局为准。
+阶段随房间保存。没有阶段字段的旧房间从 `activation` 开始。自动进入状态阶段属于最后一次激活的结束批次，确认完成另记一批。两批都可撤销。确认后若任务结束，桌面保留当时的轮号和阶段，以结局为准。
 
 规则参考手册第 23 页对应状态阶段与疲劳，第 3、12、21 页对应激活和卡牌复位，第 22 页对应恢复和休息。遭遇战承受疲劳时的弃牌防伤由玩家按牌面用通用操作记录。
 
