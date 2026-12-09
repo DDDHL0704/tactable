@@ -57,9 +57,9 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 || !package.Units.Any(unit => unit.Id == hero.UnitDefId && unit.Side is null or "" or "p2"))
                 || heroes.Select(hero => hero.Id).Distinct().Count() != heroes.Length)
                 throw new CampaignException(StatusCodes.Status400BadRequest, "英雄编号、名称或单位无效");
-            if (book.Preparation is { } config && (request.Seat != "p1" || heroes.Any(hero =>
-                !config.Decks.Any(deck => deck.Kind == "heroClass" && deck.UnitDefId == hero.UnitDefId))))
-                throw PreparationRules.BadRequest("整备战役由指挥官方创建，所选英雄须有职业组");
+            if (book.Preparation is { } config && heroes.Any(hero =>
+                !config.Decks.Any(deck => deck.Kind == "heroClass" && deck.UnitDefId == hero.UnitDefId)))
+                throw PreparationRules.BadRequest("所选英雄须有职业组");
             campaign = campaign with
             {
                 Sides = book.Preparation is null ? campaign.Sides : PreparationRules.KeepResourceRows(new(new([], []), new([], [])), campaign.Sides),
@@ -112,27 +112,36 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return campaign;
     }
 
-    public Campaign JoinSideDeck(string id, Guid? player)
+    public Campaign Join(string id, Guid? player) => Join(id, player, sideDeckOnly: false);
+
+    public Campaign JoinSideDeck(string id, Guid? player) => Join(id, player, sideDeckOnly: true);
+
+    private Campaign Join(string id, Guid? player, bool sideDeckOnly)
     {
-        if (player is not { } hero)
+        if (player is not { } participant)
             throw PreparationRules.BadRequest("请用 X-Player-Id 提交玩家 UUID");
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         var campaign = Read(connection, id, transaction)
             ?? throw new CampaignException(StatusCodes.Status404NotFound, "找不到战役存档");
-        if (campaign.Story is not { } story
-            || story.Book.Preparation?.SideDeck is not { } config || config.Chosen.Length == config.ChooseCount)
+        if (sideDeckOnly && (campaign.Story?.Book.Preparation?.SideDeck is not { } config
+            || config.Chosen.Length == config.ChooseCount))
             throw PreparationRules.Conflict("本存档不需要提前入座挑支线");
-        if (story.SeatOf(hero) == "p2")
+        if (campaign.Story is not { } story)
+            throw PreparationRules.Conflict("本存档未启用故事书座位");
+        var currentSeat = story.SeatOf(participant);
+        if (currentSeat is not null && (!sideDeckOnly || currentSeat == "p2"))
             return campaign;
-        if (story.SeatOf(hero) is not null || story.Players.ContainsKey("p2"))
-            throw PreparationRules.Forbidden("英雄方座位已绑定");
 
-        // 首关开房需要牌堆。手选绿牌的战役用存档邀请先绑定英雄方。
-        story.Players.Add("p2", hero);
+        var seat = !sideDeckOnly && !story.Players.ContainsKey("p1") ? "p1" : "p2";
+        if (currentSeat is not null || story.Players.ContainsKey(seat))
+            throw PreparationRules.Forbidden(sideDeckOnly ? "英雄方座位已绑定" : "战役座位已绑定");
+
+        story.Players.Add(seat, participant);
         campaign = Save(transaction, campaign with { UpdatedAt = DateTimeOffset.UtcNow });
         transaction.Commit();
-        logger.LogInformation("战役存档 {CampaignId} 座位 p2 执行 {Operation}", id, "preparation.side-deck.join");
+        logger.LogInformation("战役存档 {CampaignId} 座位 {Seat} 执行 {Operation}", id, seat,
+            sideDeckOnly ? "preparation.side-deck.join" : "campaign.join");
         return campaign;
     }
 

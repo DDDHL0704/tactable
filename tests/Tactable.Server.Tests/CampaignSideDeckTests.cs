@@ -94,35 +94,75 @@ public sealed class CampaignSideDeckTests
         Assert.Equal("sides", (string?)empty["story"]!["skippableStepId"]);
     }
 
-    [Fact]
-    public async Task HeroChoosesGreenCardsOnceAfterJoiningTheCampaign()
+    [Theory]
+    [InlineData("p1", false)]
+    [InlineData("p1", true)]
+    [InlineData("p2", true)]
+    public async Task HeroChoosesGreenCardsOnceWithEitherCreator(string creatorSeat, bool useGeneralJoin)
     {
         await using var app = new TactableApp();
         using var game = new Game(app);
-        await game.Create(await SideDeckPackage(game.Officer, manualChoice: true));
+        var created = await game.Create(await SideDeckPackage(game.Officer, manualChoice: true), creatorSeat);
+        Assert.Equal(creatorSeat, (string?)created["story"]!["you"]);
+        Assert.Equal(creatorSeat == "p1", (bool)created["story"]!["seats"]!["p1"]!);
+        Assert.Equal(creatorSeat == "p2", (bool)created["story"]!["seats"]!["p2"]!);
+        Assert.False((bool)created["preparation"]!["setupComplete"]!);
+
+        var chosenCardDefIds = new[] { "card-green-0", "card-green-2" };
+        if (creatorSeat == "p2")
+        {
+            Assert.Null(created["preparation"]!["commanderDeckIds"]);
+            using var earlyOpen = await game.TryOpen(game.Hero, "first");
+            Assert.Equal(HttpStatusCode.Conflict, earlyOpen.StatusCode);
+            using var wrongSetup = await game.TryPost(game.Hero, "setup",
+                new { commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } });
+            Assert.Equal(HttpStatusCode.Forbidden, wrongSetup.StatusCode);
+            using var earlyChoice = await game.TryPost(game.Hero, "side-deck", new { chosenCardDefIds });
+            Assert.Equal(HttpStatusCode.Conflict, earlyChoice.StatusCode);
+            var officer = await game.Join(game.Officer);
+            Assert.Equal("p1", (string?)officer["story"]!["you"]);
+            Assert.True((bool)officer["story"]!["seats"]!["p2"]!);
+            Assert.Equal("commander", Assert.Single(Ids(officer["preparation"]!["commanderDeckIds"]!)));
+            Assert.False((bool)(await game.Read(game.Hero))["preparation"]!["setupComplete"]!);
+            using var stillBlocked = await game.TryOpen(game.Officer, "first");
+            Assert.Equal(HttpStatusCode.Conflict, stillBlocked.StatusCode);
+        }
+
         var setup = await game.Setup();
+        Assert.True((bool)setup["preparation"]!["setupComplete"]!);
         Assert.True((bool)Deck(setup)["needsChoice"]!);
         Assert.Null(Deck(setup)["chooseOptions"]);
         using var blocked = await game.TryOpen(game.Officer, "first");
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
         Assert.Contains("等英雄方挑支线", await blocked.Content.ReadAsStringAsync(game.Token));
 
-        var chosenCardDefIds = new[] { "card-green-0", "card-green-2" };
-        using var unbound = await game.TryPost(game.Hero, "side-deck", new { chosenCardDefIds });
-        Assert.Equal(HttpStatusCode.Forbidden, unbound.StatusCode);
+        if (creatorSeat == "p1")
+        {
+            using var unbound = await game.TryPost(game.Hero, "side-deck", new { chosenCardDefIds });
+            Assert.Equal(HttpStatusCode.Forbidden, unbound.StatusCode);
+            if (useGeneralJoin)
+                await game.Join(game.Hero);
+            else
+                await game.Post(game.Hero, "side-deck/join", new { });
+        }
+
         using var wrongSeat = await game.TryPost(game.Officer, "side-deck", new { chosenCardDefIds });
         Assert.Equal(HttpStatusCode.Forbidden, wrongSeat.StatusCode);
 
-        var joined = await game.Post(game.Hero, "side-deck/join", new { });
+        Assert.Equal(2, game.Version);
+        var joined = useGeneralJoin ? await game.Join(game.Hero) : await game.Post(game.Hero, "side-deck/join", new { });
         Assert.Equal("p2", (string?)joined["story"]!["you"]);
         Assert.Equal(4, Deck(joined)["chooseOptions"]!.AsArray().Count);
         Assert.Equal("guide", (string?)Deck(joined)["chooseOptions"]![0]!["allyKey"]);
         Assert.Equal(2, game.Version);
-        await game.Post(game.Hero, "side-deck/join", new { });
+        Assert.Equal("p1", (string?)(await game.Join(game.Officer))["story"]!["you"]);
         Assert.Equal(2, game.Version);
         using var visitor = app.CreateClient();
+        using var noPlayer = await visitor.PostAsync($"{game.Path}/join", null, game.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, noPlayer.StatusCode);
         visitor.DefaultRequestHeaders.Add("X-Player-Id", Guid.NewGuid().ToString());
-        using var claimed = await game.TryPost(visitor, "side-deck/join", new { });
+        using var claimed = useGeneralJoin ? await visitor.PostAsync($"{game.Path}/join", null, game.Token)
+            : await game.TryPost(visitor, "side-deck/join", new { });
         Assert.Equal(HttpStatusCode.Forbidden, claimed.StatusCode);
         using var details = await visitor.GetAsync(game.Path, game.Token);
         Assert.Equal(HttpStatusCode.Forbidden, details.StatusCode);
@@ -157,9 +197,11 @@ public sealed class CampaignSideDeckTests
             Assert.DoesNotContain(cardId, conflict.ToJsonString());
         Assert.True(JsonNode.DeepEquals(Deck(built), Deck(await game.Read(game.Hero))));
         Assert.Equal(3, game.Version);
-        var roomId = await game.Open(game.Officer, "first");
+        var roomId = await game.Open(creatorSeat == "p2" ? game.Hero : game.Officer, "first");
         await using var hero = new TableSession(app, game.HeroId);
         Assert.Equal("p2", (await hero.Connect(roomId, "英雄", game.Token)).You);
+        await using var commander = new TableSession(app, game.OfficerId);
+        Assert.Equal("p1", (await commander.Connect(roomId, "指挥", game.Token)).You);
     }
 
     [Fact]
@@ -172,6 +214,9 @@ public sealed class CampaignSideDeckTests
         await game.Create(old);
         using var update = await StoryDataTests.Import(game.Officer, await SideDeckPackage(game.Officer));
         update.EnsureSuccessStatusCode();
+        var joined = await game.Join(game.Hero);
+        Assert.Equal("p2", (string?)joined["story"]!["you"]);
+        Assert.Null(joined["preparation"]!["sideDeck"]);
         Assert.Null((await game.Setup())["preparation"]!["sideDeck"]);
         await game.Settle(await game.Open(game.Officer, "first"));
         var choice = await game.Read(game.Officer);
@@ -292,7 +337,7 @@ public sealed class CampaignSideDeckTests
     private sealed class Game(TactableApp app) : IDisposable
     {
         private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
-        private readonly string officerId = Guid.NewGuid().ToString();
+        public string OfficerId { get; } = Guid.NewGuid().ToString();
         public string HeroId { get; } = Guid.NewGuid().ToString();
         private string id = "";
         public HttpClient Officer { get; } = app.CreateClient();
@@ -301,22 +346,34 @@ public sealed class CampaignSideDeckTests
         public string Path => $"/api/campaigns/{id}";
         public CancellationToken Token => timeout.Token;
 
-        public async Task Create(JsonObject package)
+        public async Task<JsonObject> Create(JsonObject package, string seat = "p1")
         {
-            Officer.DefaultRequestHeaders.Add("X-Player-Id", officerId);
+            Officer.DefaultRequestHeaders.Add("X-Player-Id", OfficerId);
             Hero.DefaultRequestHeaders.Add("X-Player-Id", HeroId);
             using var imported = await StoryDataTests.Import(Officer, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(Token));
             var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
-            using var creation = await Officer.PostAsJsonAsync("/api/campaigns", new
+            var creator = seat == "p1" ? Officer : Hero;
+            using var creation = await creator.PostAsJsonAsync("/api/campaigns", new
             {
-                name = "补给行动", packageId = "story-test", storybookId = "depot", seat = "p1",
+                name = "补给行动", packageId = "story-test", storybookId = "depot", seat,
                 sides = new { p1 = side, p2 = side },
                 heroes = new[] { new { id = "scout", unitDefId = "hero-1", name = "巡线员" },
                     new { id = "guide", unitDefId = "hero-4", name = "向导" } }
             }, Token);
             Assert.True(creation.IsSuccessStatusCode, await creation.Content.ReadAsStringAsync(Token));
-            id = (string)(await creation.Content.ReadFromJsonAsync<JsonObject>(Token))!["id"]!;
+            var campaign = (await creation.Content.ReadFromJsonAsync<JsonObject>(Token))!;
+            id = (string)campaign["id"]!;
+            return campaign;
+        }
+
+        public async Task<JsonObject> Join(HttpClient client)
+        {
+            using var response = await client.PostAsync($"{Path}/join", null, Token);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+            var campaign = (await response.Content.ReadFromJsonAsync<JsonObject>(Token))!;
+            Version = (int)campaign["version"]!;
+            return campaign;
         }
 
         public Task<JsonObject> Setup() => Post(Officer, "setup",
@@ -352,7 +409,7 @@ public sealed class CampaignSideDeckTests
 
         public async Task Settle(string roomId, bool retry = false, bool checkPreview = false)
         {
-            await using var officer = new TableSession(app, officerId);
+            await using var officer = new TableSession(app, OfficerId);
             var view = await officer.Connect(roomId, "指挥", Token);
             var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, Token);
             var preview = ended.Story!.Result!.RewardPreview!;

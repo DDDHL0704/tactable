@@ -578,7 +578,7 @@ type StoryResultDef = {
 
 角色起始牌、任务间整备及结算卡牌奖励见第 12 节。
 
-- `POST /api/campaigns` 启用故事书时加 `storybookId, seat, heroes: [{id, unitDefId, name, nameZh?}]`。须选 2～4 名英雄，否则返回 400 和“战役需要 2～4 名英雄”。服务器把请求头 `X-Player-Id` 中的创建者 UUID 绑定到所选座位。固定 `p1` 为指挥官方，`p2` 为英雄方。另一座位在该存档的房间内第一次有人成功 `TakeSeat` 时绑定。服务器校验两人不同，并把检查和首次绑定作为一次写入。
+- `POST /api/campaigns` 启用故事书时加 `storybookId, seat, heroes: [{id, unitDefId, name, nameZh?}]`。须选 2～4 名英雄，否则返回 400 和“战役需要 2～4 名英雄”。服务器把请求头 `X-Player-Id` 中的创建者 UUID 绑定到所选座位。固定 `p1` 为指挥官方，`p2` 为英雄方。另一座位可凭第 12 节的入席邀请绑定，也可在该存档的房间内第一次有人成功 `TakeSeat` 时绑定。服务器校验两人不同，并把检查和首次绑定作为一次写入。
 - 存档房间按绑定自动恢复本人座位。两座绑定后，`TakeSeat` 只允许回到本人座位。`LeaveSeat` 和断线保留存档的绑定。服务器保存内容包版本和书的快照。对外只发座位占用及本人座位，沿用第 8 节的公开标识。战役存档的剧本状态由已绑定的参与者用 `X-Player-Id` 读取和写入。
 - `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, sideChoices?: string[], campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
 - 未启用第 12 节支线牌堆时，`PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。非空列表按当前可选支线取交集，并在存档详情的 `story.sideChoices` 返回已登记的候选。`missionIds: []` 清除登记，省略响应中的 `sideChoices`，`story.next` 恢复为当前全部可选支线。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
@@ -774,7 +774,8 @@ type OwnedCard = {
 
 #### 开局与阶段
 
-- 启用整备的故事书由指挥官方建档，沿用 `seat: "p1"` 绑定创建者，并记录已选英雄。绑定的 `p1` 在战役页选职业组和议程套组。服务器检查套组和数量，一次写入初始余额、起始牌、人数奖励及议程牌库。完成设置后才能开第一关。存档保留选择和发放状态，重复设置请求或重开首关都只发一次。房间按第 11 节初始化及绑定另一座位。依据《入门规则书》第 10 页、《规则参考手册》第 4、7、8 页。
+- 启用整备的故事书由 `p1` 或 `p2` 建档。创建者绑定到 `seat` 所选的座位，并选好有英雄职业组的英雄。只有绑定的 `p1` 能在战役页选指挥官职业组和议程套组。`preparation.setupComplete` 为 `false` 时须等指挥官方完成设置。如果 `story.seats.p1` 也为 `false`，英雄方先邀请指挥官方入席。服务器检查套组和数量，一次写入初始余额、起始牌、人数奖励及议程牌库。完成设置后才能开第一关。存档保留选择和发放状态，重复设置请求或重开首关都只发一次。开房沿用第 11 节的座位绑定。整备分工依据《入门规则书》第 10 页、《规则参考手册》第 4、7、8 页。
+- 故事书存档使用存档 ID 作为入席邀请。受邀者用自己的 `X-Player-Id` 调用 `POST /api/campaigns/{id}/join`，无须正文。入席检查和绑定在同一次写入完成，返回调用者所在座位的存档详情。已绑定的玩家重试时取回本席详情，版本保持原值。两席已绑定时其他人收到 403。缺少有效的玩家 UUID 返回 400，无此存档返回 404，未启用故事书的存档返回 409。
 - `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。只有有 `preparationAfter` 的节点会开启整备。跳过、放弃及战役结束不新开整备。剧情强制任务沿用第 11 节的队列与威胁等级。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
 - 普通任务结算时，服务器洗出并保存本轮整备的商店和议程候选，重连或刷新继续使用同一批。商店按 `shopTiers` 每档各抽 `drawPerTier` 张，基础战役各六张，候选双方公开。议程从已选套组组成的牌库秘密抽取，基础战役开局选六组三张，每次抽四张，只给 `p1`。可抽牌不足时翻剩余牌。抽牌依据《入门规则书》第 13–14 页、《规则参考手册》第 4、14、21 页。
 - 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前向 `p1` 返回可选的职业组 `commanderDeckIds` 和议程套组 `agendaSetIds`。前端用这些 ID 在内容包的书配置中查找显示名，优先用 `nameZh`，其次用 `name`，两项都缺省时沿用原显示方式。整备期间返回 `status: Record<Seat, "inProgress" | "finished">`、公开的 `shopOffers: {tier, cardDefIds}[]`，以及只向本人返回的 `availableCardIds`，用于展示职业牌及议程候选。双方可同时交易，各自决定购买、出售的顺序。每方点完成后，未购候选洗回各自牌库。双方都完成后照第 11 节开启下一任务。
@@ -829,7 +830,7 @@ type StorySideDeck = {
 
 - `personal` 是红色个人支线，`chosen` 是绿色自选支线，`random` 是灰色随机支线。导入检查卡定义存在，任务属于本书且为 `kind: "side"`。三池内卡和任务各自不得重复。个人牌的 `heroUnitDefId` 对应本书英雄职业组的 `unitDefId`。数量都是非负整数。选取数量不能超过池子大小，绿池还须能按 `allyKey` 限制选足。
 - 建堆时加入存档 `heroes` 对应的个人牌、全部选中的绿牌、从灰池不放回随机取出的 `randomCount` 张。服务器把它们洗匀并保存顺序。绿池大小等于 `chooseCount` 时，`p1` 的 `POST /setup` 自动纳入全部绿牌并建堆。
-- 需要手选时，`p1` 把存档 ID 作为入席邀请发给英雄方。英雄方用自己的 `X-Player-Id` 调用 `POST /api/campaigns/{id}/preparation/side-deck/join`，请求无须正文。该接口只用于需要手选绿牌的书，首位受邀玩家绑定空着的 `p2`。已绑定的 `p2` 重试会取回本席存档，其他人不能替换座位。开房时沿用该绑定。
+- 需要手选时，已绑定的 `p2` 在开局设置完成后选牌。若 `p2` 还未入席，指挥官方发入席邀请。英雄方可调用通用 `POST /api/campaigns/{id}/join`，原 `POST /api/campaigns/{id}/preparation/side-deck/join` 也可继续使用。原接口只用于需要手选绿牌的书，只能绑定 `p2`，已绑定的 `p2` 重试会取回本席存档。英雄方建档时已绑定 `p2`，等指挥官方完成设置即可选牌。
 - 开局设置完成后，`p2` 调用 `POST /api/campaigns/{id}/preparation/side-deck`，提交 `{version, chosenCardDefIds}`。服务器校验选了恰好 `chooseCount` 张不同的绿牌，不能重复同一个 `allyKey`。成功时一笔写入并返回按座位投影的存档。更新过的版本返回 409 和最新存档。已建堆时也返回 409。开局设置已完成且牌堆未建好时，开第一关返回 409「等英雄方挑支线」。
 - `preparation.sideDeck` 返回 `{built, revealed: {cardDefId, missionId}[], remaining, needsChoice, chooseOptions?}`。双方看到相同的翻开区和剩余张数。未翻牌的内容和顺序保存在服务器。需要手选且未建好时，`chooseOptions` 只给 `p2`，元素是 `{cardDefId, missionId, allyKey?}`。
 - 首次结算 `flow.start` 的任务时翻 `drawAfterFirst` 张。之后每结算一场已翻开牌对应的支线，无论胜负都移出该牌并翻 `drawAfterSide` 张。牌堆不足时翻完剩牌。更新和结算同一笔写入，放弃任务、奖励预填和重复结算都不会抽牌。双方的整备日志记「翻开支线」和牌名，优先使用中文名。
