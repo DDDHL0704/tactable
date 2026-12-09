@@ -1,0 +1,101 @@
+using Tactable.Server.Content;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed partial class EffectExecution
+{
+    private FigureView? FigureTarget() => Target(legal: item => item.Figure is not null)?.Figure;
+
+    private void Damage()
+    {
+        if (Target(legal: item => item.Figure is not null || item.Kind == "damageable") is not { } target)
+            return;
+        var amount = Number("amount");
+        if (target.Figure is { } figure)
+            FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience);
+        else
+            new BoardActions(rules.Room, Board, Seat, default).ApplyEffectTokenDamage(target.Id, amount);
+        state.Changed = true;
+    }
+
+    private void SufferStrain()
+    {
+        if (FigureTarget() is not { } figure)
+            return;
+        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, Number("amount"));
+        state.Changed = true;
+    }
+
+    private void Recover()
+    {
+        var resource = ArgText("resource");
+        var target = Target(legal: item => item.Figure is { } figure &&
+            (resource != "strain" || FigureDamage.Endurance(rules.Room, Board, figure) is not null));
+        if (target?.Figure is not { } figure)
+            return;
+        var amount = Number("amount");
+        if (resource is "strain" or "both" && FigureDamage.Endurance(rules.Room, Board, figure) is not null)
+        {
+            // 疲劳恢复入口会把剩余额度转成伤害恢复，这里让 resource 决定恢复哪一项。
+            FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Recover, Math.Min(figure.Strain, amount));
+        }
+        if (resource is "damage" or "both")
+            FigureDamage.RecoverDamage(rules, figure.Id, amount);
+        state.Changed = true;
+    }
+
+    private void ApplyCondition()
+    {
+        if (FigureTarget() is not { } figure)
+            return;
+        var id = ArgText("conditionId")!;
+        var previous = FigureDamage.Conditions(Board, figure);
+        var changed = FigureDamage.AddCondition(rules, figure.Id, id);
+        if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))
+        {
+            if (duration.Amount is > 1)
+                throw new OperationError("状态只支持持续一个周期");
+            var applied = FigureDamage.Conditions(Board, changed).Single(condition => condition.Id == id);
+            Board.Effects.TimedConditions.Add(new(figure.Id, applied.InstanceId, duration.Type, Period(duration.Type)));
+        }
+        state.Changed = true;
+    }
+
+    private void RemoveCondition()
+    {
+        if (FigureTarget() is not { } figure)
+            return;
+        FigureDamage.RemoveCondition(rules, figure.Id, ArgText("conditionId")!);
+        state.Changed = true;
+    }
+
+    private void Defeat()
+    {
+        if (FigureTarget() is not { } figure)
+            return;
+        var health = FigureRules.CurrentHealth(figure, FigureDamage.Unit(rules.Room.Package, figure));
+        if (health <= 0)
+            throw new OperationError("没有生命值的棋子不能被击败");
+        FigureDamage.ApplyDamage(rules, figure.Id, Math.Max(1, health - figure.Damage), Audience);
+        state.Changed = true;
+    }
+}
+
+internal static partial class EffectRuntime
+{
+    private static void ExpireConditions(BoardState board)
+    {
+        var expired = board.Effects.TimedConditions.Where(item => item.Period != Period(board, item.Scope)).ToArray();
+        foreach (var item in expired)
+        {
+            if (board.Figures.Find(figure => figure.Id == item.FigureId) is { } figure)
+            {
+                var conditions = FigureDamage.Conditions(board, figure);
+                var remaining = conditions.Where(condition => condition.InstanceId != item.InstanceId).ToArray();
+                if (remaining.Length != conditions.Length)
+                    FigureDamage.SetConditions(board, figure, remaining);
+            }
+            board.Effects.TimedConditions.Remove(item);
+        }
+    }
+}

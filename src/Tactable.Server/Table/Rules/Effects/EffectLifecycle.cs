@@ -1,0 +1,86 @@
+using System.Text.Json;
+using Tactable.Server.Storage;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal static partial class EffectRuntime
+{
+    internal static void AfterOperation(RuleBatchContext rules, string operation, OperationInput input, ActivationView? action)
+    {
+        if (rules.Room.Package.Effects is not { Length: > 0 })
+            return;
+        var actor = action?.FigureId;
+        if (actor is null && operation is "figure.rest" or "token.interact" or "token.claimSupply" or "door.toggle")
+            actor = input.OptionalText("figureId");
+        switch (operation)
+        {
+            case "activation.setActions":
+                rules.Board.ActionState = rules.Board.ActionState with { GrantedActions = 0, RestrictedActions = [] };
+                break;
+            case "figure.rest":
+                Enqueue(rules, RuleTiming.RestAfter, $"rest:{rules.Sequence}", new(rules.Seat, actor));
+                break;
+            case "token.interact":
+            case "token.claimSupply":
+            case "door.toggle" when actor is not null:
+                Enqueue(rules, RuleTiming.InteractAfter, $"interact:{rules.Sequence}", new(rules.Seat, actor,
+                    Values: Fields(("interact.target", input.OptionalText("tokenId") ?? input.OptionalText("doorId")))));
+                break;
+            case "card.draw":
+                var from = rules.Room.Board.Zones.Single(zone => zone.Id == input.Text("fromZoneId"));
+                var to = rules.Board.Zones.Single(zone => zone.Id == input.Text("toZoneId"));
+                var drawn = from.Cards.Take(input.Int("count")).ToArray();
+                for (var i = 0; i < drawn.Length; i++)
+                {
+                    var card = drawn[i];
+                    rules.Board.Effects.CardOrigins.TryAdd(card.Id, new(from.Id, i, card.SecretOwner));
+                    Enqueue(rules, RuleTiming.CardDraw, $"draw:{rules.Sequence}:{i}", new(to.Owner ?? rules.Seat, CardId: card.Id,
+                        Values: Fields(("card.id", card.Id), ("card.deck", from.Id))));
+                }
+                break;
+        }
+    }
+
+    // 投影只读房间快照，主动效果仍在执行时重新校验。
+    private static readonly RuleHooks ProjectedHooks = new();
+
+    internal static IEnumerable<ActionOptionView> Options(RoomState room, string? seat, ActionContext action)
+    {
+        if (seat is null || action.ActiveSeat != seat || action.Choice is not null ||
+            action.Phase != BoardState.ActivationPhase || room.Package.Effects is not { Length: > 0 })
+            return [];
+        var rules = new RuleBatchContext(room, room.Board, seat, null, ProjectedHooks, new("view"));
+        var trigger = ActivationTrigger(rules, null);
+        return Discover(rules, trigger, offerActivated: true)
+            .Where(effect => CanActivate(rules, effect, trigger))
+            .Select(effect => new ActionOptionView(effect.Id, "effect.activate",
+                effect.Definition.Hint?.TextZh ?? effect.Definition.Hint?.Text ?? effect.Label, true));
+    }
+
+    private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id)
+    {
+        var window = new EffectWindow(rules.Seat, ActionEngine.CurrentFigure(rules.Board)?.Id, EffectId: id);
+        return new(RuleTiming.EffectActivate, $"effect:{rules.Sequence}",
+            JsonSerializer.SerializeToElement(window, Database.Json), rules.Seat);
+    }
+
+    private static bool CanActivate(RuleBatchContext rules, ActiveEffect effect, RuleTrigger trigger) =>
+        effect.Scope != RuleHookScope.Mission && effect.Definition.Mode == "activated" && effect.Seat == rules.Seat
+        && !LimitReached(rules.Board, effect) &&
+        new EffectExecution(rules, new(effect, trigger, ReadWindow(rules, trigger))).Matches(effect.Definition.Conditions);
+
+    internal static string Activate(RuleBatchContext rules, string id)
+    {
+        if (rules.Board.Phase != BoardState.ActivationPhase ||
+            (rules.Board.Activation?.Seat ?? BoardActions.ActivationTurn(rules.Board)) != rules.Seat)
+            throw new OperationError("当前不能使用主动效果");
+        var trigger = ActivationTrigger(rules, id);
+        var available = Discover(rules, trigger).Where(effect => CanActivate(rules, effect, trigger)).Take(2).ToArray();
+        if (available.Length != 1)
+            throw new OperationError("找不到可用的主动效果，请指定场上实例");
+
+        Enqueue(rules, trigger.Timing, trigger.Key, ReadWindow(rules, trigger) with { EffectId = available[0].Id });
+        // 日志可能在双方可见的操作条目中，效果内容由独立日志按座位投影。
+        return "使用主动效果";
+    }
+}

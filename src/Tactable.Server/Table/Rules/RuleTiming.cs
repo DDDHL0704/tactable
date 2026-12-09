@@ -31,7 +31,10 @@ internal static class RuleTiming
 
     private static readonly HashSet<string> Names = [
         RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
-        FigureDefeated, ActivationEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle];
+        FigureDefeated, ActivationEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
+        AttackBeforeDeclare, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve,
+        DefenseResolve, FigureBeforeDefeat, InteractAfter, RestAfter, MissionStart, EffectActivate,
+        DeployCost, CardDraw];
 
     public static bool IsKnown(string timing) => Names.Contains(timing);
 }

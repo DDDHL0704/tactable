@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -8,12 +9,14 @@ internal sealed class RuleBatchContext
     private readonly RuleHooks hooks;
     private readonly RuleBatch batch;
 
-    public RuleBatchContext(RoomState room, BoardState board, string seat, StoryEngine? story, RuleHooks hooks, RuleBatch batch)
+    public RuleBatchContext(RoomState room, BoardState board, string seat, StoryEngine? story, RuleHooks hooks,
+        RuleBatch batch, long? seq = null)
     {
         Room = room;
         Board = board;
         Seat = seat;
         Story = story;
+        Sequence = seq ?? room.Seq;
         this.hooks = hooks;
         this.batch = batch;
         story?.BindBatch(this);
@@ -21,6 +24,16 @@ internal sealed class RuleBatchContext
     internal const int MaxPerEffectAndTiming = 16;
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
+
+    internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
+
+    public long Sequence { get; }
+    public bool IsPaused => batch.Choice is not null;
+    internal bool RoundEndPending
+    {
+        get => batch.RoundEndPending;
+        set => batch.RoundEndPending = value;
+    }
 
     public RoomState Room { get; }
     public BoardState Board { get; }
@@ -33,16 +46,17 @@ internal sealed class RuleBatchContext
 
     public void Enqueue(string timing, string triggerKey, JsonElement? data = null)
     {
-        foreach (var effectId in hooks.Effects(timing))
+        var trigger = new RuleTrigger(timing, triggerKey, data?.Clone(), Seat);
+        foreach (var effectId in hooks.Effects(this, trigger))
         {
-            if (batch.Scheduled.Any(item => item.EffectId == effectId && item.TriggerKey == triggerKey))
+            if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == timing && item.TriggerKey == triggerKey))
                 continue;
             if (batch.Scheduled.Count >= MaxHooksPerBatch ||
                 batch.Scheduled.Count(item => item.EffectId == effectId && item.Timing == timing) >= MaxPerEffectAndTiming)
                 throw new OperationError("规则效果触发次数超过上限");
 
             batch.Scheduled.Add(new(timing, effectId, triggerKey));
-            batch.Queue.Add(new(effectId, new(timing, triggerKey, data?.Clone())));
+            batch.Queue.Add(new(effectId, trigger));
         }
     }
 
@@ -92,6 +106,9 @@ internal sealed class RuleBatchContext
                 if (Story?.AllowsHook(hook.Trigger.Timing) == false)
                     continue;
 
+                // 剧本可以在队列续跑时换轮，进入新轮前先清掉旧轮修正。
+                if (hook.Trigger.Timing == RuleTiming.RoundStart)
+                    EffectRuntime.Expire(Room, Board);
                 var previous = Story?.CaptureHookState();
                 hooks.Run(this, hook);
                 if (previous is not null && Story!.AfterHook(previous, hook.Trigger.Timing, canRunEvents: batch.Choice is null))

@@ -1,3 +1,4 @@
+using Tactable.Server.Table.Rules.Effects;
 using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
@@ -40,8 +41,8 @@ internal static class ActionEngine
         var figureKey = kind == "attack" ? "attackerFigureId" : "figureId";
         var figure = RequireFigure(rules.Board, rules.Seat, input.OptionalText(figureKey));
         var active = rules.Board.Activation!;
-        if (active.ActionsLeft <= 0)
-            throw new OperationError("本次激活的行动已用完");
+        if (ActionReason(rules.Board, active, kind) is { } reason)
+            throw new OperationError(reason);
         var blockedReason = kind switch
         {
             "attack" => FigureConditionHooks.AttackBlocked(rules.Room.Package, figure),
@@ -61,7 +62,13 @@ internal static class ActionEngine
         var board = rules.Board;
         var remaining = before.ActionsLeft - 1;
         if (board.Activation is { } current && current.Id == before.Id)
+        {
             board.Activation = current with { ActionsLeft = remaining };
+            var restricted = board.ActionState.RestrictedActions;
+            var index = Array.IndexOf(restricted, ActionType(operation, input));
+            if (index >= 0)
+                board.ActionState = board.ActionState with { RestrictedActions = [.. restricted[..index], .. restricted[(index + 1)..]] };
+        }
 
         // 当前休息入口有旧扣减，统一按调用前快照写回一次。C 包可直接移除旧扣减。
         if (remaining == 0)
@@ -82,6 +89,18 @@ internal static class ActionEngine
             rules.Enqueue(RuleTiming.AfterAction, triggerKey, data);
     }
 
+    internal static int UnrestrictedActions(BoardState board, ActivationView active) =>
+        active.ActionsLeft - board.ActionState.RestrictedActions.Length;
+
+    internal static string? ActionReason(BoardState board, ActivationView active, string kind)
+    {
+        if (active.ActionsLeft <= 0)
+            return "本次激活的行动已用完";
+        if (UnrestrictedActions(board, active) <= 0 && !board.ActionState.RestrictedActions.Contains(kind))
+            return "剩余行动不能用于此操作";
+        return null;
+    }
+
     public static void Drain(RuleBatchContext rules, Func<bool> isPaused, string operation)
     {
         var board = rules.Board;
@@ -96,6 +115,7 @@ internal static class ActionEngine
             if (round != board.Round)
             {
                 round = board.Round;
+                EffectRuntime.Expire(rules.Room, board);
                 rules.Enqueue(RuleTiming.RoundStart, $"round-start:{round}");
             }
 
@@ -127,6 +147,20 @@ internal static class ActionEngine
                 && (!board.ActionState.FinishWhenMovesSpent || board.ActionState.MovementPoints == 0))
             {
                 EndActivation(rules, spent);
+                previous = null;
+                continue;
+            }
+
+            // 轮末待选及其后续钩子都在旧轮执行，跑完才进入新轮。
+            if (rules.RoundEndPending)
+            {
+                rules.RoundEndPending = false;
+                if (board.Story?.ResultId is not null)
+                    return;
+                var text = rules.Room.Mode == "campaign"
+                    ? ModePreset.AdvanceCampaignRound(board)
+                    : FinishSkirmishStatus(rules);
+                rules.Log("round.end", text);
                 previous = null;
                 continue;
             }
@@ -188,7 +222,17 @@ internal static class ActionEngine
         return text;
     }
 
-    public static string FinishSkirmishStatus(RuleBatchContext rules)
+    public static string EndRound(RuleBatchContext rules)
+    {
+        if (rules.Story is { } story)
+            return story.FinishStatus();
+
+        rules.RoundEndPending = true;
+        rules.Enqueue(RuleTiming.RoundEnd, $"round-end:{rules.Board.Round}");
+        return $"确认结束第 {rules.Board.Round} 回合";
+    }
+
+    private static string FinishSkirmishStatus(RuleBatchContext rules)
     {
         rules.Board.Phase = BoardState.ActivationPhase;
         rules.Board.ActionState = new();
@@ -214,12 +258,14 @@ internal static class ActionEngine
 
     internal static int? Endurance(RoomState room, BoardState board, FigureView figure) =>
         FigureRules.Endurance(figure, Unit(room, figure), room.Mode == "campaign" && figure.Owner == "p2"
-            && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId)));
+            && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId))) is { } endurance
+            ? EffectRuntime.AdjustStat(board, figure.Id, "strain", endurance) : null;
 
     public static string GrantMovement(RoomState room, BoardState board, string seat)
     {
         var figure = RequireFigure(board, seat);
-        var speed = FigureRules.CurrentFace(Unit(room, figure), figure.IsWounded).Speed;
+        var speed = EffectRuntime.AdjustStat(board, figure.Id, "speed",
+            FigureRules.CurrentFace(Unit(room, figure), figure.IsWounded).Speed);
         board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints + speed };
         return $"{figure.Label} 获得 {speed} 点移动";
     }
