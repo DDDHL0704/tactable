@@ -3,6 +3,7 @@ using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Campaigns;
 
@@ -19,9 +20,9 @@ internal static class CampaignSettlementRules
         var story = board.Story is null ? null : new StoryEngine(room, board, room.Seq, () => campaign);
         var batch = new RuleBatch(entry.BatchId!);
         var rules = new RuleBatchContext(room, board, entry.Seat!, story, hooks, batch);
-        rules.Enqueue(RuleTiming.CampaignSettle, $"campaign-settle:{room.RoomId}",
-            JsonSerializer.SerializeToElement(new { room.MissionId, board.Story?.ResultId, board.Story?.Resolution?.Winner },
-                Database.Json));
+        EffectRuntime.Enqueue(rules, RuleTiming.CampaignSettle, $"campaign-settle:{room.RoomId}",
+            new(Seat: entry.Seat, Values: EffectRuntime.Fields(("mission.id", room.MissionId),
+                ("mission.resultId", board.Story?.ResultId), ("mission.winner", board.Story?.Resolution?.Winner))));
         if (batch.Queue.Count == 0)
             return (original, []);
         rules.Drain();
