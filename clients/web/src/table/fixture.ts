@@ -31,7 +31,7 @@ export const fixturePackage: ContentPackage = {
     { id: "u-heavy", name: "重装兵", side: "p1", figures: 1, size: { w: 1, h: 1 }, health: 9, speed: 3,
       defense: ["def-armor"], attack: { type: "melee", dice: ["atk-heavy", "atk-heavy"] },
       surges: [{ cost: 1, pierce: 2 }, { cost: 1, text: "附加眩晕" }], cost: 8 },
-    { id: "u-raider", name: "游击手", side: "p2", figures: 2, size: { w: 1, h: 1 }, health: 5, speed: 5,
+    { id: "u-raider", name: "游击手", side: "p2", figures: 2, size: { w: 1, h: 1 }, health: 5, speed: 5, strain: 4,
       defense: ["def-agile"], attack: { type: "ranged", dice: ["atk-precise", "atk-precise"] },
       surges: [{ cost: 1, damage: 1 }], cost: 7 },
     { id: "u-scout", name: "侦察兵", side: "p2", figures: 2, size: { w: 1, h: 1 }, health: 3, speed: 5,
@@ -157,6 +157,20 @@ export const fixtureView: TableView = {
   chat: [],
 };
 
+/**
+ * 战役版样例（#/fixture/campaign）：英雄方先手、有威胁值，一轮分激活阶段和状态阶段；游击手当英雄（有耐力），用来看疲劳和休息。
+ */
+export const fixtureCampaignView: TableView = {
+  ...fixtureView,
+  mode: "campaign",
+  initiative: "p2",
+  phase: "activation",
+  trackers: [
+    { id: "threat", name: "威胁值", owner: "p1", value: 3 },
+    { id: "threat-level", name: "威胁等级", owner: "p1", value: 2 },
+  ],
+};
+
 /** 本地样例里的极简操作，只为看界面反馈；不校验规则。 */
 export function applyFixtureOp(view: TableView, op: Op): { view: TableView; result: Result } {
   const v: TableView = structuredClone(view);
@@ -217,7 +231,7 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
     }
     case "activation.start": {
       const g = v.groups.find((x) => x.id === op.groupId);
-      if (!g || v.activation || g.activated) return { view, result: { ok: false, error: "现在不能开始激活这一组" } };
+      if (!g || v.activation || g.activated || v.phase === "status") return { view, result: { ok: false, error: "现在不能开始激活这一组" } };
       // 按棋子记行动（#100）：指定的棋子先行动，没指定就取组里第一个在地图上、没被击败的。
       const ready = g.figureIds.filter((id) => {
         const f = figure(id);
@@ -335,7 +349,63 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
       log(`结算攻击，造成 ${r.tally.netDamage} 点伤害`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
+    case "figure.strain": {
+      // 照契约第 7 节：支付不超过耐力；承受时超出耐力的转成伤害（没耐力的全转）；恢复先清疲劳，余量治伤。
+      const f = figure(op.figureId);
+      if (!f) break;
+      const endurance = v.mode === "campaign" && f.owner === "p2" ? (fixturePackage.units.find((u) => u.id === f.unitDefId)?.strain ?? null) : null;
+      const n = op.amount as number;
+      if (op.mode === "pay") {
+        if (endurance === null || n > endurance - f.strain) return { view, result: { ok: false, error: "无法支付疲劳，剩余耐力不足" } };
+        f.strain += n;
+      } else if (op.mode === "suffer") {
+        const took = Math.min(n, Math.max(0, (endurance ?? 0) - f.strain));
+        f.strain += took;
+        f.damage += n - took;
+      } else {
+        if (endurance === null) return { view, result: { ok: false, error: "只有战役英雄可以恢复疲劳" } };
+        const cleared = Math.min(f.strain, n);
+        f.strain -= cleared;
+        f.damage = Math.max(0, f.damage - (n - cleared));
+      }
+      log(`${f.label} ${op.mode === "pay" ? "支付" : op.mode === "suffer" ? "承受" : "恢复"} ${n} 点疲劳`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "figure.rest": {
+      const f = figure(op.figureId);
+      const a = v.activation;
+      const endurance = fixturePackage.units.find((u) => u.id === f?.unitDefId)?.strain ?? null;
+      if (!f || !a || a.figureId !== f.id || a.actionsLeft === 0 || endurance === null) return { view, result: { ok: false, error: "英雄须在自己的激活中花 1 个行动休息" } };
+      a.actionsLeft -= 1;
+      const cleared = Math.min(f.strain, endurance);
+      f.strain -= cleared;
+      f.damage = Math.max(0, f.damage - (endurance - cleared));
+      log(`${f.label} 休息（花费 1 个行动）`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "round.statusDone": {
+      if (v.mode !== "campaign" || v.phase !== "status" || v.you !== "p1") return { view, result: { ok: false, error: "现在不能确认部署和增援" } };
+      v.round += 1;
+      v.phase = "activation";
+      log(`部署和增援完成，进入第 ${v.round} 轮`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
     case "round.end": {
+      // 战役：停在状态阶段（加威胁、复位各组），等指挥官方确认部署和增援后才换轮。
+      if (v.mode === "campaign") {
+        if (v.phase === "status") return { view, result: { ok: false, error: "已经在状态阶段" } };
+        const threat = v.trackers.find((t) => t.id === "threat");
+        const level = v.trackers.find((t) => t.id === "threat-level");
+        if (threat && level) threat.value += level.value;
+        v.groups.forEach((g) => {
+          g.activated = false;
+          g.activationsUsed = 0;
+        });
+        v.activation = null;
+        v.phase = "status";
+        log("进入状态阶段");
+        return { view: v, result: { ok: true, seq: v.seq } };
+      }
       v.groups.forEach((g) => {
         g.activated = false;
         g.activationsUsed = 0;

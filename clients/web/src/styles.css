@@ -816,6 +816,29 @@ select {
   padding: 0;
   line-height: 1;
 }
+/* 棋子详情里的疲劳操作：先选点数，再选支付、承受或恢复。 */
+.strain-ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.strain-ops b {
+  min-width: 14px;
+  text-align: center;
+  font: 700 15px/1 var(--font-num);
+}
+.strain-ops .step {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  line-height: 1;
+}
+.strain-ops button:not(.step) {
+  padding: 3px 8px;
+  font-size: 12px;
+}
 
 /* 桌面区里的牌一字排开：场上、各英雄的公开区、手牌、牌堆。 */
 .card-zone {
@@ -3225,6 +3248,17 @@ a.button.primary {
 }
 .hud-turn.done::before {
   display: none;
+}
+/* 战役的阶段：激活阶段只是一行字；状态阶段用指挥官方的颜色，确认按钮跟在后面。 */
+.hud-phase {
+  font-weight: 600;
+  color: var(--text);
+}
+.hud-phase.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--seat);
 }
 .status-hud .tracker {
   background: transparent;

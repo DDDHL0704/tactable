@@ -270,6 +270,8 @@ export type TableView = {
   seq: number;
   round: number;
   initiative: Seat;
+  /** 战役一轮分激活阶段和状态阶段；状态阶段里指挥官方部署和增援，确认后才换轮。旧服务器和遭遇战没有或总是 activation。 */
+  phase?: "activation" | "status";
   you: Seat | null;
   seats: Record<Seat, SeatInfo>;
   map: MapDef;
