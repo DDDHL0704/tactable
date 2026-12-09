@@ -49,7 +49,7 @@ export const fixturePackage: ContentPackage = {
   ],
   cards: [
     { id: "c-rush", name: "快速推进", deck: "command", cost: 1, text: "一名友方棋子获得 2 点移动。" },
-    { id: "c-cover", name: "掩护射击", deck: "command", cost: 2, text: "下一次攻击加 1 颗防御骰。" },
+    { id: "c-cover", name: "火力压制", deck: "command", cost: 2, text: "下一次攻击加 1 颗防御骰。" },
     // 补给牌（第 12 节）：领补给箱抽到，只在本任务用。
     { id: "c-medkit", name: "急救包", deck: "supply", cost: 0, text: "恢复 3 点生命，然后弃掉。" },
     { id: "c-flare", name: "信号弹", deck: "supply", cost: 0, text: "本回合一名友方棋子的攻击加 1 颗骰子。" },

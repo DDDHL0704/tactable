@@ -175,7 +175,7 @@ export function PrepRound(props: {
     if (agenda.length || config.agenda) offers.push({ key: "agenda", title: "议程", resource: "influence", heroId: null, tiers: [{ tier: null, ids: agenda }] });
   }
 
-  // 规则参考手册：先义军（英雄方 p2）整备，再帝国；两方都先买职业牌，再买物品或议程。只提示，不锁按钮。
+  // 规则参考手册：先英雄方（p2）整备，再指挥官方（p1）；两方都先买职业牌，再买物品或议程。只提示，不锁按钮。
   const later = you === "p1" && status.p2 !== "finished";
   const order = later
     ? `按规则${sideName(book, "p2")}先整备，等他们完成再买；先买职业牌，再买议程。`
