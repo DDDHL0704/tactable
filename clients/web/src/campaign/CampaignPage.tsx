@@ -320,6 +320,34 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     setClash(({ [seat]: _, ...rest }) => rest);
   };
 
+  // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
+  const current = (
+    <>
+      {/* 开局设置只有指挥官方做；英雄方等的那句话已经写在星图的下一站上，这里不再重复。 */}
+      {book && config && prep && you === "p1" && !prep.setupComplete && (
+        <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds })} />
+      )}
+      {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you && (
+        <SideDeckChoice book={book} deck={deck} config={config?.sideDeck ?? null} cards={cards} you={you} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
+      )}
+      {book && config && prep?.status && you && (
+        <PrepRound
+          book={book}
+          prep={prep}
+          side={campaign.sides[you]}
+          owned={owned}
+          heroes={heroes}
+          cards={cards}
+          you={you}
+          busy={busy}
+          onBuy={(cardDefId, heroId) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId })}
+          onUndo={() => void prepare("undo")}
+          onFinish={() => void prepare("finish")}
+        />
+      )}
+    </>
+  );
+
   return (
     <div className="campaign-page">
       <header className="cp-bar">
@@ -352,6 +380,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           hold={hold}
           sideDeck={Boolean(deck)}
           deck={deck?.built && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={campaign.story} cards={cards} />}
+          current={current}
           invite={
             // 入席邀请：要手选支线的书，指挥官方请英雄方第一关前入席；英雄方建的整备书，请指挥官方入席做开局设置。
             (you === "p1" && deck?.needsChoice && !deck.built) || (you === "p2" && prep && !prep.setupComplete)
@@ -393,29 +422,6 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
             </>
           )}
         </section>
-      )}
-
-      {/* 开局设置只有指挥官方做；英雄方等的那句话已经写在星图的下一站上，这里不再重复。 */}
-      {book && config && prep && you === "p1" && !prep.setupComplete && (
-        <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds })} />
-      )}
-      {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you && (
-        <SideDeckChoice book={book} deck={deck} config={config?.sideDeck ?? null} cards={cards} you={you} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
-      )}
-      {book && config && prep?.status && you && (
-        <PrepRound
-          book={book}
-          prep={prep}
-          side={campaign.sides[you]}
-          owned={owned}
-          heroes={heroes}
-          cards={cards}
-          you={you}
-          busy={busy}
-          onBuy={(cardDefId, heroId) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId })}
-          onUndo={() => void prepare("undo")}
-          onFinish={() => void prepare("finish")}
-        />
       )}
 
       <div className="cp-sides">
