@@ -140,7 +140,7 @@ internal static class ActionEngine
                 if (board.Story?.ResultId is not null)
                     return;
                 var text = rules.Room.Mode == "campaign"
-                    ? rules.Story?.FinishStatus() ?? ModePreset.AdvanceCampaignRound(board)
+                    ? ModePreset.AdvanceCampaignRound(board)
                     : FinishSkirmishStatus(rules);
                 rules.Log("round.end", text);
                 previous = null;
@@ -206,6 +206,9 @@ internal static class ActionEngine
 
     public static string EndRound(RuleBatchContext rules)
     {
+        if (rules.Story is { } story)
+            return story.FinishStatus();
+
         rules.RoundEndPending = true;
         rules.Enqueue(RuleTiming.RoundEnd, $"round-end:{rules.Board.Round}");
         return $"确认结束第 {rules.Board.Round} 回合";

@@ -49,7 +49,7 @@ internal sealed class RuleBatchContext
         var trigger = new RuleTrigger(timing, triggerKey, data?.Clone(), Seat);
         foreach (var effectId in hooks.Effects(this, trigger))
         {
-            if (batch.Scheduled.Any(item => item.EffectId == effectId && item.TriggerKey == triggerKey))
+            if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == timing && item.TriggerKey == triggerKey))
                 continue;
             if (batch.Scheduled.Count >= MaxHooksPerBatch ||
                 batch.Scheduled.Count(item => item.EffectId == effectId && item.Timing == timing) >= MaxPerEffectAndTiming)
@@ -106,6 +106,9 @@ internal sealed class RuleBatchContext
                 if (Story?.AllowsHook(hook.Trigger.Timing) == false)
                     continue;
 
+                // 剧本可以在队列续跑时换轮，进入新轮前先清掉旧轮修正。
+                if (hook.Trigger.Timing == RuleTiming.RoundStart)
+                    EffectRuntime.Expire(Room, Board);
                 var previous = Story?.CaptureHookState();
                 hooks.Run(this, hook);
                 if (previous is not null && Story!.AfterHook(previous, hook.Trigger.Timing, canRunEvents: batch.Choice is null))
