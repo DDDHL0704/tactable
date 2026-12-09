@@ -1045,6 +1045,25 @@ function UnitArt({ unit, seat, size, peek }: { unit: UnitDef | undefined; seat: 
 type PeekBind = ReturnType<typeof useUnitPeek>["bind"];
 
 /** 一组骰子：每颗一个色块加颜色字（内容包里叫“蓝骰”，这里写“蓝”），新手不用认颜色。 */
+// 属性检定的三种属性，名字照术语表；内容包里别的键原样显示。
+const ATTRIBUTE_NAMES: Record<string, string> = { strength: "力量", insight: "洞察", tech: "技术" };
+const ATTRIBUTE_ORDER = Object.keys(ATTRIBUTE_NAMES);
+
+/** 英雄的属性检定骰（棋子详情里看）；负伤后传进来的是负伤面的。 */
+function AttributeDice({ attributes, pkg }: { attributes: Record<string, string[]>; pkg: ContentPackage }) {
+  const keys = Object.keys(attributes).sort((a, b) => (ATTRIBUTE_ORDER.indexOf(a) + 1 || 99) - (ATTRIBUTE_ORDER.indexOf(b) + 1 || 99));
+  return (
+    <div className="unit-stats" title="属性检定掷的骰">
+      {keys.map((k) => (
+        <span key={k}>
+          <small>{ATTRIBUTE_NAMES[k] ?? k}</small>
+          <DiceRow pkg={pkg} ids={attributes[k]} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
   if (ids.length === 0) return <span className="dice-row">无</span>;
   return (
@@ -1235,7 +1254,8 @@ function UnitCard(p: {
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
   return (
     <li className={`unit-card ${g.owner}${g.activated && !withdrawn ? " activated" : ""}${activating ? " activating" : ""}${withdrawn ? " withdrawn" : ""}`}>
-      <UnitArt unit={unit} seat={g.owner} size="s" peek={p.peek} />
+      {/* 放大预览里的能力说明也按当前面（负伤后是负伤面的） */}
+      <UnitArt unit={face} seat={g.owner} size="s" peek={p.peek} />
       <div className="unit-body">
         <div className="unit-title">
           <strong title={origName(unit)}>{unit ? zhName(unit) : g.label}</strong>
@@ -1644,6 +1664,7 @@ function Inspector(p: {
           </div>
         )}
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
+        {unit?.attributes && <AttributeDice attributes={unit.attributes} pkg={pkg} />}
         {own && !withdrawn && (
           <div className="act-tokens" title="这一组每回合能激活几次">
             <small>激活标记</small>
