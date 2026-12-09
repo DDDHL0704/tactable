@@ -69,6 +69,7 @@ internal static class ModePreset
     private static void ReadyGroups(BoardState board)
     {
         board.Activation = null;
+        board.NextActivationSeat = null;
         for (var i = 0; i < board.Groups.Count; i++)
         {
             var group = board.Groups[i];

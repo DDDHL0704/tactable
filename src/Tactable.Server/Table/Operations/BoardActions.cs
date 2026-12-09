@@ -17,6 +17,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "activation.end" => EndActivation(),
         "status.deploy" => DeployInStatus(reinforce: false),
         "status.reinforce" => DeployInStatus(reinforce: true),
+        "activationTurn.set" => SetActivationTurn(),
         "figure.move" => MoveFigure(),
         "figure.adjust" => AdjustFigure(),
         "figure.strain" => ChangeStrain(),

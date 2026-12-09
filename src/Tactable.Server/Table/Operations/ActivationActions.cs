@@ -55,15 +55,64 @@ internal sealed partial class BoardActions
         if (group.Activated)
             throw new OperationError("这个部署组已用完激活标记");
         var figures = DeployedActivationFigures(board, group.Id).ToArray();
+        if (figures.Length == 0)
+            throw new OperationError("这个部署组没有可激活的棋子");
+        var available = AvailableActivationGroups(board).ToArray();
+        var turn = ActivationTurn(board, available);
+        if (turn != seat)
+            throw new OperationError(turn is null ? "本轮没有可激活的部署组" : $"现在轮到{room.Seats[turn].Label}激活");
+        if (!available.Contains(group))
+            throw new OperationError("请先让其他在场英雄完成第一次激活");
         var figureId = input.OptionalText("figureId");
-        var figure = figureId is null ? figures.FirstOrDefault() : Find(figures, figureId, item => item.Id, "组内可激活棋子");
-        board.Activation = new(group.Id, seat, figure?.Id, 2, []);
-        return figure is null ? $"开始激活 {group.Label}" : StartFigureLog(figure, 1, figures.Length);
+        var figure = figureId is null ? figures[0] : Find(figures, figureId, item => item.Id, "组内可激活棋子");
+        board.NextActivationSeat = seat;
+        board.Activation = new(group.Id, seat, figure.Id, 2, []);
+        return StartFigureLog(figure, 1, figures.Length);
     }
 
     internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId) =>
-        board.Figures.Where(figure => figure.GroupId == groupId && figure.X is not null && figure.Y is not null
-            && !figure.Defeated && !figure.IsWithdrawn);
+        board.Figures.Where(figure => figure.GroupId == groupId && CanAct(figure));
+
+    private static bool CanAct(FigureView figure) =>
+        figure.X is not null && figure.Y is not null && !figure.Defeated && !figure.IsWithdrawn;
+
+    private static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
+    {
+        var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
+        var ready = board.Groups.Where(group => !group.Activated && deployedGroups.Contains(group.Id)
+            && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();
+        if (board.Story is { } story && ready.Any(group => group.ActivationsUsed == 0 && story.HeroGroups.Contains(group.Id)))
+            return ready.Where(group => group.ActivationsUsed == 0 || !story.HeroGroups.Contains(group.Id));
+        return ready;
+    }
+
+    internal static string? ActivationTurn(BoardState board, IReadOnlyList<GroupView>? available = null)
+    {
+        if (board.Phase == BoardState.StatusPhase || board.Story?.ResultId is not null)
+            return null;
+        if (board.Activation is { } current)
+            return current.Seat;
+
+        // 备战区落子或恢复标记后重新看可激活的组。旧快照从先手方找起。
+        available ??= AvailableActivationGroups(board).ToArray();
+        var preferred = board.NextActivationSeat ?? board.Initiative;
+        if (available.Any(group => group.Owner == preferred))
+            return preferred;
+        return available.FirstOrDefault()?.Owner;
+    }
+
+    private string SetActivationTurn()
+    {
+        if (board.Phase == BoardState.StatusPhase)
+            throw new OperationError("请先完成部署和增援");
+        if (board.Activation is not null)
+            throw new OperationError("请先结束当前部署组的激活");
+        var next = Seat(input.Text("seat"))!;
+        if (!AvailableActivationGroups(board).Any(group => group.Owner == next))
+            throw new OperationError("该方没有可激活的部署组");
+        board.NextActivationSeat = next;
+        return $"手动交棒，轮到{room.Seats[next].Label}激活";
+    }
 
     private string ChangeActivationFigure()
     {

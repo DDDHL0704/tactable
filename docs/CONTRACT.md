@@ -98,7 +98,7 @@
 
 `QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
 
-当前激活通过双方的 `View.activation` 同步。它包含 `groupId, seat, figureId, actionsLeft, doneFigureIds`。没有当前激活时可省略或为 null。部署组同时同步 `activationTokens` 和 `activationsUsed`。生命补偿通过棋子实例的 `health` 同步。
+轮到哪方通过双方的 `View.activationTurn` 同步。当前激活通过 `View.activation` 同步。它包含 `groupId, seat, figureId, actionsLeft, doneFigureIds`。没有当前激活时可省略或为 null。部署组同时同步 `activationTokens` 和 `activationsUsed`。生命补偿通过棋子实例的 `health` 同步。
 
 ### 服务器推送
 
@@ -186,10 +186,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.remove` | `groupId` | 删组和它的棋子 |
 | `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
-| `activation.start` | `groupId, figureId?` | 开始激活本方已公开且有可用标记的组，同时只能激活一个组。可选组内在地图上且未被击败的棋子。省略时取第一个符合条件的棋子。初始剩 2 个行动。战役部署和增援期间不能开始激活。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
+| `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定组内可行动的棋子。省略时取第一个可行动棋子。初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
 | `activation.figure` | `figureId` | 结束本方当前棋子的行动并记入 `doneFigureIds`。换到同组尚未行动且可激活的另一枚棋子，剩 2 个行动 |
 | `activation.setActions` | `actionsLeft` | 设置本方当前棋子的剩余行动，范围 0～2 |
-| `activation.end` | 无 | 用掉本方当前激活组的一个标记，清空当前激活 |
+| `activation.end` | 无 | 用掉本方当前激活组的一个标记，清空当前激活，再按下文规则交棒 |
+| `activationTurn.set` | `seat` | 激活阶段、两次组激活之间，任一入座玩家可手动交给仍有可激活组的一方。记日志，可撤销 |
 | `figure.move` | `figureId, x, y, path?` | 放到格子；`x`、`y` 为 null 表示放回备战区。`path` 可给经过的 `[{x,y}]`，按进入的格子记花费 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
 | `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | `amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
@@ -253,6 +254,7 @@ type TableView = {
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
+  activationTurn: Seat | null;
   activation?: { groupId: string; seat: Seat; figureId: string | null; actionsLeft: number; doneFigureIds: string[] } | null;
   pendingDefeat?: { figureId: string };
   statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1
@@ -294,7 +296,13 @@ type Roll = {
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
 
-`figureId` 指向正在行动的棋子。开始激活时组里没有可行动棋子就填 null。`doneFigureIds` 按结束行动的顺序记录棋子。切换后，上一枚棋子剩下的行动用完或放弃。旧快照载入时，把原剩余行动交给组里第一枚在地图上且未被击败的棋子。
+`figureId` 指向正在行动的棋子。`doneFigureIds` 按结束行动的顺序记录棋子。切换后，上一枚棋子剩下的行动用完或放弃。旧快照载入时，把原剩余行动交给组里第一枚可行动的棋子。旧组没有可行动棋子时，`figureId` 为 null。
+
+每轮激活阶段优先由先手方开始。组须已公开、有可用的激活标记，且至少有一枚在地图上、未击败且未退出任务的棋子。战役英雄须等其他能激活的英雄完成第一次激活，才能使用额外标记。预备组部署后才参与轮转。
+
+整组用 `activation.end` 结束激活后，优先交给对方。对方没有可激活的组时，本方继续。英雄负伤或退出导致当前激活结束时，也按这套规则交棒。双方都没有可激活的组、战役进入状态阶段或任务结束时，`activationTurn` 为 null。旧房间没有交棒记录时，从当前先手方找起。若已有正在激活的组，继续由该组所属方行动。
+
+遭遇战中，待激活部署卡较少的一方可以让过。玩家可用 `activationTurn.set` 记录让过和其他规则允许的修正。让过条件由玩家判断。
 
 `figures[].health` 是应用英雄补偿及负伤面后的棋子生命上限。缺省读取当前面的 `health`。剩余生命按上限扣除 `damage` 计算。
 

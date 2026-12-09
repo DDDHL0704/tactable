@@ -105,6 +105,11 @@ public sealed class HeroActivationTests
         await Exhaust(hero, initial, firstHeroZone);
         await Exhaust(hero, initial, secondHeroZone);
         await hero.Apply(new { type = "group.setActivated", groupId, activated = true }, token);
+        var tooSoon = await hero.Do(new { type = "activation.start", groupId }, token);
+        Assert.False(tooSoon.Ok);
+        Assert.Equal("请先让其他在场英雄完成第一次激活", tooSoon.Error);
+        foreach (var otherHero in groups.Skip(1))
+            await hero.Apply(new { type = "group.setActivated", groupId = otherHero.Id, activated = true }, token);
         var activated = await hero.Apply(new { type = "activation.start", groupId }, token);
         Assert.False(CardIn(activated, firstHeroZone).Exhausted);
         Assert.True(CardIn(activated, secondHeroZone).Exhausted);
@@ -207,7 +212,7 @@ public sealed class HeroActivationTests
         var second = await red.Apply(new { type = "activation.end" }, token);
         Assert.True(Assert.Single(second.Groups).Activated);
         Assert.Equal(2, Assert.Single(second.Groups).ActivationsUsed);
-        Assert.Contains(second.Log, entry => entry.Seq == second.Seq && entry.Text.EndsWith("激活 2/2"));
+        Assert.Contains(second.Log, entry => entry.Seq == second.Seq && entry.Text.Contains("激活 2/2"));
         Assert.False((await red.Do(new { type = "activation.start", groupId }, token)).Ok);
         Assert.Equal(2, Assert.Single((await red.Apply(new { type = "group.setActivated", groupId, activated = true }, token)).Groups).ActivationsUsed);
 
