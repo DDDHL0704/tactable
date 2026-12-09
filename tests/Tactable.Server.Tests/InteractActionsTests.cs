@@ -125,6 +125,27 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void DropChecksCarrierAndOccupiedCell()
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0] = room.Board.Figures[0] with { W = 2 };
+        var token = room.Board.Tokens[0];
+        var request = new { figureId = figure.Id, tokenId = token.Id, x = 1, y = 0 };
+
+        Assert.Equal("该棋子没有携带任务标记",
+            Assert.Throws<OperationError>(() => Apply(room, "token.drop", request)).Message);
+        Apply(room, "token.pickup", request);
+        Assert.Equal("请选择携带者占据的一格",
+            Assert.Throws<OperationError>(() => Apply(room, "token.drop", request with { x = 2 })).Message);
+        Assert.Equal(figure.Id, room.Board.Interaction.Carriers[token.Id]);
+
+        var result = Apply(room, "token.drop", request);
+        Assert.Empty(room.Board.Interaction.Carriers);
+        Assert.Equal((1, 0), (room.Board.Tokens[0].X, room.Board.Tokens[0].Y));
+        Assert.Contains(result.Logs, entry => entry.Type == "token.drop");
+    }
+
+    [Fact]
     public void TaskExhaustionSurvivesReadyAndIsClearedAtTaskEnd()
     {
         var room = NewRoom(surge: 1);
