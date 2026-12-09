@@ -30,11 +30,12 @@ internal static class FigureConditionHooks
         return figure.Conditions.Where(id => definitions[id].SpecialActionDiscard).ToArray();
     }
 
-    internal static ConditionRollSnapshot CaptureRoll(RuleBatchContext context, string figureId, ConditionRollRole role)
+    internal static ConditionRollSnapshot CaptureRoll(RuleBatchContext context, string figureId, ConditionRollRole role,
+        string? focusDieId = null)
     {
         var figure = FigureDamage.RequireFigure(context.Board, figureId);
         return ConditionEngine.CaptureRoll(FigureDamage.Conditions(context.Board, figure),
-            Definitions(context.Room.Package, figure), role);
+            Definitions(context.Room.Package, figure, focusDieId), role);
     }
 
     internal static ConditionModifier ResultModifiers(RuleBatchContext context, string figureId, ConditionRollRole role)
@@ -44,12 +45,13 @@ internal static class FigureConditionHooks
             Definitions(context.Room.Package, figure), role);
     }
 
-    internal static void ResolveRoll(RuleBatchContext context, string figureId, ConditionRollSnapshot roll)
+    internal static void ResolveRoll(RuleBatchContext context, string figureId, ConditionRollSnapshot roll,
+        string? audience = null)
     {
         if (context.Board.Figures.Find(item => item.Id == figureId) is not { Defeated: false, IsWithdrawn: false } figure)
             return;
         var timing = roll.Modifier.Role == ConditionRollRole.Test ? ConditionTiming.TestResolved : ConditionTiming.AttackResolved;
-        Resolve(context, figure, new(timing) { Roll = roll });
+        Resolve(context, figure, new(timing) { Roll = roll }, audience);
     }
 
     internal static FigureView Discard(BoardState board, PackageDef package, FigureView figure, string conditionId)
@@ -71,13 +73,13 @@ internal static class FigureConditionHooks
         Resolve(context, figure, new(timing) { IsOwnActivation = true });
     }
 
-    private static void Resolve(RuleBatchContext context, FigureView figure, ConditionEvent ruleEvent)
+    private static void Resolve(RuleBatchContext context, FigureView figure, ConditionEvent ruleEvent, string? audience = null)
     {
         if (figure.Conditions.Length == 0)
             return;
         var applied = FigureDamage.Conditions(context.Board, figure);
         var result = ConditionEngine.ResolveEvent(applied, Definitions(context.Room.Package, figure), ruleEvent);
-        var audience = FigureDamage.Audience(context.Board, figure.Id);
+        audience ??= FigureDamage.Audience(context.Board, figure.Id);
 
         if (result.RemovedInstanceIds.Length != 0)
         {
@@ -100,10 +102,10 @@ internal static class FigureConditionHooks
     private static AppliedCondition[] ForQuery(FigureView figure) =>
         figure.Conditions.Select(id => new AppliedCondition(id, id)).ToArray();
 
-    private static Dictionary<string, FigureConditionDefinition> Definitions(PackageDef package, FigureView figure) =>
-        figure.Conditions.Distinct().ToDictionary(id => id, id => Definition(package, id));
+    private static Dictionary<string, FigureConditionDefinition> Definitions(PackageDef package, FigureView figure, string? focusDieId = null) =>
+        figure.Conditions.Distinct().ToDictionary(id => id, id => Definition(package, id, focusDieId));
 
-    private static FigureConditionDefinition Definition(PackageDef package, string id)
+    private static FigureConditionDefinition Definition(PackageDef package, string id, string? focusDieId)
     {
         return ConditionEngine.CanonicalId(package, id) switch
         {
@@ -122,7 +124,7 @@ internal static class FigureConditionHooks
                 Modifiers = [new(ConditionRollRole.Attack) { Surge = -1 }, new(ConditionRollRole.Defense) { Evade = -1 }],
                 Triggers = [new(ConditionTiming.ActivationEnded) { Remove = true, OwnActivationOnly = true }]
             },
-            ConditionEngine.Focused => Focus(package, id),
+            ConditionEngine.Focused => Focus(package, id, focusDieId),
             ConditionEngine.Hidden => new(id)
             {
                 Modifiers = [new(ConditionRollRole.Attack) { Surge = 1 }, new(ConditionRollRole.Defense) { Accuracy = -2 }],
@@ -132,17 +134,16 @@ internal static class FigureConditionHooks
         };
     }
 
-    private static FigureConditionDefinition Focus(PackageDef package, string id)
+    private static FigureConditionDefinition Focus(PackageDef package, string id, string? focusDieId)
     {
-        var green = package.Dice.FirstOrDefault(die => die.Pool == "attack" &&
+        var green = focusDieId ?? package.Dice.FirstOrDefault(die => die.Pool == "attack" &&
             (die.Id is "green" or "attack-green" or "green-attack"
              || die.Color.Equals("green", StringComparison.OrdinalIgnoreCase)
-             || ContentName.Display(die.Name, die.NameZh).Trim() is "绿骰" or "绿色骰" or "绿色攻击骰"));
-        if (green is null)
-            return new(id);
+             || ContentName.Display(die.Name, die.NameZh).Trim() is "绿骰" or "绿色骰" or "绿色攻击骰"))?.Id;
         return new(id)
         {
-            Modifiers = [new(ConditionRollRole.Attack) { AddedDice = [green.Id] }, new(ConditionRollRole.Test) { AddedDice = [green.Id] }],
+            Modifiers = green is null ? [] : [new(ConditionRollRole.Attack) { AddedDice = [green] },
+                new(ConditionRollRole.Test) { AddedDice = [green] }],
             Triggers =
             [
                 new(ConditionTiming.AttackResolved)

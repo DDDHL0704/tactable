@@ -16,9 +16,9 @@ internal sealed partial class BoardActions
         var audience = roll.TargetAudience;
         var blast = outcome.Blast is null ? [] : BlastTargets(state.Position).ToArray();
 
-        // 先消费本次掷骰用过的状态，再添加本次攻击造成的新状态。
-        if (attacker is not null)
-            RemoveAttackConditions(rules, attacker, state.AttackConditionsToRemove, audience);
+        // 旧批次的专注已在掷骰时弃置，空快照只处理当前的隐匿。
+        var conditions = state.AttackConditions ?? new(new(ConditionRollRole.Attack), []);
+        FigureConditionHooks.ResolveRoll(rules, state.AttackerId, conditions, audience);
 
         var attackerConditions = outcome.Conditions.Where(condition => condition.Target == AttackConditionTarget.Attacker)
             .Select(condition => condition.Id).ToArray();
@@ -59,16 +59,6 @@ internal sealed partial class BoardActions
                 && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, seat))
                 && geometry.IsAdjacent(origin, MeasureTarget.At(new(token.X, token.Y))))
                 yield return new("token", token.Id);
-    }
-
-    private void RemoveAttackConditions(RuleBatchContext rules, FigureView figure, string[] conditions, string? audience)
-    {
-        var removed = figure.Conditions.Intersect(conditions).ToArray();
-        if (removed.Length == 0 || figure.Defeated || figure.IsWithdrawn)
-            return;
-        foreach (var condition in removed)
-            FigureDamage.RemoveCondition(rules, figure.Id, condition);
-        rules.Log("attack.condition", $"{figure.Label} 弃置 {ConditionNames(removed)}", audience);
     }
 
     private void RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome,

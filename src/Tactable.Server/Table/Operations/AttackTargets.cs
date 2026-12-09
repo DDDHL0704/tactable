@@ -118,7 +118,4 @@ internal sealed partial class BoardActions
         !StoryVisibility.CanSeeFigure(board, attackerId, null)
         || target.Kind == "figure" && !StoryVisibility.CanSeeFigure(board, target.Id, null)
             ? "p1" : ObjectAudience(board, target);
-
-    private (string Id, string CanonicalId)[] AttackConditions(FigureView figure) =>
-        figure.Conditions.Select(id => (id, ConditionEngine.CanonicalId(room.Package, id))).ToArray();
 }
