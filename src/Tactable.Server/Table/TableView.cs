@@ -15,7 +15,10 @@ public sealed record TableView(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CampaignTaskStatus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryView? Story = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? CampaignVersion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivationView? Activation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActivationView? Activation = null)
+{
+    public string Phase { get; init; } = BoardState.ActivationPhase;
+}
 
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);
 public sealed record GroupView(string Id, string Owner, string UnitDefId, string Label, bool Activated, string[] FigureIds)

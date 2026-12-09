@@ -130,12 +130,28 @@ internal sealed partial class RoomService
             return ("手动结束任务", null);
         }
 
+        if (type == "round.end")
+        {
+            if (room.Mode != "campaign")
+                return (ModePreset.EndSkirmishRound(board, room.Seats), null);
+            if (board.Phase == BoardState.StatusPhase)
+                throw new OperationError("请先完成部署和增援");
+            return (engine?.StartStatus() ?? ModePreset.StartStatus(board), null);
+        }
+
+        if (type == "round.statusDone")
+        {
+            if (room.Mode != "campaign" || board.Phase != BoardState.StatusPhase)
+                throw new OperationError("当前没有部署和增援");
+            if (seat != "p1")
+                throw new OperationError("仅指挥官方可以确认部署和增援完成");
+            return (engine?.FinishStatus() ?? ModePreset.AdvanceCampaignRound(board), null);
+        }
+
         if (engine is not null)
         {
             if (type == "token.claimSupply")
                 return (engine.ClaimSupplyCrate(input.Text("tokenId"), input.Text("figureId"), seat), null);
-            if (type == "round.end")
-                return (engine.EndRound(), null);
             if (type == "door.toggle" && input.OptionalText("doorId") is { } doorId)
                 return (engine.ToggleDoor(doorId), null);
             if (type == "token.interact")
@@ -184,7 +200,7 @@ internal sealed partial class RoomService
         string? audience = null;
         if (type is "group.remove" or "group.setActivated" or "group.setActivationTokens" or "activation.start" && !StoryVisibility.CanSeeGroup(board, input.Text("groupId"), null))
             audience = "p1";
-        if (type is "figure.move" or "figure.adjust" or "figure.defeat" or "figure.restore"
+        if (type is "figure.move" or "figure.adjust" or "figure.strain" or "figure.rest" or "figure.defeat" or "figure.restore"
             && !StoryVisibility.CanSeeFigure(board, input.Text("figureId"), null))
             audience = "p1";
         if (type == "attack.roll")
