@@ -3,6 +3,7 @@ using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Stories;
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
@@ -39,14 +40,19 @@ internal sealed partial class RoomService
         string type;
         string text;
         BoardState board;
-        StoryEngine? engine = null;
         string? audience = null;
         AgendaChange? agenda = null;
-        IReadOnlyList<StoryLog>? storyActions;
+        IReadOnlyList<StoryLog>? storyActions = null;
         var batchId = RoomState.NewId();
+        RuleBatch? pending = null;
         try
         {
             type = input.Text("type");
+            if (type == "choice.resolve")
+                return ResolveChoice(room, seat, client.PlayerId, input, requestId);
+            if (room.PendingBatch is not null && type != "undo")
+                return Remember(room, client.PlayerId, requestId,
+                    new TableResult(false, "还有待选，请先完成选择或撤销", Code: "choicePending"));
             if (input.OptionalLong("seq") is { } expectedSeq && expectedSeq != room.Seq)
                 return Remember(room, client.PlayerId, requestId,
                     new TableResult(false, "桌面已更新，请重新操作", Code: "staleSeq"));
@@ -71,25 +77,23 @@ internal sealed partial class RoomService
                 if (room.MissionId is not null && previous.Story is null)
                     throw new OperationError("请重新开启任务以载入开局布置");
                 // 从独立副本执行，失败的操作不会改动当前桌面。
-                board = JsonSerializer.Deserialize<BoardState>(
-                    JsonSerializer.SerializeToUtf8Bytes(previous, Database.Json), Database.Json)!;
+                board = CopyBoard(previous);
                 if (type == "campaign.useAgenda")
                 {
                     (agenda, text) = UseAgenda(room, board, seat, client.PlayerId, input);
                 }
                 else
                 {
-                    if (board.Story is not null)
-                    {
-                        // 只有计算任务结局才需要读取整份战役存档。
-                        var storyRoom = room;
-                        engine = new(room, board, room.Seq + 1, () => campaigns.CampaignForRoom(storyRoom));
-                    }
-                    (text, audience) = ApplyOperation(room, board, seat, client, type, input, engine);
+                    var batch = new RuleBatch(batchId);
+                    var rules = CreateRules(room, board, seat, room.Seq + 1, batch);
+                    (text, audience) = ApplyOperation(rules, client, type, input);
+                    rules.Drain();
+                    pending = batch.Choice is null ? null : batch;
+                    storyActions = RuleLogs(rules);
                 }
             }
-            storyActions = engine?.Logs;
-            var recorded = RecordOperation(room with { Board = board }, seat, text, undoneSeq, storyActions, audience, batchId);
+            var recorded = RecordOperation(room with { Board = board, PendingBatch = pending }, seat,
+                text, undoneSeq, storyActions, audience, batchId);
             var snapshots = room.UndoSnapshots.ToList();
             if (undoneSeq is not null)
                 snapshots.RemoveAt(snapshots.Count - 1);
@@ -130,6 +134,51 @@ internal sealed partial class RoomService
         return new TableResult(true, Seq: room.Seq);
     });
 
+    private TableResult ResolveChoice(RoomState room, string seat, Guid player, OperationInput input, string? requestId)
+    {
+        if (room.PendingBatch is not { Choice: { } choice } pending || choice.Id != input.OptionalText("choiceId"))
+            return Remember(room, player, requestId, new(false, "这个待选已过期，请刷新桌面", Code: "choiceExpired"));
+        if (choice.Seat != seat)
+            return Remember(room, player, requestId, new(false, "这个待选由另一方选择", Code: "choiceSeat"));
+        if (input.OptionalLong("seq") != room.Seq)
+            return Remember(room, player, requestId, new(false, "待选版本已过期，请刷新桌面", Code: "staleChoice"));
+        if (requestId is null)
+            return new(false, "提交待选须提供 requestId");
+        var optionId = input.OptionalText("optionId");
+        if (!choice.Options.Any(option => option.Id == optionId))
+            return Remember(room, player, requestId, new(false, "这个待选没有该选项", Code: "choiceOption"));
+
+        var batch = pending.Copy();
+        var board = CopyBoard(room.Board);
+        var rules = CreateRules(room, board, seat, room.Seq, batch);
+        rules.Resolve(optionId!);
+        rules.Drain();
+        var storyActions = RuleLogs(rules);
+        var result = new TableResult(true, Seq: room.Seq);
+        // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
+        var resumed = room with { Board = board, PendingBatch = batch.Choice is null ? null : batch };
+        resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
+            batchId: batch.Id, continuing: true);
+        room = Save(WithReplay(resumed, requestId, player, result), storyActions: storyActions);
+        Log(room, seat, "choice.resolve");
+        if (storyActions.Any(action => action.Type == "map.switch"))
+            Log(room, seat, "map.switch");
+        Broadcast(room);
+        return result;
+    }
+
+    private static BoardState CopyBoard(BoardState board) =>
+        JsonSerializer.Deserialize<BoardState>(JsonSerializer.SerializeToUtf8Bytes(board, Database.Json), Database.Json)!;
+
+    private RuleBatchContext CreateRules(RoomState room, BoardState board, string seat, long seq, RuleBatch batch)
+    {
+        // 只有计算任务结局才需要读取整份战役存档。
+        var story = board.Story is null ? null : new StoryEngine(room, board, seq, () => campaigns.CampaignForRoom(room));
+        return new(room, board, seat, story, ruleHooks, batch);
+    }
+
+    private static StoryLog[] RuleLogs(RuleBatchContext rules) => [.. rules.Story?.Logs ?? [], .. rules.Logs];
+
     private static RoomState WithReplay(RoomState room, string? requestId, Guid player, TableResult result)
     {
         if (requestId is null)
@@ -169,9 +218,13 @@ internal sealed partial class RoomService
         }
     }
 
-    private (string Text, string? Audience) ApplyOperation(RoomState room, BoardState board, string seat,
-        Client client, string type, OperationInput input, StoryEngine? engine)
+    private (string Text, string? Audience) ApplyOperation(RuleBatchContext rules, Client client,
+        string type, OperationInput input)
     {
+        var room = rules.Room;
+        var board = rules.Board;
+        var seat = rules.Seat;
+        var engine = rules.Story;
         if (type is "story.trigger" or "story.end")
         {
             if (engine is null || seat != "p1")
@@ -191,17 +244,14 @@ internal sealed partial class RoomService
                 return (ModePreset.EndSkirmishRound(board, room.Seats), null);
             if (board.Phase == BoardState.StatusPhase)
                 throw new OperationError("请先完成部署和增援");
-            return (engine?.StartStatus() ?? ModePreset.StartStatus(board), null);
+            var text = engine?.StartStatus() ?? ModePreset.StartStatus(board);
+            if (board.Phase == BoardState.StatusPhase && board.Story?.ResultId is null)
+                rules.Enqueue(RuleTiming.RoundStatus, $"round:{board.Round}");
+            return (text, null);
         }
 
         if (type == "round.statusDone")
-        {
-            if (room.Mode != "campaign" || board.Phase != BoardState.StatusPhase)
-                throw new OperationError("当前没有部署和增援");
-            if (seat != "p1")
-                throw new OperationError("仅指挥官方可以确认部署和增援完成");
-            return (engine?.FinishStatus() ?? ModePreset.AdvanceCampaignRound(board), null);
-        }
+            return (StatusConfirmation.Complete(rules, input.OptionalBool("askConfirmation") == true), null);
 
         if (engine is not null)
         {
@@ -298,9 +348,10 @@ internal sealed partial class RoomService
     }
 
     private static RoomState RecordOperation(RoomState room, string seat, string text, long? undoneSeq = null,
-        IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null)
+        IReadOnlyList<StoryLog>? storyActions = null, string? audience = null, string? batchId = null,
+        bool continuing = false)
     {
-        var seq = room.Seq + 1;
+        var seq = continuing ? room.Seq : room.Seq + 1;
         batchId ??= RoomState.NewId();
         var entry = new LogEntry(seq, DateTimeOffset.UtcNow, seat, $"{room.Seats[seat].Label} {text}", false)
         {

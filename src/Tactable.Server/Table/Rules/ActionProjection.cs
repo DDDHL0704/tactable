@@ -10,6 +10,11 @@ internal static class ActionProjection
         var activation = board.Activation;
         var ended = board.Story?.ResultId is not null || room.CampaignTaskStatus == RoomState.SettledTask;
         var phase = ended ? "ended" : board.Phase;
+        if (room.PendingBatch?.Choice is { } choice)
+            return new(phase, choice.Seat, activation?.Id, activation?.GroupId, activation?.FigureId,
+                activation is null ? 0 : 2 - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
+                0, 0, [], seat == choice.Seat ? null : choice.Seat, choice.View(seat));
+
         var activeSeat = ended ? null : activation?.Seat
             ?? (board.Phase == BoardState.StatusPhase && room.Mode == "campaign" ? "p1" : BoardActions.ActivationTurn(board));
         var waitingFor = (string?)null;

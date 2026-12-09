@@ -164,6 +164,7 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
         var persisted = Assert.Single(restarted.Services.GetRequiredService<RoomStore>().LoadActive());
         Assert.Empty(persisted.UndoSnapshots);
         Assert.Empty(persisted.RequestReplays);
+        Assert.Null(persisted.PendingBatch);
         Assert.Null(Assert.Single(persisted.Log).BatchId);
 
         await using var reconnected = new TableSession(restarted, playerId);

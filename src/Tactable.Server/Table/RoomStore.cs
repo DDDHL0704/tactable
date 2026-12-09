@@ -155,7 +155,7 @@ internal sealed class RoomStore(Database database, PackageStore packages)
             command.ExecuteNonQuery();
         }
 
-        if (storyActions is not null)
+        if (storyActions is { Count: > 0 })
             SaveStoryActions(transaction, state, storyActions);
         transaction.Commit();
         return state;
