@@ -129,17 +129,15 @@ internal sealed partial class BoardActions
         if (figureId == activation.FigureId || activation.DoneFigureIds.Contains(figureId))
             throw new OperationError("这个棋子已在本次激活中行动");
         var figure = Find(figures, figureId, item => item.Id, "组内可激活棋子");
-        // 切换棋子会结束上一枚棋子的行动。部署组仍在激活中。
-        if (rules is not null && activation.FigureId is { } finished)
-            FigureConditionHooks.FinishFigureActivation(rules, finished);
-        string[] done = activation.FigureId is { } current ? [..activation.DoneFigureIds, current] : activation.DoneFigureIds;
-        board.Activation = activation with { FigureId = figure.Id, DoneFigureIds = done };
-        board.ActionState = board.ActionState with { MovementPoints = 0 };
-        var total = done.Length + figures.Count(item => !done.Contains(item.Id));
-        return StartFigureLog(figure, done.Length + 1, total);
+        board.ActionState = board.ActionState with { NextFigureId = figure.Id };
+        return $"选择{figure.Label}作为下一枚激活棋子";
     }
 
-    private static string StartFigureLog(FigureView figure, int index, int total) =>
+    internal static IEnumerable<FigureView> RemainingActivationFigures(BoardState board, ActivationView active) =>
+        DeployedActivationFigures(board, active.GroupId)
+            .Where(figure => figure.Id != active.FigureId && !active.DoneFigureIds.Contains(figure.Id));
+
+    internal static string StartFigureLog(FigureView figure, int index, int total) =>
         $"{figure.Label} 开始行动（本组第 {index}/{total} 个）";
 
     private ActivationView CurrentActivation()
@@ -165,7 +163,10 @@ internal sealed partial class BoardActions
 
     private string EndActivation()
     {
-        var group = board.Groups[GroupIndex(CurrentActivation().GroupId)];
-        return $"结束激活，{group.Label}";
+        var active = CurrentActivation();
+        if (active.FigureId is null)
+            throw new OperationError("请先选择下一枚激活棋子");
+        var group = board.Groups[GroupIndex(active.GroupId)];
+        return RemainingActivationFigures(board, active).Any() ? "结束当前棋子的激活" : $"结束激活，{group.Label}";
     }
 }

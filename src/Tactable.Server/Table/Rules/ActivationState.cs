@@ -8,5 +8,6 @@ internal sealed record ActivationState
     public string[] RestrictedActions { get; init; } = [];
     public bool ActionsSpent { get; init; }
     public bool FinishWhenMovesSpent { get; init; }
+    public string? NextFigureId { get; init; }
     public string? EndingSeat { get; init; }
 }

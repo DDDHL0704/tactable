@@ -108,7 +108,8 @@ internal static class ActionEngine
         if (operation == "activation.start" && board.Activation is { } started)
             EnqueueActivation(rules, RuleTiming.ActivationStart, started);
 
-        var close = operation == "activation.end";
+        var close = operation == "activation.end"
+            || (operation == "activation.figure" && board.Activation?.FigureId is not null);
         var round = rules.Room.Board.Round;
         while (true)
         {
@@ -120,8 +121,8 @@ internal static class ActionEngine
             }
 
             var active = board.Activation ?? previous;
-            var figure = CurrentFigure(board);
-            var forced = active is not null && (figure is null || BecameWounded(rules, figure));
+            var forced = active is { FigureId: not null }
+                && (CurrentFigure(board) is not { } figure || BecameWounded(rules, figure));
             if (active is not null && (close || forced))
                 EndActivation(rules, active);
             close = false;
@@ -131,12 +132,12 @@ internal static class ActionEngine
             if (isPaused())
             {
                 // 击败或负伤可能发生在提出待选的同一个钩子里。
-                if (previous is not null && (CurrentFigure(board) is not { } current || BecameWounded(rules, current)))
+                if (previous is { FigureId: not null } && (CurrentFigure(board) is not { } current || BecameWounded(rules, current)))
                     EndActivation(rules, previous);
                 return;
             }
 
-            if (previous is not null && (CurrentFigure(board) is not { } remaining || BecameWounded(rules, remaining)))
+            if (previous is { FigureId: not null } && (CurrentFigure(board) is not { } remaining || BecameWounded(rules, remaining)))
             {
                 EndActivation(rules, previous);
                 previous = null;
@@ -162,6 +163,30 @@ internal static class ActionEngine
                     : FinishSkirmishStatus(rules);
                 rules.Log("round.end", text);
                 previous = null;
+                continue;
+            }
+
+            if (board.Activation is { FigureId: null } waiting && board.Phase == BoardState.ActivationPhase
+                && board.Story?.ResultId is null)
+            {
+                var remainingFigures = BoardActions.RemainingActivationFigures(board, waiting).ToArray();
+                if (remainingFigures.Length == 0)
+                {
+                    EndActivation(rules, waiting);
+                    previous = null;
+                    continue;
+                }
+
+                var nextFigureId = board.ActionState.NextFigureId;
+                board.ActionState = new();
+                if (remainingFigures.FirstOrDefault(figure => figure.Id == nextFigureId) is not { } nextFigure)
+                    return;
+                var startedFigure = waiting with { Id = RoomState.NewId(), FigureId = nextFigure.Id, ActionsLeft = 2 };
+                board.Activation = startedFigure;
+                EnqueueActivation(rules, RuleTiming.ActivationStart, startedFigure);
+                var done = startedFigure.DoneFigureIds.Length;
+                rules.Log("activation.figure", BoardActions.StartFigureLog(nextFigure, done + 1, done + remainingFigures.Length));
+                previous = startedFigure;
                 continue;
             }
 
@@ -194,12 +219,27 @@ internal static class ActionEngine
         var index = board.Groups.FindIndex(group => group.Id == active.GroupId);
         if (board.Activation is not null && index >= 0)
         {
+            if (active.FigureId is { } figureId && BoardActions.RemainingActivationFigures(board, active).Any())
+            {
+                board.Activation = active with
+                {
+                    Id = null, FigureId = null, ActionsLeft = 0,
+                    DoneFigureIds = [.. active.DoneFigureIds, figureId]
+                };
+                // 等这枚棋子的结束钩子完成后，再开始下一枚。
+                board.ActionState = new() { NextFigureId = board.ActionState.NextFigureId };
+                EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
+                rules.Log("activation.figure.end", "当前棋子的激活结束");
+                return;
+            }
+
             var group = board.Groups[index];
             BoardActions.UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + 1);
         }
         board.Activation = null;
         board.ActionState = new() { EndingSeat = active.Seat };
-        EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
+        if (active.FigureId is not null)
+            EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
         var count = index < 0 ? null : board.Groups[index].ActivationCount;
         rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
     }
