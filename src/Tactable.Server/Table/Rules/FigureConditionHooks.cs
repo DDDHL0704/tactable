@@ -105,35 +105,25 @@ internal static class FigureConditionHooks
 
     private static FigureConditionDefinition Definition(PackageDef package, string id)
     {
-        // 已经导入的内容包可能用了自己的 ID。保留常见 ID 和中文名的映射。
-        var kind = id switch
+        return ConditionEngine.CanonicalId(package, id) switch
         {
-            "stun" or "stunned" => "眩晕",
-            "bleed" or "bleeding" => "流血",
-            "weaken" or "weakened" => "虚弱",
-            "focus" or "focused" => "专注",
-            "hidden" => "隐匿",
-            _ => ConditionName(package, id).Trim()
-        };
-        return kind switch
-        {
-            "眩晕" => new(id)
+            ConditionEngine.Stunned => new(id)
             {
                 Restrictions = ConditionRestriction.Attack | ConditionRestriction.VoluntaryLeaveSpace,
                 SpecialActionDiscard = true
             },
-            "流血" => new(id)
+            ConditionEngine.Bleeding => new(id)
             {
                 SpecialActionDiscard = true,
                 Triggers = [new(ConditionTiming.ActionResolved) { SufferStrain = 1, OwnActivationOnly = true }]
             },
-            "虚弱" => new(id)
+            ConditionEngine.Weakened => new(id)
             {
                 Modifiers = [new(ConditionRollRole.Attack) { Surge = -1 }, new(ConditionRollRole.Defense) { Evade = -1 }],
                 Triggers = [new(ConditionTiming.ActivationEnded) { Remove = true, OwnActivationOnly = true }]
             },
-            "专注" => Focus(package, id),
-            "隐匿" => new(id)
+            ConditionEngine.Focused => Focus(package, id),
+            ConditionEngine.Hidden => new(id)
             {
                 Modifiers = [new(ConditionRollRole.Attack) { Surge = 1 }, new(ConditionRollRole.Defense) { Accuracy = -2 }],
                 Triggers = [new(ConditionTiming.AttackResolved) { Remove = true, RollRole = ConditionRollRole.Attack }]

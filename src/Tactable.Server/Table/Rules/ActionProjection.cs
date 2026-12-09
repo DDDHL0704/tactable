@@ -48,8 +48,8 @@ internal static class ActionProjection
         var figure = ActionEngine.CurrentFigure(board);
         var actorReason = turnReason ?? (figure is null ? "当前没有可行动的棋子" : null);
         var actionReason = actorReason ?? (active.ActionsLeft == 0 ? "本次激活的行动已用完" : null);
-        var stunned = figure is not null && ActionEngine.Stunned(figure);
-        var leaveReason = actorReason ?? (stunned ? "眩晕不能主动离格" : null);
+        var leaveReason = actorReason ?? FigureConditionHooks.MoveBlocked(room.Package, figure!, voluntary: true);
+        var attackBlocked = actorReason is null ? FigureConditionHooks.AttackBlocked(room.Package, figure!) : null;
         var points = board.ActionState.MovementPoints;
         var cells = leaveReason is null && points > 0
             ? ActionEngine.Movement(room, board, figure!, seat).Reach(points)
@@ -57,7 +57,7 @@ internal static class ActionProjection
                 .Select(cell => new[] { cell.Cell.X, cell.Cell.Y }).ToArray()
             : [];
         var attackActions = new BoardActions(room, board, active.Seat, default);
-        var attackReason = actionReason ?? (attackActions.AttackStunned(figure!) ? "眩晕不能攻击" : null);
+        var attackReason = actionReason ?? attackBlocked;
         var attacks = attackReason is null ? attackActions.AttackTargetIds(figure!) : [];
         var interactions = actionReason is null && board.Story is { } story
             ? board.Tokens.Where(token => StoryVisibility.CanSeeToken(story, token.Id, seat))
@@ -66,7 +66,7 @@ internal static class ActionProjection
 
         return
         [
-            Option("move", "移动行动", leaveReason ?? actionReason),
+            Option("move", "移动行动", attackBlocked ?? leaveReason ?? actionReason),
             Option("figure.move", "花费移动点", leaveReason ?? (points == 0 ? "没有可用移动点"
                 : cells.Length == 0 ? "没有可达格" : null), cells: cells),
             Option("action.strainMove", "支付疲劳换移动点",

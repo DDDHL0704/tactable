@@ -1,3 +1,5 @@
+using Tactable.Server.Content;
+
 namespace Tactable.Server.Table.Rules;
 
 [Flags]
@@ -46,6 +48,31 @@ internal sealed record ConditionEventResult(
 
 internal static class ConditionEngine
 {
+    internal const string Stunned = "stunned";
+    internal const string Bleeding = "bleeding";
+    internal const string Weakened = "weakened";
+    internal const string Focused = "focused";
+    internal const string Hidden = "hidden";
+
+    // 只归一规则识别，房间快照和状态移除仍然使用内容包里的原始 ID。
+    internal static string CanonicalId(PackageDef package, string id)
+    {
+        if (KnownId(id) is { } known)
+            return known;
+        var definition = package.Conditions.FirstOrDefault(condition => condition.Id == id);
+        return KnownId(definition?.NameZh) ?? KnownId(definition?.Name) ?? id;
+    }
+
+    private static string? KnownId(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "stun" or Stunned or "眩晕" => Stunned,
+        "bleed" or Bleeding or "流血" => Bleeding,
+        "weaken" or Weakened or "虚弱" => Weakened,
+        "focus" or Focused or "专注" => Focused,
+        Hidden or "隐匿" => Hidden,
+        _ => null
+    };
+
     internal static AppliedCondition[] Add(IReadOnlyList<AppliedCondition> conditions, AppliedCondition added) =>
         conditions.Any(condition => condition.Id == added.Id) ? conditions.ToArray() : [.. conditions, added];
 

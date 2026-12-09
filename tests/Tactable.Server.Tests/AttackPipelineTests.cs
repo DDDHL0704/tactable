@@ -150,13 +150,16 @@ public sealed class AttackPipelineTests
         Assert.Contains(current.Log, entry => entry.Text.Contains(dodge ? "闪避成功" : "精度 0"));
     }
 
-    [Fact]
-    public async Task IllegalDeclarationsKeepManualRollsUsable()
+    [Theory]
+    [InlineData("stunned")]
+    [InlineData("stun")]
+    [InlineData("眩晕")]
+    public async Task IllegalDeclarationsKeepManualRollsUsable(string conditionId)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
         await using var app = new TactableApp();
-        var roomId = await CreateRoom(app, token, melee: true);
+        var roomId = await CreateRoom(app, token, melee: true, testConditionId: conditionId);
         await using var player = new TableSession(app);
         await using var enemy = new TableSession(app);
         await player.Join(roomId, "巡逻队", "p1", token);
@@ -171,8 +174,13 @@ public sealed class AttackPipelineTests
         Assert.Equal("当前轮到对方", (await enemy.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal("不能攻击自己", (await player.Do(Attack(attacker, attacker), token)).Error);
         Assert.Equal("目标不相邻", (await player.Do(Attack(attacker, defender), token)).Error);
-        var stunned = await player.Apply(new { type = "figure.adjust", figureId = attacker, conditionsAdd = new[] { "stun" } }, token);
-        Assert.Equal("眩晕不能攻击", stunned.Action.Available.Single(item => item.Type == "attack").Reason);
+        var stunned = await player.Apply(new { type = "figure.adjust", figureId = attacker, conditionsAdd = new[] { conditionId } }, token);
+        foreach (var type in new[] { "attack", "move" })
+        {
+            var option = stunned.Action.Available.Single(item => item.Type == type);
+            Assert.False(option.Enabled);
+            Assert.Equal("眩晕不能攻击", option.Reason);
+        }
         Assert.Equal("眩晕不能攻击", (await player.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal(2, stunned.Action.ActionsLeft);
 
@@ -224,6 +232,9 @@ public sealed class AttackPipelineTests
             await heroes.Apply(new { type = "figure.move", figureId = defender.Id, x = 3, y = 1, reason = "布置测试棋子" }, token);
         await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, conditionsAdd = new[] { "bleed" } }, token);
 
+        await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
+        await heroes.Apply(new { type = "activation.end" }, token);
+        await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var settled = await commander.Apply(Attack(attacker.Id, defender.Id), token);
         Assert.True(Assert.Single(settled.Rolls).Applied);
         Assert.Null(settled.PendingDefeat);
@@ -415,7 +426,7 @@ public sealed class AttackPipelineTests
     }
 
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
-        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false)
+        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null)
     {
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
@@ -446,7 +457,10 @@ public sealed class AttackPipelineTests
         dice.Add(green);
         var conditions = package["conditions"]!.AsArray();
         conditions.Add(new JsonObject { ["id"] = "focus", ["name"] = "专注", ["color"] = "green" });
-        conditions.Add(new JsonObject { ["id"] = "stun", ["name"] = "眩晕", ["color"] = "purple" });
+        conditions.Add(new JsonObject { ["id"] = "stun", ["name"] = testConditionId == "stun" ? "测试状态" : "眩晕",
+            ["color"] = "purple" });
+        if (testConditionId is not null and not "stun")
+            conditions.Add(new JsonObject { ["id"] = testConditionId, ["name"] = "测试状态", ["color"] = "purple" });
 
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));

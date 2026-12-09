@@ -32,8 +32,8 @@ internal static class ActionEngine
         {
             if (operation == "attack.roll" && rules.Board.Figures.Find(figure =>
                     figure.Id == input.OptionalText("attackerFigureId")) is { } attacker
-                && StoryVisibility.CanSeeFigure(rules.Board, attacker.Id, rules.Seat) && Stunned(attacker))
-                throw new OperationError("眩晕不能攻击");
+                && StoryVisibility.CanSeeFigure(rules.Board, attacker.Id, rules.Seat) && FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is { } blocked)
+                throw new OperationError(blocked);
             return null;
         }
 
@@ -42,8 +42,14 @@ internal static class ActionEngine
         var active = rules.Board.Activation!;
         if (active.ActionsLeft <= 0)
             throw new OperationError("本次激活的行动已用完");
-        if (kind is "move" or "attack" && Stunned(figure))
-            throw new OperationError(kind == "move" ? "眩晕不能主动离格" : "眩晕不能攻击");
+        var blockedReason = kind switch
+        {
+            "attack" => FigureConditionHooks.AttackBlocked(rules.Room.Package, figure),
+            "move" => FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true),
+            _ => null
+        };
+        if (blockedReason is not null)
+            throw new OperationError(blockedReason);
         return active;
     }
 
@@ -203,8 +209,6 @@ internal static class ActionEngine
         ? BoardActions.DeployedActivationFigures(board, activation.GroupId).FirstOrDefault(figure => figure.Id == activation.FigureId)
         : null;
 
-    internal static bool Stunned(FigureView figure) => figure.Conditions.Contains("stun");
-
     internal static UnitDef Unit(RoomState room, FigureView figure) =>
         room.Package.Units.First(unit => unit.Id == figure.UnitDefId);
 
@@ -234,18 +238,18 @@ internal static class ActionEngine
     }
 
     internal static string? StrainMoveReason(RoomState room, BoardState board, FigureView figure) =>
-        Stunned(figure) ? "眩晕不能主动离格"
-        : Endurance(room, board, figure) is not { } limit ? "只有英雄可以用疲劳换移动点"
+        FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true)
+        ?? (Endurance(room, board, figure) is not { } limit ? "只有英雄可以用疲劳换移动点"
         : board.ActionState.StrainMoveUses >= 2 ? "本次激活已用过两次疲劳换移动点"
         : figure.Strain >= limit ? "疲劳已达上限"
-        : null;
+        : null);
 
     public static int SpendMovement(RoomState room, BoardState board, string seat, FigureView figure,
         Cell destination, JsonElement path)
     {
         RequireFigure(board, seat, figure.Id);
-        if (Stunned(figure))
-            throw new OperationError("眩晕不能主动离格");
+        if (FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true) is { } blocked)
+            throw new OperationError(blocked);
         var points = board.ActionState.MovementPoints;
         var movement = Movement(room, board, figure);
         if (path.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
