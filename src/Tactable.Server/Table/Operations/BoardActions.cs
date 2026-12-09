@@ -12,6 +12,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "group.setActivated" => SetActivated(),
         "group.setActivationTokens" => SetActivationTokens(),
         "activation.start" => StartActivation(),
+        "activation.figure" => ChangeActivationFigure(),
         "activation.setActions" => SetActions(),
         "activation.end" => EndActivation(),
         "figure.move" => MoveFigure(),

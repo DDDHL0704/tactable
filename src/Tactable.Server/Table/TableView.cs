@@ -34,7 +34,7 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     internal string ActivationCount => $"{Label} 激活 {ActivationsUsed}/{ActivationTokens}";
 }
 
-public sealed record ActivationView(string GroupId, string Seat, int ActionsLeft);
+public sealed record ActivationView(string GroupId, string Seat, string? FigureId, int ActionsLeft, string[] DoneFigureIds);
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
     int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated)

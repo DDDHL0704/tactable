@@ -50,9 +50,33 @@ internal sealed partial class BoardActions
             throw new OperationError("已有部署组正在激活");
         if (group.Activated)
             throw new OperationError("这个部署组已用完激活标记");
-        board.Activation = new(group.Id, seat, 2);
-        return $"开始激活 {group.Label}，剩余 2 个行动";
+        var figures = DeployedActivationFigures(board, group.Id).ToArray();
+        var figureId = input.OptionalText("figureId");
+        var figure = figureId is null ? figures.FirstOrDefault() : Find(figures, figureId, item => item.Id, "组内可激活棋子");
+        board.Activation = new(group.Id, seat, figure?.Id, 2, []);
+        return figure is null ? $"开始激活 {group.Label}" : StartFigureLog(figure, 1, figures.Length);
     }
+
+    internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId) =>
+        board.Figures.Where(figure => figure.GroupId == groupId && figure.X is not null && figure.Y is not null
+            && !figure.Defeated && !figure.Flags.GetValueOrDefault("withdrawn"));
+
+    private string ChangeActivationFigure()
+    {
+        var activation = CurrentActivation();
+        var figures = DeployedActivationFigures(board, activation.GroupId).ToArray();
+        var figureId = input.Text("figureId");
+        if (figureId == activation.FigureId || activation.DoneFigureIds.Contains(figureId))
+            throw new OperationError("这个棋子已在本次激活中行动");
+        var figure = Find(figures, figureId, item => item.Id, "组内可激活棋子");
+        string[] done = activation.FigureId is { } current ? [..activation.DoneFigureIds, current] : activation.DoneFigureIds;
+        board.Activation = activation with { FigureId = figure.Id, ActionsLeft = 2, DoneFigureIds = done };
+        var total = done.Length + figures.Count(item => !done.Contains(item.Id));
+        return StartFigureLog(figure, done.Length + 1, total);
+    }
+
+    private static string StartFigureLog(FigureView figure, int index, int total) =>
+        $"{figure.Label} 开始行动（本组第 {index}/{total} 个）";
 
     private ActivationView CurrentActivation()
     {
@@ -65,11 +89,13 @@ internal sealed partial class BoardActions
     private string SetActions()
     {
         var activation = CurrentActivation();
+        var figure = DeployedActivationFigures(board, activation.GroupId).FirstOrDefault(item => item.Id == activation.FigureId)
+            ?? throw new OperationError("当前没有可行动的棋子");
         var actionsLeft = input.Int("actionsLeft");
         if (actionsLeft is < 0 or > 2)
             throw new OperationError("剩余行动必须为 0～2");
         board.Activation = activation with { ActionsLeft = actionsLeft };
-        return $"调整 {board.Groups[GroupIndex(activation.GroupId)].Label} 的剩余行动为 {actionsLeft}";
+        return $"调整 {figure.Label} 的剩余行动为 {actionsLeft}";
     }
 
     private string EndActivation()
