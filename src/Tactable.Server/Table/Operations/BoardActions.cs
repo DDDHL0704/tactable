@@ -34,6 +34,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         "figure.defeatConfirm" => ConfirmDefeat(),
         "figure.defeat" => DefeatFigure(true),
         "figure.restore" => DefeatFigure(false),
+        "interact" => Interact(),
         "token.place" => PlaceToken(),
         "token.move" => Token("移动"),
         "token.flip" => Token("翻面"),

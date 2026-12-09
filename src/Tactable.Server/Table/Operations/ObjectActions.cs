@@ -67,15 +67,18 @@ internal sealed partial class BoardActions
         return $"摧毁{label}";
     }
 
-    private AttackMeasure MeasureDoor(BoardGeometry geometry, FigureView attacker, StoryDoor door, bool ranged)
-    {
-        var adjacent = door.EdgeIds.SelectMany(id =>
+    private static Cell[] DoorCells(BoardState board, StoryDoor door) =>
+        door.EdgeIds.SelectMany(id =>
         {
             var pair = id[2..].Split(',');
             var x = int.Parse(pair[0]);
             var y = int.Parse(pair[1]);
             return new[] { new Cell(x, y), id[0] == 'v' ? new Cell(x - 1, y) : new Cell(x, y - 1) };
         }).Distinct().Where(cell => PackageValidation.IsPlayableCell(board.Map, cell.X, cell.Y)).ToArray();
+
+    private AttackMeasure MeasureDoor(BoardGeometry geometry, FigureView attacker, StoryDoor door, bool ranged)
+    {
+        var adjacent = DoorCells(board, door);
 
         static bool Occupies(FigureView figure, Cell cell) => !figure.Defeated && figure.X is { } x && figure.Y is { } y
             && cell.X >= x && cell.X - x < figure.W && cell.Y >= y && cell.Y - y < figure.H;
