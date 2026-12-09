@@ -623,6 +623,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             {placing.need > 1 ? `按棋子顺序点 ${placing.need} 个格子，还差 ${placing.need - placing.cells.length} 个` : "点要放的格子"} · Esc 取消
           </div>
         )}
+        <Notices view={view} />
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className="board-dock">
           <div className="dice-slot">
@@ -924,6 +925,7 @@ function StatusHud({
           </span>
         ))
       )}
+      {!choosing && <EffectButtons view={view} run={run} />}
       {!manual && trackers.length > 0 && (
         <span className="hud-values">
           {trackers.map((t) => (
@@ -1136,6 +1138,52 @@ function ReasonAsk({ label, onSubmit, onCancel }: { label: string; onSubmit: (re
         取消
       </button>
     </form>
+  );
+}
+
+/**
+ * 玩家自己触发的效果（卡牌的“使用此能力”这类）：服务器在 available 里给 effect.activate 项，id 就是效果编号。
+ * 每项一个按钮，禁用时悬停写服务器原因；提交带新 requestId 和当前 seq。
+ */
+function EffectButtons({ view, run }: { view: TableView; run: Run }) {
+  const effects = (view.action?.available ?? []).filter((o) => o.type === "effect.activate");
+  if (view.you === null || effects.length === 0) return null;
+  return (
+    <span className="hud-effects">
+      {effects.map((o) => (
+        <button
+          key={o.id}
+          className="hud-end"
+          disabled={!o.enabled}
+          title={o.enabled ? undefined : (o.reason ?? "")}
+          onClick={() => void run({ type: "effect.activate", effectId: o.id, requestId: crypto.randomUUID(), seq: view.seq })}
+        >
+          {o.label}
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * 效果运行时的提醒（action.notices）：按 id 去重，叠在地图左上角状态条下面，一条一行，能点掉（只在本机）。
+ * 只提醒、不挡操作：没有遮罩，不抢焦点，按钮照常能点。
+ */
+function Notices({ view }: { view: TableView }) {
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const list = [...new Map((view.action?.notices ?? []).map((n) => [n.id, n])).values()].filter((n) => !dismissed.has(n.id));
+  if (!list.length) return null;
+  return (
+    <ul className="notices" aria-live="polite">
+      {list.map((n) => (
+        <li key={n.id}>
+          <span>{n.text}</span>
+          <button className="ghost" title="知道了" onClick={() => setDismissed((s) => new Set(s).add(n.id))}>
+            ×
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
