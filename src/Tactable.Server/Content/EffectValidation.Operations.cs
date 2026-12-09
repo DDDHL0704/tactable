@@ -1,0 +1,223 @@
+using System.Text.Json;
+using Tactable.Server.Storage;
+using static Tactable.Server.Content.PackageValidation;
+
+namespace Tactable.Server.Content;
+
+internal sealed partial class EffectValidation
+{
+    private void ValidateOperations(EffectOp[] operations, string label, TargetSpec? target, bool manual, int depth)
+    {
+        Require(depth <= 8 && operations.Length <= 32 && (operations.Length > 0 || manual && depth == 0),
+            $"{label}的操作序列需有 1 到 32 项，且嵌套不能超过 8 层");
+
+        for (var index = 0; index < operations.Length; index++)
+        {
+            var operation = operations[index];
+            var position = $"{label}第 {index + 1} 个操作";
+            if (operation is null || !Text(operation.Type))
+                throw new InvalidDataException($"{position}缺少 type");
+
+            var args = new Arguments(operation.Arguments ?? [], $"{position}「{operation.Type}」");
+            switch (operation.Type)
+            {
+                case "damage":
+                case "strain":
+                case "recover":
+                case "cleave":
+                    args.Value("amount", 0);
+                    args.Target("target", target);
+                    if (operation.Type == "recover")
+                        args.Check("resource", value => String(value) is "damage" or "strain" or "both");
+                    if (operation.Type == "damage")
+                        args.String("damageType", optional: true);
+                    break;
+                case "applyCondition":
+                case "removeCondition":
+                    args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id));
+                    args.Target("target", target);
+                    if (operation.Type == "applyCondition" && args.Has("duration"))
+                        ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
+                            args.Label + "的 duration");
+                    break;
+                case "defeat":
+                    args.Target("target", target);
+                    break;
+                case "addDie":
+                case "removeDie":
+                case "rerollDie":
+                case "replaceDie":
+                    args.Check("pool", value => String(value) is "attack" or "defense" or "test");
+                    if (operation.Type != "replaceDie")
+                        args.Value("count", 1);
+                    if (operation.Type == "addDie")
+                        args.Check("die", Die);
+                    else if (operation.Type == "replaceDie")
+                    {
+                        args.String("from");
+                        args.Check("to", value => Die(value) || ArrayOf(value, Die));
+                    }
+                    else
+                        args.String("selector", optional: true);
+                    break;
+                case "modifyRoll":
+                    args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade");
+                    args.Value("delta", int.MinValue);
+                    args.String("roll");
+                    break;
+                case "pierce":
+                    args.Value("amount", 0);
+                    args.String("roll");
+                    break;
+                case "blast":
+                    args.Value("radius", 1);
+                    args.Value("amount", 0);
+                    args.Target("target", target);
+                    args.String("damageType", optional: true);
+                    break;
+                case "move":
+                    args.Target("target", target);
+                    args.Check("destination", value => Text(String(value)) || Cell(value) || ArrayOf(value, Cell, 256));
+                    args.Value("points", 0, optional: true);
+                    break;
+                case "extraMovement":
+                    args.Target("target", target);
+                    args.Value("points", 1);
+                    break;
+                case "extraAttack":
+                    args.Target("attacker", target);
+                    args.Target("target", optional: true);
+                    args.String("weapon", optional: true);
+                    break;
+                case "extraAction":
+                    args.Target("target", target);
+                    args.String("actionKind", optional: true);
+                    break;
+                case "choose":
+                    args.String("choiceId");
+                    if (args["source"].ValueKind == JsonValueKind.Object)
+                        args.Target("source");
+                    else
+                        args.Check("source", value => ArrayOf(value, item => Text(String(item))));
+                    args.Check("required", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+                    args.String("prompt");
+                    break;
+                case "if":
+                    var expression = ReadObject<ConditionExpr>(args["condition"], args.Label + "的 condition");
+                    ValidateCondition(expression, args.Label + "的 condition", 0);
+                    ValidateBranch(args, "then", target, manual, depth);
+                    ValidateBranch(args, "else", target, manual, depth, optional: true);
+                    break;
+                case "sequence":
+                    ValidateBranch(args, "operations", target, manual, depth);
+                    break;
+                case "markOnce":
+                    args.String("key");
+                    args.Check("scope", value => String(value) is "round" or "activation" or "attack" or "task");
+                    args.Check("limit", value => Integer(value, 1));
+                    break;
+                case "exhaust":
+                case "discard":
+                    args.String("card");
+                    if (operation.Type == "discard")
+                        args.String("destination", optional: true);
+                    break;
+                case "draw":
+                    args.String("deck");
+                    args.Value("count", 1);
+                    args.Check("visibility", value => Visibility(String(value)));
+                    break;
+                case "reveal":
+                    args.String("object");
+                    args.Check("visibility", value => Visibility(String(value)));
+                    break;
+                case "resource":
+                    args.String("resourceId");
+                    args.Value("delta", int.MinValue);
+                    if (args["target"].ValueKind != JsonValueKind.String)
+                        args.Target("target", target);
+                    else
+                        args.Check("target", value => String(value) is "p1" or "p2" or "owner");
+                    break;
+                case "roll":
+                    args.Check("dice", value => ArrayOf(value, Die));
+                    args.String("storeAs");
+                    args.Check("visibility", value => Visibility(String(value)), optional: true);
+                    break;
+                case "test":
+                    args.String("attribute");
+                    args.Target("target", target);
+                    args.Value("difficulty", 1);
+                    ValidateBranch(args, "onSuccess", target, manual, depth, optional: true);
+                    ValidateBranch(args, "onFailure", target, manual, depth, optional: true);
+                    break;
+                case "modifyCost":
+                    args.String("costKind");
+                    args.Target("target", target);
+                    args.Value("delta", int.MinValue);
+                    args.Value("limit", 0);
+                    break;
+                default:
+                    Require(manual, $"{position}「{operation.Type}」未知，需设置 fallback: manual");
+                    break;
+            }
+        }
+    }
+
+    private void ValidateBranch(Arguments args, string field, TargetSpec? target, bool manual, int depth,
+        bool optional = false)
+    {
+        if (optional && !args.Has(field))
+            return;
+        var label = $"{args.Label}的 {field}";
+        args.Check(field, value => value.ValueKind == JsonValueKind.Array);
+        EffectOp[] operations;
+        try
+        {
+            operations = args[field].Deserialize<EffectOp[]>(Database.Json)!;
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"{label}的字段「{exception.Path}」类型无效", exception);
+        }
+        ValidateOperations(operations, label, target, manual, depth + 1);
+    }
+
+    private bool Die(JsonElement value) => String(value) is { } id && dice.Contains(id);
+
+    private static bool ArrayOf(JsonElement value, Func<JsonElement, bool> valid, int maximum = 32) =>
+        value.ValueKind == JsonValueKind.Array && value.GetArrayLength() > 0
+        && value.GetArrayLength() <= maximum && value.EnumerateArray().All(valid);
+
+    private static bool Cell(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Count() == 2
+        && value.TryGetProperty("x", out var x) && Integer(x, 0) && x.GetInt32() < 256
+        && value.TryGetProperty("y", out var y) && Integer(y, 0) && y.GetInt32() < 256;
+
+    private sealed class Arguments(Dictionary<string, JsonElement> fields, string label)
+    {
+        public string Label => label;
+        public JsonElement this[string key] => fields.GetValueOrDefault(key);
+        public bool Has(string key) => fields.ContainsKey(key);
+
+        public void Check(string key, Func<JsonElement, bool> valid, bool optional = false) =>
+            Require(optional && !Has(key) || valid(this[key]), $"{label}的参数「{key}」缺失或无效");
+
+        public void String(string key, bool optional = false) =>
+            Check(key, value => Text(EffectValidation.String(value)), optional);
+
+        // 引用只读取运行时上下文。动态值的数量范围由执行器在取值后检查。
+        public void Value(string key, int minimum, bool optional = false) =>
+            Check(key, value => Integer(value, minimum) || value.ValueKind == JsonValueKind.Object
+                && value.EnumerateObject().Count() == 1 && value.TryGetProperty("ref", out var reference)
+                && Text(EffectValidation.String(reference)), optional);
+
+        public void Target(string key, TargetSpec? inherited = null, bool optional = false)
+        {
+            if (!Has(key) && (inherited is not null || optional))
+                return;
+            var field = $"{label}的参数「{key}」";
+            ValidateTarget(ReadObject<TargetSpec>(this[key], field), field);
+        }
+    }
+}

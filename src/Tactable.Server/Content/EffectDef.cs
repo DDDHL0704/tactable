@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Tactable.Server.Content;
 
+[JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record EffectDef(
     string Id, int SchemaVersion, EffectSource Source, string Mode, string[] Timing, EffectOp[] Operations)
 {
@@ -23,6 +24,8 @@ public sealed record EffectDef(
 
 public sealed record EffectSource(string Kind, string Ref);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+[JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record ConditionExpr(string Type)
 {
     public ConditionExpr[]? All { get; init; }
@@ -40,6 +43,8 @@ public sealed record ConditionExpr(string Type)
     public string? Seat { get; init; }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+[JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record TargetSpec(string Kind)
 {
     public string? Relation { get; init; }
@@ -50,9 +55,12 @@ public sealed record TargetSpec(string Kind)
     public int? Limit { get; init; }
 }
 
+[JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record CostSpec(string Type, int Amount);
 public sealed record ChoiceSpec(string Id, string Prompt, string[] OptionIds);
+[JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record DurationSpec(string Type, int? Amount = null);
+[JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record EffectLimits(int? PerRound = null, int? PerActivation = null, int? PerTask = null, bool? Once = null);
 public sealed record EffectHint(string Text, string? TextZh = null);
 
@@ -60,8 +68,7 @@ public sealed record EffectHint(string Text, string? TextZh = null);
 // 执行器接线时仍会复用 EffectOp 的统一校验，避免内容包携带可执行代码。
 public sealed record EffectSequence(EffectOp[] Operations);
 
-// Argument fields remain JSON data while the shared operation vocabulary is being reviewed.
-// This keeps package authors declarative without embedding executable code in a package.
+// 操作共用声明式 JSON 参数。已冻结操作的字段由导入校验检查。
 public sealed record EffectOp(string Type)
 {
     [JsonExtensionData]

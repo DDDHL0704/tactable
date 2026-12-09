@@ -192,9 +192,51 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
 type EffectOp = { type: string; [key: string]: unknown };
 ```
 
-P0 冻结的操作类型是 `damage`、`strain`、`recover`、`applyCondition`、`removeCondition`、`defeat`、`addDie`、`removeDie`、`rerollDie`、`modifyRoll`、`pierce`、`replaceDie`、`blast`、`cleave`、`move`、`extraMovement`、`extraAttack`、`extraAction`、`choose`、`if`、`sequence`、`markOnce`、`exhaust`、`discard`、`draw`、`reveal` 和 `resource`。`sequence` 和 `if` 只能包含有限长度的操作序列，导入时限制嵌套深度和每层数量。
+把 `effects` 写在 `package.json` 顶层。每条用 `source.kind` 和 `source.ref` 指向包内的定义。单位和卡牌用 `unit` 和 `card`，`ref` 写定义编号。同一来源的效果按数组顺序编号，错误会带来源和条数。效果编号全包唯一。
 
-P0a 提供效果类型和导入校验。后续执行器接入后，效果没有 `log` 或 `logZh` 时用通用中文模板记录日志。`roll`、`test` 和 `modifyCost` 还在导入时校验必填字段。未知操作直接报导入错误。`setStat`、`setFlag`、`ready`、`shuffle`、`returnToDeck`、`random`、`schedule`、`forEachTarget` 以及部署和任务路由操作留给后续版本。`fallback: "manual"` 表示暂时由玩家按提示处理。带这种效果的内容包无法标记为规则完整。
+`fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。带人工效果的内容包无法标记为规则完整。后续执行器接入后，省略日志文字时会使用通用中文日志。
+
+**目标和条件**
+
+- `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags`，`region` 目标要填区域编号 `selector`。
+- `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
+- `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`counter` 只接收整数。
+- `tag` 需要 `tag`，`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref`。
+
+**冻结的操作参数**
+
+操作参数与 `type` 同级。下表中带 `?` 的字段可省略。目标参数使用 `TargetSpec`。必填目标参数缺省时从效果的 `target` 继承。`delta` 是有符号整数，其他数值按表校验。`amount`、`count`、`delta`、`difficulty`、`radius`、`points` 及费用变动的 `limit` 也可填 `{"ref":"上下文键"}`，由执行器读取并检查取值。骰子编号必须已在内容包定义。
+
+| `type` | 参数 |
+|---|---|
+| `damage` | `amount` ≥ 0、`target`、`damageType?` |
+| `strain`、`cleave` | `amount` ≥ 0、`target` |
+| `recover` | `resource`（`damage`、`strain` 或 `both`）、`amount` ≥ 0、`target` |
+| `applyCondition`、`removeCondition` | `conditionId`（包内状态编号）、`target`。添加时可加 `duration` |
+| `defeat` | `target` |
+| `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
+| `removeDie`、`rerollDie` | `pool`、`count` ≥ 1、`selector?` |
+| `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
+| `modifyRoll` | `field`（`accuracy`、`damage`、`surge`、`block` 或 `evade`）、`delta`、`roll`（结果引用） |
+| `pierce` | `amount` ≥ 0、`roll` |
+| `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?` |
+| `move` | `target`、`destination`（格子引用、`{x,y}` 或同格式的坐标数组）、`points?` ≥ 0。坐标从 0 起，单轴小于 256 |
+| `extraMovement` | `target`、`points` ≥ 1 |
+| `extraAttack` | `attacker`、`target?`、`weapon?` |
+| `extraAction` | `target`、`actionKind?` |
+| `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt` |
+| `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
+| `sequence` | `operations`（操作数组） |
+| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、正整数 `limit` |
+| `exhaust`、`discard` | `card`（卡牌引用）。弃置时可加 `destination` 牌堆引用 |
+| `draw` | `deck`、`count` ≥ 1、`visibility` |
+| `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
+| `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
+| `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?` |
+| `test` | `attribute`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组） |
+| `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限） |
+
+`pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
 ### 完整内容包导出
 
