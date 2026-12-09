@@ -273,7 +273,7 @@ public sealed class StoryMapStageTests
         Assert.Equal(new[] { 1, -1 }, action.Offset.EnumerateArray().Select(value => value.GetInt32()));
 
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
-        var figureId = Assert.Single(group.Figures).Id;
+        var figureId = Assert.Single(group.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
         var before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
         var switched = await officer.Apply(overrideLanding ? new
         {
@@ -322,7 +322,7 @@ public sealed class StoryMapStageTests
         await using var officer = new TableSession(app);
         await officer.Join(roomId, "守卫", "p1", cancellation);
         var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
-        var figureId = Assert.Single(group.Figures).Id;
+        var figureId = Assert.Single(group.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
         var before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
 
         var failed = await officer.Do(new { type = "story.trigger", eventId = "reveal" }, cancellation);
@@ -430,7 +430,7 @@ public sealed class StoryMapStageTests
             await officer.Apply(new { type = "door.toggle", doorId = "hinge" }, cancellation);
             await officer.Apply(new { type = "story.trigger", eventId = "prepare" }, cancellation);
             var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
-            var figureId = Assert.Single(group.Figures).Id;
+            var figureId = Assert.Single(group.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
             var placed = await officer.Apply(new { type = "figure.move", figureId, x = 2, y = 2 }, cancellation);
             var kept = Assert.Single(restored.Tokens, token => !token.FaceUp);
             var reset = await officer.Apply(new
@@ -467,6 +467,9 @@ public sealed class StoryMapStageTests
     private static async Task<JsonObject> StagedPackage(HttpClient http)
     {
         var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["zones"] = JsonNode.Parse("""
+            [{"seat":"p2","name":"英雄方部署区","cells":[[0,2],[0,3]]}]
+            """);
         var map = package["maps"]![0]!;
         foreach (var edge in new[] { "v:5,4", "v:5,5", "v:4,4", "v:3,3" })
             map["edges"]!.AsArray().Add(new JsonObject { ["id"] = edge, ["kind"] = "door", ["open"] = false });

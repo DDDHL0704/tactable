@@ -227,7 +227,7 @@ public sealed class StoryChoicesTests
         var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
         using var created = await http.PostAsJsonAsync("/api/campaigns", new
         {
-            name = "补给流程", packageId = "story-test", storybookId = "depot", seat, sides = new { p1 = side, p2 = side }
+            name = "补给流程", packageId = "story-test", storybookId = "depot", seat, heroes = StoryDataTests.Heroes(), sides = new { p1 = side, p2 = side }
         }, token);
         created.EnsureSuccessStatusCode();
         return (await created.Content.ReadFromJsonAsync<JsonObject>(token))!;

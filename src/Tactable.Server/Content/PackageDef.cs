@@ -84,7 +84,14 @@ public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string?
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? DeploymentOnly { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HeroMods? HeroMods { get; init; }
 }
+
+public sealed record HeroMods(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Health,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Activation);
 
 public sealed record AttackableDef(int Health);
 

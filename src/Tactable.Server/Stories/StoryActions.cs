@@ -232,8 +232,9 @@ internal sealed partial class StoryEngine
         if (index < 0)
             return new("group.setActivated", "部署组当前不在桌上", "p1");
         var group = board.Groups[index];
-        board.Groups[index] = group with { Activated = active };
-        return new("group.setActivated", $"{(active ? "激活" : "复位")}部署组 {group.Label}",
+        // 剧本设置的是整组状态，桌面操作则每次只增减一个标记。
+        var updated = BoardActions.UpdateActivations(board, index, group.ActivationTokens, active ? group.ActivationTokens : 0);
+        return new("group.setActivated", updated.ActivationCount,
             state.UnrevealedReserveGroups.ContainsKey(group.Id) ? "p1" : null);
     }
 
