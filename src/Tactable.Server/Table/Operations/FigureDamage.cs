@@ -155,6 +155,12 @@ internal static class FigureDamage
         return changed;
     }
 
+    internal static FigureView RemoveDefeatedFigure(BoardState board, FigureView figure)
+    {
+        board.FigureConditions.Instances.Remove(figure.Id);
+        return DamageEngine.RemoveFromMap(figure) with { Strain = 0 };
+    }
+
     internal static void RepairLegacyWithdrawals(BoardState board)
     {
         if (board.Story is not { } story)
@@ -166,7 +172,7 @@ internal static class FigureDamage
                 continue;
 
             // 旧房间的退出操作只记录旗标。
-            board.Figures[index] = figure with { X = null, Y = null, Damage = 0, Conditions = [], Defeated = true };
+            board.Figures[index] = DamageEngine.RemoveFromMap(figure);
             board.FigureConditions.Instances.Remove(figure.Id);
             DisableHero(board, figure.GroupId);
             if (board.Activation?.GroupId == figure.GroupId)

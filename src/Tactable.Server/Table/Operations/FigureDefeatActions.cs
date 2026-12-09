@@ -37,6 +37,9 @@ internal sealed partial class BoardActions
         return defeated ? $"击败 {figure.Label}，移出地图" : $"恢复 {figure.Label} 到备战区";
     }
 
+    // B 包的攻击结算仍从这里移除棋子，切换到 FigureDamage.ApplyDamage 后可以删掉。
+    private FigureView RemoveDefeatedFigure(FigureView figure) => FigureDamage.RemoveDefeatedFigure(board, figure);
+
     private string WoundHero(int index) => ForceHeroDefeat(index, withdraw: false);
 
     private string WithdrawHero(int index) => ForceHeroDefeat(index, withdraw: true);
