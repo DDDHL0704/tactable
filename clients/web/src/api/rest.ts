@@ -82,7 +82,8 @@ export const api = {
   prepare: (id: string, action: PrepAction, body: { version?: number } & Record<string, unknown>) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/preparation/${action}`, player(json(body))),
   /** 要手选支线的书：英雄方打开邀请链接后先入席（第一关前没有房间可入座），再挑支线。 */
-  joinSideDeck: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/preparation/side-deck/join`, player({ method: "POST" })),
+  /** 凭入席邀请绑定存档里空着的座位（第 12 节）；已绑定的人重试取回本席存档。 */
+  joinCampaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/join`, player({ method: "POST" })),
 
   plans: (packageId: string) => request<Plan[]>(`/api/plans?packageId=${encodeURIComponent(packageId)}`, player()),
   savePlan: (plan: Plan) => {

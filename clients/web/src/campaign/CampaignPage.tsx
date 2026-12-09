@@ -133,12 +133,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const book = campaign?.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
   useSeatPalette(book);
 
-  /** 打开入席邀请的英雄方：入席成功就直接收下存档，地址换回普通的战役页。 */
+  /** 打开入席邀请的一方：入席成功就直接收下存档，地址换回普通的战役页。 */
   const join = async () => {
     setJoining(true);
     epoch.current++;
     try {
-      const c = await api.joinSideDeck(campaignId);
+      const c = await api.joinCampaign(campaignId);
       // 本函数下面有个叫 history 的任务记录，这里要用 window 上的。
       window.history.replaceState(null, "", `#/campaign/${encodeURIComponent(campaignId)}`);
       setNotice(null);
@@ -172,7 +172,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       : !prep.setupComplete
         ? you === "p1"
           ? "先完成开局设置"
-          : `等${seatName("p1")}做开局设置`
+          : campaign.story?.seats.p1
+            ? `等${seatName("p1")}做开局设置`
+            : `等${seatName("p1")}入席并完成开局设置`
         : deck?.needsChoice && !deck.built
           ? you === "p2"
             ? "先挑支线"
@@ -350,7 +352,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           hold={hold}
           sideDeck={Boolean(deck)}
           deck={deck?.built && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={campaign.story} cards={cards} />}
-          invite={you === "p1" && deck?.needsChoice && !deck.built ? `${location.origin}${location.pathname}#/campaign/${encodeURIComponent(campaign.id)}/join` : undefined}
+          invite={
+            // 入席邀请：要手选支线的书，指挥官方请英雄方第一关前入席；英雄方建的整备书，请指挥官方入席做开局设置。
+            (you === "p1" && deck?.needsChoice && !deck.built) || (you === "p2" && prep && !prep.setupComplete)
+              ? `${location.origin}${location.pathname}#/campaign/${encodeURIComponent(campaign.id)}/join`
+              : undefined
+          }
         />
         )
       ) : (
@@ -388,7 +395,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         </section>
       )}
 
-      {book && config && prep && you && !prep.setupComplete && (
+      {/* 开局设置只有指挥官方做；英雄方等的那句话已经写在星图的下一站上，这里不再重复。 */}
+      {book && config && prep && you === "p1" && !prep.setupComplete && (
         <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds })} />
       )}
       {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you && (
@@ -501,7 +509,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
 /**
  * 还没入座的人打开战役链接：后端只给入座的两个人看存档，第二个人要在对方开的任务房间里入座才算加入。
  * 所以这里等房间出现（外面几秒读一次），出现了就给进房间的按钮；入座以后这页自己就能打开。
- * 打开的是入席邀请（onJoin）时不用等房间：点“加入战役”就入席，接着挑支线。
+ * 打开的是入席邀请（onJoin）时不用等房间：点“加入战役”就入席，接着挑支线或做开局设置。
  */
 function JoinWait({ rooms, onJoin, busy, error }: { rooms: RoomSummary[]; onJoin?: () => void; busy?: boolean; error?: string }) {
   return (
