@@ -22,6 +22,8 @@ internal sealed class RuleBatchContext
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
 
+    public bool IsPaused => batch.Choice is not null;
+
     public RoomState Room { get; }
     public BoardState Board { get; }
     public string Seat { get; }
@@ -33,7 +35,8 @@ internal sealed class RuleBatchContext
 
     public void Enqueue(string timing, string triggerKey, JsonElement? data = null)
     {
-        foreach (var effectId in hooks.Effects(timing))
+        var trigger = new RuleTrigger(timing, triggerKey, data?.Clone());
+        foreach (var effectId in hooks.Effects(this, trigger))
         {
             if (batch.Scheduled.Any(item => item.EffectId == effectId && item.TriggerKey == triggerKey))
                 continue;
@@ -42,7 +45,7 @@ internal sealed class RuleBatchContext
                 throw new OperationError("规则效果触发次数超过上限");
 
             batch.Scheduled.Add(new(timing, effectId, triggerKey));
-            batch.Queue.Add(new(effectId, new(timing, triggerKey, data?.Clone())));
+            batch.Queue.Add(new(effectId, trigger));
         }
     }
 

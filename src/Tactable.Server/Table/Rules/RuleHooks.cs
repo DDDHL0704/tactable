@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -14,6 +15,8 @@ internal sealed class RuleHooks
 
     private readonly Dictionary<string, List<Subscription>> subscriptions = [];
     private readonly Dictionary<string, Action<RuleBatchContext, string, JsonElement?>> choices = [];
+
+    public RuleHooks() => RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
 
     // 在服务启动时注册。效果和续跑 ID 会写入快照，重启时用同一 ID 找到处理器。
     public void Register(string timing, RuleHookScope scope, int order, string effectId,
@@ -31,13 +34,24 @@ internal sealed class RuleHooks
     public void RegisterChoice(string handlerId, Action<RuleBatchContext, string, JsonElement?> resolve) =>
         choices.Add(handlerId, resolve);
 
-    public IEnumerable<string> Effects(string timing) => subscriptions.TryGetValue(timing, out var items)
-        ? items.OrderBy(item => item.Scope).ThenBy(item => item.Order)
-            .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => item.EffectId)
-        : [];
+    public IEnumerable<string> Effects(RuleBatchContext context, RuleTrigger trigger)
+    {
+        var registered = (subscriptions.GetValueOrDefault(trigger.Timing) ?? [])
+            .Select(item => (item.Scope, item.Order, item.EffectId));
+        return registered.Concat(EffectRuntime.Discover(context, trigger)
+                .Select(item => (item.Scope, item.Order, item.Id)))
+            .OrderBy(item => item.Scope).ThenBy(item => item.Order)
+            .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => item.EffectId);
+    }
 
     public void Run(RuleBatchContext context, QueuedRuleHook hook)
     {
+        if (hook.EffectId.StartsWith(EffectRuntime.IdPrefix, StringComparison.Ordinal))
+        {
+            EffectRuntime.Run(context, hook);
+            return;
+        }
+
         var subscription = subscriptions.GetValueOrDefault(hook.Trigger.Timing)
             ?.Find(item => item.EffectId == hook.EffectId) ?? throw new OperationError("找不到待执行的规则效果");
         subscription.Run(context, hook.Trigger);
