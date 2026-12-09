@@ -95,12 +95,54 @@ public sealed class MovementEngineTests
         Cell third = new(3, 0);
         Assert.False(engine.ValidatePath([new(1, 1)], 5).IsLegal);
         Assert.False(engine.ValidatePath([first, second, third, new(4, 0)], 6).IsLegal);
-        Assert.Equal(new MovementPathValidation(4, "不能停在其他棋子上"), engine.ValidatePath([first, second], 5));
-        var reach = engine.Reach(5).Single(entry => entry.Cell == third);
+        Assert.Equal(new MovementPathValidation(6, "不能停在其他棋子上"), engine.ValidatePath([first, second], 6));
+        var reach = engine.Reach(7).Single(entry => entry.Cell == third);
         Assert.True(reach.CanEnd);
-        Assert.Equal(5, reach.Cost);
+        Assert.Equal(7, reach.Cost);
         Assert.Equal(new Cell[] { first, second, third }, reach.Path);
-        Assert.Equal(new MovementPathValidation(5, null), engine.ValidatePath(reach.Path, 5));
+        Assert.Equal(new MovementPathValidation(7, null), engine.ValidatePath(reach.Path, 7));
+    }
+
+    [Fact]
+    public void LargeFootprintCanRotateNinetyDegreesWithHalfOverlap()
+    {
+        var engine = Engine(["...", "..."], [new(0, 0), new(1, 0)]);
+
+        Assert.Equal(new MovementRotationValidation(1, null),
+            engine.ValidateRotation([new(0, 0), new(0, 1)], 1));
+        Assert.Equal(new MovementRotationValidation(1, "移动点不足"),
+            engine.ValidateRotation([new(0, 0), new(0, 1)], 0));
+        Assert.Equal("转向后的底座不是九十度转向",
+            engine.ValidateRotation([new(0, 1), new(1, 1)], 1).Reason);
+        Assert.Equal("转向后没有保留一半底座",
+            engine.ValidateRotation([new(2, 0), new(2, 1)], 1).Reason);
+    }
+
+    [Fact]
+    public void LargeFootprintRotationChecksTerrainEdgesAndOtherFigures()
+    {
+        Cell[] turn = [new(0, 0), new(0, 1)];
+        Assert.Equal("转向后的底座不能占用该位置",
+            Engine(["..", "x.", ".."], [new(0, 0), new(1, 0)])
+                .ValidateRotation(turn, 1).Reason);
+        Assert.Equal("转向后的底座不能占用该位置",
+            Engine(["..", ".."], [new(0, 0), new(1, 0)], [new("h:0,1", "wall")])
+                .ValidateRotation(turn, 1).Reason);
+        Assert.Equal("转向后的底座不能占用该位置",
+            Engine(["..", ".."], [new(0, 0), new(1, 0)], figures: [new("敌一", "p2", [new(0, 1)])])
+                .ValidateRotation(turn, 1).Reason);
+    }
+
+    [Fact]
+    public void SixCellFootprintRotationRequiresHalfOverlap()
+    {
+        Cell[] start = [new(0, 0), new(1, 0), new(2, 0), new(0, 1), new(1, 1), new(2, 1)];
+        var engine = Engine(["...", "...", "...", "..."], start);
+
+        Assert.True(engine.ValidateRotation(
+            [new(0, 0), new(0, 1), new(0, 2), new(1, 0), new(1, 1), new(1, 2)], 1).IsLegal);
+        Assert.Equal("转向后没有保留一半底座", engine.ValidateRotation(
+            [new(0, 1), new(0, 2), new(0, 3), new(1, 1), new(1, 2), new(1, 3)], 1).Reason);
     }
 
     [Fact]

@@ -74,7 +74,7 @@ internal static class AttackResolver
         AttackMissReason? miss = defenseFaces.Any(face => face.Dodge > 0) ? AttackMissReason.Dodge
             : ranged && accuracy < distance ? AttackMissReason.InsufficientAccuracy : null;
 
-        // 穿透只抵格挡（参考手册第 21 页）。本阶段按派单在未命中时取消所有涌动效果。
+        // 规则参考手册第 21 页。
         var damage = 0;
         if (miss is null)
         {
@@ -90,9 +90,10 @@ internal static class AttackResolver
             .Distinct().ToArray();
         var blast = damage == 0 ? 0 : purchased.Sum(effect => effect.Blast);
         var cleave = damage == 0 ? 0 : purchased.Sum(effect => effect.Cleave);
+        // 规则参考手册第 17、22 页。
         var outcome = new AttackOutcome(miss, accuracy, damage, conditions,
-            miss is null ? purchased.Sum(effect => effect.RecoverDamage) : 0,
-            miss is null ? purchased.Sum(effect => effect.RecoverStrain) : 0,
+            purchased.Sum(effect => effect.RecoverDamage),
+            purchased.Sum(effect => effect.RecoverStrain),
             blast > 0 ? new(blast, blastTargetCount) : null,
             cleave > 0 ? new(cleave, 1) : null);
         return new(outcome, surges, Options(used, surges.Remaining), null, Describe(outcome, surges, distance));
