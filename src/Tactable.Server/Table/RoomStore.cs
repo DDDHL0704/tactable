@@ -128,7 +128,10 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         if (binding is { } bind)
             state = state with { CampaignVersion = CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player) };
         if (settlement is not null)
-            state = state with { CampaignVersion = CampaignStore.Complete(transaction, state, settlement) };
+        {
+            (state, var settlementLogs) = CampaignStore.Complete(transaction, state, settlement, hooks);
+            storyActions = [.. storyActions ?? [], .. settlementLogs];
+        }
         if (agenda is not null)
             state = state with { CampaignVersion = CampaignStore.ChangeAgenda(transaction, state, agenda) };
         using var command = connection.CreateCommand();

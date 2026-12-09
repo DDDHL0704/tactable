@@ -4,6 +4,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Campaigns;
 
@@ -301,13 +302,18 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return Save(transaction, campaign with { OwnedCards = owned, UpdatedAt = room.UpdatedAt }).Version;
     }
 
-    public static int Complete(SqliteTransaction transaction, RoomState room, CampaignSettlement? settlement)
+    public static (RoomState Room, IReadOnlyList<StoryLog> Logs) Complete(SqliteTransaction transaction, RoomState room,
+        CampaignSettlement? settlement, RuleHooks? hooks = null)
     {
         var campaign = Read(transaction.Connection!, room.CampaignId!, transaction);
         if (campaign is not null && settlement is not null)
             CheckVersion(campaign, settlement.Version, settlement.Player);
         if (campaign?.ActiveRoomId != room.RoomId)
             throw new CampaignException(StatusCodes.Status409Conflict, "战役存档的活跃房间已变更");
+
+        IReadOnlyList<StoryLog> logs = [];
+        if (settlement is not null && hooks is not null)
+            (room, logs) = CampaignSettlementRules.Run(room, campaign, hooks);
 
         var before = campaign.Sides;
         var after = settlement?.Sides ?? before;
@@ -339,17 +345,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             task = task with
             {
                 Winner = resolved.Winner, ResultId = room.Board.Story!.ResultId,
-                StepId = resolved.StepId, NextStepId = resolved.NextStepId, RewardPreview = resolved.RewardPreview
+                StepId = resolved.StepId, NextStepId = resolved.NextStepId, RewardPreview = resolved.RewardPreview,
+                Epilogue = resolved.Epilogue
             };
-            story = story with
-            {
-                StepId = resolved.NextStepId,
-                Forced = resolved.Forced,
-                AgendaSides = story.AgendaSides.Where(task => task.MissionId != room.MissionId).ToArray(),
-                SideChoices = resolved.StepId is null ? story.SideChoices : null,
-                PendingWinner = resolved.CampaignWinner,
-                CampaignWinner = resolved.NextStepId is null && resolved.Forced.Length == 0 ? resolved.CampaignWinner : null
-            };
+            story = story.Advance(resolved, campaign.Tasks, room.MissionId);
         }
 
         if (settlement is not null && campaign.Preparation is { } prep)
@@ -368,7 +367,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         };
         if (round is not null)
             campaign = PreparationRules.StartRound(campaign, round.ShopTiers);
-        return Save(transaction, campaign).Version;
+        return (room with { CampaignVersion = Save(transaction, campaign).Version }, logs);
     }
 
     private static Campaign RequireIdle(SqliteTransaction transaction, string id, Guid? player, int? version)

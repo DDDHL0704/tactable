@@ -1,0 +1,42 @@
+using System.Text.Json;
+using Tactable.Server.Storage;
+using Tactable.Server.Stories;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Campaigns;
+
+internal static class CampaignSettlementRules
+{
+    public static (RoomState Room, IReadOnlyList<StoryLog> Logs) Run(RoomState room, Campaign campaign, RuleHooks hooks)
+    {
+        if (!hooks.Effects(RuleTiming.CampaignSettle).Any())
+            return (room, []);
+
+        // 钩子失败时，未提交的副本不能改动房间服务仍在使用的桌面。
+        var board = JsonSerializer.Deserialize<BoardState>(JsonSerializer.SerializeToUtf8Bytes(room.Board, Database.Json),
+            Database.Json)!;
+        room = room with { Board = board };
+        var entry = room.Log.Last();
+        var story = board.Story is null ? null : new StoryEngine(room, board, room.Seq, () => campaign);
+        var batch = new RuleBatch(entry.BatchId!);
+        var rules = new RuleBatchContext(room, board, entry.Seat!, story, hooks, batch);
+        rules.Enqueue(RuleTiming.CampaignSettle, $"campaign-settle:{room.RoomId}",
+            JsonSerializer.SerializeToElement(new { room.MissionId, board.Story?.ResultId, board.Story?.Resolution?.Winner },
+                Database.Json));
+        rules.Drain();
+        if (batch.Choice is not null)
+            throw new OperationError("战役结算钩子须在同一次提交中完成");
+
+        var logs = story?.Logs ?? rules.Logs;
+        if (logs.Count == 0)
+            return (room, logs);
+
+        var details = logs.TakeLast(199).Select(log => new LogEntry(entry.Seq, entry.At, entry.Seat, log.Text, false)
+        {
+            BatchId = entry.BatchId,
+            Audience = log.Audience
+        });
+        return (room with { Log = [.. room.Log.TakeLast(200 - Math.Min(199, logs.Count)), .. details] }, logs);
+    }
+}
