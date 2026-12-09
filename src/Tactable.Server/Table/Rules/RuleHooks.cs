@@ -1,0 +1,48 @@
+using System.Text.Json;
+
+namespace Tactable.Server.Table.Rules;
+
+internal enum RuleHookScope { Mission, P1, P2 }
+
+internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data);
+internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger);
+
+internal sealed class RuleHooks
+{
+    private sealed record Subscription(RuleHookScope Scope, int Order, string EffectId,
+        Action<RuleBatchContext, RuleTrigger> Run);
+
+    private readonly Dictionary<string, List<Subscription>> subscriptions = [];
+    private readonly Dictionary<string, Action<RuleBatchContext, string, JsonElement?>> choices = [];
+
+    // 在服务启动时注册。效果和续跑 ID 会写入快照，重启时用同一 ID 找到处理器。
+    public void Register(string timing, RuleHookScope scope, int order, string effectId,
+        Action<RuleBatchContext, RuleTrigger> run)
+    {
+        if (!RuleTiming.IsKnown(timing))
+            throw new ArgumentException("未知规则时点", nameof(timing));
+        if (!subscriptions.TryGetValue(timing, out var items))
+            subscriptions.Add(timing, items = []);
+        if (items.Any(item => item.EffectId == effectId))
+            throw new ArgumentException("同一时点的效果 ID 重复", nameof(effectId));
+        items.Add(new(scope, order, effectId, run));
+    }
+
+    public void RegisterChoice(string handlerId, Action<RuleBatchContext, string, JsonElement?> resolve) =>
+        choices.Add(handlerId, resolve);
+
+    public IEnumerable<string> Effects(string timing) => subscriptions.TryGetValue(timing, out var items)
+        ? items.OrderBy(item => item.Scope).ThenBy(item => item.Order)
+            .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => item.EffectId)
+        : [];
+
+    public void Run(RuleBatchContext context, QueuedRuleHook hook)
+    {
+        var subscription = subscriptions.GetValueOrDefault(hook.Trigger.Timing)
+            ?.Find(item => item.EffectId == hook.EffectId) ?? throw new OperationError("找不到待执行的规则效果");
+        subscription.Run(context, hook.Trigger);
+    }
+
+    public Action<RuleBatchContext, string, JsonElement?> ChoiceHandler(string handlerId) =>
+        choices.GetValueOrDefault(handlerId) ?? throw new OperationError("找不到待选的规则处理器");
+}

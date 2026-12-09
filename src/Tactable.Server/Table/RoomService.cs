@@ -4,11 +4,13 @@ using Tactable.Server.Campaigns;
 using Tactable.Server.Hubs;
 using Tactable.Server.Plans;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
 internal sealed partial class RoomService(
-    RoomStore store, CampaignStore campaigns, PlanStore plans, IHubContext<TableHub> hub, ILogger<RoomService> logger)
+    RoomStore store, CampaignStore campaigns, PlanStore plans, RuleHooks ruleHooks,
+    IHubContext<TableHub> hub, ILogger<RoomService> logger)
 {
     private readonly Dictionary<string, RoomState> rooms = store.LoadActive().ToDictionary(room => room.RoomId);
     private readonly Dictionary<string, Client> clients = [];

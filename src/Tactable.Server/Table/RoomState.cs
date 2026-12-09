@@ -62,6 +62,8 @@ internal sealed record RoomState(
     public long Seq { get; init; }
     public List<UndoSnapshot> UndoSnapshots { get; init; } = [];
     public List<RequestReplay> RequestReplays { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RuleBatch? PendingBatch { get; init; }
     [JsonIgnore]
     public StoryLog[] InitialStoryLogs { get; init; } = [];
     public List<LogEntry> Log { get; init; } = [];
@@ -73,7 +75,7 @@ internal sealed record RoomState(
     {
         var seat = SeatOf(player);
         IReadOnlyList<TokenView> tokens = Board.Story is null ? Board.Tokens : StoryVisibility.Tokens(this, seat);
-        var log = Board.Story is null ? Log : StoryVisibility.Log(this, seat);
+        var log = StoryVisibility.Log(this, seat);
         var hasUnrevealedReserves = seat != "p1" && Board.Story?.UnrevealedReserveGroups.Count > 0;
         IReadOnlyList<GroupView> groups = hasUnrevealedReserves
             ? Board.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : Board.Groups;

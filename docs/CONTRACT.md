@@ -305,15 +305,25 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
 | `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段仅 p1 可用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
 | `status.reinforce` | `groupId, cell?, regionId?` | 战役状态阶段仅 p1 可用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
-| `round.statusDone` | 无 | 战役中仅 p1 可确认部署和增援完成。此时判当前轮末剧本条件，任务仍进行才推进回合 |
-| `choice.resolve`（P0b） | `choiceId, optionId, requestId?, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
+| `round.statusDone` | `askConfirmation?: boolean` | 战役中仅 p1 可确认部署和增援完成。直接调用会判当前轮末剧本条件，任务仍进行才推进回合。传 `askConfirmation: true` 时，先弹出 `status.confirmFinish` 待选 |
+| `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
 | `undo` | 无 | 任何一方都可以撤销最近一个未撤销的批次。撤销本身也记日志，最多保存 50 个撤销快照 |
 
 同一房间内，已入座玩家用同一个 `requestId` 重试时直接拿到第一次的结果。房间持久化最近 256 条结果，按玩家 ID 和 `requestId` 查找。一次成功的 `Do` 和它触发的剧本连锁共用一个 `batchId` 和 `seq`。日志、状态变化和可撤销操作的快照属于同一批次。整批错误不写入桌面，`undo` 一次撤回整批。
 
 带 `seq` 的普通写操作在桌面版本不一致时返回 `staleSeq`，并带中文错误短句。旧客户端可继续省略 `requestId` 和 `seq`。
 
-P0b 接入待选后，连锁中产生的待选和剩余队列会持久化，断线重连或重启后仍停在同一个待选。`choice.resolve` 必须带当前 `seq`，版本不一致返回 `staleChoice`。待选已消失返回 `choiceExpired`，座位不符返回 `choiceSeat`，选项不符返回 `choiceOption`。
+待选、剩余队列和去重记录随房间保存。重连或重启后仍使用同一个待选 ID 和选项。暂停期间接受 `choice.resolve` 和 `undo`，其他写操作返回 `choicePending`。撤销恢复批次开始前的桌面并清除待选。没有待选的旧房间照常运行，旧客户端可继续直接调用 `round.statusDone`。
+
+`choice.resolve` 提交 `action.choice.id`、选项 ID、当前视图的 `seq` 和新请求的 `requestId`。网络重试沿用原 ID 和参数。续跑和原操作共用 `seq`、`batchId` 和撤销快照，同一个 `seq` 可以收到多份桌面更新。下一次待选有新的待选 ID。状态确认样板的 `finish` 完成本轮部署，`continue` 返回部署窗口。
+
+| 错误码 | 中文提示 |
+| --- | --- |
+| `choicePending` | 还有待选，请先完成选择或撤销 |
+| `choiceExpired` | 这个待选已过期，请刷新桌面 |
+| `choiceSeat` | 这个待选由另一方选择 |
+| `staleChoice` | 待选版本已过期，请刷新桌面 |
+| `choiceOption` | 这个待选没有该选项 |
 
 牌库最前面是顶牌。暗区只允许所属座位操作，牌库只能按区加牌、抽牌或洗牌。对外隐藏真实实例 id，避免追踪暗牌。
 
@@ -396,7 +406,9 @@ type Roll = {
 };
 ```
 
-`action.available` 在每份视图中按座位投影。禁用的选项保留并带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。P0a 中 `movementPoints` 和 `strainMoveUses` 为 0，`cellOptions` 和 `choice` 为 null。P0b 接入待选后，所属座位收到 `id`、`kind`、`prompt` 和选项，其他座位只收到 `optionCount`。
+`action.available` 在每份视图中按座位投影。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。当前 `movementPoints` 和 `strainMoveUses` 为 0，`cellOptions` 为 null。
+
+无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。
 
 `seats[*].playerId` 在房间列表和桌面里是不可用于入房的公开占位标识，空位为 null。当前座位由 `you` 表示。浏览器本地的 UUID 只用于自己调用 `JoinRoom`。
 

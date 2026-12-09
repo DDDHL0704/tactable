@@ -1,0 +1,23 @@
+using System.Text.Json;
+
+namespace Tactable.Server.Table.Rules;
+
+internal sealed record PendingChoice(string Id, string Seat, string Kind, string Prompt,
+    ChoiceOptionView[] Options, string HandlerId, JsonElement? Data)
+{
+    public ChoiceView View(string? seat) => seat == Seat
+        ? new(Options.Length, Id, Kind, Prompt, Options)
+        : new(Options.Length);
+}
+
+internal sealed record RuleHookKey(string Timing, string EffectId, string TriggerKey);
+
+internal sealed record RuleBatch(string Id)
+{
+    public PendingChoice? Choice { get; set; }
+    public List<QueuedRuleHook> Queue { get; init; } = [];
+    public List<RuleHookKey> Scheduled { get; init; } = [];
+
+    // 续跑仍在房间锁内从副本执行。处理器报错时保留之前的待选和队列。
+    public RuleBatch Copy() => this with { Queue = [.. Queue], Scheduled = [.. Scheduled] };
+}
