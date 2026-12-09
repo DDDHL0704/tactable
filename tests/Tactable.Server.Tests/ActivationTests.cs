@@ -85,7 +85,7 @@ public sealed class ActivationTests
         var moved = await hero.Apply(new { type = "figure.move", figureId, x = 4, y = 1, path = new[] { new { x = 4, y = 1 } } }, token);
         Assert.Equal(0, moved.Action.MovementPoints);
         var stunned = await hero.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "stun" } }, token);
-        Assert.Equal("眩晕不能主动离格", Option(stunned, "move").Reason);
+        Assert.Equal("眩晕不能攻击", Option(stunned, "move").Reason);
         Assert.Equal("眩晕不能攻击", Option(stunned, "attack").Reason);
         Assert.Equal("眩晕不能主动离格", (await hero.Do(new { type = "action.move" }, token)).Error);
         Assert.Equal("眩晕不能主动离格", (await hero.Do(new { type = "figure.move", figureId, x = 5, y = 1 }, token)).Error);

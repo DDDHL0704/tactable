@@ -135,12 +135,12 @@ internal sealed partial class BoardActions
         if (currentPosition is null)
             throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;
-        var offense = AttackConditions(attacker).ToArray();
-        var defense = defender is null ? [] : AttackConditions(defender).ToArray();
+        var offense = AttackConditions(attacker);
+        var defense = defender is null ? [] : AttackConditions(defender);
         var attackDice = attackFace.Attack.Dice;
         var defenseDice = defender is null ? [] : AttackFace(defender).Defense;
         var focusDie = FocusDie(attackFace.Attack);
-        var focused = focusDie is not null && offense.Any(condition => condition.Kind == "focused");
+        var focused = focusDie is not null && offense.Any(condition => condition.CanonicalId == ConditionEngine.Focused);
         if (focused)
             attackDice = [.. attackDice, focusDie!];
 
@@ -149,9 +149,9 @@ internal sealed partial class BoardActions
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Length + index))).ToArray();
         var modifiers = new RollModifiers(0,
-            offense.Count(condition => condition.Kind == "hidden") - offense.Count(condition => condition.Kind == "weakened"),
-            -2 * defense.Count(condition => condition.Kind == "hidden"),
-            0, -defense.Count(condition => condition.Kind == "weakened"), 0, 0, []);
+            offense.Count(condition => condition.CanonicalId == ConditionEngine.Hidden) - offense.Count(condition => condition.CanonicalId == ConditionEngine.Weakened),
+            -2 * defense.Count(condition => condition.CanonicalId == ConditionEngine.Hidden),
+            0, -defense.Count(condition => condition.CanonicalId == ConditionEngine.Weakened), 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
         var label = $"{attacker.Label} 攻击 {assessed.Label}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
@@ -163,14 +163,14 @@ internal sealed partial class BoardActions
         board.Attack = state with
         {
             Position = currentPosition, Seed = seed, Rerolls = attackFace.Attack.Rerolls, Surges = attackFace.Surges,
-            AttackConditionsToRemove = offense.Where(condition => condition.Kind == "hidden").Select(condition => condition.Id).ToArray(),
-            DefenseConditionsToRemove = defense.Where(condition => condition.Kind == "hidden").Select(condition => condition.Id).ToArray()
+            AttackConditionsToRemove = offense.Where(condition => condition.CanonicalId == ConditionEngine.Hidden).Select(condition => condition.Id).ToArray(),
+            DefenseConditionsToRemove = defense.Where(condition => condition.CanonicalId == ConditionEngine.Hidden).Select(condition => condition.Id).ToArray()
         };
         AddRoll(roll);
         rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray())}，"
             + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray())}", audience);
         if (focused)
-            RemoveAttackConditions(rules, attacker, offense.Where(condition => condition.Kind == "focused")
+            RemoveAttackConditions(rules, attacker, offense.Where(condition => condition.CanonicalId == ConditionEngine.Focused)
                 .Select(condition => condition.Id).ToArray(), audience);
         rules.Enqueue(RuleTiming.AttackRoll, state.Id, AttackTrigger());
     }

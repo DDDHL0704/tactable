@@ -17,6 +17,7 @@ internal sealed record RuleBatch(string Id)
     public PendingChoice? Choice { get; set; }
     public List<QueuedRuleHook> Queue { get; init; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
+    public RuleTrigger? AfterAttackAction { get; set; }
 
     // 续跑仍在房间锁内从副本执行。处理器报错时保留之前的待选和队列。
     public RuleBatch Copy() => this with { Queue = [.. Queue], Scheduled = [.. Scheduled] };
