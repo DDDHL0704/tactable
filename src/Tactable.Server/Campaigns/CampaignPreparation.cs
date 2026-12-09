@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
 
@@ -25,12 +26,27 @@ internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaO
 {
     public HashSet<string> Finished { get; init; } = [];
     public List<PreparationTrade> Trades { get; init; } = [];
-    public bool InProgress => Finished.Count < 2;
+    [JsonIgnore]
+    public string? CurrentSeat => !Finished.Contains("p2") ? "p2" : !Finished.Contains("p1") ? "p1" : null;
+    public bool InProgress => CurrentSeat is not null;
+
+    public string StatusFor(string seat) =>
+        Finished.Contains(seat) ? "finished" : CurrentSeat == seat ? "inProgress" : "waiting";
 }
 
 internal sealed record ShopOffer(string Tier, string[] CardDefIds);
 internal sealed record PreparationTrade(OwnedCard Card, string Resource, string? PayingHero, int Delta, bool Bought, bool RemovedFromShop = false);
-internal sealed record PreparationLog(DateTimeOffset At, string Seat, string Text, string? Audience = null);
+internal sealed record PreparationLog(DateTimeOffset At, string Seat, string Text, string? Audience = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreparationLedgerEntry? Transaction { get; init; }
+}
+
+internal sealed record PreparationLedgerEntry(string Kind, string CardDefId, string OwnedCardId,
+    string Resource, string? HeroId, int Delta);
 
 internal sealed record PreparationView(bool SetupComplete)
 {
@@ -38,6 +54,8 @@ internal sealed record PreparationView(bool SetupComplete)
     public string[]? CommanderDeckIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? AgendaSetIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AgendaSetsToChoose { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? Status { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -60,7 +78,8 @@ internal sealed record PreparationView(bool SetupComplete)
             {
                 SideDeck = SideDeckView.Create(null, config.SideDeck, seat),
                 CommanderDeckIds = seat == "p1" ? config.Decks.Where(deck => deck.Kind == "commanderClass").Select(deck => deck.Id).ToArray() : null,
-                AgendaSetIds = seat == "p1" ? config.Decks.Where(deck => deck.Kind == "agenda").Select(deck => deck.Id).ToArray() : null
+                AgendaSetIds = seat == "p1" ? config.Decks.Where(deck => deck.Kind == "agenda").Select(deck => deck.Id).ToArray() : null,
+                AgendaSetsToChoose = seat == "p1" ? config.Agenda?.SetsToChoose : null
             };
         }
 
@@ -68,7 +87,7 @@ internal sealed record PreparationView(bool SetupComplete)
         {
             SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
             Log = prep.Log.Where(entry => entry.Audience is null || entry.Audience == seat)
-                .Select(entry => entry with { Audience = null }).ToArray()
+                .Select(entry => entry with { Audience = null, Reason = entry.Seat == seat ? entry.Reason : null }).ToArray()
         };
         if (prep.Round is not { InProgress: true } round)
             return view;
@@ -76,32 +95,34 @@ internal sealed record PreparationView(bool SetupComplete)
         {
             Status = new()
             {
-                ["p1"] = round.Finished.Contains("p1") ? "finished" : "inProgress",
-                ["p2"] = round.Finished.Contains("p2") ? "finished" : "inProgress"
+                ["p1"] = round.StatusFor("p1"),
+                ["p2"] = round.StatusFor("p2")
             },
             ShopOffers = round.ShopOffers.Select(offer => offer with
             {
                 CardDefIds = offer.CardDefIds.Where(id => !PreparationRules.UnavailableInShop(campaign, id)).ToArray()
             }).ToArray(),
-            AvailableCardIds = round.Finished.Contains(seat) ? [] : PreparationRules.Available(campaign, config, seat)
-                .Select(option => option.CardDefId).Distinct().ToArray()
+            AvailableCardIds = round.CurrentSeat == seat ? PreparationRules.Available(campaign, config, seat)
+                .Where(option => option.MissingPrerequisites is null
+                    && (option.Resource != "xp" || !PreparationRules.IsTrading(round, seat)))
+                .Select(option => option.CardDefId).Distinct().ToArray() : []
         };
     }
 }
 
-internal sealed record SetupPreparation(int? Version, string? CommanderDeckId, string[]? AgendaSetIds);
+internal sealed record SetupPreparation(int? Version, string? CommanderDeckId, string[]? AgendaSetIds, string? ChoiceId);
 internal sealed record BuyPreparation(int? Version, string? CardDefId, string? HeroId);
 internal sealed record SellPreparation(int? Version, string? OwnedCardId);
 internal sealed record VersionPreparation(int? Version);
 internal sealed record ResolveAgendaPreparation(int? Version, string? OwnedCardId);
 internal sealed record AdjustPreparation(int? Version, PreparationValueEdit[]? Values,
-    PreparationCardEdit[]? AddCards, string[]? RemoveCardIds);
+    PreparationCardEdit[]? AddCards, string[]? RemoveCardIds, string? Reason);
 internal sealed record PreparationValueEdit(string Resource, string? HeroId, [property: JsonRequired] double Value);
 internal sealed record PreparationCardEdit(string CardDefId, string? HeroId);
 
 internal static class PreparationRules
 {
-    internal sealed record Offer(string CardDefId, string Resource, string? PayingHero);
+    internal sealed record Offer(string CardDefId, string Resource, string? PayingHero, string[]? MissingPrerequisites = null);
 
     public static Campaign Setup(Campaign campaign, string seat, SetupPreparation request)
     {
@@ -114,6 +135,8 @@ internal static class PreparationRules
         var config = story.Book.Preparation!;
         var commander = config.Decks.SingleOrDefault(deck => deck.Kind == "commanderClass" && deck.Id == request.CommanderDeckId)
             ?? throw BadRequest("请选择有效的指挥官方职业组");
+        if (request.ChoiceId is not null && request.ChoiceId != SetupChoiceId(campaign))
+            throw Conflict("议程套组待选已过期，请刷新战役");
         var agendaSets = request.AgendaSetIds;
         if (agendaSets is null || agendaSets.Length != (config.Agenda?.SetsToChoose ?? 0)
             || agendaSets.Distinct().Count() != agendaSets.Length
@@ -138,6 +161,40 @@ internal static class PreparationRules
         }
 
         return campaign with { Sides = sides, Preparation = prepared, OwnedCards = [.. campaign.OwnedCards, .. starting] };
+    }
+
+    private static string SetupChoiceId(Campaign campaign) => $"agenda-setup:{campaign.Id}";
+
+    // 候选和回合状态都在存档里。读档和重连时按原样投影，无须重新抽牌。
+    public static ChoiceView? AgendaChoice(Campaign campaign, string? seat)
+    {
+        if (seat != "p1" || campaign.Story?.Book.Preparation is not { Agenda: { } agenda } config)
+            return null;
+        if (campaign.Preparation is null && campaign.ActiveRoomId is null && campaign.Tasks.Length == 0)
+        {
+            var sets = config.Decks.Where(deck => deck.Kind == "agenda")
+                .Select(deck => new ChoiceOptionView(deck.Id, ContentName.Display(deck.Name ?? deck.Id, deck.NameZh))).ToArray();
+            return new(sets.Length, SetupChoiceId(campaign), "campaign.agendaSetup", $"请选择 {agenda.SetsToChoose} 组议程", sets);
+        }
+        if (campaign.Preparation?.Round?.CurrentSeat != "p1")
+            return null;
+        var options = Available(campaign, config, seat).Where(offer => offer.Resource == "influence")
+            .Select(offer => new ChoiceOptionView($"agenda:{offer.CardDefId}", CardName(campaign.Story, offer.CardDefId)))
+            .Append(new("finish", "完成整备")).ToArray();
+        return new(options.Length, $"agenda:{campaign.Id}:{campaign.Tasks.Length}", "campaign.agenda",
+            "选择要购买的议程，或完成整备", options);
+    }
+
+    public static Campaign ChooseAgenda(Campaign campaign, string seat, ChooseStoryBranch request)
+    {
+        if (seat != "p1")
+            throw Forbidden("仅指挥官方可以选择议程");
+        if (AgendaChoice(campaign, seat) is not { Kind: "campaign.agenda" } choice || choice.Id != request.ChoiceId)
+            throw Conflict("议程待选已过期，请刷新战役");
+        if (!choice.Options!.Any(option => option.Id == request.OptionId))
+            throw BadRequest("议程待选没有这个选项");
+        return request.OptionId == "finish" ? Finish(campaign, seat)
+            : Buy(campaign, seat, new(request.Version, request.OptionId["agenda:".Length..], null));
     }
 
     public static void RequireReady(Campaign campaign)
@@ -185,8 +242,8 @@ internal static class PreparationRules
         if (seat == "p1")
         {
             var commander = config.Decks.Single(deck => deck.Id == prep.CommanderDeckId);
-            foreach (var id in ClassCards(campaign, commander, "p1", null))
-                yield return new(id, "xp", null);
+            foreach (var offer in ClassCards(campaign, commander, "p1", null))
+                yield return offer;
             foreach (var id in round.AgendaOffers)
                 if (!round.Trades.Any(trade => trade.Bought && trade.Card.CardDefId == id)
                     && !campaign.OwnedCards.Any(card => card.CardDefId == id))
@@ -197,8 +254,8 @@ internal static class PreparationRules
             foreach (var hero in campaign.Story!.Heroes)
             {
                 var deck = config.Decks.Single(item => item.Kind == "heroClass" && item.UnitDefId == hero.UnitDefId);
-                foreach (var id in ClassCards(campaign, deck, "p2", hero.Id))
-                    yield return new(id, "xp", hero.Id);
+                foreach (var offer in ClassCards(campaign, deck, "p2", hero.Id))
+                    yield return offer;
             }
             foreach (var id in round.ShopOffers.SelectMany(offer => offer.CardDefIds))
                 if (!UnavailableInShop(campaign, id))
@@ -206,9 +263,19 @@ internal static class PreparationRules
         }
     }
 
-    private static IEnumerable<string> ClassCards(Campaign campaign, PreparationDeck deck, string seat, string? heroId) =>
-        deck.CardIds.Except(deck.StartingCardIds!).Where(id => !campaign.OwnedCards.Any(card =>
-            card.CardDefId == id && card.Seat == seat && card.HeroId == heroId));
+    private static IEnumerable<Offer> ClassCards(Campaign campaign, PreparationDeck deck, string seat, string? heroId)
+    {
+        var owned = campaign.OwnedCards.Where(card => card.Seat == seat && card.HeroId == heroId)
+            .Select(card => card.CardDefId).ToHashSet();
+        foreach (var id in deck.CardIds.Except(deck.StartingCardIds!).Except(owned))
+        {
+            var missing = deck.Prerequisites?.GetValueOrDefault(id)?.Where(required => !owned.Contains(required)).ToArray();
+            yield return new(id, "xp", heroId, missing is { Length: > 0 } ? missing : null);
+        }
+    }
+
+    public static bool IsTrading(PreparationRound round, string seat) =>
+        round.Trades.Any(trade => trade.Card.Seat == seat && trade.Resource != "xp");
 
     public static Campaign Buy(Campaign campaign, string seat, BuyPreparation request)
     {
@@ -217,13 +284,22 @@ internal static class PreparationRules
         RequireHero(story, seat, request.HeroId);
         var offer = Available(campaign, story.Book.Preparation!, seat).FirstOrDefault(item => item.CardDefId == request.CardDefId
             && (item.Resource == "credits" ? request.HeroId is not null : item.PayingHero == request.HeroId))
-            ?? throw Conflict("这张牌当前不可购买，请核对接收英雄和候选");
+            ?? throw Conflict(seat == "p2" && story.Book.Preparation!.Decks.Any(deck => deck.Kind == "shop"
+                && deck.CardIds.Contains(request.CardDefId))
+                    ? "这张物品不在本轮可购的商店牌中，或未指定接收英雄"
+                    : "这张牌当前不可购买，请核对接收英雄和候选");
+        if (offer.Resource == "xp" && IsTrading(round, seat))
+            throw Conflict("请先完成职业升级，再买卖物品或购买议程");
+        if (offer.MissingPrerequisites is { } missing)
+            throw Conflict($"须先持有职业牌「{string.Join("」「", missing.Select(id => CardName(story, id)))}」");
         var definition = story.Package.Cards.Single(card => card.Id == offer.CardDefId);
         var charge = -definition.Cost!.Value;
         var sides = AddBalance(campaign, campaign.Sides, seat, offer.Resource, offer.PayingHero, charge, checkFunds: true);
         var card = NewCard(story, definition.Id, seat, request.HeroId, "purchase");
-        round.Trades.Add(new(card, offer.Resource, offer.PayingHero, charge, true));
-        Note(campaign, seat, $"购买「{ContentName.Display(definition.Name, definition.NameZh)}」", card);
+        var trade = new PreparationTrade(card, offer.Resource, offer.PayingHero, charge, true);
+        round.Trades.Add(trade);
+        Note(campaign, seat, $"购买「{ContentName.Display(definition.Name, definition.NameZh)}」", card,
+            transaction: Ledger("buy", trade, charge));
         return campaign with { Sides = sides, OwnedCards = [.. campaign.OwnedCards, card] };
     }
 
@@ -248,8 +324,10 @@ internal static class PreparationRules
                 : throw Conflict("这张牌缺少出售价格");
         var sides = AddBalance(campaign, campaign.Sides, seat, "credits", null, amount);
         var removedFromShop = shopCard && campaign.Preparation!.SoldShopCards.Add(card.CardDefId);
-        round.Trades.Add(new(card, "credits", null, amount, false, removedFromShop));
-        Note(campaign, seat, $"出售「{ContentName.Display(definition.Name, definition.NameZh)}」", card);
+        var trade = new PreparationTrade(card, "credits", null, amount, false, removedFromShop);
+        round.Trades.Add(trade);
+        Note(campaign, seat, $"出售「{ContentName.Display(definition.Name, definition.NameZh)}」", card,
+            transaction: Ledger("sell", trade, amount));
         return campaign with { Sides = sides, OwnedCards = campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray() };
     }
 
@@ -262,7 +340,7 @@ internal static class PreparationRules
             throw Conflict("本方没有可撤销的买卖");
         var trade = round.Trades[index];
         var card = trade.Card;
-        var sides = AddBalance(campaign, campaign.Sides, seat, trade.Resource, trade.PayingHero, -trade.Delta);
+        var sides = AddBalance(campaign, campaign.Sides, seat, trade.Resource, trade.PayingHero, -trade.Delta, checkFunds: !trade.Bought);
         round.Trades.RemoveAt(index);
         if (trade.RemovedFromShop)
             prep.SoldShopCards.Remove(card.CardDefId);
@@ -270,7 +348,8 @@ internal static class PreparationRules
         if (trade.Bought && prep.ResolvedAgendaCards.Remove(card.Id))
             campaign = campaign with { Story = campaign.Story!.RemoveAgendaMission(card.Id) };
         var definition = campaign.Story!.Package.Cards.Single(item => item.Id == card.CardDefId);
-        Note(campaign, seat, $"撤销{(trade.Bought ? "购买" : "出售")}「{ContentName.Display(definition.Name, definition.NameZh)}」", card);
+        Note(campaign, seat, $"撤销{(trade.Bought ? "购买" : "出售")}「{ContentName.Display(definition.Name, definition.NameZh)}」", card,
+            transaction: Ledger("undo", trade, -trade.Delta));
         return campaign with { Sides = sides, OwnedCards = cards };
     }
 
@@ -300,6 +379,8 @@ internal static class PreparationRules
         if (campaign.Preparation is not { } prep || campaign.ActiveRoomId is not null
             || (story.Step is null && story.Forced.Length == 0))
             throw Conflict("当前不能加入议程任务");
+        if (prep.Round is { CurrentSeat: not null })
+            ActiveRound(campaign, seat);
         var card = RequireOwned(campaign, seat, request.OwnedCardId);
         var definition = story.Package.Cards.Single(item => item.Id == card.CardDefId);
         var agenda = definition.Preparation;
@@ -323,6 +404,9 @@ internal static class PreparationRules
         var story = campaign.Story!;
         if (campaign.Preparation is null)
             throw Conflict("请先完成战役开局设置");
+        var reason = request.Reason?.Trim();
+        if (string.IsNullOrEmpty(reason))
+            throw BadRequest("请填写手动修正的理由");
         var changed = request.Values ?? [];
         var adding = request.AddCards ?? [];
         var removing = request.RemoveCardIds ?? [];
@@ -339,8 +423,12 @@ internal static class PreparationRules
         foreach (var id in removing)
         {
             var card = RequireOwned(campaign, seat, id);
+            if (story.ActiveMissionId is { } active && story.AgendaCardForMission(active) == id)
+                throw Conflict("该议程任务正在进行，请在任务结算后修正");
             cards.Remove(card);
-            Note(campaign, seat, $"手动移除「{CardName(story, card.CardDefId)}」", card);
+            if (campaign.Preparation.ResolvedAgendaCards.Remove(id))
+                story = story.RemoveAgendaMission(id);
+            Note(campaign, seat, $"手动移除「{CardName(story, card.CardDefId)}」", card, reason);
         }
         foreach (var edit in adding)
         {
@@ -349,12 +437,12 @@ internal static class PreparationRules
                 throw BadRequest("卡牌或接收英雄无效");
             var card = NewCard(story, id, seat, edit.HeroId, "manual");
             cards.Add(card);
-            Note(campaign, seat, $"手动加入「{CardName(story, id)}」", card);
+            Note(campaign, seat, $"手动加入「{CardName(story, id)}」", card, reason);
         }
 
         if (changed.Length > 0)
-            Note(campaign, seat, "手动修正余额");
-        return campaign with { Sides = sides, OwnedCards = cards.ToArray() };
+            Note(campaign, seat, "手动修正余额", reason: reason);
+        return campaign with { Sides = sides, OwnedCards = cards.ToArray(), Story = story };
     }
 
     private static bool CanOwn(CampaignStory story, CardDef card, string seat, string? heroId) =>
@@ -385,8 +473,8 @@ internal static class PreparationRules
         ?? throw BadRequest("找不到本方持有的卡牌");
 
     private static PreparationRound ActiveRound(Campaign campaign, string seat) =>
-        campaign.Preparation?.Round is { } round && !round.Finished.Contains(seat)
-            ? round : throw Conflict("本方当前不在整备中");
+        campaign.Preparation?.Round is { } round && round.CurrentSeat == seat
+            ? round : throw Conflict("当前还未轮到本方整备，或本方已完成整备");
 
     public static CampaignSides KeepResourceRows(CampaignSides current, CampaignSides requested) => new(
         KeepResourceRows(current.P1, requested.P1), KeepResourceRows(current.P2, requested.P2));
@@ -402,8 +490,10 @@ internal static class PreparationRules
         var side = seat == "p1" ? sides.P1 : sides.P2;
         var current = side.Values.SingleOrDefault(value => value.Resource == resource && value.HeroId == heroId)?.Value ?? 0;
         var next = current + delta;
-        if (!double.IsFinite(next) || checkFunds && next < 0)
-            throw Conflict("余额不足或数值超出范围");
+        if (!double.IsFinite(next))
+            throw Conflict("余额超出范围");
+        if (checkFunds && next < 0)
+            throw Conflict($"{ResourceName(resource)}不足");
         return SetBalance(campaign, sides, seat, resource, heroId, next);
     }
 
@@ -411,19 +501,19 @@ internal static class PreparationRules
         string? heroId, double value)
     {
         var hero = campaign.Story!.Heroes.SingleOrDefault(hero => hero.Id == heroId);
-        var name = (seat, resource, heroId) switch
+        var valid = (seat, resource, heroId) switch
         {
-            ("p1", "xp", null) => "经验值",
-            ("p2", "xp", not null) when hero is not null => "经验值",
-            ("p2", "credits", null) => "信用点",
-            ("p1", "influence", null) => "影响力",
-            _ => throw BadRequest("余额的资源、座位或英雄无效")
+            ("p1", "xp" or "influence", null) or ("p2", "credits", null) => true,
+            ("p2", "xp", not null) => hero is not null,
+            _ => false
         };
+        if (!valid)
+            throw BadRequest("余额的资源、座位或英雄无效");
         var side = seat == "p1" ? sides.P1 : sides.P2;
         var rows = side.Values.ToList();
         var index = rows.FindIndex(item => item.Resource == resource && item.HeroId == heroId);
         if (index < 0)
-            rows.Add(new(name, value, hero is null ? null : ContentName.Display(hero.Name, hero.NameZh)) { Resource = resource, HeroId = heroId });
+            rows.Add(new(ResourceName(resource), value, hero is null ? null : ContentName.Display(hero.Name, hero.NameZh)) { Resource = resource, HeroId = heroId });
         else
             rows[index] = rows[index] with { Value = value };
         return seat == "p1" ? sides with { P1 = side with { Values = rows.ToArray() } }
@@ -436,8 +526,24 @@ internal static class PreparationRules
         return ContentName.Display(card.Name, card.NameZh);
     }
 
-    private static void Note(Campaign campaign, string seat, string text, OwnedCard? card = null) =>
-        campaign.Preparation!.Log.Add(new(DateTimeOffset.UtcNow, seat, text, card?.Visibility == "owner" ? seat : null));
+    private static string ResourceName(string resource) => resource switch
+    {
+        "xp" => "经验值",
+        "credits" => "信用点",
+        "influence" => "影响力",
+        _ => throw BadRequest("余额的资源无效")
+    };
+
+    private static PreparationLedgerEntry Ledger(string kind, PreparationTrade trade, int delta) =>
+        new(kind, trade.Card.CardDefId, trade.Card.Id, trade.Resource, trade.PayingHero, delta);
+
+    private static void Note(Campaign campaign, string seat, string text, OwnedCard? card = null, string? reason = null,
+        PreparationLedgerEntry? transaction = null) => campaign.Preparation!.Log.Add(
+            new(DateTimeOffset.UtcNow, seat, text, card?.Visibility == "owner" ? seat : null)
+            {
+                Reason = reason,
+                Transaction = transaction
+            });
 
     public static CampaignException BadRequest(string text) => new(StatusCodes.Status400BadRequest, text);
     public static CampaignException Forbidden(string text) => new(StatusCodes.Status403Forbidden, text);

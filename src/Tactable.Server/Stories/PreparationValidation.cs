@@ -53,6 +53,7 @@ internal static class PreparationValidation
             Require(deck.StartingCardIds is null || deck.StartingCardIds.All(deck.CardIds!.Contains)
                 && deck.StartingCardIds.Distinct().Count() == deck.StartingCardIds.Length,
                 $"{where}.startingCardIds 必须是组内不重复的卡");
+            ValidatePrerequisites(deck, where);
         }
 
         Require(config.Agenda is null || config.Decks.Count(deck => deck.Kind == "agenda") >= config.Agenda.SetsToChoose,
@@ -97,6 +98,24 @@ internal static class PreparationValidation
                 && (card.Preparation?.AgendaKind is null || reward.Seat == "p1" && ValidAgenda(card, "agenda", missions))),
                 $"故事书 {book.Id} 的卡牌奖励 {reward.Name} 无效");
         }
+    }
+
+    private static void ValidatePrerequisites(PreparationDeck deck, string label)
+    {
+        if (deck.Prerequisites is not { } prerequisites)
+            return;
+        Require(deck.Kind is "heroClass" or "commanderClass", $"{label}.prerequisites 只用于职业组");
+        Require(prerequisites.All(pair => deck.CardIds.Contains(pair.Key) && !deck.StartingCardIds!.Contains(pair.Key)
+            && pair.Value is { Length: > 0 } && pair.Value.All(deck.CardIds.Contains)
+            && pair.Value.Distinct().Count() == pair.Value.Length),
+            $"{label}.prerequisites 必须引用组内卡牌且前置项不能重复");
+
+        // 从无需前置的卡开始解锁，剩下的卡之间一定有循环依赖。
+        var unlocked = deck.CardIds.Where(id => !prerequisites.ContainsKey(id)).ToHashSet();
+        while (prerequisites.Any(pair => pair.Value.All(unlocked.Contains) && unlocked.Add(pair.Key)))
+        {
+        }
+        Require(unlocked.Count == deck.CardIds.Length, $"{label}.prerequisites 存在循环依赖");
     }
 
     private static void ValidateSideDeck(StorySideDeck deck, string label, Dictionary<string, CardDef> cards,
