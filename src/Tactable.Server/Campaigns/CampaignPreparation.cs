@@ -89,7 +89,7 @@ internal sealed record PreparationView(bool SetupComplete)
             Log = prep.Log.Where(entry => entry.Audience is null || entry.Audience == seat)
                 .Select(entry => entry with { Audience = null, Reason = entry.Seat == seat ? entry.Reason : null }).ToArray()
         };
-        if (prep.Round is not { InProgress: true } round)
+        if (PreparationRules.VisibleRound(campaign) is not { InProgress: true } round)
             return view;
         return view with
         {
@@ -176,7 +176,7 @@ internal static class PreparationRules
                 .Select(deck => new ChoiceOptionView(deck.Id, ContentName.Display(deck.Name ?? deck.Id, deck.NameZh))).ToArray();
             return new(sets.Length, SetupChoiceId(campaign), "campaign.agendaSetup", $"请选择 {agenda.SetsToChoose} 组议程", sets);
         }
-        if (campaign.Preparation?.Round?.CurrentSeat != "p1")
+        if (VisibleRound(campaign)?.CurrentSeat != "p1")
             return null;
         var options = Available(campaign, config, seat).Where(offer => offer.Resource == "influence")
             .Select(offer => new ChoiceOptionView($"agenda:{offer.CardDefId}", CardName(campaign.Story, offer.CardDefId)))
@@ -211,8 +211,12 @@ internal static class PreparationRules
             return "请先完成战役开局设置";
         if (campaign.Story.Book.Preparation.SideDeck is not null && campaign.Preparation.SideDeck is null)
             return "等英雄方挑支线";
-        return campaign.Preparation.Round is { InProgress: true } ? "请等待双方完成整备" : null;
+        return VisibleRound(campaign) is { InProgress: true } ? "请等待双方完成整备" : null;
     }
+
+    // 旧存档可能已经提前发牌。先暂停这轮，队列清空后继续用同一轮。
+    public static PreparationRound? VisibleRound(Campaign campaign) =>
+        campaign.Story?.HasPriorityForcedMissions == true ? null : campaign.Preparation?.Round;
 
     public static Campaign StartRound(Campaign campaign, string[] tiers)
     {
@@ -473,7 +477,7 @@ internal static class PreparationRules
         ?? throw BadRequest("找不到本方持有的卡牌");
 
     private static PreparationRound ActiveRound(Campaign campaign, string seat) =>
-        campaign.Preparation?.Round is { } round && round.CurrentSeat == seat
+        VisibleRound(campaign) is { } round && round.CurrentSeat == seat
             ? round : throw Conflict("当前还未轮到本方整备，或本方已完成整备");
 
     public static CampaignSides KeepResourceRows(CampaignSides current, CampaignSides requested) => new(
