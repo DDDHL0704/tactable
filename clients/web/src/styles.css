@@ -187,13 +187,13 @@ select {
 
 /* ---- 大厅 ---- */
 
-/* 左边是房间、战役、内容包，右边开新局，顶上放选中任务的地图预览。 */
+/* 从上往下：继续最近的战役，其他战役，房间，最下面收着内容包。新对局在右上角点开。 */
 .lobby {
   max-width: 1120px;
   margin: 0 auto;
   padding: 44px 32px 64px;
   display: grid;
-  gap: 32px;
+  gap: 24px;
 }
 .lobby-head {
   display: flex;
@@ -210,15 +210,111 @@ select {
   margin-left: auto;
   width: 220px;
 }
-.lobby-grid {
+/* 新对局：左边建战役（进书架），右边开遭遇战。 */
+.lobby-new {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 440px;
-  gap: 40px;
+  gap: 16px;
   align-items: start;
+  padding: 16px;
+  background: var(--panel-2);
+  box-shadow: var(--plate);
 }
-.lobby-main {
+.lobby-new .new-campaign {
+  margin: 0;
   display: grid;
-  gap: 32px;
+  gap: 12px;
+  align-content: start;
+}
+.lobby-new .new-campaign > select {
+  justify-self: start;
+}
+.lobby-new .new-campaign > .primary {
+  justify-self: start;
+  padding: 10px 28px;
+  font-size: 16px;
+}
+/* 大厅里的书架小一号：两三本一排，简介只留两行。 */
+.lobby-new .bk-shelf {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px;
+}
+.lobby-new .bk-title {
+  font-size: 20px;
+}
+.lobby-new .bk-intro {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.lobby-new .bk-free {
+  margin-top: 4px;
+}
+/* 继续：最近的战役，一块横向大面板。 */
+.lobby-continue {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 28px 32px;
+  background: var(--panel-2);
+  box-shadow: var(--plate), inset 6px 0 0 var(--accent);
+}
+.lc-text {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.lobby .lobby-continue h2 {
+  margin: 0;
+  font: 400 40px/1.1 var(--font-display);
+  color: var(--text);
+}
+.lobby-continue p {
+  margin: 0;
+  display: flex;
+  gap: 16px;
+  color: var(--text-2);
+}
+.lc-live {
+  color: var(--accent);
+}
+.lc-go {
+  margin-left: auto;
+  padding: 12px 36px;
+  font-size: 17px;
+}
+/* 其他战役：中等卡片。 */
+.lobby-campaigns {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.lobby-campaigns a {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  color: inherit;
+  text-decoration: none;
+  background: var(--panel-2);
+  box-shadow: var(--plate);
+}
+.lobby-campaigns a:hover {
+  background: var(--panel-3);
+}
+.lobby-campaigns strong {
+  font: 400 20px/1.2 var(--font-display);
+}
+.lobby-foot {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.lobby-foot .packages {
+  width: 100%;
 }
 .lobby h2 {
   margin: 0 0 10px;
@@ -264,13 +360,11 @@ select {
   background: var(--seat-soft);
 }
 .create {
-  position: sticky;
-  top: 24px;
   display: grid;
   gap: 10px;
   padding: 14px;
   border-radius: var(--radius-l);
-  background: var(--panel-2);
+  background: var(--panel-3);
 }
 .create h2 {
   margin: 0;
@@ -288,11 +382,11 @@ select {
   height: 100%;
 }
 @media (max-width: 920px) {
-  .lobby-grid {
+  .lobby-new {
     grid-template-columns: 1fr;
   }
-  .create {
-    position: static;
+  .lobby-continue {
+    flex-wrap: wrap;
   }
 }
 .segmented {
