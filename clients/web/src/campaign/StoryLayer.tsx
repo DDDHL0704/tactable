@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
-import { rewardLines, storyZh } from "./story";
+import { cardIndex, GrantList } from "./Preparation";
+import { rewardLines, sideName, storyZh, type CampaignHero } from "./story";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
 
@@ -15,7 +16,25 @@ export type StoryAsk = { what: "brief" | "end"; n: number };
  * 遭遇战只有简报，而且场景写了备注（计分、特殊规则）才有：首玩时进房就要看到怎么得分。
  * “看过没有”记在本机，刷新和重连不会重放已经读过的简报和剧情。
  */
-export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg: ContentPackage; ask: StoryAsk | null; onSettle: () => void }) {
+export function StoryLayer({
+  view,
+  pkg,
+  ask,
+  onSettle,
+  onConfirm,
+  onResolveChoice,
+  choiceSending,
+}: {
+  view: TableView;
+  pkg: ContentPackage;
+  ask: StoryAsk | null;
+  onSettle: () => void;
+  /** 服务器自动结束的任务：按最新预填直接结算（见 MissionEnd）。 */
+  onConfirm?: () => Promise<string | null>;
+  /** 结局页里的奖励待选和状态条下的待选区共用同一个提交。 */
+  onResolveChoice: (optionId: string) => void;
+  choiceSending: boolean;
+}) {
   const story = view.story ?? null;
   const book = story ? (pkg.storybooks?.find((b) => b.id === story.storybookId) ?? null) : null;
   const scenario = pkg.scenarios.find((s) => s.id === view.scenarioId);
@@ -73,23 +92,65 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
   // 揭晓上的奖励：没结算时是预填比存档多出来的，结算后是这一局实际记下的变化。都要读一次存档。
   const preview = result?.rewardPreview ?? null;
   const [lines, setLines] = useState<RewardLines | null>(null);
+  const [heroes, setHeroes] = useState<CampaignHero[] | null>(null);
+  // 奖励待选每选一项，同一个 seq 会再推一次桌面、预填跟着变：按预填内容重算，结局页上的奖励跟着刷新。
+  const previewKey = JSON.stringify(preview?.sides ?? null);
   useEffect(() => {
-    setLines(null);
     if (!result || !view.campaignId) return;
     let live = true;
     api.campaign(view.campaignId).then(
       (c) => {
+        if (!live) return;
+        setHeroes(c.story?.heroes ?? []);
         const task = c.tasks.find((t) => t.roomId === view.roomId && t.status === "settled");
         const [before, after] = task ? [task.before, task.after] : preview ? [c.sides, preview.sides] : [null, null];
-        if (live && before && after) setLines({ p1: rewardLines(before.p1, after.p1), p2: rewardLines(before.p2, after.p2) });
+        if (before && after) setLines({ p1: rewardLines(before.p1, after.p1), p2: rewardLines(before.p2, after.p2) });
       },
       () => undefined,
     );
     return () => {
       live = false;
     };
-    // 结果、结算状态变了才重读；预填内容随结果一起来。
-  }, [result?.id, settled, view.campaignId, view.roomId]);
+    // 结果、结算状态、预填内容变了才重读。
+  }, [result?.id, settled, view.campaignId, view.roomId, previewKey]);
+
+  // 结局页上的奖励待选（campaign.reward：发给哪位英雄、现在领还是延后）。轮到自己选给选项，否则写在等谁。
+  const choice = view.action?.choice ?? null;
+  const choiceNode = choice ? (
+    choice.id && choice.options?.length ? (
+      <section className="me-choice" role="group" aria-label={choice.prompt}>
+        <p>{choice.prompt}</p>
+        <div>
+          {choice.options.map((o) => (
+            <button key={o.id} disabled={choiceSending} onClick={() => onResolveChoice(o.id)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </section>
+    ) : (
+      <p className="me-choice wait">{view.action?.waitingFor ? `等${sideName(book, view.action.waitingFor)}确认奖励` : "等对方确认奖励"}</p>
+    )
+  ) : null;
+  const cardGrants = preview?.cardGrants ?? [];
+  const resourceGrants = preview?.resourceGrants ?? [];
+  // 去向列表只列上面双方奖励里看不出来的：奖励牌（发给谁）和延后的资源。已入账的资源在双方奖励里已经有了，不重复。
+  const shownResources = resourceGrants.filter((g) => g.deferred);
+  const grantsNode =
+    cardGrants.length + shownResources.length > 0 ? (
+      <GrantList
+        cardGrants={cardGrants}
+        resourceGrants={shownResources}
+        heroes={heroes}
+        cards={cardIndex(pkg.cards)}
+        seatName={(s: Seat) => sideName(book, s)}
+        picks={{}}
+        readOnly
+        onPick={() => {}}
+      />
+    ) : null;
+  // 还有要手选英雄的条目（手动结束的任务）：走结算弹窗；都定了才能在结局页直接确认。
+  const needsPick = [...cardGrants, ...resourceGrants].some((g) => g.chooseHero && !g.deferred);
 
   useEffect(() => {
     if (ask?.what === "brief") setBrief(true);
@@ -115,6 +176,9 @@ export function StoryLayer({ view, pkg, ask, onSettle }: { view: TableView; pkg:
           campaignHref={view.campaignId ? `#/campaign/${encodeURIComponent(view.campaignId)}` : undefined}
           onSettle={onSettle}
           onClose={() => setEndOpen(false)}
+          choice={choiceNode}
+          grants={grantsNode}
+          onConfirm={preview && !needsPick && seat !== null ? onConfirm : undefined}
         />
       )}
       {!brief && fresh.length > 0 && <StoryComm events={fresh} objectives={newObjectives} book={book} seat={seat} round={view.round} onDone={markRead} />}

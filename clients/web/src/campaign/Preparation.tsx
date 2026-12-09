@@ -505,10 +505,12 @@ export function GrantList(props: {
     const h = heroId ? heroes?.find((x) => x.id === heroId) : null;
     return h ? heroName(h) : seatName(seat);
   };
-  const row = (id: string, seat: Seat, label: ReactNode, choose: boolean | null | undefined, heroId: string | null | undefined, tip?: string) => (
-    <li key={id} className={seat}>
+  const row = (id: string, seat: Seat, label: ReactNode, choose: boolean | null | undefined, heroId: string | null | undefined, tip?: string, deferred?: boolean | null) => (
+    <li key={id} className={deferred ? `${seat} deferred` : seat}>
       <span title={tip}>{label}</span>
-      {choose ? (
+      {deferred ? (
+        <span className="muted">延后到下次任务</span>
+      ) : choose ? (
         heroes ? (
           <span className="prep-to">
             {heroes.map((h) => (
@@ -527,8 +529,8 @@ export function GrantList(props: {
   );
   // 要选人的排前面，去向已定的跟在后面。
   const rows = [
-    ...cardGrants.map((g) => ({ g, el: row(g.id, g.seat, g.count > 1 ? `${cardName(cards, g.cardDefId)} ×${g.count}` : cardName(cards, g.cardDefId), g.chooseHero, g.heroId, cardTip(cards, g.cardDefId)) })),
-    ...resourceGrants.map((g) => ({ g, el: row(g.id, g.seat, resourceLabel(g, amounts?.[g.id], readOnly || !onAmount ? undefined : (n) => onAmount(g.id, n)), g.chooseHero, g.heroId) })),
+    ...cardGrants.map((g) => ({ g, el: row(g.id, g.seat, g.count > 1 ? `${cardName(cards, g.cardDefId)} ×${g.count}` : cardName(cards, g.cardDefId), g.chooseHero, g.heroId, cardTip(cards, g.cardDefId), g.deferred) })),
+    ...resourceGrants.map((g) => ({ g, el: row(g.id, g.seat, resourceLabel(g, amounts?.[g.id], readOnly || !onAmount ? undefined : (n) => onAmount(g.id, n)), g.chooseHero, g.heroId, undefined, g.deferred) })),
   ].sort((a, b) => Number(!a.g.chooseHero) - Number(!b.g.chooseHero));
   return <ul className="settle-grants">{rows.map((r) => r.el)}</ul>;
 }
