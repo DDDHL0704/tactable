@@ -1,0 +1,172 @@
+using Tactable.Geometry;
+
+namespace Tactable.Server.Table.Rules;
+
+internal sealed record MovementReach(Cell Cell, int Cost, bool CanEnd, IReadOnlyList<Cell> Path);
+
+internal sealed record MovementPathValidation(long? Cost, string? Reason)
+{
+    public bool IsLegal => Reason is null;
+}
+
+internal sealed class MovementEngine
+{
+    private readonly BoardGeometry _geometry;
+    private readonly string[] _terrain;
+    private readonly int _width;
+    private readonly int _height;
+    private readonly HashSet<Cell> _occupied;
+    private readonly HashSet<Cell> _hostile;
+    private readonly Cell? _start;
+    private readonly Cell[] _offsets;
+    private readonly int _difficultTerrainCost;
+
+    public MovementEngine(int width, int height, IReadOnlyList<string> terrain, IEnumerable<MapEdge> edges,
+        Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
+        _width = width;
+        _height = height;
+        _terrain = terrain.ToArray();
+        _difficultTerrainCost = difficultTerrainCost;
+
+        // 数格和移动的边与拐角规则相同。把 x 视为阻挡后即可用现有数格算法取一步邻格。
+        _geometry = new(width, height, _terrain.Select(row => row.Replace('x', '#')).ToArray(), edges, [], settings);
+
+        var others = figures.Where(figure => figure.Id != mover.Id).ToArray();
+        _occupied = others.SelectMany(figure => figure.Cells).ToHashSet();
+        _hostile = others.Where(figure => figure.Owner != mover.Owner).SelectMany(figure => figure.Cells).ToHashSet();
+        var cells = mover.Cells.ToArray();
+        if (cells.Length > 0 && CanOccupy(cells))
+        {
+            var anchor = cells.OrderBy(cell => cell.Y).ThenBy(cell => cell.X).First();
+            _start = anchor;
+            _offsets = cells.Select(cell => new Cell(cell.X - anchor.X, cell.Y - anchor.Y)).ToArray();
+        }
+        else
+        {
+            _offsets = [];
+        }
+    }
+
+    // 路径从起点之后的第一步开始。可路过的占用格也返回，调用方用 CanEnd 区分落点。
+    public IReadOnlyList<MovementReach> Reach(int movementPoints)
+    {
+        if (_start is not { } start || movementPoints < 0)
+            return [];
+
+        var reached = new Dictionary<Cell, PathNode> { [start] = new(0, null, CanEnd(start)) };
+        var queue = new PriorityQueue<Cell, int>();
+        queue.Enqueue(start, 0);
+        while (queue.TryDequeue(out var from, out var cost))
+        {
+            if (cost != reached[from].Cost)
+                continue;
+
+            foreach (var to in Neighbors(from))
+            {
+                if (StepCost(from, to) is not { } stepCost)
+                    continue;
+
+                var total = cost + stepCost;
+                var canEnd = CanEnd(to);
+                if (total > movementPoints || (total == movementPoints && !canEnd))
+                    continue;
+
+                if (!reached.TryGetValue(to, out var best) || total < best.Cost)
+                {
+                    reached[to] = new((int)total, from, canEnd);
+                    queue.Enqueue(to, (int)total);
+                }
+            }
+        }
+
+        return reached.OrderBy(item => item.Key.Y).ThenBy(item => item.Key.X)
+            .Select(item => new MovementReach(item.Key, item.Value.Cost, item.Value.CanEnd, BuildPath(item.Key, reached)))
+            .ToArray();
+    }
+
+    public MovementPathValidation ValidatePath(IReadOnlyList<Cell> path, int movementPoints)
+    {
+        if (_start is not { } from)
+            return new(null, "棋子没有可用的起点");
+        if (movementPoints < 0)
+            return new(null, "移动点不能为负");
+
+        long cost = 0;
+        foreach (var to in path)
+        {
+            if (StepCost(from, to) is not { } stepCost)
+                return new(null, "路径中有无法通过的一步");
+
+            cost += stepCost;
+            from = to;
+        }
+
+        if (cost > movementPoints)
+            return new(cost, "移动点不足");
+        if (!CanEnd(from))
+            return new(cost, "不能停在其他棋子上");
+        return new(cost, null);
+    }
+
+    private long? StepCost(Cell from, Cell to)
+    {
+        // 参考规则第 16、27 页。大型底座只能正交平移，每个占格沿同一方向过边。
+        if (_offsets.Length > 1 && from.X != to.X && from.Y != to.Y)
+            return null;
+        var before = Footprint(from);
+        var after = Footprint(to);
+        if (before.Zip(after).Any(pair => !Neighbors(pair.First).Contains(pair.Second))
+            || (_offsets.Length > 1 && !CanOccupy(after)))
+            return null;
+
+        // 参考规则第 11、16、19 页。只计新进入的格，同类附加费每步只收一次。
+        var entered = after.Except(before).ToArray();
+        var terrainCost = entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
+        return (long)terrainCost + (entered.Any(_hostile.Contains) ? 1 : 0);
+    }
+
+    private bool CanOccupy(Cell[] cells)
+    {
+        if (cells.Any(cell => TerrainAt(cell) is not ('.' or '~')))
+            return false;
+
+        // 平移时底座也不能顺着墙或关门滑到边的两侧。
+        var footprint = cells.ToHashSet();
+        foreach (var cell in cells)
+        {
+            var right = new Cell(cell.X + 1, cell.Y);
+            var below = new Cell(cell.X, cell.Y + 1);
+            if ((footprint.Contains(right) && !Neighbors(cell).Contains(right))
+                || (footprint.Contains(below) && !Neighbors(cell).Contains(below)))
+                return false;
+        }
+
+        return true;
+    }
+
+    private char TerrainAt(Cell cell) => cell.X >= 0 && cell.X < _width && cell.Y >= 0 && cell.Y < _height
+        && cell.Y < _terrain.Length && cell.X < _terrain[cell.Y].Length ? _terrain[cell.Y][cell.X] : '_';
+
+    private IEnumerable<Cell> Neighbors(Cell cell) => _geometry.CellsByDistance([cell])
+        .Skip(1).TakeWhile(item => item.Distance == 1).Select(item => item.Cell);
+
+    private Cell[] Footprint(Cell anchor) =>
+        _offsets.Select(offset => new Cell(anchor.X + offset.X, anchor.Y + offset.Y)).ToArray();
+
+    private bool CanEnd(Cell anchor) => !Footprint(anchor).Any(_occupied.Contains);
+
+    private static Cell[] BuildPath(Cell cell, Dictionary<Cell, PathNode> reached)
+    {
+        var path = new Stack<Cell>();
+        while (reached[cell].Previous is { } previous)
+        {
+            path.Push(cell);
+            cell = previous;
+        }
+        return path.ToArray();
+    }
+
+    private readonly record struct PathNode(int Cost, Cell? Previous, bool CanEnd);
+}
