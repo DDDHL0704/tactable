@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { assetUrl } from "../api/rest";
-import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
+import type { Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
 import { IconRecenter } from "../ui/icons";
+import { maxHealth } from "./activation";
 import { figureNo, isTokenBack, TOKEN_BACK, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { edgeSegment, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
+import { edgeSegment, hpBarColor, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
 
 /*
@@ -73,55 +74,108 @@ function glyphFace(color: string, label: string, ink = "rgba(0,0,0,0.72)", w = 1
   return canvasTexture(c);
 }
 
-/** 头顶小牌在屏幕上固定大小，不随镜头远近缩放；画布按 2 倍分辨率画。badgeUnit 是一个屏幕像素对应的缩放值，窗口大小变了重算。 */
+/**
+ * 头顶小牌在屏幕上固定大小，不随镜头远近缩放；画布按 2 倍分辨率画。badgeUnit 是一个屏幕像素对应的缩放值，窗口大小变了重算。
+ * userData.inv 抵掉所在组的缩放（同格叠放的棋子缩小了，头顶的字照样看得清）。
+ */
 let badgeUnit = 0.001;
 function sizeBadge(s: THREE.Sprite) {
   const [w, h] = s.userData.px as [number, number];
-  s.scale.set(w * badgeUnit, h * badgeUnit, 1);
+  const k = badgeUnit * ((s.userData.inv as number | undefined) ?? 1);
+  s.scale.set(w * k, h * k, 1);
 }
 
-/** 头顶小牌：本方颜色圆里写编号，右边剩余生命（按比例变色），下面一排身上状态的色点。永远朝向镜头。 */
-function badge(no: string, seatColor: string, hp: number | null, max: number, conds: string[]) {
-  const pillH = 44;
-  const pillW = hp === null ? 44 : 92;
-  const W = Math.max(pillW, conds.length * 18 + 8);
-  const H = conds.length ? pillH + 20 : pillH;
-  const c = document.createElement("canvas");
-  c.width = W;
-  c.height = H;
-  const g = c.getContext("2d")!;
-  const x0 = (W - pillW) / 2;
-  g.fillStyle = "rgba(10,14,19,0.86)";
-  g.beginPath();
-  g.roundRect(x0, 0, pillW, pillH, pillH / 2);
-  g.fill();
-  g.fillStyle = seatColor;
-  g.beginPath();
-  g.arc(x0 + 22, 22, 18, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = "#fff";
-  g.font = "bold 22px 'DIN Alternate', -apple-system, sans-serif";
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.fillText(no, x0 + 22, 23);
-  if (hp !== null) {
-    const ratio = max > 0 ? hp / max : 1;
-    g.fillStyle = ratio > 0.6 ? "#5fc98b" : ratio > 0.3 ? "#e8b14a" : "#e0574f";
-    g.font = "bold 30px 'DIN Alternate', -apple-system, sans-serif";
-    g.fillText(String(hp), x0 + 66, 24);
+/*
+ * 棋子头顶：上面一条生命条（“5/10”，按比例填充），下面本方颜色圆里写编号、旁边一排身上状态的色点。
+ * 贴图按画出来的内容共用：同样血量的生命条、同样的编号和状态只画一次，所有棋子共用一份材质。
+ * 掉血、加状态时只给精灵换一份材质，不重画贴图、不重建模型。种类有限（生命上限 × 当前值、编号 × 阵营色 × 状态），缓存不清。
+ * 精灵永远朝向镜头、不做深度测试，模型挡不住。
+ */
+const hudCache = new Map<string, THREE.SpriteMaterial>();
+function hudMaterial(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  let m = hudCache.get(key);
+  if (!m) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    draw(c.getContext("2d")!);
+    m = new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false });
+    m.userData.px = [w / 2, h / 2];
+    hudCache.set(key, m);
   }
-  conds.forEach((color, i) => {
-    g.fillStyle = color;
+  return m;
+}
+
+const HP_W = 100;
+const HP_H = 28;
+const TAG_H = 36;
+/** 生命条底边离编号圆顶的间隔（屏幕像素）。 */
+const HUD_GAP = 3;
+
+function hpBarMaterial(hp: number, max: number) {
+  return hudMaterial(`hp:${hp}/${max}`, HP_W, HP_H, (g) => {
+    const ratio = hp / max;
+    g.fillStyle = "rgba(10,14,19,0.88)";
     g.beginPath();
-    g.arc(W / 2 - ((conds.length - 1) * 18) / 2 + i * 18, pillH + 11, 7, 0, Math.PI * 2);
+    g.roundRect(0, 0, HP_W, HP_H, 7);
     g.fill();
+    if (hp > 0) {
+      g.fillStyle = hpBarColor(ratio);
+      g.beginPath();
+      g.roundRect(3, 3, (HP_W - 6) * ratio, HP_H - 6, 5);
+      g.fill();
+    }
+    g.font = "bold 20px 'DIN Alternate', -apple-system, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineWidth = 4;
+    g.strokeStyle = "rgba(0,0,0,0.8)";
+    g.strokeText(`${hp}/${max}`, HP_W / 2, HP_H / 2 + 1);
+    g.fillStyle = "#fff";
+    g.fillText(`${hp}/${max}`, HP_W / 2, HP_H / 2 + 1);
   });
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false }));
-  s.userData.px = [W / 2, H / 2];
-  sizeBadge(s);
-  s.center.set(0.5, 0);
+}
+
+function tagMaterial(no: string, seatColor: string, conds: string[]) {
+  const W = TAG_H + (conds.length ? 6 + conds.length * 18 : 0);
+  return hudMaterial(`tag:${no}|${seatColor}|${conds.join(",")}`, W, TAG_H, (g) => {
+    g.fillStyle = seatColor;
+    g.beginPath();
+    g.arc(TAG_H / 2, TAG_H / 2, TAG_H / 2 - 1, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = "rgba(10,14,19,0.8)";
+    g.stroke();
+    g.fillStyle = "#fff";
+    g.font = "bold 21px 'DIN Alternate', -apple-system, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(no, TAG_H / 2, TAG_H / 2 + 1);
+    conds.forEach((color, i) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.arc(TAG_H + 6 + 9 + i * 18, TAG_H / 2, 7, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "rgba(10,14,19,0.8)";
+      g.stroke();
+    });
+  });
+}
+
+/** 头顶的两块精灵：材质来自共用缓存，所以标成 shared，清理棋子时不释放。 */
+function hudSprite() {
+  const s = new THREE.Sprite();
+  s.userData.shared = true;
   s.renderOrder = 10;
   return s;
+}
+
+/** 换上当前内容对应的共用材质并按屏幕像素定大小；内容没变就只重算大小（叠放缩放可能变了）。 */
+function setHud(s: THREE.Sprite, m: THREE.SpriteMaterial, inv: number) {
+  if (s.material !== m) s.material = m;
+  s.userData.px = m.userData.px;
+  s.userData.inv = inv;
+  sizeBadge(s);
 }
 
 /** 门和标记物头上的小牌：锁着画一把锁，可攻击写剩余生命（按比例变色）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
@@ -563,15 +617,14 @@ class Board3D {
     for (const f of p.figures) {
       if (f.x === null || f.y === null) continue;
       const unit = p.units.get(f.unitDefId);
-      const hp = Math.max(0, (unit?.health ?? 0) - f.damage);
       const active = p.groupsActivated.has(f.groupId);
-      // 外观相关的字段变了才重建，只是挪位置就直接改坐标。
-      const key = [f.w, f.h, f.owner, colors[f.owner], f.defeated, active, hp, f.unitDefId, f.label, f.conditions.join(","), unit?.model ?? "", unit?.image ?? ""].join("|");
+      // 外观相关的字段变了才重建，只是挪位置就直接改坐标；生命、状态、编号只换头顶的材质（下面 hud），不重建模型。
+      const key = [f.w, f.h, f.owner, colors[f.owner], f.defeated, active, f.unitDefId, unit?.model ?? "", unit?.image ?? ""].join("|");
       alive.add(f.id);
       let g = this.pieces.get(f.id);
       if (!g || this.pieceKeys.get(f.id) !== key) {
         if (g) clearGroup(wrapOne(this.pieceLayer, g));
-        g = this.figure(f, unit, hp, active, p.conditions, colors[f.owner]);
+        g = this.figure(f, unit, active, colors[f.owner]);
         this.pieces.set(f.id, g);
         this.pieceKeys.set(f.id, key);
         this.pieceLayer.add(g);
@@ -579,6 +632,19 @@ class Board3D {
       const st = this.stack.get(f.id);
       if (this.down?.pick?.id !== f.id) g.position.set(f.x + f.w / 2 + (st?.dx ?? 0), FLOOR, f.y + f.h / 2 + (st?.dy ?? 0));
       g.scale.setScalar(st?.s ?? 1);
+      const hud = g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined;
+      if (hud) {
+        const inv = 1 / (st?.s ?? 1);
+        const conds = f.conditions.map((c) => p.conditions.get(c)?.color ?? "#999999");
+        setHud(hud.tag, tagMaterial(figureNo(f, unit), colors[f.owner], conds), inv);
+        const max = maxHealth(f, unit);
+        hud.bar.visible = max > 0;
+        if (max > 0) {
+          setHud(hud.bar, hpBarMaterial(Math.max(0, max - f.damage), max), inv);
+          // 生命条压在编号圆上方：锚点在编号圆底边，往上让出圆的高度和间隔（按屏幕像素换成精灵自身高度的比例）。
+          hud.bar.center.set(0.5, -(TAG_H / 2 + HUD_GAP) / (HP_H / 2));
+        }
+      }
     }
     // 和棋子同格的标记物缩到格角，和 2D 一样（tokenLayout）；点选时优先认它们（pick）。
     const places = tokenLayout(p.tokens, p.figures);
@@ -608,7 +674,7 @@ class Board3D {
     this.updateZones();
   }
 
-  private figure(f: Figure, unit: UnitDef | undefined, hp: number, activated: boolean, conditions: Map<string, ConditionDef>, seatColor: string) {
+  private figure(f: Figure, unit: UnitDef | undefined, activated: boolean, seatColor: string) {
     const g = new THREE.Group();
     g.userData.pick = { kind: "figure", id: f.id } satisfies Pick;
     const seat = new THREE.Color(seatColor);
@@ -637,15 +703,22 @@ class Board3D {
     body.position.y = 0.06;
     g.add(body);
     const hit = hitBox(g, f.w * 0.48, f.h * 0.48, 0.3);
-    /** 头顶小牌挂在模型头顶上方一点；height 是模型在底座上露出的高度。 */
+    // 头顶的编号和生命条（被击败的不显示）：先挂在底座上方，模型加载完再抬到模型头顶；内容由 setPieces 填。
+    const hud = new THREE.Group();
+    hud.position.y = 0.26;
+    if (!f.defeated) {
+      const tagSprite = hudSprite();
+      tagSprite.center.set(0.5, 0);
+      const bar = hudSprite();
+      hud.add(tagSprite, bar);
+      g.add(hud);
+      g.userData.hud = { tag: tagSprite, bar };
+    }
+    /** height 是模型在底座上露出的高度；点击柱子和头顶小牌跟着它。 */
     const tag = (height: number) => {
       hit.scale.y = Math.max(0.3, height + 0.06);
       hit.position.y = hit.scale.y / 2;
-      if (f.defeated) return;
-      const colors = f.conditions.map((c) => conditions.get(c)?.color ?? "#999999");
-      const s = badge(figureNo(f, unit), seatColor, unit && unit.health > 0 ? hp : null, unit?.health ?? 0, colors);
-      s.position.y = Math.max(0.2, height + 0.12);
-      body.add(s);
+      hud.position.y = Math.max(0.26, height + 0.18);
     };
     if (unit?.model)
       void loadModel(unit.model).then((proto) => {
