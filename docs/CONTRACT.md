@@ -184,7 +184,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.remove` | `groupId` | 删组和它的棋子 |
 | `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
-| `activation.start` | `groupId, figureId?` | 开始激活本方已公开且有可用标记的组，同时只能激活一个组。可选组内在地图上且未被击败的棋子。省略时取第一个符合条件的棋子。初始剩 2 个行动。战役部署和增援期间不能开始激活。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的牌 |
+| `activation.start` | `groupId, figureId?` | 开始激活本方已公开且有可用标记的组，同时只能激活一个组。可选组内在地图上且未被击败的棋子。省略时取第一个符合条件的棋子。初始剩 2 个行动。战役部署和增援期间不能开始激活。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
 | `activation.figure` | `figureId` | 结束本方当前棋子的行动并记入 `doneFigureIds`。换到同组尚未行动且可激活的另一枚棋子，剩 2 个行动 |
 | `activation.setActions` | `actionsLeft` | 设置本方当前棋子的剩余行动，范围 0～2 |
 | `activation.end` | 无 | 用掉本方当前激活组的一个标记，清空当前激活 |

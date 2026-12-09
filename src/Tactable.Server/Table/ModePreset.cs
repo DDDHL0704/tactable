@@ -68,13 +68,19 @@ internal static class ModePreset
         }
     }
 
-    public static void ReadyCards(ZoneState zone)
+    public static bool ReadyCards(ZoneState zone)
     {
+        var changed = false;
         for (var i = 0; i < zone.Cards.Count; i++)
         {
-            if (zone.Cards[i].Exhausted)
-                zone.Cards[i] = zone.Cards[i] with { Exhausted = false };
+            // 补给牌与职业、装备共用英雄区，仍按各自牌面使用。
+            if (zone.Cards[i] is { Exhausted: true, Supply: not true } card)
+            {
+                zone.Cards[i] = card with { Exhausted = false };
+                changed = true;
+            }
         }
+        return changed;
     }
 
     private static string RotateExtraActivation(BoardState board)

@@ -127,10 +127,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
 
         var zone = board.Zones.Find(zone => zone.Id == $"p2-hero-{heroId}");
-        if (zone is null || !zone.Cards.Any(card => card.Exhausted))
-            return false;
-        ModePreset.ReadyCards(zone);
-        return true;
+        return zone is not null && ModePreset.ReadyCards(zone);
     }
 
     public string StartStatus()
