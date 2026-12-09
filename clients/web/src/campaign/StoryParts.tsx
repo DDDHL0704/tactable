@@ -363,11 +363,35 @@ export function MissionEnd(props: {
   settled?: boolean;
   lines?: RewardLines | null;
   notes?: string[] | null;
+  /** 打开结算弹窗：要手选英雄（手动结束的任务）或想改预填时用。 */
   onSettle: () => void;
   onClose: () => void;
   campaignHref?: string;
+  /** 奖励待选（campaign.reward）：轮到自己选时是提示和选项，等对方时是一句话。有它时不能结算。 */
+  choice?: ReactNode;
+  /** 奖励牌和资源的去向（已选的英雄、延后的条目）。 */
+  grants?: ReactNode;
+  /** 服务器自动结束、去向都定了：直接按最新预填结算，不再开弹窗。返回错误文字，成功返回 null。 */
+  onConfirm?: () => Promise<string | null>;
 }) {
-  const { result, book, scenario, seat, settled, lines, notes, onSettle, onClose, campaignHref } = props;
+  const { result, book, scenario, seat, settled, lines, notes, onSettle, onClose, campaignHref, choice, grants, onConfirm } = props;
+  // 结算后桌面只读：点一下先变成确认问句，再点一次才交。
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  const confirmNow = async () => {
+    if (!onConfirm) return;
+    if (!armed) return setArmed(true);
+    setArmed(false);
+    setBusy(true);
+    setFailure(await onConfirm());
+    setBusy(false);
+  };
   useEsc(onClose);
   const w = result.winner;
   const s = skin(book, seat, `story-veil end-veil win-${w ?? "none"}`);
@@ -408,6 +432,8 @@ export function MissionEnd(props: {
             ))}
           </section>
         )}
+        {!settled && choice}
+        {grants}
         {result.after && <Paras className="me-text me-after" text={storyZh(result.after)} />}
         {!settled && notes && notes.length > 0 && (
           <ul className="me-notes">
@@ -420,14 +446,24 @@ export function MissionEnd(props: {
           <button className="story-quiet" onClick={onClose}>
             看看桌面
           </button>
+          {failure && <span className="me-failure">{failure}</span>}
           {settled ? (
             campaignHref && (
               <a className="story-go" href={campaignHref}>
                 回到战役
               </a>
             )
+          ) : onConfirm ? (
+            <>
+              <button className="story-quiet" disabled={busy} onClick={onSettle}>
+                手动修正
+              </button>
+              <button className="story-go" autoFocus disabled={Boolean(choice) || busy} onClick={() => void confirmNow()}>
+                {choice ? "先完成奖励选择" : armed ? "确认后桌面不能再操作，再点一次" : "确认结算"}
+              </button>
+            </>
           ) : (
-            <button className="story-go" autoFocus onClick={onSettle}>
+            <button className="story-go" autoFocus disabled={Boolean(choice)} onClick={onSettle}>
               结算奖励
             </button>
           )}
