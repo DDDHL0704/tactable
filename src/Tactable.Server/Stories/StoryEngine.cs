@@ -185,7 +185,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 name, mods.Sum(mod => mod.Health ?? 0), mods.Any(mod => mod.Activation == "extra") ? 2 : 1);
             rotating |= mods.Any(mod => mod.Activation == "rotatingExtra");
             state.HeroGroups.Add(group.Id);
-            board.Groups[^1] = group with { HeroId = hero.Id };
+            if (story.Book.Preparation?.Supply is not null)
+                board.Groups[^1] = group with { HeroId = hero.Id };
             state.HeroIdsByGroup.Add(group.Id, hero.Id);
             logs.Add(PlaceGroup(group, heroCells, "英雄方部署区"));
         }

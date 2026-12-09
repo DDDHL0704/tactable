@@ -60,7 +60,8 @@ internal static partial class EffectRuntime
                             var seat = card.SecretOwner ?? zone.Owner;
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
-                            var hero = board.Groups.Find(group => group.HeroId is not null && group.HeroId == card.HeroId);
+                            var hero = card.HeroId is { } heroId ? board.Groups.Find(group =>
+                                (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId) : null;
                             var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && InPlay(item));
                             if (hero is not null && figure is null)
                                 continue;
