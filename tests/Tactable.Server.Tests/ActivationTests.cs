@@ -56,7 +56,7 @@ public sealed class ActivationTests
     }
 
     [Fact]
-    public async Task NonHeroAttackActionLimitSurvivesReconnectAndCanBeUndone()
+    public async Task NonHeroAttackActionLimitSurvivesReconnectAndResetsForTheNextFigure()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -71,7 +71,9 @@ public sealed class ActivationTests
         var attacker = await Place(red, "p1", 1, 1, token);
         var defender = await Place(blue, "p2", 2, 1, token);
         var attackerFigureId = attacker.FigureIds[0];
+        var nextFigureId = attacker.FigureIds[1];
         var targetFigureId = defender.FigureIds[0];
+        await red.Apply(new { type = "figure.move", figureId = nextFigureId, x = 3, y = 1 }, token);
         await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
         var roll = new
         {
@@ -94,6 +96,14 @@ public sealed class ActivationTests
         Assert.True(Option(undone, "attack").Enabled);
         Assert.Equal(2, undone.Action.ActionsLeft);
         Assert.Empty(undone.Rolls);
+
+        await reconnected.Apply(roll, token);
+        var switched = await reconnected.Apply(new { type = "activation.figure", figureId = nextFigureId }, token);
+        Assert.Equal(nextFigureId, switched.Action.FigureId);
+        Assert.True(Option(switched, "attack").Enabled);
+        var nextRoll = await reconnected.Apply(roll with { attackerFigureId = nextFigureId }, token);
+        Assert.Equal(1, nextRoll.Action.ActionsLeft);
+        Assert.Equal(reason, Option(nextRoll, "attack").Reason);
     }
 
     [Fact]
