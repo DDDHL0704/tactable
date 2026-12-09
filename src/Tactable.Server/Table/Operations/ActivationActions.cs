@@ -129,6 +129,9 @@ internal sealed partial class BoardActions
         if (figureId == activation.FigureId || activation.DoneFigureIds.Contains(figureId))
             throw new OperationError("这个棋子已在本次激活中行动");
         var figure = Find(figures, figureId, item => item.Id, "组内可激活棋子");
+        // 切换棋子会结束上一枚棋子的行动。部署组仍在激活中。
+        if (rules is not null && activation.FigureId is { } finished)
+            FigureConditionHooks.FinishFigureActivation(rules, finished);
         string[] done = activation.FigureId is { } current ? [..activation.DoneFigureIds, current] : activation.DoneFigureIds;
         board.Activation = activation with { FigureId = figure.Id, DoneFigureIds = done };
         board.ActionState = board.ActionState with { MovementPoints = 0 };
