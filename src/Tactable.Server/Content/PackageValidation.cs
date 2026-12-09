@@ -20,6 +20,10 @@ internal static partial class PackageValidation
         }
     }
 
+    private static bool ValidAttributes(Dictionary<string, string[]>? attributes, HashSet<string> dice) =>
+        attributes is null || attributes.All(item => !string.IsNullOrWhiteSpace(item.Key)
+            && item.Value is not null && item.Value.All(dice.Contains));
+
     public static void Validate(PackageDef package)
     {
         Require(package.Id is not null && PackageId().IsMatch(package.Id)
@@ -58,6 +62,17 @@ internal static partial class PackageValidation
                 && unit.Attack.Dice is not null && unit.Attack.Dice.All(dice.Contains)
                 && unit.Defense is not null && unit.Defense.All(dice.Contains) && unit.Surges is not null,
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
+            Require(ValidAttributes(unit.Attributes, dice), $"单位 {unit.Id} 的属性检定骰无效");
+            if (unit.Wounded is { } wounded)
+            {
+                Require(wounded.Health is null or > 0 && wounded.Strain is null or >= 0 && wounded.Speed is null or >= 0
+                    && (wounded.Attack is null || wounded.Attack is { Type: "melee" or "ranged", Dice: { } attackDice }
+                        && attackDice.All(dice.Contains))
+                    && (wounded.Defense is null || wounded.Defense.All(dice.Contains))
+                    && ValidAttributes(wounded.Attributes, dice)
+                    && (wounded.Surges is null || wounded.Surges.All(surge => surge is not null)),
+                    $"单位 {unit.Id} 的负伤面无效");
+            }
         }
 
         foreach (var map in package.Maps)

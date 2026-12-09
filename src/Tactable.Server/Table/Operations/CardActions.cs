@@ -30,7 +30,7 @@ internal sealed partial class BoardActions
         var from = Zone("fromZoneId");
         var to = Zone("toZoneId");
         var count = Count(input.Int("count"));
-        if (from == to || from.Cards.Count < count)
+        if (from == to || from.Cards.Count < count || from.Cards.Take(count).Any(card => card.Disabled))
             throw new OperationError("抽牌区域或张数无效");
 
         var drawn = from.Cards.GetRange(0, count);
@@ -81,6 +81,8 @@ internal sealed partial class BoardActions
     private string Shuffle()
     {
         var zone = Zone("zoneId");
+        if (zone.Cards.Any(card => card.Disabled))
+            throw new OperationError("卡区有已停用的牌");
         if (zone.Cards.Any(card => card.SecretOwner == seat))
             CardAudience = seat;
         for (var i = zone.Cards.Count - 1; i > 0; i--)
@@ -106,6 +108,8 @@ internal sealed partial class BoardActions
             var card = zone.Cards[index];
             if (card.SecretOwner is { } secretOwner && secretOwner != seat || card.Supply == true && seat != "p2")
                 break;
+            if (zone.Disabled || card.Disabled)
+                throw new OperationError("这张牌已停用");
             CardAudience = card.SecretOwner;
             return (zone, index, card);
         }
@@ -127,6 +131,8 @@ internal sealed partial class BoardActions
         var zone = Find(board.Zones, input.Text(key), zone => zone.Id, "卡区");
         if (zone.Visibility != "all" && zone.Owner != seat)
             throw new OperationError("只能操作自己的暗区");
+        if (zone.Disabled)
+            throw new OperationError("这个卡区已停用");
         return zone;
     }
 
