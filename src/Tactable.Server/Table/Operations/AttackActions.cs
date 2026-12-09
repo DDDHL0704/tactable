@@ -25,6 +25,11 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
 
 internal sealed partial class BoardActions
 {
+    private static readonly SurgeDef HeroStrainRecovery = new(1, 0, 0, null)
+    {
+        RecoverStrain = 1, TextZh = "恢复 1 点疲劳"
+    };
+
     private const string AttackTargetChoice = "attack.target";
     private const string AttackCellChoice = "attack.cell";
     private const string RerollChoice = "attack.reroll";
@@ -162,7 +167,9 @@ internal sealed partial class BoardActions
         };
         board.Attack = state with
         {
-            Position = currentPosition, Seed = seed, Rerolls = attackFace.Attack.Rerolls, Surges = attackFace.Surges,
+            Position = currentPosition, Seed = seed, Rerolls = attackFace.Attack.Rerolls,
+            Surges = FigureDamage.IsHero(room, board, attacker)
+                ? [.. attackFace.Surges, HeroStrainRecovery] : attackFace.Surges,
             AttackConditionsToRemove = offense.Where(condition => condition.CanonicalId == ConditionEngine.Hidden).Select(condition => condition.Id).ToArray(),
             DefenseConditionsToRemove = defense.Where(condition => condition.CanonicalId == ConditionEngine.Hidden).Select(condition => condition.Id).ToArray()
         };
