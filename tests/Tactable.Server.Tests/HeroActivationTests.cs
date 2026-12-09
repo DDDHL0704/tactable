@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Tests;
 
@@ -231,7 +233,8 @@ public sealed class HeroActivationTests
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
-        await using var player = new TableSession(app);
+        var playerId = Guid.NewGuid().ToString();
+        await using var player = new TableSession(app, playerId);
         var roomId = await TableSession.Create(http, token);
         await player.Join(roomId, "守卫", "p1", token);
         await using var enemy = new TableSession(app);
@@ -258,7 +261,25 @@ public sealed class HeroActivationTests
         Assert.False((await player.Do(new { type = "activation.figure", figureId = second }, token)).Ok);
         Assert.False((await player.Do(new { type = "activation.figure", figureId = outside }, token)).Ok);
 
-        var switched = await player.Apply(new { type = "activation.figure", figureId = first }, token);
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        hooks.Register(RuleTiming.ActivationEnd, RuleHookScope.Mission, 0, "test.group.end", (rules, _) =>
+        {
+            if (rules.Board.ActionState.NextFigureId is not null)
+                rules.Ask("p1", "group.end", "结束当前棋子的激活？", [new("ok", "结束")], "test.group.end");
+        });
+        hooks.RegisterChoice("test.group.end", (_, _, _) => { });
+        var asked = await player.Apply(new { type = "activation.figure", figureId = first }, token);
+        Assert.Equal("group.end", asked.Action.Choice!.Kind);
+        Assert.Null(asked.Activation!.FigureId);
+
+        await using var reconnected = new TableSession(app, playerId);
+        var resumed = await reconnected.Connect(roomId, "守卫", token);
+        Assert.Equal(asked.Action.Choice.Id, resumed.Action.Choice!.Id);
+        var switched = await reconnected.Apply(new
+        {
+            type = "choice.resolve", choiceId = resumed.Action.Choice.Id, optionId = "ok", seq = resumed.Seq,
+            requestId = Guid.NewGuid().ToString()
+        }, token);
         Assert.NotNull(switched.Activation);
         Assert.Equal(first, switched.Activation.FigureId);
         Assert.Equal(2, switched.Activation.ActionsLeft);

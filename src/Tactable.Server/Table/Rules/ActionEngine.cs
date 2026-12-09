@@ -166,7 +166,8 @@ internal static class ActionEngine
                 continue;
             }
 
-            if (board.Activation is { FigureId: null } waiting && board.Story?.ResultId is null)
+            if (board.Activation is { FigureId: null } waiting && board.Phase == BoardState.ActivationPhase
+                && board.Story?.ResultId is null)
             {
                 var remainingFigures = BoardActions.RemainingActivationFigures(board, waiting).ToArray();
                 if (remainingFigures.Length == 0)
