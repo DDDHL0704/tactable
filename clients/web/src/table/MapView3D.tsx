@@ -4,6 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { assetUrl } from "../api/rest";
 import type { Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
 import { IconRecenter } from "../ui/icons";
+import { maxHealth } from "./activation";
 import { figureNo, isTokenBack, TOKEN_BACK, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { edgeSegment, hpBarColor, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
@@ -636,7 +637,7 @@ class Board3D {
         const inv = 1 / (st?.s ?? 1);
         const conds = f.conditions.map((c) => p.conditions.get(c)?.color ?? "#999999");
         setHud(hud.tag, tagMaterial(figureNo(f, unit), colors[f.owner], conds), inv);
-        const max = unit?.health ?? 0;
+        const max = maxHealth(f, unit);
         hud.bar.visible = max > 0;
         if (max > 0) {
           setHud(hud.bar, hpBarMaterial(Math.max(0, max - f.damage), max), inv);

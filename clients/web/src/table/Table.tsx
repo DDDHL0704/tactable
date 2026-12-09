@@ -27,6 +27,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type Storybook } from "../campaign/story";
+import { canActivate, groupOnMap, hasActivations, maxHealth, tokensOf, usedOf } from "./activation";
 import { CardArea, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
@@ -408,7 +409,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             任务已结算 · 回战役
           </a>
         )}
-        <StatusHud view={view} book={storyBook} run={run} />
+        <StatusHud view={view} book={storyBook} units={units} run={run} />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
           <SettleModal
@@ -563,17 +564,15 @@ function TopBar(p: {
 // ---------- 战场中央的状态条 ----------
 
 /**
- * 轮到哪一方激活：先手方先激活，之后双方轮流；一方没有能激活的部署组了，另一方接着连续激活。
- * 能激活的是还没激活、地图上还有没被击败的棋子的部署组。返回 null 表示双方都激活完了（或者还没摆棋子）。
- * 平台不强制顺序，这里只是推算出来提示玩家。
+ * 轮到哪一方激活：有组正在激活就是它那一方；否则先手方先激活，之后双方轮流，按用掉的激活标记数比；
+ * 一方没有剩余标记了，另一方接着连续激活。只算地图上还有没被击败棋子的部署组。
+ * 返回 null 表示双方都激活完了（或者还没摆棋子）。平台不强制顺序，这里只是推算出来提示玩家。
  */
 export function whoseTurn(view: TableView): Seat | null {
-  const live = (g: Group) => g.figureIds.some((id) => {
-    const f = view.figures.find((x) => x.id === id);
-    return f && !f.defeated && f.x !== null;
-  });
-  const ready = (s: Seat) => view.groups.filter((g) => g.owner === s && !g.activated && live(g)).length;
-  const done = (s: Seat) => view.groups.filter((g) => g.owner === s && g.activated).length;
+  if (view.activation) return view.activation.seat;
+  const mine = (s: Seat) => view.groups.filter((g) => g.owner === s);
+  const ready = (s: Seat) => mine(s).filter((g) => groupOnMap(view, g)).reduce((n, g) => n + Math.max(0, tokensOf(g) - usedOf(g)), 0);
+  const done = (s: Seat) => mine(s).reduce((n, g) => n + usedOf(g), 0);
   const first = view.initiative;
   const second = otherSeat(first);
   if (!ready(first)) return ready(second) ? second : null;
@@ -585,7 +584,7 @@ export function whoseTurn(view: TableView): Seat | null {
  * 回合、先手、轮到谁、威胁（战役）、胜利点（遭遇战）放在地图正上方，双方抬眼就能看到。
  * 遭遇战的先手能点着换；威胁值由指挥官方调，胜利点各调各的。
  */
-function StatusHud({ view, book, run }: { view: TableView; book: Storybook | null; run: Run }) {
+function StatusHud({ view, book, units, run }: { view: TableView; book: Storybook | null; units: Map<string, UnitDef>; run: Run }) {
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   const turn = whoseTurn(view);
@@ -608,7 +607,11 @@ function StatusHud({ view, book, run }: { view: TableView; book: Storybook | nul
           <span className={`initiative ${view.initiative}`}>{name(view.initiative)}</span>
         )}
       </span>
-      {anyOnMap && (turn ? <span className={`hud-turn ${turn}`}>轮到{name(turn)}激活</span> : <span className="hud-turn done">都激活过了，可以结束回合</span>)}
+      {view.activation ? (
+        <ActivationStatus view={view} units={units} run={run} />
+      ) : (
+        anyOnMap && (turn ? <span className={`hud-turn ${turn}`}>轮到{name(turn)}激活</span> : <span className="hud-turn done">都激活过了，可以结束回合</span>)
+      )}
       {trackers.map((t) => (
         <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
       ))}
@@ -640,6 +643,42 @@ function StatusHud({ view, book, run }: { view: TableView; book: Storybook | nul
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 正在激活的一组：名字、剩几个行动，两个行动点（实心是还能用的）。激活的一方点实心用掉一个、点空心退回一个，
+ * 做完点“结束激活”用掉这一组的一个标记。对方只看。
+ */
+function ActivationStatus({ view, units, run }: { view: TableView; units: Map<string, UnitDef>; run: Run }) {
+  const act = view.activation!;
+  const group = view.groups.find((g) => g.id === act.groupId);
+  const unit = group && units.get(group.unitDefId);
+  const mine = view.you === act.seat;
+  const setActions = (n: number) => void run({ type: "activation.setActions", actionsLeft: n });
+  return (
+    <span className={`hud-active ${act.seat}`}>
+      正在激活：{unit ? zhName(unit) : (group?.label ?? "?")}，剩 {act.actionsLeft} 个行动
+      <span className="act-pips">
+        {[0, 1].map((i) => {
+          const left = i < act.actionsLeft;
+          return (
+            <button
+              key={i}
+              className={left ? "pip on" : "pip"}
+              disabled={!mine}
+              title={left ? "用掉一个行动" : "退回一个行动"}
+              onClick={() => setActions(left ? act.actionsLeft - 1 : act.actionsLeft + 1)}
+            />
+          );
+        })}
+      </span>
+      {mine && (
+        <button className="primary hud-end" title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
+          结束激活
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -716,13 +755,13 @@ function DiceRow({ pkg, ids }: { pkg: ContentPackage; ids: string[] }) {
  * 单位的基本数值，每项前面写上名字（生命 5、速度 4、攻击骰 蓝 蓝）：只有图标和数字时新手看不懂。
  * health=false 时不显示生命和耐力：详情里另有可增减的计数。
  */
-function UnitStats({ unit, pkg, health = true }: { unit: UnitDef; pkg: ContentPackage; health?: boolean }) {
+function UnitStats({ unit, pkg, health = true, hp }: { unit: UnitDef; pkg: ContentPackage; health?: boolean; hp?: number }) {
   return (
     <div className="unit-stats">
       {health && (
         <span>
           <small>生命</small>
-          {unit.health}
+          {hp ?? unit.health}
         </span>
       )}
       {health && unit.strain != null && (
@@ -865,9 +904,16 @@ function UnitCard(p: {
   run: Run;
   peek: PeekBind;
 }) {
-  const { group: g, unit } = p;
+  const { group: g, unit, view } = p;
+  const tokens = tokensOf(g);
+  const used = usedOf(g);
+  const activating = view.activation?.groupId === g.id;
+  // 服务器支持激活标记时才给“开始激活”；同一时间只能有一组在激活。
+  const canStart = p.mine && hasActivations(view) && !view.activation && canActivate(view, g);
+  // 补偿后的生命上限按棋子发；一组的棋子上限相同，取第一个。
+  const first = view.figures.find((f) => f.id === g.figureIds[0]);
   return (
-    <li className={`unit-card ${g.owner}${g.activated ? " activated" : ""}`}>
+    <li className={`unit-card ${g.owner}${g.activated ? " activated" : ""}${activating ? " activating" : ""}`}>
       <UnitArt unit={unit} seat={g.owner} size="s" peek={p.peek} />
       <div className="unit-body">
         <div className="unit-title">
@@ -877,13 +923,34 @@ function UnitCard(p: {
               {unit.cost} 点
             </span>
           )}
+          {/* 激活标记：实心是还没用的，空心是用过的。自己的点实心用掉一个、点空心恢复一个。 */}
+          <span className="act-dots" title={`激活标记：已用 ${used} / 共 ${tokens}`}>
+            {Array.from({ length: tokens }, (_, i) => {
+              const spent = i >= tokens - used;
+              return (
+                <button
+                  key={i}
+                  className={spent ? "activate spent" : "activate"}
+                  title={spent ? "已激活（点一下恢复）" : "未激活（激活完点一下标记）"}
+                  disabled={!p.mine}
+                  onClick={() => void p.run({ type: "group.setActivated", groupId: g.id, activated: !spent })}
+                />
+              );
+            })}
+            {tokens > 1 && (
+              <small>
+                {used}/{tokens}
+              </small>
+            )}
+          </span>
         </div>
-        {unit && <UnitStats unit={unit} pkg={p.pkg} />}
+        {unit && <UnitStats unit={unit} pkg={p.pkg} hp={first && maxHealth(first, unit)} />}
         <div className="chips">
           {g.figureIds.map((id) => {
             const f = p.view.figures.find((x) => x.id === id);
             if (!f) return null;
-            const ratio = unit ? Math.max(0, unit.health - f.damage) / unit.health : 1;
+            const max = maxHealth(f, unit);
+            const ratio = max > 0 ? Math.max(0, max - f.damage) / max : 1;
             const cls = [
               "chip",
               f.defeated && "defeated",
@@ -899,7 +966,7 @@ function UnitCard(p: {
                 key={id}
                 className={cls}
                 onClick={() => p.onSelect(id)}
-                title={[`${figureNo(f, unit)} 号`, unit && !f.defeated && `生命 ${Math.max(0, unit.health - f.damage)}/${unit.health}`, f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署"].filter(Boolean).join(" · ")}
+                title={[`${figureNo(f, unit)} 号`, unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`, f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署"].filter(Boolean).join(" · ")}
                 draggable={p.mine && f.x === null && !f.defeated}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/x-figure", id);
@@ -915,6 +982,16 @@ function UnitCard(p: {
               </button>
             );
           })}
+          {canStart && (
+            <button className="act-start" title="这一组开始行动，有 2 个行动可用" onClick={() => void p.run({ type: "activation.start", groupId: g.id })}>
+              开始激活
+            </button>
+          )}
+          {activating && p.mine && (
+            <button className="act-start primary" title="行动做完了，用掉这一组的一个激活标记" onClick={() => void p.run({ type: "activation.end" })}>
+              结束激活
+            </button>
+          )}
         </div>
       </div>
       {p.mine && (
@@ -922,12 +999,6 @@ function UnitCard(p: {
           ×
         </button>
       )}
-      <button
-        className="activate"
-        title={g.activated ? "已激活（点一下取消）" : "未激活（激活完点一下标记）"}
-        disabled={!p.mine}
-        onClick={() => void p.run({ type: "group.setActivated", groupId: g.id, activated: !g.activated })}
-      />
     </li>
   );
 }
@@ -1106,9 +1177,16 @@ function Inspector(p: {
   targeting: boolean;
   run: Run;
 }) {
-  const { figure, unit, pkg } = p;
+  const { figure, unit, pkg, view } = p;
   const adjust = (patch: Record<string, unknown>) => void p.run({ type: "figure.adjust", figureId: figure.id, ...patch });
-  const hp = unit ? Math.max(0, unit.health - figure.damage) : null;
+  const max = maxHealth(figure, unit);
+  const hp = unit ? Math.max(0, max - figure.damage) : null;
+  // 自己的棋子：可以从这里开始激活它这一组，也能改这一组的激活标记数（1～3，规则或卡牌给了额外激活时用）。
+  const group = view.groups.find((g) => g.id === figure.groupId);
+  const own = view.you === figure.owner && hasActivations(view) && group;
+  const canStart = own && !view.activation && canActivate(view, group);
+  const tokens = group ? tokensOf(group) : 1;
+  const setTokens = (n: number) => group && void p.run({ type: "group.setActivationTokens", groupId: group.id, tokens: n });
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
   const endurance = unit?.strain ?? null;
   const wounded = Boolean(figure.flags.wounded);
@@ -1135,7 +1213,7 @@ function Inspector(p: {
             <span title="剩余生命 / 生命上限">
               <small className="hp-name">生命</small>
               <b>{hp}</b>
-              <small>/{unit.health}</small>
+              <small>/{max}</small>
             </span>
             <button onClick={() => adjust({ damage: -1 })} title="恢复 1 点生命">
               +
@@ -1159,6 +1237,18 @@ function Inspector(p: {
         )}
 
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
+        {own && (
+          <div className="act-tokens" title="这一组每回合能激活几次">
+            <small>激活标记</small>
+            <button className="step" title="少一个激活标记" disabled={tokens <= 1} onClick={() => setTokens(tokens - 1)}>
+              −
+            </button>
+            <b>{tokens}</b>
+            <button className="step" title="多一个激活标记" disabled={tokens >= 3} onClick={() => setTokens(tokens + 1)}>
+              +
+            </button>
+          </div>
+        )}
         <div className="conditions">
           {endurance !== null && (
             <button
@@ -1202,6 +1292,11 @@ function Inspector(p: {
           </div>
         )}
         <div className="actions">
+          {canStart && (
+            <button className="primary" title="这一组开始行动，有 2 个行动可用" onClick={() => void p.run({ type: "activation.start", groupId: group.id })}>
+              开始激活
+            </button>
+          )}
           {p.onAttack && (
             <button className={p.targeting ? "primary" : ""} title="点了以后再到地图上点要攻击的目标" onClick={p.onAttack} disabled={figure.x === null || figure.defeated}>
               发起攻击

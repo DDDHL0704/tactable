@@ -151,7 +151,22 @@ export type RoomSummary = {
 
 // ---- 桌面状态（CONTRACT 第 8 节） ----
 
-export type Group = { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean; figureIds: string[] };
+/**
+ * activated 等于“已用次数到了标记总数”。activationTokens、activationsUsed 是第 8 节新加的，
+ * 旧服务器不发，前端按 1 个标记、activated 时用掉 1 个来算（见 table/activation.ts）。
+ */
+export type Group = {
+  id: string;
+  owner: Seat;
+  unitDefId: string;
+  label: string;
+  activated: boolean;
+  activationTokens?: number;
+  activationsUsed?: number;
+  figureIds: string[];
+};
+/** 正在激活的部署组，双方都能看到；没有时省略或为 null。 */
+export type Activation = { groupId: string; seat: Seat; actionsLeft: number };
 export type Figure = {
   id: string;
   groupId: string;
@@ -162,6 +177,8 @@ export type Figure = {
   y: number | null;
   w: number;
   h: number;
+  /** 补偿后的生命上限（两人、三人战役的英雄会加）；缺省用单位定义的 health。 */
+  health?: number;
   damage: number;
   strain: number;
   conditions: string[];
@@ -248,6 +265,7 @@ export type TableView = {
   seats: Record<Seat, SeatInfo>;
   map: MapDef;
   groups: Group[];
+  activation?: Activation | null;
   figures: Figure[];
   tokens: Token[];
   zones: Zone[];

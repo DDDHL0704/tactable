@@ -106,10 +106,11 @@ export const fixtureView: TableView = {
   },
   map,
   groups: [
-    { id: "g1", owner: "p1", unitDefId: "u-assault", label: "突击兵", activated: false, figureIds: ["f1", "f2", "f3"] },
-    { id: "g2", owner: "p1", unitDefId: "u-heavy", label: "重装兵", activated: true, figureIds: ["f4"] },
-    { id: "g3", owner: "p2", unitDefId: "u-raider", label: "游击手", activated: false, figureIds: ["f5", "f6"] },
-    { id: "g4", owner: "p2", unitDefId: "u-scout", label: "侦察兵", activated: false, figureIds: ["f7", "f8"] },
+    // 激活标记照契约第 8 节：游击手有 2 个标记（像两名英雄的战役），其余 1 个。
+    { id: "g1", owner: "p1", unitDefId: "u-assault", label: "突击兵", activated: false, activationTokens: 2, activationsUsed: 0, figureIds: ["f1", "f2", "f3"] },
+    { id: "g2", owner: "p1", unitDefId: "u-heavy", label: "重装兵", activated: true, activationTokens: 1, activationsUsed: 1, figureIds: ["f4"] },
+    { id: "g3", owner: "p2", unitDefId: "u-raider", label: "游击手", activated: false, activationTokens: 2, activationsUsed: 1, figureIds: ["f5", "f6"] },
+    { id: "g4", owner: "p2", unitDefId: "u-scout", label: "侦察兵", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["f7", "f8"] },
   ],
   figures: [
     fig("f1", "g1", "p1", "u-assault", "1", 1, 1),
@@ -189,8 +190,41 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
     case "group.setActivated": {
       const g = v.groups.find((x) => x.id === op.groupId);
       if (!g) break;
-      g.activated = op.activated as boolean;
-      log(`标记 ${g.label} ${g.activated ? "已激活" : "未激活"}`);
+      const tokens = g.activationTokens ?? 1;
+      g.activationsUsed = Math.max(0, Math.min(tokens, (g.activationsUsed ?? 0) + (op.activated ? 1 : -1)));
+      g.activated = g.activationsUsed >= tokens;
+      if (g.activated && v.activation?.groupId === g.id) v.activation = null;
+      log(`标记 ${g.label} 已用 ${g.activationsUsed}/${tokens}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "group.setActivationTokens": {
+      const g = v.groups.find((x) => x.id === op.groupId);
+      if (!g) break;
+      g.activationTokens = Math.max(1, Math.min(3, op.tokens as number));
+      g.activationsUsed = Math.min(g.activationsUsed ?? 0, g.activationTokens);
+      g.activated = g.activationsUsed >= g.activationTokens;
+      log(`${g.label} 激活标记改为 ${g.activationTokens}`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "activation.start": {
+      const g = v.groups.find((x) => x.id === op.groupId);
+      if (!g || v.activation || g.activated) return { view, result: { ok: false, error: "现在不能开始激活这一组" } };
+      v.activation = { groupId: g.id, seat: g.owner, actionsLeft: 2 };
+      log(`${g.label} 开始激活`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "activation.setActions": {
+      if (!v.activation) break;
+      v.activation.actionsLeft = Math.max(0, Math.min(2, op.actionsLeft as number));
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "activation.end": {
+      const g = v.groups.find((x) => x.id === v.activation?.groupId);
+      if (!g) break;
+      g.activationsUsed = Math.min(g.activationTokens ?? 1, (g.activationsUsed ?? 0) + 1);
+      g.activated = g.activationsUsed >= (g.activationTokens ?? 1);
+      v.activation = null;
+      log(`${g.label} 结束激活`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "tracker.adjust": {
@@ -262,7 +296,11 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "round.end": {
-      v.groups.forEach((g) => (g.activated = false));
+      v.groups.forEach((g) => {
+        g.activated = false;
+        g.activationsUsed = 0;
+      });
+      v.activation = null;
       v.round += 1;
       v.initiative = v.initiative === "p1" ? "p2" : "p1";
       log(`结束回合，进入第 ${v.round} 回合`);

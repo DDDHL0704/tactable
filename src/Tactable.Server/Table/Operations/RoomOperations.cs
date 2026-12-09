@@ -132,6 +132,8 @@ internal sealed partial class RoomService
 
         if (engine is not null)
         {
+            if (type == "token.claimSupply")
+                return (engine.ClaimSupplyCrate(input.Text("tokenId"), input.Text("figureId"), seat), null);
             if (type == "round.end")
                 return (engine.EndRound(), null);
             if (type == "door.toggle" && input.OptionalText("doorId") is { } doorId)
@@ -242,12 +244,15 @@ internal sealed partial class RoomService
         CampaignSides? sides;
         RewardRecipient[]? cardRecipients;
         RewardRecipient[]? resourceRecipients;
+        ResourceAmountEdit[]? resourceAmounts;
         try
         {
             var value = input.Property("sides");
             sides = value.ValueKind == JsonValueKind.Object ? value.Deserialize<CampaignSides>(Database.Json) : null;
             cardRecipients = ReadRecipients("cardRecipients");
             resourceRecipients = ReadRecipients("resourceRecipients");
+            var amounts = input.Property("resourceAmounts");
+            resourceAmounts = amounts.ValueKind == JsonValueKind.Undefined ? null : amounts.Deserialize<ResourceAmountEdit[]>(Database.Json);
         }
         catch (JsonException)
         {
@@ -264,6 +269,22 @@ internal sealed partial class RoomService
             board.Story!.Resolution = new StoryEngine(room, board, room.Seq, () => campaigns.CampaignForRoom(room)).Resolve(resultId);
             room = room with { Board = board };
         }
+
+        if (resourceAmounts is { Length: > 0 })
+        {
+            if (room.Board.Story is not { Resolution: { } resolution } storyState
+                || campaigns.CampaignForRoom(room) is not { } campaign)
+                return new TableResult(false, "找不到可编辑的奖励");
+            var preview = CampaignRewards.EditAmounts(campaign, resolution.RewardPreview, resourceAmounts);
+            room = room with { Board = room.Board with
+            {
+                Story = storyState with { Resolution = resolution with { RewardPreview = preview } }
+            } };
+        }
+
+        if (room.Board.Story is { } task && room.Package.Storybooks.Single(book => book.Id == task.StorybookId)
+                .Preparation?.Supply is { } supply)
+            room = room with { Board = CampaignSupply.Collect(room.Board, supply) };
 
         const string operation = "campaign.settle";
         room = RecordOperation(room with { CampaignTaskStatus = RoomState.SettledTask }, seat, "结算战役任务");

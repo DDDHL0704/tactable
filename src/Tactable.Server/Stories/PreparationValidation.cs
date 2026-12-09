@@ -67,6 +67,16 @@ internal static class PreparationValidation
         if (config.SideDeck is { } sideDeck)
             ValidateSideDeck(sideDeck, $"{label}.sideDeck", cards, missions, heroes);
 
+        if (config.Supply is { } supply)
+        {
+            Require(supply.CardIds is { Length: > 0 } && supply.CreditsPerCrate >= 0
+                && (long)supply.CreditsPerCrate * supply.CardIds.Length <= int.MaxValue
+                && supply.CardIds.All(id => id is not null && cards.TryGetValue(id, out var card)
+                    && card.Side is null or "" or "p2" && card.Preparation is not { AgendaKind: not null }
+                    && !deckCards.Contains(id)),
+                $"{label}.supply 的 cardIds 或 creditsPerCrate 无效");
+        }
+
         var awards = config.StartingAwards ?? [];
         Require(awards.All(award => award is { HeroCount: > 0, EachHeroCardIds: not null }
             && award.EachHeroCardIds.All(id => id is not null && cards.TryGetValue(id, out var card)

@@ -25,7 +25,16 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
 
 public sealed record CardGrant(string Id, string CardDefId, int Count, string Seat, string? HeroId,
     bool? ChooseHero, string Visibility);
-public sealed record ResourceGrant(string Id, string Resource, int Amount, string Seat, string? HeroId, bool? ChooseHero);
+public sealed record ResourceGrant(string Id, string Resource, int Amount, string Seat, string? HeroId, bool? ChooseHero)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Label { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Editable { get; init; }
+}
+
+internal sealed record ResourceAmountEdit(string GrantId, [property: JsonRequired] int Amount);
 internal sealed record RewardRecipient(string GrantId, string HeroId);
 
 internal static class CampaignRewards
@@ -102,6 +111,17 @@ internal static class CampaignRewards
             }
         }
 
+        if (prepared && campaign.Story.Book.Preparation?.Supply is { } supply
+            && board.Zones.Any(zone => zone.Id == CampaignSupply.ZoneId))
+        {
+            var amount = checked(board.ClaimedSupplyCrates * supply.CreditsPerCrate);
+            resourceGrants.Add(new("supply-crates", "credits", amount, "p2", null, null)
+            {
+                Label = "补给箱", Editable = true
+            });
+            fixedBalances = PreparationRules.AddBalance(campaign, fixedBalances, "p2", "credits", null, amount);
+        }
+
         var sides = new CampaignSides(new(values["p1"].ToArray(), items["p1"].ToArray()),
             new(values["p2"].ToArray(), items["p2"].ToArray()));
         if (prepared)
@@ -112,6 +132,26 @@ internal static class CampaignRewards
             ResourceGrants = resourceGrants.Count == 0 ? null : resourceGrants.ToArray(),
             OwnerNotes = ownerNotes.Count == 0 ? null : ownerNotes.ToArray()
         };
+    }
+
+    public static RewardPreview EditAmounts(Campaign campaign, RewardPreview preview, ResourceAmountEdit[] edits)
+    {
+        var grants = preview.ResourceGrants?.ToArray() ?? [];
+        var sides = preview.Sides;
+        var edited = new HashSet<string>();
+        foreach (var edit in edits)
+        {
+            if (edit is null || edit.Amount < 0 || !edited.Add(edit.GrantId))
+                throw new OperationError("奖励金额无效或重复");
+            var index = Array.FindIndex(grants, grant => grant.Editable && grant.Id == edit.GrantId);
+            if (index < 0)
+                throw new OperationError("找不到可编辑的奖励");
+            var grant = grants[index];
+            grants[index] = grant with { Amount = edit.Amount };
+            sides = PreparationRules.AddBalance(campaign, sides, grant.Seat, grant.Resource, grant.HeroId, edit.Amount - grant.Amount);
+        }
+
+        return preview with { ResourceGrants = grants, Sides = sides };
     }
 
     public static Campaign Confirm(Campaign campaign, CampaignSettlement settlement, RewardPreview preview)

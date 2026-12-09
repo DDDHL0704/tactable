@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
+import { maxHealth } from "./activation";
 import { figureNo, isTokenBack, TOKEN_BACK, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import type { DoorObject } from "./objects";
@@ -238,7 +239,8 @@ export function MapView(props: MapViewProps) {
           {props.tokens.filter((t) => tokenPlace.get(t.id)?.top).map(tokenMark)}
           <g className="hp-bars">
             {byArea.map((f) => {
-              const health = props.units.get(f.unitDefId)?.health ?? 0;
+              // 上限读补偿后的 figures[].health，没发时按单位定义。
+              const health = maxHealth(f, props.units.get(f.unitDefId));
               return f.x === null || f.y === null || f.defeated || health <= 0 ? null : (
                 <HpBar key={f.id} figure={f} health={health} place={stack.get(f.id)} faded={dragging === f.id} zoom={view.k} />
               );
