@@ -35,7 +35,7 @@ internal static class ActionProjection
         }
 
         return new(phase, activeSeat, activation?.Id, activation?.GroupId, activation?.FigureId,
-            activation is null ? 0 : 2 + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
+            activation?.FigureId is null ? 0 : 2 + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
             activation is null ? 0 : board.ActionState.MovementPoints,
             activation is null ? 0 : board.ActionState.StrainMoveUses,
             available, seat == activeSeat ? null : activeSeat, choice?.View(seat));
@@ -46,6 +46,12 @@ internal static class ActionProjection
         var board = room.Board;
         var active = board.Activation!;
         var figure = ActionEngine.CurrentFigure(board);
+        var nextFigures = BoardActions.RemainingActivationFigures(board, active)
+            .Where(candidate => StoryVisibility.CanSeeFigure(board, candidate.Id, seat)).Select(candidate => candidate.Id).ToArray();
+        var select = Option("activation.figure", "选择下一枚棋子", turnReason, nextFigures);
+        if (active.FigureId is null)
+            return [select];
+
         var actorReason = turnReason ?? (figure is null ? "当前没有可行动的棋子" : null);
         string? ActionReason(string kind) => actorReason ?? ActionEngine.ActionReason(board, active, kind);
         var leaveReason = actorReason ?? FigureConditionHooks.MoveBlocked(room.Package, figure!, voluntary: true);
@@ -76,7 +82,8 @@ internal static class ActionProjection
             Option("interact", "互动", interactReason ?? (interactions.Length == 0 ? "没有合法目标" : null), interactions),
             Option("rest", "休息", ActionReason("rest") ??
                 (ActionEngine.Endurance(room, board, figure!) is null ? "只有英雄可以休息" : null)),
-            Option("endActivation", "结束激活", turnReason)
+            Option("endActivation", "结束激活", turnReason),
+            .. nextFigures.Length > 0 ? new[] { select } : []
         ];
     }
 

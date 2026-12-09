@@ -93,12 +93,6 @@ internal static class FigureConditionHooks
         }
     }
 
-    internal static void FinishFigureActivation(RuleBatchContext context, string figureId)
-    {
-        if (context.Board.Figures.Find(item => item.Id == figureId) is { Defeated: false, IsWithdrawn: false } figure)
-            Resolve(context, figure, new(ConditionTiming.ActivationEnded) { IsOwnActivation = true });
-    }
-
     internal static string ConditionName(PackageDef package, string id) =>
         package.Conditions.FirstOrDefault(condition => condition.Id == id) is { } definition
             ? ContentName.Display(definition.Name, definition.NameZh) : id;
