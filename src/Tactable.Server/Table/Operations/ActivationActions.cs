@@ -46,18 +46,6 @@ internal sealed partial class BoardActions
         return $"设置 {group.Label} 的激活标记为 {tokens} 个，已用 {group.ActivationsUsed} 个";
     }
 
-    internal IEnumerable<string> ActionDoors(BoardGeometry geometry, FigureView actor, bool ranged)
-    {
-        foreach (var door in DoorObjects.Groups(room, board))
-        {
-            if (board.DoorObjects.GetValueOrDefault(door.Id)?.Health is null || DoorObjects.IsOpen(board, door))
-                continue;
-            var measure = MeasureDoor(geometry, actor, door, ranged);
-            if (ranged ? measure.Los : measure.Distance == 1)
-                yield return door.Id;
-        }
-    }
-
     private string StartActivation()
     {
         if (board.Phase == BoardState.StatusPhase)
