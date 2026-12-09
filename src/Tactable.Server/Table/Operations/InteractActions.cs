@@ -409,7 +409,8 @@ internal sealed partial class BoardActions
         // 剧本入口在同一次检查里处理 interacted、claimed 和领取数。
         story.ClaimSupplyCrate(tokenId, figure.Id, seat);
         // 指挥官能看见剧本日志。牌名只通过英雄的牌区返回。
-        context.Log(ClaimSupply, $"{figure.Label} 领取补给箱");
+        var hero = board.Groups.Single(group => group.Id == figure.GroupId);
+        context.Log(ClaimSupply, $"{hero.Label} 领取补给箱");
     }
 
     private string? TokenInteractionAudience(string id)
