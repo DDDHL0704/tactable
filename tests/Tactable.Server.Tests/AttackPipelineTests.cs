@@ -236,9 +236,10 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task LethalAttackFlipsHeroOrRemovesOtherFigure(bool isHero)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task LethalAttackDropsCarriedTokenAndWoundsOrRemovesFigure(bool isHero, bool alreadyWounded)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -274,7 +275,12 @@ public sealed class AttackPipelineTests
             : await Deploy(heroes, "p2-unit-1", "p2", 3, 1, token);
         if (isHero)
             await heroes.Apply(new { type = "figure.move", figureId = defender.Id, x = 3, y = 1, reason = "布置测试棋子" }, token);
+        if (alreadyWounded)
+            await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, flags = new { wounded = true } }, token);
         await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, conditionsAdd = new[] { "bleed" } }, token);
+        var placed = await heroes.Apply(new { type = "token.place", label = "任务标记", x = 3, y = 2 }, token);
+        var marker = Assert.Single(placed.Tokens, item => item.Label == "任务标记");
+        await heroes.Apply(new { type = "token.pickup", figureId = defender.Id, tokenId = marker.Id }, token);
 
         await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
         await heroes.Apply(new { type = "activation.end" }, token);
@@ -283,10 +289,12 @@ public sealed class AttackPipelineTests
         Assert.True(Assert.Single(settled.Rolls).Applied);
         Assert.Null(settled.PendingDefeat);
         var target = settled.Figures.Single(figure => figure.Id == defender.Id);
+        var remainsOnMap = isHero && !alreadyWounded;
         Assert.Equal(0, target.Damage);
         Assert.Equal(isHero, target.IsWounded);
-        Assert.Equal(!isHero, target.Defeated);
-        if (isHero)
+        Assert.Equal(alreadyWounded, target.IsWithdrawn);
+        Assert.Equal(!remainsOnMap, target.Defeated);
+        if (remainsOnMap)
         {
             Assert.Equal(2, target.Health);
             Assert.Equal(3, target.X);
@@ -299,8 +307,19 @@ public sealed class AttackPipelineTests
         }
         var defeat = Assert.Single(defeats);
         Assert.Equal(defender.Id, defeat.FigureId);
-        Assert.Equal(isHero ? FigureDefeatKind.Wounded : FigureDefeatKind.Defeated, defeat.Kind);
+        var kind = alreadyWounded ? FigureDefeatKind.Withdrawn
+            : isHero ? FigureDefeatKind.Wounded : FigureDefeatKind.Defeated;
+        Assert.Equal(kind, defeat.Kind);
         Assert.Equal(new Cell(3, 1), defeat.TokenDropOrigin);
+        var dropped = Assert.Single(settled.Tokens, item => item.Id == marker.Id);
+        Assert.Equal((3, 1), (dropped.X, dropped.Y));
+        var stored = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);
+        Assert.DoesNotContain(marker.Id, stored.Board.Interaction.Carriers.Keys);
+        Assert.Contains(settled.Log, entry => entry.Seq == settled.Seq && entry.Text.Contains("任务标记 落在"));
+
+        await commander.Apply(new { type = "undo" }, token);
+        var restored = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);
+        Assert.Equal(defender.Id, restored.Board.Interaction.Carriers[marker.Id]);
     }
 
     [Fact]
