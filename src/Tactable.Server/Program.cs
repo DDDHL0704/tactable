@@ -32,6 +32,7 @@ builder.Services.AddSingleton(_ =>
 {
     var hooks = new RuleHooks();
     StatusConfirmation.Register(hooks);
+    BoardActions.RegisterAttack(hooks);
     return hooks;
 });
 builder.Services.AddSingleton<RoomService>();
