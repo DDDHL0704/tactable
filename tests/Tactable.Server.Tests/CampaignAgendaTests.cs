@@ -90,8 +90,8 @@ public sealed class CampaignAgendaTests
 
         var settled = await game.Settle(officer);
         game.Version = settled.CampaignVersion!.Value;
-        await game.Change(game.OfficerHttp, "finish");
         await game.Change(game.HeroHttp, "finish");
+        await game.Change(game.OfficerHttp, "finish");
         var nextId = await game.Open("next");
         await using var restarted = new TactableApp(app.DataPath);
         await using var returned = new TableSession(restarted, game.HeroId);
@@ -145,6 +145,7 @@ public sealed class CampaignAgendaTests
         using var duplicate = await game.Post(game.OfficerHttp, "resolve-agenda", new { ownedCardId = sideId });
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
 
+        await game.Change(game.HeroHttp, "finish");
         var bought = await game.Change(game.OfficerHttp, "buy", new { cardDefId = "forced-agenda" });
         var forcedId = OwnedId(bought, "forced-agenda");
         var queued = await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = forcedId });
@@ -157,7 +158,6 @@ public sealed class CampaignAgendaTests
         forcedId = OwnedId(bought, "forced-agenda");
         await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = forcedId });
         await game.Change(game.OfficerHttp, "finish");
-        await game.Change(game.HeroHttp, "finish");
         using var blocked = await game.TryOpen(game.HeroHttp, "extra");
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 

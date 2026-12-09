@@ -200,7 +200,7 @@ internal sealed record CampaignStoryView(
         {
             SideChoices = story.SideChoices,
             Choice = branch?.View(seat),
-            WaitingFor = branch is not null && branch.Seat != seat ? branch.Seat : null,
+            WaitingFor = campaign.Preparation?.Round?.CurrentSeat ?? (branch?.Seat != seat ? branch?.Seat : null),
             ForcedQueue = story.Forced.Length > 0 ? story.Forced.Select(mission => mission.MissionId).ToArray() : null,
             Epilogue = story.Epilogue ?? lastRoute?.Route?.Epilogue,
             NextKind = campaign.ActiveRoomId is not null ? null : story.Finished ? "epilogue"

@@ -25,7 +25,11 @@ internal sealed record PreparationRound(ShopOffer[] ShopOffers, string[] AgendaO
 {
     public HashSet<string> Finished { get; init; } = [];
     public List<PreparationTrade> Trades { get; init; } = [];
-    public bool InProgress => Finished.Count < 2;
+    public string? CurrentSeat => !Finished.Contains("p2") ? "p2" : !Finished.Contains("p1") ? "p1" : null;
+    public bool InProgress => CurrentSeat is not null;
+
+    public string StatusFor(string seat) =>
+        Finished.Contains(seat) ? "finished" : CurrentSeat == seat ? "inProgress" : "waiting";
 }
 
 internal sealed record ShopOffer(string Tier, string[] CardDefIds);
@@ -76,15 +80,15 @@ internal sealed record PreparationView(bool SetupComplete)
         {
             Status = new()
             {
-                ["p1"] = round.Finished.Contains("p1") ? "finished" : "inProgress",
-                ["p2"] = round.Finished.Contains("p2") ? "finished" : "inProgress"
+                ["p1"] = round.StatusFor("p1"),
+                ["p2"] = round.StatusFor("p2")
             },
             ShopOffers = round.ShopOffers.Select(offer => offer with
             {
                 CardDefIds = offer.CardDefIds.Where(id => !PreparationRules.UnavailableInShop(campaign, id)).ToArray()
             }).ToArray(),
-            AvailableCardIds = round.Finished.Contains(seat) ? [] : PreparationRules.Available(campaign, config, seat)
-                .Select(option => option.CardDefId).Distinct().ToArray()
+            AvailableCardIds = round.CurrentSeat == seat ? PreparationRules.Available(campaign, config, seat)
+                .Select(option => option.CardDefId).Distinct().ToArray() : []
         };
     }
 }
@@ -385,8 +389,8 @@ internal static class PreparationRules
         ?? throw BadRequest("找不到本方持有的卡牌");
 
     private static PreparationRound ActiveRound(Campaign campaign, string seat) =>
-        campaign.Preparation?.Round is { } round && !round.Finished.Contains(seat)
-            ? round : throw Conflict("本方当前不在整备中");
+        campaign.Preparation?.Round is { } round && round.CurrentSeat == seat
+            ? round : throw Conflict("当前还未轮到本方整备，或本方已完成整备");
 
     public static CampaignSides KeepResourceRows(CampaignSides current, CampaignSides requested) => new(
         KeepResourceRows(current.P1, requested.P1), KeepResourceRows(current.P2, requested.P2));

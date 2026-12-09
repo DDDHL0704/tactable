@@ -89,7 +89,7 @@ public sealed class CampaignPreparationTests
     }
 
     [Fact]
-    public async Task SetupRewardsAndIndependentTradesPersistAndKeepAgendaPrivate()
+    public async Task SetupRewardsAndOrderedTradesPersistAndKeepAgendaPrivate()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -163,28 +163,21 @@ public sealed class CampaignPreparationTests
         using var restored = restarted.CreateClient();
         restored.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
         var officerAfter = (await restored.GetFromJsonAsync<JsonObject>(path, token))!;
-        Assert.Contains("secret-agenda", officerAfter["preparation"]!["availableCardIds"]!.ToJsonString());
+        Assert.Equal("p2", (string?)heroAfter["story"]!["waitingFor"]);
+        Assert.Equal("p2", (string?)officerAfter["story"]!["waitingFor"]);
+        Assert.Equal("waiting", (string?)officerAfter["preparation"]!["status"]!["p1"]);
+        Assert.Empty(officerAfter["preparation"]!["availableCardIds"]!.AsArray());
         Assert.True(JsonNode.DeepEquals(heroAfter["preparation"]!["shopOffers"], officerAfter["preparation"]!["shopOffers"]));
+        using var outOfTurn = await Attempt(officerHttp, "finish", new { version });
+        Assert.Equal(HttpStatusCode.Conflict, outOfTurn.StatusCode);
 
         var staleVersion = version;
-        var purchase = await Change(officerHttp, "buy", new { version, cardDefId = "secret-agenda" });
-        Assert.Equal(2, Balance(purchase, "p1", "influence"));
-        using var staleBuy = await Attempt(heroHttp, "buy", new { version = staleVersion, cardDefId = "shop-item", heroId = "scout" });
-        Assert.Equal(HttpStatusCode.Conflict, staleBuy.StatusCode);
-        var conflict = await staleBuy.Content.ReadFromJsonAsync<JsonObject>(token);
-        Assert.Equal("campaign_version_conflict", (string?)conflict!["code"]);
-        Assert.DoesNotContain("secret-agenda", conflict.ToJsonString());
-        Assert.DoesNotContain("保密巡查", conflict.ToJsonString());
-
         var purchased = await Change(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" });
         Assert.Equal(35, Balance(purchased, "p2", "credits"));
         var itemId = (string)purchased["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == "shop-item")!["id"]!;
         var sold = await Change(heroHttp, "sell", new { version, ownedCardId = itemId });
         Assert.Equal(60, Balance(sold, "p2", "credits"));
 
-        var undoOfficer = await Change(officerHttp, "undo", new { version });
-        Assert.Equal(4, Balance(undoOfficer, "p1", "influence"));
-        Assert.Equal(60, Balance(undoOfficer, "p2", "credits"));
         var afterSellUndo = await Change(heroHttp, "undo", new { version });
         Assert.Equal(35, Balance(afterSellUndo, "p2", "credits"));
         Assert.Contains(afterSellUndo["ownedCards"]!.AsArray(), card => (string?)card!["id"] == itemId);
@@ -197,6 +190,22 @@ public sealed class CampaignPreparationTests
         var finished = await Change(heroHttp, "finish", new { version });
         Assert.Equal("finished", (string?)finished["preparation"]!["status"]!["p2"]);
         Assert.Equal("inProgress", (string?)finished["preparation"]!["status"]!["p1"]);
+        Assert.Equal("p1", (string?)finished["story"]!["waitingFor"]);
+        Assert.DoesNotContain("secret-agenda", finished.ToJsonString());
+        using var stillBlocked = await Open("next");
+        Assert.Equal(HttpStatusCode.Conflict, stillBlocked.StatusCode);
+
+        var purchase = await Change(officerHttp, "buy", new { version, cardDefId = "secret-agenda" });
+        Assert.Equal(2, Balance(purchase, "p1", "influence"));
+        using var staleBuy = await Attempt(heroHttp, "buy", new { version = staleVersion, cardDefId = "shop-item", heroId = "scout" });
+        Assert.Equal(HttpStatusCode.Conflict, staleBuy.StatusCode);
+        var conflict = await staleBuy.Content.ReadFromJsonAsync<JsonObject>(token);
+        Assert.Equal("campaign_version_conflict", (string?)conflict!["code"]);
+        Assert.DoesNotContain("secret-agenda", conflict.ToJsonString());
+        Assert.DoesNotContain("保密巡查", conflict.ToJsonString());
+        var undoOfficer = await Change(officerHttp, "undo", new { version });
+        Assert.Equal(4, Balance(undoOfficer, "p1", "influence"));
+        Assert.Equal(85, Balance(undoOfficer, "p2", "credits"));
         var completed = await Change(officerHttp, "finish", new { version });
         Assert.Null(completed["preparation"]!["status"]);
         using var next = await Open("next");
