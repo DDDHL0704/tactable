@@ -120,8 +120,9 @@ internal sealed record CampaignStory(
         var lastRoute = resolved.StepId is null ? LastRoute(history) : null;
         var terminal = resolved.NextStepId is null;
         var finished = terminal && resolved.Forced.Length == 0;
-        var winner = resolved.CampaignWinner ?? (terminal
-            ? lastRoute?.Route?.CampaignWinner ?? lastRoute?.Task.Winner ?? resolved.Winner : null);
+        var winner = resolved.CampaignWinner ?? PendingWinner;
+        if (winner is null && terminal)
+            winner = lastRoute is { } original ? original.Route?.CampaignWinner ?? original.Task.Winner : resolved.Winner;
         var epilogue = terminal ? resolved.Epilogue ?? PendingEpilogue ?? lastRoute?.Route?.Epilogue : null;
         return this with
         {
