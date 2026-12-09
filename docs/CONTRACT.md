@@ -150,6 +150,7 @@
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
+- 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
@@ -194,6 +195,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `token.move` | `tokenId, x, y` | |
 | `token.flip` | `tokenId` | |
 | `token.remove` | `tokenId` | |
+| `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
 | `door.toggle` | `edgeId` | 开关门 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
@@ -244,16 +246,16 @@ type TableView = {
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
   activation?: { groupId: string; seat: Seat; actionsLeft: number } | null;
   groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
-            activationTokens: number; activationsUsed: number; figureIds: string[] }[];
+            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
              x: number | null; y: number | null; w: number; h: number;
              health?: number; damage: number; strain: number; conditions: string[];
              flags: Record<string, boolean>; defeated: boolean }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
-            x: number; y: number; faceUp: boolean; owner: Seat | null }[];
+            x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" }[];
   zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
            name: string; visibility: "none" | "owner" | "all"; count: number;
-           cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean }[] }[];
+           cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true }[] }[];
   trackers: { id: string; name: string; owner: Seat | null; value: number }[];
   rolls: Roll[];                           // 最近 20 次
   log: { seq: number; at: string; seat: Seat | null; text: string; undone: boolean }[];  // 最近 200 条
@@ -714,6 +716,7 @@ type StoryPreparation = {
   startingBalances: { heroXp: number; commanderXp: number; credits: number; influence: number };
   startingAwards?: { heroCount: number; eachHeroCardIds: string[] }[];
   sideDeck?: StorySideDeck;
+  supply?: { cardIds: string[]; creditsPerCrate: number };
 };
 type OwnedCard = {
   id: string; cardDefId: string;
@@ -760,6 +763,15 @@ type OwnedCard = {
 - 拥有的职业牌、装备、奖励、公开议程和已启用的任务公开。未翻牌库、议程候选、未打出的秘密议程按《规则参考手册》第 4、13–14 页过滤。对另一方和观战者省略秘密牌条目及其交易明细。保存的牌和历史按同一规则投影，包括存档详情、任务前后快照、奖励预填、冲突响应和日志。双方仍可看到公开的总余额。普通内容目录可以显示卡定义，抽取和持有状态由存档和房间按座位提供。
 - 每次开启任务用存档持有牌初始化桌面。英雄职业牌、装备和可摆放的奖励进该英雄的公开场上区（`id: "p2-hero-" + heroId`），团队牌进英雄方公开区。指挥官方职业牌、公开奖励及持续议程进己方公开区，秘密议程进 `visibility: "owner"` 的己方手牌。已启用的任务型议程随任务候选显示。与部署选择相关的奖励仅供选用。依据《入门规则书》第 10–11、13–14 页、《规则参考手册》第 4、13、18 页。
 - 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。桌面与跨关状态同批写入并按可见性记日志。普通卡区操作只改当局，持有的秘密议程要进公开区时使用上述揭示操作。公开议程时记「公开议程」和牌名，移出时记「移除议程」和牌名。撤销移出会恢复桌面和持有记录，已公开的议程保持公开。强制任务牌在对应任务结算后移出，持续和支线任务牌按牌面由玩家处理。已确认的任务随流程保留，撤销本轮购买时才一并撤销任务登记。其他卡的桌面操作沿用原接口和结算。
+
+#### 补给箱和补给牌
+
+- 启用整备的书可在 `preparation.supply` 配置补给牌堆，随故事书固定在存档中，通过 ZIP 更新。`cardIds` 按实体牌份数列定义 ID，同一 ID 可写多次。`creditsPerCrate` 是每箱团队信用点，为非负整数。补给牌用英雄方或不限阵营的卡定义，与同一本书的可购牌分开。
+- 开任务时洗好整副补给牌。桌面用 `id: "supply-deck"`、`kind: "deck"`、`owner: null`、`visibility: "none"` 表示公开的牌堆位置和张数。抽牌前对所有人隐藏牌的身份与顺序，普通加牌、抽牌和移动操作不能操作此区。已登记的英雄组带 `heroId`。可见的补给箱带 `kind: "crate"`，暗面箱子的颜色和定义仍按剧情可见性返回。
+- `Do({type: "token.claimSupply", tokenId, figureId})` 仅接受 `p2` 用本方在场的已登记英雄领取可见的通用补给箱。互动距离和行动时机由玩家判断。一次操作移走箱子，把堆顶一张牌正面放进该英雄的公开场上区 `p2-hero-<heroId>`，增加领取数并公开记录英雄名和抽到的牌。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
+- 领取的牌实例带 `supply: true`。英雄方可按牌面使用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。补给牌不能转交，且只在本任务使用。确认结算时用原配置收回并洗匀整副牌，含本局已经用掉的牌。
+- 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。默认金额为领取数乘每箱金额，包含零箱的情况。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
+- 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。
 
 #### 支线牌堆
 

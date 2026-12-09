@@ -1,0 +1,49 @@
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table;
+
+internal static class CampaignSupply
+{
+    public const string ZoneId = "supply-deck";
+
+    public static bool IsCrate(PackageDef package, TokenView token) =>
+        package.Tokens.Any(def => def.Id == token.DefId && def.Kind == "crate");
+
+    public static void Initialize(BoardState board, PreparationSupply? supply)
+    {
+        if (supply is not null)
+            board.Zones.Add(CreateDeck(supply));
+    }
+
+    public static CardView Draw(BoardState board, string heroId)
+    {
+        var deck = board.Zones.Find(zone => zone.Id == ZoneId) ?? throw new OperationError("此任务未配置补给牌堆");
+        if (deck.Cards.Count == 0)
+            throw new OperationError("补给牌已抽完");
+        var card = deck.Cards[0] with { FaceUp = true };
+        var target = board.Zones.Single(zone => zone.Id == $"p2-hero-{heroId}");
+        deck.Cards.RemoveAt(0);
+        target.Cards.Add(card);
+        return card;
+    }
+
+    public static BoardState Collect(BoardState board, PreparationSupply supply)
+    {
+        if (!board.Zones.Any(zone => zone.Id == ZoneId))
+            return board;
+        // 按配置收回整副牌，包含本局已弃置或从桌面移除的牌。
+        var zones = board.Zones.Select(zone => zone.Id == ZoneId ? CreateDeck(supply)
+            : zone.Cards.Any(card => card.Supply == true)
+                ? zone with { Cards = zone.Cards.Where(card => card.Supply != true).ToList() }
+                : zone).ToList();
+        return board with { Zones = zones };
+    }
+
+    private static ZoneState CreateDeck(PreparationSupply supply)
+    {
+        var cards = supply.CardIds.Select(id => new CardView(RoomState.NewId(), id, false, false) { Supply = true }).ToArray();
+        Random.Shared.Shuffle(cards);
+        return new(ZoneId, null, "deck", "补给牌堆", "none", [.. cards]);
+    }
+}

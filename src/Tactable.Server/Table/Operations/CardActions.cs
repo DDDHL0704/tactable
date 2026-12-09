@@ -34,6 +34,8 @@ internal sealed partial class BoardActions
             throw new OperationError("抽牌区域或张数无效");
 
         var drawn = from.Cards.GetRange(0, count);
+        if (drawn.Any(card => card.Supply == true))
+            throw new OperationError("补给牌只能由领取的英雄使用或弃置");
         foreach (var card in drawn)
             ValidateSecretDestination(card, to);
         from.Cards.RemoveRange(0, count);
@@ -45,9 +47,11 @@ internal sealed partial class BoardActions
     {
         var (from, index, card) = Card();
         var to = Zone("toZoneId");
+        if (card.Supply == true && (seat != "p2" || to.Id != "p2-discard"))
+            throw new OperationError("补给牌只能由领取的英雄弃置");
         ValidateSecretDestination(card, to);
         from.Cards.RemoveAt(index);
-        var moved = card with { FaceUp = input.OptionalBool("faceUp") ?? to.Visibility == "all" };
+        var moved = card with { FaceUp = card.Supply == true || (input.OptionalBool("faceUp") ?? to.Visibility == "all") };
         to.Cards.Insert(input.OptionalBool("toTop") == true ? 0 : to.Cards.Count, moved);
         var label = PublicCardName(to, moved) ?? "1 张牌";
         return $"从 {from.Name} 移动 {label} 到 {to.Name}";
@@ -100,7 +104,7 @@ internal sealed partial class BoardActions
             if (zone.Visibility == "none" || (zone.Visibility == "owner" && zone.Owner != seat))
                 break;
             var card = zone.Cards[index];
-            if (card.SecretOwner is { } secretOwner && secretOwner != seat)
+            if (card.SecretOwner is { } secretOwner && secretOwner != seat || card.Supply == true && seat != "p2")
                 break;
             CardAudience = card.SecretOwner;
             return (zone, index, card);
