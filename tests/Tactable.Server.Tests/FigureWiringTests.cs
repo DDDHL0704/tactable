@@ -72,6 +72,48 @@ public sealed class FigureWiringTests
     }
 
     [Fact]
+    public async Task DiscardingBleedingAndRestingEachSpendAnAction()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var definition = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        definition["strain"] = 4;
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var player = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, player.PlayerId, token);
+        var table = await player.Connect(roomId, "巡线员", token);
+        var figure = table.Figures.First(item => item.Owner == "p2");
+        var figureId = figure.Id;
+        await player.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
+        await player.Apply(new { type = "figure.adjust", figureId, strain = 1, damage = 2, conditionsAdd = new[] { "bleed", "stun" } }, token);
+        var begin = await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
+        var rejected = await player.Do(new { type = "figure.conditionDiscard", figureId, conditionId = "focus" }, token);
+        Assert.False(rejected.Ok);
+        Assert.Equal("这个状态不能用特殊行动弃置", rejected.Error);
+
+        var discarded = await player.Apply(new { type = "figure.conditionDiscard", figureId, conditionId = "bleed" }, token);
+        Assert.Equal(begin.Action.ActionsLeft - 1, discarded.Action.ActionsLeft);
+        var ready = discarded.Figures.Single(item => item.Id == figureId);
+        Assert.Equal("stun", Assert.Single(ready.Conditions));
+        Assert.Equal(1, ready.Strain);
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(begin.Action.ActionsLeft, undone.Action.ActionsLeft);
+        Assert.Contains("bleed", undone.Figures.Single(item => item.Id == figureId).Conditions);
+        var rested = await player.Apply(new { type = "figure.rest", figureId }, token);
+        var afterRest = rested.Figures.Single(item => item.Id == figureId);
+        Assert.Equal(begin.Action.ActionsLeft - 1, rested.Action.ActionsLeft);
+        Assert.Equal(0, afterRest.Damage);
+        Assert.Equal(1, afterRest.Strain);
+        Assert.Contains(rested.Log, entry => entry.Seq == rested.Seq && entry.Text.Contains("因流血承受 1 点疲劳"));
+    }
+
+    [Fact]
     public async Task RuleDamageWoundsAndWithdrawsWithTheOriginalCellAndAnActivationEvent()
     {
         await using var app = new TactableApp();
