@@ -29,7 +29,7 @@ export const fixturePackage: ContentPackage = {
   units: [
     { id: "u-assault", name: "突击兵", side: "p1", figures: 3, size: { w: 1, h: 1 }, health: 4, speed: 4,
       defense: ["def-armor"], attack: { type: "ranged", dice: ["atk-precise", "atk-heavy"] },
-      surges: [{ cost: 1, damage: 1 }, { cost: 1, pierce: 1 }], cost: 6 },
+      surges: [{ cost: 1, damage: 1 }, { cost: 1, pierce: 1 }], cost: 6, reinforceCost: 2 },
     { id: "u-heavy", name: "重装兵", side: "p1", figures: 1, size: { w: 1, h: 1 }, health: 9, speed: 3,
       defense: ["def-armor"], attack: { type: "melee", dice: ["atk-heavy", "atk-heavy"] },
       surges: [{ cost: 1, pierce: 2 }, { cost: 1, text: "附加眩晕" }], cost: 8 },
@@ -181,11 +181,17 @@ export const fixtureCampaignView: TableView = {
     { id: "threat-level", name: "威胁等级", owner: "p1", value: 2 },
   ],
   // 巡逻兵是英雄（heroId），伤害 8/10，再挨一下就要确认负伤；负伤后再满伤就退出，个人牌停用。
+  // 状态阶段的部署和增援（#106）：重装兵 2 组整组在备战区，可部署；突击兵 3 号被击败，可增援。
   groups: [
     ...fixtureView.groups,
     { id: "g5", owner: "p2", unitDefId: "u-ranger", label: "巡逻兵", activated: false, activationTokens: 2, activationsUsed: 0, figureIds: ["f9"], heroId: "h2" },
+    { id: "g6", owner: "p1", unitDefId: "u-heavy", label: "重装兵", activated: false, activationTokens: 1, activationsUsed: 0, figureIds: ["f10"] },
   ],
-  figures: [...fixtureView.figures, fig("f9", "g5", "p2", "u-ranger", "1", 12, 8, 8)],
+  figures: [
+    ...fixtureView.figures.map((f) => (f.id === "f3" ? { ...f, defeated: true } : f)),
+    fig("f9", "g5", "p2", "u-ranger", "1", 12, 8, 8),
+    fig("f10", "g6", "p1", "u-heavy", "2", null, null),
+  ],
   zones: [
     ...fixtureView.zones,
     { id: "p2-hero-h2", owner: "p2", kind: "play", name: "巡逻兵", visibility: "all", count: 1, cards: [{ id: "c7", defId: "c-scope", faceUp: true, exhausted: false, heroId: "h2" }] },
@@ -198,10 +204,34 @@ function pendingOf(v: TableView): TableView["pendingDefeat"] {
   return f ? { figureId: f.id } : null;
 }
 
-/** 本地样例里的操作，做完顺带更新满伤提示。 */
+/** 本地样例：状态阶段 p1 能部署的组（整组在备战区）和能增援的组（有增援费、还有棋子在场、有被击败的）。 */
+function statusDeploymentOf(v: TableView): TableView["statusDeployment"] {
+  if (v.mode !== "campaign" || v.phase !== "status" || v.you !== "p1") return undefined;
+  const figs = (g: TableView["groups"][number]) => g.figureIds.map((id) => v.figures.find((f) => f.id === id)!).filter(Boolean);
+  const unit = (g: TableView["groups"][number]) => fixturePackage.units.find((u) => u.id === g.unitDefId);
+  const mine = v.groups.filter((g) => g.owner === "p1" && !g.heroId);
+  return {
+    deployableGroupIds: mine.filter((g) => figs(g).every((f) => f.x === null && !f.defeated)).map((g) => g.id),
+    reinforceableGroupIds: mine.filter((g) => unit(g)?.reinforceCost != null && figs(g).some((f) => f.x !== null && !f.defeated) && figs(g).some((f) => f.defeated)).map((g) => g.id),
+  };
+}
+
+/** 本地样例的自动摆放：从左上角起找空地面格（不按部署区，只为看界面）。 */
+function freeCells(v: TableView, n: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (let y = 0; y < v.map.height && out.length < n; y++)
+    for (let x = 0; x < v.map.width && out.length < n; x++)
+      if (v.map.terrain[y]?.[x] === "." && !v.figures.some((f) => f.x === x && f.y === y && !f.defeated)) out.push({ x, y });
+  return out;
+}
+
+/** 本地样例里的操作，做完顺带更新满伤提示和状态阶段的部署候选。 */
 export function applyFixtureOp(view: TableView, op: Op): { view: TableView; result: Result } {
   const r = applyOp(view, op);
-  if (r.result.ok) r.view.pendingDefeat = pendingOf(r.view);
+  if (r.result.ok) {
+    r.view.pendingDefeat = pendingOf(r.view);
+    r.view.statusDeployment = statusDeploymentOf(r.view);
+  }
   return r;
 }
 
@@ -456,6 +486,30 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       f.strain -= cleared;
       f.damage = Math.max(0, f.damage - (endurance - cleared));
       log(`${f.label} 休息（花费 1 个行动）`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "status.deploy":
+    case "status.reinforce": {
+      const g = v.groups.find((x) => x.id === op.groupId);
+      const unit = g && fixturePackage.units.find((u) => u.id === g.unitDefId);
+      const threat = v.trackers.find((t) => t.id === "threat");
+      if (!g || !unit || !threat || v.phase !== "status" || v.you !== "p1") return { view, result: { ok: false, error: "现在不能部署或增援" } };
+      const deploy = op.type === "status.deploy";
+      const cost = deploy ? unit.cost : unit.reinforceCost;
+      if (cost == null) return { view, result: { ok: false, error: "这个单位不能增援" } };
+      if (cost > threat.value) return { view, result: { ok: false, error: `威胁不够：要 ${cost}，剩 ${threat.value}` } };
+      const targets = deploy ? g.figureIds.map((id) => figure(id)!) : [g.figureIds.map((id) => figure(id)!).find((f) => f.defeated)!];
+      const given = deploy ? (op.cells as { x: number; y: number }[] | undefined) : op.cell ? [op.cell as { x: number; y: number }] : undefined;
+      const cells = given ?? freeCells(v, targets.length);
+      targets.forEach((f, i) => {
+        f.x = cells[i]?.x ?? null;
+        f.y = cells[i]?.y ?? null;
+        f.defeated = false;
+        f.damage = 0;
+        f.conditions = [];
+      });
+      threat.value -= cost;
+      log(`${deploy ? "部署" : "增援"} ${g.label}，花 ${cost} 威胁`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "activationTurn.set": {
