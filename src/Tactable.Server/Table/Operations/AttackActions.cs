@@ -40,9 +40,9 @@ internal sealed partial class BoardActions
     internal static void RegisterAttack(RuleHooks hooks)
     {
         // 流水线在同一时点的房间和座位效果运行后继续。待选会自动暂停剩余队列。
-        hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.P2, int.MaxValue, "attack.pipeline.prepare",
+        hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.prepare",
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
-        hooks.Register(RuleTiming.AttackRoll, RuleHookScope.P2, int.MaxValue, "attack.pipeline.resolve",
+        hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
         hooks.RegisterChoice(AttackTargetChoice, (rules, option, _) =>
         {
