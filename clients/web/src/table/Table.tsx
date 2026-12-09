@@ -27,7 +27,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type Storybook } from "../campaign/story";
-import { canActivate, groupOnMap, hasActivations, maxHealth, nextFigures, perFigure, tokensOf, usedOf } from "./activation";
+import { canActivate, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, usedOf } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
@@ -552,9 +552,18 @@ function TopBar(p: {
             撤销
           </button>
           {p.onSettle && <button onClick={p.onSettle}>结算任务</button>}
-          <button className="primary" title="这一回合打完了：回合数加一，所有部署组变回未激活" onClick={() => void p.run({ type: "round.end" })}>
-            结束回合
-          </button>
+          {/* 战役分阶段：激活阶段打完进入状态阶段，指挥官方部署和增援后才换轮；状态阶段里不再给这个按钮。 */}
+          {view.mode === "campaign" && view.phase ? (
+            view.phase === "activation" && (
+              <button className="primary" title="激活阶段打完了：进入状态阶段，指挥官方部署和增援后换下一轮" onClick={() => void p.run({ type: "round.end" })}>
+                进入状态阶段
+              </button>
+            )
+          ) : (
+            <button className="primary" title="这一回合打完了：回合数加一，所有部署组变回未激活" onClick={() => void p.run({ type: "round.end" })}>
+              结束回合
+            </button>
+          )}
         </>
       )}
     </header>
@@ -592,11 +601,28 @@ function StatusHud({ view, book, units, run }: { view: TableView; book: Storyboo
   // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调，也放这里。
   const trackers = view.trackers.filter((t) => (view.mode === "campaign" && (t.id === "threat" || t.id === "threat-level")) || (t.owner === null && !PRESET_TRACKERS.has(t.id)));
   const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
+  // 战役分阶段（旧服务器没有 phase 就不显示）。状态阶段里指挥官方确认部署和增援完成才换轮；任务已有结局就不再给确认。
+  const phased = view.mode === "campaign" && view.phase !== undefined;
+  const status = inStatusPhase(view);
+  const ended = Boolean(view.story?.result);
+  const endLabel = phased ? "进入状态阶段" : "结束回合";
   return (
     <div className="status-hud">
       <span className="hud-round">
         第 <b>{view.round}</b> 回合
       </span>
+      {phased && !status && <span className="hud-phase">激活阶段</span>}
+      {status &&
+        (view.you === "p1" && !ended ? (
+          <span className="hud-phase status p1">
+            状态阶段：{name("p1")}部署和增援
+            <button className="primary hud-end" title="部署和增援做完了：结算这一轮的轮末效果，进入下一轮" onClick={() => void run({ type: "round.statusDone" })}>
+              部署和增援完成
+            </button>
+          </span>
+        ) : (
+          <span className="hud-phase status p1">状态阶段{ended ? "" : `：等${name("p1")}部署和增援`}</span>
+        ))}
       <span className="hud-init">
         先手
         {canSwap ? (
@@ -610,7 +636,7 @@ function StatusHud({ view, book, units, run }: { view: TableView; book: Storyboo
       {view.activation ? (
         <ActivationStatus view={view} units={units} run={run} />
       ) : (
-        anyOnMap && (turn ? <span className={`hud-turn ${turn}`}>轮到{name(turn)}激活</span> : <span className="hud-turn done">都激活过了，可以结束回合</span>)
+        !status && anyOnMap && (turn ? <span className={`hud-turn ${turn}`}>轮到{name(turn)}激活</span> : <span className="hud-turn done">都激活过了，可以{endLabel}</span>)
       )}
       {trackers.map((t) => (
         <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
@@ -650,6 +676,9 @@ function StatusHud({ view, book, units, run }: { view: TableView; book: Storyboo
  * 正在激活的一组：名字、剩几个行动，两个行动点（实心是还能用的）。激活的一方点实心用掉一个、点空心退回一个，
  * 做完点“结束激活”用掉这一组的一个标记。对方只看。
  */
+/** 战役英雄（有耐力的义军棋子）才能支付、恢复疲劳和休息；服务器同样按这个判断。 */
+const campaignHero = (view: TableView, f: Figure, unit: UnitDef | undefined) => view.mode === "campaign" && f.owner === "p2" && unit?.strain != null;
+
 function ActivationStatus({ view, units, run }: { view: TableView; units: Map<string, UnitDef>; run: Run }) {
   const act = view.activation!;
   const group = view.groups.find((g) => g.id === act.groupId);
@@ -697,6 +726,11 @@ function ActivationStatus({ view, units, run }: { view: TableView; units: Map<st
           );
         })}
       </span>
+      {mine && current && act.actionsLeft > 0 && campaignHero(view, current, units.get(current.unitDefId)) && (
+        <button className="hud-end" title="花 1 个行动休息：按耐力恢复疲劳，多出来的治伤" onClick={() => void run({ type: "figure.rest", figureId: current.id })}>
+          休息
+        </button>
+      )}
       {mine && nexts.length > 0 && (
         <button
           className="primary hud-end"
@@ -942,7 +976,7 @@ function UnitCard(p: {
   const used = usedOf(g);
   const activating = view.activation?.groupId === g.id;
   // 服务器支持激活标记时才给“开始激活”；同一时间只能有一组在激活。
-  const canStart = p.mine && hasActivations(view) && !view.activation && canActivate(view, g);
+  const canStart = p.mine && hasActivations(view) && !view.activation && !inStatusPhase(view) && canActivate(view, g);
   // 补偿后的生命上限按棋子发；一组的棋子上限相同，取第一个。
   const first = view.figures.find((f) => f.id === g.figureIds[0]);
   // 按棋子记行动时：正在行动的、这次已行动完的棋子各有标记；还没轮到的，自己点一下就换它行动。
@@ -1252,13 +1286,16 @@ function Inspector(p: {
   // 自己的棋子：可以从这里开始激活它这一组，也能改这一组的激活标记数（1～3，规则或卡牌给了额外激活时用）。
   const group = view.groups.find((g) => g.id === figure.groupId);
   const own = view.you === figure.owner && hasActivations(view) && group;
-  const canStart = own && !view.activation && canActivate(view, group);
+  const canStart = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
   // 自己这一组正在激活、这个棋子还没轮到：可以换它行动。
   const canSwitch = own && nextFigures(view).some((f) => f.id === figure.id);
   const tokens = group ? tokensOf(group) : 1;
   const setTokens = (n: number) => group && void p.run({ type: "group.setActivationTokens", groupId: group.id, tokens: n });
   // 有耐力的是英雄：疲劳从 0 累积到耐力（术语照 ia 术语表），另能登记负伤、退出任务（剧本条件读这两个标记）。
   const endurance = unit?.strain ?? null;
+  const hero = campaignHero(view, figure, unit);
+  const [strainN, setStrainN] = useState(1);
+  const strain = (mode: "pay" | "suffer" | "recover") => void p.run({ type: "figure.strain", figureId: figure.id, amount: strainN, mode });
   const wounded = Boolean(figure.flags.wounded);
   const withdrawn = Boolean(figure.flags.withdrawn);
   const unitPeek = useUnitPeek();
@@ -1306,6 +1343,30 @@ function Inspector(p: {
           </div>
         )}
 
+        {unit && view.you !== null && (
+          <div className="strain-ops">
+            <button className="step" title="少 1 点" disabled={strainN <= 1} onClick={() => setStrainN(strainN - 1)}>
+              −
+            </button>
+            <b>{strainN}</b>
+            <button className="step" title="多 1 点" disabled={strainN >= 9} onClick={() => setStrainN(strainN + 1)}>
+              +
+            </button>
+            {hero && endurance !== null && (
+              <button title="为能力付出疲劳，不能超过耐力" disabled={strainN > endurance - figure.strain} onClick={() => strain("pay")}>
+                支付疲劳
+              </button>
+            )}
+            <button title={hero ? "受到疲劳，超出耐力的部分变成伤害" : "受到疲劳，这个棋子没有耐力，全部变成伤害"} onClick={() => strain("suffer")}>
+              承受疲劳
+            </button>
+            {hero && (
+              <button title="先清疲劳，多出来的治伤" disabled={figure.strain === 0 && figure.damage === 0} onClick={() => strain("recover")}>
+                恢复疲劳
+              </button>
+            )}
+          </div>
+        )}
         {unit && <UnitStats unit={unit} pkg={pkg} health={false} />}
         {own && (
           <div className="act-tokens" title="这一组每回合能激活几次">
