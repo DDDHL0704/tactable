@@ -153,6 +153,7 @@
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
+- 可携带的任务标记定义填 `tokens[].kind: "objective"`。标记实例的携带关系保存在房间里。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
@@ -326,7 +327,10 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `token.move` | `tokenId, x, y` | |
 | `token.flip` | `tokenId` | |
 | `token.remove` | `tokenId` | |
+| `interact` | `figureId, target?: {kind: "door" \| "token", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
+| `token.pickup` | `tokenId, figureId` | 用一次互动行动拾取同格或相邻的任务标记 |
+| `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
 | `door.toggle` | `edgeId` | 开关门 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
@@ -334,6 +338,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `card.move` | `cardId, toZoneId, faceUp?, toTop?` | 打出、弃牌、放回 |
 | `card.shuffle` | `zoneId` | 洗牌 |
 | `card.setExhausted` | `cardId, exhausted` | 横置 |
+| `card.exhaust` | `cardId, forTask?` | 耗用一张可用的牌。缺省横置，填 `forTask: true` 则本任务内保持耗用。这个操作不扣行动 |
 | `dice.roll` | `dice: [dieId], label?` | 自由掷骰 |
 | `attack.declare` | `attackerFigureId, target?: {kind, id}` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标 |
 | `attack.roll` | `attackerFigureId, targetFigureId, attackDice, defenseDice` | 攻防同时掷，附带当时的测量结果 |
@@ -423,10 +428,12 @@ type TableView = {
              health?: number; damage: number; strain: number; conditions: string[];
              flags: Record<string, boolean>; defeated: boolean }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
-            x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" }[];
+            x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" | "objective";
+            carrierFigureId?: string }[];
   zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
            name: string; visibility: "none" | "owner" | "all"; count: number; disabled?: boolean;
-           cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true; disabled?: boolean }[] }[];
+           cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true;
+                    exhaustedForTask?: true; fallback?: "manual"; disabled?: boolean }[] }[];
   trackers: { id: string; name: string; owner: Seat | null; value: number }[];
   rolls: Roll[];                           // 最近 20 次
   log: { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean }[];  // 最近 200 条
@@ -456,11 +463,11 @@ type ChoiceView = {
   options?: { id: string; label: string }[];
 };
 type Roll = {
-  id: string; seq: number; seat: Seat; kind: "free" | "attack"; label: string | null;
+  id: string; seq: number; seat: Seat; kind: "free" | "attack" | "test"; label: string | null;
   attackerFigureId: string | null; targetFigureId: string | null;
   automatic?: boolean; targetCell?: { x: number; y: number }; seed?: string;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
-  dice: { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean; rerollCount: 0 | 1 }[];
+  dice: { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount: 0 | 1 }[];
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[] };
   tally: { damage: number; surge: number; accuracy: number; block: number; evade: number; dodge: number;
            netSurge: number; netDamage: number; hit: boolean | null } | null;
@@ -483,6 +490,8 @@ type Roll = {
 - `visibility: "none"`（牌库）：双方都只看到张数，`cards[].defId` 为 null。
 - `visibility: "owner"`（手牌）：自己看得到 `defId`，对方看到的是 null。
 - `visibility: "all"`：都看得到。
+
+任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask` 与 `fallback` 只随该座位可见的牌返回。检定的骰面和结果日志只发给操作方。
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
 
@@ -1024,8 +1033,8 @@ type OwnedCard = {
 
 - 启用整备的书可在 `preparation.supply` 配置补给牌堆，随故事书固定在存档中，通过 ZIP 更新。`cardIds` 按实体牌份数列定义 ID，同一 ID 可写多次。`creditsPerCrate` 是每箱团队信用点，为非负整数。补给牌用英雄方或不限阵营的卡定义，与同一本书的可购牌分开。
 - 开任务时洗好整副补给牌。桌面用 `id: "supply-deck"`、`kind: "deck"`、`owner: null`、`visibility: "none"` 表示公开的牌堆位置和张数。抽牌前对所有人隐藏牌的身份与顺序，普通加牌、抽牌和移动操作不能操作此区。已登记的英雄组带 `heroId`。可见的补给箱带 `kind: "crate"`，暗面箱子的颜色和定义仍按剧情可见性返回。
-- `Do({type: "token.claimSupply", tokenId, figureId})` 仅接受 `p2` 用本方在场的已登记英雄领取可见的通用补给箱。互动距离和行动时机由玩家判断。一次操作移走箱子，把堆顶一张牌正面放进该英雄的公开场上区 `p2-hero-<heroId>`，增加领取数并公开记录英雄名和抽到的牌。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
-- 领取的牌实例带 `supply: true`。英雄方可按牌面使用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。补给牌不能转交，且只在本任务使用。确认结算时用原配置收回并洗匀整副牌，含本局已经用掉的牌。
+- `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。牌实例和牌名日志只发给 `p2`。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
+- 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。补给牌不能转交，且只在本任务使用。确认结算时用原配置收回并洗匀整副牌，含本局已经用掉的牌。
 - 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。默认金额为领取数乘每箱金额，包含零箱的情况。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
 - 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。
 
