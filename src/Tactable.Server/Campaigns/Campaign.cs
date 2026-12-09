@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Campaigns;
 
@@ -67,6 +68,8 @@ internal sealed record CampaignTask(
     public string? NextStepId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RewardPreview? RewardPreview { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryText? Epilogue { get; init; }
 
 }
 

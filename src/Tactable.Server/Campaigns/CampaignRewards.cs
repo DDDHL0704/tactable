@@ -187,8 +187,8 @@ internal static class CampaignRewards
         {
             var label = resource.Resource switch
             {
-                "xp" => "经验",
-                "credits" => "资金",
+                "xp" => "经验值",
+                "credits" => "信用点",
                 "influence" => "影响力",
                 _ => resource.Resource
             };

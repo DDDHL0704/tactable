@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Tests;
 
@@ -18,29 +22,31 @@ public sealed class StorySettlementTests
         book["missions"] = JsonNode.Parse("""
             [{"id":"first","scenarioId":"supplies","kind":"intro"},
              {"id":"forced","scenarioId":"supplies","kind":"forced"},
+             {"id":"last-forced","scenarioId":"supplies","kind":"forced"},
              {"id":"side-a","scenarioId":"supplies","kind":"side"},
              {"id":"side-b","scenarioId":"supplies","kind":"side"},
              {"id":"last","scenarioId":"supplies","kind":"finale"}]
             """);
         book["opening"] = JsonNode.Parse("""
-            {"text":{"text":"集合"},"rewards":[{"seat":"p1","kind":"value","name":"经验","amount":2}]}
+            {"text":{"text":"集合"},"rewards":[{"seat":"p1","kind":"value","name":"经验值","amount":2}]}
             """);
         book["flow"] = JsonNode.Parse("""
             {"start":"opening","steps":[
               {"id":"opening","kind":"mission","missionId":"first","threatLevel":4,
                "after":{"text":"补充装备"},"byResult":{
                 "done":{"next":"branches","forced":["forced"],"epilogue":{"text":"补给抵达"},
-                "rewards":[{"seat":"p1","kind":"value","name":"经验","amount":3}]} }},
+                "rewards":[{"seat":"p1","kind":"value","name":"经验值","amount":3}]} }},
               {"id":"branches","kind":"choice","chooseBy":"p2","missionIds":["side-a","side-b"],
-               "skipTo":"after-branch","byResult":{"done":{"campaignWinner":"p2"}}},
+               "skipTo":"after-branch","byResult":{"done":{"campaignWinner":"p1","forced":["last-forced"],
+                "epilogue":{"text":"仓库交回守卫"}}}},
               {"id":"after-branch","kind":"mission","missionId":"last"}
             ]}
             """);
         var script = package["scenarios"]![0]!["script"]!;
         script["results"]![0]!["rewards"] = JsonNode.Parse("""
             [
-              {"seat":"p2","kind":"value","name":"经验","unit":"eachHero","amount":1},
-              {"seat":"p2","kind":"value","name":"补给","unit":"perHero","amount":5},
+              {"seat":"p2","kind":"value","name":"经验值","unit":"eachHero","amount":1},
+              {"seat":"p2","kind":"value","name":"信用点","unit":"perHero","amount":5},
               {"seat":"p1","kind":"item","name":"工具箱","cardDefId":"p1-card-01","amount":1},
               {"seat":"p1","kind":"value","name":"威胁奖励","unit":"perTrackerStep","trackerId":"threat-level","step":2,"amount":4,
                  "when":{"type":"result","resultId":"done"}},
@@ -49,6 +55,20 @@ public sealed class StorySettlementTests
             """);
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        var settleRuns = 0;
+        var fail = false;
+        hooks.Register(RuleTiming.CampaignSettle, RuleHookScope.Mission, 0, "test.settle", (rules, trigger) =>
+        {
+            Assert.Equal(rules.Room.MissionId, trigger.Data!.Value.GetProperty("missionId").GetString());
+            Assert.Equal("done", trigger.Data.Value.GetProperty("resultId").GetString());
+            settleRuns++;
+            var index = rules.Board.Trackers.FindIndex(tracker => tracker.Id == "threat");
+            rules.Board.Trackers[index] = rules.Board.Trackers[index] with { Value = 13 };
+            rules.Log("test.settle", "清点仓库");
+            if (fail)
+                throw new OperationError("清点失败");
+        });
         await using var hero = new TableSession(app);
         await using var officer = new TableSession(app);
         http.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
@@ -84,10 +104,10 @@ public sealed class StorySettlementTests
         var preview = Assert.IsType<Campaigns.RewardPreview>(result.RewardPreview);
         Assert.Equal(2, preview.CampaignVersion);
         Assert.Equal(2, ended.CampaignVersion);
-        Assert.Equal(5, preview.Sides.P1.Values.Single(value => value.Name == "经验").Value);
+        Assert.Equal(5, preview.Sides.P1.Values.Single(value => value.Name == "经验值").Value);
         Assert.Equal(8, preview.Sides.P1.Values.Single(value => value.Name == "威胁奖励").Value);
-        Assert.Equal(new[] { "巡线员", "巡查员 2" }, preview.Sides.P2.Values.Where(value => value.Name == "经验").Select(value => value.Group));
-        Assert.Equal(10, preview.Sides.P2.Values.Single(value => value.Name == "补给").Value);
+        Assert.Equal(new[] { "巡线员", "巡查员 2" }, preview.Sides.P2.Values.Where(value => value.Name == "经验值").Select(value => value.Group));
+        Assert.Equal(10, preview.Sides.P2.Values.Single(value => value.Name == "信用点").Value);
         Assert.Equal("p1-card-01", Assert.Single(preview.Sides.P1.Items).CardDefId);
         Assert.Equal("清点完成", Assert.Single(preview.Notes));
         Assert.NotNull((await Load())["activeRoomId"]);
@@ -101,7 +121,24 @@ public sealed class StorySettlementTests
         Assert.Equal(2, rejected.Campaign?.Version);
         Assert.Equal("p2", rejected.Campaign?.Story?.You);
         Assert.True(JsonNode.DeepEquals(before, await Load()));
-        var settled = await hero.Apply(new { type = "campaign.settle", sides, campaignVersion = 2, notes = "确认" }, token);
+        Assert.Equal(0, settleRuns);
+        var settle = new { type = "campaign.settle", sides, campaignVersion = 2, notes = "确认", requestId = "settle" };
+        fail = true;
+        Assert.Equal("清点失败", (await hero.Do(new { type = "campaign.settle", sides, campaignVersion = 2 }, token)).Error);
+        Assert.True(JsonNode.DeepEquals(before, await Load()));
+        var stillEnded = await hero.Invoke<TableView>("JoinRoom", [roomId, hero.PlayerId, "英雄"], token);
+        Assert.Equal(ended.Seq, stillEnded.Seq);
+        Assert.DoesNotContain(stillEnded.Log, log => log.Text == "清点仓库");
+        Assert.Equal(ended.Trackers, stillEnded.Trackers);
+        fail = false;
+        var settled = await hero.Apply(settle, token);
+        Assert.Equal(2, settleRuns);
+        var hookLog = Assert.Single(settled.Log, entry => entry.Text == "清点仓库");
+        Assert.Equal(settled.Seq, hookLog.Seq);
+        Assert.Equal(settled.Log.Single(entry => entry.Seq == settled.Seq && entry != hookLog).BatchId, hookLog.BatchId);
+        Assert.Equal(13, settled.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Equal(settled.Seq, (await hero.Do(settle, token)).Seq);
+        Assert.Equal(2, settleRuns);
         Assert.Equal(ended.Seq + 1, settled.Seq);
         Assert.Equal(3, settled.CampaignVersion);
         Assert.Equal(2, settled.Story?.Result?.RewardPreview?.CampaignVersion);
@@ -111,6 +148,9 @@ public sealed class StorySettlementTests
 
         var progressed = await Load();
         Assert.Equal("forced", (string?)progressed["story"]?["next"]?[0]);
+        Assert.Equal("forced", (string?)progressed["story"]?["nextKind"]);
+        Assert.Equal("forced", (string?)progressed["story"]?["forcedQueue"]?[0]);
+        Assert.Equal("补给抵达", (string?)progressed["tasks"]?[0]?["epilogue"]?["text"]);
         Assert.Equal("branches", (string?)progressed["tasks"]?[0]?["nextStepId"]);
         Assert.False(progressed["story"]!.AsObject().ContainsKey("skippableStepId"));
         using var forcedSkip = await http.PostAsJsonAsync($"{path}/story/skip", new { stepId = "branches" }, token);
@@ -120,6 +160,8 @@ public sealed class StorySettlementTests
         await officer.Invoke<Table.TableView>("JoinRoom", [forcedRoomId, officer.PlayerId, "指挥官"], token);
         Assert.Equal(4, forcedView.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
         Assert.Null(forcedView.Story?.Opening);
+        Assert.NotEqual(13, forcedView.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Equal(first.Map.Id, forcedView.Map.Id);
         var forced = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
         await hero.Apply(new { type = "campaign.settle", sides = forced.Story!.Result!.RewardPreview!.Sides }, token);
 
@@ -136,18 +178,68 @@ public sealed class StorySettlementTests
         Assert.Equal("branches", (string?)restored["skippableStepId"]);
         using var officerHttp = app.CreateClient();
         officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
-        using var denied = await officerHttp.PostAsJsonAsync("/api/rooms",
-            new { name = "支线", mode = "campaign", campaignId = id, missionId = "side-b" }, token);
+        var choice = restored["choice"]!;
+        Assert.Equal("campaign.sideMission", (string?)choice["kind"]);
+        Assert.Equal(new[] { "mission:side-a", "mission:side-b", "skip" },
+            choice["options"]!.AsArray().Select(option => (string?)option!["id"]));
+        var officerStory = (await officerHttp.GetFromJsonAsync<JsonObject>(path, token))!["story"]!;
+        Assert.Equal("p2", (string?)officerStory["waitingFor"]);
+        Assert.Null(officerStory["choice"]!["id"]);
+        var selection = new { choiceId = (string)choice["id"]!, optionId = "mission:side-b", version = (int)(await Load())["version"]! };
+        using var denied = await officerHttp.PostAsJsonAsync($"{path}/story/choice", selection, token);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        var sideRoomId = await Start("side-b");
+
+        await using (var restarted = new TactableApp(app.DataPath))
+        {
+            using var client = restarted.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
+            var reloaded = (await client.GetFromJsonAsync<JsonObject>(path, token))!["story"]!;
+            Assert.True(JsonNode.DeepEquals(choice, reloaded["choice"]));
+            await using var reconnected = new TableSession(restarted, hero.PlayerId);
+            var restoredRoom = await reconnected.Connect(roomId, "英雄", token);
+            Assert.Contains(restoredRoom.Log, entry => entry == hookLog);
+        }
+
+        using var chosen = await http.PostAsJsonAsync($"{path}/story/choice", selection, token);
+        chosen.EnsureSuccessStatusCode();
+        var sideRoomId = (string)(await chosen.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        using var repeatedChoice = await http.PostAsJsonAsync($"{path}/story/choice", selection, token);
+        Assert.Equal(HttpStatusCode.Conflict, repeatedChoice.StatusCode);
         await hero.Invoke<Table.TableView>("JoinRoom", [sideRoomId, hero.PlayerId, "英雄"], token);
         await officer.Invoke<Table.TableView>("JoinRoom", [sideRoomId, officer.PlayerId, "指挥官"], token);
         var final = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
         await hero.Apply(new { type = "campaign.settle", sides = final.Story!.Result!.RewardPreview!.Sides }, token);
 
+        var pending = (await Load())["story"]!;
+        Assert.Equal("last-forced", (string?)pending["next"]?[0]);
+        Assert.Null(pending["campaignWinner"]);
+        Assert.Null(pending["epilogue"]);
+
+        var lastRoomId = await Start("last-forced");
+        await hero.Invoke<TableView>("JoinRoom", [lastRoomId, hero.PlayerId, "英雄"], token);
+        await officer.Invoke<TableView>("JoinRoom", [lastRoomId, officer.PlayerId, "指挥官"], token);
+        var last = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        await hero.Apply(new { type = "campaign.settle", sides = last.Story!.Result!.RewardPreview!.Sides }, token);
+
         var complete = await Load();
-        Assert.Equal("p2", (string?)complete["story"]?["campaignWinner"]);
+        Assert.Equal("p1", (string?)complete["story"]?["campaignWinner"]);
+        Assert.Equal("epilogue", (string?)complete["story"]?["nextKind"]);
+        Assert.Equal("仓库交回守卫", (string?)complete["story"]?["epilogue"]?["text"]);
         Assert.Empty(complete["story"]!["next"]!.AsArray());
-        Assert.Equal(3, complete["tasks"]!.AsArray().Count);
+        Assert.Equal(4, complete["tasks"]!.AsArray().Count);
+
+        // 模拟尾声字段加入前的存档，胜方和尾声可从终局主线结果恢复。
+        using var connection = app.Services.GetRequiredService<Database>().Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE campaigns
+            SET document = json_remove(document, '$.story.epilogue', '$.story.pendingEpilogue', '$.story.campaignWinner')
+            WHERE id = $id
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+        var legacy = (await Load())["story"]!;
+        Assert.Equal("仓库交回守卫", (string?)legacy["epilogue"]?["text"]);
+        Assert.Equal("p1", (string?)legacy["campaignWinner"]);
     }
 }
