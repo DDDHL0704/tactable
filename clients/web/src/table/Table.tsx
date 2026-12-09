@@ -22,7 +22,6 @@ import type {
   UnitDef,
 } from "../api/types";
 import { otherSeat } from "../api/types";
-import { useActionSpend } from "./actionSpend";
 import { hintsFor, type HintMoment } from "./conditionHints";
 import { IconLayers, IconLock } from "../ui/icons";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
@@ -134,6 +133,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [placing, setPlacing] = useState<Placing | null>(null);
   // 点了状态条上的“互动”：底部提示去点门、终端或标记物，点到了（打开它的详情）或按 Esc 就收起。
   const [interacting, setInteracting] = useState(false);
+  // 手动修正要写理由（A 包）：放回备战区、激活外挪棋子、手动交棒。先记下要发的操作，地图底部问一句理由再发。
+  const [ask, setAsk] = useState<{ label: string; op: Op } | null>(null);
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
@@ -190,6 +191,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setTargeting(null);
   }, [view.map.id]);
 
+  /** 手动修正：服务器给了 action（A 包起要理由）就先问理由；旧服务器不收理由，直接发。 */
+  const askReason = (label: string, op: Op) => (view.action ? setAsk({ label, op }) : void run(op));
+
   const run: Run = async (op) => {
     try {
       const r = await actions.do(op);
@@ -200,8 +204,6 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       return false;
     }
   };
-  // 移动、攻击之后自动扣一个行动（过渡做法，见 actionSpend.ts）。
-  const actionSpend = useActionSpend(view, run);
 
   /**
    * 结算要在弹窗里显示失败原因，所以单独返回错误文字，成功返回 null。带上开始编辑时的存档版本；
@@ -245,16 +247,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const onAgenda = live.campaignId ? agenda : undefined;
 
   useEffect(() => {
-    if (!targeting && !placing && !interacting) return;
+    if (!targeting && !placing && !interacting && !ask) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setTargeting(null);
       setPlacing(null);
       setInteracting(false);
+      setAsk(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [targeting, placing, interacting]);
+  }, [targeting, placing, interacting, ask]);
   // 点到了门或标记物、或者这次激活结束了，互动提示就收起。
   const activationId = view.action?.activationId ?? view.activation?.groupId ?? null;
   useEffect(() => setInteracting(false), [doorId, tokenId, activationId]);
@@ -286,7 +289,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       attackDice: faceOf(units.get(a.unitDefId), a)?.attack.dice ?? [],
       // 标记物和门没有防御骰，任务规则给的防御由玩家自己加骰或改修正。
       defenseDice: t ? (faceOf(units.get(t.unitDefId), t)?.defense ?? []) : [],
-    }).then((ok) => ok && actionSpend.afterAttack(a.id));
+    });
   };
 
   const select = (id: string | null) => {
@@ -310,6 +313,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 状态条上的“移动”“攻击”：选中正在行动的棋子，直接标出能走的格子或进入选目标。
   const nowMove = async (f: Figure) => {
     select(f.id);
+    // 服务器管行动（A 包）：花 1 个行动换移动点，可落格随后由 figure.move 的 cellOptions 标出。
+    if (view.action) {
+      setReach(null);
+      void run({ type: "action.move" });
+      return;
+    }
     try {
       setReach((await actions.queryReach(f.id, faceOf(units.get(f.unitDefId), f)?.speed ?? 0)).cells);
     } catch (e) {
@@ -325,6 +334,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setTargeting(null);
     setInteracting(true);
   };
+
+  // 自己正在行动、还有移动点：服务器给的可落格一直标在地图上，点格子或拖棋子就走过去。
+  const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
+  const moveCells: ReachCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y]) => ({ x, y, cost: -1, canEnd: true })) : null;
+  const movingId = moveCells ? (view.action?.figureId ?? null) : null;
 
   const showReach = async (f: Figure) => {
     if (reach) return setReach(null);
@@ -370,7 +384,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             conditions,
             groupsActivated: activated,
             selectedId,
-            reach,
+            reach: moveCells ?? reach,
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
@@ -390,9 +404,18 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (placing && !e.altKey && !e.shiftKey) place(x, y);
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
+              else if (movingId && moveCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
               else select(null);
             },
-            onFigureDrop: (figureId, x, y) => view.you && void run({ type: "figure.move", figureId, x, y }).then((ok) => ok && actionSpend.afterMove(figureId)),
+            onFigureDrop: (figureId, x, y) => {
+              if (!view.you) return;
+              const f = view.figures.find((g) => g.id === figureId);
+              const op: Op = { type: "figure.move", figureId, x, y };
+              // 正在行动的棋子拖动是花移动点；两次激活之间从备战区摆上地图是部署；别的挪动都是手动修正，要写理由。
+              const normal = !view.action || figureId === movingId || figureId === view.action.figureId || (f && f.x === null && !f.defeated && !view.activation);
+              if (normal) void run(op);
+              else askReason(`把 ${figureName(f, units)} 挪到第 ${y + 1} 行第 ${x + 1} 列`, op);
+            },
             onTokenDrop: (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }),
             onSelectToken: (id, e) => {
               const t = view.tokens.find((x) => x.id === id);
@@ -455,6 +478,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onAttack={nowAttack}
           onInteract={nowInteract}
           onTakeSeat={settled ? undefined : (s) => void actions.takeSeat(s)}
+          askReason={askReason}
         />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
@@ -478,6 +502,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           <div className="targeting" onClick={() => setTargeting(null)}>
             点要攻击的目标 · Esc 取消
           </div>
+        )}
+        {ask && (
+          <ReasonAsk
+            label={ask.label}
+            onCancel={() => setAsk(null)}
+            onSubmit={(reason) => {
+              const op = { ...ask.op, reason };
+              setAsk(null);
+              void run(op);
+            }}
+          />
         )}
         {interacting && !targeting && !placing && (
           <div className="targeting" onClick={() => setInteracting(false)}>
@@ -507,6 +542,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               onAttack={view.you ? () => setTargeting(selected.id) : undefined}
               targeting={targeting === selected.id}
               run={run}
+              askReason={askReason}
             />
           )}
           {selectedDoor && view.you && <DoorInspector key={selectedDoor.id} door={selectedDoor} onClose={() => setDoorId(null)} run={run} />}
@@ -653,6 +689,7 @@ function StatusHud({
   onAttack,
   onInteract,
   onTakeSeat,
+  askReason,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -666,6 +703,7 @@ function StatusHud({
   onInteract: (f: Figure) => void;
   /** 还没入座时在状态条上选座位（任务已结算时不给）。 */
   onTakeSeat?: (s: Seat) => void;
+  askReason: (label: string, op: Op) => void;
 }) {
   // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
@@ -679,6 +717,9 @@ function StatusHud({
   // 战役分阶段（旧服务器没有 phase 就不显示）。状态阶段里指挥官方确认部署和增援完成才换轮；任务已有结局就不再给确认。
   const phased = view.mode === "campaign" && view.phase !== undefined;
   const status = inStatusPhase(view);
+  // 遭遇战也有状态阶段（A 包）：所有组激活完服务器自动进入，由本轮先手方确认进入下一回合。
+  const skirmishStatus = view.mode === "skirmish" && view.action?.phase === "status";
+  const statusDone = option(view, "statusDone");
   const ended = Boolean(view.story?.result);
   const endLabel = phased ? "进入状态阶段" : "结束回合";
   // 有待选时（P0b）整个流程停在待选上：状态条下面的待选区说清谁在选什么，状态条上不再摆别的按钮。
@@ -717,6 +758,18 @@ function StatusHud({
         ) : (
           <span className="hud-phase status p1">状态阶段{ended ? "" : `：等${name("p1")}部署和增援`}</span>
         ))}
+      {skirmishStatus && !ended && (
+        <span className="hud-phase status">
+          状态阶段
+          {statusDone?.enabled ? (
+            <button className="primary hud-end" onClick={() => void run({ type: "round.statusDone" })}>
+              {statusDone.label}
+            </button>
+          ) : (
+            view.action?.activeSeat && `：等${name(view.action.activeSeat)}进入下一回合`
+          )}
+        </span>
+      )}
       {view.mode === "skirmish" && <span className="hud-init">
         先手
         {canSwap ? (
@@ -732,6 +785,7 @@ function StatusHud({
       ) : (
         // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替；有待选时看下面的待选区。
         !status &&
+        !skirmishStatus &&
         !ended &&
         !choosing &&
         anyOnMap &&
@@ -784,7 +838,7 @@ function StatusHud({
           {trackers.map((t) => (
             <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
           ))}
-          {turn && !view.activation && <TurnHandOff view={view} name={name} run={run} />}
+          {turn && !view.activation && <TurnHandOff view={view} name={name} askReason={askReason} />}
           {!status && !ended && turn && (
             <ArmButton label={endLabel} confirm={`还有没激活的组，确定${endLabel}？`} onConfirm={() => void run({ type: "round.end" })} />
           )}
@@ -901,16 +955,16 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
 }
 
 /**
- * 两次整组激活之间手动交棒（activationTurn.set）：按规则让过或纠正轮次时用，收在状态条的“手动修正”里。
+ * 两次整组激活之间手动交棒（activation.passTurn，要写理由；旧服务器是 activationTurn.set）：按规则让过或纠正轮次时用，收在状态条的“手动修正”里。
  * 只有服务器记轮次、对方还有能激活的组时才给，任一入座玩家都能点。
  */
-function TurnHandOff({ view, name, run }: { view: TableView; name: (s: Seat) => string; run: Run }) {
+function TurnHandOff({ view, name, askReason }: { view: TableView; name: (s: Seat) => string; askReason: (label: string, op: Op) => void }) {
   const turn = view.activationTurn;
   if (view.you === null || !turn || view.activation) return null;
   const other = otherSeat(turn);
   if (!view.groups.some((g) => g.owner === other && canActivate(view, g))) return null;
   return (
-    <button className="hud-end" title="按规则让过，或者轮次记错了要改" onClick={() => void run({ type: "activationTurn.set", seat: other })}>
+    <button className="hud-end" title="按规则让过，或者轮次记错了要改" onClick={() => askReason(`交给${name(other)}激活`, { type: view.action ? "activation.passTurn" : "activationTurn.set", seat: other })}>
       交给{name(other)}激活
     </button>
   );
@@ -949,6 +1003,29 @@ function ChoicePanel({ view, name, run }: { view: TableView; name: (s: Seat) => 
   }
   const who = view.action?.waitingFor ?? view.action?.activeSeat ?? null;
   return <div className={`choice-panel wait ${who ?? ""}`}>{who ? `等${name(who)}选择` : "等对方选择"}</div>;
+}
+
+/** 手动修正的理由：地图底部一条，写一句话记进日志。Esc 或“取消”放弃这次修正。 */
+function ReasonAsk({ label, onSubmit, onCancel }: { label: string; onSubmit: (reason: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState("");
+  return (
+    <form
+      className="reason-ask"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim()) onSubmit(text.trim());
+      }}
+    >
+      <span>{label}</span>
+      <input autoFocus maxLength={60} placeholder="理由，会记进日志" value={text} onChange={(e) => setText(e.target.value)} />
+      <button type="submit" className="primary" disabled={!text.trim()}>
+        确定
+      </button>
+      <button type="button" className="ghost" onClick={onCancel}>
+        取消
+      </button>
+    </form>
+  );
 }
 
 /** 点一下变成确认问句，再点一次才执行；过几秒没点就复原。 */
@@ -1103,16 +1180,19 @@ function ActivationStatus({
   // 剩余行动：有 action 时用服务器的 actionsLeft，旧服务器用激活里的。
   const actionsLeft = view.action?.actionsLeft ?? act.actionsLeft;
   const hero = Boolean(current && campaignHero(view, current, faceOf(units.get(current.unitDefId), current)));
-  // 每类行动在前端怎么做。服务器还没给落点和目标前，移动、攻击照旧在地图上点；“特殊行动”要等服务器给出可选项，先不放。
+  // 每类行动在前端怎么做。“花费移动点”不是按钮：可落格直接标在地图上，点格子或拖棋子走过去。
+  // “特殊行动”要等服务器给出可选项，先不放。
   const handlers: Record<string, () => void> = {
     move: () => current && onMove(current),
+    "action.strainMove": () => void run({ type: "action.strainMove" }),
     attack: () => current && onAttack(current),
     interact: () => current && onInteract(current),
     rest: () => current && void run({ type: "figure.rest", figureId: current.id }),
     endActivation: () => void run({ type: "activation.end" }),
   };
   const titles: Record<string, string> = {
-    move: "标出能走到的格子，把棋子拖过去",
+    move: "花 1 个行动拿到移动点，再点地图上标出的格子走过去",
+    "action.strainMove": "英雄受 1 点疲劳，多 1 点移动（一次激活最多两次）",
     attack: "再到地图上点要攻击的目标",
     interact: "再到地图上点要互动的门、终端或标记物",
     rest: "花 1 个行动休息：按耐力恢复疲劳，多出来的治伤",
@@ -1121,7 +1201,7 @@ function ActivationStatus({
   // 有 action：按服务器给的 available 摆按钮，禁用的灰着、悬停看原因；休息只给英雄。旧服务器按剩余行动推算。
   const buttons: { type: string; label: string; enabled: boolean; title: string }[] = view.action
     ? view.action.available
-        .filter((o) => handlers[o.type] && (o.type !== "rest" || hero))
+        .filter((o) => handlers[o.type] && ((o.type !== "rest" && o.type !== "action.strainMove") || hero))
         .map((o) => ({ type: o.type, label: o.label, enabled: o.enabled, title: o.enabled ? titles[o.type] : (o.reason ?? "") }))
     : [
         ...(current && actionsLeft > 0
@@ -1143,6 +1223,13 @@ function ActivationStatus({
       {current ? figureName(current, units) : groupName}
       {current && total > 1 && `（第 ${done + 1}/${total} 个）`}
       <span className="act-left">剩 {actionsLeft} 行动</span>
+      {/* 移动点和这次激活已用的疲劳换点（A 包）：有才显示。 */}
+      {(view.action?.movementPoints ?? 0) > 0 && (
+        <span className="act-left">
+          移动 <b>{view.action!.movementPoints}</b> 点
+        </span>
+      )}
+      {(view.action?.strainMoveUses ?? 0) > 0 && <span className="act-left">疲劳换点 {view.action!.strainMoveUses}/2</span>}
       <span className="act-pips">
         {[0, 1].map((i) => {
           const left = i < actionsLeft;
@@ -1173,7 +1260,7 @@ function ActivationStatus({
         </button>
       )}
       {showButtons && ending && (
-        <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end"} disabled={!ending.enabled} title={ending.title} onClick={handlers.endActivation}>
+        <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end"} disabled={!ending.enabled} title={(view.action?.movementPoints ?? 0) > 0 && actionsLeft === 0 ? "还剩移动点也可以就此结束；走完移动点会自动结束" : ending.title} onClick={handlers.endActivation}>
           {ending.label}
         </button>
       )}
@@ -1738,6 +1825,7 @@ function Inspector(p: {
   onAttack?: () => void;
   targeting: boolean;
   run: Run;
+  askReason: (label: string, op: Op) => void;
 }) {
   const { figure, unit, pkg, view } = p;
   const adjust = (patch: Record<string, unknown>) => void p.run({ type: "figure.adjust", figureId: figure.id, ...patch });
@@ -1929,7 +2017,11 @@ function Inspector(p: {
             </button>
           )}
           {manual && (
-            <button title="从地图上拿下来，之后可以再拖上去" onClick={() => void p.run({ type: "figure.move", figureId: figure.id, x: null, y: null })} disabled={figure.x === null}>
+            <button
+              title="从地图上拿下来，之后可以再拖上去"
+              onClick={() => p.askReason(`把 ${unit ? zhName(unit) : "棋子"} ${figureNo(figure, unit)} 放回备战区`, { type: "figure.move", figureId: figure.id, x: null, y: null })}
+              disabled={figure.x === null}
+            >
               放回备战区
             </button>
           )}
