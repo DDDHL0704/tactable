@@ -3915,3 +3915,25 @@ button:disabled .deploy-cost {
     animation: none;
   }
 }
+
+/* 手动修正的理由：地图左下角一条（右边是棋子详情和骰卡，不叠在一起）。 */
+.reason-ask {
+  position: absolute;
+  left: 14px;
+  bottom: 16px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 10px 20px;
+  background: var(--panel-2);
+  box-shadow: var(--float-shadow), inset 4px 0 0 var(--accent);
+  white-space: nowrap;
+}
+.reason-ask input {
+  width: 240px;
+}
+.act-left b {
+  font: 700 17px var(--font-num);
+  color: var(--text);
+}

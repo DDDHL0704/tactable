@@ -539,9 +539,12 @@ function Reach({ cells }: { cells: ReachCell[] }) {
       {cells.map((c) => (
         <g key={`${c.x},${c.y}`}>
           <rect className={c.canEnd ? "reach" : "reach pass"} x={c.x * CELL + 3} y={c.y * CELL + 3} width={CELL - 6} height={CELL - 6} rx={7} />
-          <text className="reach-cost" x={(c.x + 1) * CELL - 7} y={(c.y + 1) * CELL - 7}>
-            {c.cost}
-          </text>
+          {/* 服务器给的可落格没有逐格花费（cost 记作 -1），只标格子。 */}
+          {c.cost >= 0 && (
+            <text className="reach-cost" x={(c.x + 1) * CELL - 7} y={(c.y + 1) * CELL - 7}>
+              {c.cost}
+            </text>
+          )}
         </g>
       ))}
     </g>
