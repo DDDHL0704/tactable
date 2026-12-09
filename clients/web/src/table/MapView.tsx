@@ -23,6 +23,8 @@ export type MapViewProps = {
   reach: ReachCell[] | null;
   /** 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。 */
   marks?: { x: number; y: number; key: string; hot?: boolean }[];
+  /** 刚被击败的棋子：在它原来的格子上画一会儿红叉和名字（只画，不接点击）。 */
+  fallen?: { key: string; x: number; y: number; w: number; h: number; label: string }[];
   losLines: [number, number, number, number][] | null;
   pings: Ping[];
   /** 部署区。默认开局还没人上图、或正从备战区拖棋子时才显示；zonesPinned 时一直显示（剧本启用的部署区）。 */
@@ -249,6 +251,15 @@ export function MapView(props: MapViewProps) {
             })}
           </g>
           {props.doors && <DoorBadges doors={props.doors} />}
+          {props.fallen?.map((m) => (
+            <g key={m.key} className="fallen-mark" pointerEvents="none">
+              <line x1={m.x * CELL + 10} y1={m.y * CELL + 10} x2={(m.x + m.w) * CELL - 10} y2={(m.y + m.h) * CELL - 10} />
+              <line x1={(m.x + m.w) * CELL - 10} y1={m.y * CELL + 10} x2={m.x * CELL + 10} y2={(m.y + m.h) * CELL - 10} />
+              <text x={(m.x + m.w / 2) * CELL} y={(m.y + m.h) * CELL + 12}>
+                {m.label}
+              </text>
+            </g>
+          ))}
           {props.marks && (
             <g className="choice-marks" pointerEvents="none">
               {props.marks.map((m) => (
@@ -661,7 +672,7 @@ function FigureMark(p: {
   const cy = f.y! * CELL + h / 2;
   const round = f.w === 1 && f.h === 1;
   const r = Math.min(w, h) / 2 - 7;
-  const cls = ["figure", f.owner, p.activated && "activated", p.selected && "selected", p.faded && "faded"].filter(Boolean).join(" ");
+  const cls = ["figure", f.owner, p.activated && "activated", p.selected && "selected", p.faded && "faded", f.flags.wounded && "wounded"].filter(Boolean).join(" ");
   const art = p.unit?.image;
   // 单格棋子：p1（战役的指挥官方）底座是八角形、p2 是圆形，只看形状也分得出两边；颜色另由阵营色区分。
   const base = round
@@ -700,9 +711,30 @@ function FigureMark(p: {
           {figureNo(f, p.unit)}
         </text>
       </g>
-      {f.conditions.map((c, i) => (
-        <circle key={c} className="cond-gem" cx={cx - r * 0.82 + i * 8} cy={cy - r * 0.82 + i * 3} r={4.5} fill={p.conditions.get(c)?.color ?? "#999"} />
-      ))}
+      {/* 负伤的英雄：底座外圈换成断开的虚线，左下角一个“伤”字，一眼看出已经翻到负伤面。 */}
+      {f.flags.wounded && (
+        <g className="wound-tag">
+          <rect x={cx - r * 0.95 - 7} y={cy + r * 0.62 - 7} width={14} height={14} rx={2} />
+          <text x={cx - r * 0.95} y={cy + r * 0.62 + 3.6}>
+            伤
+          </text>
+        </g>
+      )}
+      {/* 身上的状态：左上角一排小方块，状态色底、状态名的第一个字，悬停看全名。 */}
+      {f.conditions.map((c, i) => {
+        const def = p.conditions.get(c);
+        const x = cx - r * 0.95 + i * 13;
+        const y = cy - r * 0.95;
+        return (
+          <g key={c} className="cond-chip">
+            <title>{def ? zhName(def) : c}</title>
+            <rect x={x - 6.5} y={y - 6.5} width={13} height={13} rx={2} fill={def?.color ?? "#999"} />
+            <text x={x} y={y + 3.4}>
+              {def ? zhName(def).slice(0, 1) : "?"}
+            </text>
+          </g>
+        );
+      })}
     </g>
   );
 }

@@ -1749,9 +1749,71 @@ button.initiative:hover {
 .lock-glyph rect {
   fill: var(--accent);
 }
-.cond-gem {
-  stroke: #0f1115;
+/* 棋子身上的状态：状态色小方块，写状态名第一个字。 */
+.cond-chip rect {
+  stroke: #0d0f11;
   stroke-width: 1.5;
+}
+.cond-chip text {
+  font: 700 9px var(--font-ui);
+  fill: #0d0f11;
+  text-anchor: middle;
+  pointer-events: none;
+}
+/* 负伤：底座外圈虚线，左下角“伤”字。 */
+.figure.wounded .figure-rim {
+  stroke-dasharray: 5 3;
+}
+.wound-tag rect {
+  fill: var(--hp-low);
+  stroke: #0d0f11;
+  stroke-width: 1.5;
+}
+.wound-tag text {
+  font: 700 9px var(--font-ui);
+  fill: #fff;
+  text-anchor: middle;
+  pointer-events: none;
+}
+/* 刚被击败的棋子：原地留一个红叉和名字，两秒多后淡出，看得出谁倒在哪。 */
+.fallen-mark line {
+  stroke: var(--danger);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.fallen-mark text {
+  font: 700 11px var(--font-ui);
+  fill: #fff;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 3;
+}
+.fallen-mark {
+  animation: fallen-fade 2.6s ease-in forwards;
+}
+@keyframes fallen-fade {
+  0% {
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: scale(1.3);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fallen-mark {
+    animation: none;
+  }
 }
 
 /* 标记物 */

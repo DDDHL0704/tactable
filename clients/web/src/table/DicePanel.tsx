@@ -401,7 +401,8 @@ function RollCard(p: {
           </span>
         )}
       </header>
-      {r.kind === "attack" && <RollHints roll={r} view={p.view} pkg={p.pkg} units={units} seated={p.seated} run={p.run} />}
+      {/* 自动攻击里专注、虚弱、隐匿由服务器结算（C 包），不再提醒手动加骰、弃置；手动掷骰照旧提醒。 */}
+      {r.kind === "attack" && !r.automatic && <RollHints roll={r} view={p.view} pkg={p.pkg} units={units} seated={p.seated} run={p.run} />}
       {pools.map((pool) => {
         const list = r.dice.map((d, i) => [d, i] as const).filter(([d]) => d.pool === pool);
         return (
