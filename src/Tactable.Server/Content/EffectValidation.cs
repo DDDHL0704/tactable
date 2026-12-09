@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 using static Tactable.Server.Content.PackageValidation;
 
@@ -7,16 +8,24 @@ namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
+    // 新时点先开放给内容包。对应的运行时钩子随后由各流程接入。
+    private static readonly HashSet<string> AdditionalTimings = [
+        RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDicePool, RuleTiming.AttackSurgeSpend,
+        RuleTiming.AttackSurgeResolve, RuleTiming.AttackResolve, RuleTiming.DefenseResolve,
+        RuleTiming.FigureBeforeDefeat, RuleTiming.InteractAfter, RuleTiming.RestAfter,
+        RuleTiming.MissionStart, RuleTiming.EffectActivate, RuleTiming.DeployCost];
     private static readonly HashSet<string> TargetKinds = [
-        "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice"];
+        "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice", "context"];
     private static readonly HashSet<string> Relations = ["self", "ally", "enemy", "any"];
 
     private readonly HashSet<string> dice;
     private readonly HashSet<string> conditions;
+    private readonly Dictionary<string, Storybook> storybooks;
 
     private EffectValidation(PackageDef package, HashSet<string> dice)
     {
         this.dice = dice;
+        storybooks = package.Storybooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
         conditions = package.Conditions.Select(condition => condition.Id).ToHashSet(StringComparer.Ordinal);
     }
 
@@ -66,9 +75,11 @@ internal sealed partial class EffectValidation
         Require(effect.Fallback is null or "choice" or "manual", $"{label}的 fallback 无效");
 
         var manual = effect.Fallback == "manual";
+        Require(effect.FallbackReason is null || manual && Text(effect.FallbackReason),
+            $"{label}的 fallbackReason 只用于人工兜底且不能为空");
         Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
         foreach (var timing in effect.Timing ?? [])
-            Require(RuleTiming.IsKnown(timing), $"{label}的时点「{timing}」无效");
+            Require(RuleTiming.IsKnown(timing) || AdditionalTimings.Contains(timing), $"{label}的时点「{timing}」无效");
         Require(effect.Operations is not null, $"{label}缺少 operations 操作");
         Require(effect.Visibility is null || Visibility(effect.Visibility), $"{label}的 visibility 无效");
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
@@ -87,8 +98,15 @@ internal sealed partial class EffectValidation
         if (effect.Conditions is { } expression)
             ValidateCondition(expression, $"{label}的 conditions", 0);
 
-        ValidateOperations(effect.Operations ?? [], label, effect.Target, manual, 0);
+        var effectTimings = effect.Timing ?? [];
+        var scope = new OperationScope(effect.Target, manual,
+            effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
+            OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle));
+        ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
+
+    private static bool OnlyAt(string[] timing, params string[] allowed) =>
+        timing.Length > 0 && timing.All(allowed.Contains);
 
     private static bool Text(string? value) => !string.IsNullOrWhiteSpace(value);
 
@@ -112,7 +130,8 @@ internal sealed partial class EffectValidation
         Require(target.Selector is null || Text(target.Selector), $"{label}的 selector 不能为空");
         Require(target.Kind != "range" || target.Range.HasValue, $"{label}缺少 range");
         Require(target.Kind != "tag" || target.Tags is not null, $"{label}缺少 tags");
-        Require(target.Kind != "region" || Text(target.Selector), $"{label}缺少区域 selector");
+        Require(target.Kind is not ("region" or "context") || Text(target.Selector), $"{label}缺少 selector");
+        Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
     }
 
     private static void ValidateCondition(ConditionExpr? expression, string label, int depth)

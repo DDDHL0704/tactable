@@ -20,6 +20,9 @@ public sealed record EffectDef(
     public string? LogZh { get; init; }
     public EffectHint? Hint { get; init; }
     public string? Fallback { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FallbackReason { get; init; }
 }
 
 public sealed record EffectSource(string Kind, string Ref);
@@ -52,6 +55,9 @@ public sealed record TargetSpec(string Kind)
     public string[]? Tags { get; init; }
     public int? Range { get; init; }
     public string? Selector { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Anchor { get; init; }
     public int? Limit { get; init; }
 }
 

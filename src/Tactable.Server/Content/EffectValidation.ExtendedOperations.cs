@@ -1,0 +1,73 @@
+using System.Text.Json;
+using static Tactable.Server.Content.PackageValidation;
+
+namespace Tactable.Server.Content;
+
+internal sealed partial class EffectValidation
+{
+    private bool ValidateExtendedOperation(string type, Arguments args, OperationScope scope, int depth)
+    {
+        switch (type)
+        {
+            case "modifyStat":
+                args.Check("stat", value => String(value) is "health" or "speed" or "strain");
+                args.Value("delta", int.MinValue);
+                args.Target("target", scope.Target);
+                var duration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
+                Require(duration is { Type: "attack" or "activation" or "round" or "task", Amount: null },
+                    $"{args.Label}的 duration 只能是一个攻击、激活、轮次或任务");
+                break;
+            case "replaceDefeat":
+                Require(scope.ReplaceDefeat, $"{args.Label}只能用于 figure.beforeDefeat 的替代效果，且不能重复替代");
+                ValidateBranch(args, "operations",
+                    scope with { Target = new("context") { Selector = "defeat.figure" }, ReplaceDefeat = false }, depth);
+                break;
+            case "forEachTarget":
+                args.Target("target", scope.Target);
+                args.Check("limit", value => Integer(value, 1) && value.GetInt32() <= 256);
+                ValidateBranch(args, "operations",
+                    scope with { Target = new("context") { Selector = "iteration.target" } }, depth);
+                break;
+            case "returnCard":
+                args.String("card");
+                args.Check("position", value => String(value) is "original" or "top" or "bottom", optional: true);
+                break;
+            case "deploy":
+                args.String("groupRef");
+                args.String("regionId", optional: true);
+                break;
+            case "returnGroup":
+                args.String("groupRef");
+                break;
+            case "extraActivation":
+                args.Check("action", value => String(value) is "grant" or "transfer");
+                args.Target("target", scope.Target);
+                if (String(args["action"]) == "transfer")
+                    args.Target("from");
+                else
+                    Require(!args.Has("from"), $"{args.Label}增加标记时不填写 from");
+                break;
+            case "missionRoute":
+                Require(scope.MissionRoute, $"{args.Label}只能用于 mission.end 或 campaign.settle");
+                ValidateMissionRoute(args);
+                break;
+            default:
+                return false;
+        }
+        return true;
+    }
+
+    private void ValidateMissionRoute(Arguments args)
+    {
+        var bookId = String(args["storybookId"]);
+        if (bookId is null || !storybooks.TryGetValue(bookId, out var book))
+            throw new InvalidDataException($"{args.Label}的参数「storybookId」必须引用包内的故事书");
+        Require(args.Has("next") || args.Has("forced"), $"{args.Label}需要 next 或 forced");
+        args.Check("next", value => String(value) is { } id && book.Flow?.Steps.Any(step => step.Id == id) == true,
+            optional: true);
+        args.Check("forced", value => ArrayOf(value, item => String(item) is { } id
+            && book.Missions.Any(mission => mission.Id == id && mission.Kind == "forced"))
+            && value.EnumerateArray().Select(String).Distinct(StringComparer.Ordinal).Count() == value.GetArrayLength(),
+            optional: true);
+    }
+}
