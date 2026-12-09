@@ -31,7 +31,10 @@ internal static partial class EffectRuntime
                 continue;
 
             foreach (var source in Sources(effect))
-                if (window.EffectId is not { } id || id == effect.Id || id == source.Id)
+                if ((window.EffectId is not { } id || id == effect.Id || id == source.Id)
+                    && (effect.Mode != "activated" || source.Seat == window.Seat)
+                    && (effect.Mode != "activated" || window.FigureId is null || source.FigureId is null
+                        || source.FigureId == window.FigureId))
                     yield return source;
 
             IEnumerable<ActiveEffect> Sources(EffectDef definition)

@@ -174,7 +174,7 @@ internal sealed partial class EffectExecution
 
     private void RecordOutput(string type, Dictionary<string, JsonElement> arguments)
     {
-        Board.Effects.Outputs.Add(new(state.Trigger.Key, type, arguments));
+        rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments));
         state.Changed = true;
     }
 

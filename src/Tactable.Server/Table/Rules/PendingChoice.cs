@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -18,7 +19,8 @@ internal sealed record RuleBatch(string Id)
     public List<QueuedRuleHook> Queue { get; init; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
     public RuleTrigger? AfterAttackAction { get; set; }
+    public List<EffectOutput> EffectOutputs { get; init; } = [];
 
     // 续跑仍在房间锁内从副本执行。处理器报错时保留之前的待选和队列。
-    public RuleBatch Copy() => this with { Queue = [.. Queue], Scheduled = [.. Scheduled] };
+    public RuleBatch Copy() => this with { Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs] };
 }

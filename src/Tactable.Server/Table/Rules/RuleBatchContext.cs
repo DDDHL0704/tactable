@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -24,6 +25,8 @@ internal sealed class RuleBatchContext
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
 
+    internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
+
     public long Sequence { get; }
     public bool IsPaused => batch.Choice is not null;
 
@@ -38,7 +41,7 @@ internal sealed class RuleBatchContext
 
     public void Enqueue(string timing, string triggerKey, JsonElement? data = null)
     {
-        var trigger = new RuleTrigger(timing, triggerKey, data?.Clone());
+        var trigger = new RuleTrigger(timing, triggerKey, data?.Clone(), Seat);
         foreach (var effectId in hooks.Effects(this, trigger))
         {
             if (batch.Scheduled.Any(item => item.EffectId == effectId && item.TriggerKey == triggerKey))

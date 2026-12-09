@@ -14,6 +14,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public string? SkipOption { get; set; }
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
+    public bool CostPaid { get; set; }
 }
 
 internal static partial class EffectRuntime
@@ -47,7 +48,7 @@ internal static partial class EffectRuntime
         }
         if (figure is not null && trigger.Timing is RuleTiming.FigureBeforeDefeat or RuleTiming.FigureDefeated)
             values.TryAdd("defeat.figure", JsonSerializer.SerializeToElement(figure, Database.Json));
-        return raw with { Seat = raw.Seat ?? rules.Seat, FigureId = figure, AttackId = attackId, Values = values };
+        return raw with { Seat = raw.Seat ?? trigger.Seat ?? rules.Seat, FigureId = figure, AttackId = attackId, Values = values };
     }
 
     internal static void Run(RuleBatchContext rules, QueuedRuleHook hook)
@@ -66,8 +67,8 @@ internal static partial class EffectRuntime
             var text = $"需手动处理：{effect.TextZh ?? effect.Text ?? source.Label}";
             var notices = rules.Board.Effects.Notices;
             notices.Add(new(source.Seat, RoomState.NewId(), text));
-            if (notices.Count > 64)
-                notices.RemoveAt(0);
+            if (notices.Count(notice => notice.Seat == source.Seat) > 32)
+                notices.RemoveAt(notices.FindIndex(notice => notice.Seat == source.Seat));
             rules.Log("effect.manual", text, source.Seat);
             return;
         }
@@ -117,6 +118,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
+        if (!PayCost())
+            return;
         while (state.Steps.Count > 0)
         {
             if (state.StepsRun >= 4096)
@@ -179,8 +182,13 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (state.Selections.TryGetValue(key, out var selected))
             return selected == state.SkipOption ? null : options.FirstOrDefault(option => option.Id == selected)?.Id
                 ?? throw new OperationError("效果选项已失效");
-        if (options.Length == 0 || options.Length == 1 && !always && !optional)
-            return options.FirstOrDefault()?.Id;
+        if (options.Length == 0)
+            return null;
+        if (options.Length == 1 && !always && !optional)
+        {
+            state.Selections[key] = options[0].Id;
+            return options[0].Id;
+        }
         if (optional)
         {
             var skip = EffectRuntime.Skip;

@@ -5,7 +5,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal enum RuleHookScope { Mission, P1, P2 }
 
-internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data);
+internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data, string? Seat = null);
 internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger);
 
 internal sealed class RuleHooks

@@ -15,7 +15,7 @@ internal static partial class EffectRuntime
 {
     public static EffectOutput[] TakeOutputs(RuleBatchContext rules, string triggerKey)
     {
-        var outputs = rules.Board.Effects.Outputs;
+        var outputs = rules.EffectOutputs;
         var matching = outputs.Where(item => item.TriggerKey == triggerKey).ToArray();
         outputs.RemoveAll(item => item.TriggerKey == triggerKey);
         return matching;
@@ -41,7 +41,6 @@ internal sealed record EffectRoomState
     public List<EffectUse> Uses { get; init; } = [];
     public List<EffectMark> Marks { get; init; } = [];
     public List<EffectStat> Stats { get; init; } = [];
-    public List<EffectOutput> Outputs { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];
     public EffectRoute? Route { get; set; }
 }

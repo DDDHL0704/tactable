@@ -89,6 +89,7 @@ internal sealed partial class RoomService
                     var rules = CreateRules(room, board, seat, room.Seq + 1, batch);
                     var action = ActionEngine.BeginAction(rules, type, input);
                     (text, audience) = ApplyOperation(rules, client, type, input);
+                    EffectRuntime.AfterOperation(rules, type, input, action);
                     ActionEngine.CompleteAction(rules, type, input, action);
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
                     EffectRuntime.Expire(room, board);
@@ -230,6 +231,9 @@ internal sealed partial class RoomService
         var board = rules.Board;
         var seat = rules.Seat;
         var engine = rules.Story;
+        if (type == "effect.activate")
+            return (EffectRuntime.Activate(rules, input.Text("effectId")), seat);
+
         if (type is "story.trigger" or "story.end")
         {
             if (engine is null || seat != "p1")

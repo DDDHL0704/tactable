@@ -98,6 +98,12 @@ internal sealed partial class EffectExecution
         if (spec is null)
             return FindTarget(Step.DefaultTarget);
         var candidates = Candidates(spec, limit: false);
+        if (spec.Kind == "random" && candidates.Length > 1)
+        {
+            if (!state.Selections.TryGetValue(key, out var id))
+                state.Selections[key] = id = candidates[Random.Shared.Next(candidates.Length)].Id;
+            return candidates.FirstOrDefault(item => item.Id == id);
+        }
         var selected = Pick(key, candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
             "请选择效果目标", always: spec.Kind == "playerChoice");
         return candidates.FirstOrDefault(item => item.Id == selected);
@@ -115,6 +121,7 @@ internal sealed partial class EffectExecution
             "attacker" => Single(Reference("attack.attacker")),
             "target" => Single(Reference("attack.target")),
             "context" => ContextTargets(spec.Selector),
+            "playerChoice" when spec.Selector is not null => ContextTargets(spec.Selector),
             _ => BoardTargets(spec.ObjectKind)
         };
         var result = pool.Where(item =>
@@ -125,7 +132,7 @@ internal sealed partial class EffectExecution
                 (relation switch
                 {
                     "self" => item.Id == (Source.FigureId ?? state.Window.FigureId),
-                    "ally" => item.Owner == Seat && (spec.IncludeSelf == true || item.Id != Source.FigureId),
+                    "ally" => item.Owner == Seat && (spec.IncludeSelf == true || item.Id != (Source.FigureId ?? state.Window.FigureId)),
                     "enemy" => item.Owner == EffectRuntime.Opponent(Seat),
                     _ => true
                 }) &&
@@ -135,8 +142,6 @@ internal sealed partial class EffectExecution
                 (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
                 (spec.LineOfSight is not { } los || anchor is not null && geometry!.Measure(anchor.Point, item.Point).Los == los))
             .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
-        if (spec.Kind == "random" && result.Length > 1)
-            return [result[Random.Shared.Next(result.Length)]];
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
 
         int? Distance(EffectTarget target) => anchor is null ? null : geometry!.Distance(anchor.Point, target.Point);

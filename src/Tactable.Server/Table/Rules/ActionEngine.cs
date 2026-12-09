@@ -97,6 +97,7 @@ internal static class ActionEngine
             if (round != board.Round)
             {
                 round = board.Round;
+                EffectRuntime.Expire(rules.Room, board);
                 rules.Enqueue(RuleTiming.RoundStart, $"round-start:{round}");
             }
 
