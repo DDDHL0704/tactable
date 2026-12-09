@@ -60,8 +60,9 @@ public sealed class StorySettlementTests
         var fail = false;
         hooks.Register(RuleTiming.CampaignSettle, RuleHookScope.Mission, 0, "test.settle", (rules, trigger) =>
         {
-            Assert.Equal(rules.Room.MissionId, trigger.Data!.Value.GetProperty("missionId").GetString());
-            Assert.Equal("done", trigger.Data.Value.GetProperty("resultId").GetString());
+            var values = trigger.Data!.Value.GetProperty("values");
+            Assert.Equal(rules.Room.MissionId, values.GetProperty("mission.id").GetString());
+            Assert.Equal("done", values.GetProperty("mission.resultId").GetString());
             settleRuns++;
             var index = rules.Board.Trackers.FindIndex(tracker => tracker.Id == "threat");
             rules.Board.Trackers[index] = rules.Board.Trackers[index] with { Value = 13 };

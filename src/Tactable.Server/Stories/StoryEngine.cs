@@ -457,9 +457,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         if (batch is null)
             state.Resolution = Resolve(result);
         else
-            batch.Enqueue(RuleTiming.MissionEnd, $"mission-end:{state.MissionId}",
-                JsonSerializer.SerializeToElement(new { state.MissionId, ResultId = result.Id, result.Winner },
-                    Storage.Database.Json));
+            EffectRuntime.Enqueue(batch, RuleTiming.MissionEnd, $"mission-end:{state.MissionId}",
+                new(Values: EffectRuntime.Fields(("mission.id", state.MissionId), ("mission.resultId", result.Id),
+                    ("mission.winner", result.Winner))));
         var winner = result.Winner is null ? "共同结局" : $"{room.Seats[result.Winner].Label}获胜";
         return new("mission.end", $"任务结束，{winner}");
     }
