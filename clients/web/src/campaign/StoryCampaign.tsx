@@ -250,6 +250,8 @@ export function Journey(props: {
   sideDeck?: boolean;
   deck?: ReactNode;
   invite?: string;
+  /** 现在要做的那一步（开局设置、挑支线、整备），放在书名下面、星图上面。 */
+  current?: ReactNode;
 }) {
   const { book, progress: full, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold, sideDeck, deck, invite } = props;
   const agendaSides = full.agendaSideMissionIds ?? [];
@@ -320,6 +322,7 @@ export function Journey(props: {
           </p>
         )}
       </header>
+      {props.current}
       <div className="jr-map">
         <svg className="jr-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
           {lines.map(([a, b, open], i) => (
