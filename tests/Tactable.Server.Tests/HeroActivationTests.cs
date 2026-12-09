@@ -225,16 +225,22 @@ public sealed class HeroActivationTests
     }
 
     [Fact]
-    public async Task AThreeFigureGroupSharesTwoActionsAndCanUndoASwitch()
+    public async Task ThreeFiguresReceiveTheirOwnActionsBeforePassingTheTurn()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         await using var player = new TableSession(app);
-        await player.Join(await TableSession.Create(http, token), "守卫", "p1", token);
+        var roomId = await TableSession.Create(http, token);
+        await player.Join(roomId, "守卫", "p1", token);
+        await using var enemy = new TableSession(app);
+        await enemy.Join(roomId, "运输队", "p2", token);
+        var enemyGroup = await enemy.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var targetFigureId = enemyGroup.Groups[^1].FigureIds[0];
+        await enemy.Apply(new { type = "figure.move", figureId = targetFigureId, x = 2, y = 2 }, token);
         var created = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
-        var group = Assert.Single(created.Groups);
+        var group = created.Groups[^1];
         var (first, second, third) = (group.FigureIds[0], group.FigureIds[1], group.FigureIds[2]);
         await player.Apply(new { type = "figure.move", figureId = first, x = 1, y = 1 }, token);
         await player.Apply(new { type = "figure.move", figureId = second, x = 2, y = 1 }, token);
@@ -255,7 +261,7 @@ public sealed class HeroActivationTests
         var switched = await player.Apply(new { type = "activation.figure", figureId = first }, token);
         Assert.NotNull(switched.Activation);
         Assert.Equal(first, switched.Activation.FigureId);
-        Assert.Equal(1, switched.Activation.ActionsLeft);
+        Assert.Equal(2, switched.Activation.ActionsLeft);
         Assert.Equal([second], switched.Activation.DoneFigureIds);
         Assert.Contains(switched.Log, log => log.Seq == switched.Seq && log.Text.Contains("本组第 2/3 个"));
         Assert.False((await player.Do(new { type = "activation.figure", figureId = second }, token)).Ok);
@@ -265,15 +271,31 @@ public sealed class HeroActivationTests
         Assert.Equal(1, undone.Activation.ActionsLeft);
         Assert.Empty(undone.Activation.DoneFigureIds);
 
-        await player.Apply(new { type = "activation.figure", figureId = first }, token);
-        await player.Apply(new { type = "activation.setActions", actionsLeft = 0 }, token);
+        var waiting = await player.Apply(new
+        {
+            type = "attack.roll", attackerFigureId = second, targetFigureId,
+            attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+        }, token);
+        Assert.NotNull(waiting.Activation);
+        Assert.Equal("p1", waiting.Action.ActiveSeat);
+        Assert.Null(waiting.Activation.FigureId);
+        Assert.Equal([second], waiting.Activation.DoneFigureIds);
+        Assert.Equal(new[] { first, third }, Assert.Single(waiting.Action.Available).TargetIds);
+        var next = await player.Apply(new { type = "activation.figure", figureId = first }, token);
+        Assert.Equal(2, next.Action.ActionsLeft);
+        Assert.Equal(0, next.Action.MovementPoints);
+        var defeated = await player.Apply(new { type = "figure.defeat", figureId = first }, token);
+        Assert.NotNull(defeated.Activation);
+        Assert.Null(defeated.Activation.FigureId);
+        Assert.Equal("p1", defeated.Action.ActiveSeat);
         var last = await player.Apply(new { type = "activation.figure", figureId = third }, token);
         Assert.NotNull(last.Activation);
         Assert.Equal(third, last.Activation.FigureId);
-        Assert.Equal(0, last.Activation.ActionsLeft);
+        Assert.Equal(2, last.Activation.ActionsLeft);
         Assert.Equal([second, first], last.Activation.DoneFigureIds);
         var ended = await player.Apply(new { type = "activation.end" }, token);
         Assert.Null(ended.Activation);
+        Assert.Equal("p2", ended.Action.ActiveSeat);
         Assert.Equal(1, ended.Groups.Single(item => item.Id == group.Id).ActivationsUsed);
     }
 
