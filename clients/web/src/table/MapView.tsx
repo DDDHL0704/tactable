@@ -45,6 +45,9 @@ type Drag =
   | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; door?: string }
   | { kind: "figure" | "token"; id: string; startX: number; startY: number; moved: boolean; cell: [number, number] | null };
 
+/** 桌面在地图顶上放的状态条大约占的高度（Table 的 .status-hud）。 */
+const HUD_SPACE = 56;
+
 export function MapView(props: MapViewProps) {
   const { map } = props;
   const boxRef = useRef<HTMLDivElement>(null);
@@ -81,8 +84,10 @@ export function MapView(props: MapViewProps) {
       if (width === 0 || height === 0) return;
       const mw = map.width * CELL;
       const mh = map.height * CELL + 12;
-      const k = Math.min(width / mw, height / mh) * 0.92;
-      setView({ k, tx: (width - mw * k) / 2, ty: (height - mh * k) / 2 });
+      // 地图正上方浮着状态条（回合、轮到谁），整张图放在它下面，不被挡住。
+      const top = HUD_SPACE;
+      const k = Math.min(width / mw, (height - top) / mh) * 0.92;
+      setView({ k, tx: (width - mw * k) / 2, ty: top + (height - top - mh * k) / 2 });
     };
     fit();
     const ro = new ResizeObserver(fit);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -26,7 +26,7 @@ import { IconLayers, IconLock } from "../ui/icons";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
-import { openDeployRegions, sideName } from "../campaign/story";
+import { openDeployRegions, sideName, storyZh, type Storybook } from "../campaign/story";
 import { CardArea, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
@@ -69,6 +69,20 @@ type Run = (op: Op) => Promise<boolean>;
 
 /** 遭遇战的胜利分。 */
 const VICTORY = 40;
+/** 够宽时左右两栏都放；窄于这个时左栏并进右栏。 */
+const WIDE = "(min-width: 1360px)";
+
+function useMedia(query: string): boolean {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setMatch(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, [query]);
+  return match;
+}
 /** 模式预设的计数器，显示在顶栏；其余自建计数器显示在各自座位面板里。 */
 const PRESET_TRACKERS = new Set(["vp-p1", "vp-p2", "threat", "threat-level"]);
 
@@ -133,8 +147,20 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const doors = useMemo(() => doorObjects(view.map, live.story?.doors), [view.map, live.story?.doors]);
   const selectedDoor = doors.find((d) => d.id === doorId) ?? null;
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated).map((g) => g.id)), [view.groups]);
+  // 自己一方在近侧（下方），对手在远侧（上方）；旁观者按指挥官方在下。
   const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
+  // 宽屏左右两栏；窄一些时左栏的任务目标并进右栏，把宽度留给地图。没有目标可显示时不开左栏。
+  const wide = useMedia(WIDE);
+  const commanding = live.mode === "campaign" && live.you === "p1" && Boolean(live.story) && !live.story?.result && !settled;
+  const hasMission = (live.story?.objectives.length ?? 0) > 0 || Boolean(scenarioNotes) || commanding;
+  const withLeft = wide && hasMission;
+  const mission = (
+    <>
+      <MissionPanel view={live} pkg={pkg} book={storyBook} me={me} />
+      <StoryControls view={live} pkg={pkg} actions={actions} />
+    </>
+  );
   const artMode = Boolean(view.map.images?.length || view.map.background);
   // 按故事书打的任务标剧本启用的部署区，一直显示（增援随时会用）；算不出来（英雄方、后端还没发）时
   // 退回场景的部署区，和遭遇战一样只在开局和拖棋子时显示。
@@ -277,7 +303,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   return (
     // 没连上（重连中、进房被拒）时整桌只看不能点：这时发的操作结果没法确认。
-    <div className="table" inert={connection !== "online"}>
+    <div className={withLeft ? "table with-left" : "table"} inert={connection !== "online"}>
       <TopBar
         view={view}
         // 剧本任务要等有结局才能结算（后端会拒），没结局前不给这个入口；要提前收场由指挥官在侧栏“结束任务”里选结局。
@@ -288,7 +314,6 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         }
         onBriefing={view.mode === "campaign" || scenarioNotes ? () => setStoryAsk({ what: "brief", n: Date.now() }) : undefined}
         locked={settled}
-        me={me}
         connection={connection}
         actions={actions}
         run={run}
@@ -298,7 +323,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         threeD={threeD}
         onThreeD={toggle3d}
       />
-      <SeatPanel view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} story={<StoryControls view={live} pkg={pkg} actions={actions} />} />
+      {withLeft && <aside className="side-left">{mission}</aside>}
+      <SeatPanel side="far" view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
       <main className="board">
         {(() => {
           const mapProps: MapViewProps = {
@@ -382,6 +408,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             任务已结算 · 回战役
           </a>
         )}
+        <StatusHud view={view} book={storyBook} run={run} />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
           <SettleModal
@@ -405,7 +432,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             点要攻击的目标 · Esc 取消
           </div>
         )}
-        {/* 棋子详情和掷骰面板共用底部一条：宽时左右并排，窄时掷骰面板换到详情上面，不互相遮挡。 */}
+        {/* 棋子、标记物、门的详情浮在地图左下角；掷骰面板在右栏。 */}
         <div className="board-dock">
           {selected && (
             <Inspector
@@ -436,7 +463,6 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               run={run}
             />
           )}
-          <DicePanel view={view} pkg={pkg} units={units} run={run} />
         </div>
         {error ? (
           <div className="toast" role="alert" onClick={() => setError(null)}>
@@ -450,8 +476,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           )
         )}
       </main>
-      <aside className="right">
-        <SeatPanel view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
+      <SeatPanel side="near" view={view} pkg={pkg} units={units} seat={me} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
+      <aside className="side-right">
+        {!withLeft && hasMission && mission}
+        {/* 骰子面板的位置：放在日志上面，高度随内容，最多占右栏一半多。 */}
+        <div className="dice-slot">
+          <DicePanel view={view} pkg={pkg} units={units} run={run} />
+        </div>
         <Log view={view} onChat={actions.chat} />
       </aside>
     </div>
@@ -469,7 +500,6 @@ const connectionText: Record<ConnectionState, string> = {
 
 function TopBar(p: {
   view: TableView;
-  me: Seat;
   connection: ConnectionState;
   actions: TableActions;
   run: Run;
@@ -485,13 +515,7 @@ function TopBar(p: {
   locked: boolean;
 }) {
   const { view } = p;
-  const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
   const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
-  const target = VICTORY;
-  // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调。
-  const topTrackers = view.trackers.filter((t) => (view.mode === "campaign" && (t.id === "threat" || t.id === "threat-level")) || (t.owner === null && !PRESET_TRACKERS.has(t.id)));
-  // 战役的先手固定在英雄方，只有遭遇战能点着换。
-  const canSwap = view.you !== null && view.mode === "skirmish";
   return (
     <header className="topbar">
       <div className="brand">
@@ -503,53 +527,6 @@ function TopBar(p: {
           </button>
         )}
       </div>
-      <div className="round-box">
-        <span className="round-no">{view.round}</span>
-        <span className="round-label">回合</span>
-        <span className="round-label">先手</span>
-        {canSwap ? (
-          <button className={`initiative ${view.initiative}`} title="先手（点一下交给对方）" onClick={() => void p.run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
-            {view.seats[view.initiative].label}
-          </button>
-        ) : (
-          <span className={`initiative ${view.initiative}`} title="先手">
-            {view.seats[view.initiative].label}
-          </span>
-        )}
-      </div>
-      {topTrackers.length > 0 && (
-        <div className="top-trackers">
-          {topTrackers.map((t) => (
-            <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={p.run} />
-          ))}
-        </div>
-      )}
-      {view.mode === "skirmish" && (
-        <div className="scoreboard">
-          {(["p1", "p2"] as Seat[]).map((s) => {
-            const t = vp(s);
-            const value = t?.value ?? 0;
-            return (
-              <div key={s} className={`vp ${s}`}>
-                {t && s === p.me && (
-                  <button className="step" title="胜利点减 1" onClick={() => void p.run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
-                    −
-                  </button>
-                )}
-                <span className="vp-value">{value}</span>
-                {t && s === p.me && (
-                  <button className="step" title="胜利点加 1" onClick={() => void p.run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
-                    +
-                  </button>
-                )}
-                <span className="vp-bar">
-                  <i style={{ width: `${Math.min(100, (value / target) * 100)}%` }} />
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
       <span className="spacer" />
       {HAS_WEBGL && (
         <button className={p.threeD ? "view-switch on" : "view-switch"} title={p.threeD ? "切回平面" : "3D 桌面"} onClick={p.onThreeD}>
@@ -580,6 +557,128 @@ function TopBar(p: {
         </>
       )}
     </header>
+  );
+}
+
+// ---------- 战场中央的状态条 ----------
+
+/**
+ * 轮到哪一方激活：先手方先激活，之后双方轮流；一方没有能激活的部署组了，另一方接着连续激活。
+ * 能激活的是还没激活、地图上还有没被击败的棋子的部署组。返回 null 表示双方都激活完了（或者还没摆棋子）。
+ * 平台不强制顺序，这里只是推算出来提示玩家。
+ */
+export function whoseTurn(view: TableView): Seat | null {
+  const live = (g: Group) => g.figureIds.some((id) => {
+    const f = view.figures.find((x) => x.id === id);
+    return f && !f.defeated && f.x !== null;
+  });
+  const ready = (s: Seat) => view.groups.filter((g) => g.owner === s && !g.activated && live(g)).length;
+  const done = (s: Seat) => view.groups.filter((g) => g.owner === s && g.activated).length;
+  const first = view.initiative;
+  const second = otherSeat(first);
+  if (!ready(first)) return ready(second) ? second : null;
+  if (!ready(second)) return first;
+  return done(first) <= done(second) ? first : second;
+}
+
+/**
+ * 回合、先手、轮到谁、威胁（战役）、胜利点（遭遇战）放在地图正上方，双方抬眼就能看到。
+ * 遭遇战的先手能点着换；威胁值由指挥官方调，胜利点各调各的。
+ */
+function StatusHud({ view, book, run }: { view: TableView; book: Storybook | null; run: Run }) {
+  const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
+  const canSwap = view.you !== null && view.mode === "skirmish";
+  const turn = whoseTurn(view);
+  const anyOnMap = view.figures.some((f) => f.x !== null && !f.defeated);
+  // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调，也放这里。
+  const trackers = view.trackers.filter((t) => (view.mode === "campaign" && (t.id === "threat" || t.id === "threat-level")) || (t.owner === null && !PRESET_TRACKERS.has(t.id)));
+  const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
+  return (
+    <div className="status-hud">
+      <span className="hud-round">
+        第 <b>{view.round}</b> 回合
+      </span>
+      <span className="hud-init">
+        先手
+        {canSwap ? (
+          <button className={`initiative ${view.initiative}`} title="点一下把先手交给对方" onClick={() => void run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
+            {name(view.initiative)}
+          </button>
+        ) : (
+          <span className={`initiative ${view.initiative}`}>{name(view.initiative)}</span>
+        )}
+      </span>
+      {anyOnMap && (turn ? <span className={`hud-turn ${turn}`}>轮到{name(turn)}激活</span> : <span className="hud-turn done">都激活过了，可以结束回合</span>)}
+      {trackers.map((t) => (
+        <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
+      ))}
+      {view.mode === "skirmish" && (
+        <div className="scoreboard">
+          {(["p1", "p2"] as Seat[]).map((s) => {
+            const t = vp(s);
+            const value = t?.value ?? 0;
+            const mine = t && view.you === s;
+            return (
+              <div key={s} className={`vp ${s}`} title={`${name(s)}的胜利点，到 ${VICTORY} 分获胜`}>
+                {mine && (
+                  <button className="step" title="胜利点减 1" onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
+                    −
+                  </button>
+                )}
+                <span className="vp-value">{value}</span>
+                {mine && (
+                  <button className="step" title="胜利点加 1" onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
+                    +
+                  </button>
+                )}
+                <span className="vp-bar">
+                  <i style={{ width: `${Math.min(100, (value / VICTORY) * 100)}%` }} />
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 左栏的任务目标：战役任务列出双方现在能看到的目标（自己一方在前）；遭遇战和其他房间显示场景说明。
+ * 指挥官方的剧本控制紧跟在下面（StoryControls）。
+ */
+function MissionPanel({ view, pkg, book, me }: { view: TableView; pkg: ContentPackage; book: Storybook | null; me: Seat }) {
+  const objectives = view.story?.objectives ?? [];
+  if (view.story && objectives.length > 0) {
+    return (
+      <section className="mission">
+        <h3>目标</h3>
+        {[me, otherSeat(me)].map((s) => {
+          const list = objectives.filter((o) => o.seat === s);
+          if (!list.length) return null;
+          return (
+            <div key={s} className={`mission-side ${s}`}>
+              <h4>{book ? sideName(book, s) : view.seats[s].label}</h4>
+              <ul>
+                {list.map((o) => (
+                  <li key={o.id}>{storyZh(o)}</li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </section>
+    );
+  }
+  const notes = pkg.scenarios.find((s) => s.id === view.scenarioId)?.notes?.trim();
+  if (!notes) return null;
+  return (
+    <section className="mission">
+      <h3>目标</h3>
+      {notes.split(/\n+/).map((line, i) => (
+        <p key={i}>{line}</p>
+      ))}
+    </section>
   );
 }
 
@@ -648,7 +747,13 @@ function UnitStats({ unit, pkg, health = true }: { unit: UnitDef; pkg: ContentPa
   );
 }
 
+/**
+ * 一方的桌面区：自己在下方（近侧），对手在上方（远侧），像面对面坐着打牌。
+ * 一条横排：座位名和费用，部署组卡，场上和英雄的公开牌，手牌（对手的只见牌背和张数），牌库和弃牌堆。
+ * 放不下时横着滚，鼠标滚轮也能横滚。加部署组的单位列表浮在这一条上方。
+ */
 function SeatPanel(p: {
+  side: "near" | "far";
   view: TableView;
   pkg: ContentPackage;
   units: Map<string, UnitDef>;
@@ -657,8 +762,6 @@ function SeatPanel(p: {
   onSelect: (id: string | null) => void;
   run: Run;
   onAgenda?: (ownedCardId: string, action: AgendaAction) => void;
-  /** 战役剧本放在本方侧栏里的东西（指挥官的待触发事件），在单位卡上面。 */
-  story?: ReactNode;
 }) {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
@@ -671,59 +774,71 @@ function SeatPanel(p: {
   const roster = rosterFor(pkg, seat, view.mode === "campaign");
   const unitPeek = useUnitPeek();
   return (
-    <aside className={`seat-panel ${seat}`}>
+    <section className={`seat-area ${seat} ${p.side}`}>
       {unitPeek.layer}
-      <div className="seat-head">
-        <span className={`seat-dot ${info.connected ? "on" : ""}`} />
-        <strong>{info.label}</strong>
-        <span className="muted">{info.nickname ?? "空座"}</span>
+      <div
+        className="seat-strip"
+        onWheel={(e) => {
+          // 竖着滚的滚轮也让这一条横着走；本来就在横滚（触控板）时不管。
+          const el = e.currentTarget;
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) el.scrollLeft += e.deltaY;
+        }}
+      >
+        <div className="seat-head">
+          <div className="seat-name">
+            <span className={`seat-dot ${info.connected ? "on" : ""}`} title={info.connected ? "在线" : "不在线"} />
+            <strong>{info.label}</strong>
+            <span className="muted">{info.nickname ?? "空座"}</span>
+          </div>
+          {armyCost > 0 && (
+            <span className="army-cost" title="这一方部署组的费用合计">
+              共 {armyCost} 点
+            </span>
+          )}
+          {mine && (
+            <div className="seat-actions">
+              <button className="ghost" title="从单位列表里挑一组放进备战区" aria-pressed={picking} onClick={() => setPicking((v) => !v)} disabled={roster.length === 0}>
+                + 加部署组
+              </button>
+              {deck && (
+                <button className="ghost" title="开局前挑好部署组和指令卡，一次摆上" onClick={() => setPlanning(true)}>
+                  开局方案
+                </button>
+              )}
+            </div>
+          )}
+          <SeatTrackers view={view} seat={seat} run={p.run} />
+        </div>
         {groups.length > 0 && (
-          <span className="army-cost" title="这一方部署组的费用合计">
-            共 {armyCost} 点
-          </span>
-        )}
-      </div>
-      {p.story}
-      <ul className="unit-cards">
-        {groups.map((g) => (
-          <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />
-        ))}
-      </ul>
-      {mine &&
-        (picking ? (
-          <div className="roster">
-            {roster.map((u) => (
-              <button
-                key={u.id}
-                className="roster-item"
-                onClick={() => {
-                  setPicking(false);
-                  void p.run({ type: "group.create", unitDefId: u.id, owner: seat });
-                }}
-              >
-                <UnitArt unit={u} seat={seat} size="s" peek={unitPeek.bind} />
-                <span title={origName(u)}>{zhName(u)}</span>
-                <span className="unit-cost">{u.cost}</span>
-              </button>
+          <ul className="unit-cards">
+            {groups.map((g) => (
+              <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />
             ))}
-            <button className="ghost" onClick={() => setPicking(false)}>
-              收起
+          </ul>
+        )}
+        <CardArea view={view} pkg={pkg} seat={seat} run={p.run} onAgenda={p.onAgenda} />
+      </div>
+      {mine && picking && (
+        <div className="roster">
+          {roster.map((u) => (
+            <button
+              key={u.id}
+              className="roster-item"
+              onClick={() => {
+                setPicking(false);
+                void p.run({ type: "group.create", unitDefId: u.id, owner: seat });
+              }}
+            >
+              <UnitArt unit={u} seat={seat} size="s" peek={unitPeek.bind} />
+              <span title={origName(u)}>{zhName(u)}</span>
+              <span className="unit-cost">{u.cost}</span>
             </button>
-          </div>
-        ) : (
-          <div className="seat-actions">
-            <button className="ghost" title="从单位列表里挑一组放进备战区" onClick={() => setPicking(true)} disabled={roster.length === 0}>
-              + 加部署组
-            </button>
-            {deck && (
-              <button className="ghost" title="开局前挑好部署组和指令卡，一次摆上" onClick={() => setPlanning(true)}>
-                开局方案
-              </button>
-            )}
-          </div>
-        ))}
-      <SeatTrackers view={view} seat={seat} run={p.run} />
-      <CardArea view={view} pkg={pkg} seat={seat} run={p.run} onAgenda={p.onAgenda} />
+          ))}
+          <button className="ghost" onClick={() => setPicking(false)}>
+            收起
+          </button>
+        </div>
+      )}
       {planning && deck && (
         <PlanBuilder
           pkg={pkg}
@@ -735,7 +850,7 @@ function SeatPanel(p: {
           onClose={() => setPlanning(false)}
         />
       )}
-    </aside>
+    </section>
   );
 }
 
