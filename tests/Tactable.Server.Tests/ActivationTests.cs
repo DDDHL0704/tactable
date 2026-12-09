@@ -56,6 +56,47 @@ public sealed class ActivationTests
     }
 
     [Fact]
+    public async Task NonHeroAttackActionLimitSurvivesReconnectAndCanBeUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await TableSession.Create(http, token);
+        var playerId = Guid.NewGuid().ToString();
+        await using var red = new TableSession(app, playerId);
+        await using var blue = new TableSession(app);
+        await red.Join(roomId, "红方", "p1", token);
+        await blue.Join(roomId, "蓝方", "p2", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(blue, "p2", 2, 1, token);
+        var attackerFigureId = attacker.FigureIds[0];
+        var targetFigureId = defender.FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var roll = new
+        {
+            type = "attack.roll", attackerFigureId, targetFigureId,
+            attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+        };
+        var rolled = await red.Apply(roll, token);
+        Assert.Equal(1, rolled.Action.ActionsLeft);
+
+        await using var reconnected = new TableSession(app, playerId);
+        var resumed = await reconnected.Connect(roomId, "红方", token);
+        const string reason = "非英雄每次激活只能花一个行动攻击";
+        Assert.Equal(reason, Option(resumed, "attack").Reason);
+        Assert.Equal(reason, (await reconnected.Do(roll, token)).Error);
+        Assert.Equal(reason, (await reconnected.Do(new
+        {
+            type = "attack.declare", attackerFigureId, target = new { kind = "figure", id = targetFigureId }
+        }, token)).Error);
+        var undone = await reconnected.Apply(new { type = "undo" }, token);
+        Assert.True(Option(undone, "attack").Enabled);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+        Assert.Empty(undone.Rolls);
+    }
+
+    [Fact]
     public async Task MovementUsesActualRouteFatigueAndStun()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
