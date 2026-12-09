@@ -149,8 +149,10 @@ public sealed class ActivationTests
         Assert.All(undoneBatch, entry => Assert.True(entry.Undone));
     }
 
-    [Fact]
-    public async Task RemainingMovementSurvivesRestartAndSpendingLastPointEndsActivation()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemainingMovementSurvivesRestartAndSpendingLastPointEndsActivation(bool moveFirst)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -168,8 +170,10 @@ public sealed class ActivationTests
             var group = await Place(hero, "p2", 3, 1, token);
             figureId = group.FigureIds[0];
             await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
-            await hero.Apply(new { type = "figure.rest", figureId }, token);
-            await hero.Apply(new { type = "action.move" }, token);
+            var move = new { type = "action.move", figureId };
+            var rest = new { type = "figure.rest", figureId };
+            await hero.Apply(moveFirst ? move : rest, token);
+            await hero.Apply(moveFirst ? rest : move, token);
             await hero.Apply(new { type = "action.strainMove" }, token);
             var moved = await hero.Apply(new { type = "figure.move", figureId, x = 4, y = 1 }, token);
             Assert.Equal(3, moved.Action.MovementPoints);

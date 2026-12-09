@@ -72,11 +72,7 @@ internal static class ActionEngine
 
         // 当前休息入口有旧扣减，统一按调用前快照写回一次。C 包可直接移除旧扣减。
         if (remaining == 0)
-            board.ActionState = board.ActionState with
-            {
-                ActionsSpent = true,
-                FinishWhenMovesSpent = operation == "action.move"
-            };
+            board.ActionState = board.ActionState with { ActionsSpent = true };
 
         var triggerKey = $"action:{before.Id}:{RoomState.NewId()}";
         var data = JsonSerializer.SerializeToElement(new
@@ -145,7 +141,7 @@ internal static class ActionEngine
             }
 
             if (board.Activation is { ActionsLeft: 0 } spent && board.ActionState.ActionsSpent
-                && (!board.ActionState.FinishWhenMovesSpent || board.ActionState.MovementPoints == 0))
+                && board.ActionState.MovementPoints == 0)
             {
                 EndActivation(rules, spent);
                 previous = null;
