@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
 
@@ -84,6 +85,35 @@ internal sealed record CampaignStory(
             choice.ChooseBy);
     }
 
+    public CampaignBranch? PendingBranch(Campaign campaign)
+    {
+        if (campaign.ActiveRoomId is not null || Forced.Length != 0 || Step is not { Kind: "choice" } step
+            || PreparationRules.ReadyBlock(campaign) is not null)
+            return null;
+
+        var (next, seat) = FlowAvailable(campaign.Tasks, campaign.Preparation?.SideDeck);
+        if (seat is null)
+            return null;
+
+        // 额外的议程支线只能由英雄方开房。
+        var ids = seat == "p2" ? next.Concat(ExtraAgendaSideIds()) : next;
+        var options = ids.Select(id =>
+        {
+            var mission = Book.Missions.Single(mission => mission.Id == id);
+            var scenario = Package.Scenarios.Single(scenario => scenario.Id == mission.ScenarioId);
+            return new ChoiceOptionView($"mission:{id}", ContentName.Display(scenario.Name, scenario.NameZh));
+        }).ToList();
+        if (step.SkipTo is not null && seat == SkipSeat)
+            options.Add(new("skip", "跳过支线"));
+        if (options.Count == 0)
+            return null;
+
+        var side = IsSideChoice(step);
+        return new($"campaign:{campaign.Version}:{step.Id}", seat, step.Id,
+            side ? "campaign.sideMission" : "campaign.nextMission",
+            side ? "请选择支线任务" : "请选择下一关", [.. options]);
+    }
+
     public CampaignStory Advance(CampaignResolution resolved, CampaignTask[] history, string? missionId)
     {
         // 终局路线可以先插入强制任务。队列结束后仍按主线结果宣布胜方和尾声。
@@ -141,6 +171,12 @@ internal sealed record CampaignStoryView(
     public StoryText? Epilogue { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NextKind { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChoiceView? Choice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WaitingFor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ForcedQueue { get; init; }
 
     public static CampaignStoryView? Create(Campaign campaign, Guid? player)
     {
@@ -151,6 +187,7 @@ internal sealed record CampaignStoryView(
             ? story.AgendaSides.Select(task => task.MissionId).Intersect(next).Where(id =>
                 story.UsesDeckAtSideChoice || story.IsAgendaSide(id)).ToArray()
             : [];
+        var branch = story.PendingBranch(campaign);
         var lastRoute = story.Finished && (story.Epilogue is null || story.CampaignWinner is null)
             ? story.LastRoute(campaign.Tasks) : null;
         return new(story.StorybookId, story.ActiveMissionId,
@@ -161,6 +198,9 @@ internal sealed record CampaignStoryView(
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
+            Choice = branch?.View(seat),
+            WaitingFor = branch is not null && branch.Seat != seat ? branch.Seat : null,
+            ForcedQueue = story.Forced.Length > 0 ? story.Forced.Select(mission => mission.MissionId).ToArray() : null,
             Epilogue = story.Epilogue ?? lastRoute?.Route?.Epilogue,
             NextKind = campaign.ActiveRoomId is not null ? null : story.Finished ? "epilogue"
                 : story.Forced.Length > 0 ? "forced" : story.Step?.Kind,
@@ -178,3 +218,13 @@ internal sealed record CampaignStoryView(
 internal sealed record CampaignPlayedMission(string MissionId, string? Winner, string Status);
 internal sealed record SideChoicesRequest(string[] MissionIds, int? Version = null);
 internal sealed record SkipStoryStepRequest(string StepId, int? Version = null);
+
+internal sealed record CampaignBranch(string Id, string Seat, string StepId, string Kind, string Prompt,
+    ChoiceOptionView[] Options)
+{
+    public ChoiceView View(string seat) => seat == Seat
+        ? new(Options.Length, Id, Kind, Prompt, Options)
+        : new(Options.Length);
+}
+
+internal sealed record ChooseStoryBranch(string ChoiceId, string OptionId, int Version);

@@ -142,14 +142,19 @@ internal static class PreparationRules
 
     public static void RequireReady(Campaign campaign)
     {
+        if (ReadyBlock(campaign) is { } reason)
+            throw Conflict(reason);
+    }
+
+    public static string? ReadyBlock(Campaign campaign)
+    {
         if (campaign.Story?.Book.Preparation is null)
-            return;
+            return null;
         if (campaign.Preparation is null)
-            throw Conflict("请先完成战役开局设置");
+            return "请先完成战役开局设置";
         if (campaign.Story.Book.Preparation.SideDeck is not null && campaign.Preparation.SideDeck is null)
-            throw Conflict("等英雄方挑支线");
-        if (campaign.Preparation.Round is { InProgress: true })
-            throw Conflict("请等待双方完成整备");
+            return "等英雄方挑支线";
+        return campaign.Preparation.Round is { InProgress: true } ? "请等待双方完成整备" : null;
     }
 
     public static Campaign StartRound(Campaign campaign, string[] tiers)

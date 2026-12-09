@@ -1,5 +1,7 @@
 using System.Globalization;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Net.Http.Headers;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Campaigns;
 
@@ -40,6 +42,7 @@ internal static class CampaignEndpoints
             var player = Player(http);
             return Results.Ok(CampaignView.Create(store.SkipStep(id, request, player), player));
         }));
+        endpoints.MapPost("/{id}/story/choice", ResolveBranch);
         var preparation = endpoints.MapGroup("/{id}/preparation");
         preparation.MapPost("/setup", (string id, SetupPreparation request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.setup", (campaign, seat) => PreparationRules.Setup(campaign, seat, request)));
@@ -69,6 +72,41 @@ internal static class CampaignEndpoints
             store.Delete(id, Player(http), DeleteVersion(http));
             return Results.NoContent();
         }));
+    }
+
+    private static async Task<IResult> ResolveBranch(string id, ChooseStoryBranch request, HttpRequest http,
+        CampaignStore store, RoomService rooms)
+    {
+        try
+        {
+            var player = Player(http);
+            var campaign = store.Get(id, player) ?? throw new CampaignException(StatusCodes.Status404NotFound, "找不到战役存档");
+            CampaignStore.CheckVersion(campaign, request.Version, player);
+            if (campaign.Story?.PendingBranch(campaign) is not { } branch || branch.Id != request.ChoiceId)
+                throw new CampaignException(StatusCodes.Status409Conflict, "选关待选已过期，请刷新战役");
+            if (campaign.Story.SeatOf(player) != branch.Seat)
+                throw new CampaignException(StatusCodes.Status403Forbidden, "仅指定座位可以选择任务");
+            if (!branch.Options.Any(option => option.Id == request.OptionId))
+                throw new CampaignException(StatusCodes.Status400BadRequest, "选关待选没有这个选项");
+
+            // 跳过和开房都在写事务中再检查版本，两个并发请求只能成功一个。
+            if (request.OptionId == "skip")
+                return Results.Ok(CampaignView.Create(store.SkipStep(id, new(branch.StepId, request.Version), player), player));
+
+            var missionId = request.OptionId["mission:".Length..];
+            var name = branch.Options.Single(option => option.Id == request.OptionId).Label;
+            var room = await rooms.Create(new(name[..Math.Min(80, name.Length)], "campaign", null, null,
+                id, missionId, request.Version), player);
+            return Results.Ok(new { room.RoomId, room.Code });
+        }
+        catch (CampaignException exception)
+        {
+            return Error(exception);
+        }
+        catch (HubException exception)
+        {
+            return Results.BadRequest(new { error = exception.Message });
+        }
     }
 
     internal static Guid? Player(HttpRequest request) => Guid.TryParse(request.Headers["X-Player-Id"], out var player)
