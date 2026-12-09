@@ -89,13 +89,14 @@ public sealed class StoryAutoTests
         var token = timeout.Token;
         await using var storage = new TactableApp();
         ChoiceView rewardChoice;
-        string campaignId, roomId, heroId;
+        string campaignId, roomId, officerId, heroId;
         long seq;
         await using (var app = new TactableApp(storage.DataPath))
         {
             using var http = app.CreateClient();
             await using var officer = new TableSession(app);
             await using var hero = new TableSession(app);
+            officerId = officer.PlayerId;
             heroId = hero.PlayerId;
             http.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
             var package = await CampaignPreparationTests.PreparationPackage(http);
@@ -106,6 +107,11 @@ public sealed class StoryAutoTests
             result["rewards"]!.AsArray().Add(JsonNode.Parse("""
                 {"seat":"p2","kind":"value","resource":"xp","name":"补给经验","amount":2,"chooseHero":true}
                 """));
+            var nextScenario = package["scenarios"]![0]!.DeepClone();
+            nextScenario["id"] = "supplies-next";
+            nextScenario["script"]!["results"]![0]!.AsObject().Remove("rewards");
+            package["scenarios"]!.AsArray().Add(nextScenario);
+            package["storybooks"]![0]!["missions"]![1]!["scenarioId"] = "supplies-next";
             using var imported = await StoryDataTests.Import(http, package);
             imported.EnsureSuccessStatusCode();
 
@@ -153,7 +159,8 @@ public sealed class StoryAutoTests
         Assert.Equal(seq, selected.Seq);
         Assert.Null(selected.Action.Choice);
         var preview = selected.Story!.Result!.RewardPreview!;
-        Assert.True(Assert.Single(preview.CardGrants!).Deferred);
+        var deferredCard = Assert.Single(preview.CardGrants!);
+        Assert.True(deferredCard.Deferred);
         Assert.Equal(2, preview.ResourceGrants!.Count(grant => grant.Resource == "xp" && grant.HeroId == "scout"));
 
         var settle = new { type = "campaign.settle", requestId = "settle", campaignVersion = selected.CampaignVersion, sides = preview.Sides };
@@ -166,6 +173,33 @@ public sealed class StoryAutoTests
         Assert.Equal(2, campaignAfter["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"));
         Assert.Equal(6, (double)campaignAfter["sides"]!["p2"]!["values"]!.AsArray()
             .Single(row => (string?)row!["resource"] == "xp" && (string?)row["heroId"] == "scout")!["value"]!);
+
+        using var officerHttp = restarted.CreateClient();
+        officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officerId);
+        var finishPath = $"/api/campaigns/{campaignId}/preparation/finish";
+        var heroFinished = await Post(httpAfter, finishPath, new { version = (int)campaignAfter["version"]! }, token);
+        var prepared = await Post(officerHttp, finishPath, new { version = (int)heroFinished["version"]! }, token);
+        var nextRoom = await Post(officerHttp, "/api/rooms", new
+        {
+            name = "下一个补给点", mode = "campaign", campaignId, missionId = "next", version = (int)prepared["version"]!
+        }, token);
+        await using var nextPlayer = new TableSession(restarted, heroId);
+        await nextPlayer.Connect((string)nextRoom["roomId"]!, "步兵", token);
+        var nextEnded = await nextPlayer.Apply(new { type = "round.end" }, token);
+        Assert.Equal(deferredCard.Id, Assert.Single(nextEnded.Story!.Result!.RewardPreview!.CardGrants!).Id);
+        var nextChoice = Assert.IsType<ChoiceView>(nextEnded.Action.Choice);
+        Assert.DoesNotContain(nextChoice.Options!, option => option.Id == "defer");
+        var nextSelected = await nextPlayer.Apply(new
+        {
+            type = "choice.resolve", seq = nextEnded.Seq, choiceId = nextChoice.Id, requestId = "receive-card", optionId = "hero:scout"
+        }, token);
+        await nextPlayer.Apply(new
+        {
+            type = "campaign.settle", sides = nextSelected.Story!.Result!.RewardPreview!.Sides
+        }, token);
+        var finalCampaign = (await httpAfter.GetFromJsonAsync<JsonObject>($"/api/campaigns/{campaignId}", token))!;
+        Assert.Equal(2, finalCampaign["tasks"]!.AsArray().Count);
+        Assert.Equal(3, finalCampaign["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"));
     }
 
     [Fact]
