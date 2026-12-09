@@ -41,8 +41,8 @@ internal static class ActionEngine
         var figureKey = kind == "attack" ? "attackerFigureId" : "figureId";
         var figure = RequireFigure(rules.Board, rules.Seat, input.OptionalText(figureKey));
         var active = rules.Board.Activation!;
-        if (active.ActionsLeft <= 0)
-            throw new OperationError("本次激活的行动已用完");
+        if (ActionReason(rules.Board, active, kind) is { } reason)
+            throw new OperationError(reason);
         var blockedReason = kind switch
         {
             "attack" => FigureConditionHooks.AttackBlocked(rules.Room.Package, figure),
@@ -62,7 +62,13 @@ internal static class ActionEngine
         var board = rules.Board;
         var remaining = before.ActionsLeft - 1;
         if (board.Activation is { } current && current.Id == before.Id)
+        {
             board.Activation = current with { ActionsLeft = remaining };
+            var restricted = board.ActionState.RestrictedActions;
+            var index = Array.IndexOf(restricted, ActionType(operation, input));
+            if (index >= 0)
+                board.ActionState = board.ActionState with { RestrictedActions = [.. restricted[..index], .. restricted[(index + 1)..]] };
+        }
 
         // 当前休息入口有旧扣减，统一按调用前快照写回一次。C 包可直接移除旧扣减。
         if (remaining == 0)
@@ -81,6 +87,18 @@ internal static class ActionEngine
             rules.DeferAfterAttackAction(triggerKey, data);
         else
             rules.Enqueue(RuleTiming.AfterAction, triggerKey, data);
+    }
+
+    internal static int UnrestrictedActions(BoardState board, ActivationView active) =>
+        active.ActionsLeft - board.ActionState.RestrictedActions.Length;
+
+    internal static string? ActionReason(BoardState board, ActivationView active, string kind)
+    {
+        if (active.ActionsLeft <= 0)
+            return "本次激活的行动已用完";
+        if (UnrestrictedActions(board, active) <= 0 && !board.ActionState.RestrictedActions.Contains(kind))
+            return "剩余行动不能用于此操作";
+        return null;
     }
 
     public static void Drain(RuleBatchContext rules, Func<bool> isPaused, string operation)

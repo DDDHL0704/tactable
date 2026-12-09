@@ -172,6 +172,31 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
     }
 
+    [Fact]
+    public async Task ExtraActionCountsTowardRemainingActionsAndKeepsItsRestriction()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("action", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"extraAction","target":{"kind":"self"},"actionKind":"attack"}""")
+        ]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var started = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal(0, started.Action.ActionIndex);
+        Assert.Equal(3, started.Action.ActionsLeft);
+        await player.Apply(new { type = "action.move" }, token);
+        var moved = await player.Apply(new { type = "action.move" }, token);
+        Assert.Equal(2, moved.Action.ActionIndex);
+        Assert.Equal(1, moved.Action.ActionsLeft);
+        Assert.Equal("剩余行动不能用于此操作", moved.Action.Available.Single(option => option.Type == "move").Reason);
+        Assert.Equal("剩余行动不能用于此操作", (await player.Do(new { type = "action.move" }, token)).Error);
+    }
+
     private static EffectDef Effect(string id, string kind, string source, string timing, string operation) =>
         new(id, 1, new(kind, source), "triggered", [timing], [JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!]);
 

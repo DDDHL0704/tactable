@@ -80,11 +80,13 @@ internal sealed partial class EffectExecution
         if (Target() is not { Figure: { } figure })
             return;
         var active = RequireActive(figure);
-        if (ArgText("actionKind") is { } kind)
+        var action = Board.ActionState;
+        var kind = ArgText("actionKind");
+        Board.ActionState = action with
         {
-            Output("extraAction", ("targetId", figure.Id), ("actionKind", kind));
-            return;
-        }
+            GrantedActions = checked(action.GrantedActions + 1),
+            RestrictedActions = kind is null ? action.RestrictedActions : [.. action.RestrictedActions, kind]
+        };
         Board.Activation = active with { ActionsLeft = checked(active.ActionsLeft + 1) };
         state.Changed = true;
     }

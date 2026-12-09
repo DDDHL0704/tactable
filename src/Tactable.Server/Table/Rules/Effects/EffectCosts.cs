@@ -12,7 +12,7 @@ internal sealed partial class EffectExecution
             return false;
         var actions = checked((cost.Actions ?? 0) + (cost.Type == "action" ? cost.Amount : 0));
         var active = Board.Activation;
-        if (actions > 0 && (active is null || active.Seat != Seat || active.ActionsLeft < actions))
+        if (actions > 0 && (active is null || active.Seat != Seat || ActionEngine.UnrestrictedActions(Board, active) < actions))
             return false;
         var resource = cost.Type is "action" or "surge" ? null
             : Board.Trackers.Find(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat));

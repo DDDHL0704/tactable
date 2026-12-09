@@ -14,6 +14,9 @@ internal static partial class EffectRuntime
             actor = input.OptionalText("figureId");
         switch (operation)
         {
+            case "activation.setActions":
+                rules.Board.ActionState = rules.Board.ActionState with { GrantedActions = 0, RestrictedActions = [] };
+                break;
             case "figure.rest":
                 Enqueue(rules, RuleTiming.RestAfter, $"rest:{rules.Sequence}", new(rules.Seat, actor));
                 break;
