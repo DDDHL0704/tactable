@@ -17,15 +17,18 @@ public record MeasureResult(int? Distance, bool Adjacent, bool Los, int[][]? Los
 
 public readonly record struct MeasureTarget
 {
-    private MeasureTarget(string? figureId, Cell cell)
+    private MeasureTarget(string? figureId, Cell cell, bool designatedCell = false)
     {
         FigureId = figureId;
         Cell = cell;
+        HasDesignatedCell = designatedCell;
     }
 
     public string? FigureId { get; }
     public Cell Cell { get; }
+    internal bool HasDesignatedCell { get; }
 
     public static MeasureTarget ForFigure(string figureId) => new(figureId, default);
+    public static MeasureTarget ForFigureCell(string figureId, Cell cell) => new(figureId, cell, designatedCell: true);
     public static MeasureTarget At(Cell cell) => new(null, cell);
 }

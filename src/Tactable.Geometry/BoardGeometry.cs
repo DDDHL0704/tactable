@@ -137,7 +137,12 @@ public sealed partial class BoardGeometry
             return [target.Cell];
         }
 
-        return _figures.TryGetValue(target.FigureId, out var figure) ? figure.Cells : [];
+        if (!_figures.TryGetValue(target.FigureId, out var figure))
+            return [];
+        // 指定占格只限制端点，视线仍要按目标棋子的身份排除它的底座。
+        return target.HasDesignatedCell
+            ? figure.Cells.Contains(target.Cell) ? [target.Cell] : []
+            : figure.Cells;
     }
 
     private int? CountSpaces(IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets)

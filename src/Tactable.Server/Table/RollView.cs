@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tactable.Geometry;
 
 namespace Tactable.Server.Table;
 
@@ -13,6 +14,13 @@ public sealed record RollView(
     public string? TargetInstanceId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TargetAudience { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Automatic { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Cell? TargetCell { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Seed { get; init; }
 }
 public sealed record AttackTarget(string Kind, string Id)
 {
@@ -23,7 +31,10 @@ public sealed record AttackTarget(string Kind, string Id)
     }
 }
 public sealed record AttackMeasure(int? Distance, bool Los, bool Ranged);
-public sealed record RollDie(string DieId, string Pool, int Face, bool Rerolled = false);
+public sealed record RollDie(string DieId, string Pool, int Face, bool Rerolled = false)
+{
+    public int RerollCount => Rerolled ? 1 : 0;
+}
 public sealed record RollModifiers(
     int Damage, int Surge, int Accuracy, int Block, int Evade, int Pierce, int SurgeSpent, string[] Notes);
 public sealed record AttackTally(

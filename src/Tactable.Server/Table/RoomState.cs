@@ -45,6 +45,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public int ClaimedSupplyCrates { get; set; }
     public List<TrackerView> Trackers { get; init; } = [];
     public List<RollView> Rolls { get; init; } = [];
+    public AttackState? Attack { get; set; }
     public Dictionary<string, DoorObject> DoorObjects { get; init; } = [];
 }
 

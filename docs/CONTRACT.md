@@ -156,7 +156,8 @@
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
-- `surges` 是该单位可花涌动买的效果，`cost` 是花几点涌动；带数值的字段会进攻击修正，只有 `text` 的只记日志。
+- `attack` 可填 `reach`（近战能打到的距离，默认 1）、`rerolls`（攻击骰重掷次数，默认 0）、`focusDie`（专注追加的绿色攻击骰编号）。没有填写 `focusDie` 时，服务器在攻击骰中找编号或颜色为 `green` 的骰。
+- `surges` 是单位能用涌动买的能力。每项的 `cost` 是花费，自动攻击只提供正费用的能力，每项每击可买一次。伤害和穿透用 `damage` 和 `pierce`。可选数值还有 `accuracy`、`recoverDamage`、`recoverStrain`、`blast` 和 `cleave`，缺省为 0。用 `condition` 指向包内状态。默认加给受击棋子，`conditionOnAttacker: true` 加给攻击者。只填 `text` 或 `textZh` 的能力由玩家手动处理。
 
 ### 自动效果定义（P0）
 
@@ -328,6 +329,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `card.shuffle` | `zoneId` | 洗牌 |
 | `card.setExhausted` | `cardId, exhausted` | 横置 |
 | `dice.roll` | `dice: [dieId], label?` | 自由掷骰 |
+| `attack.declare` | `attackerFigureId, target?: {kind, id}` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标 |
 | `attack.roll` | `attackerFigureId, targetFigureId, attackDice, defenseDice` | 攻防同时掷，附带当时的测量结果 |
 | `roll.reroll` | `rollId, dieIndex` | 重掷一颗 |
 | `roll.addDice` | `rollId, dice, pool` | 加骰（立即掷出） |
@@ -365,6 +367,18 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 牌库最前面是顶牌。暗区只允许所属座位操作，牌库只能按区加牌、抽牌或洗牌。对外隐藏真实实例 id，避免追踪暗牌。
 
 `roll.reroll` 和 `roll.removeDie` 的 `dieIndex` 从 0 开始。自由掷骰加骰用 `pool: "free"`。已结算的攻击不能重复结算或修改，可以撤销结算。
+
+### 自动攻击
+
+`attack.declare` 在激活阶段使用，算攻击行动。目标省略时，只有一个合法目标就直接选择，有多个就发出待选。大型棋子的合法占格有多个时，攻击者选一格。距离和视线都以指定格计算。
+
+攻击骰取自攻击者当前面的定义，防御骰取自受击棋子当前面的定义。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
+
+精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。至少造成 1 点伤害才附加状态、爆破或顺劈。同一击购买多项爆破或顺劈时，各自加总。爆破按指定格查相邻对象。顺劈有多个合法的其他目标时由攻击者选。恢复伤害和疲劳可以在未命中时结算。
+
+待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
+
+时点依次为 `attack.declare`、`attack.roll`、`attack.after`。时点数据有 `rollId`、`attackerFigureId`、`target`、`targetCell` 和 `seat`。
 
 ### 攻击汇总规则
 
@@ -434,14 +448,17 @@ type ChoiceView = {
 type Roll = {
   id: string; seq: number; seat: Seat; kind: "free" | "attack"; label: string | null;
   attackerFigureId: string | null; targetFigureId: string | null;
+  automatic?: boolean; targetCell?: { x: number; y: number }; seed?: string;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
-  dice: { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean }[];
+  dice: { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean; rerollCount: 0 | 1 }[];
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[] };
   tally: { damage: number; surge: number; accuracy: number; block: number; evade: number; dodge: number;
            netSurge: number; netDamage: number; hit: boolean | null } | null;
   applied: boolean;
 };
 ```
+
+`Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 
 `action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
 

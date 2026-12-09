@@ -1,0 +1,370 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Geometry;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class AttackPipelineTests
+{
+    [Fact]
+    public async Task SelectedCellRerollsSurgesAndDefeatSurviveRestartAndUndoTogether()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string attacker;
+        string defender;
+        TableView rolled;
+        TableView before;
+        var stages = new List<string>();
+
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            ObserveStages(app, stages);
+            roomId = await CreateRoom(app, token);
+            await using var player = new TableSession(app, playerId);
+            await using var opponent = new TableSession(app);
+            await player.Join(roomId, "巡逻队", "p1", token);
+            await opponent.Join(roomId, "运输队", "p2", token);
+            var attackFigure = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+            var targetFigure = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+            attacker = attackFigure.Id;
+            defender = targetFigure.Id;
+            before = await player.Apply(new { type = "figure.adjust", figureId = attacker, damage = 1,
+                conditionsAdd = new[] { "focus" } }, token);
+
+            var selecting = await player.Apply(Attack(attacker, defender), token);
+            var choice = Assert.IsType<ChoiceView>(selecting.Action.Choice);
+            Assert.Equal("attack.cell", choice.Kind);
+            Assert.Equal(2, choice.OptionCount);
+            Assert.Empty(selecting.Rolls);
+            var waiting = await opponent.View(view => view.Seq == selecting.Seq, token);
+            Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+            Assert.Equal("p1", waiting.Action.WaitingFor);
+            Assert.Equal("这个待选由另一方选择",
+                (await opponent.Do(Choose(selecting, "1"), token)).Error);
+
+            rolled = await player.Apply(Choose(selecting, "1"), token);
+            var roll = Assert.Single(rolled.Rolls);
+            Assert.True(roll.Automatic);
+            Assert.Equal(new Cell(4, 1), roll.TargetCell);
+            Assert.Equal(3, roll.Measure!.Distance);
+            Assert.Equal(new[] { "strike", "green", "guard" }, roll.Dice.Select(die => die.DieId));
+            Assert.All(roll.Dice, die => Assert.InRange(die.Face, 0, 5));
+            Assert.Null(roll.Seed);
+            Assert.DoesNotContain("focus", rolled.Figures.Single(figure => figure.Id == attacker).Conditions);
+            Assert.Equal(new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll }, stages);
+            Assert.Equal("attack.reroll", rolled.Action.Choice!.Kind);
+
+            await using var reconnected = new TableSession(app, playerId);
+            var reconnect = await reconnected.Connect(roomId, "巡逻队", token);
+            Assert.Equal(rolled.Action.Choice.Id, reconnect.Action.Choice!.Id);
+            Assert.Equal(roll.Dice, Assert.Single(reconnect.Rolls).Dice);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        ObserveStages(restarted, stages);
+        await using var restored = new TableSession(restarted, playerId);
+        var current = await restored.Connect(roomId, "巡逻队", token);
+        Assert.Equal(rolled.Action.Choice!.Id, current.Action.Choice!.Id);
+        Assert.Equal(Assert.Single(rolled.Rolls).Dice, Assert.Single(current.Rolls).Dice);
+        current = await restored.Apply(Choose(current, "0"), token);
+        Assert.Equal(1, Assert.Single(current.Rolls).Dice[0].RerollCount);
+        Assert.DoesNotContain(current.Action.Choice!.Options!, option => option.Id == "0");
+        Assert.Equal("这个待选没有该选项", (await restored.Do(Choose(current, "0"), token)).Error);
+
+        current = await restored.Apply(Choose(current, "finish"), token);
+        Assert.Equal("surge", current.Action.Choice!.Kind);
+        Assert.Contains(current.Action.Choice.Options!, option => option.Id == "0"
+            && option.Label.Contains("花 1 点") && option.Label.Contains("剩余 1 点涌动"));
+        current = await restored.Apply(Choose(current, "0"), token);
+        Assert.DoesNotContain(current.Action.Choice!.Options!, option => option.Id == "0");
+        current = await restored.Apply(Choose(current, "1"), token);
+        Assert.Null(current.Action.Choice);
+        Assert.Equal(rolled.Seq, current.Seq);
+        Assert.Equal(new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll, RuleTiming.FigureDefeated, RuleTiming.AttackAfter }, stages);
+
+        var completed = Assert.Single(current.Rolls);
+        Assert.True(completed.Applied);
+        Assert.NotNull(completed.Seed);
+        Assert.True(completed.Tally!.Hit);
+        Assert.Equal(3, completed.Tally.NetDamage);
+        Assert.Equal(2, completed.Modifiers.SurgeSpent);
+        Assert.True(current.Figures.Single(figure => figure.Id == defender).Defeated);
+        Assert.Equal(0, current.Figures.Single(figure => figure.Id == attacker).Damage);
+        Assert.Contains(current.Log, entry => entry.Text.Contains("获得 眩晕"));
+        Assert.Equal("自动攻击由规则批次结算",
+            (await restored.Do(new { type = "attack.apply", rollId = completed.Id }, token)).Error);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(before.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)),
+            undone.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)));
+        Assert.Contains("focus", undone.Figures.Single(figure => figure.Id == attacker).Conditions);
+        Assert.Null(undone.Action.Choice);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InsufficientAccuracyAndDodgeLeaveDefenderUntouched(bool dodge)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, dodge ? 8 : 0, dodge ? 1 : 0, 0);
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(roomId, "巡逻队", "p1", token);
+        await enemy.Join(roomId, "运输队", "p2", token);
+        var attacker = (await Deploy(player, "p1-unit-1", "p1", 1, 1, token)).Id;
+        var defender = (await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token)).Id;
+        var declaration = await player.Apply(Attack(attacker, defender), token);
+        var current = await player.Apply(Choose(declaration, "0"), token);
+        current = await player.Apply(Choose(current, "0"), token);
+        current = await player.Apply(Choose(current, "1"), token);
+        var roll = Assert.Single(current.Rolls);
+        Assert.True(roll.Applied);
+        Assert.False(roll.Tally!.Hit);
+        Assert.Equal(0, roll.Tally.NetDamage);
+        Assert.Equal(0, current.Figures.Single(figure => figure.Id == defender).Damage);
+        Assert.Empty(current.Figures.Single(figure => figure.Id == defender).Conditions);
+        Assert.Contains(current.Log, entry => entry.Text.Contains(dodge ? "闪避成功" : "精度 0"));
+    }
+
+    [Fact]
+    public async Task IllegalDeclarationsKeepManualRollsUsable()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, melee: true);
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(roomId, "巡逻队", "p1", token);
+        await enemy.Join(roomId, "运输队", "p2", token);
+        var attacker = (await Deploy(player, "p1-unit-1", "p1", 1, 1, token)).Id;
+        var defender = (await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token)).Id;
+
+        Assert.Equal("只能用自己的棋子攻击", (await enemy.Do(Attack(attacker, defender), token)).Error);
+        Assert.Equal("不能攻击自己", (await player.Do(Attack(attacker, attacker), token)).Error);
+        Assert.Equal("目标不相邻", (await player.Do(Attack(attacker, defender), token)).Error);
+        await player.Apply(new { type = "figure.adjust", figureId = attacker, conditionsAdd = new[] { "stun" } }, token);
+        Assert.Equal("眩晕时不能攻击", (await player.Do(Attack(attacker, defender), token)).Error);
+
+        var legacy = await player.Apply(new { type = "dice.roll", dice = new[] { "strike" } }, token);
+        Assert.False(Assert.Single(legacy.Rolls).Automatic);
+        Assert.Null(legacy.Action.Choice);
+        Assert.Null(legacy.Rolls[0].TargetCell);
+        Assert.Null(legacy.Rolls[0].Seed);
+    }
+
+    [Fact]
+    public async Task HiddenTokenAttackOnlyProjectsToTheCommander()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var hidden = package["scenarios"]![0]!["tokens"]![0]!;
+        hidden["audience"] = "p1";
+        hidden["attackable"] = JsonNode.Parse("""{"health":4}""");
+        var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        unit["attack"]!["dice"] = new JsonArray("strike");
+        var strike = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!;
+        SetFaces(strike, damage: 2, accuracy: 3);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "运输队", token);
+        var view = await commander.Join(roomId, "巡逻队", "p1", token);
+        var target = new { kind = "token", id = view.Tokens[0].Id };
+        var attacker = await Deploy(commander, "p1-unit-1", "p1", 5, 1, token);
+        var defender = await Deploy(hero, "p2-unit-1", "p2", 6, 2, token);
+
+        Assert.Equal("找不到标记物", (await hero.Do(new
+        {
+            type = "attack.declare", attackerFigureId = defender.Id, target
+        }, token)).Error);
+        view = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
+        Assert.Equal(2, view.Tokens.Single(item => item.Id == target.id).Damage);
+        Assert.Equal(target.id, Assert.Single(view.Rolls).Target!.Id);
+        var projected = await hero.View(update => update.Seq == view.Seq, token);
+        Assert.Empty(projected.Rolls);
+        Assert.DoesNotContain(projected.Tokens, item => item.Id == target.id);
+        Assert.DoesNotContain(projected.Log, item => item.Seq == view.Seq);
+    }
+
+    [Fact]
+    public async Task LegacySnapshotWithoutAttackFieldsCanResumeAndRoll()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            roomId = await CreateRoom(app, token);
+            await using var player = new TableSession(app, playerId);
+            await player.Join(roomId, "巡逻队", "p1", token);
+            await player.Apply(new { type = "dice.roll", dice = new[] { "strike" } }, token);
+        }
+
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(storage.DataPath, "tactable.db")
+        }.ToString()))
+        {
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE rooms SET snapshot = json_remove(snapshot,
+                  '$.board.attack', '$.board.rolls[0].automatic', '$.board.rolls[0].targetCell',
+                  '$.board.rolls[0].seed', '$.board.rolls[0].dice[0].rerollCount')
+                WHERE id = $id
+                """;
+            command.Parameters.AddWithValue("$id", roomId);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var reconnected = new TableSession(restarted, playerId);
+        var resumed = await reconnected.Connect(roomId, "巡逻队", token);
+        var roll = Assert.Single(resumed.Rolls);
+        Assert.False(roll.Automatic);
+        Assert.Null(roll.TargetCell);
+        Assert.Null(roll.Seed);
+        Assert.Equal(0, Assert.Single(roll.Dice).RerollCount);
+        Assert.Null(resumed.Action.Choice);
+        var next = await reconnected.Apply(new { type = "dice.roll", dice = new[] { "strike" } }, token);
+        Assert.Equal(2, next.Rolls.Count);
+    }
+
+    [Fact]
+    public async Task BlastUsesTheSelectedCellAndCleaveAddsPurchasedEffects()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, area: true);
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(roomId, "巡逻队", "p1", token);
+        await enemy.Join(roomId, "运输队", "p2", token);
+        var attacker = (await Deploy(player, "p1-unit-1", "p1", 1, 1, token)).Id;
+        var primary = (await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token)).Id;
+        var adjacent = (await Deploy(enemy, "p2-unit-1", "p2", 4, 0, token)).Id;
+        var distant = (await Deploy(enemy, "p2-unit-1", "p2", 0, 3, token)).Id;
+        var flank = (await Deploy(player, "p1-unit-1", "p1", 2, 2, token)).Id;
+
+        var choosing = await player.Apply(new { type = "attack.declare", attackerFigureId = attacker }, token);
+        Assert.Equal("attack.target", choosing.Action.Choice!.Kind);
+        Assert.Equal(3, choosing.Action.Choice.OptionCount);
+        var abandoned = await player.Apply(new { type = "undo" }, token);
+        Assert.Empty(abandoned.Rolls);
+        Assert.Null(abandoned.Action.Choice);
+        var current = await player.Apply(Attack(attacker, primary), token);
+        current = await player.Apply(Choose(current, "1"), token);
+        current = await player.Apply(Choose(current, "0"), token);
+        current = await player.Apply(Choose(current, "1"), token);
+        Assert.Equal("attack.cleave", current.Action.Choice!.Kind);
+        current = await player.Apply(Choose(current, "0"), token);
+        Assert.Null(current.Action.Choice);
+        Assert.Equal(1, Damage(primary));
+        Assert.Equal(6, Damage(adjacent));
+        Assert.Equal(0, Damage(distant));
+        Assert.Equal(0, Damage(flank));
+
+        int Damage(string id) => current.Figures.Single(figure => figure.Id == id).Damage;
+    }
+
+    private static object Attack(string attacker, string defender) =>
+        new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender } };
+
+    private static object Choose(TableView view, string optionId) => new
+    {
+        type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, seq = view.Seq,
+        requestId = Guid.NewGuid().ToString()
+    };
+
+    private static async Task<FigureView> Deploy(TableSession player, string unitDefId, string owner,
+        int x, int y, CancellationToken token)
+    {
+        var created = await player.Apply(new { type = "group.create", unitDefId, owner }, token);
+        var figure = created.Figures.Single(figure => figure.Id == created.Groups[^1].FigureIds[0]);
+        var placed = await player.Apply(new { type = "figure.move", figureId = figure.Id, x, y }, token);
+        return placed.Figures.Single(item => item.Id == figure.Id);
+    }
+
+    private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
+        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false)
+    {
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
+        package["id"] = "attack-test";
+        var units = package["units"]!.AsArray();
+        var attacker = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        attacker["attack"] = JsonNode.Parse($$"""
+            {"type":"{{(melee ? "melee" : "ranged")}}","dice":["strike"],"rerolls":{{rerolls}},"focusDie":"green"}
+            """);
+        attacker["surges"] = JsonNode.Parse("""
+            [{"cost":1,"pierce":2,"condition":"stun","textZh":"穿透并眩晕"},
+             {"cost":1,"recoverDamage":1,"textZh":"恢复伤害"}]
+            """);
+        if (area)
+            attacker["surges"] = JsonNode.Parse("""
+                [{"cost":1,"blast":1,"cleave":2,"textZh":"第一道余波"},
+                 {"cost":1,"blast":2,"cleave":1,"textZh":"第二道余波"}]
+                """);
+        var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+        defender["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        defender["health"] = area ? 10 : 3;
+        defender["defense"] = JsonNode.Parse("""["guard"]""");
+        var dice = package["dice"]!.AsArray();
+        SetFaces(dice.Single(die => (string?)die!["id"] == "strike")!, damage: 3, surge: 2, accuracy);
+        SetFaces(dice.Single(die => (string?)die!["id"] == "guard")!, block: 2, dodge: dodge);
+        var green = new JsonObject { ["id"] = "green", ["name"] = "绿骰", ["color"] = "green", ["pool"] = "attack" };
+        SetFaces(green);
+        dice.Add(green);
+        var conditions = package["conditions"]!.AsArray();
+        conditions.Add(new JsonObject { ["id"] = "focus", ["name"] = "专注", ["color"] = "green" });
+        conditions.Add(new JsonObject { ["id"] = "stun", ["name"] = "眩晕", ["color"] = "purple" });
+
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        return await TableSession.Create(http, token, packageId: "attack-test");
+    }
+
+    private static void SetFaces(JsonNode die, int damage = 0, int surge = 0, int accuracy = 0, int block = 0, int dodge = 0)
+    {
+        var faces = Enumerable.Range(0, 6).Select(_ => new JsonObject
+        {
+            ["damage"] = damage, ["surge"] = surge, ["accuracy"] = accuracy, ["block"] = block, ["dodge"] = dodge
+        }).ToArray();
+        die["faces"] = new JsonArray(faces);
+    }
+
+    private static void ObserveStages(TactableApp app, List<string> stages)
+    {
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        foreach (var timing in new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll, RuleTiming.FigureDefeated, RuleTiming.AttackAfter })
+            hooks.Register(timing, RuleHookScope.Mission, 0, $"observe-{timing}", (context, trigger) =>
+            {
+                if (trigger.Timing == RuleTiming.FigureDefeated)
+                    Assert.Contains(context.Board.Figures, figure => figure.Defeated && figure.X is null);
+                stages.Add(trigger.Timing);
+            });
+    }
+}
