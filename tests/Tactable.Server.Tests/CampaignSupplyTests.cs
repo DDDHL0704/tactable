@@ -37,7 +37,7 @@ public sealed class CampaignSupplyTests
         Assert.True(drawn.FaceUp);
         Assert.DoesNotContain(HeroZone(publicView).Cards, card => card.Supply == true);
         Assert.DoesNotContain(publicView.Log, entry => entry.Text.Contains("急修包"));
-        Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员 领取补给箱，抽到「急修包」"));
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员 领取补给箱"));
         Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
         Assert.False((await game.Hero.Do(claim, token)).Ok);
@@ -58,6 +58,36 @@ public sealed class CampaignSupplyTests
         Assert.Contains(drawn, HeroZone(replayed).Cards);
         var discarded = await game.Hero.Apply(new { type = "card.move", cardId = drawn.Id, toZoneId = "p2-discard" }, token);
         Assert.Contains(drawn, discarded.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+    }
+
+    [Fact]
+    public async Task AdjacentInteractionDrawsPrivatelyAndRecordsTheClaim()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var opened = await game.Open();
+        var crate = opened.Tokens[0];
+        var scout = Hero(opened, "scout");
+        var interact = new { type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id } };
+        Assert.Equal("目标不在互动范围内或当前不能互动", (await game.Hero.Do(interact, token)).Error);
+
+        await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, x = crate.X, y = crate.Y, reason = "布置互动桌面" }, token);
+        await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        var claimed = await game.Hero.Apply(interact, token);
+        var other = await game.Officer.View(view => view.Seq == claimed.Seq, token);
+        Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
+        Assert.Equal("field-kit", Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true).DefId);
+        Assert.DoesNotContain(HeroZone(other).Cards, card => card.Supply == true);
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("领取补给箱"));
+        Assert.DoesNotContain(claimed.Log, entry => entry.Text.Contains("急修包"));
+        Assert.DoesNotContain(other.Log, entry => entry.Text.Contains("急修包"));
+        Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
+
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Contains(undone.Tokens, item => item.Id == crate.Id);
+        Assert.DoesNotContain(HeroZone(undone).Cards, card => card.Supply == true);
+        Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "threat").Value);
     }
 
     [Fact]
