@@ -169,14 +169,25 @@ internal sealed partial class BoardActions
         if (definitions.Length == 0)
             return [(new(InteractWithToken, kind, InteractWithToken), $"互动：{TokenLabel(token)}")];
 
-        return definitions.Select(effect =>
+        var unit = Find(room.Package.Units, actor.UnitDefId, unit => unit.Id, "单位");
+        var attributes = FigureRules.CurrentFace(unit, actor.IsWounded).Attributes;
+        var options = new List<(InteractionRule Rule, string Label)>();
+        foreach (var effect in definitions)
         {
-            // 导入已检查 test 参数。这里只结算检定，并用已有的目标互动信号通知剧本。
             var args = effect.Operations[0].Arguments!;
-            var check = new AttributeCheck(args["attribute"].GetString()!, args["difficulty"].GetInt32());
+            // 效果格式也允许上下文引用。互动目前只执行难度为固定整数的检定。
+            if (args["difficulty"].ValueKind != JsonValueKind.Number || !args["difficulty"].TryGetInt32(out var difficulty))
+                continue;
+            var attribute = args["attribute"].GetString()!;
+            if (attributes?.ContainsKey(attribute) != true)
+                continue;
+            var check = new AttributeCheck(attribute, difficulty);
             var rule = new InteractionRule(effect.Id, kind, InteractWithToken, token.Id, check);
-            return (rule, effect.TextZh ?? effect.Text ?? $"检定：{check.Attribute}（{TokenLabel(token)}）");
-        }).ToArray();
+            options.Add((rule, effect.TextZh ?? effect.Text ?? $"检定：{check.Attribute}（{TokenLabel(token)}）"));
+        }
+        if (strict && options.Count == 0)
+            throw new OperationError("当前棋子无法进行此属性检定");
+        return options.ToArray();
     }
 
     private static InteractionCandidate[] LegalOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
