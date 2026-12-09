@@ -7,7 +7,8 @@ import { zhName } from "../table/labels";
 import { BookPicker, BookSetup, Journey } from "./StoryCampaign";
 import { Briefing, MissionEnd, RoundBanner, StoryComm } from "./StoryParts";
 import { rewardLines, type Storybook } from "./story";
-import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
+import { SettleModal } from "./SettleModal";
+import { sampleCampaignStory, sampleChoiceStory, sampleCrowdedStory, sampleNewObjectives, sampleSettlePreview, sampleSides, sampleStory, storybooks, storyPackage, storyView } from "./storyFixture";
 
 // 本地样例页 #/fixture/story?s=brief&seat=p1：挨个看战役剧本的仪式界面，不连房间。
 // 默认用仓库里的占位内容。加 pkg=<内容包> 时改读本机后端里的内容包：地图、标记、棋子都用它的，
@@ -118,6 +119,8 @@ export function StoryGallery() {
     ? { ...choiceBase, next: choiceBase.next.filter((id) => registered.includes(id)), sideChoices: registered }
     : choiceBase;
 
+  // “结束”页点结算：打开结算弹窗，用启用整备的预填（含可改金额的补给箱信用点）。提交只关弹窗。
+  const [settling, setSettling] = useState(false);
   const [real, setReal] = useState<ContentPackage | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   useEffect(() => {
@@ -212,8 +215,20 @@ export function StoryGallery() {
           seat={seat}
           lines={{ p1: rewardLines(sampleSides.p1, sampleStory.result!.rewardPreview!.sides.p1), p2: rewardLines(sampleSides.p2, sampleStory.result!.rewardPreview!.sides.p2) }}
           notes={sampleStory.result!.rewardPreview!.notes}
-          onSettle={() => {}}
+          onSettle={() => setSettling(true)}
           onClose={() => go({ s: "play" })}
+        />
+      )}
+      {settling && (
+        <SettleModal
+          campaignId="sample"
+          preview={sampleSettlePreview}
+          seatNames={{ p1: book.sides.p1.name, p2: book.sides.p2.name }}
+          onSettle={async (_sides, _notes, _version, recipients) => {
+            console.info("样例结算", recipients);
+            return null;
+          }}
+          onClose={() => setSettling(false)}
         />
       )}
 

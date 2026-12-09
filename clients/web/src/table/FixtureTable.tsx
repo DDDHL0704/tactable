@@ -3,9 +3,12 @@ import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
 import { applyFixtureOp, fixturePackage, fixtureView } from "./fixture";
 
-/** 不连服务器的本地样例，只用来调界面。移动范围和测量没有几何库，返回空结果。 */
+/**
+ * 不连服务器的本地样例，只用来调界面。移动范围和测量没有几何库，返回空结果。
+ * 默认坐红方；#/fixture/p2 坐蓝方，看英雄方才有的操作（比如领补给箱）。
+ */
 export function FixtureTable() {
-  const [view, setView] = useState(fixtureView);
+  const [view, setView] = useState(() => (location.hash === "#/fixture/p2" ? { ...fixtureView, you: "p2" as const } : fixtureView));
   const [pings, setPings] = useState<Ping[]>([]);
   const actions: TableActions = {
     do: async (op) => {
