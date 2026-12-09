@@ -8,7 +8,7 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignSupplyTests
 {
     [Fact]
-    public async Task ClaimIsPublicBelongsToOneHeroAndCanBeUndone()
+    public async Task ClaimKeepsDrawPrivateBelongsToOneHeroAndCanBeUndone()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -35,8 +35,9 @@ public sealed class CampaignSupplyTests
         var drawn = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
         Assert.Equal("field-kit", drawn.DefId);
         Assert.True(drawn.FaceUp);
-        Assert.Contains(drawn, HeroZone(publicView).Cards);
-        Assert.Contains(publicView.Log, entry => entry.Text.Contains("巡线员 领取补给箱，抽到「急修包」"));
+        Assert.DoesNotContain(HeroZone(publicView).Cards, card => card.Supply == true);
+        Assert.DoesNotContain(publicView.Log, entry => entry.Text.Contains("急修包"));
+        Assert.Contains(claimed.Log, entry => entry.Text.Contains("巡线员 领取补给箱，抽到「急修包」"));
         Assert.Equal(2, claimed.Trackers.Single(tracker => tracker.Id == "threat").Value);
 
         Assert.False((await game.Hero.Do(claim, token)).Ok);
