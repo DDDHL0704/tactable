@@ -1,0 +1,383 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class InteractActionsTests
+{
+    [Fact]
+    public async Task AdjacentDoorOpensThroughSignalRAndCanBeUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await TableSession.Create(http, token);
+        await using var session = new TableSession(app);
+        await session.Join(roomId, "守卫", "p1", token);
+        var group = await session.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figureId = group.Figures[0].Id;
+        var door = Assert.Single(group.Map.Edges, edge => edge.Kind == "door");
+        var interact = new { type = "interact", figureId, target = new { kind = "door", id = door.Id } };
+
+        Assert.Equal("请选择本方在场的棋子", (await session.Do(interact, token)).Error);
+        await session.Apply(new { type = "figure.move", figureId, x = 4, y = 4 }, token);
+        await session.Apply(new { type = "activation.start", groupId = group.Figures[0].GroupId, figureId }, token);
+        Assert.Equal("目标不在互动范围内或当前不能互动", (await session.Do(interact, token)).Error);
+        await session.Apply(new { type = "action.move" }, token);
+        await session.Apply(new { type = "figure.move", figureId, x = 5, y = 4 }, token);
+        var opened = await session.Apply(interact, token);
+        Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == door.Id).Open);
+
+        await using var reconnected = new TableSession(app, session.PlayerId);
+        var latest = await reconnected.Connect(roomId, "守卫", token);
+        Assert.Equal(opened.Seq, latest.Seq);
+        Assert.True(Assert.Single(latest.Map.Edges, edge => edge.Id == door.Id).Open);
+        var restored = await reconnected.Apply(new { type = "undo" }, token);
+        Assert.False(Assert.Single(restored.Map.Edges, edge => edge.Id == door.Id).Open);
+    }
+
+    [Fact]
+    public async Task InteractionChoiceResumesAfterRestartAndUndoesTheWholeBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string doorId;
+        long seq;
+        string choiceId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            roomId = await TableSession.Create(http, token);
+            await using var player = new TableSession(app, playerId);
+            await using var other = new TableSession(app);
+            await player.Join(roomId, "守卫", "p1", token);
+            await other.Join(roomId, "巡逻队", "p2", token);
+            var group = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            var figure = group.Figures[0];
+            doorId = Assert.Single(group.Map.Edges, edge => edge.Kind == "door").Id;
+            await player.Apply(new { type = "figure.move", figureId = figure.Id, x = 5, y = 4 }, token);
+            await player.Apply(new { type = "token.place", label = "终端", x = 5, y = 4 }, token);
+            await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId = figure.Id }, token);
+
+            var paused = await player.Apply(new { type = "interact", figureId = figure.Id }, token);
+            seq = paused.Seq;
+            var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
+            Assert.Equal("interact.choose", choice.Kind);
+            choiceId = Assert.IsType<string>(choice.Id);
+            Assert.Equal(2, choice.OptionCount);
+            Assert.Equal(new ChoiceView(2), (await other.View(view => view.Seq == seq, token)).Action.Choice);
+            var rejected = await other.Do(new
+            {
+                type = "choice.resolve", choiceId, optionId = choice.Options![0].Id, seq, requestId = "other-choice"
+            }, token);
+            Assert.Equal("这个待选由另一方选择", rejected.Error);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        var resumed = await restored.Connect(roomId, "守卫", token);
+        Assert.Equal(seq, resumed.Seq);
+        Assert.Equal(choiceId, resumed.Action.Choice?.Id);
+        var option = Assert.Single(resumed.Action.Choice!.Options!, option => option.Label.StartsWith("打开"));
+        var finished = await restored.Apply(new
+        {
+            type = "choice.resolve", choiceId, optionId = option.Id, seq, requestId = "resume-interaction"
+        }, token);
+        Assert.Equal(seq, finished.Seq);
+        Assert.Null(finished.Action.Choice);
+        Assert.True(Assert.Single(finished.Map.Edges, edge => edge.Id == doorId).Open);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Null(undone.Action.Choice);
+        Assert.False(Assert.Single(undone.Map.Edges, edge => edge.Id == doorId).Open);
+        Assert.All(undone.Log.Where(entry => entry.Seq == seq), entry => Assert.True(entry.Undone));
+    }
+
+    [Fact]
+    public void CheckAccumulatesForOneTargetThenClearsOnSuccess()
+    {
+        var room = NewRoom(surge: 1);
+        var figureId = room.Board.Figures[0].Id;
+        var terminalId = room.Board.Tokens[0].Id;
+        var request = new { figureId, target = new { kind = "token", id = terminalId } };
+
+        var first = Apply(room, "interact", request);
+        Assert.Contains(first.Logs, log => log.Text.Contains("部分成功，保留 1 点"));
+        var roll = Assert.Single(room.Board.Rolls);
+        var test = Assert.IsType<InteractionTestView>(roll.Test);
+        Assert.Equal(1, test.Retained);
+        Assert.False(test.Passed);
+        Assert.Equal("test", Assert.Single(roll.Dice).Pool);
+        Assert.Equal(64, roll.Seed?.Length);
+
+        var restored = Restore(room);
+        var second = Apply(restored, "interact", request);
+        Assert.Equal(2, restored.Board.Rolls.Count);
+        Assert.Equal(roll.Seed, restored.Board.Rolls[0].Seed);
+        Assert.Equal(roll.Dice, restored.Board.Rolls[0].Dice);
+        Assert.True(restored.Board.Rolls[1].Test?.Passed);
+        Assert.Empty(restored.Board.Interaction.RetainedSuccesses);
+        Assert.Contains(second.Logs, log => log.Text.Contains("累计 2/2，成功"));
+        Assert.Contains(second.Logs, log => log.Text.Contains("与 终端 互动"));
+    }
+
+    [Fact]
+    public void InteractionAfterRunsForTheSelectedTargetOnceTheCheckPasses()
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0];
+        var target = room.Board.Tokens[0];
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        var observed = new List<JsonElement>();
+        hooks.Register(RuleTiming.InteractAfter, RuleHookScope.Mission, 0, "test.interact", (_, trigger) =>
+            observed.Add(trigger.Data!.Value));
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var batch = new RuleBatch("互动");
+            var context = new RuleBatchContext(room, room.Board, "p2", null, hooks, batch);
+            var input = new OperationInput(JsonSerializer.SerializeToElement(new { figureId = figure.Id }, Database.Json));
+            new BoardActions(room, room.Board, "p2", input, context).Apply("interact");
+            var choice = Assert.IsType<PendingChoice>(batch.Choice);
+            context.Drain();
+            Assert.Empty(observed);
+            context.Resolve(Assert.Single(choice.Options, option => option.Label.StartsWith("检定")).Id);
+            context.Drain();
+        }
+
+        var data = Assert.Single(observed);
+        Assert.Equal(figure.Id, data.GetProperty("figureId").GetString());
+        Assert.Equal(target.Id, data.GetProperty("values").GetProperty("interact.target").GetString());
+    }
+
+    [Fact]
+    public void CheckUsesAndDiscardsFocusFromTheRoll()
+    {
+        var room = NewRoom(surge: 1);
+        var green = room.Package.Dice[0] with { Id = "green", Name = "绿骰" };
+        room = room with
+        {
+            Package = room.Package with { Dice = [.. room.Package.Dice, green], Conditions = [new("focus", "专注", "")] }
+        };
+        var figure = room.Board.Figures[0] = room.Board.Figures[0] with { Conditions = ["focus"] };
+        Apply(room, "interact", new
+        {
+            figureId = figure.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        });
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal(new[] { "test-die", "green" }, roll.Dice.Select(die => die.DieId));
+        Assert.True(roll.Test?.Passed);
+        Assert.DoesNotContain("focus", room.Board.Figures[0].Conditions);
+    }
+
+    [Fact]
+    public void CheckWithNoSuccessPreservesNoProgress()
+    {
+        var room = NewRoom(surge: 0);
+        var result = Apply(room, "interact", new
+        {
+            figureId = room.Board.Figures[0].Id, target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        });
+        Assert.Contains(result.Logs, log => log.Text.EndsWith("0/2，失败"));
+        Assert.Empty(room.Board.Interaction.RetainedSuccesses);
+        Assert.DoesNotContain(result.Logs, log => log.Type == "interact");
+    }
+
+    [Fact]
+    public void ChoicePersistsAndOnlySelectingSeatSeesTargets()
+    {
+        var room = NewRoom(surge: 1);
+        var snapshot = Restore(room);
+        var batch = new RuleBatch("批次");
+        Apply(room, "interact", new { figureId = room.Board.Figures[0].Id }, batch);
+        var pending = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal(2, pending.Options.Length);
+        var other = pending.View("p1");
+        Assert.Null(other.Id);
+        Assert.Null(other.Options);
+
+        var persistedBatch = Restore(batch);
+        var persistedRoom = Restore(room);
+        Assert.Equal(pending.Id, persistedBatch.Choice?.Id);
+        var resumed = Context(persistedRoom, persistedBatch);
+        var door = Assert.Single(pending.Options, option => option.Label.StartsWith("打开"));
+        resumed.Resolve(door.Id);
+
+        Assert.Null(persistedBatch.Choice);
+        Assert.True(persistedRoom.Board.Map.Edges.Single().Open);
+        Assert.False(snapshot.Board.Map.Edges.Single().Open);
+    }
+
+    [Fact]
+    public void DoorReportsLockAndRangeWithChineseReasons()
+    {
+        var room = NewRoom(surge: 1);
+        var input = new { figureId = room.Board.Figures[0].Id, target = new { kind = "door", id = "v:1,0" } };
+        room.Board.DoorObjects["v:1,0"] = new("门实例", null, 0, true);
+        Assert.Equal("门已锁，须按剧本效果解锁", Assert.Throws<OperationError>(() => Apply(room, "interact", input)).Message);
+
+        room.Board.DoorObjects["v:1,0"] = new("门实例", null, 0, false);
+        room.Board.Figures[0] = room.Board.Figures[0] with { X = 3 };
+        Assert.Equal("目标不在互动范围内或当前不能互动",
+            Assert.Throws<OperationError>(() => Apply(room, "interact", input)).Message);
+        Assert.False(room.Board.Map.Edges.Single().Open);
+    }
+
+    [Fact]
+    public void InteractionTargetIdsUseTheSameDoorAndRangeRules()
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0];
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        Assert.Equal(new[] { "v:1,0", room.Board.Tokens[0].Id }, actions.InteractionTargetIds(figure));
+        room.Board.DoorObjects["v:1,0"] = new("门实例", null, 0, true);
+        Assert.Equal(room.Board.Tokens[0].Id, Assert.Single(actions.InteractionTargetIds(figure)));
+        room.Board.Figures[0] = figure = figure with { X = 3 };
+        Assert.Empty(actions.InteractionTargetIds(figure));
+    }
+
+    [Fact]
+    public void CarriedTokenFollowsAndDefeatedLargeFigureOffersItsOldCells()
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0] = room.Board.Figures[0] with { W = 2 };
+        var token = room.Board.Tokens[0];
+        var request = new { figureId = figure.Id, tokenId = token.Id };
+        Apply(room, "token.pickup", request);
+        Assert.Equal(figure.Id, room.Board.Interaction.Carriers[token.Id]);
+        Assert.Equal("任务标记已被携带", Assert.Throws<OperationError>(() => Apply(room, "token.pickup", request)).Message);
+
+        var beforeDefeat = Restore(room);
+        room.Board.Figures[0] = figure with { X = 1 };
+        BoardActions.FollowObjectiveTokens(room.Board);
+        Assert.Equal(1, room.Board.Tokens[0].X);
+        room.Board.Figures[0] = figure with { X = null, Y = null, Defeated = true };
+        var batch = new RuleBatch("击败批次");
+        var context = Context(beforeDefeat, batch, room.Board);
+        context.Enqueue(RuleTiming.FigureDefeated, figure.Id,
+            JsonSerializer.SerializeToElement(new
+            {
+                figureId = figure.Id,
+                tokenDropOrigin = new Cell(1, 0)
+            }, Database.Json));
+        context.Drain();
+
+        var pending = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", pending.Seat);
+        Assert.Equal(2, pending.Options.Length);
+        var later = Restore(room);
+        var restartedBatch = Restore(batch);
+        Context(later, restartedBatch).Resolve(pending.Options[1].Id);
+        Assert.Empty(later.Board.Interaction.Carriers);
+        Assert.Equal(2, later.Board.Tokens[0].X);
+        Assert.Equal(figure.Id, beforeDefeat.Board.Interaction.Carriers[token.Id]);
+    }
+
+    [Fact]
+    public void DropChecksCarrierAndOccupiedCell()
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0] = room.Board.Figures[0] with { W = 2 };
+        var token = room.Board.Tokens[0];
+        var request = new { figureId = figure.Id, tokenId = token.Id, x = 1, y = 0 };
+
+        Assert.Equal("该棋子没有携带任务标记",
+            Assert.Throws<OperationError>(() => Apply(room, "token.drop", request)).Message);
+        Apply(room, "token.pickup", request);
+        Assert.Equal("请选择携带者占据的一格",
+            Assert.Throws<OperationError>(() => Apply(room, "token.drop", request with { x = 2 })).Message);
+        Assert.Equal(figure.Id, room.Board.Interaction.Carriers[token.Id]);
+
+        var result = Apply(room, "token.drop", request);
+        Assert.Empty(room.Board.Interaction.Carriers);
+        Assert.Equal((1, 0), (room.Board.Tokens[0].X, room.Board.Tokens[0].Y));
+        Assert.Contains(result.Logs, entry => entry.Type == "token.drop");
+    }
+
+    [Fact]
+    public void TaskExhaustionSurvivesReadyAndIsClearedAtTaskEnd()
+    {
+        var room = NewRoom(surge: 1);
+        var zone = room.Board.Zones.Single(item => item.Id == "p2-play");
+        zone.Cards.Add(new("工具实例", "tool", true, false));
+        var request = new { cardId = "工具实例", forTask = true };
+        Apply(room, "card.exhaust", request);
+        var restarted = Restore(room);
+        Assert.Equal("这张牌本任务已耗用",
+            Assert.Throws<OperationError>(() => Apply(restarted, "card.exhaust", request)).Message);
+        CampaignCards.ReadyAtStatus(restarted.Board);
+        Assert.Contains("工具实例", restarted.Board.Interaction.ExhaustedCardIds);
+
+        var batch = new RuleBatch("任务结束");
+        var context = Context(restarted, batch);
+        context.Enqueue(RuleTiming.MissionEnd, "任务");
+        context.Drain();
+        Assert.Empty(restarted.Board.Interaction.ExhaustedCardIds);
+        Apply(restarted, "card.exhaust", request);
+
+        var old = JsonSerializer.SerializeToNode(room, Database.Json)!.AsObject();
+        old["board"]!.AsObject().Remove("interaction");
+        var migrated = old.Deserialize<RoomState>(Database.Json)!;
+        Assert.Empty(migrated.Board.Interaction.Carriers);
+        Assert.Empty(migrated.Board.Interaction.ExhaustedCardIds);
+    }
+
+    private static RuleBatchContext Apply(RoomState room, string operation, object payload, RuleBatch? batch = null)
+    {
+        var context = Context(room, batch ?? new RuleBatch("操作"));
+        var input = new OperationInput(JsonSerializer.SerializeToElement(payload, Database.Json));
+        new BoardActions(room, room.Board, "p2", input, context).Apply(operation);
+        return context;
+    }
+
+    private static RuleBatchContext Context(RoomState room, RuleBatch batch, BoardState? board = null)
+    {
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        return new(room, board ?? room.Board, "p2", null, hooks, batch);
+    }
+
+    private static T Restore<T>(T state) => JsonSerializer.Deserialize<T>(
+        JsonSerializer.SerializeToUtf8Bytes(state, Database.Json), Database.Json)!;
+
+    private static RoomState NewRoom(int surge)
+    {
+        var die = new DieDef("test-die", "检定骰", "灰", "attack", [new(0, surge, 0, 0, 0, 0, null)]);
+        var unit = new UnitDef("soldier", "步兵", null, null, 1, new(1, 1), 5, 3, 3, [], new("melee", []), [], 0, null)
+        {
+            Attributes = new() { ["skill"] = ["test-die"] }
+        };
+        var map = new MapDef("workshop", "工坊", 4, 2, ["....", "...."], [new("v:1,0", "door", false)], null);
+        var scene = new ScenarioDef("switch", "开关", map.Id, [], [], null);
+        var check = new EffectDef("unlock-switch", 1, new("scenario", scene.Id), "activated", [RuleTiming.AfterAction],
+            [new("test") { Arguments = new()
+            {
+                ["attribute"] = JsonSerializer.SerializeToElement("skill"),
+                ["difficulty"] = JsonSerializer.SerializeToElement(2)
+            } }])
+        {
+            Target = new("target") { Selector = "terminal" }
+        };
+        var package = new PackageDef("workshop", "工坊", 1, null, [die], [], [unit],
+            [new("tool", "工具", "工具牌", null, null, null, null)], [new("terminal", "终端", null, null)], [map], [scene])
+        {
+            Effects = [check]
+        };
+        var room = RoomState.Create(new("工坊", "campaign", package.Id, scene.Id), package, scene, "ABC", null);
+        BoardActions.AddGroup(room.Board, unit, "p2", "步兵");
+        room.Board.Figures[0] = room.Board.Figures[0] with { X = 0, Y = 0 };
+        room.Board.Tokens.Add(new("终端实例", "terminal", "终端", null, 0, 1, true, null));
+        return room;
+    }
+}

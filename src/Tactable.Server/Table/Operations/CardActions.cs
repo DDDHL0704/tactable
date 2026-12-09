@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
@@ -30,15 +31,16 @@ internal sealed partial class BoardActions
         var from = Zone("fromZoneId");
         var to = Zone("toZoneId");
         var count = Count(input.Int("count"));
-        if (from == to || from.Cards.Count < count || from.Cards.Take(count).Any(card => card.Disabled))
+        var drawn = from.Cards.Where(card => card.SecretOwner is null || card.SecretOwner == seat).Take(count).ToArray();
+        if (from == to || drawn.Length < count || drawn.Any(card => card.Disabled))
             throw new OperationError("抽牌区域或张数无效");
 
-        var drawn = from.Cards.GetRange(0, count);
         if (drawn.Any(card => card.Supply == true))
             throw new OperationError("补给牌只能由领取的英雄使用或弃置");
         foreach (var card in drawn)
             ValidateSecretDestination(card, to);
-        from.Cards.RemoveRange(0, count);
+        foreach (var card in drawn)
+            from.Cards.Remove(card);
         to.Cards.AddRange(drawn.Select(card => card with { FaceUp = to.Visibility == "all", Exhausted = false }));
         return $"从 {from.Name} 抽 {count} 张牌到 {to.Name}";
     }
@@ -57,13 +59,42 @@ internal sealed partial class BoardActions
         return $"从 {from.Name} 移动 {label} 到 {to.Name}";
     }
 
+    private string ExhaustCard()
+    {
+        var (zone, index, card) = Card();
+        if ((card.SecretOwner ?? zone.Owner) is { } owner && owner != seat)
+            throw new OperationError("只能耗用本方的卡牌");
+
+        var forTask = input.OptionalBool("forTask") ?? false;
+        var state = CampaignCards.Lifecycle(board, zone, card);
+        if (CardLifecycle.UnavailableReason(state) is { } reason)
+            throw new OperationError(reason);
+
+        var exhausted = CardLifecycle.Exhaust(state, forTask);
+        zone.Cards[index] = exhausted.Card;
+        if (exhausted.ExhaustedForTask)
+            board.Interaction.ExhaustedCardIds.Add(card.Id);
+
+        var label = PublicCardName(zone, card) ?? "1 张牌";
+        if (card.Supply == true)
+            return $"耗用 {label}，补给牌效果请按牌面手动处理";
+        return $"{(forTask ? "本任务耗用" : "横置")} {label}";
+    }
+
     private string ChangeCard(string verb)
     {
         var (zone, index, card) = Card();
         if (verb == "移除")
+        {
             zone.Cards.RemoveAt(index);
+            board.Interaction.ExhaustedCardIds.Remove(card.Id);
+        }
         else
+        {
+            if (board.Interaction.ExhaustedCardIds.Contains(card.Id))
+                throw new OperationError("这张牌本任务已耗用");
             zone.Cards[index] = card with { Exhausted = input.Bool("exhausted") };
+        }
         var label = PublicCardName(zone, card) ?? "1 张牌";
         return $"{verb} {zone.Name} 的 {label}";
     }
@@ -71,7 +102,7 @@ internal sealed partial class BoardActions
     private string? PublicCardName(ZoneState zone, CardView card)
     {
         // 操作日志对双方可见，只有公开区的正面牌可以记名字。
-        if (zone.Visibility != "all" || !card.FaceUp)
+        if (zone.Visibility != "all" || !card.FaceUp || card.SecretOwner is not null || card.Supply == true)
             return null;
 
         var def = room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
@@ -81,17 +112,21 @@ internal sealed partial class BoardActions
     private string Shuffle()
     {
         var zone = Zone("zoneId");
-        if (zone.Cards.Any(card => card.Disabled))
+        var slots = zone.Cards.Select((card, index) => (card, index))
+            .Where(item => item.card.SecretOwner is null || item.card.SecretOwner == seat).ToArray();
+        if (slots.Any(item => item.card.Disabled))
             throw new OperationError("卡区有已停用的牌");
-        if (zone.Cards.Any(card => card.SecretOwner == seat))
+        if (slots.Any(item => item.card.SecretOwner == seat))
             CardAudience = seat;
-        for (var i = zone.Cards.Count - 1; i > 0; i--)
+        for (var i = slots.Length - 1; i > 0; i--)
         {
             var j = RandomNumberGenerator.GetInt32(i + 1);
-            (zone.Cards[i], zone.Cards[j]) = (zone.Cards[j], zone.Cards[i]);
+            var left = slots[i].index;
+            var right = slots[j].index;
+            (zone.Cards[left], zone.Cards[right]) = (zone.Cards[right], zone.Cards[left]);
         }
 
-        return $"洗匀 {zone.Name} 的 {zone.Cards.Count} 张牌";
+        return $"洗匀 {zone.Name} 的 {slots.Length} 张牌";
     }
 
     private (ZoneState Zone, int Index, CardView Card) Card()
@@ -110,7 +145,7 @@ internal sealed partial class BoardActions
                 break;
             if (zone.Disabled || card.Disabled)
                 throw new OperationError("这张牌已停用");
-            CardAudience = card.SecretOwner;
+            CardAudience = card.SecretOwner ?? (card.Supply == true ? "p2" : null);
             return (zone, index, card);
         }
 
@@ -119,7 +154,7 @@ internal sealed partial class BoardActions
 
     private void ValidateSecretDestination(CardView card, ZoneState to)
     {
-        if (card.SecretOwner is not { } owner)
+        if (card.SecretOwner is not { } owner || card.Supply == true)
             return;
         if (to.Owner != owner || to.Visibility == "all")
             throw new OperationError("请用议程操作公开秘密牌");
