@@ -24,6 +24,16 @@ internal static partial class PackageValidation
         attributes is null || attributes.All(item => !string.IsNullOrWhiteSpace(item.Key)
             && item.Value is not null && item.Value.All(dice.Contains));
 
+    private static bool ValidAttack(AttackDef? attack, HashSet<string> dice, HashSet<string> attackDice) =>
+        attack is { Type: "melee" or "ranged", Dice: { }, Reach: null or > 0, Rerolls: >= 0 and <= 100 }
+        && attack.Dice.All(dice.Contains) && (attack.FocusDie is null || attackDice.Contains(attack.FocusDie));
+
+    private static bool ValidSurges(SurgeDef[] surges, HashSet<string> conditions) =>
+        surges.All(surge => surge is
+            { Accuracy: >= 0, RecoverDamage: >= 0, RecoverStrain: >= 0, Blast: >= 0, Cleave: >= 0 }
+            && (surge.Condition is null || conditions.Contains(surge.Condition))
+            && (!surge.ConditionOnAttacker || surge.Condition is not null));
+
     public static void Validate(PackageDef package)
     {
         Require(package.Id is not null && PackageId().IsMatch(package.Id)
@@ -31,7 +41,8 @@ internal static partial class PackageValidation
             "内容包编号、名称或版本无效");
         Require(package.Settings?.Geometry?.Diagonal is null or "oneRoute" or "bothRoutes", "斜走设置无效");
         var dice = Ids(package.Dice, die => die.Id);
-        Ids(package.Conditions, condition => condition.Id);
+        var conditions = Ids(package.Conditions, condition => condition.Id);
+        var attackDice = package.Dice.Where(die => die.Pool == "attack").Select(die => die.Id).ToHashSet();
         Ids(package.Units, unit => unit.Id);
         Ids(package.Cards, card => card.Id);
         Require(package.Cards.All(card => card.Preparation?.HeroMods?.Activation is null or "extra" or "rotatingExtra"),
@@ -58,20 +69,19 @@ internal static partial class PackageValidation
         foreach (var unit in package.Units)
         {
             Require(unit.Side is null or "" or "p1" or "p2" && unit.Figures is > 0 and <= 200
-                && unit.Size is { W: > 0, H: > 0 } && unit.Attack?.Type is "melee" or "ranged"
-                && unit.Attack.Dice is not null && unit.Attack.Dice.All(dice.Contains)
-                && unit.Defense is not null && unit.Defense.All(dice.Contains) && unit.Surges is not null,
+                && unit.Size is { W: > 0, H: > 0 } && ValidAttack(unit.Attack, dice, attackDice)
+                && unit.Defense is not null && unit.Defense.All(dice.Contains)
+                && unit.Surges is not null && ValidSurges(unit.Surges, conditions),
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
             Require(unit.Cost >= 0 && unit.ReinforceCost is null or >= 0, $"单位 {unit.Id} 的部署或增援费用无效");
             Require(ValidAttributes(unit.Attributes, dice), $"单位 {unit.Id} 的属性检定骰无效");
             if (unit.Wounded is { } wounded)
             {
                 Require(wounded.Health is null or > 0 && wounded.Strain is null or >= 0 && wounded.Speed is null or >= 0
-                    && (wounded.Attack is null || wounded.Attack is { Type: "melee" or "ranged", Dice: { } attackDice }
-                        && attackDice.All(dice.Contains))
+                    && (wounded.Attack is null || ValidAttack(wounded.Attack, dice, attackDice))
                     && (wounded.Defense is null || wounded.Defense.All(dice.Contains))
                     && ValidAttributes(wounded.Attributes, dice)
-                    && (wounded.Surges is null || wounded.Surges.All(surge => surge is not null)),
+                    && (wounded.Surges is null || ValidSurges(wounded.Surges, conditions)),
                     $"单位 {unit.Id} 的负伤面无效");
             }
         }
