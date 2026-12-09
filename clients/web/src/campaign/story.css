@@ -1459,7 +1459,14 @@
 
 .bs-foot {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 14px;
+}
+
+.bs-why {
+  font-size: 13px;
+  color: var(--sk-text-2);
 }
 
 /* ---------- 顶栏的“简报” ---------- */
