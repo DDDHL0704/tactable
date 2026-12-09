@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
+import { faceOf } from "./activation";
 import { figureName, zhName } from "./labels";
 import { targetName } from "./objects";
 
@@ -364,7 +365,8 @@ function RollCard(p: {
   const locked = !p.seated || r.applied;
   const op = (o: Omit<Op, "type"> & { type: string }) => void p.run({ rollId: r.id, ...o });
   const attacker = p.view.figures.find((f) => f.id === r.attackerFigureId);
-  const unit = attacker ? units.get(attacker.unitDefId) : undefined;
+  // 负伤的英雄用负伤面的涌动效果。
+  const unit = attacker ? faceOf(units.get(attacker.unitDefId), attacker) : undefined;
   const t = r.tally;
   const pools = r.kind === "attack" ? (["attack", "defense"] as const) : (["free"] as const);
   const [adding, setAdding] = useState<"attack" | "defense" | "free" | null>(null);

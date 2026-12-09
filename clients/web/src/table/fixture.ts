@@ -2,6 +2,7 @@
 // 本地只模拟少数几个操作，真实规则和日志以后端为准。
 
 import type { AttackTarget, ContentPackage, Op, Result, TableView } from "../api/types";
+import { faceOf, maxHealth } from "./activation";
 
 export const fixturePackage: ContentPackage = {
   id: "demo",
@@ -37,6 +38,11 @@ export const fixturePackage: ContentPackage = {
     { id: "u-scout", name: "侦察兵", side: "p2", figures: 2, size: { w: 1, h: 1 }, health: 3, speed: 5,
       defense: ["def-agile"], attack: { type: "ranged", dice: ["atk-precise"] },
       surges: [{ cost: 1, text: "附加专注" }], cost: 4 },
+    // 战役样例的英雄：负伤面只改耐力、速度和攻击骰，生命照健康面（省略的字段取健康面）。
+    { id: "u-ranger", name: "巡逻兵", side: "p2", figures: 1, size: { w: 1, h: 1 }, health: 10, speed: 4, strain: 4,
+      defense: ["def-agile"], attack: { type: "ranged", dice: ["atk-precise", "atk-heavy"] },
+      surges: [{ cost: 1, damage: 1 }], cost: 0,
+      wounded: { speed: 3, strain: 3, attack: { type: "ranged", dice: ["atk-precise"] }, surges: [] } },
   ],
   cards: [
     { id: "c-rush", name: "快速推进", deck: "command", cost: 1, text: "一名友方棋子获得 2 点移动。" },
@@ -44,6 +50,7 @@ export const fixturePackage: ContentPackage = {
     // 补给牌（第 12 节）：领补给箱抽到，只在本任务用。
     { id: "c-medkit", name: "急救包", deck: "supply", cost: 0, text: "恢复 3 点生命，然后弃掉。" },
     { id: "c-flare", name: "信号弹", deck: "supply", cost: 0, text: "本回合一名友方棋子的攻击加 1 颗骰子。" },
+    { id: "c-scope", name: "瞄准镜", deck: "item", cost: 0, text: "攻击时可以重掷 1 颗骰子。" },
   ],
   tokens: [
     { id: "t-crate", name: "补给箱", color: "#e8b14a" },
@@ -169,10 +176,33 @@ export const fixtureCampaignView: TableView = {
     { id: "threat", name: "威胁值", owner: "p1", value: 3 },
     { id: "threat-level", name: "威胁等级", owner: "p1", value: 2 },
   ],
+  // 巡逻兵是英雄（heroId），伤害 8/10，再挨一下就要确认负伤；负伤后再满伤就退出，个人牌停用。
+  groups: [
+    ...fixtureView.groups,
+    { id: "g5", owner: "p2", unitDefId: "u-ranger", label: "巡逻兵", activated: false, activationTokens: 2, activationsUsed: 0, figureIds: ["f9"], heroId: "h2" },
+  ],
+  figures: [...fixtureView.figures, fig("f9", "g5", "p2", "u-ranger", "1", 12, 8, 8)],
+  zones: [
+    ...fixtureView.zones,
+    { id: "p2-hero-h2", owner: "p2", kind: "play", name: "巡逻兵", visibility: "all", count: 1, cards: [{ id: "c7", defId: "c-scope", faceUp: true, exhausted: false, heroId: "h2" }] },
+  ],
 };
 
-/** 本地样例里的极简操作，只为看界面反馈；不校验规则。 */
+/** 本地样例：伤害到了生命上限、还没确认击败的第一个棋子（服务器的 pendingDefeat）。 */
+function pendingOf(v: TableView): TableView["pendingDefeat"] {
+  const f = v.figures.find((x) => !x.defeated && x.x !== null && x.damage >= maxHealth(x, faceOf(fixturePackage.units.find((u) => u.id === x.unitDefId), x)));
+  return f ? { figureId: f.id } : null;
+}
+
+/** 本地样例里的操作，做完顺带更新满伤提示。 */
 export function applyFixtureOp(view: TableView, op: Op): { view: TableView; result: Result } {
+  const r = applyOp(view, op);
+  if (r.result.ok) r.view.pendingDefeat = pendingOf(r.view);
+  return r;
+}
+
+/** 本地样例里的极简操作，只为看界面反馈；不校验规则。 */
+function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
   const v: TableView = structuredClone(view);
   const seatLabel = v.you ? v.seats[v.you].label : "旁观";
   const log = (text: string) => {
@@ -349,11 +379,44 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
       log(`结算攻击，造成 ${r.tally.netDamage} 点伤害`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
+    case "figure.defeatConfirm": {
+      // 照契约第 8 节：英雄第一次满伤负伤翻面，负伤后再满伤退出（个人卡区停用），其他棋子移出地图。
+      const f = figure(op.figureId);
+      const g = v.groups.find((x) => x.id === f?.groupId);
+      if (!f || !g) break;
+      if (g.heroId && !f.flags.wounded) {
+        f.damage = 0;
+        f.flags = { ...f.flags, wounded: true };
+        f.strain = Math.min(f.strain, faceOf(fixturePackage.units.find((u) => u.id === f.unitDefId), f)?.strain ?? f.strain);
+        if (v.activation?.figureId === f.id) {
+          g.activationsUsed = Math.min(g.activationTokens ?? 1, (g.activationsUsed ?? 0) + 1);
+          v.activation = null;
+        }
+        log(`${g.label} 负伤`);
+      } else if (g.heroId) {
+        f.defeated = true;
+        f.x = f.y = null;
+        f.flags = { ...f.flags, withdrawn: true };
+        g.activationTokens = 0;
+        g.activationsUsed = 0;
+        g.activated = true;
+        const z = v.zones.find((x) => x.id === `p2-hero-${g.heroId}`);
+        if (z) z.disabled = true;
+        log(`${g.label} 退出任务`);
+      } else {
+        f.defeated = true;
+        f.x = f.y = null;
+        f.damage = 0;
+        f.conditions = [];
+        log(`击败 ${g.label} ${f.label}`);
+      }
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
     case "figure.strain": {
       // 照契约第 7 节：支付不超过耐力；承受时超出耐力的转成伤害（没耐力的全转）；恢复先清疲劳，余量治伤。
       const f = figure(op.figureId);
       if (!f) break;
-      const endurance = v.mode === "campaign" && f.owner === "p2" ? (fixturePackage.units.find((u) => u.id === f.unitDefId)?.strain ?? null) : null;
+      const endurance = v.mode === "campaign" && f.owner === "p2" ? (faceOf(fixturePackage.units.find((u) => u.id === f.unitDefId), f)?.strain ?? null) : null;
       const n = op.amount as number;
       if (op.mode === "pay") {
         if (endurance === null || n > endurance - f.strain) return { view, result: { ok: false, error: "无法支付疲劳，剩余耐力不足" } };
@@ -374,7 +437,7 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
     case "figure.rest": {
       const f = figure(op.figureId);
       const a = v.activation;
-      const endurance = fixturePackage.units.find((u) => u.id === f?.unitDefId)?.strain ?? null;
+      const endurance = faceOf(fixturePackage.units.find((u) => u.id === f?.unitDefId), f)?.strain ?? null;
       if (!f || !a || a.figureId !== f.id || a.actionsLeft === 0 || endurance === null) return { view, result: { ok: false, error: "英雄须在自己的激活中花 1 个行动休息" } };
       a.actionsLeft -= 1;
       const cleared = Math.min(f.strain, endurance);
