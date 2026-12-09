@@ -37,10 +37,20 @@ internal static partial class EffectRuntime
         var figure = raw.FigureId ?? Text(Field(data, "attackerFigureId"));
         var attackId = raw.AttackId ?? Text(Field(data, "rollId"));
         var values = raw.Values is null ? new Dictionary<string, JsonElement>() : new(raw.Values);
+        values.TryAdd("window.timing", JsonSerializer.SerializeToElement(trigger.Timing));
         if (attackId is not null)
         {
             if (figure is not null)
                 values.TryAdd("attack.attacker", JsonSerializer.SerializeToElement(figure, Database.Json));
+            values.TryAdd("attack.seat", JsonSerializer.SerializeToElement(raw.Seat ?? trigger.Seat ?? rules.Seat));
+            var roll = rules.Board.Rolls.FindLast(item => item.Id == attackId);
+            if (roll?.Measure?.Distance is { } distance)
+                values.TryAdd("attack.distance", JsonSerializer.SerializeToElement(distance));
+            if (roll is { Applied: true, Tally.Hit: { } hit })
+            {
+                values.TryAdd("attack.hit", JsonSerializer.SerializeToElement(hit));
+                values.TryAdd("attack.netDamage", JsonSerializer.SerializeToElement(roll.Tally.NetDamage));
+            }
             var target = Field(data, "target");
             var targetId = Text(Field(target, "id")) ?? Text(Field(target, "figureId")) ?? Text(Field(target, "tokenId")) ?? Text(Field(target, "doorId"));
             if (targetId is not null)
@@ -165,6 +175,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return default;
         if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
             return local;
+        if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)
+            return JsonSerializer.SerializeToElement(choice);
         var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));
         return tracker is null ? default : JsonSerializer.SerializeToElement(tracker.Value);
     }

@@ -7,7 +7,7 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed record EffectWindow(
     string? Seat = null, string? FigureId = null, string? CardId = null,
     string? AttackId = null, string? EffectId = null,
-    Dictionary<string, JsonElement>? Values = null);
+    Dictionary<string, JsonElement>? Values = null, string? DrawEvent = null);
 
 internal sealed record EffectRoute(string StorybookId, string? Next, string[]? Forced);
 
@@ -34,6 +34,8 @@ internal sealed record EffectUse(string EffectId, int Round, string? Activation)
 internal sealed record EffectMark(string EffectId, string Key, string Scope, string Period);
 internal sealed record EffectStat(string FigureId, string Stat, int Delta, string Scope, string Period);
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
+internal sealed record EffectChoiceMemory(string EffectId, string Seat, string Key, string Value,
+    string Timing, int Round, string? ActivationId, string? AttackId);
 internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments);
 
 internal sealed record EffectRoomState
@@ -41,6 +43,7 @@ internal sealed record EffectRoomState
     public List<EffectNotice> Notices { get; init; } = [];
     public List<EffectUse> Uses { get; init; } = [];
     public List<EffectMark> Marks { get; init; } = [];
+    public List<EffectChoiceMemory> Choices { get; init; } = [];
     public List<EffectStat> Stats { get; init; } = [];
     public List<TimedEffectCondition> TimedConditions { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];

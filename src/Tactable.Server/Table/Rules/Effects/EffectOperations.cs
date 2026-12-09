@@ -57,13 +57,33 @@ internal sealed partial class EffectExecution
             ? value.EnumerateArray().Select(item => new ChoiceOptionView(item.GetString()!, item.GetString()!)).ToArray()
             : Candidates(value.Deserialize<TargetSpec>(Database.Json)!, limit: true)
                 .Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray();
-        var choice = Pick("choose", options, ArgText("prompt")!, always: true, optional: !Arg("required").GetBoolean());
+        var key = "choice." + ArgText("choiceId");
+        var previous = PreviousChoice(key);
+        var choice = previous is not null && options.Any(option => option.Id == previous)
+            ? previous
+            : Pick("choose", options, ArgText("prompt")!, always: true, optional: !Arg("required").GetBoolean());
+        if (rules.IsPaused)
+            return;
         if (choice is not null)
         {
-            state.Values["choice." + ArgText("choiceId")] = JsonSerializer.SerializeToElement(choice);
+            state.Values[key] = JsonSerializer.SerializeToElement(choice);
             state.Changed = true;
         }
+        if (Definition.Timing.Length > 1 && (previous is null || choice != previous))
+        {
+            Board.Effects.Choices.RemoveAll(item => item.EffectId == Source.Id && item.Seat == Seat && item.Key == key);
+            if (choice is not null)
+                Board.Effects.Choices.Add(new(Source.Id, Seat, key, choice, state.Trigger.Timing,
+                    Board.Round, Board.Activation?.Id, state.Window.AttackId));
+        }
     }
+
+    // 同一实例在不同窗口可引用已完成的选择。目标型待选仍用当前候选重新校验。
+    private string? PreviousChoice(string key) => Definition.Timing.Length > 1
+        ? Board.Effects.Choices.Find(item => item.EffectId == Source.Id && item.Seat == Seat && item.Key == key
+            && item.Timing != state.Trigger.Timing && item.Round == Board.Round && item.ActivationId == Board.Activation?.Id
+            && item.AttackId == state.Window.AttackId)?.Value
+        : null;
 
     private void ForEach()
     {
