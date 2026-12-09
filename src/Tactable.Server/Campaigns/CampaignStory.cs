@@ -29,6 +29,8 @@ internal sealed record CampaignStory(
     public bool CanRegisterSideChoices => Forced.Length == 0 && Step is { Kind: "choice" } choice && IsSideChoice(choice);
     [JsonIgnore]
     public StoryStep? SkippableStep => Forced.Length == 0 && Step is { SkipTo: not null } step ? step : null;
+    [JsonIgnore]
+    public string? SkipSeat => UsesDeckAtSideChoice ? "p2" : SkippableStep?.ChooseBy;
 
     public string? SeatOf(Guid? player) => player is null ? null : Players.FirstOrDefault(pair => pair.Value == player).Key;
 
@@ -42,15 +44,19 @@ internal sealed record CampaignStory(
         AgendaSides = AgendaSides.Where(task => task.OwnedCardId != ownedCardId).ToArray()
     };
 
-    public (string[] Next, string? ChooseBy) Available(CampaignTask[] tasks)
+    internal bool UsesDeckAtSideChoice => Book.Preparation?.SideDeck is not null
+        && Step is { Kind: "choice" } choice && IsSideChoice(choice);
+
+    private string[] ExtraAgendaSideIds() => UsesDeckAtSideChoice ? []
+        : AgendaSides.Select(task => task.MissionId).Where(IsAgendaSide).ToArray();
+
+    public (string[] Next, string? ChooseBy) Available(CampaignTask[] tasks, CampaignSideDeck? deck)
     {
-        var (next, chooser) = FlowAvailable(tasks);
-        if (AgendaSides.Length > 0)
-            next = [.. next, .. AgendaSides.Select(task => task.MissionId).Where(IsAgendaSide)];
-        return (next, chooser);
+        var (next, chooser) = FlowAvailable(tasks, deck);
+        return ([.. next, .. ExtraAgendaSideIds()], chooser);
     }
 
-    public (string[] Next, string? ChooseBy) FlowAvailable(CampaignTask[] tasks)
+    public (string[] Next, string? ChooseBy) FlowAvailable(CampaignTask[] tasks, CampaignSideDeck? deck = null)
     {
         if (Forced.FirstOrDefault() is { } forced)
             return ([forced.MissionId], null);
@@ -62,6 +68,12 @@ internal sealed record CampaignStory(
             return (choice.MissionIds!, choice.ChooseBy);
 
         var settled = tasks.Where(task => task.Status == "settled").Select(task => task.MissionId).ToHashSet();
+        if (UsesDeckAtSideChoice)
+        {
+            var eligible = (deck?.Revealed.Select(card => card.MissionId) ?? [])
+                .Concat(AgendaSides.Select(task => task.MissionId)).ToHashSet();
+            return (choice.MissionIds!.Where(id => !settled.Contains(id) && eligible.Contains(id)).ToArray(), "p2");
+        }
         return (choice.MissionIds!.Where(id => !settled.Contains(id) && (SideChoices is null || SideChoices.Contains(id))).ToArray(),
             choice.ChooseBy);
     }
@@ -91,7 +103,11 @@ internal sealed record CampaignStoryView(
     {
         if (campaign.Story is not { } story || story.SeatOf(player) is not { } seat)
             return null;
-        var (next, chooseBy) = story.Available(campaign.Tasks);
+        var (next, chooseBy) = story.Available(campaign.Tasks, campaign.Preparation?.SideDeck);
+        var agendaIds = story.ActiveMissionId is null
+            ? story.AgendaSides.Select(task => task.MissionId).Intersect(next).Where(id =>
+                story.UsesDeckAtSideChoice || story.IsAgendaSide(id)).ToArray()
+            : [];
         return new(story.StorybookId, story.ActiveMissionId,
             campaign.Tasks.Where(task => task.MissionId is not null)
                 .Select(task => new CampaignPlayedMission(task.MissionId!, task.Winner, task.Status)).ToArray(),
@@ -100,14 +116,12 @@ internal sealed record CampaignStoryView(
             seat, story.Package.Version, story.Heroes)
         {
             SideChoices = story.SideChoices,
-            AgendaSideMissionIds = story.ActiveMissionId is null && story.Forced.Length == 0 && story.AgendaSides.Length > 0
-                ? story.AgendaSides.Where(task => story.IsAgendaSide(task.MissionId))
-                    .Select(task => task.MissionId).ToArray() : null,
+            AgendaSideMissionIds = story.Forced.Length == 0 && agendaIds.Length > 0 ? agendaIds : null,
             ResolvedAgendaCardIds = campaign.Preparation is { } preparation
                 ? campaign.OwnedCards.Where(card => card.VisibleTo(seat) && preparation.ResolvedAgendaCards.Contains(card.Id))
                     .Select(card => card.Id).ToArray() : null,
             Skipped = story.Skipped.Length == 0 ? null : story.Skipped,
-            SkippableStepId = campaign.ActiveRoomId is null && story.SkippableStep is { } step && step.ChooseBy == seat
+            SkippableStepId = campaign.ActiveRoomId is null && story.SkippableStep is { } step && story.SkipSeat == seat
                 ? step.Id : null
         };
     }

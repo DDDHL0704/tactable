@@ -38,6 +38,14 @@ internal static class CampaignEndpoints
         var preparation = endpoints.MapGroup("/{id}/preparation");
         preparation.MapPost("/setup", (string id, SetupPreparation request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.setup", (campaign, seat) => PreparationRules.Setup(campaign, seat, request)));
+        preparation.MapPost("/side-deck/join", (string id, HttpRequest http, CampaignStore store) => Run(() =>
+        {
+            var player = Player(http);
+            return Results.Ok(CampaignView.Create(store.JoinSideDeck(id, player), player));
+        }));
+        preparation.MapPost("/side-deck", (string id, ChooseSideDeck request, HttpRequest http, CampaignStore store) =>
+            Prepare(id, http, store, request.Version, "preparation.side-deck",
+                (campaign, seat) => CampaignSideDeck.Choose(campaign, seat, request)));
         preparation.MapPost("/buy", (string id, BuyPreparation request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.buy", (campaign, seat) => PreparationRules.Buy(campaign, seat, request)));
         preparation.MapPost("/sell", (string id, SellPreparation request, HttpRequest http, CampaignStore store) =>
