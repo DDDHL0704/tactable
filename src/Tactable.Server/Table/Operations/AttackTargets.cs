@@ -101,6 +101,9 @@ internal sealed partial class BoardActions
     private static bool IsAttackFigure(FigureView figure) =>
         StatusDeployment.IsOnMap(figure) && !figure.IsWithdrawn;
 
+    private static string TargetChoiceLabel(AttackCandidate candidate) =>
+        candidate.Positions[0].Cell is { } cell ? $"{candidate.Label}（{cell.X}，{cell.Y}）" : candidate.Label;
+
     private string? AttackAudience(string attackerId, AttackTarget target) =>
         !StoryVisibility.CanSeeFigure(board, attackerId, null)
         || target.Kind == "figure" && !StoryVisibility.CanSeeFigure(board, target.Id, null)

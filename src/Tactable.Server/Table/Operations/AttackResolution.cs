@@ -188,7 +188,8 @@ internal sealed partial class BoardActions
 
         board.Attack = CurrentAttack with { Candidates = candidates };
         rules.Ask(seat, CleaveChoice, "请选择顺劈目标",
-            [.. candidates.Select((candidate, index) => Option(index, candidate.Label)), new(Pass, "跳过顺劈")], CleaveChoice);
+            [.. candidates.Select((candidate, index) => Option(index, TargetChoiceLabel(candidate))), new(Pass, "跳过顺劈")],
+            CleaveChoice);
     }
 
     private void ResolveCleave(RuleBatchContext rules, string option) =>
