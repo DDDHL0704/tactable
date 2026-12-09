@@ -432,7 +432,18 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             任务已结算 · 回战役
           </a>
         )}
-        <StatusHud view={view} book={storyBook} pkg={pkg} units={units} run={run} regions={p1Regions} onPlace={setPlacing} onMove={(f) => void nowMove(f)} onAttack={nowAttack} />
+        <StatusHud
+          view={view}
+          book={storyBook}
+          pkg={pkg}
+          units={units}
+          run={run}
+          regions={p1Regions}
+          onPlace={setPlacing}
+          onMove={(f) => void nowMove(f)}
+          onAttack={nowAttack}
+          onTakeSeat={settled ? undefined : (s) => void actions.takeSeat(s)}
+        />
         <StoryLayer view={live} pkg={pkg} ask={storyAsk} onSettle={() => setSettling(true)} />
         {settling && live.campaignId && (
           <SettleModal
@@ -545,7 +556,6 @@ function TopBar(p: {
 }) {
   const { view } = p;
   const [goals, setGoals] = useState(false);
-  const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
   return (
     <header className="topbar">
       <div className="brand">
@@ -574,13 +584,6 @@ function TopBar(p: {
           <IconLayers size={16} />
         </button>
       )}
-      {view.you === null &&
-        !p.locked &&
-        freeSeats.map((s) => (
-          <button key={s} className={`seat-btn ${s}`} onClick={() => void p.actions.takeSeat(s)}>
-            坐{view.seats[s].label}
-          </button>
-        ))}
       {view.you !== null && (
         <>
           <button title="撤销最近一步操作（双方都算）" onClick={() => void p.run({ type: "undo" })}>
@@ -629,6 +632,7 @@ function StatusHud({
   onPlace,
   onMove,
   onAttack,
+  onTakeSeat,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -639,6 +643,8 @@ function StatusHud({
   onPlace: (p: Placing) => void;
   onMove: (f: Figure) => void;
   onAttack: (f: Figure) => void;
+  /** 还没入座时在状态条上选座位（任务已结算时不给）。 */
+  onTakeSeat?: (s: Seat) => void;
 }) {
   // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
@@ -654,6 +660,19 @@ function StatusHud({
   const status = inStatusPhase(view);
   const ended = Boolean(view.story?.result);
   const endLabel = phased ? "进入状态阶段" : "结束回合";
+  // 还没入座：状态条先只做这一件事，空着的座位各一个按钮（战役用阵营名）。
+  const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
+  if (view.you === null && onTakeSeat && freeSeats.length > 0)
+    return (
+      <div className="status-hud seating">
+        <span className="hud-turn">选一个座位</span>
+        {freeSeats.map((s) => (
+          <button key={s} className={`seat-btn ${s} hud-pick`} onClick={() => onTakeSeat(s)}>
+            坐{name(s)}
+          </button>
+        ))}
+      </div>
+    );
   return (
     <div className="status-hud">
       <span className="hud-round">
