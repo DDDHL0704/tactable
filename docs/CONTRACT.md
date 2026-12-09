@@ -952,8 +952,8 @@ type StoryMapMoves = {
 
 ```ts
 type PreparationDeck = { id: string; name?: string; nameZh?: string } & (
-  | { kind: "heroClass"; unitDefId: string; currency: "xp"; cardIds: string[]; startingCardIds: string[] }
-  | { kind: "commanderClass"; currency: "xp"; cardIds: string[]; startingCardIds: string[] }
+  | { kind: "heroClass"; unitDefId: string; currency: "xp"; cardIds: string[]; startingCardIds: string[]; prerequisites?: Record<string, string[]> }
+  | { kind: "commanderClass"; currency: "xp"; cardIds: string[]; startingCardIds: string[]; prerequisites?: Record<string, string[]> }
   | { kind: "shop"; tier: string; currency: "credits"; cardIds: string[] }
   | { kind: "agenda"; currency: "influence"; cardIds: string[] }
 );
@@ -989,22 +989,27 @@ type OwnedCard = {
 - 故事书存档使用存档 ID 作为入席邀请。受邀者用自己的 `X-Player-Id` 调用 `POST /api/campaigns/{id}/join`，无须正文。入席检查和绑定在同一次写入完成，返回调用者所在座位的存档详情。已绑定的玩家重试时取回本席详情，版本保持原值。两席已绑定时其他人收到 403。缺少有效的玩家 UUID 返回 400，无此存档返回 404，未启用故事书的存档返回 409。
 - `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。只有有 `preparationAfter` 的节点会开启整备。跳过、放弃及战役结束不新开整备。剧情强制任务沿用第 11 节的队列与威胁等级。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
 - 普通任务结算时，服务器洗出并保存本轮整备的商店和议程候选，重连或刷新继续使用同一批。商店按 `shopTiers` 每档各抽 `drawPerTier` 张，基础战役各六张，候选双方公开。议程从已选套组组成的牌库秘密抽取，基础战役开局选六组三张，每次抽四张，只给 `p1`。可抽牌不足时翻剩余牌。抽牌依据《入门规则书》第 13–14 页、《规则参考手册》第 4、14、21 页。
-- 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前向 `p1` 返回可选的职业组 `commanderDeckIds` 和议程套组 `agendaSetIds`。前端用这些 ID 在内容包的书配置中查找显示名，优先用 `nameZh`，其次用 `name`，两项都缺省时沿用原显示方式。整备期间返回 `status: Record<Seat, "inProgress" | "finished">`、公开的 `shopOffers: {tier, cardDefIds}[]`，以及只向本人返回的 `availableCardIds`，用于展示职业牌及议程候选。双方可同时交易，各自决定购买、出售的顺序。每方点完成后，未购候选洗回各自牌库。双方都完成后照第 11 节开启下一任务。
-- 任务型议程买下时公开，`p1` 可按牌面确认。支线进入可打候选，强制任务排入队列，成为必须先打的下一关，沿用上一场已结算任务的威胁等级。补入原节点的支线和强制任务都在结算后恢复原选关。已在原节点配置的支线按该节点的登记和结算规则处理。存档的 `story.agendaSideMissionIds?` 列出 `story.next` 中额外加入、由 `p2` 开房的支线。已确认且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。确认任务和购买牌面效果由玩家处理。任务型议程无需确认也可完成整备。规则出处见《规则参考手册》第 4、17–18 页。
+- 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前，`p1` 收到职业组 `commanderDeckIds`、议程套组 `agendaSetIds` 和服务器要求的 `agendaSetsToChoose`。议程套组也出现在本席的 `story.choice`，类别为 `campaign.agendaSetup`。提交前端暂选的套组时一次送齐。套组名称按 `nameZh`、`name`、ID 的顺序取值。
+- 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
+- 轮到 `p1` 时，议程候选进入该席的 `story.choice`，类别为 `campaign.agenda`。每个 `agenda:<cardDefId>` 选项买一张牌，同一候选只能买一次，按余额可买候选中的任意张。完成选项为 `finish`，未购牌洗回。英雄方只收到等待座位，议程候选、选项数和秘密牌流水仅向本人返回。双方都完成后照第 11 节开启下一任务。
+- `preparation.log` 保留交易流水。买、卖和撤销的 `transaction` 含 `kind, cardDefId, ownedCardId, resource, heroId, delta`。其中 `heroId` 是付款英雄，`delta` 是该笔记入余额的有符号增量。修正条目在本席日志中带 `reason`。
+- 任务型议程买下时公开，`p1` 可按牌面确认。支线进入可打候选，强制任务排入队列，成为必须先打的下一关，沿用上一场已结算任务的威胁等级。补入原节点的支线和强制任务都在结算后恢复原选关。已在原节点配置的支线按该节点的登记和结算规则处理。存档的 `story.agendaSideMissionIds?` 列出 `story.next` 中额外加入、由 `p2` 开房的支线。已确认且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。由玩家按牌面时机确认任务。开对应房间时服务器在开局批次中发 `mission.start`，把 `missionId` 和 `agendaCardId`（持有实例 ID）交给效果钩子。任务型议程无需确认也可完成整备。规则出处见《规则参考手册》第 4、17–18 页。
 
 #### 整备接口
 
-使用存档绑定验证 `X-Player-Id`。以下接口都在 `/api/campaigns/{id}/preparation` 下，提交必填的 `version`。成功返回按请求座位投影的存档。买卖由仍在整备的座位为自己提交。服务器读牌价和余额，一笔事务更新余额、持有卡和候选。
+使用存档绑定验证 `X-Player-Id`。以下接口都在 `/api/campaigns/{id}/preparation` 下，提交必填的 `version`。成功返回按请求座位投影的存档。买卖由当前整备座位为自己提交。服务器读牌价和余额，一笔事务更新余额、持有卡和候选。
 
 | 方法与相对路径 | 请求 | 判定与效果 |
 |---|---|---|
-| `POST /setup` | `{version, commanderDeckId, agendaSetIds}` | `p1` 开第一关前一次性选组并发放。书未配置议程时用空数组。 |
+| `POST /setup` | `{version, commanderDeckId, agendaSetIds, choiceId?}` | `p1` 开第一关前一次性选组并发放。书未配置议程时用空数组。 `choiceId` 取自 `campaign.agendaSetup`。 |
 | `POST /buy` | `{version, cardDefId, heroId?}` | 核对可购候选或已选职业组中的未购卡、付费人和余额。英雄职业牌给对应英雄，商店物品由英雄方指定接收英雄。扣款并按牌种登记持有。 |
 | `POST /sell` | `{version, ownedCardId}` | 英雄方可在本方整备期间出售自己持有的可售物品。价值为原价一半向上取整至指定倍数。基础战役为 25 的倍数，可售无标价物品得 50。售出移出本战役并增加团队信用点。 |
 | `POST /undo` | `{version}` | 本方点完成前，依次撤销本方最后一笔买卖。以反向增量恢复本方余额、持有卡和候选。撤销议程购买时同时撤销该牌本轮加入的支线候选或强制任务。 |
 | `POST /finish` | `{version}` | 当前座位确认本方完成，由服务器洗回本方未购牌。两方均完成后解除选关限制。 |
 | `POST /resolve-agenda` | `{version, ownedCardId}` | `p1` 按公开任务型议程的牌面确认任务，服务器把对应的任务加入流程。同一张牌只确认一次。 |
-| `POST /adjust` | `{version, values?: {resource, heroId?, value}[], addCards?: {cardDefId, heroId?}[], removeCardIds?: string[]}` | 两方可随时修正自己的余额和持有卡。添加时校验卡定义与归属，来源记为 `manual`。一笔事务写入及记日志，秘密议程沿用可见范围。 |
+| `POST /adjust` | `{version, reason, values?: {resource, heroId?, value}[], addCards?: {cardDefId, heroId?}[], removeCardIds?: string[]}` | 两方可随时修正自己的余额和持有卡。添加时校验卡定义与归属，来源记为 `manual`。一笔事务写入及记日志。理由只向本席显示。 |
+
+议程整备待选使用 `POST /api/campaigns/{id}/story/choice`，提交 `{version, choiceId, optionId}`，返回本席的最新存档。买入和完成都复用整备接口的校验。任务选择仍按第 11 节返回房间。
 
 出售依据《规则参考手册》第 21–22 页。牌的去向按该手册第 2 页的规则优先顺序采用第 21 页的做法。待售候选随整备状态保存在存档中。手动加入的牌按存档状态在下次开任务时摆放。桌面 `undo` 撤桌面操作，整备交易用上表接口撤销。
 
