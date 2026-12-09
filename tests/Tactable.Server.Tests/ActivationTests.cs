@@ -1,0 +1,232 @@
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+using Xunit;
+
+namespace Tactable.Server.Tests;
+
+public sealed class ActivationTests
+{
+    [Fact]
+    public async Task TurnsAlternateThenSkipTheExhaustedSeatAndEnterStatus()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await TableSession.Create(http, token);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(roomId, "红方", "p1", token);
+        await blue.Join(roomId, "蓝方", "p2", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var redNext = await Place(red, "p1", 1, 2, token);
+        var blueGroup = await Place(blue, "p2", 3, 1, token);
+        var redLast = await Place(red, "p1", 1, 3, token);
+
+        Assert.False((await blue.Do(new { type = "activation.start", groupId = blueGroup.Id }, token)).Ok);
+        var started = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        Assert.Equal("p1", started.Action.ActiveSeat);
+        Assert.Equal(2, started.Action.ActionsLeft);
+        var first = await red.Apply(new { type = "action.move" }, token);
+        Assert.Equal(1, first.Action.ActionsLeft);
+        Assert.Equal(4, first.Action.MovementPoints);
+
+        var second = await red.Apply(new { type = "action.move" }, token);
+        Assert.Equal(0, second.Action.ActionsLeft);
+        Assert.Equal(8, second.Action.MovementPoints);
+        Assert.Equal("本次激活的行动已用完", Option(second, "attack").Reason);
+        var passed = await red.Apply(new { type = "activation.end" }, token);
+        Assert.Equal("p2", passed.Action.ActiveSeat);
+
+        await blue.Apply(new { type = "activation.start", groupId = blueGroup.Id }, token);
+        Assert.Equal("p1", (await blue.Apply(new { type = "activation.end" }, token)).Action.ActiveSeat);
+        await red.Apply(new { type = "activation.start", groupId = redNext.Id }, token);
+        Assert.Equal("p1", (await red.Apply(new { type = "activation.end" }, token)).Action.ActiveSeat);
+        await red.Apply(new { type = "activation.start", groupId = redLast.Id }, token);
+
+        var status = await red.Apply(new { type = "activation.end" }, token);
+        Assert.Equal("status", status.Action.Phase);
+        Assert.Equal(1, status.Round);
+        Assert.True(Option(status, "statusDone").Enabled);
+        Assert.False((await blue.Do(new { type = "round.statusDone" }, token)).Ok);
+        var nextRound = await red.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(2, nextRound.Round);
+        Assert.Equal("p2", nextRound.Action.ActiveSeat);
+    }
+
+    [Fact]
+    public async Task MovementUsesActualRouteFatigueAndStun()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await CreateCampaign(http, token);
+        await using var hero = new TableSession(app);
+        await hero.Join(roomId, "英雄", "p2", token);
+        var group = await Place(hero, "p2", 3, 1, token);
+        var figureId = group.FigureIds[0];
+        var started = await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal("没有合法目标", Option(started, "attack").Reason);
+        Assert.False((await hero.Do(new { type = "figure.move", figureId, x = 4, y = 1 }, token)).Ok);
+        await hero.Apply(new { type = "action.strainMove" }, token);
+        var bought = await hero.Apply(new { type = "action.strainMove" }, token);
+        Assert.Equal(2, bought.Action.MovementPoints);
+        Assert.Equal(2, bought.Action.StrainMoveUses);
+        Assert.Equal(2, bought.Action.ActionsLeft);
+        Assert.Equal(2, bought.Figures.Single(f => f.Id == figureId).Strain);
+        Assert.Contains(Option(bought, "figure.move").CellOptions!, cell => cell is [4, 1]);
+        var failed = await hero.Do(new { type = "action.strainMove" }, token);
+        Assert.Equal("本次激活已用过两次疲劳换移动点", failed.Error);
+
+        var jumped = await hero.Do(new { type = "figure.move", figureId, x = 5, y = 1, path = new[] { new { x = 5, y = 1 } } }, token);
+        Assert.False(jumped.Ok);
+        var moved = await hero.Apply(new { type = "figure.move", figureId, x = 4, y = 1, path = new[] { new { x = 4, y = 1 } } }, token);
+        Assert.Equal(0, moved.Action.MovementPoints);
+        var stunned = await hero.Apply(new { type = "figure.adjust", figureId, conditionsAdd = new[] { "stun" } }, token);
+        Assert.Equal("眩晕不能主动离格", Option(stunned, "move").Reason);
+        Assert.Equal("眩晕不能攻击", Option(stunned, "attack").Reason);
+        Assert.Equal("眩晕不能主动离格", (await hero.Do(new { type = "action.move" }, token)).Error);
+        Assert.Equal("眩晕不能主动离格", (await hero.Do(new { type = "figure.move", figureId, x = 5, y = 1 }, token)).Error);
+        Assert.Equal("眩晕不能攻击", (await hero.Do(new { type = "attack.roll", attackerFigureId = figureId }, token)).Error);
+        var manual = await hero.Apply(new { type = "figure.move", figureId, x = 5, y = 1, reason = "修正站位" }, token);
+        Assert.Contains(manual.Log, entry => entry.Seq == manual.Seq && entry.Text.Contains("修正站位"));
+    }
+
+    [Fact]
+    public async Task SecondRestPausesEndHookThenResumesIntoCampaignStatusInTheSameBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        GroupView group;
+        TableView paused;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            RegisterHooks(app);
+            using var http = app.CreateClient();
+            roomId = await CreateCampaign(http, token);
+            await using var hero = new TableSession(app, playerId);
+            await hero.Join(roomId, "英雄", "p2", token);
+            group = await Place(hero, "p2", 1, 1, token);
+            await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+            var rest = new { type = "figure.rest", figureId = group.FigureIds[0] };
+            var first = await hero.Apply(rest, token);
+            Assert.Equal(1, first.Action.ActionsLeft);
+            paused = await hero.Apply(rest, token);
+            Assert.Null(paused.Activation);
+            Assert.Equal("activation", paused.Action.Phase);
+            Assert.Equal("结束激活？", paused.Action.Choice!.Prompt);
+            Assert.DoesNotContain(paused.Log, entry => entry.Text == "进入状态钩子");
+            await using var reconnected = new TableSession(app, playerId);
+            Assert.Equal(paused.Action.Choice.Id,
+                (await reconnected.Connect(roomId, "英雄", token)).Action.Choice!.Id);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        RegisterHooks(restarted);
+        await using var restored = new TableSession(restarted, playerId);
+        var restoredView = await restored.Connect(roomId, "英雄", token);
+        Assert.Equal(paused.Action.Choice!.Id, restoredView.Action.Choice!.Id);
+        var status = await restored.Apply(new
+        {
+            type = "choice.resolve", choiceId = restoredView.Action.Choice.Id, optionId = "yes",
+            requestId = "resume", seq = paused.Seq
+        }, token);
+        Assert.Equal(paused.Seq, status.Seq);
+        Assert.Equal("status", status.Action.Phase);
+        Assert.Equal("p1", status.Action.ActiveSeat);
+        Assert.Equal(1, status.Round);
+        Assert.Contains(status.Log, entry => entry.Text == "进入状态钩子");
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(group.Id, undone.Activation?.GroupId);
+        Assert.Equal(1, undone.Action.ActionsLeft);
+        var undoneBatch = undone.Log.Where(entry => entry.Seq == paused.Seq).ToArray();
+        Assert.Single(undoneBatch.Select(entry => entry.BatchId).Distinct());
+        Assert.All(undoneBatch, entry => Assert.True(entry.Undone));
+    }
+
+    [Fact]
+    public async Task RemainingMovementSurvivesRestartAndSpendingLastPointEndsActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string figureId;
+        string? activationId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            roomId = await CreateCampaign(http, token);
+            await using var hero = new TableSession(app, playerId);
+            await hero.Join(roomId, "英雄", "p2", token);
+            var group = await Place(hero, "p2", 3, 1, token);
+            figureId = group.FigureIds[0];
+            await hero.Apply(new { type = "activation.start", groupId = group.Id }, token);
+            await hero.Apply(new { type = "figure.rest", figureId }, token);
+            await hero.Apply(new { type = "action.move" }, token);
+            await hero.Apply(new { type = "action.strainMove" }, token);
+            var moved = await hero.Apply(new { type = "figure.move", figureId, x = 4, y = 1 }, token);
+            Assert.Equal(3, moved.Action.MovementPoints);
+            activationId = moved.Action.ActivationId;
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        var view = await restored.Connect(roomId, "英雄", token);
+        Assert.Equal(activationId, view.Action.ActivationId);
+        Assert.Equal(0, view.Action.ActionsLeft);
+        Assert.Equal(3, view.Action.MovementPoints);
+        Assert.Equal(1, view.Action.StrainMoveUses);
+        var status = await restored.Apply(new
+        {
+            type = "figure.move", figureId, x = 7, y = 1,
+            path = new[] { new { x = 5, y = 1 }, new { x = 6, y = 1 }, new { x = 7, y = 1 } }
+        }, token);
+        Assert.Equal("status", status.Action.Phase);
+        Assert.Null(status.Action.ActivationId);
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(activationId, undone.Action.ActivationId);
+        Assert.Equal(3, undone.Action.MovementPoints);
+
+        var defeated = await restored.Apply(new { type = "figure.defeat", figureId }, token);
+        Assert.Null(defeated.Action.ActivationId);
+        Assert.Equal("status", defeated.Action.Phase);
+    }
+
+    private static void RegisterHooks(TactableApp app)
+    {
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        hooks.Register(RuleTiming.ActivationEnd, RuleHookScope.Mission, 0, "ask-end", (rules, _) =>
+            rules.Ask("p2", "end", "结束激活？", [new("yes", "确定")], "end"));
+        hooks.RegisterChoice("end", (_, _, _) => { });
+        hooks.Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0, "log-status",
+            (rules, _) => rules.Log("test.status", "进入状态钩子"));
+    }
+
+    private static async Task<string> CreateCampaign(HttpClient http, CancellationToken token)
+    {
+        var package = await StoryDataTests.StoryPackage(http);
+        var hero = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+        hero["strain"] = 4;
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        return await TableSession.Create(http, token, "campaign", "story-test");
+    }
+
+    private static async Task<GroupView> Place(TableSession player, string seat, int x, int y, CancellationToken token)
+    {
+        var created = await player.Apply(new { type = "group.create", unitDefId = $"{seat}-unit-1", owner = seat }, token);
+        var group = created.Groups[^1];
+        await player.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y }, token);
+        return group;
+    }
+
+    private static ActionOptionView Option(TableView view, string type) =>
+        Assert.Single(view.Action.Available, option => option.Type == type);
+}

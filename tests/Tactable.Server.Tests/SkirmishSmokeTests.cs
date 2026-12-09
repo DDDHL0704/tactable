@@ -121,7 +121,7 @@ public sealed class SkirmishSmokeTests
     }
 
     private static Task<TableView> Move(TableSession player, string figureId, int x, int y, CancellationToken token) =>
-        player.Apply(new { type = "figure.move", figureId, x, y }, token);
+        player.Apply(new { type = "figure.move", figureId, x, y, reason = "布置测试棋子" }, token);
 
     private static Task<TableView> AddRedScore(TableSession player, int delta, CancellationToken token) =>
         player.Apply(new { type = "tracker.adjust", trackerId = "vp-p1", delta }, token);

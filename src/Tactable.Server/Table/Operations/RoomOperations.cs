@@ -86,8 +86,10 @@ internal sealed partial class RoomService
                 {
                     var batch = new RuleBatch(batchId);
                     var rules = CreateRules(room, board, seat, room.Seq + 1, batch);
+                    var action = ActionEngine.BeginAction(rules, type, input);
                     (text, audience) = ApplyOperation(rules, client, type, input);
-                    rules.Drain();
+                    ActionEngine.CompleteAction(rules, type, input, action);
+                    ActionEngine.Drain(rules, () => batch.Choice is not null, type);
                     pending = batch.Choice is null ? null : batch;
                     storyActions = RuleLogs(rules);
                 }
@@ -152,7 +154,7 @@ internal sealed partial class RoomService
         var board = CopyBoard(room.Board);
         var rules = CreateRules(room, board, seat, room.Seq, batch);
         rules.Resolve(optionId!);
-        rules.Drain();
+        ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
         var storyActions = RuleLogs(rules);
         var result = new TableResult(true, Seq: room.Seq);
         // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
@@ -241,17 +243,22 @@ internal sealed partial class RoomService
         if (type == "round.end")
         {
             if (room.Mode != "campaign")
-                return (ModePreset.EndSkirmishRound(board, room.Seats), null);
+                return (ActionEngine.FinishSkirmishStatus(rules), null);
             if (board.Phase == BoardState.StatusPhase)
                 throw new OperationError("请先完成部署和增援");
-            var text = engine?.StartStatus() ?? ModePreset.StartStatus(board);
-            if (board.Phase == BoardState.StatusPhase && board.Story?.ResultId is null)
-                rules.Enqueue(RuleTiming.RoundStatus, $"round:{board.Round}");
-            return (text, null);
+            return (ActionEngine.StartStatus(rules), null);
         }
 
         if (type == "round.statusDone")
+        {
+            if (room.Mode == "skirmish" && board.Phase == BoardState.StatusPhase)
+            {
+                if (seat != board.Initiative)
+                    throw new OperationError("请由本轮先手方确认进入下一回合");
+                return (ActionEngine.FinishSkirmishStatus(rules), null);
+            }
             return (StatusConfirmation.Complete(rules, input.OptionalBool("askConfirmation") == true), null);
+        }
 
         if (engine is not null)
         {
@@ -267,7 +274,7 @@ internal sealed partial class RoomService
             }
         }
 
-        var actions = new BoardActions(room, board, seat, input);
+        var actions = new BoardActions(room, board, seat, input, rules);
         if (type == "plan.apply")
         {
             if (!Guid.TryParse(input.Text("planId"), out var planId) || Plans.Get(client.PlayerId, planId) is not { } plan)
@@ -293,21 +300,12 @@ internal sealed partial class RoomService
             }
         }
         var description = actions.Apply(type);
-        var completedActivation = (type is "activation.end" or "figure.defeatConfirm") && board.Activation is null
-            ? room.Board.Activation : null;
         if (type == "activation.start" && engine?.ReadyHeroCards(input.Text("groupId")) == true)
             description += "，复位个人卡牌";
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
         engine?.AfterOperation(room.Board, seat, tokenTarget, reason, destroyedDoor);
-        if (completedActivation is not null && board.Story?.ResultId is null)
-        {
-            // 剧本可能在本步部署或横置组，等它执行完再决定交给谁。
-            board.NextActivationSeat = completedActivation.Seat == "p1" ? "p2" : "p1";
-            var next = board.NextActivationSeat = BoardActions.ActivationTurn(board);
-            description += next is null ? "，本轮没有可激活的部署组" : $"，轮到{room.Seats[next].Label}激活";
-        }
         return (description, actions.CardAudience ?? audience);
     }
 

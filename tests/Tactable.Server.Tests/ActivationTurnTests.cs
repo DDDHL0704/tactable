@@ -68,7 +68,7 @@ public sealed class ActivationTurnTests
         var token = timeout.Token;
         var redId = Guid.NewGuid().ToString();
         string roomId;
-        var correction = new { type = "activationTurn.set", seat = "p2" };
+        var correction = new { type = "activation.passTurn", seat = "p2", reason = "修正先手记录" };
         await using (var app = new TactableApp(storage.DataPath))
         {
             using var http = app.CreateClient();

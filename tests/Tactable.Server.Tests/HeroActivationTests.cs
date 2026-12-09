@@ -225,7 +225,7 @@ public sealed class HeroActivationTests
     }
 
     [Fact]
-    public async Task AThreeFigureGroupGivesEachFigureTwoActionsAndCanUndoASwitch()
+    public async Task AThreeFigureGroupSharesTwoActionsAndCanUndoASwitch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -255,7 +255,7 @@ public sealed class HeroActivationTests
         var switched = await player.Apply(new { type = "activation.figure", figureId = first }, token);
         Assert.NotNull(switched.Activation);
         Assert.Equal(first, switched.Activation.FigureId);
-        Assert.Equal(2, switched.Activation.ActionsLeft);
+        Assert.Equal(1, switched.Activation.ActionsLeft);
         Assert.Equal([second], switched.Activation.DoneFigureIds);
         Assert.Contains(switched.Log, log => log.Seq == switched.Seq && log.Text.Contains("本组第 2/3 个"));
         Assert.False((await player.Do(new { type = "activation.figure", figureId = second }, token)).Ok);
@@ -270,7 +270,7 @@ public sealed class HeroActivationTests
         var last = await player.Apply(new { type = "activation.figure", figureId = third }, token);
         Assert.NotNull(last.Activation);
         Assert.Equal(third, last.Activation.FigureId);
-        Assert.Equal(2, last.Activation.ActionsLeft);
+        Assert.Equal(0, last.Activation.ActionsLeft);
         Assert.Equal([second, first], last.Activation.DoneFigureIds);
         var ended = await player.Apply(new { type = "activation.end" }, token);
         Assert.Null(ended.Activation);
@@ -309,7 +309,7 @@ public sealed class HeroActivationTests
         await using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE rooms
-            SET snapshot = json_remove(snapshot, '$.board.activation.figureId', '$.board.activation.doneFigureIds')
+            SET snapshot = json_remove(snapshot, '$.board.activation.figureId', '$.board.activation.doneFigureIds', '$.board.actionState')
             WHERE id = $id
             """;
         command.Parameters.AddWithValue("$id", roomId);
@@ -322,6 +322,8 @@ public sealed class HeroActivationTests
         Assert.Equal(figureId, resumed.Activation.FigureId);
         Assert.Equal(1, resumed.Activation.ActionsLeft);
         Assert.Empty(resumed.Activation.DoneFigureIds);
+        Assert.Equal(0, resumed.Action.MovementPoints);
+        Assert.Equal(0, resumed.Action.StrainMoveUses);
         await reconnected.Apply(new { type = "activation.setActions", actionsLeft = 0 }, token);
     }
 

@@ -115,7 +115,7 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
         var ownStart = Assert.Single(own.Available);
         Assert.Equal("activation.start", ownStart.Type);
         Assert.True(ownStart.Enabled);
-        Assert.Equal(new[] { visible.Id, hidden.Id }, ownStart.TargetIds);
+        Assert.Equal(new[] { visible.Id }, ownStart.TargetIds);
 
         var other = room.View(hero, []).Action;
         Assert.Equal("p1", other.ActiveSeat);
