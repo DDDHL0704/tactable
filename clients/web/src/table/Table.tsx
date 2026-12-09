@@ -28,7 +28,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, usedOf } from "./activation";
+import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, myTurn, nextFigures, perFigure, tokensOf, turnKnown, usedOf } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
@@ -581,6 +581,8 @@ function TopBar(p: {
  */
 export function whoseTurn(view: TableView): Seat | null {
   if (view.activation) return view.activation.seat;
+  // 服务器记了轮到谁（#104）就照它；下面的推算只给不发这个字段的旧服务器用。
+  if (turnKnown(view)) return view.activationTurn ?? null;
   const mine = (s: Seat) => view.groups.filter((g) => g.owner === s);
   const ready = (s: Seat) => mine(s).filter((g) => groupOnMap(view, g)).reduce((n, g) => n + Math.max(0, tokensOf(g) - usedOf(g)), 0);
   const done = (s: Seat) => mine(s).reduce((n, g) => n + usedOf(g), 0);
@@ -638,7 +640,20 @@ function StatusHud({ view, book, pkg, units, run }: { view: TableView; book: Sto
       {view.activation ? (
         <ActivationStatus view={view} units={units} run={run} />
       ) : (
-        !status && anyOnMap && (turn ? <span className={`hud-turn ${turn}`}>轮到{name(turn)}激活</span> : <span className="hud-turn done">都激活过了，可以{endLabel}</span>)
+        // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替。
+        !status &&
+        !ended &&
+        anyOnMap &&
+        (turn ? (
+          <span className={`hud-turn ${turn}`}>
+            轮到{name(turn)}激活
+            <TurnHandOff view={view} name={name} run={run} />
+          </span>
+        ) : (
+          <span className="hud-turn done">
+            {turnKnown(view) ? "本轮双方都没有可激活的组" : "都激活过了"}，可以{endLabel}
+          </span>
+        ))
       )}
       {trackers.map((t) => (
         <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
@@ -673,6 +688,30 @@ function StatusHud({ view, book, pkg, units, run }: { view: TableView; book: Sto
       <DefeatAsk view={view} units={units} run={run} />
       <ActivationHints view={view} pkg={pkg} units={units} run={run} />
     </div>
+  );
+}
+
+/**
+ * 两次整组激活之间手动交棒（activationTurn.set）：按规则让过或纠正轮次时用，收在“更多”里。
+ * 只有服务器记轮次、对方还有能激活的组时才给，任一入座玩家都能点。
+ */
+function TurnHandOff({ view, name, run }: { view: TableView; name: (s: Seat) => string; run: Run }) {
+  const [open, setOpen] = useState(false);
+  const turn = view.activationTurn;
+  if (view.you === null || !turn || view.activation) return null;
+  const other = otherSeat(turn);
+  if (!view.groups.some((g) => g.owner === other && canActivate(view, g))) return null;
+  return (
+    <>
+      <button className={open ? "hud-more on" : "hud-more"} aria-expanded={open} title="按规则让过，或者轮次记错了要改" onClick={() => setOpen((v) => !v)}>
+        更多
+      </button>
+      {open && (
+        <button className="hud-end" onClick={() => void run({ type: "activationTurn.set", seat: other }).then((ok) => ok && setOpen(false))}>
+          交给{name(other)}激活
+        </button>
+      )}
+    </>
   );
 }
 
@@ -1064,7 +1103,10 @@ function UnitCard(p: {
   const used = usedOf(g);
   const activating = view.activation?.groupId === g.id;
   // 服务器支持激活标记时才给“开始激活”；同一时间只能有一组在激活。
-  const canStart = p.mine && hasActivations(view) && !view.activation && !inStatusPhase(view) && canActivate(view, g);
+  const ready = p.mine && hasActivations(view) && !view.activation && !inStatusPhase(view) && canActivate(view, g);
+  const canStart = ready && myTurn(view);
+  // 能激活但还没轮到自己（#104）：按钮留着、点不了，旁边说一句。
+  const notYet = ready && !canStart;
   // 补偿后的生命上限按棋子发；一组的棋子上限相同，取第一个。
   const first = view.figures.find((f) => f.id === g.figureIds[0]);
   // 英雄一组只有一个棋子：负伤后卡上的数值换成负伤面，退出后整张卡变暗。
@@ -1164,6 +1206,14 @@ function UnitCard(p: {
             <button className="act-start" title="这一组开始行动，有 2 个行动可用" onClick={() => void p.run({ type: "activation.start", groupId: g.id })}>
               开始激活
             </button>
+          )}
+          {notYet && (
+            <span className="act-wait">
+              <button className="act-start" disabled>
+                开始激活
+              </button>
+              轮到对方激活
+            </span>
           )}
           {activating && p.mine && (
             <button className="act-start primary" title="行动做完了，用掉这一组的一个激活标记" onClick={() => void p.run({ type: "activation.end" })}>
@@ -1393,7 +1443,8 @@ function Inspector(p: {
   // 自己的棋子：可以从这里开始激活它这一组，也能改这一组的激活标记数（1～3，规则或卡牌给了额外激活时用）。
   const group = view.groups.find((g) => g.id === figure.groupId);
   const own = view.you === figure.owner && hasActivations(view) && group;
-  const canStart = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
+  const ready = own && !view.activation && !inStatusPhase(view) && canActivate(view, group);
+  const canStart = ready && myTurn(view);
   // 自己这一组正在激活、这个棋子还没轮到：可以换它行动。
   const canSwitch = own && nextFigures(view).some((f) => f.id === figure.id);
   const tokens = group ? tokensOf(group) : 1;
@@ -1535,6 +1586,12 @@ function Inspector(p: {
             <button className="primary" title="这一组开始激活，这个棋子先行动，有 2 个行动" onClick={() => void p.run({ type: "activation.start", groupId: group.id, ...(figure.x !== null && !figure.defeated ? { figureId: figure.id } : {}) })}>
               开始激活
             </button>
+          )}
+          {ready && !canStart && (
+            <span className="act-wait">
+              <button disabled>开始激活</button>
+              轮到对方激活
+            </span>
           )}
           {canSwitch && (
             <button className="primary" title="正在行动的棋子到此为止（剩下的行动作废），换这个棋子行动" onClick={() => void p.run({ type: "activation.figure", figureId: figure.id })}>

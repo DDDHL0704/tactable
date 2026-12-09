@@ -1,8 +1,9 @@
 // 本地样例：没有后端时（#/fixture）用来看桌面界面。内容全部是原创占位，不对应任何现成游戏。
 // 本地只模拟少数几个操作，真实规则和日志以后端为准。
 
-import type { AttackTarget, ContentPackage, Op, Result, TableView } from "../api/types";
-import { faceOf, maxHealth } from "./activation";
+import type { AttackTarget, ContentPackage, Op, Result, Seat, TableView } from "../api/types";
+import { otherSeat } from "../api/types";
+import { canActivate, faceOf, maxHealth } from "./activation";
 
 export const fixturePackage: ContentPackage = {
   id: "demo",
@@ -109,6 +110,8 @@ export const fixtureView: TableView = {
   seq: 3,
   round: 2,
   initiative: "p1",
+  // 轮到谁（#104）：红方刚激活完重装兵，交给蓝方。
+  activationTurn: "p2",
   you: "p1",
   seats: {
     p1: { label: "红方", playerId: "me", nickname: "我", connected: true },
@@ -172,6 +175,7 @@ export const fixtureCampaignView: TableView = {
   mode: "campaign",
   initiative: "p2",
   phase: "activation",
+  activationTurn: "p2",
   trackers: [
     { id: "threat", name: "威胁值", owner: "p1", value: 3 },
     { id: "threat-level", name: "威胁等级", owner: "p1", value: 2 },
@@ -199,6 +203,12 @@ export function applyFixtureOp(view: TableView, op: Op): { view: TableView; resu
   const r = applyOp(view, op);
   if (r.result.ok) r.view.pendingDefeat = pendingOf(r.view);
   return r;
+}
+
+/** 本地样例的交棒（#104）：优先给 prefer，它没有能激活的组就给对方，双方都没有就是 null。 */
+function turnFor(v: TableView, prefer: Seat): Seat | null {
+  const has = (s: Seat) => v.groups.some((g) => g.owner === s && canActivate(v, g));
+  return has(prefer) ? prefer : has(otherSeat(prefer)) ? otherSeat(prefer) : null;
 }
 
 /** 本地样例里的极简操作，只为看界面反馈；不校验规则。 */
@@ -262,6 +272,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
     case "activation.start": {
       const g = v.groups.find((x) => x.id === op.groupId);
       if (!g || v.activation || g.activated || v.phase === "status") return { view, result: { ok: false, error: "现在不能开始激活这一组" } };
+      if (v.activationTurn !== undefined && v.activationTurn !== g.owner) return { view, result: { ok: false, error: "还没轮到这一方激活" } };
       // 按棋子记行动（#100）：指定的棋子先行动，没指定就取组里第一个在地图上、没被击败的。
       const ready = g.figureIds.filter((id) => {
         const f = figure(id);
@@ -292,6 +303,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       g.activationsUsed = Math.min(g.activationTokens ?? 1, (g.activationsUsed ?? 0) + 1);
       g.activated = g.activationsUsed >= (g.activationTokens ?? 1);
       v.activation = null;
+      v.activationTurn = turnFor(v, otherSeat(g.owner));
       log(`${g.label} 结束激活`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
@@ -446,10 +458,18 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       log(`${f.label} 休息（花费 1 个行动）`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
+    case "activationTurn.set": {
+      const seat = op.seat as Seat;
+      if (v.activation || v.phase === "status" || !v.groups.some((g) => g.owner === seat && canActivate(v, g))) return { view, result: { ok: false, error: "现在不能交给这一方" } };
+      v.activationTurn = seat;
+      log(`交给${v.seats[seat].label}激活`);
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
     case "round.statusDone": {
       if (v.mode !== "campaign" || v.phase !== "status" || v.you !== "p1") return { view, result: { ok: false, error: "现在不能确认部署和增援" } };
       v.round += 1;
       v.phase = "activation";
+      v.activationTurn = turnFor(v, v.initiative);
       log(`部署和增援完成，进入第 ${v.round} 轮`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
@@ -465,6 +485,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
           g.activationsUsed = 0;
         });
         v.activation = null;
+        v.activationTurn = null;
         v.phase = "status";
         log("进入状态阶段");
         return { view: v, result: { ok: true, seq: v.seq } };
@@ -476,6 +497,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       v.activation = null;
       v.round += 1;
       v.initiative = v.initiative === "p1" ? "p2" : "p1";
+      v.activationTurn = turnFor(v, v.initiative);
       log(`结束回合，进入第 ${v.round} 回合`);
       return { view: v, result: { ok: true, seq: v.seq } };
     }
