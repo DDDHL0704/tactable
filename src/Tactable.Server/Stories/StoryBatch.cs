@@ -1,0 +1,26 @@
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Stories;
+
+internal static class StoryBatch
+{
+    private static readonly string[] Timings =
+    [
+        RuleTiming.RoundStart, RuleTiming.ActivationStart, RuleTiming.ActivationEnd, RuleTiming.AfterAction,
+        RuleTiming.FigureDefeated, RuleTiming.RoundStatus, RuleTiming.RoundEnd
+    ];
+
+    public static void Register(RuleHooks hooks)
+    {
+        foreach (var timing in Timings)
+        {
+            // 同一个处理器按房间剧本的数组顺序检查，避免为每份内容包修改全局注册表。
+            hooks.Register(timing, RuleHookScope.Mission, int.MinValue, $"story:{timing}",
+                (context, trigger) => context.Story?.RunStoryTiming(trigger.Timing));
+        }
+
+        Campaigns.CampaignRewards.RegisterChoices(hooks);
+    }
+
+    public static bool IsStoryTiming(string? timing) => Timings.Contains(timing);
+}

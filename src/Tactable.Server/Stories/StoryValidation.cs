@@ -222,6 +222,7 @@ internal static class StoryValidation
                 && (reward.HeroId is null && reward.ChooseHero != true || reward.Seat == "p2"
                     && (reward.CardDefId is not null || reward.Resource == "xp")
                     && reward.Unit != "eachHero" && (reward.HeroId is null || reward.ChooseHero != true))
+                && (reward.MayDefer != true || reward.CardDefId is not null || reward.Resource is not null)
                 && (reward.Resource != "xp" || reward.Seat != "p2"
                     || reward.HeroId is not null || reward.ChooseHero == true || reward.Unit == "eachHero")
                 && reward.Unit is null or "fixed" or "perHero" or "eachHero" or "perTrackerStep"
@@ -281,6 +282,7 @@ internal static class StoryValidation
             "not" => ValidCondition(condition.Condition),
             "round" => condition.Timing is "start" or "end" or "statusStart"
                 && (condition.Rounds is null || condition.Rounds.All(round => round > 0)),
+            "timing" => StoryBatch.IsStoryTiming(condition.Timing),
             "door" => (condition.DoorId is null || stages.Values.Any(stage => HasDoor(stage, condition.DoorId)))
                 && condition.State is "opened" or "open" or "closed" or "removed" && condition.Count is null or > 0,
             "token" => condition.Refs is { Length: > 0 } && condition.Refs.All(tokenRefs.Contains)

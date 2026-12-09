@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
@@ -13,17 +14,85 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         map.Id == room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).MapId))!;
     private StoryRegion[] Regions => CurrentStage.Regions ?? [];
     private StoryDoor[] Doors => CurrentStage.Doors ?? [];
-    private readonly HashSet<string> triggered = [];
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> opened = [];
     private readonly Dictionary<string, string?> flipped = [];
+    private RuleBatchContext? batch;
     private BoardState? before;
     private string? interacted;
     private string? interactionSeat;
 
     public IReadOnlyList<StoryLog> Logs => logs;
+    public void RecordLog(StoryLog entry) => logs.Add(entry);
+    public bool IsEnded => state.ResultId is not null;
 
-    public static RoomState Initialize(RoomState room, Campaign campaign)
+    public void BindBatch(RuleBatchContext context) => batch = context;
+
+    public bool AllowsHook(string timing) => !IsEnded || timing is RuleTiming.MissionEnd or RuleTiming.CampaignSettle;
+
+    public void RunStoryTiming(string timing)
+    {
+        Check(timing);
+        if (timing == RuleTiming.RoundStatus && !IsEnded)
+            batch!.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(board));
+    }
+
+    // 棋子、标记和地图是触发信号的来源。集合可变，保存本钩子之前的引用列表。
+    public BoardState? CaptureHookState() => IsEnded ? null : board with
+    {
+        Figures = [.. board.Figures],
+        Tokens = [.. board.Tokens]
+    };
+
+    public bool AfterHook(BoardState previous, string? timing, bool canRunEvents)
+    {
+        if (!IsEnded)
+        {
+            if (!previous.Figures.SequenceEqual(board.Figures) || !previous.Tokens.SequenceEqual(board.Tokens)
+                || previous.Map != board.Map)
+                CaptureChanges(previous, batch!.Seat);
+
+            if (!CheckResult(timing) && canRunEvents)
+                Check();
+        }
+
+        return IsEnded;
+    }
+
+    public bool CheckState(bool canRunEvents)
+    {
+        if (IsEnded)
+            return false;
+
+        if (canRunEvents)
+            Check();
+        else
+            CheckResult(null);
+        return IsEnded;
+    }
+
+    public bool AfterRules()
+    {
+        if (IsEnded)
+        {
+            if (state.Resolution is null)
+                state.Resolution = Resolve(state.ResultId!);
+            if (state.UsesRewardChoices)
+                CampaignRewards.ContinueChoices(batch!, state.Resolution);
+            return false;
+        }
+
+        if (!state.AdvanceAfterRoundEnd)
+            return false;
+
+        state.AdvanceAfterRoundEnd = false;
+        batch!.Log("round.statusDone", ModePreset.AdvanceCampaignRound(board));
+        ClearSignals();
+        batch!.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
+        return true;
+    }
+
+    public static RoomState Initialize(RoomState room, Campaign campaign, RuleHooks hooks)
     {
         var flow = campaign.Story!;
         var board = room.Board with
@@ -35,12 +104,18 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             board.Story!.Opening = flow.Book.Opening?.Text;
         CampaignCards.Initialize(board, campaign);
         var engine = new StoryEngine(room, board, 0, () => campaign);
+        var batch = new RuleBatch(RoomState.NewId());
+        var rules = new RuleBatchContext(room, board, "p1", engine, hooks, batch);
         engine.Setup(campaign);
-        var log = engine.Logs.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
+        rules.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
+        rules.Drain();
+        room = room with { PendingBatch = batch.Choice is null ? null : batch };
+        var entries = engine.Logs.ToArray();
+        var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)
         {
             Audience = entry.Audience
         }).ToList();
-        return room with { Log = log, InitialStoryLogs = engine.Logs.ToArray() };
+        return room with { Log = log, InitialStoryLogs = entries };
     }
 
     private void Setup(Campaign campaign)
@@ -109,7 +184,6 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
 
         RunActions(script.Setup?.Actions, null, logs);
-        Check("start");
     }
 
     public static StoryEventDef[] Pending(RoomState room) => new StoryEngine(room, room.Board, room.Seq).Pending().ToArray();
@@ -133,25 +207,33 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public string StartStatus()
     {
-        Check("statusStart");
-        if (state.ResultId is not null)
-            return $"结束第 {board.Round} 回合";
-
         ClearSignals();
-        var text = ModePreset.StartStatus(board);
-        Check();
-        return text;
+        if (batch is not null)
+        {
+            batch.Enqueue(RuleTiming.RoundStatus, $"round:{board.Round}");
+            return $"第 {board.Round} 回合进入状态阶段";
+        }
+
+        Check(RuleTiming.RoundStatus);
+        return IsEnded ? $"结束第 {board.Round} 回合" : ModePreset.StartStatus(board);
     }
 
     public string FinishStatus()
     {
-        Check("end");
-        if (state.ResultId is not null)
+        if (batch is not null)
+        {
+            state.AdvanceAfterRoundEnd = true;
+            batch.Enqueue(RuleTiming.RoundEnd, $"round-end:{board.Round}");
+            return "部署和增援完成";
+        }
+
+        Check(RuleTiming.RoundEnd);
+        if (IsEnded)
             return "部署和增援完成";
 
         var text = ModePreset.AdvanceCampaignRound(board);
         ClearSignals();
-        Check("start");
+        Check(RuleTiming.RoundStart);
         return text;
     }
 
@@ -161,9 +243,17 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         firstOpenCounts.Clear();
         flipped.Clear();
         before = null;
+        interacted = null;
+        interactionSeat = null;
     }
 
     public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
+    {
+        CaptureChanges(previous, seat, tokenId, reason, destroyedDoor);
+        CheckOutsideBatch();
+    }
+
+    private void CaptureChanges(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
     {
         before = previous;
         if (destroyedDoor is not null)
@@ -190,7 +280,6 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             else if (current.FaceUp != token.FaceUp)
                 flipped[token.Id] = seat;
         }
-        Check();
     }
 
     public string Interact(string tokenId, string figureId, string seat)
@@ -201,7 +290,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         interacted = tokenId;
         interactionSeat = seat;
         var label = token.FaceUp ? token.Label : "暗面标记";
-        Check();
+        CheckOutsideBatch();
         return $"{figure.Label} 与 {label} 互动";
     }
 
@@ -237,7 +326,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         if (!open && board.DoorObjects.GetValueOrDefault(id)?.Locked == true)
             throw new OperationError("门已锁");
         var entry = SetDoor(id, open ? "closed" : "open");
-        Check();
+        CheckOutsideBatch();
         return entry.Text;
     }
 
@@ -250,19 +339,25 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         if (mapMoves.ValueKind != JsonValueKind.Undefined && item.Actions is not [{ Type: "map.switch" }, ..])
             throw new OperationError("只有换图事件可指定落点");
         RunEvent(item, mapMoves);
-        Check();
+        CheckOutsideBatch();
     }
 
     public void End(string id)
     {
         var result = script.Results.FirstOrDefault(result => result.Id == id) ?? throw new OperationError("找不到任务结果");
-        var entry = EndMission(result);
+        var entry = EndMission(result, manual: true);
         logs.Add(entry);
+    }
+
+    private void CheckOutsideBatch()
+    {
+        if (batch is null)
+            Check();
     }
 
     private void Check(string? timing = null)
     {
-        while (state.ResultId is null)
+        while (state.ResultId is null && !CheckResult(timing))
         {
             var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item)
                 && Matches(item.When, timing) && (!Matches(item.When, null, includeSignals: false) || !state.Matched.Contains(item.Id)));
@@ -271,46 +366,54 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
             // 保留已有的持续匹配，让同批新满足的其他事件也能依次触发。
             state.Matched.IntersectWith(PersistentMatches());
-            RunEvent(match);
+            RunEvent(match, timing: timing);
         }
 
         state.Matched = PersistentMatches();
+    }
+
+    private bool CheckResult(string? timing)
+    {
         if (state.ResultId is null && script.Results.FirstOrDefault(result =>
                 result.Mode != "manual" && Matches(result.When, timing)) is { } result)
             logs.Add(EndMission(result));
+        return state.ResultId is not null;
     }
+
+    private bool TriggeredThisBatch(string id) => state.Events.Any(entry => entry.Seq == seq && entry.Id == id);
 
     private HashSet<string> PersistentMatches() => script.Events
         .Where(item => Matches(item.When, null, includeSignals: false)).Select(item => item.Id).ToHashSet();
 
-    private bool CanRun(StoryEventDef item) => !triggered.Contains(item.Id) && !state.Skipped.Contains(item.Id)
+    private bool CanRun(StoryEventDef item) => !TriggeredThisBatch(item.Id) && !state.Skipped.Contains(item.Id)
         && (!state.LastTriggered.TryGetValue(item.Id, out var round) || item.Repeat == "eachMatch"
             || item.Repeat == "perRound" && round != board.Round);
 
-    private void RunEvent(StoryEventDef item, JsonElement mapMoves = default)
+    private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null)
     {
-        triggered.Add(item.Id);
         state.Queued.Remove(item.Id);
         state.LastTriggered[item.Id] = board.Round;
         var details = new List<StoryLog>();
         state.Events.Add(new(item.Id, seq, details));
         logs.Add(new("event", $"触发剧情「{ContentName.Display(item.Name, item.NameZh)}」", item.Audience));
-        RunActions(item.Actions, item.Audience, details, mapMoves);
+        RunActions(item.Actions, item.Audience, details, mapMoves, timing);
     }
 
-    private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details, JsonElement mapMoves = default)
+    private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details,
+        JsonElement mapMoves = default, string? timing = null)
     {
         foreach (var action in actions ?? [])
         {
             if (state.ResultId is not null)
                 break;
-            var entry = Apply(action, mapMoves);
+            var entry = Apply(action, mapMoves, timing);
             // 当前地图和换图日志同时公开。事件正文和其他动作仍按受众投影。
             if (action.Type != "map.switch")
                 entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, audience) };
             logs.Add(entry);
             if (!ReferenceEquals(details, logs))
                 details.Add(entry);
+            CheckResult(timing);
         }
     }
 
@@ -318,15 +421,26 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private CampaignResolution Resolve(StoryResultDef result)
     {
-        var active = loadCampaign?.Invoke() ?? throw new OperationError("找不到任务存档");
+        var active = ActiveCampaign();
         return CampaignResolution.Build(active, board, result, rewards =>
-            (rewards ?? []).Where(reward => reward.When is null || Matches(reward.When, timing: null)));
+            (rewards ?? []).Where(reward => reward.When is null || Matches(reward.When, timing: null)),
+            state.UsesRewardChoices);
     }
 
-    private StoryLog EndMission(StoryResultDef result)
+    public Campaign ActiveCampaign() => loadCampaign?.Invoke() ?? throw new OperationError("找不到任务存档");
+
+    private StoryLog EndMission(StoryResultDef result, bool manual = false)
     {
         state.ResultId = result.Id;
-        state.Resolution = Resolve(result);
+        state.UsesRewardChoices = batch is not null && !manual;
+        state.AdvanceAfterRoundEnd = false;
+        // 先固定结果，让队列跳过普通钩子。预填要等任务清理完成后计算。
+        if (batch is null)
+            state.Resolution = Resolve(result);
+        else
+            batch.Enqueue(RuleTiming.MissionEnd, $"mission-end:{state.MissionId}",
+                JsonSerializer.SerializeToElement(new { state.MissionId, ResultId = result.Id, result.Winner },
+                    Storage.Database.Json));
         var winner = result.Winner is null ? "共同结局" : $"{room.Seats[result.Winner].Label}获胜";
         return new("mission.end", $"任务结束，{winner}");
     }

@@ -20,6 +20,8 @@ internal sealed record CampaignStory(
     public string? ActiveMissionId { get; init; }
     public string? CampaignWinner { get; init; }
     public string? PendingWinner { get; init; }
+    public CardGrant[] DeferredCards { get; init; } = [];
+    public ResourceGrant[] DeferredResources { get; init; } = [];
 
     [JsonIgnore]
     public Storybook Book => Package.Storybooks.Single(book => book.Id == StorybookId);
