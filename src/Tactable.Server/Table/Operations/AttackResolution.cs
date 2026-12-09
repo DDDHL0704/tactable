@@ -192,9 +192,9 @@ internal sealed partial class BoardActions
         var candidates = AvailableAttackTargets(geometry, attacker, attack, CurrentAttack.Position!.Target)
             .Where(candidate => candidate.Positions.Any(position => attack.Type != "ranged"
                 || position.Distance <= resolution.Outcome.Accuracy)).ToArray();
-        if (candidates.Length <= 1)
+        if (candidates.Length == 0)
         {
-            FinishAttack(rules, resolution, candidates.FirstOrDefault()?.Target);
+            FinishAttack(rules, resolution, null);
             return;
         }
 
