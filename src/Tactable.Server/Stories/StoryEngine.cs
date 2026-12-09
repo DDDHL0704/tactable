@@ -175,7 +175,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var modifiers = (from owned in campaign.OwnedCards
                          join card in room.Package.Cards on owned.CardDefId equals card.Id
                          where owned.HeroId is not null && card.Preparation?.HeroMods is not null
-                         select (owned.HeroId, Mods: card.Preparation!.HeroMods!)).ToLookup(item => item.HeroId, item => item.Mods);
+                         select (owned.HeroId, Mods: OpeningHeroMods(card))).ToLookup(item => item.HeroId, item => item.Mods);
         var rotating = false;
         foreach (var hero in story.Heroes)
         {
@@ -185,8 +185,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 name, mods.Sum(mod => mod.Health ?? 0), mods.Any(mod => mod.Activation == "extra") ? 2 : 1);
             rotating |= mods.Any(mod => mod.Activation == "rotatingExtra");
             state.HeroGroups.Add(group.Id);
-            if (story.Book.Preparation?.Supply is not null)
-                board.Groups[^1] = group with { HeroId = hero.Id };
+            board.Groups[^1] = group with { HeroId = hero.Id };
             state.HeroIdsByGroup.Add(group.Id, hero.Id);
             logs.Add(PlaceGroup(group, heroCells, "英雄方部署区"));
         }
@@ -203,6 +202,24 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
 
         RunActions(script.Setup?.Actions, null, logs);
+    }
+
+    private HeroMods OpeningHeroMods(CardDef card)
+    {
+        var legacy = card.Preparation!.HeroMods!;
+        var opening = (room.Package.Effects ?? []).Where(effect => effect.Source.Kind == "card"
+            && effect.Source.Ref == card.Id && effect.Timing.Contains(RuleTiming.MissionStart)
+            && effect.Fallback != "manual" && effect.Mode != "activated").SelectMany(effect => effect.Operations).ToArray();
+        // 同一张牌可以逐项迁移。已经由结构化开场效果管理的加成不再写入基础属性。
+        return legacy with
+        {
+            Health = opening.Any(operation => operation.Type == "modifyStat"
+                && EffectRuntime.Text(operation.Arguments!.GetValueOrDefault("stat")) == "health")
+                ? null : legacy.Health,
+            Activation = opening.Any(operation => operation.Type == "extraActivation"
+                && EffectRuntime.Text(operation.Arguments!.GetValueOrDefault("action")) == "grant")
+                ? null : legacy.Activation
+        };
     }
 
     public static StoryEventDef[] Pending(RoomState room) => new StoryEngine(room, room.Board, room.Seq).Pending().ToArray();
