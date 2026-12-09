@@ -41,7 +41,7 @@ internal static partial class EffectRuntime
             if (figure is not null)
                 values.TryAdd("attack.attacker", JsonSerializer.SerializeToElement(figure, Database.Json));
             var target = Field(data, "target");
-            var targetId = Text(Field(target, "figureId")) ?? Text(Field(target, "tokenId")) ?? Text(Field(target, "doorId"));
+            var targetId = Text(Field(target, "id")) ?? Text(Field(target, "figureId")) ?? Text(Field(target, "tokenId")) ?? Text(Field(target, "doorId"));
             if (targetId is not null)
                 values.TryAdd("attack.target", JsonSerializer.SerializeToElement(targetId, Database.Json));
         }

@@ -39,7 +39,7 @@ internal sealed class RuleHooks
         var registered = (subscriptions.GetValueOrDefault(trigger.Timing) ?? [])
             .Select(item => (item.Scope, item.Order, item.EffectId));
         return registered.Concat(EffectRuntime.Discover(context, trigger)
-                .Select(item => (item.Scope, item.Order, item.Id)))
+                .Select(item => (item.Scope, item.Order, EffectId: item.Id)))
             .OrderBy(item => item.Scope).ThenBy(item => item.Order)
             .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => item.EffectId);
     }

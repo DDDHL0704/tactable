@@ -1,3 +1,4 @@
+using Tactable.Server.Table.Rules.Effects;
 using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
@@ -214,12 +215,14 @@ internal static class ActionEngine
 
     internal static int? Endurance(RoomState room, BoardState board, FigureView figure) =>
         FigureRules.Endurance(figure, Unit(room, figure), room.Mode == "campaign" && figure.Owner == "p2"
-            && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId)));
+            && (board.Story is null || board.Story.HeroGroups.Contains(figure.GroupId))) is { } endurance
+            ? EffectRuntime.AdjustStat(board, figure.Id, "strain", endurance) : null;
 
     public static string GrantMovement(RoomState room, BoardState board, string seat)
     {
         var figure = RequireFigure(board, seat);
-        var speed = FigureRules.CurrentFace(Unit(room, figure), figure.IsWounded).Speed;
+        var speed = EffectRuntime.AdjustStat(board, figure.Id, "speed",
+            FigureRules.CurrentFace(Unit(room, figure), figure.IsWounded).Speed);
         board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints + speed };
         return $"{figure.Label} 获得 {speed} 点移动";
     }

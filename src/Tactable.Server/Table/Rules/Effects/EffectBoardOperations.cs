@@ -1,0 +1,195 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed partial class EffectExecution
+{
+    private void ModifyStat()
+    {
+        if (Target() is not { Figure: { } figure })
+            return;
+        var duration = Read<DurationSpec>("duration")!.Type;
+        var stat = ArgText("stat")!;
+        Board.Effects.Stats.Add(new(figure.Id, stat, Number("delta", int.MinValue), duration, Period(duration)));
+        if (stat == "health")
+            EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
+        state.Changed = true;
+    }
+
+    private void Move()
+    {
+        if (Target() is not { Figure: { } figure })
+            return;
+        if (ActionEngine.Stunned(figure))
+            throw new OperationError("眩晕不能主动离格");
+        var raw = Arg("destination");
+        if (raw.ValueKind == JsonValueKind.String)
+        {
+            var reference = raw.GetString()!;
+            var value = Value(reference);
+            raw = value.ValueKind != JsonValueKind.Undefined ? value : raw;
+        }
+        var points = Number("points", fallback: EffectRuntime.AdjustStat(Board, figure.Id, "speed",
+            FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded).Speed));
+        var movement = ActionEngine.Movement(rules.Room, Board, figure);
+        Cell destination;
+        if (raw.ValueKind == JsonValueKind.Array)
+        {
+            var path = raw.EnumerateArray().Select(ReadCell).ToArray();
+            var validation = movement.ValidatePath(path, points);
+            if (validation.Reason is { } reason)
+                throw new OperationError(reason);
+            destination = path[^1];
+        }
+        else
+        {
+            destination = ReadCell(raw);
+            if (!movement.Reach(points).Any(item => item.Cell == destination && item.CanEnd))
+                throw new OperationError("效果移动无法到达目标格");
+        }
+        ReplaceFigure(figure with { X = destination.X, Y = destination.Y });
+        state.Changed = true;
+    }
+
+    private static Cell ReadCell(JsonElement value)
+    {
+        if (EffectRuntime.Text(value) is { } id && TryCell(id, out var cell))
+            return cell;
+        var input = new OperationInput(value);
+        return new(input.Int("x"), input.Int("y"));
+    }
+
+    private void ExtraMovement()
+    {
+        if (Target() is not { Figure: { } figure })
+            return;
+        RequireActive(figure);
+        Board.ActionState = Board.ActionState with
+        {
+            MovementPoints = checked(Board.ActionState.MovementPoints + Number("points", 1)),
+            FinishWhenMovesSpent = Board.ActionState.ActionsSpent
+        };
+        state.Changed = true;
+    }
+
+    private void ExtraAction()
+    {
+        if (Target() is not { Figure: { } figure })
+            return;
+        var active = RequireActive(figure);
+        if (ArgText("actionKind") is { } kind)
+        {
+            Output("extraAction", ("targetId", figure.Id), ("actionKind", kind));
+            return;
+        }
+        Board.Activation = active with { ActionsLeft = checked(active.ActionsLeft + 1) };
+        state.Changed = true;
+    }
+
+    private ActivationView RequireActive(FigureView figure) =>
+        Board.Activation is { } active && active.FigureId == figure.Id
+            ? active : throw new OperationError("效果目标当前没有激活");
+
+    private void ExtraActivation()
+    {
+        if (Target() is not { Figure: { } figure })
+            return;
+        var to = ActivationGroup(figure);
+        if (ArgText("action") == "transfer")
+        {
+            if (Target("from") is not { Figure: { } donor })
+                return;
+            var from = ActivationGroup(donor);
+            var group = Board.Groups[from];
+            if (from == to || group.ActivationTokens <= Math.Max(1, group.ActivationsUsed))
+                throw new OperationError("转出方没有可转交的额外激活标记");
+            Board.Groups[from] = group.WithActivations(group.ActivationTokens - 1, group.ActivationsUsed);
+        }
+        var recipient = Board.Groups[to];
+        Board.Groups[to] = recipient.WithActivations(checked(recipient.ActivationTokens + 1), recipient.ActivationsUsed);
+        state.Changed = true;
+    }
+
+    private int ActivationGroup(FigureView figure)
+    {
+        var index = Board.Groups.FindIndex(group => group.Id == figure.GroupId && group.ActivationTokens > 0);
+        return index >= 0 ? index : throw new OperationError("效果目标无法激活");
+    }
+
+    private void Deploy()
+    {
+        if (rules.Story is null)
+            throw new OperationError("当前房间没有剧本部署组");
+        var result = rules.Story.DeployFromEffect(ArgText("groupRef")!, ArgText("regionId"));
+        if (result.Audience is not null)
+            rules.Log(result.Type, result.Text, result.Audience);
+        state.Changed = true;
+    }
+
+    private void ReturnGroup()
+    {
+        var reference = ArgText("groupRef")!;
+        var story = Board.Story;
+        var group = Board.Groups.Find(item => item.Id == story?.Groups.GetValueOrDefault(reference));
+        if (group is null)
+            throw new OperationError($"找不到剧本部署组「{reference}」");
+        for (var i = 0; i < Board.Figures.Count; i++)
+        {
+            var figure = Board.Figures[i];
+            if (figure.GroupId == group.Id)
+                Board.Figures[i] = figure with { X = null, Y = null };
+        }
+        state.Changed = true;
+    }
+
+    private void ReplaceFigure(FigureView figure) =>
+        Board.Figures[Board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
+}
+
+internal static partial class EffectRuntime
+{
+    internal static string? Period(BoardState board, string scope, string? attackId = null) => scope switch
+    {
+        "attack" => attackId ?? board.Attack?.Id,
+        "activation" => board.Activation?.Id,
+        "round" => board.Round.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        "task" => board.Story is { ResultId: not null } ? null : "task",
+        _ => null
+    };
+
+    internal static int AdjustStat(BoardState board, string figureId, string stat, int value) =>
+        (int)Math.Clamp((long)value + board.Effects.Stats.Where(item => item.FigureId == figureId && item.Stat == stat)
+            .Sum(item => (long)item.Delta), 0, int.MaxValue);
+
+    internal static void RefreshHealth(RoomState room, BoardState board, string id)
+    {
+        var i = board.Figures.FindIndex(item => item.Id == id);
+        if (i < 0)
+            return;
+        var figure = board.Figures[i];
+        var face = FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded);
+        var effectiveBase = (figure.Health ?? face.Health) - figure.EffectHealthDelta;
+        var adjusted = AdjustStat(board, id, "health", effectiveBase);
+        board.Figures[i] = figure with
+        {
+            Health = adjusted == face.Health && figure.EffectHealthInherited ? null : adjusted,
+            EffectHealthDelta = adjusted - effectiveBase,
+            EffectHealthInherited = adjusted != effectiveBase && (figure.Health is null || figure.EffectHealthInherited)
+        };
+    }
+
+    internal static void Expire(RoomState room, BoardState board)
+    {
+        var expired = board.Effects.Stats.Where(stat => stat.Period != Period(board, stat.Scope)).ToArray();
+        if (expired.Length > 0)
+        {
+            board.Effects.Stats.RemoveAll(stat => stat.Period != Period(board, stat.Scope));
+            foreach (var id in expired.Where(stat => stat.Stat == "health").Select(stat => stat.FigureId).Distinct())
+                RefreshHealth(room, board, id);
+        }
+        board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
+    }
+}

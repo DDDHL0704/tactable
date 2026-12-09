@@ -1,3 +1,4 @@
+using Tactable.Server.Table.Rules.Effects;
 using System.Text.Json;
 using Tactable.Server.Storage;
 using Tactable.Server.Campaigns;
@@ -90,6 +91,7 @@ internal sealed partial class RoomService
                     (text, audience) = ApplyOperation(rules, client, type, input);
                     ActionEngine.CompleteAction(rules, type, input, action);
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
+                    EffectRuntime.Expire(room, board);
                     pending = batch.Choice is null ? null : batch;
                     storyActions = RuleLogs(rules);
                 }
@@ -155,6 +157,7 @@ internal sealed partial class RoomService
         var rules = CreateRules(room, board, seat, room.Seq, batch);
         rules.Resolve(optionId!);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
+        EffectRuntime.Expire(room, board);
         var storyActions = RuleLogs(rules);
         var result = new TableResult(true, Seq: room.Seq);
         // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
@@ -176,7 +179,7 @@ internal sealed partial class RoomService
     {
         // 只有计算任务结局才需要读取整份战役存档。
         var story = board.Story is null ? null : new StoryEngine(room, board, seq, () => campaigns.CampaignForRoom(room));
-        return new(room, board, seat, story, ruleHooks, batch);
+        return new(room, board, seat, story, ruleHooks, batch, seq);
     }
 
     private static StoryLog[] RuleLogs(RuleBatchContext rules) => [.. rules.Story?.Logs ?? [], .. rules.Logs];

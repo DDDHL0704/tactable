@@ -8,12 +8,14 @@ internal sealed class RuleBatchContext
     private readonly RuleHooks hooks;
     private readonly RuleBatch batch;
 
-    public RuleBatchContext(RoomState room, BoardState board, string seat, StoryEngine? story, RuleHooks hooks, RuleBatch batch)
+    public RuleBatchContext(RoomState room, BoardState board, string seat, StoryEngine? story, RuleHooks hooks,
+        RuleBatch batch, long? seq = null)
     {
         Room = room;
         Board = board;
         Seat = seat;
         Story = story;
+        Sequence = seq ?? room.Seq;
         this.hooks = hooks;
         this.batch = batch;
         story?.BindBatch(this);
@@ -22,6 +24,7 @@ internal sealed class RuleBatchContext
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
 
+    public long Sequence { get; }
     public bool IsPaused => batch.Choice is not null;
 
     public RoomState Room { get; }
