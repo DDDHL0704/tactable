@@ -12,6 +12,30 @@ internal sealed partial class BoardActions
     private void UpdateAttackRoll(RollView roll) =>
         board.Rolls[board.Rolls.FindIndex(existing => existing.Id == roll.Id)] = roll;
 
+    private void ContinueAfterRoll(RuleBatchContext rules)
+    {
+        var position = CurrentAttack.Position!;
+        var attacker = board.Figures.Find(figure => figure.Id == CurrentAttack.AttackerId);
+        var legal = false;
+        if (attacker is not null && IsAttackFigure(attacker))
+        {
+            try
+            {
+                var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+                legal = AssessTarget(geometry, attacker, AttackFace(attacker).Attack, position.Target)
+                    .Positions.Any(candidate => candidate.Cell == position.Cell);
+                if (position.Target.Kind == "door")
+                    legal &= board.DoorObjects.GetValueOrDefault(position.Target.Id)?.InstanceId == CurrentAttackRoll.TargetInstanceId;
+            }
+            catch (OperationError)
+            {
+                // 掷骰时点的效果可能移除或替换目标，此时保留掷骰和可恢复效果。
+            }
+        }
+        board.Attack = CurrentAttack with { TargetStillLegal = legal };
+        OfferReroll(rules);
+    }
+
     private void OfferReroll(RuleBatchContext rules)
     {
         var roll = CurrentAttackRoll;
@@ -42,11 +66,8 @@ internal sealed partial class BoardActions
         if (die.Rerolled || die.Pool != "attack" || CurrentAttack.Rerolls <= 0)
             throw new OperationError("这颗骰不能再重掷");
 
-        // 重启后从同一个种子跳过已用的随机数。原骰面始终由已保存的 RollView 提供。
-        var random = new Random(CurrentAttack.Seed);
-        for (var used = 0; used < roll.Dice.Length + roll.Dice.Count(candidate => candidate.Rerolled); used++)
-            random.Next();
-        var rerolled = CastAttackDie(die.DieId, die.Pool, random) with { Rerolled = true };
+        var draw = roll.Dice.Length + roll.Dice.Count(candidate => candidate.Rerolled);
+        var rerolled = CastAttackDie(die.DieId, die.Pool, CurrentAttack.Seed, draw) with { Rerolled = true };
         var dice = roll.Dice.ToArray();
         dice[index] = rerolled;
         UpdateAttackRoll(roll with { Dice = dice });
@@ -59,8 +80,8 @@ internal sealed partial class BoardActions
     private void OfferSurge(RuleBatchContext rules)
     {
         var roll = CurrentAttackRoll;
-        var attacker = board.Figures.Single(figure => figure.Id == CurrentAttack.AttackerId);
-        var abilities = SurgeAbilities(AttackFace(attacker).Surges, roll.Target!.Kind == "figure");
+        var definitions = CurrentAttack.Surges;
+        var abilities = SurgeAbilities(definitions, roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
         UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
         var options = resolution.Options.Where(option => option.CanSelect).ToArray();
@@ -70,7 +91,6 @@ internal sealed partial class BoardActions
             return;
         }
 
-        var definitions = AttackFace(attacker).Surges;
         rules.Ask(seat, SurgeChoice, $"剩余 {resolution.Surges.Remaining} 点涌动，请选择花法",
             [.. options.Select(option =>
             {
@@ -97,8 +117,7 @@ internal sealed partial class BoardActions
     private AttackResolution FinalAttackResolution()
     {
         var roll = CurrentAttackRoll;
-        var attacker = board.Figures.Single(figure => figure.Id == roll.AttackerFigureId);
-        return ResolveAttack(roll, SurgeAbilities(AttackFace(attacker).Surges, roll.Target!.Kind == "figure"), CurrentAttack.Purchases);
+        return ResolveAttack(roll, SurgeAbilities(CurrentAttack.Surges, roll.Target!.Kind == "figure"), CurrentAttack.Purchases);
     }
 
     private static SurgeAbility[] SurgeAbilities(SurgeDef[] definitions, bool figureTarget) =>
@@ -120,7 +139,14 @@ internal sealed partial class BoardActions
             abilities, purchases, measure.Distance!.Value, measure.Ranged);
         if (result.Rejection is { } rejection)
             throw new OperationError(rejection.Reason);
-        return result;
+        if (CurrentAttack.TargetStillLegal)
+            return result;
+
+        var missed = result.Outcome! with
+        {
+            MissReason = AttackMissReason.InvalidTarget, Damage = 0, Conditions = [], Blast = null, Cleave = null
+        };
+        return result with { Outcome = missed, SummaryZh = AttackResolver.Describe(missed, result.Surges, measure.Distance.Value) };
     }
 
     private RollView WithAttackTally(RollView roll, AttackResolution resolution, SurgeAbility[] abilities)
@@ -152,7 +178,8 @@ internal sealed partial class BoardActions
         var attack = AttackFace(attacker).Attack;
         var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
         var candidates = AvailableAttackTargets(geometry, attacker, attack, CurrentAttack.Position!.Target)
-            .Where(candidate => candidate.Positions.Length > 0).ToArray();
+            .Where(candidate => candidate.Positions.Any(position => attack.Type != "ranged"
+                || position.Distance <= resolution.Outcome.Accuracy)).ToArray();
         if (candidates.Length <= 1)
         {
             FinishAttack(rules, resolution, candidates.FirstOrDefault()?.Target);

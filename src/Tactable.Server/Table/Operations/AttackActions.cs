@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -13,8 +14,12 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
 {
     public AttackPosition? Position { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
-    public int Seed { get; init; }
+    public byte[] Seed { get; init; } = [];
+    public string[] AddedAttackDice { get; init; } = [];
+    public string[] AddedDefenseDice { get; init; } = [];
+    public bool TargetStillLegal { get; init; } = true;
     public int Rerolls { get; init; }
+    public SurgeDef[] Surges { get; init; } = [];
     public string[] Purchases { get; init; } = [];
     public string[] AttackConditionsToRemove { get; init; } = [];
     public string[] DefenseConditionsToRemove { get; init; } = [];
@@ -35,7 +40,7 @@ internal sealed partial class BoardActions
         hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.P2, int.MaxValue, "attack.pipeline.prepare",
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.P2, int.MaxValue, "attack.pipeline.resolve",
-            (rules, trigger) => ResumeAttack(rules, trigger)?.OfferReroll(rules));
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
         hooks.RegisterChoice(AttackTargetChoice, (rules, option, _) =>
         {
             var actions = ResumeAttack(rules);
@@ -138,14 +143,15 @@ internal sealed partial class BoardActions
         var defenseDice = defender is null ? [] : AttackFace(defender).Defense;
         var focusDie = FocusDie(attackFace.Attack);
         var focused = focusDie is not null && offense.Any(condition => condition.Kind == "focused");
+        attackDice = [.. attackDice, .. state.AddedAttackDice];
+        defenseDice = [.. defenseDice, .. state.AddedDefenseDice];
         if (focused)
             attackDice = [.. attackDice, focusDie!];
 
         CheckDiceCount(attackDice.Length + defenseDice.Length);
-        var seed = RandomNumberGenerator.GetInt32(int.MaxValue);
-        var random = new Random(seed);
-        var dice = attackDice.Select(id => CastAttackDie(id, "attack", random))
-            .Concat(defenseDice.Select(id => CastAttackDie(id, "defense", random))).ToArray();
+        var seed = RandomNumberGenerator.GetBytes(32);
+        var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
+            .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Length + index))).ToArray();
         var modifiers = new RollModifiers(0,
             offense.Count(condition => condition.Kind == "hidden") - offense.Count(condition => condition.Kind == "weakened"),
             -2 * defense.Count(condition => condition.Kind == "hidden"),
@@ -155,11 +161,12 @@ internal sealed partial class BoardActions
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
             new(currentPosition.Distance, true, attackFace.Attack.Type == "ranged"), dice, modifiers, null, false)
         {
-            Automatic = true, Target = target, TargetCell = position.Cell, TargetAudience = audience
+            Automatic = true, Target = target, TargetCell = position.Cell, TargetAudience = audience,
+            TargetInstanceId = target.Kind == "door" ? board.DoorObjects[target.Id].InstanceId : null
         };
         board.Attack = state with
         {
-            Position = currentPosition, Seed = seed, Rerolls = attackFace.Attack.Rerolls,
+            Position = currentPosition, Seed = seed, Rerolls = attackFace.Attack.Rerolls, Surges = attackFace.Surges,
             AttackConditionsToRemove = offense.Where(condition => condition.Kind == "hidden").Select(condition => condition.Id).ToArray(),
             DefenseConditionsToRemove = defense.Where(condition => condition.Kind == "hidden").Select(condition => condition.Id).ToArray()
         };
@@ -175,8 +182,15 @@ internal sealed partial class BoardActions
     private string? FocusDie(AttackDef attack) => attack.FocusDie
         ?? room.Package.Dice.FirstOrDefault(die => die.Pool == "attack" && (die.Id == "green" || die.Color == "green"))?.Id;
 
-    private RollDie CastAttackDie(string id, string pool, Random random) =>
-        new(id, pool, random.Next(Definition(id).Faces.Length));
+    private RollDie CastAttackDie(string id, string pool, byte[] seed, int draw)
+    {
+        // 同一种子和抽取序号总是给出同一个骰面。种子只在结算后公开。
+        Span<byte> counter = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32LittleEndian(counter, draw);
+        var hash = HMACSHA256.HashData(seed, counter);
+        var face = BinaryPrimitives.ReadUInt64LittleEndian(hash) % (ulong)Definition(id).Faces.Length;
+        return new(id, pool, (int)face);
+    }
 
     private static ChoiceOptionView Option(int index, string label) => new(index.ToString(CultureInfo.InvariantCulture), label);
     private static int ChoiceIndex(string option) => int.Parse(option, CultureInfo.InvariantCulture);

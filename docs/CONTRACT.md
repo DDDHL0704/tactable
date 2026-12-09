@@ -413,7 +413,7 @@ type ChoiceView = {
 type Roll = {
   id: string; seq: number; seat: Seat; kind: "free" | "attack"; label: string | null;
   attackerFigureId: string | null; targetFigureId: string | null;
-  automatic?: boolean; targetCell?: { x: number; y: number }; seed?: number;
+  automatic?: boolean; targetCell?: { x: number; y: number }; seed?: string;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
   dice: { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean; rerollCount: 0 | 1 }[];
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[] };
@@ -423,7 +423,7 @@ type Roll = {
 };
 ```
 
-`Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
+`Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 
 `action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
 

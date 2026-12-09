@@ -13,22 +13,23 @@ internal sealed partial class BoardActions
         var state = CurrentAttack;
         var roll = CurrentAttackRoll;
         var target = state.Position!.Target;
-        var attacker = board.Figures.Single(figure => figure.Id == state.AttackerId);
+        var attacker = board.Figures.Find(figure => figure.Id == state.AttackerId);
         var outcome = resolution.Outcome!;
         var audience = roll.TargetAudience;
         var blast = outcome.Blast is null ? [] : BlastTargets(state.Position).ToArray();
 
         // 先消费本次掷骰用过的状态，再添加本次攻击造成的新状态。
-        RemoveAttackConditions(rules, attacker, state.AttackConditionsToRemove, audience);
-        if (roll.TargetFigureId is { } defenderId)
-            RemoveAttackConditions(rules, board.Figures.Single(figure => figure.Id == defenderId),
-                state.DefenseConditionsToRemove, audience);
+        if (attacker is not null)
+            RemoveAttackConditions(rules, attacker, state.AttackConditionsToRemove, audience);
+        if (board.Figures.Find(figure => figure.Id == roll.TargetFigureId) is { } defender)
+            RemoveAttackConditions(rules, defender, state.DefenseConditionsToRemove, audience);
 
         var attackerConditions = outcome.Conditions.Where(condition => condition.Target == AttackConditionTarget.Attacker)
             .Select(condition => condition.Id).ToArray();
         var defenderConditions = outcome.Conditions.Where(condition => condition.Target == AttackConditionTarget.Defender)
             .Select(condition => condition.Id).ToArray();
-        RecoverFromAttack(rules, attacker.Id, outcome, attackerConditions, audience);
+        if (attacker is not null && IsAttackFigure(attacker))
+            RecoverFromAttack(rules, attacker.Id, outcome, attackerConditions, audience);
         if (outcome.Damage > 0)
             ApplyAttackDamage(rules, target, outcome.Damage, defenderConditions, "攻击", audience);
         if (outcome.Blast is { } explosion)
@@ -37,7 +38,7 @@ internal sealed partial class BoardActions
         if (outcome.Cleave is { } sweep && cleave is not null)
             ApplyAttackDamage(rules, cleave, sweep.DamagePerTarget, [], "顺劈", audience);
 
-        UpdateAttackRoll(roll with { Applied = true, Seed = state.Seed });
+        UpdateAttackRoll(roll with { Applied = true, Seed = Convert.ToHexStringLower(state.Seed) });
         rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{resolution.SummaryZh}", audience);
         rules.Story?.AfterOperation(room.Board, seat);
         rules.Enqueue(RuleTiming.AttackAfter, state.Id, AttackTrigger());
