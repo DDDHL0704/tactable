@@ -355,7 +355,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setInteracting(true);
   };
 
-  // 待选的选项里带格子坐标的（攻击目标“冲锋队员 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
+  // 待选的选项里带格子坐标的（攻击目标“步兵 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
   // 不按 kind 分别处理，以后别的待选带坐标也一样。
   const myChoice = view.action?.choice?.id ? view.action.choice : null;
   const choiceMarks = useMemo(
@@ -1209,7 +1209,7 @@ function DefeatAsk({ view, units, run }: { view: TableView; units: Map<string, U
  * 正在激活的一组：名字、剩几个行动，两个行动点（实心是还能用的）。激活的一方点实心用掉一个、点空心退回一个，
  * 做完点“结束激活”用掉这一组的一个标记。对方只看。
  */
-/** 战役英雄（有耐力的义军棋子）才能支付、恢复疲劳和休息；服务器同样按这个判断。 */
+/** 战役英雄（有耐力的英雄方棋子）才能支付、恢复疲劳和休息；服务器同样按这个判断。 */
 const campaignHero = (view: TableView, f: Figure, unit: UnitDef | undefined) => view.mode === "campaign" && f.owner === "p2" && unit?.strain != null;
 
 function ActivationStatus({
