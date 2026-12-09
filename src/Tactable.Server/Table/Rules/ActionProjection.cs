@@ -73,7 +73,7 @@ internal static class ActionProjection
 
         return
         [
-            Option("move", "移动行动", attackBlocked ?? leaveReason ?? ActionReason("move")),
+            Option("move", "移动行动", ActionReason("move") ?? leaveReason),
             Option("figure.move", "花费移动点", leaveReason ?? (points == 0 ? "没有可用移动点"
                 : cells.Length == 0 ? "没有可达格" : null), cells: cells),
             Option("action.strainMove", "支付疲劳换移动点",
