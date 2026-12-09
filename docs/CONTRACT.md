@@ -98,7 +98,7 @@
 
 `QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
 
-当前激活通过双方的 `View.activation` 同步。它包含 `groupId, seat, actionsLeft`，没有当前激活时可省略或为 null。部署组同时同步 `activationTokens` 和 `activationsUsed`。生命补偿通过棋子实例的 `health` 同步。
+当前激活通过双方的 `View.activation` 同步。它包含 `groupId, seat, figureId, actionsLeft, doneFigureIds`。没有当前激活时可省略或为 null。部署组同时同步 `activationTokens` 和 `activationsUsed`。生命补偿通过棋子实例的 `health` 同步。
 
 ### 服务器推送
 
@@ -184,8 +184,9 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.remove` | `groupId` | 删组和它的棋子 |
 | `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
-| `activation.start` | `groupId` | 开始激活本方已公开且还有可用标记的组，初始剩 2 个行动，同时只能有一个组在激活 |
-| `activation.setActions` | `actionsLeft` | 设置本方当前激活的剩余行动，范围 0～2 |
+| `activation.start` | `groupId, figureId?` | 开始激活本方已公开且有可用标记的组，同时只能激活一个组。可选组内在地图上且未被击败的棋子。省略时取第一个符合条件的棋子。初始剩 2 个行动 |
+| `activation.figure` | `figureId` | 结束本方当前棋子的行动并记入 `doneFigureIds`。换到同组尚未行动且可激活的另一枚棋子，剩 2 个行动 |
+| `activation.setActions` | `actionsLeft` | 设置本方当前棋子的剩余行动，范围 0～2 |
 | `activation.end` | 无 | 用掉本方当前激活组的一个标记，清空当前激活 |
 | `figure.move` | `figureId, x, y, path?` | 放到格子；`x`、`y` 为 null 表示放回备战区。`path` 可给经过的 `[{x,y}]`，按进入的格子记花费 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 伤害、体力是增减量；`flags` 如 `{wounded: true}` |
@@ -244,7 +245,7 @@ type TableView = {
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
-  activation?: { groupId: string; seat: Seat; actionsLeft: number } | null;
+  activation?: { groupId: string; seat: Seat; figureId: string | null; actionsLeft: number; doneFigureIds: string[] } | null;
   groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
@@ -282,6 +283,8 @@ type Roll = {
 - `visibility: "all"`：都看得到。
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
+
+`figureId` 指向正在行动的棋子。开始激活时组里没有可行动棋子就填 null。`doneFigureIds` 按结束行动的顺序记录棋子。切换后，上一枚棋子剩下的行动用完或放弃。旧快照载入时，把原剩余行动交给组里第一枚在地图上且未被击败的棋子。
 
 `figures[].health` 是补偿后的棋子生命上限。缺省读取单位定义的 `health`，剩余生命仍按上限扣除 `damage` 计算。
 
