@@ -1301,7 +1301,7 @@
   width: 100%;
   aspect-ratio: 16 / 10;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 18px 20px;
   display: flex;
   flex-direction: column;
@@ -1314,8 +1314,17 @@
   box-shadow: inset 0 0 0 1px var(--line-2);
   transition: box-shadow 0.15s ease, transform 0.15s ease;
   /* 悬停时还要用同一套底（全局 button:hover 会换掉底色），所以放进变量。 */
+  /* 没有封面图时不留空盒子：右上角两道阵营色斜带（颜色取书里的阵营色）。 */
   --bk-bg:
     linear-gradient(180deg, rgba(8, 10, 14, 0.05) 30%, rgba(8, 10, 14, 0.9)),
+    linear-gradient(
+      118deg,
+      transparent 60%,
+      color-mix(in srgb, var(--side-p1, var(--p1)) 70%, transparent) 60% 63%,
+      transparent 63% 65%,
+      color-mix(in srgb, var(--side-p2, var(--p2)) 70%, transparent) 65% 68%,
+      transparent 68%
+    ),
     var(--story-bg, linear-gradient(transparent, transparent)) center / cover,
     radial-gradient(1px 1px at 18% 24%, rgba(255, 255, 255, 0.7), transparent),
     radial-gradient(1px 1px at 64% 16%, rgba(255, 255, 255, 0.6), transparent),
@@ -1332,8 +1341,8 @@
 }
 
 .bk-title {
-  font: 600 24px/1.2 var(--font-ui);
-  letter-spacing: 0.14em;
+  font: 400 28px/1.15 var(--font-display);
+  letter-spacing: 0.04em;
 }
 
 .bk-intro {
