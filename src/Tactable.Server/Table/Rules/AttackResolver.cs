@@ -22,7 +22,7 @@ internal sealed record SurgeOption(SurgeAbility Ability, string? Reason)
 
 internal sealed record SurgeRejection(string AbilityId, string Reason);
 
-internal enum AttackMissReason { Dodge, InsufficientAccuracy }
+internal enum AttackMissReason { Dodge, InsufficientAccuracy, InvalidTarget }
 internal enum AttackConditionTarget { Defender, Attacker }
 internal sealed record AttackCondition(string Id, AttackConditionTarget Target = AttackConditionTarget.Defender);
 
@@ -118,10 +118,11 @@ internal static class AttackResolver
         return ability.Cost > remaining ? "涌动不足" : null;
     }
 
-    private static string Describe(AttackOutcome outcome, SurgeTally surges, int distance)
+    internal static string Describe(AttackOutcome outcome, SurgeTally surges, int distance)
     {
         var result = outcome.MissReason switch
         {
+            AttackMissReason.InvalidTarget => "未命中（目标已不合法）",
             AttackMissReason.Dodge => "未命中（闪避成功）",
             AttackMissReason.InsufficientAccuracy => $"未命中（精度 {outcome.Accuracy}，需要 {distance}）",
             _ => $"命中，造成 {outcome.Damage} 点伤害"

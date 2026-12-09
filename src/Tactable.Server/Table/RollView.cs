@@ -20,7 +20,7 @@ public sealed record RollView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Cell? TargetCell { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? Seed { get; init; }
+    public string? Seed { get; init; }
 }
 public sealed record AttackTarget(string Kind, string Id)
 {
