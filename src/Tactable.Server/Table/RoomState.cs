@@ -4,6 +4,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -28,6 +29,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public const string ActivationPhase = "activation";
     public const string StatusPhase = "status";
 
+    public EffectRoomState Effects { get; init; } = new();
     public string Phase { get; set; } = ActivationPhase;
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
@@ -86,15 +88,21 @@ internal sealed record RoomState(
             ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
+        var action = ActionProjection.Create(this, seat);
         var pending = figures.FirstOrDefault(figure => BoardActions.CanConfirmDefeat(figure, Package));
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
-            seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures, tokens,
+            seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures.Select(figure => figure with { EffectHealthDelta = 0, EffectHealthInherited = false }).ToArray(), tokens,
             Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
             Phase = Board.Phase,
             ActivationTurn = BoardActions.ActivationTurn(Board),
-            Action = ActionProjection.Create(this, seat),
+            Action = action with
+            {
+                Available = [.. action.Available, .. EffectRuntime.Options(this, seat, action)],
+                Notices = Board.Effects.Notices.Where(notice => notice.Seat == seat)
+                    .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
+            },
             StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
                 && Board.Story?.ResultId is null ? StatusDeployment.View(this) : null
         };

@@ -8,12 +8,6 @@ namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
-    // 新时点先开放给内容包。对应的运行时钩子随后由各流程接入。
-    private static readonly HashSet<string> AdditionalTimings = [
-        RuleTiming.AttackBeforeDeclare, RuleTiming.AttackDicePool, RuleTiming.AttackSurgeSpend,
-        RuleTiming.AttackSurgeResolve, RuleTiming.AttackResolve, RuleTiming.DefenseResolve,
-        RuleTiming.FigureBeforeDefeat, RuleTiming.InteractAfter, RuleTiming.RestAfter,
-        RuleTiming.MissionStart, RuleTiming.EffectActivate, RuleTiming.DeployCost, RuleTiming.CardDraw];
     private static readonly HashSet<string> TargetKinds = [
         "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice", "context"];
     private static readonly HashSet<string> Relations = ["self", "ally", "enemy", "any"];
@@ -79,7 +73,7 @@ internal sealed partial class EffectValidation
             $"{label}的 fallbackReason 只用于人工兜底且不能为空");
         Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
         foreach (var timing in effect.Timing ?? [])
-            Require(RuleTiming.IsKnown(timing) || AdditionalTimings.Contains(timing), $"{label}的时点「{timing}」无效");
+            Require(RuleTiming.IsKnown(timing), $"{label}的时点「{timing}」无效");
         Require(effect.Operations is not null, $"{label}缺少 operations 操作");
         Require(effect.Visibility is null || Visibility(effect.Visibility), $"{label}的 visibility 无效");
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },

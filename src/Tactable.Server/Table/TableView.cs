@@ -59,6 +59,7 @@ public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Prompt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChoiceOptionView[]? Options = null);
+public sealed record ActionNoticeView(string Id, string Text);
 public sealed record ChoiceOptionView(string Id, string Label);
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
@@ -66,6 +67,12 @@ public sealed record FigureView(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Health { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int EffectHealthDelta { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EffectHealthInherited { get; init; }
 
     internal bool IsWounded => Flags.GetValueOrDefault("wounded");
     internal bool IsWithdrawn => Flags.GetValueOrDefault("withdrawn");

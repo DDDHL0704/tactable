@@ -1,0 +1,53 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Tactable.Server.Content;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed partial class EffectExecution
+{
+    private void Roll()
+    {
+        var store = ArgText("storeAs")!;
+        var total = Cast(Read<string[]>("dice")!, ArgText("visibility"));
+        state.Values[store] = JsonSerializer.SerializeToElement(total);
+        foreach (var (key, value) in total)
+            state.Values[$"{store}.{key}"] = JsonSerializer.SerializeToElement(value);
+    }
+
+    private void Test()
+    {
+        if (Target() is not { Figure: { } figure })
+            return;
+        var unit = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
+        var dice = unit.Attributes?.GetValueOrDefault(ArgText("attribute")!) ??
+            throw new OperationError("棋子缺少效果所需的检定属性");
+        var result = Cast(dice, "owner");
+        Insert(Read<EffectOp[]>(result["surge"] >= Number("difficulty", 1) ? "onSuccess" : "onFailure") ?? [], figure.Id);
+    }
+
+    private Dictionary<string, int> Cast(string[] dice, string? visibility)
+    {
+        var board = rules.Board;
+        var faces = new List<DieFace>();
+        var rolls = dice.Select(id =>
+        {
+            var die = rules.Room.Package.Dice.Single(item => item.Id == id);
+            var face = RandomNumberGenerator.GetInt32(die.Faces.Length);
+            faces.Add(die.Faces[face]);
+            return new RollDie(id, "test", face);
+        }).ToArray();
+        var audience = visibility switch { "all" => Audience, "p1" or "p2" => visibility, _ => Seat };
+        board.Rolls.Add(new(RoomState.NewId(), rules.Sequence, Seat, "dice", "效果掷骰", null, null, null,
+            rolls, new(0, 0, 0, 0, 0, 0, 0, []), null, false) { TargetAudience = audience });
+        if (board.Rolls.Count > 20)
+            board.Rolls.RemoveAt(0);
+        state.Changed = true;
+        return new()
+        {
+            ["accuracy"] = faces.Sum(face => face.Accuracy), ["surge"] = faces.Sum(face => face.Surge),
+            ["damage"] = faces.Sum(face => face.Damage), ["block"] = faces.Sum(face => face.Block),
+            ["evade"] = faces.Sum(face => face.Evade), ["dodge"] = faces.Sum(face => face.Dodge)
+        };
+    }
+}

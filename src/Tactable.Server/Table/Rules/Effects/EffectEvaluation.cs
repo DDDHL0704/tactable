@@ -1,0 +1,242 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed record EffectTarget(string Id, string Label, string Kind, string? Owner, MeasureTarget Point,
+    string[] Tags, FigureView? Figure = null);
+
+internal sealed partial class EffectExecution
+{
+    internal bool Matches(ConditionExpr? expression)
+    {
+        if (expression is null)
+            return true;
+        if (expression.Seat is { } seat && seat != Seat)
+            return false;
+        return expression.Type switch
+        {
+            "all" => expression.All!.All(Matches),
+            "any" => expression.Any!.Any(Matches),
+            "not" => !Matches(expression.Not),
+            "compare" or "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
+            "tag" => FindTarget(Reference(expression.Ref) ?? Source.FigureId)?.Tags.Contains(expression.Tag!) == true,
+            "phase" => expression.Phase == (Board.Story?.ResultId is not null ? "ended" : Board.Phase),
+            "round" => Board.Round == expression.Round,
+            "distance" => DistanceTo(expression.Ref) is { } distance && distance <= expression.Distance,
+            "lineOfSight" => SightTo(expression.Ref) is { } sight && sight == expression.LineOfSight,
+            "figureState" => FigureHasState(expression.Ref, expression.State!),
+            "cardState" => CardHasState(expression.Ref, expression.State!),
+            "missionEvent" => Board.Story?.Events.Any(item => item.Id == expression.Ref) == true,
+            _ => false
+        };
+    }
+
+    private static bool Compare(JsonElement actual, string comparison, JsonElement expected)
+    {
+        if (actual.ValueKind == JsonValueKind.Undefined)
+            return false;
+        if (comparison == "in")
+            return expected.EnumerateArray().Any(item => Compare(actual, "eq", item));
+        if (comparison is "eq" or "neq")
+            return JsonElement.DeepEquals(actual, expected) == (comparison == "eq");
+        if (actual.ValueKind != JsonValueKind.Number || !actual.TryGetInt64(out var left) ||
+            expected.ValueKind != JsonValueKind.Number || !expected.TryGetInt64(out var right))
+            return false;
+        return comparison switch
+        {
+            "gt" => left > right, "gte" => left >= right,
+            "lt" => left < right, "lte" => left <= right, _ => false
+        };
+    }
+
+    private bool FigureHasState(string? reference, string status)
+    {
+        var id = Reference(reference) ?? Source.FigureId ?? state.Window.FigureId;
+        var figure = Board.Figures.Find(item => item.Id == id && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat));
+        return figure is not null && (status switch
+        {
+            "defeated" => figure.Defeated,
+            "deployed" or "inPlay" => EffectRuntime.InPlay(figure),
+            "healthy" => !figure.IsWounded && !figure.Defeated,
+            _ => figure.Flags.GetValueOrDefault(status) || figure.Conditions.Contains(status)
+        });
+    }
+
+    private bool CardHasState(string? reference, string status)
+    {
+        var id = Reference(reference) ?? Source.CardId;
+        foreach (var zone in Board.Zones)
+        {
+            var card = zone.Cards.Find(item => item.Id == id && CanSeeCard(zone, item));
+            if (card is not null)
+                return status == zone.Kind || (status switch
+                {
+                    "exhausted" => card.Exhausted, "ready" => !card.Exhausted && !card.Disabled,
+                    "faceUp" => card.FaceUp, "disabled" => card.Disabled, _ => false
+                });
+        }
+        return false;
+    }
+
+    private BoardGeometry Geometry => TableGeometry.For(Board, rules.Room.Package.Settings?.Geometry);
+    private string? DefaultTarget => state.Steps.FirstOrDefault()?.DefaultTarget;
+    private EffectTarget? Anchor(string? reference) => FindTarget(Reference(reference) ?? Source.FigureId ?? state.Window.FigureId);
+    private EffectTarget? DistanceTarget(string? reference) => FindTarget(Reference(reference) ?? Reference("attack.target"));
+
+    private int? DistanceTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
+        ? Geometry.Distance(from.Point, to.Point) : null;
+
+    private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
+        ? Geometry.Measure(from.Point, to.Point).Los : null;
+
+    private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null)
+    {
+        var explicitSpec = Read<TargetSpec>(key);
+        var spec = explicitSpec ?? (Step.DefaultTarget is null ? Definition.Target : null);
+        if (spec is null)
+            return FindTarget(Step.DefaultTarget) is { } target && (legal?.Invoke(target) ?? true) ? target : null;
+        var candidates = Candidates(spec, limit: false);
+        if (legal is not null)
+            candidates = candidates.Where(legal).ToArray();
+        if (spec.Kind == "random" && candidates.Length > 1)
+        {
+            if (!state.Selections.TryGetValue(key, out var id))
+                state.Selections[key] = id = candidates[Random.Shared.Next(candidates.Length)].Id;
+            return candidates.FirstOrDefault(item => item.Id == id);
+        }
+        var selected = Pick(key, candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
+            "请选择效果目标", always: spec.Kind == "playerChoice");
+        return candidates.FirstOrDefault(item => item.Id == selected);
+    }
+
+    private EffectTarget[] Candidates(TargetSpec spec, bool limit)
+    {
+        var anchor = Anchor(spec.Anchor);
+        var geometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue ? Geometry : null;
+        var region = (CurrentStage()?.Regions ?? []).FirstOrDefault(item => item.Id == spec.Selector);
+        var relation = spec.Relation ?? (spec.Kind is "self" or "ally" or "enemy" ? spec.Kind : "any");
+        var pool = spec.Kind switch
+        {
+            "self" => Single(Source.FigureId ?? state.Window.FigureId),
+            "attacker" => Single(Reference("attack.attacker")),
+            "target" => Single(Reference("attack.target")),
+            "context" => ContextTargets(spec.Selector),
+            "playerChoice" when spec.Selector is not null => ContextTargets(spec.Selector),
+            _ => BoardTargets(spec.ObjectKind)
+        };
+        var result = pool.Where(item =>
+                (spec.Seat is null || spec.Seat == item.Owner) &&
+                (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
+                    spec.ObjectKind == "figure" && item.Figure is not null ||
+                    spec.ObjectKind == "damageable" && item.Kind is "damageable" or "figure" or "hero") &&
+                (relation switch
+                {
+                    "self" => item.Id == (Source.FigureId ?? state.Window.FigureId),
+                    "ally" => item.Owner == Seat && (spec.IncludeSelf == true || item.Id != (Source.FigureId ?? state.Window.FigureId)),
+                    "enemy" => item.Owner == EffectRuntime.Opponent(Seat),
+                    _ => true
+                }) &&
+                (spec.Tags is null || spec.Tags.All(item.Tags.Contains)) &&
+                (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
+                (spec.Kind != "adjacent" || Distance(item) == 1) &&
+                (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
+                (spec.LineOfSight is not { } los || anchor is not null && geometry!.Measure(anchor.Point, item.Point).Los == los))
+            .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
+        return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
+
+        int? Distance(EffectTarget target) => anchor is null ? null : geometry!.Distance(anchor.Point, target.Point);
+    }
+
+    private static bool Covers(EffectTarget item, int[] cell) => item.Figure is { } figure
+        ? cell[0] >= figure.X && cell[0] < figure.X + figure.W && cell[1] >= figure.Y && cell[1] < figure.Y + figure.H
+        : item.Point.Cell == new Cell(cell[0], cell[1]);
+
+    private IEnumerable<EffectTarget> Single(string? id)
+    {
+        if (FindTarget(id) is { } target)
+            yield return target;
+    }
+
+    private IEnumerable<EffectTarget> ContextTargets(string? key)
+    {
+        var value = Value(key);
+        if (value.ValueKind != JsonValueKind.Array)
+            return Single(Reference(key));
+        return value.EnumerateArray().SelectMany(item => Single(EffectRuntime.Text(item))).DistinctBy(item => item.Id);
+    }
+
+    private EffectTarget? FindTarget(string? id)
+    {
+        if (id is null)
+            return null;
+        if (TryCell(id, out var cell) && PackageValidation.IsPlayableCell(Board.Map, cell.X, cell.Y))
+            return Space(cell.X, cell.Y);
+        var target = BoardTargets("damageable").FirstOrDefault(item => item.Id == id);
+        if (target is not null)
+            return target;
+        foreach (var zone in Board.Zones)
+        {
+            var card = zone.Cards.Find(item => item.Id == id && CanSeeCard(zone, item));
+            if (card is null)
+                continue;
+            var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+            return new(id, definition is null ? "牌" : ContentName.Display(definition.Name, definition.NameZh), "card", zone.Owner, default, []);
+        }
+        return null;
+    }
+
+    private IEnumerable<EffectTarget> BoardTargets(string? kind)
+    {
+        if (kind == "space")
+        {
+            for (var y = 0; y < Board.Map.Height; y++)
+            for (var x = 0; x < Board.Map.Width; x++)
+                if (PackageValidation.IsPlayableCell(Board.Map, x, y))
+                    yield return Space(x, y);
+            yield break;
+        }
+
+        foreach (var figure in Board.Figures.Where(item => EffectRuntime.InPlay(item) &&
+            StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)))
+        {
+            var hero = Board.Story?.HeroGroups.Contains(figure.GroupId) == true ||
+                rules.Room.Mode == "campaign" && Board.Story is null && figure.Owner == "p2";
+            var tags = (rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId)?.Notes ?? "")
+                .Split([',', '，', ';', '；'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            yield return new(figure.Id, figure.Label, hero ? "hero" : "figure", figure.Owner,
+                MeasureTarget.ForFigure(figure.Id), tags, figure);
+        }
+        if (kind == "damageable")
+            foreach (var token in Board.Tokens.Where(item => item.Health.HasValue && item.FaceUp &&
+                (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat))))
+                yield return new(token.Id, token.Label, "damageable", token.Owner, MeasureTarget.At(new(token.X, token.Y)), []);
+    }
+
+    private static EffectTarget Space(int x, int y) => new($"cell:{x}:{y}", CellLabel.For(x, y), "space", null,
+        MeasureTarget.At(new(x, y)), []);
+
+    private static bool TryCell(string id, out Cell cell)
+    {
+        var parts = id.Split(':');
+        if (parts.Length == 3 && parts[0] == "cell" && int.TryParse(parts[1], out var x) && int.TryParse(parts[2], out var y))
+        {
+            cell = new(x, y);
+            return true;
+        }
+        cell = default;
+        return false;
+    }
+
+    private StoryMapStage? CurrentStage()
+    {
+        var scenario = rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId);
+        var map = rules.Room.Package.Maps.FirstOrDefault(item => item.Id == scenario?.MapId) ?? Board.Map;
+        return scenario?.Script?.FindMapStage(Board.Story?.MapStageId ?? StoryMapStage.Initial, map);
+    }
+
+    private bool CanSeeCard(ZoneState zone, CardView card) => card.SecretOwner is not null ? card.SecretOwner == Seat
+        : zone.Visibility == "all" || zone.Owner == Seat && zone.Visibility == "owner";
+}
