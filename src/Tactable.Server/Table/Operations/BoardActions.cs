@@ -8,8 +8,12 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     public string Apply(string type) => type switch
     {
         "group.create" => CreateGroup(),
-        "group.remove" => Group("移除", remove: true),
-        "group.setActivated" => Group(input.Bool("activated") ? "激活" : "复位", remove: false),
+        "group.remove" => RemoveGroup(),
+        "group.setActivated" => SetActivated(),
+        "group.setActivationTokens" => SetActivationTokens(),
+        "activation.start" => StartActivation(),
+        "activation.setActions" => SetActions(),
+        "activation.end" => EndActivation(),
         "figure.move" => MoveFigure(),
         "figure.adjust" => AdjustFigure(),
         "figure.defeat" => DefeatFigure(true),
@@ -52,33 +56,34 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         return $"建立部署组 {label}，共 {def.Figures} 个棋子";
     }
 
-    internal static GroupView AddGroup(BoardState board, UnitDef def, string owner, string label)
+    internal static GroupView AddGroup(BoardState board, UnitDef def, string owner, string label,
+        int healthBonus = 0, int activationTokens = 1)
     {
         var groupId = RoomState.NewId();
+        int? health = healthBonus == 0 ? null : checked(def.Health + healthBonus);
+        if (health is <= 0)
+            throw new OperationError("英雄生命上限必须大于零");
         var figures = Enumerable.Range(1, def.Figures)
             .Select(index => new FigureView(RoomState.NewId(), groupId, owner, def.Id, $"{label} {index}", null, null,
-                def.Size.W, def.Size.H, 0, 0, [], [], false)).ToArray();
-        var group = new GroupView(groupId, owner, def.Id, label, false, figures.Select(figure => figure.Id).ToArray());
+                def.Size.W, def.Size.H, 0, 0, [], [], false) { Health = health }).ToArray();
+        var group = new GroupView(groupId, owner, def.Id, label, false, figures.Select(figure => figure.Id).ToArray())
+        {
+            ActivationTokens = activationTokens
+        };
         board.Groups.Add(group);
         board.Figures.AddRange(figures);
         return group;
     }
 
-    private string Group(string verb, bool remove)
+    private string RemoveGroup()
     {
-        var index = Index(board.Groups, input.Text("groupId"), group => group.Id, "部署组");
+        var index = GroupIndex(input.Text("groupId"));
         var group = board.Groups[index];
-        if (remove)
-        {
-            board.Groups.RemoveAt(index);
-            board.Figures.RemoveAll(figure => figure.GroupId == group.Id);
-        }
-        else
-        {
-            board.Groups[index] = group with { Activated = input.Bool("activated") };
-        }
-
-        return $"{verb}部署组 {group.Label}";
+        board.Groups.RemoveAt(index);
+        board.Figures.RemoveAll(figure => figure.GroupId == group.Id);
+        if (board.Activation?.GroupId == group.Id)
+            board.Activation = null;
+        return $"移除部署组 {group.Label}";
     }
 
     private string MoveFigure()

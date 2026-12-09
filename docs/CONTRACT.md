@@ -98,6 +98,8 @@
 
 `QueryReach` 对未部署、已击败或超过 1×1 的棋子返回空列表。`QueryMeasure` 的坐标须在地图内。测量端点是未部署或已击败的棋子时，距离和视线线段为 null，`los` 为 false。
 
+当前激活通过双方的 `View.activation` 同步。它包含 `groupId, seat, actionsLeft`，没有当前激活时可省略或为 null。部署组同时同步 `activationTokens` 和 `activationsUsed`。生命补偿通过棋子实例的 `health` 同步。
+
 ### 服务器推送
 
 | 事件 | 内容 |
@@ -179,7 +181,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 |---|---|---|
 | `group.create` | `unitDefId, owner, label?` | 建部署组，按单位卡的 `figures` 生成棋子，放在备战区（坐标为 null） |
 | `group.remove` | `groupId` | 删组和它的棋子 |
-| `group.setActivated` | `groupId, activated` | 标记已激活 |
+| `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
+| `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
+| `activation.start` | `groupId` | 开始激活本方已公开且还有可用标记的组，初始剩 2 个行动，同时只能有一个组在激活 |
+| `activation.setActions` | `actionsLeft` | 设置本方当前激活的剩余行动，范围 0～2 |
+| `activation.end` | 无 | 用掉本方当前激活组的一个标记，清空当前激活 |
 | `figure.move` | `figureId, x, y, path?` | 放到格子；`x`、`y` 为 null 表示放回备战区。`path` 可给经过的 `[{x,y}]`，按进入的格子记花费 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 伤害、体力是增减量；`flags` 如 `{wounded: true}` |
 | `figure.defeat` | `figureId` | 击败：移出地图，标记 `defeated` |
@@ -207,7 +213,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `tracker.adjust` | `trackerId, delta` | |
 | `tracker.remove` | `trackerId` | |
 | `initiative.set` | `seat` | |
-| `round.end` | 无 | 按模式预设：复位部署组和卡牌、回合加一、先手交换或计数器自动增加 |
+| `round.end` | 无 | 清空当前激活和各组已用次数，按第 12 节轮转额外标记，再按模式预设复位卡牌和推进回合 |
 | `undo` | 无 | 撤销最近一个还没撤销的操作（任何一方都可以），本身也记日志；至少能连续撤 50 步 |
 
 牌库最前面是顶牌。暗区只允许所属座位操作，牌库只能按区加牌、抽牌或洗牌。对外隐藏真实实例 id，避免追踪暗牌。
@@ -236,10 +242,12 @@ type TableView = {
   you: Seat | null;                       // 这个连接坐的座位
   seats: Record<Seat, { label: string; playerId: string | null; nickname: string | null; connected: boolean }>;
   map: MapDef;                            // 第 2 节；门的 open 是当前状态
-  groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean; figureIds: string[] }[];
+  activation?: { groupId: string; seat: Seat; actionsLeft: number } | null;
+  groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
+            activationTokens: number; activationsUsed: number; figureIds: string[] }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
              x: number | null; y: number | null; w: number; h: number;
-             damage: number; strain: number; conditions: string[];
+             health?: number; damage: number; strain: number; conditions: string[];
              flags: Record<string, boolean>; defeated: boolean }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
             x: number; y: number; faceUp: boolean; owner: Seat | null }[];
@@ -270,6 +278,10 @@ type Roll = {
 - `visibility: "none"`（牌库）：双方都只看到张数，`cards[].defId` 为 null。
 - `visibility: "owner"`（手牌）：自己看得到 `defId`，对方看到的是 null。
 - `visibility: "all"`：都看得到。
+
+部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
+
+`figures[].health` 是补偿后的棋子生命上限。缺省读取单位定义的 `health`，剩余生命仍按上限扣除 `damage` 计算。
 
 ## 9. 模式预设
 
@@ -526,10 +538,10 @@ type StoryResultDef = {
 
 角色起始牌、任务间整备及结算卡牌奖励见第 12 节。
 
-- `POST /api/campaigns` 启用故事书时加 `storybookId, seat, heroes: [{id, unitDefId, name, nameZh?}]`。服务器把请求头 `X-Player-Id` 中的创建者 UUID 绑定到所选座位。固定 `p1` 为指挥官方，`p2` 为英雄方。另一座位在该存档的房间内第一次有人成功 `TakeSeat` 时绑定。服务器校验两人不同，并把检查和首次绑定作为一次写入。
+- `POST /api/campaigns` 启用故事书时加 `storybookId, seat, heroes: [{id, unitDefId, name, nameZh?}]`。须选 2～4 名英雄，否则返回 400 和“战役需要 2～4 名英雄”。服务器把请求头 `X-Player-Id` 中的创建者 UUID 绑定到所选座位。固定 `p1` 为指挥官方，`p2` 为英雄方。另一座位在该存档的房间内第一次有人成功 `TakeSeat` 时绑定。服务器校验两人不同，并把检查和首次绑定作为一次写入。
 - 存档房间按绑定自动恢复本人座位。两座绑定后，`TakeSeat` 只允许回到本人座位。`LeaveSeat` 和断线保留存档的绑定。服务器保存内容包版本和书的快照。对外只发座位占用及本人座位，沿用第 8 节的公开标识。战役存档的剧本状态由已绑定的参与者用 `X-Player-Id` 读取和写入。
 - `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, sideChoices?: string[], campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
-- `PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。非空列表按当前可选支线取交集，并在存档详情的 `story.sideChoices` 返回已登记的候选。`missionIds: []` 清除登记，省略响应中的 `sideChoices`，`story.next` 恢复为当前全部可选支线。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
+- 未启用第 12 节支线牌堆时，`PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。非空列表按当前可选支线取交集，并在存档详情的 `story.sideChoices` 返回已登记的候选。`missionIds: []` 清除登记，省略响应中的 `sideChoices`，`story.next` 恢复为当前全部可选支线。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
 - `Reward` 为 `{seat, kind: "value" | "item" | "note", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, group?, when?, text?, textZh?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。物品引用已有卡定义。需要选接收者或产生延后效果时用 `note`，待玩家确认。
 - 结束时服务器按当前快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes}`，其中 `sides` 是可直接编辑的双方结算后资料，`notes` 是说明文本数组。重复推送仍发同一份预填。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。跳过剧本的普通战役继续用第 10 节的手动结算。
 
@@ -701,6 +713,7 @@ type StoryPreparation = {
   shop?: { drawPerTier: number; sellRoundUpTo: number; sellUnpricedFor: number };
   startingBalances: { heroXp: number; commanderXp: number; credits: number; influence: number };
   startingAwards?: { heroCount: number; eachHeroCardIds: string[] }[];
+  sideDeck?: StorySideDeck;
 };
 type OwnedCard = {
   id: string; cardDefId: string;
@@ -712,7 +725,8 @@ type OwnedCard = {
 
 - 牌堆可填写显示名 `name` 和 `nameZh`。内容包 GET 在 `storybooks[].preparation.decks` 返回显示名。PUT 按书和牌堆 ID 更新已存在的牌堆的显示名。在提交的牌堆中省略某个名字或传 `null` 会清除该名字。牌堆成员和整备规则通过 ZIP 更新。
 - 四类牌堆使用第 6 节卡定义的 `cost`，单位由牌堆决定。价格为非负整数，起始牌显式列入 `startingCardIds`，自动发放且退出待售列表。目录里的旧卡只有经内容作者核价并加入该书 `cardIds` 后才参与整备，零价可表示实际免费。导入检查卡、英雄、档位和起始牌引用，以及同一本书内各可购牌的归属。不同档位的同名卡按不同卡 ID 记录。
-- 卡定义可加 `preparation: {sellable?, sellUnpriced?, agendaKind?, missionId?, deploymentOnly?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。部署选择奖励用 `deploymentOnly: true` 标记，保留持有记录，开任务时由玩家按需选用。
+- 卡定义可加 `preparation: {sellable?, sellUnpriced?, agendaKind?, missionId?, deploymentOnly?, heroMods?}`。`agendaKind` 对议程必填，取 `secret`、`ongoing`、`sideMission` 或 `forcedMission`。任务型牌用 `missionId` 指向本书对应任务，导入时校验种类。可选的议程套组由内容作者按本书时段筛选。商店物品默认可卖。无标价但可卖的起始物品用 `sellable: true, sellUnpriced: true`。职业牌和奖励牌依牌类及规则配置标明可售性。议程不参与出售。部署选择奖励用 `deploymentOnly: true` 标记，保留持有记录，开任务时由玩家按需选用。
+- `heroMods?: { health?: number; activation?: "extra" | "rotatingExtra" }`。开任务时叠加英雄持有卡上的 `health` 到该英雄棋子的生命上限，开场满血。持有 `extra` 的英雄组有 2 个激活标记。只要有英雄持有 `rotatingExtra`，全队共用 1 个轮转标记。开场给英雄名单里第一名只有 1 个标记的英雄。每轮结束把它交给名单中下一名只有 1 个标记的英雄，遍历到末尾时从头找。没有可交接的英雄时留在原组。
 - 存档新增 `ownedCards: OwnedCard[]`。同一卡定义的多份奖励各有一个持有实例。英雄个人牌用开局登记的 `heroId`，团队牌省略 `heroId`。原有 `sides.*.items` 继续记录文字物品，含旧的可选卡定义引用。它们可以照常读取和编辑。旧存档按原模式继续，持有卡从显式发放、交易或手动修正产生。
 - 统一使用 `sides.*.values` 记账，每行可加稳定的 `resource: "xp" | "credits" | "influence"` 与 `heroId?`。按座位、资源和英雄 ID 找唯一一行，`name`、`group` 用于展示。英雄经验值每名英雄一行，信用点只记英雄方团队一行，指挥官方的经验值和影响力各记一行。整备自动维护这些行，旧账本的无资源键行照常手填。启用整备的书可在第 11 节数值奖励加 `resource`。服务器用同一账行预填和确认奖励。`eachHero` 按英雄 ID 展开。单个英雄的奖励可带 `heroId`，或用 `chooseHero: true` 让玩家在结算时选择。数值奖励的 `resourceGrants` 项含 `id, resource, amount, seat, heroId?, chooseHero?`。需要选人的项通过 `resourceRecipients?: {grantId, heroId}[]` 提交。
 - 奖励有 `cardDefId` 时，启用整备的存档在 `rewardPreview` 另给 `cardGrants`，每项包含 `id, cardDefId, count, seat, heroId?, chooseHero?`。固定奖励由服务器列出。个人卡奖励可带 `heroId` 或 `chooseHero: true`，也可用 `eachHero` 给每名英雄各发一份。结算用 `campaign.settle` 的 `cardRecipients?: {grantId, heroId}[]` 确认分配，到账时只生成 `ownedCards` 实例。重复预填或重试不会再次发同笔奖励。`Reward.kind: "item"` 无卡引用时仍走旧账本。首关开场奖励仍按第 11 节结算，起始牌和起始余额由开局配置发放。
@@ -746,6 +760,32 @@ type OwnedCard = {
 - 拥有的职业牌、装备、奖励、公开议程和已启用的任务公开。未翻牌库、议程候选、未打出的秘密议程按《规则参考手册》第 4、13–14 页过滤。对另一方和观战者省略秘密牌条目及其交易明细。保存的牌和历史按同一规则投影，包括存档详情、任务前后快照、奖励预填、冲突响应和日志。双方仍可看到公开的总余额。普通内容目录可以显示卡定义，抽取和持有状态由存档和房间按座位提供。
 - 每次开启任务用存档持有牌初始化桌面。英雄职业牌、装备和可摆放的奖励进该英雄的公开场上区（`id: "p2-hero-" + heroId`），团队牌进英雄方公开区。指挥官方职业牌、公开奖励及持续议程进己方公开区，秘密议程进 `visibility: "owner"` 的己方手牌。已启用的任务型议程随任务候选显示。与部署选择相关的奖励仅供选用。依据《入门规则书》第 10–11、13–14 页、《规则参考手册》第 4、13、18 页。
 - 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。桌面与跨关状态同批写入并按可见性记日志。普通卡区操作只改当局，持有的秘密议程要进公开区时使用上述揭示操作。公开议程时记「公开议程」和牌名，移出时记「移除议程」和牌名。撤销移出会恢复桌面和持有记录，已公开的议程保持公开。强制任务牌在对应任务结算后移出，持续和支线任务牌按牌面由玩家处理。已确认的任务随流程保留，撤销本轮购买时才一并撤销任务登记。其他卡的桌面操作沿用原接口和结算。
+
+#### 支线牌堆
+
+`StoryPreparation` 可加 `sideDeck?: StorySideDeck`。牌池配置随故事书固定在存档中，只通过 ZIP 更新。没有配置的书和旧存档继续按第 11 节手动登记支线。
+
+```ts
+type StorySideDeck = {
+  personal: { cardDefId: string; missionId: string; heroUnitDefId: string }[];
+  chosen: { cardDefId: string; missionId: string; allyKey?: string }[];
+  random: { cardDefId: string; missionId: string }[];
+  chooseCount: number;
+  randomCount: number;
+  drawAfterFirst: number;
+  drawAfterSide: number;
+};
+```
+
+- `personal` 是红色个人支线，`chosen` 是绿色自选支线，`random` 是灰色随机支线。导入检查卡定义存在，任务属于本书且为 `kind: "side"`。三池内卡和任务各自不得重复。个人牌的 `heroUnitDefId` 对应本书英雄职业组的 `unitDefId`。数量都是非负整数。选取数量不能超过池子大小，绿池还须能按 `allyKey` 限制选足。
+- 建堆时加入存档 `heroes` 对应的个人牌、全部选中的绿牌、从灰池不放回随机取出的 `randomCount` 张。服务器把它们洗匀并保存顺序。绿池大小等于 `chooseCount` 时，`p1` 的 `POST /setup` 自动纳入全部绿牌并建堆。
+- 需要手选时，`p1` 把存档 ID 作为入席邀请发给英雄方。英雄方用自己的 `X-Player-Id` 调用 `POST /api/campaigns/{id}/preparation/side-deck/join`，请求无须正文。该接口只用于需要手选绿牌的书，首位受邀玩家绑定空着的 `p2`。已绑定的 `p2` 重试会取回本席存档，其他人不能替换座位。开房时沿用该绑定。
+- 开局设置完成后，`p2` 调用 `POST /api/campaigns/{id}/preparation/side-deck`，提交 `{version, chosenCardDefIds}`。服务器校验选了恰好 `chooseCount` 张不同的绿牌，不能重复同一个 `allyKey`。成功时一笔写入并返回按座位投影的存档。更新过的版本返回 409 和最新存档。已建堆时也返回 409。开局设置已完成且牌堆未建好时，开第一关返回 409「等英雄方挑支线」。
+- `preparation.sideDeck` 返回 `{built, revealed: {cardDefId, missionId}[], remaining, needsChoice, chooseOptions?}`。双方看到相同的翻开区和剩余张数。未翻牌的内容和顺序保存在服务器。需要手选且未建好时，`chooseOptions` 只给 `p2`，元素是 `{cardDefId, missionId, allyKey?}`。
+- 首次结算 `flow.start` 的任务时翻 `drawAfterFirst` 张。之后每结算一场已翻开牌对应的支线，无论胜负都移出该牌并翻 `drawAfterSide` 张。牌堆不足时翻完剩牌。更新和结算同一笔写入，放弃任务、奖励预填和重复结算都不会抽牌。双方的整备日志记「翻开支线」和牌名，优先使用中文名。
+- 在支线选关节点，取已翻开牌和已确认议程支线对应的任务，与本节点的 `missionIds` 取交集，再去掉已结算的任务。由 `p2` 开房或跳过。节点内符合条件的议程支线同时列入 `story.next` 和 `story.agendaSideMissionIds`，按节点推进流程。其他节点的议程追加规则沿用上节。启用牌堆的存档调用 `PUT /api/campaigns/{id}/story/side-choices` 会返回 409「支线候选由支线牌堆决定，无需登记」。
+
+依据《规则参考手册》第 17 页。基础书的 `chooseCount`、`randomCount`、`drawAfterFirst`、`drawAfterSide` 依次为 4、4、2、1。
 
 ### 可攻击的标记物和门
 

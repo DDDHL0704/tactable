@@ -41,7 +41,7 @@ public sealed class StoryEngineTests
         await using var hero = new TableSession(app);
         var roomId = await Start(http, hero.PlayerId, token);
         var first = await hero.Connect(roomId, "英雄", token);
-        Assert.Empty(first.Groups);
+        Assert.DoesNotContain(first.Groups, group => group.Owner == "p1");
         Assert.Equal(2, first.Round);
         Assert.Equal(1, first.Trackers.Single(item => item.Id == "threat").Value);
         Assert.Equal(3, first.Trackers.Single(item => item.Id == "threat-level").Value);
@@ -51,8 +51,8 @@ public sealed class StoryEngineTests
         Assert.Equal(2, ended.Round);
         Assert.Equal(4, ended.Trackers.Single(item => item.Id == "threat").Value);
         Assert.True(ended.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
-        Assert.Single(ended.Groups);
-        Assert.Equal(new int?[] { 1, 2, 3 }, ended.Figures.Select(figure => figure.X));
+        Assert.Single(ended.Groups, group => group.Owner == "p1");
+        Assert.Equal(new int?[] { 1, 2, 3 }, ended.Figures.Where(figure => figure.Owner == "p1").Select(figure => figure.X));
         Assert.True(ended.Tokens[0].FaceUp);
         Assert.Contains(ended.Log, entry => entry.Seq == ended.Seq && entry.Text.Contains("任务结束"));
         Assert.False((await hero.Do(new { type = "round.end" }, token)).Ok);
@@ -60,10 +60,10 @@ public sealed class StoryEngineTests
         Assert.Equal(first.Trackers, undone.Trackers);
         Assert.Equal(first.Tokens, undone.Tokens);
         Assert.Equal(first.Map.Edges, undone.Map.Edges);
-        Assert.Empty(undone.Groups);
+        Assert.DoesNotContain(undone.Groups, group => group.Owner == "p1");
         Assert.All(undone.Log.Where(entry => entry.Seq == ended.Seq), entry => Assert.True(entry.Undone));
         var replayed = await hero.Apply(new { type = "round.end" }, token);
-        Assert.Single(replayed.Groups);
+        Assert.Single(replayed.Groups, group => group.Owner == "p1");
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class StoryEngineTests
         http.DefaultRequestHeaders.Add("X-Player-Id", hero);
         var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
         using var response = await http.PostAsJsonAsync("/api/campaigns",
-            new { name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2", sides = new { p1 = side, p2 = side } }, token);
+            new { name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2", heroes = StoryDataTests.Heroes(), sides = new { p1 = side, p2 = side } }, token);
         response.EnsureSuccessStatusCode();
         var campaign = (await response.Content.ReadFromJsonAsync<JsonObject>(token))!;
         using var created = await http.PostAsJsonAsync("/api/rooms", new

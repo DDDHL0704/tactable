@@ -215,10 +215,18 @@ public sealed class StoryDataTests
         }
     }
 
+    internal static object Heroes(int count = 2, string unitDefId = "p2-unit-3", string firstId = "scout", string firstName = "巡线员") =>
+        Enumerable.Range(0, count).Select(index => new
+        {
+            id = index == 0 ? firstId : $"hero-{index + 1}",
+            unitDefId,
+            name = index == 0 ? firstName : $"巡查员 {index + 1}"
+        }).ToArray();
+
     private static object Save()
     {
         var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
-        return new { name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2", sides = new { p1 = side, p2 = side } };
+        return new { name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2", heroes = StoryDataTests.Heroes(), sides = new { p1 = side, p2 = side } };
     }
 
     private static object Start(string campaignId, string missionId = "crate-run") =>

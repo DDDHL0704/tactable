@@ -56,7 +56,7 @@ public sealed class StorySettlementTests
         using var created = await http.PostAsJsonAsync("/api/campaigns", new
         {
             name = "补给流程", packageId = "story-test", storybookId = "depot", seat = "p2", sides = new { p1 = side, p2 = side },
-            heroes = new[] { new { id = "leader", unitDefId = "p2-unit-3", name = "巡线员" } }
+            heroes = StoryDataTests.Heroes(firstId: "leader")
         }, token);
         created.EnsureSuccessStatusCode();
         var id = (string)(await created.Content.ReadFromJsonAsync<JsonObject>(token))!["id"]!;
@@ -86,7 +86,8 @@ public sealed class StorySettlementTests
         Assert.Equal(2, ended.CampaignVersion);
         Assert.Equal(5, preview.Sides.P1.Values.Single(value => value.Name == "经验").Value);
         Assert.Equal(8, preview.Sides.P1.Values.Single(value => value.Name == "威胁奖励").Value);
-        Assert.Equal("巡线员", preview.Sides.P2.Values.Single(value => value.Name == "经验").Group);
+        Assert.Equal(new[] { "巡线员", "巡查员 2" }, preview.Sides.P2.Values.Where(value => value.Name == "经验").Select(value => value.Group));
+        Assert.Equal(10, preview.Sides.P2.Values.Single(value => value.Name == "补给").Value);
         Assert.Equal("p1-card-01", Assert.Single(preview.Sides.P1.Items).CardDefId);
         Assert.Equal("清点完成", Assert.Single(preview.Notes));
         Assert.NotNull((await Load())["activeRoomId"]);
