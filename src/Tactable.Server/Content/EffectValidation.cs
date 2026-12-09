@@ -1,0 +1,193 @@
+using System.Text.Json;
+using Tactable.Server.Storage;
+using static Tactable.Server.Content.PackageValidation;
+
+namespace Tactable.Server.Content;
+
+internal sealed partial class EffectValidation
+{
+    private static readonly HashSet<string> Timings = [
+        "round.start", "activation.start", "action.after", "attack.declare", "attack.roll", "attack.after",
+        "figure.defeated", "activation.end", "round.status", "round.end", "mission.end", "campaign.settle"];
+    private static readonly HashSet<string> TargetKinds = [
+        "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice"];
+    private static readonly HashSet<string> Relations = ["self", "ally", "enemy", "any"];
+
+    private readonly HashSet<string> dice;
+    private readonly HashSet<string> conditions;
+
+    private EffectValidation(PackageDef package, HashSet<string> dice)
+    {
+        this.dice = dice;
+        conditions = package.Conditions.Select(condition => condition.Id).ToHashSet(StringComparer.Ordinal);
+    }
+
+    internal static void Validate(PackageDef package, HashSet<string> dice)
+    {
+        if (package.Effects is null)
+            return;
+
+        var sources = new Dictionary<(string Kind, string Ref), string?>(
+            package.Units.Select(unit => KeyValuePair.Create<(string, string), string?>(
+                ("unit", unit.Id), unit.NameZh ?? unit.Name))
+            .Concat(package.Cards.Select(card => KeyValuePair.Create<(string, string), string?>(
+                ("card", card.Id), card.NameZh ?? card.Name))));
+        foreach (var condition in package.Conditions)
+            sources.TryAdd(("condition", condition.Id), null);
+        foreach (var scenario in package.Scenarios)
+            sources.TryAdd(("scenario", scenario.Id), null);
+        foreach (var book in package.Storybooks)
+        {
+            sources.TryAdd(("storybook", book.Id), null);
+            foreach (var mission in book.Missions ?? [])
+                sources.TryAdd(("mission", mission.Id), null);
+        }
+
+        var validator = new EffectValidation(package, dice);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var positions = new EffectPositions();
+        foreach (var effect in package.Effects)
+        {
+            var source = effect?.Source;
+            var found = sources.TryGetValue((source?.Kind ?? "", source?.Ref ?? ""), out var name);
+            var label = positions.Next(source?.Kind, source?.Ref, name);
+            Require(effect is not null, $"{label}必须是对象");
+            if (effect is null)
+                continue;
+            Require(Text(effect.Id) && ids.Add(effect.Id), $"{label}的编号不能为空或重复");
+            Require(found, $"{label}的来源引用无效");
+            validator.ValidateEffect(effect, label);
+        }
+    }
+
+    private void ValidateEffect(EffectDef effect, string label)
+    {
+        Require(effect.SchemaVersion == 1, $"{label}的 schemaVersion 必须是 1");
+        Require(effect.Mode is "passive" or "triggered" or "activated" or "replacement" or "script",
+            $"{label}的 mode 无效");
+        Require(effect.Fallback is null or "choice" or "manual", $"{label}的 fallback 无效");
+
+        var manual = effect.Fallback == "manual";
+        Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
+        foreach (var timing in effect.Timing ?? [])
+            Require(Timings.Contains(timing), $"{label}的时点「{timing}」无效");
+        Require(effect.Operations is not null, $"{label}缺少 operations 操作");
+        Require(effect.Visibility is null || Visibility(effect.Visibility), $"{label}的 visibility 无效");
+        Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
+            $"{label}的 limits 次数必须大于 0");
+        if (effect.Cost is { } cost)
+            Require(Text(cost.Type) && cost.Amount >= 0, $"{label}的 cost 需要费用类型和非负整数");
+        if (effect.Duration is { } duration)
+            ValidateDuration(duration, $"{label}的 duration");
+        if (effect.Choices is { } choices)
+            Require(choices.All(choice => choice is not null && Text(choice.Id) && Text(choice.Prompt)
+                && ValidStrings(choice.OptionIds))
+                && choices.Select(choice => choice.Id).Distinct(StringComparer.Ordinal).Count() == choices.Length,
+                $"{label}的 choices 需要有效且不重复的编号、提示和选项");
+        if (effect.Target is { } target)
+            ValidateTarget(target, $"{label}的 target");
+        if (effect.Conditions is { } expression)
+            ValidateCondition(expression, $"{label}的 conditions", 0);
+
+        ValidateOperations(effect.Operations ?? [], label, effect.Target, manual, 0);
+    }
+
+    private static bool Text(string? value) => !string.IsNullOrWhiteSpace(value);
+
+    private static bool Visibility(string? value) => value is "owner" or "all" or "p1" or "p2";
+
+    private static bool ValidStrings(string[]? values) =>
+        values is { Length: > 0 } && values.All(Text)
+        && values.Distinct(StringComparer.Ordinal).Count() == values.Length;
+
+    private static void ValidateDuration(DurationSpec duration, string label) =>
+        Require(Text(duration.Type) && duration.Amount is null or > 0, $"{label}需要时长类型和正整数");
+
+    private static void ValidateTarget(TargetSpec target, string label)
+    {
+        Require(TargetKinds.Contains(target.Kind), $"{label}的 kind 无效");
+        Require(target.Relation is null || Relations.Contains(target.Relation), $"{label}的 relation 无效");
+        Require(target.Seat is null or "p1" or "p2", $"{label}的 seat 无效");
+        Require(target.Range is null or >= 0 && target.Limit is null or > 0,
+            $"{label}的 range 必须是非负整数，limit 必须是正整数");
+        Require(target.Tags is null || ValidStrings(target.Tags), $"{label}的 tags 需要非空且不重复的标签");
+        Require(target.Selector is null || Text(target.Selector), $"{label}的 selector 不能为空");
+        Require(target.Kind != "range" || target.Range.HasValue, $"{label}缺少 range");
+        Require(target.Kind != "tag" || target.Tags is not null, $"{label}缺少 tags");
+        Require(target.Kind != "region" || Text(target.Selector), $"{label}缺少区域 selector");
+    }
+
+    private static void ValidateCondition(ConditionExpr? expression, string label, int depth)
+    {
+        Require(depth <= 24, $"{label}嵌套过深");
+        if (expression is null)
+            throw new InvalidDataException($"{label}必须是条件对象");
+
+        Require(expression.Seat is null or "p1" or "p2" && expression.Round is null or >= 1
+            && expression.Distance is null or >= 0, $"{label}的 seat、round 或 distance 无效");
+
+        var valid = expression.Type switch
+        {
+            "all" => expression.All is { Length: > 0 },
+            "any" => expression.Any is { Length: > 0 },
+            "not" => expression.Not is not null,
+            "compare" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
+            "tag" => Text(expression.Tag),
+            "phase" => expression.Phase is "setup" or "activation" or "resolution" or "status" or "ended",
+            "round" => expression.Round.HasValue,
+            "distance" => expression.Distance.HasValue,
+            "lineOfSight" => expression.LineOfSight.HasValue,
+            "figureState" or "cardState" => Text(expression.State),
+            "missionEvent" => Text(expression.Ref),
+            "counter" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value, numeric: true),
+            "storyVariable" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
+            _ => false
+        };
+        Require(valid, $"{label}的「{expression.Type}」类型或必填字段无效");
+        Require((expression.All is null || expression.Type == "all")
+            && (expression.Any is null || expression.Type == "any")
+            && (expression.Not is null || expression.Type == "not"), $"{label}的逻辑分支与 type 不符");
+
+        foreach (var child in expression.All ?? expression.Any ?? [])
+            ValidateCondition(child, label, depth + 1);
+        if (expression.Not is { } negated)
+            ValidateCondition(negated, label, depth + 1);
+    }
+
+    private static bool ValidComparison(string? op, JsonElement? value, bool numeric = false)
+    {
+        if (value is not { } element)
+            return false;
+        return op switch
+        {
+            "eq" or "neq" => numeric ? Integer(element, int.MinValue) : Scalar(element),
+            "gt" or "gte" or "lt" or "lte" => Integer(element, int.MinValue),
+            "in" => element.ValueKind == JsonValueKind.Array && element.GetArrayLength() > 0
+                && element.EnumerateArray().All(item => numeric ? Integer(item, int.MinValue) : Scalar(item)),
+            _ => false
+        };
+    }
+
+    private static bool Scalar(JsonElement value) =>
+        value.ValueKind is JsonValueKind.String or JsonValueKind.True or JsonValueKind.False
+        || Integer(value, int.MinValue);
+
+    private static bool Integer(JsonElement value, int minimum) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number >= minimum;
+
+    private static string? String(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static T ReadObject<T>(JsonElement value, string label)
+    {
+        try
+        {
+            if (value.ValueKind == JsonValueKind.Object && value.Deserialize<T>(Database.Json) is { } result)
+                return result;
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"{label}的字段「{exception.Path}」类型无效", exception);
+        }
+        throw new InvalidDataException($"{label}必须是对象");
+    }
+}

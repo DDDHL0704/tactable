@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
@@ -178,30 +176,5 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
         Assert.Equal(0, view.Action.MovementPoints);
         Assert.Equal(0, view.Action.StrainMoveUses);
         Assert.Null(view.Action.Choice);
-    }
-
-    [Fact]
-    public async Task PackageImportAcceptsMissingEffectsAndRejectsUnknownEffectOpInChinese()
-    {
-        using var http = app.CreateClient();
-        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
-        package["id"] = "legacy-effects";
-        package.Remove("effects");
-        using var legacy = await StoryDataTests.Import(http, package);
-        legacy.EnsureSuccessStatusCode();
-        var loaded = (await http.GetFromJsonAsync<JsonObject>("/api/packages/legacy-effects"))!;
-        Assert.False(loaded.ContainsKey("effects"));
-
-        package["id"] = "invalid-effect-op";
-        package["effects"] = JsonNode.Parse("""
-            [{
-              "id":"guard-effect","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
-              "mode":"triggered","timing":["activation.start"],"operations":[{"type":"unknownOp"}]
-            }]
-            """);
-        using var invalid = await StoryDataTests.Import(http, package);
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        var error = (await invalid.Content.ReadFromJsonAsync<JsonObject>())!;
-        Assert.Equal("效果 guard-effect 的版本、模式、时点或操作无效", (string?)error["error"]);
     }
 }

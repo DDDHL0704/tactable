@@ -1,0 +1,166 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+
+namespace Tactable.Server.Tests;
+
+public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableApp>
+{
+    public static TheoryData<string, string> Operations => new()
+    {
+        { """{"type":"damage","amount":1}""", """{"type":"damage","amount":-1}""" },
+        { """{"type":"strain","amount":0}""", """{"type":"strain","amount":true}""" },
+        { """{"type":"recover","amount":2,"resource":"both"}""", """{"type":"recover","amount":2,"resource":"points"}""" },
+        { """{"type":"applyCondition","conditionId":"stalled","duration":{"type":"round","amount":1}}""",
+            """{"type":"applyCondition","conditionId":"stalled","duration":{"type":"round","amount":0}}""" },
+        { """{"type":"removeCondition","conditionId":"stalled"}""", """{"type":"removeCondition","conditionId":"missing"}""" },
+        { """{"type":"defeat","target":{"kind":"enemy"}}""", """{"type":"defeat","target":"enemy"}""" },
+        { """{"type":"addDie","pool":"attack","die":"strike","count":1}""",
+            """{"type":"addDie","pool":"attack","die":"unknown","count":1}""" },
+        { """{"type":"removeDie","pool":"defense","count":1}""", """{"type":"removeDie","pool":"defense","count":0}""" },
+        { """{"type":"rerollDie","pool":"test","count":1,"selector":"first"}""",
+            """{"type":"rerollDie","pool":"test","count":1,"selector":[]}""" },
+        { """{"type":"modifyRoll","field":"damage","delta":-1,"roll":"current"}""",
+            """{"type":"modifyRoll","field":"speed","delta":1,"roll":"current"}""" },
+        { """{"type":"pierce","amount":2,"roll":"current"}""", """{"type":"pierce","amount":2}""" },
+        { """{"type":"replaceDie","pool":"attack","from":"strike","to":["aim","strike"]}""",
+            """{"type":"replaceDie","pool":"attack","from":"strike","to":[]}""" },
+        { """{"type":"blast","radius":1,"amount":2}""", """{"type":"blast","radius":0,"amount":2}""" },
+        { """{"type":"cleave","amount":{"ref":"roll.damage"}}""", """{"type":"cleave","amount":{"ref":5}}""" },
+        { """{"type":"move","destination":[{"x":0,"y":255}],"points":0}""",
+            """{"type":"move","destination":[{"x":0,"y":256}]}""" },
+        { """{"type":"extraMovement","points":2}""", """{"type":"extraMovement","points":0}""" },
+        { """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"enemy"}}""",
+            """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"range"}}""" },
+        { """{"type":"extraAction","actionKind":"rest"}""", """{"type":"extraAction","actionKind":true}""" },
+        { """{"type":"choose","choiceId":"pick","source":["left","right"],"required":true,"prompt":"选一个"}""",
+            """{"type":"choose","choiceId":"pick","source":["left","right"],"required":1,"prompt":"选一个"}""" },
+        { """{"type":"if","condition":{"type":"round","round":1},"then":[{"type":"damage","amount":1}]}""",
+            """{"type":"if","condition":{"type":"round","round":1},"then":[{"type":"damage","amount":-1}]}""" },
+        { """{"type":"sequence","operations":[{"type":"defeat"}]}""", """{"type":"sequence","operations":[]}""" },
+        { """{"type":"markOnce","key":"done","scope":"round","limit":1}""",
+            """{"type":"markOnce","key":"done","scope":"round","limit":0}""" },
+        { """{"type":"exhaust","card":"self"}""", """{"type":"exhaust","card":""}""" },
+        { """{"type":"discard","card":"self","destination":"supply"}""",
+            """{"type":"discard","card":"self","destination":false}""" },
+        { """{"type":"draw","deck":"supply","count":1,"visibility":"owner"}""",
+            """{"type":"draw","deck":"supply","count":1,"visibility":"p3"}""" },
+        { """{"type":"reveal","object":"self","visibility":"all"}""", """{"type":"reveal","object":"self"}""" },
+        { """{"type":"resource","resourceId":"supply","delta":-2,"target":"p2"}""",
+            """{"type":"resource","resourceId":"supply","delta":1.5,"target":"p2"}""" },
+        { """{"type":"roll","dice":["strike"],"storeAs":"result"}""", """{"type":"roll","dice":true,"storeAs":"result"}""" },
+        { """{"type":"test","attribute":"strength","difficulty":2,"onFailure":[{"type":"strain","amount":1}]}""",
+            """{"type":"test","attribute":"strength","onFailure":[{"type":"strain","amount":1}]}""" },
+        { """{"type":"modifyCost","costKind":"supply","delta":-2,"limit":3}""",
+            """{"type":"modifyCost","costKind":"supply","delta":-2,"limit":-3}""" }
+    };
+
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public async Task ImportValidatesEachFrozenOperation(string legal, string illegal)
+    {
+        using var http = app.CreateClient();
+        var package = await Demo(http);
+        var valid = Effect("unit", "p1-unit-1", legal);
+        package["effects"] = new JsonArray(valid);
+        using var success = await StoryDataTests.Import(http, package);
+        Assert.True(success.IsSuccessStatusCode, await success.Content.ReadAsStringAsync());
+
+        var invalid = Effect("card", "p1-card-01", illegal);
+        package["effects"]!.AsArray().Add(invalid);
+        Assert.Contains("卡牌「补给箱（p1-card-01）」第 1 条效果", await Error(http, package));
+    }
+
+    [Theory]
+    [InlineData("timing", """["after"]""", "时点")]
+    [InlineData("timing", """[5]""", "timing")]
+    [InlineData("target", """{"kind":"range","range":-1}""", "range")]
+    [InlineData("target", """{"kind":"range","range":"1"}""", "range")]
+    [InlineData("target", """{"kind":"self","tags":[null]}""", "tags")]
+    [InlineData("conditions", """{"type":"all","all":[null]}""", "条件对象")]
+    [InlineData("conditions", """{"type":"not"}""", "必填字段")]
+    [InlineData("conditions", """{"type":"compare","ref":"damage","operator":"gt","value":"1"}""", "必填字段")]
+    [InlineData("fallback", "\"automatic\""", "fallback")]
+    public async Task InvalidEffectReportsItsSourceAndPosition(string key, string json, string field)
+    {
+        using var http = app.CreateClient();
+        var package = await Demo(http);
+        var valid = Effect("unit", "p1-unit-1", """{"type":"defeat"}""");
+        valid["conditions"] = JsonNode.Parse("""
+            {"type":"all","all":[
+                {"type":"compare","ref":"damage","operator":"in","value":[0,1]},
+                {"type":"lineOfSight","lineOfSight":true},
+                {"type":"not","not":{"type":"cardState","state":"exhausted"}}
+            ]}
+            """);
+        var invalid = Effect("unit", "p1-unit-1", """{"type":"defeat"}""");
+        invalid["id"] = "second";
+        invalid[key] = JsonNode.Parse(json);
+        package["effects"] = new JsonArray(valid, invalid);
+
+        var error = await Error(http, package);
+        Assert.Contains("单位「", error);
+        Assert.Contains("p1-unit-1", error);
+        Assert.Contains("第 2 条效果", error);
+        Assert.Contains(field, error);
+    }
+
+    [Fact]
+    public async Task LegacyPackageAndManualEffectsRoundTrip()
+    {
+        using var http = app.CreateClient();
+        var package = await Demo(http);
+        using var legacy = await StoryDataTests.Import(http, package);
+        legacy.EnsureSuccessStatusCode();
+        var loaded = (await http.GetFromJsonAsync<JsonObject>("/api/packages/effect-demo"))!;
+        Assert.False(loaded.ContainsKey("effects"));
+
+        var effect = Effect("card", "p1-card-01",
+            """{"type":"sequence","operations":[{"type":"carryBox"}]}""");
+        package["effects"] = new JsonArray(effect);
+        Assert.Contains("未知", await Error(http, package));
+        effect["fallback"] = "choice";
+        Assert.Contains("未知", await Error(http, package));
+        effect["fallback"] = "manual";
+        effect["timing"] = new JsonArray();
+        using var manual = await StoryDataTests.Import(http, package);
+        Assert.True(manual.IsSuccessStatusCode, await manual.Content.ReadAsStringAsync());
+        loaded = (await http.GetFromJsonAsync<JsonObject>("/api/packages/effect-demo"))!;
+        Assert.Equal("manual", (string?)loaded["effects"]?[0]?["fallback"]);
+        Assert.Equal("carryBox", (string?)loaded["effects"]?[0]?["operations"]?[0]?["operations"]?[0]?["type"]);
+
+        effect["operations"] = JsonNode.Parse("""[{"type":"strain","amount":-1}]""");
+        Assert.Contains("amount", await Error(http, package));
+        effect["operations"] = new JsonArray();
+        using var textOnly = await StoryDataTests.Import(http, package);
+        textOnly.EnsureSuccessStatusCode();
+    }
+
+    private static async Task<JsonObject> Demo(HttpClient http)
+    {
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!;
+        package["id"] = "effect-demo";
+        package["cards"]![0]!["name"] = "补给箱";
+        package.Remove("effects");
+        return package;
+    }
+
+    private static JsonObject Effect(string kind, string id, string operation) => new()
+    {
+        ["id"] = kind + "-effect",
+        ["schemaVersion"] = 1,
+        ["source"] = new JsonObject { ["kind"] = kind, ["ref"] = id },
+        ["mode"] = "triggered",
+        ["timing"] = new JsonArray("activation.start"),
+        ["target"] = new JsonObject { ["kind"] = "self" },
+        ["operations"] = new JsonArray(JsonNode.Parse(operation)),
+        ["textZh"] = "处理步兵与补给箱。"
+    };
+
+    private static async Task<string> Error(HttpClient http, JsonObject package)
+    {
+        using var invalid = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        return (string)(await invalid.Content.ReadFromJsonAsync<JsonObject>())!["error"]!;
+    }
+}
