@@ -191,8 +191,12 @@ internal sealed partial class StoryEngine
         var definition = room.Package.Tokens.Single(token => token.Id == defId);
         var id = RoomState.NewId();
         var label = ContentName.Display(definition.Name, definition.NameZh);
-        board.Tokens.Add(AttackableOptions.Initialize(new(id, definition.Id, label, definition.Color, x, y, faceUp, null),
-            AttackableOptions.Read(attackable, definition.Attackable)));
+        var token = new TokenView(id, definition.Id, label, definition.Color, x, y, faceUp, null)
+        {
+            BackImage = definition.BackImage,
+            BackColor = definition.BackColor
+        };
+        board.Tokens.Add(AttackableOptions.Initialize(token, AttackableOptions.Read(attackable, definition.Attackable)));
         state.Tokens.Add(id, new(reference, audience));
         if (reference is not null)
             state.RemovedTokens.Remove(reference);

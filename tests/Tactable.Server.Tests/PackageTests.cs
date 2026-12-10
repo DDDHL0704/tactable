@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Content;
 
 namespace Tactable.Server.Tests;
@@ -197,6 +198,8 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         document["cards"]![0]!["image"] = "assets/figure.png";
         document["tokens"]![0]!["image"] = "assets/figure.png";
         document["tokens"]![0]!["model"] = "assets/figure.glb";
+        document["tokens"]![0]!["backImage"] = "assets/figure.png";
+        document["tokens"]![0]!["backColor"] = "#234567";
 
         var glb = Glb();
         using var archiveBytes = new MemoryStream();
@@ -226,6 +229,18 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         Assert.NotNull(assetId);
         Assert.Equal(assetId, imported.Cards[0].Image);
         Assert.Equal(assetId, imported.Tokens[0].Image);
+        Assert.Equal(assetId, imported.Tokens[0].BackImage);
+        Assert.Equal("#234567", imported.Tokens[0].BackColor);
+
+        using var exported = new MemoryStream();
+        await app.Services.GetRequiredService<PackageFiles>().Export(imported, exported, CancellationToken.None);
+        using var exportZip = new ZipArchive(exported, ZipArchiveMode.Read, leaveOpen: true);
+        using var exportDocument = exportZip.GetEntry("package.json")!.Open();
+        var exportedToken = JsonNode.Parse(exportDocument)!["tokens"]![0]!;
+        var backImagePath = (string)exportedToken["backImage"]!;
+        Assert.StartsWith("assets/", backImagePath);
+        Assert.NotNull(exportZip.GetEntry(backImagePath));
+        Assert.Equal("#234567", (string?)exportedToken["backColor"]);
         Assert.Equal(assetId, imported.Maps[0].Background!.AssetId);
         Assert.Equal(package.Tiles[0] with { AssetId = assetId }, Assert.Single(imported.Tiles));
         Assert.Equal(package.Maps[0].Images[0] with { AssetId = assetId }, Assert.Single(imported.Maps[0].Images));

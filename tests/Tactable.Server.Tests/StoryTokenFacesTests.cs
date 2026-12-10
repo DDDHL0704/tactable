@@ -21,6 +21,9 @@ public sealed class StoryTokenFacesTests
         {
             using var http = app.CreateClient();
             var package = await StoryDataTests.StoryPackage(http);
+            var definitions = package["tokens"]!.AsArray();
+            definitions.Single(item => (string?)item!["id"] == "crate")!["backColor"] = "#345678";
+            definitions.Single(item => (string?)item!["id"] == "beacon")!["backColor"] = "#789abc";
             var scenario = package["scenarios"]![0]!;
             scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"crate","x":2,"y":2,"ref":"second","faceUp":false}"""));
             var script = scenario["script"]!;
@@ -59,7 +62,12 @@ public sealed class StoryTokenFacesTests
             await using var officer = new TableSession(app, officerId);
             room = await StoryEngineTests.Start(http, hero.PlayerId, token);
             var initialHero = await hero.Connect(room, "运输队", token);
-            Assert.All(initialHero.Tokens.Where(item => !item.FaceUp), item => Assert.Null(item.DefId));
+            Assert.All(initialHero.Tokens.Where(item => !item.FaceUp), item =>
+            {
+                Assert.Null(item.DefId);
+                Assert.Null(item.Color);
+                Assert.Equal("#345678", item.BackColor);
+            });
             var assigned = await officer.Join(room, "守卫", "p1", token);
             if (!shuffle)
             {
@@ -76,6 +84,7 @@ public sealed class StoryTokenFacesTests
 
             var pair = assigned.Tokens.Where(item => !item.FaceUp).ToArray();
             Assert.Equal(2, pair.Length);
+            Assert.All(pair, item => Assert.Equal("#345678", item.BackColor));
             faces = pair.Select(item => item.DefId!).ToArray();
             Assert.Equal(new[] { "beacon", "crate" }, faces.Order().ToArray());
             if (!shuffle)
@@ -92,7 +101,9 @@ public sealed class StoryTokenFacesTests
         var revealed = await rejoinedOfficer.Apply(new { type = "story.trigger", eventId = "show" }, token);
         var seen = await rejoinedHero.View(view => view.Seq == revealed.Seq, token);
         Assert.Equal(faces[0], Assert.Single(seen.Tokens, item => item.Id == firstId).DefId);
-        Assert.Null(Assert.Single(seen.Tokens, item => !item.FaceUp).DefId);
+        var hiddenToken = Assert.Single(seen.Tokens, item => !item.FaceUp);
+        Assert.Null(hiddenToken.DefId);
+        Assert.Equal("#345678", hiddenToken.BackColor);
 
         var undone = await rejoinedOfficer.Apply(new { type = "undo" }, token);
         Assert.Equal(faces, undone.Tokens.Where(item => !item.FaceUp).Select(item => item.DefId!).ToArray());
