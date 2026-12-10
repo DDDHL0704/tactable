@@ -89,6 +89,9 @@ public sealed record UnitSize(int W, int H);
 public sealed record AttackDef(string Type, string[] Dice)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackDiceChoice? DiceChoice { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Reach { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -97,6 +100,8 @@ public sealed record AttackDef(string Type, string[] Dice)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FocusDie { get; init; }
 }
+public sealed record AttackDiceChoice(int Count, Dictionary<string, int> Limits);
+
 public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

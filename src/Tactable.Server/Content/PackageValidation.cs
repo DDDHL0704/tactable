@@ -26,7 +26,13 @@ internal static partial class PackageValidation
 
     private static bool ValidAttack(AttackDef? attack, HashSet<string> dice, HashSet<string> attackDice) =>
         attack is { Type: "melee" or "ranged", Dice: { }, Reach: null or > 0, Rerolls: >= 0 and <= 100 }
-        && attack.Dice.All(dice.Contains) && (attack.FocusDie is null || attackDice.Contains(attack.FocusDie));
+        && attack.Dice.All(dice.Contains) && (attack.FocusDie is null || attackDice.Contains(attack.FocusDie))
+        && (attack.DiceChoice is null || ValidAttackDiceChoice(attack.DiceChoice, attackDice));
+
+    private static bool ValidAttackDiceChoice(AttackDiceChoice choice, HashSet<string> attackDice) =>
+        choice is { Count: >= 1 and <= 100, Limits: { Count: > 0 } }
+        && choice.Limits.All(limit => attackDice.Contains(limit.Key) && limit.Value is >= 1 && limit.Value <= choice.Count)
+        && choice.Limits.Values.Sum(value => (long)value) >= choice.Count;
 
     private static bool ValidSurges(SurgeDef[] surges, HashSet<string> conditions) =>
         surges.All(surge => surge is

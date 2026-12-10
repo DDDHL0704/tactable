@@ -163,6 +163,7 @@
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
 - `attack` 可填 `reach`（近战能打到的距离，默认 1）、`rerolls`（攻击骰重掷次数，默认 0）、`focusDie`（专注追加的绿色攻击骰编号）。没有填写 `focusDie` 时，服务器在攻击骰中找编号或颜色为 `green` 的骰。
+- `attack.diceChoice` 可填 `{count, limits}`，为自动攻击选择基本攻击骰池。 `count` 是总颗数，`limits` 用攻击骰编号作键、用正整数写每种骰的上限。各上限之和必须够选。服务器逐颗发 `attack.dice` 待选，某种骰到上限后从候选去掉，只剩一种时自动补齐。专注和其他效果在基本骰池之外修正骰数。省略此字段时用 `attack.dice`。
 - `surges` 是单位能用涌动买的能力。每项的 `cost` 是花费，自动攻击只提供正费用的能力，每项每击可买一次。伤害和穿透用 `damage` 和 `pierce`。可选数值还有 `accuracy`、`recoverDamage`、`recoverStrain`、`blast` 和 `cleave`，缺省为 0。用 `condition` 指向包内状态。默认加给受击棋子，`conditionOnAttacker: true` 加给攻击者。只填 `text` 或 `textZh` 的能力由玩家手动处理。
 
 ### 自动效果定义（P0）

@@ -15,6 +15,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
 {
     public AttackPosition? Position { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
+    public string[] ChosenDice { get; init; } = [];
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
     public int Rerolls { get; init; }
@@ -69,6 +70,8 @@ internal sealed partial class BoardActions
             var actions = ResumeAttack(rules);
             actions.SelectPosition(rules, actions.CurrentAttack.Candidates.Single().Positions[ChoiceIndex(option)]);
         });
+        hooks.RegisterChoice(AttackDiceChoiceKind, (rules, option, _) =>
+            ResumeAttack(rules).ChooseAttackDie(rules, option));
         hooks.RegisterChoice(RerollChoice, (rules, option, _) => ResumeAttack(rules).ResolveReroll(rules, option));
         hooks.RegisterChoice(SurgeChoice, (rules, option, _) => ResumeAttack(rules).ResolveSurge(rules, option));
         hooks.RegisterChoice(CleaveChoice, (rules, option, _) => ResumeAttack(rules).ResolveCleave(rules, option));
@@ -167,6 +170,11 @@ internal sealed partial class BoardActions
         var state = CurrentAttack;
         var attacker = RequireAttacker(state.AttackerId);
         var attackFace = AttackFace(attacker);
+        if (attackFace.Attack.DiceChoice is { } choice && state.ChosenDice.Length < choice.Count)
+        {
+            OfferAttackDie(rules, choice);
+            return;
+        }
         var position = state.Position!;
         var target = position.Target;
         var geometry = TableGeometry.For(board, room.Package, attacker);
@@ -177,7 +185,8 @@ internal sealed partial class BoardActions
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;
         var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attackFace.Attack.FocusDie);
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
-        List<string> attackDice = [.. attackFace.Attack.Dice, .. offense.Modifier.AddedDice];
+        var baseDice = attackFace.Attack.DiceChoice is null ? attackFace.Attack.Dice : state.ChosenDice;
+        List<string> attackDice = [.. baseDice, .. offense.Modifier.AddedDice];
         var (fixedBlock, baseDefenseDice) = defender is null
             ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
             : (0, AttackFace(defender).Defense);

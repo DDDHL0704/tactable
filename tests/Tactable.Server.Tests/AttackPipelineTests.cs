@@ -13,6 +13,41 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Fact]
+    public async Task ChosenAttackPoolEnforcesDieLimitsAndSurvivesRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0, chooseDice: true);
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var transport = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+
+        var targetCell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
+        var choosing = await attacker.Apply(Choose(targetCell, "0"), token);
+        Assert.Equal("attack.dice", choosing.Action.Choice!.Kind);
+        Assert.Equal(2, choosing.Action.Choice.OptionCount);
+        Assert.Empty(choosing.Rolls);
+
+        var next = await attacker.Apply(Choose(choosing, "green"), token);
+        Assert.Equal("attack.dice", next.Action.Choice!.Kind);
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, attacker.PlayerId);
+        var resumed = await restored.Connect(roomId, "巡逻队", token);
+        Assert.Equal(next.Action.Choice.Id, resumed.Action.Choice!.Id);
+        var rolled = await restored.Apply(Choose(resumed, "green"), token);
+        Assert.Equal(new[] { "green", "green", "strike" },
+            Assert.Single(rolled.Rolls).Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Fact]
     public async Task DefeatDropsCarriedTokenFromAnOccupiedCellAfterRestart()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -687,7 +722,7 @@ public sealed class AttackPipelineTests
     }
 
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
-        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null)
+        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null, bool chooseDice = false)
     {
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
@@ -697,6 +732,8 @@ public sealed class AttackPipelineTests
         attacker["attack"] = JsonNode.Parse($$"""
             {"type":"{{(melee ? "melee" : "ranged")}}","dice":["strike"],"rerolls":{{rerolls}},"focusDie":"green"}
             """);
+        if (chooseDice)
+            attacker["attack"]!["diceChoice"] = JsonNode.Parse("""{"count":3,"limits":{"strike":2,"green":2}}""");
         attacker["surges"] = JsonNode.Parse("""
             [{"cost":1,"pierce":2,"condition":"stun","textZh":"穿透并眩晕"},
              {"cost":1,"recoverDamage":1,"textZh":"恢复伤害"}]
