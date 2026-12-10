@@ -4372,3 +4372,13 @@ button:disabled .deploy-cost {
   gap: 6px;
 }
 
+
+/* 买了强制任务议程后整备暂停（#238）：一句话，指挥官方右边一个撤销。 */
+.prep-paused {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.prep-paused .prep-wait {
+  flex: 1;
+}
