@@ -404,7 +404,7 @@ internal static class PreparationRules
             throw BadRequest("这张议程没有任务");
         if (prep.ResolvedAgendaCards.Contains(card.Id) || story.Forced.Any(task => task.MissionId == id)
             || story.AgendaSides.Any(task => task.MissionId == id)
-            || campaign.Tasks.Any(task => task.MissionId == id && task.Status == "settled"))
+            || CampaignTask.IsSettled(campaign.Tasks, id))
             throw Conflict("该议程任务已经登记或完成");
 
         prep.ResolvedAgendaCards.Add(card.Id);

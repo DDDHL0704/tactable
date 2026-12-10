@@ -10,6 +10,38 @@ namespace Tactable.Server.Campaigns;
 
 internal sealed class CampaignStore(Database database, PackageStore packages, ILogger<CampaignStore> logger)
 {
+    // 旧服务器可能已把重复任务写进存档。启动时一次性清掉空闲存档中的旧候选。
+    public void RepairForcedQueues()
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT document FROM campaigns
+            WHERE json_extract(document, '$.activeRoomId') IS NULL
+              AND json_array_length(document, '$.story.forced') > 0
+            """;
+        var repairs = new List<Campaign>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var campaign = JsonSerializer.Deserialize<Campaign>(reader.GetString(0), Database.Json)!;
+                var repaired = RemovePlayedForcedMissions(campaign);
+                if (!ReferenceEquals(repaired, campaign))
+                    repairs.Add(repaired);
+            }
+        }
+
+        foreach (var campaign in repairs)
+        {
+            Save(transaction, campaign);
+            logger.LogInformation("战役存档 {CampaignId} 执行 {Operation}", campaign.Id, "story.repairForcedQueue");
+        }
+        transaction.Commit();
+    }
+
     public List<CampaignSummary> List(Guid? player)
     {
         using var connection = database.Open();
@@ -221,6 +253,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw new CampaignException(StatusCodes.Status400BadRequest, "内容包与战役存档不一致");
         if (campaign.Story is { } story)
         {
+            if (CampaignTask.IsSettled(campaign.Tasks, request.MissionId))
+                throw PreparationRules.Conflict("该任务在本战役已经结算");
             var (next, chooseBy) = story.FlowAvailable(campaign.Tasks, campaign.Preparation?.SideDeck);
             if (!next.Contains(request.MissionId))
                 throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能开启这个任务");
@@ -318,7 +352,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (settlement is not null && campaign.Story is { } flow
             && room.Board.Story is { Resolution: { } originalResolution } mission)
         {
-            var resolved = originalResolution.ApplyEffectRoute(flow, room.Board, mission.ResultId);
+            var resolved = originalResolution.ApplyEffectRoute(flow, campaign.Tasks, room.Board, mission.ResultId);
             if (!ReferenceEquals(resolved, originalResolution))
                 room = room with { Board = room.Board with { Story = mission with { Resolution = resolved } } };
         }
@@ -385,7 +419,36 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (round is not null && story is { Forced.Length: 0, Finished: false }
             && campaign.Preparation?.Round is not { InProgress: true })
             campaign = PreparationRules.StartRound(campaign, round.ShopTiers);
+        if (settlement is null)
+            campaign = RemovePlayedForcedMissions(campaign);
         return (room with { CampaignVersion = Save(transaction, campaign).Version }, logs);
+    }
+
+    private static Campaign RemovePlayedForcedMissions(Campaign campaign)
+    {
+        if (campaign.Story is not { Forced.Length: > 0 } story)
+            return campaign;
+        var remaining = CampaignResolution.Unplayed(story.Forced, campaign.Tasks);
+        if (remaining.Length == story.Forced.Length)
+            return campaign;
+        if (remaining.Length > 0)
+            return campaign with { Story = story with { Forced = remaining } };
+
+        campaign = campaign with
+        {
+            Story = story with
+            {
+                Forced = [],
+                DeferredPreparation = null,
+                CampaignWinner = story.StepId is null ? story.PendingWinner ?? story.CampaignWinner : story.CampaignWinner,
+                Epilogue = story.StepId is null ? story.PendingEpilogue : story.Epilogue,
+                PendingWinner = null,
+                PendingEpilogue = null
+            }
+        };
+        return story.StepId is not null && story.DeferredPreparation is { } deferred
+            && campaign.Preparation?.Round is not { InProgress: true }
+            ? PreparationRules.StartRound(campaign, deferred.ShopTiers) : campaign;
     }
 
     private static Campaign RequireIdle(SqliteTransaction transaction, string id, Guid? player, int? version)

@@ -16,7 +16,7 @@ internal sealed record CampaignResolution(
         var route = step?.ByResult?.GetValueOrDefault(result.Id);
         // 强制任务只出队，主线的去向在触发它的任务结算时已经确定。
         var next = step is null ? flow.StepId : route is null ? step.Next : route.Next;
-        var forced = ResolveForced(flow, board, route);
+        var forced = ResolveForced(flow, campaign.Tasks, board, route);
         var effectRoute = EffectRuntime.Route(board);
         var leavesTerminal = next is null && effectRoute?.Next is not null;
         next = effectRoute?.Next ?? next;
@@ -32,33 +32,41 @@ internal sealed record CampaignResolution(
         return new(step?.Id, next, forced, result.Winner, winner, step?.After, epilogue, preview);
     }
 
-    public CampaignResolution ApplyEffectRoute(CampaignStory flow, BoardState board, string? resultId)
+    public CampaignResolution ApplyEffectRoute(CampaignStory flow, CampaignTask[] history, BoardState board, string? resultId)
     {
         if (EffectRuntime.Route(board) is not { } route || route.StorybookId != flow.StorybookId)
-            return this;
+        {
+            // 老房间的结算预览可能已经保留了重复任务。
+            var pending = Unplayed(Forced, history, flow.ActiveMissionId);
+            return pending.Length == Forced.Length ? this : this with { Forced = pending };
+        }
 
         var original = StepId is not null && resultId is not null ? flow.Step?.ByResult?.GetValueOrDefault(resultId) : null;
         var leavesTerminal = NextStepId is null && route.Next is not null;
         return this with
         {
             NextStepId = route.Next ?? NextStepId,
-            Forced = ResolveForced(flow, board, original),
+            Forced = ResolveForced(flow, history, board, original),
             CampaignWinner = leavesTerminal ? null : CampaignWinner,
             Epilogue = leavesTerminal ? null : Epilogue
         };
     }
 
-    private static ForcedMission[] ResolveForced(CampaignStory flow, BoardState board, StoryRoute? original)
+    private static ForcedMission[] ResolveForced(CampaignStory flow, CampaignTask[] history, BoardState board, StoryRoute? original)
     {
         var threatLevel = board.Trackers.Single(tracker => tracker.Id == "threat-level").Value;
         var remaining = flow.Forced.Length > 0 ? flow.Forced[1..]
             : (original?.Forced ?? []).Select(id => new ForcedMission(id, threatLevel)).ToArray();
         if (EffectRuntime.Route(board)?.Forced is not { } inserted)
-            return remaining;
+            return Unplayed(remaining, history, flow.ActiveMissionId);
 
         // 从存档原队列重建，结算重算时也只插入一次。
-        return inserted.Select(id => remaining.FirstOrDefault(task => task.MissionId == id)
-                ?? new ForcedMission(id, threatLevel))
-            .Concat(remaining).DistinctBy(task => task.MissionId).ToArray();
+        var queue = inserted.Select(id => remaining.FirstOrDefault(task => task.MissionId == id)
+            ?? new ForcedMission(id, threatLevel)).Concat(remaining);
+        return Unplayed(queue, history, flow.ActiveMissionId);
     }
+
+    internal static ForcedMission[] Unplayed(IEnumerable<ForcedMission> queue, CampaignTask[] history, string? active = null) =>
+        queue.Where(task => task.MissionId != active && !CampaignTask.IsSettled(history, task.MissionId))
+            .DistinctBy(task => task.MissionId).ToArray();
 }

@@ -56,6 +56,9 @@ internal sealed record CampaignTask(
     string RoomId, string ScenarioId, string Status, DateTimeOffset EndedAt, string? Notes,
     CampaignSides Before, CampaignSides After)
 {
+    public static bool IsSettled(CampaignTask[] tasks, string? missionId) =>
+        tasks.Any(task => task.Status == "settled" && task.MissionId == missionId);
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MissionId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

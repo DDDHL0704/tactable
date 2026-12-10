@@ -949,7 +949,7 @@ type StoryResultDef = {
 
 ### 战役推进
 
-- 确认结算时，服务器按当前节点的 `byResult` 匹配任务结果。没有匹配时用节点的 `next`。存档记录任务胜方、结果、下一节点及可选的任务尾声 `tasks[].epilogue`。强制任务按 `story.forcedQueue` 的顺序完成，再回到原定节点。放弃房间保留本节点，跳过支线按 `skipTo` 推进并记录座位。
+- 确认结算时，服务器按当前节点的 `byResult` 匹配任务结果。没有匹配时用节点的 `next`。存档记录任务胜方、结果、下一节点及可选的任务尾声 `tasks[].epilogue`。同一战役内已结算的任务不能再次开启。强制任务按 `story.forcedQueue` 的顺序完成，再回到原定节点。队列会移除重复项及已结算任务。放弃房间保留本节点，跳过支线按 `skipTo` 推进并记录座位。
 - 无活跃房间时，`story.nextKind` 可为 `mission`（固定下一关）、`forced`（强制任务）、`choice`（分支）或 `epilogue`（战役结束）。固定及强制任务使用 `story.next[0]` 开房。开房按任务定义布置地图，任务内耗用从新桌面开始。角色进度和持有牌继续从存档读取。
 - 整备完成后，指定座位的 `story.choice` 给出 `id, kind, prompt, optionCount, options`。支线为 `campaign.sideMission`，主线分支为 `campaign.nextMission`。另一方收到 `story.waitingFor` 和选项数量。用 `POST /api/campaigns/{id}/story/choice` 提交 `{version, choiceId, optionId}`。任务选项直接开房并返回 `{roomId, code}`。有 `skip` 选项时，提交该项推进节点并返回更新后的存档。刷新或重启后从存档读取当前待选，版本过期时重新读取。旧开房和跳过入口沿用原校验。
 - 最后一个节点和强制队列结束后，存档进入尾声。优先用路线给出的 `campaignWinner`，否则沿用终局路线对应任务的胜方。尾声正文用 `story.epilogue` 返回，由路线提供。

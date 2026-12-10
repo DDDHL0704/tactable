@@ -157,6 +157,33 @@ public sealed class FigureDefeatTests
         var campaign = (await http.GetFromJsonAsync<JsonObject>($"/api/campaigns/{campaignId}", token))!;
         Assert.Equal(2, campaign["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"
             && (string?)card["heroId"] == "scout"));
+
+        using var heroHttp = app.CreateClient();
+        heroHttp.DefaultRequestHeaders.Add("X-Player-Id", heroes.PlayerId);
+        var finishPath = $"/api/campaigns/{campaignId}/preparation/finish";
+        using var heroFinished = await heroHttp.PostAsJsonAsync(finishPath, new { version = (int)campaign["version"]! }, token);
+        heroFinished.EnsureSuccessStatusCode();
+        var heroFinishedCampaign = (await heroFinished.Content.ReadFromJsonAsync<JsonObject>(token))!;
+        using var officerFinished = await http.PostAsJsonAsync(finishPath,
+            new { version = (int)heroFinishedCampaign["version"]! }, token);
+        officerFinished.EnsureSuccessStatusCode();
+        using var nextRoom = await http.PostAsJsonAsync("/api/rooms", new
+        {
+            name = "下一段巡线", campaignId, mode = "campaign", missionId = "next"
+        }, token);
+        nextRoom.EnsureSuccessStatusCode();
+        var nextRoomId = (string)(await nextRoom.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        var next = await heroes.Invoke<TableView>("JoinRoom", [nextRoomId, heroes.PlayerId, "巡线队"], token);
+        var returningHeroes = next.Figures.Where(figure => figure.UnitDefId == "p2-unit-3").ToArray();
+        Assert.Equal(2, returningHeroes.Length);
+        Assert.All(returningHeroes, figure =>
+        {
+            Assert.False(figure.IsWounded);
+            Assert.False(figure.IsWithdrawn);
+            Assert.Equal(0, figure.Damage);
+            Assert.Equal(0, figure.Strain);
+            Assert.NotNull(figure.X);
+        });
     }
 
     [Fact]
