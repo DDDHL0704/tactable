@@ -6,6 +6,21 @@ namespace Tactable.Server.Stories;
 
 internal static class StoryDeploymentCells
 {
+    public static StoryRegion[] ResolveRegions(StoryMapStage? stage, BoardState board)
+    {
+        return (stage?.Regions ?? []).Select(region => region.TokenDefId is { } defId && board.Story is { } story
+            ? region with
+            {
+                Cells = region.Cells.Concat(board.Tokens.Where(token => token.DefId == defId && token.FaceUp
+                        && token.CarrierFigureId is null && !board.Interaction.Carriers.ContainsKey(token.Id)
+                        && StoryVisibility.CanSeeToken(story, token.Id, null)
+                        && PackageValidation.IsPlayableCell(board.Map, token.X, token.Y))
+                    .Select(token => new[] { token.X, token.Y }))
+                    .DistinctBy(cell => (cell[0], cell[1])).ToArray()
+            }
+            : region).ToArray();
+    }
+
     public static Cell[] FromTokens(BoardState board, PackageDef package, string seat)
     {
         var definitions = package.Tokens.Where(definition => definition.EdgeDeploymentSeat == seat)

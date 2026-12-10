@@ -142,7 +142,7 @@ internal sealed partial class EffectExecution
         if (needsGeometry && anchor is null)
             return [];
         var geometry = needsGeometry ? Geometry(anchor?.Figure) : null;
-        var region = (CurrentStage()?.Regions ?? []).FirstOrDefault(item => item.Id == spec.Selector);
+        var region = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).FirstOrDefault(item => item.Id == spec.Selector);
         var relation = spec.Relation ?? (spec.Kind is "self" or "ally" or "enemy" ? spec.Kind : "any");
         var pool = spec.Kind switch
         {
