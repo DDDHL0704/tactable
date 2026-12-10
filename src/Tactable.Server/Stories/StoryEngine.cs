@@ -487,7 +487,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 var action = actions[i];
                 placementFrames[^1] = frame with { NextAction = i + 1 };
                 var entry = action.Placement is null
-                    ? Apply(action, mapMoves, frame.Timing)
+                    ? Apply(action, mapMoves, frame.Timing, item)
                     : StartPlacement(action, item?.Audience, frame.Timing);
                 if (entry is not null)
                     RecordAction(frame, entry);

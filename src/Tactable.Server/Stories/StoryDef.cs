@@ -242,7 +242,12 @@ public sealed record StoryAction(string Type)
     public string? ObjectiveId { get; init; }
     public string? EventId { get; init; }
     public string? ResultId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryFigureTest? Test { get; init; }
 }
+
+public sealed record StoryFigureTest(string Attribute, int RequiredSuccesses,
+    string? OnSuccessEventId, string? OnFailureEventId);
 
 public sealed record Reward(
     string Seat, string Kind, string Name, string? NameZh, int? Amount, string? Unit, string? TrackerId, int? Step,
