@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, TableView, TokenDef, UnitDef } from "../api/types";
+import type { ContentPackage, DieDef, DieFace, Op, Roll, RollDie, RollTest, TableView, TokenDef, UnitDef } from "../api/types";
 import { IconShield } from "../ui/icons";
 import { faceOf } from "./activation";
 import { hintsFor } from "./conditionHints";
-import { figureName, zhName } from "./labels";
+import { attributeName, figureName, zhName } from "./labels";
 import { targetName } from "./objects";
 
 type Props = {
@@ -278,6 +278,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
                   {r.tally && <b>{r.tally.hit === false ? "未命中" : `${r.tally.netDamage} 伤害`}</b>}
+                  {r.test && <b>{r.test.passed ? "通过" : "没过"}</b>}
                 </button>
               </li>
             ))}
@@ -326,8 +327,9 @@ export function DicePanel({ view, pkg, units, run }: Props) {
 }
 
 function rollTitle(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenDefs: Map<string, TokenDef>) {
-  if (r.kind !== "attack") return r.label ?? "自由掷骰";
   const a = view.figures.find((f) => f.id === r.attackerFigureId);
+  if (r.kind === "test") return `${figureName(a, units)} ${attributeName(r.label)}检定`;
+  if (r.kind !== "attack") return r.label ?? "自由掷骰";
   return `${figureName(a, units)} → ${targetName(r, view, units, tokenDefs)}`;
 }
 
@@ -373,8 +375,8 @@ function RollCard(p: {
   // 负伤的英雄用负伤面的涌动效果。
   const unit = attacker ? faceOf(units.get(attacker.unitDefId), attacker) : undefined;
   const t = r.tally;
-  const pools = r.kind === "attack" ? (["attack", "defense"] as const) : (["free"] as const);
-  const [adding, setAdding] = useState<"attack" | "defense" | "free" | null>(null);
+  const pools = r.kind === "attack" ? (["attack", "defense"] as const) : r.kind === "test" ? (["test"] as const) : (["free"] as const);
+  const [adding, setAdding] = useState<"attack" | "defense" | "free" | "test" | null>(null);
   // 骰子都落定的时刻：汇总和结论这时再淡入。
   const settled = anim ? Math.max(...anim.land.values()) : undefined;
   const m = r.measure;
@@ -407,7 +409,7 @@ function RollCard(p: {
         const list = r.dice.map((d, i) => [d, i] as const).filter(([d]) => d.pool === pool);
         return (
           <div key={pool} className={`roll-pool ${pool}`}>
-            {pool !== "free" && <span className="pool-name">{pool === "attack" ? "攻击骰" : "防御骰"}</span>}
+            {(pool === "attack" || pool === "defense") && <span className="pool-name">{pool === "attack" ? "攻击骰" : "防御骰"}</span>}
             {list.map(([d, i]) => (
               <Die
                 key={i}
@@ -420,7 +422,7 @@ function RollCard(p: {
                 onRemove={() => op({ type: "roll.removeDie", dieIndex: i })}
               />
             ))}
-            {pool !== "free" && !list.length && <span className="pool-empty">无</span>}
+            {(pool === "attack" || pool === "defense") && !list.length && <span className="pool-empty">无</span>}
             {!locked && (
               <span className="add-die">
                 <button className="die-plus" onClick={() => setAdding(adding === pool ? null : pool)} title="加一颗骰">
@@ -500,10 +502,16 @@ function RollCard(p: {
           })}
         </Reveal>
       )}
-      {!t && (
+      {r.test ? (
         <Reveal after={settled} token={anim?.token} className="roll-result">
-          <FreeTotal roll={r} dice={dice} />
+          <TestResult test={r.test} />
         </Reveal>
+      ) : (
+        !t && (
+          <Reveal after={settled} token={anim?.token} className="roll-result">
+            <FreeTotal roll={r} dice={dice} />
+          </Reveal>
+        )
       )}
       {r.modifiers.notes.length > 0 && <p className="roll-notes muted">{r.modifiers.notes.join(" · ")}</p>}
       {!locked && (
@@ -522,7 +530,7 @@ function RollCard(p: {
           )}
         </div>
       )}
-      {r.applied && <div className="applied">{r.automatic && r.tally?.hit === false ? "已结算：未命中" : "已结算：伤害已记到目标身上"}</div>}
+      {r.applied && r.kind === "attack" && <div className="applied">{r.automatic && r.tally?.hit === false ? "已结算：未命中" : "已结算：伤害已记到目标身上"}</div>}
       {adjusting && !locked && (
         <div className="modifiers">
           {(r.kind === "attack" ? (["damage", "surge", "accuracy", "pierce", "block", "evade"] as const) : (["damage", "surge", "accuracy", "block", "evade"] as const)).map((k) => (
@@ -563,6 +571,28 @@ function RollHints(p: { roll: Roll; view: TableView; pkg: ContentPackage; units:
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * 属性检定的结论：骰面上每个涌动符号算 1 个成功，加上同一目标上次没过时留下的，够数就通过。
+ * 没过时服务器把这次的成功留给下次对同一目标的同一项检定。
+ */
+function TestResult({ test: t }: { test: RollTest }) {
+  const carried = t.total - t.rolled;
+  return (
+    <>
+      <div className="tally">
+        <span className="stat s-surge">
+          {sym.surge}成功<b>{t.rolled}</b>
+          {carried > 0 && <small>（加上次留下的 {carried}，共 {t.total}）</small>}
+        </span>
+        <span className="stat">
+          需要<b>{t.required}</b>
+        </span>
+      </div>
+      <div className={t.passed ? "verdict" : "verdict miss"}>{t.passed ? "检定通过" : t.retained > 0 ? `没过，${t.retained} 个成功留到下次` : "没过"}</div>
+    </>
   );
 }
 

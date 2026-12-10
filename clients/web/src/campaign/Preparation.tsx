@@ -543,9 +543,11 @@ export function Holdings(props: {
  * 加余额那一行：有叫法的写在前面（“补给箱 信用点 +100”）。可改金额的项给一个数字框，填非负整数，
  * 按规则算好的数（比如领了几箱乘每箱金额）预填在里面，玩家对照实际情况改。
  */
-function resourceLabel(g: ResourceGrant, edited: number | undefined, onChange?: (n: number) => void): ReactNode {
+function resourceLabel(g: ResourceGrant, edited: number | undefined, onChange?: (n: number) => void, perCrate?: number): ReactNode {
   const name = RESOURCE_NAME[g.resource];
-  const head = g.label ? `${g.label} ${name}` : name;
+  // 补给箱：预填是领到的箱数乘每箱的信用点，写出几箱、每箱多少，对得上桌面上领了几次。
+  const crates = g.id === "supply-crates" && perCrate ? Math.round(g.amount / perCrate) : null;
+  const head = crates !== null ? `${g.label ?? "补给箱"} ${crates} 个，每个 ${perCrate} ${name}` : g.label ? `${g.label} ${name}` : name;
   if (!g.editable || !onChange) return `${head} +${edited ?? g.amount}`;
   return (
     <label className="grant-amount">
@@ -575,8 +577,10 @@ export function GrantList(props: {
   /** 改过的金额（只有 editable 的项能改），没改的用预填。 */
   amounts?: Record<string, number>;
   onAmount?: (grantId: string, amount: number) => void;
+  /** 故事书配的每个补给箱给多少信用点；有就把补给箱那项写成“几个，每个多少”。 */
+  perCrate?: number;
 }) {
-  const { cardGrants, resourceGrants, heroes, cards, seatName, picks, readOnly, onPick, amounts, onAmount } = props;
+  const { cardGrants, resourceGrants, heroes, cards, seatName, picks, readOnly, onPick, amounts, onAmount, perCrate } = props;
   const owner = (seat: Seat, heroId?: string | null) => {
     const h = heroId ? heroes?.find((x) => x.id === heroId) : null;
     return h ? heroName(h) : seatName(seat);
@@ -606,7 +610,7 @@ export function GrantList(props: {
   // 要选人的排前面，去向已定的跟在后面。
   const rows = [
     ...cardGrants.map((g) => ({ g, el: row(g.id, g.seat, g.count > 1 ? `${cardName(cards, g.cardDefId)} ×${g.count}` : cardName(cards, g.cardDefId), g.chooseHero, g.heroId, cardTip(cards, g.cardDefId), g.deferred) })),
-    ...resourceGrants.map((g) => ({ g, el: row(g.id, g.seat, resourceLabel(g, amounts?.[g.id], readOnly || !onAmount ? undefined : (n) => onAmount(g.id, n)), g.chooseHero, g.heroId, undefined, g.deferred) })),
+    ...resourceGrants.map((g) => ({ g, el: row(g.id, g.seat, resourceLabel(g, amounts?.[g.id], readOnly || !onAmount ? undefined : (n) => onAmount(g.id, n), perCrate), g.chooseHero, g.heroId, undefined, g.deferred) })),
   ].sort((a, b) => Number(!a.g.chooseHero) - Number(!b.g.chooseHero));
   return <ul className="settle-grants">{rows.map((r) => r.el)}</ul>;
 }

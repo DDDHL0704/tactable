@@ -32,7 +32,7 @@ import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook 
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
-import { figureName, figureNo, isTokenBack, origName, TOKEN_BACK, zhName } from "./labels";
+import { ATTRIBUTE_NAMES, figureName, figureNo, isTokenBack, origName, TOKEN_BACK, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { canAttackDoor, doorObjects, type DoorObject } from "./objects";
@@ -132,8 +132,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [targeting, setTargeting] = useState<string | null>(null);
   // 状态阶段指挥官方指定落点部署或增援（#106）：在地图上依次点够格子就提交。
   const [placing, setPlacing] = useState<Placing | null>(null);
-  // 点了状态条上的“互动”：底部提示去点门、终端或标记物，点到了（打开它的详情）或按 Esc 就收起。
-  const [interacting, setInteracting] = useState(false);
+  // 点了状态条上的“互动”：记下互动的棋子，底部提示去点门或标记物；点到了就提交 interact，按 Esc 收起。
+  const [interacting, setInteracting] = useState<string | null>(null);
   // 刚被击败的棋子（C 包起攻击满伤自动击败）：在原格子上留两秒多红叉和名字，看得出谁倒在哪，再淡出。
   const [fallen, setFallen] = useState<{ key: string; x: number; y: number; w: number; h: number; label: string }[]>([]);
   const lastFigures = useRef(view.figures);
@@ -227,6 +227,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const askReason = (label: string, op: Op) => (view.action ? setAsk({ label, op }) : void run(op));
 
   const run: Run = async (op) => {
+    // 新操作先清掉上一次的失败原因：互动这类常被拒的操作，旧原因留着会被当成这一次的结果。
+    setError(null);
     try {
       const r = await actions.do(op);
       if (!r.ok) setError(r.error ?? "操作没有成功");
@@ -284,15 +286,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       if (e.key !== "Escape") return;
       setTargeting(null);
       setPlacing(null);
-      setInteracting(false);
+      setInteracting(null);
       setAsk(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [targeting, placing, interacting, ask]);
-  // 点到了门或标记物、或者这次激活结束了，互动提示就收起。
+  // 打开了门或标记物的详情、换了行动的棋子、或者这次激活结束了，互动提示就收起。
   const activationId = view.action?.activationId ?? view.activation?.groupId ?? null;
-  useEffect(() => setInteracting(false), [doorId, tokenId, activationId]);
+  const actingFigureId = view.activation?.figureId ?? null;
+  useEffect(() => setInteracting(null), [doorId, tokenId, activationId, actingFigureId]);
   // 离开状态阶段（确认完成、撤销）就不再等落点。
   const statusNow = inStatusPhase(view);
   useEffect(() => {
@@ -369,8 +372,18 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const nowInteract = (f: Figure) => {
     select(f.id);
     setTargeting(null);
-    setInteracting(true);
+    setInteracting(f.id);
   };
+  /**
+   * 互动行动（D 包）：交给服务器判断能不能互动（距离、门锁、标记有没有人带着），不能就把原因报出来。
+   * 不带目标时服务器列出附近能做的互动：只有一项直接做，多项在待选区里选。
+   */
+  const interactWith = (figureId: string, target?: AttackTarget) => {
+    setInteracting(null);
+    void run({ type: "interact", figureId, ...(target ? { target } : {}) });
+  };
+  // 自己正在行动的棋子（服务器管行动时）：点关着的门就是用它互动开门。
+  const myActor = view.action && view.you !== null && view.activation?.seat === view.you ? (view.action.figureId ?? null) : null;
 
   // 待选的选项里带格子坐标的（攻击目标“步兵 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
   // 不按 kind 分别处理，以后别的待选带坐标也一样。
@@ -494,6 +507,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 else setTargeting(null);
                 return;
               }
+              if (interacting && t) return interactWith(interacting, { kind: "token", id });
               if (e.shiftKey && selected && t) return void measureTo({ x: t.x, y: t.y }, `(${t.x},${t.y})`);
               setSelectedId(null);
               setDoorId(null);
@@ -511,6 +525,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                     else setTargeting(null);
                     return;
                   }
+                  if (interacting) return interactWith(interacting, { kind: "door", id: door.id });
+                  // 自己的棋子正在行动：开关着的门是一次互动，交给服务器按距离和门锁判断。
+                  if (myActor && !door.open && door.health === null) return interactWith(myActor, { kind: "door", id: door.id });
                   // 关着的普通门点一下就开（最常用）；开着的门和能攻击的门点开详情，关门收在详情的“更多”里，免得误关又触发剧本。
                   if (door.health !== null || door.open) {
                     setSelectedId(null);
@@ -575,6 +592,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             seatNames={storyBook ? { p1: sideName(storyBook, "p1"), p2: sideName(storyBook, "p2") } : undefined}
             settled={settled}
             cards={pkg.cards}
+            perCrate={storyBook?.preparation?.supply?.creditsPerCrate}
             onSettle={settle}
             onClose={() => setSettling(false)}
           />
@@ -614,8 +632,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           />
         )}
         {interacting && !targeting && !placing && (
-          <div className="targeting" onClick={() => setInteracting(false)}>
-            点要互动的门、终端或标记物 · Esc 取消
+          <div className="targeting" onClick={() => setInteracting(null)}>
+            点要互动的门或标记物
+            <button
+              className="hud-end"
+              title="服务器列出附近能做的互动"
+              onClick={(e) => {
+                e.stopPropagation();
+                interactWith(interacting);
+              }}
+            >
+              让服务器列出
+            </button>
+            · Esc 取消
           </div>
         )}
         {placing && (
@@ -1017,16 +1046,18 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
             const g = view.groups.find((x) => x.id === id);
             if (!g) return null;
             const unit = units.get(g.unitDefId);
+            // 按钮上是基础费用。战役效果可能改费用（#158，减到最低 0），实际扣多少以服务器为准，
+            // 所以威胁看着不够也让点，真不够服务器会说；要选费用的会停在待选区。
             const cost = l.kind === "deploy" ? (unit?.cost ?? 0) : (unit?.reinforceCost ?? null);
-            const short = cost === null || cost > threat;
+            const short = cost !== null && cost > threat;
             const on = pick?.kind === l.kind && pick.groupId === id;
             return (
               <button
                 key={id}
-                className={on ? "on" : undefined}
+                className={[on && "on", short && "short"].filter(Boolean).join(" ") || undefined}
                 aria-pressed={on}
-                disabled={short}
-                title={cost === null ? "这个单位没有增援费用" : short ? `威胁不够：要 ${cost}，剩 ${threat}` : `花 ${cost} 威胁，剩 ${threat - cost}`}
+                disabled={cost === null}
+                title={cost === null ? "这个单位没有增援费用" : short ? `基础费用 ${cost}，威胁只剩 ${threat}` : `基础费用 ${cost}，剩 ${threat - cost}`}
                 onClick={() => setPick(on ? null : { kind: l.kind, groupId: id })}
               >
                 {unit ? zhName(unit) : g.label}
@@ -1325,16 +1356,22 @@ function ActivationStatus({
   const done = act.doneFigureIds?.length ?? 0;
   const total = done + (current ? 1 : 0) + nexts.length;
   const groupName = unit ? zhName(unit) : (group?.label ?? "?");
+  // 组内逐枚激活（#161）：一枚结束后停在这里等本方选下一枚，组里每枚都激活完才算这组用完。
+  // 服务器这时只给 activation.figure（候选是还没激活的棋子），不给结束激活；旧服务器照旧可以直接结束。
   if (byFigure && !current)
     return (
       <span className={`hud-active ${act.seat}`}>
-        正在激活：{groupName}，{nexts.length > 0 ? "选一个棋子行动" : "组里没有能行动的棋子"}
-        {mine && nexts.length > 0 && (
-          <button className="hud-end" title={`让 ${figureName(nexts[0], units)} 先行动`} onClick={() => void run({ type: "activation.figure", figureId: nexts[0].id })}>
-            {figureName(nexts[0], units)}
-          </button>
-        )}
-        {mine && (
+        {mine ? "" : "对方："}
+        {groupName}
+        {done > 0 && `（${done}/${total} 已激活）`}
+        {mine && nexts.length > 0 ? "，选下一枚" : !mine && "，正在选下一枚"}
+        {mine &&
+          nexts.map((f) => (
+            <button key={f.id} className="hud-pick" onClick={() => void run({ type: "activation.figure", figureId: f.id })}>
+              {figureName(f, units)}
+            </button>
+          ))}
+        {mine && (!view.action || nexts.length === 0) && (
           <button className={nexts.length ? "hud-end" : "primary hud-end"} title="用掉这一组的一个激活标记，轮到下一组" onClick={() => void run({ type: "activation.end" })}>
             结束激活
           </button>
@@ -1368,9 +1405,10 @@ function ActivationStatus({
     move: "花 1 个行动拿到移动点，再点地图上标出的格子走过去",
     "action.strainMove": "英雄受 1 点疲劳，多 1 点移动（一次激活最多两次）",
     attack: "再到地图上点要攻击的目标",
-    interact: "再到地图上点要互动的门、终端或标记物",
+    interact: "再到地图上点要互动的门或标记物，或者让服务器列出附近能做的",
     rest: "花 1 个行动休息：按耐力恢复疲劳，多出来的治伤",
-    endActivation: "用掉这一组的一个激活标记，轮到下一组",
+    // 组内逐枚激活：结束的只是这一枚，组里还有没激活的就接着选下一枚。
+    endActivation: nexts.length > 0 ? "这一枚到此为止（剩下的行动和移动点作废），再选组里下一枚" : "这一组激活完，轮到下一组",
   };
   // 有 action：按服务器给的 available 摆按钮，禁用的灰着、悬停看原因；休息只给英雄。旧服务器按剩余行动推算。
   const buttons: { type: string; label: string; enabled: boolean; title: string }[] = view.action
@@ -1443,7 +1481,7 @@ function ActivationStatus({
       {mine && nexts.length > 0 && !view.action?.choice && (
         <button
           className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
-          title={`${current ? figureName(current, units) : ""}的行动结束（剩下的作废），换 ${figureName(nexts[0], units)}；要换别的棋子就点组卡上它的编号`}
+          title={`${current ? figureName(current, units) : ""}到此为止（剩下的行动和移动点作废），换 ${figureName(nexts[0], units)}；要换别的就点组卡上它的编号`}
           onClick={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
         >
           换下一个
@@ -1510,8 +1548,6 @@ function UnitArt({ unit, seat, size, peek }: { unit: UnitDef | undefined; seat: 
 type PeekBind = ReturnType<typeof useUnitPeek>["bind"];
 
 /** 一组骰子：每颗一个色块加颜色字（内容包里叫“蓝骰”，这里写“蓝”），新手不用认颜色。 */
-// 属性检定的三种属性，名字照术语表；内容包里别的键原样显示。
-const ATTRIBUTE_NAMES: Record<string, string> = { strength: "力量", insight: "洞察", tech: "技术" };
 const ATTRIBUTE_ORDER = Object.keys(ATTRIBUTE_NAMES);
 
 /** 英雄的属性检定骰（棋子详情里看）；负伤后传进来的是负伤面的。 */
@@ -1852,13 +1888,19 @@ function TokenInspector(p: {
   // 启用补给的任务（桌上有公共补给牌堆）里，英雄方点通用补给箱：只能由在场的已登记英雄领取，领了就抽一张补给牌。
   const supplyDeck = view.zones.find((z) => z.id === SUPPLY_DECK);
   const crate = token.kind === "crate" && Boolean(supplyDeck) && view.you === "p2";
+  // 任务标记（D 包）：能拾取、带着走；被带着时写出是谁带着，带着的是自己的棋子就能放下。
+  const objective = token.kind === "objective";
+  const carrier = token.carrierFigureId ? view.figures.find((f) => f.id === token.carrierFigureId) : undefined;
+  // 服务器管行动时，正在行动的自己的棋子走 interact：服务器查距离、扣行动，能领箱、拾取或按剧本检定。
+  // 别的棋子（激活外补记）照旧用手动的互动、领取和拾取。
+  const acting = view.action && view.you !== null && view.activation?.seat === view.you ? view.action.figureId : null;
   const isHero = (f: Figure) => Boolean(view.groups.find((g) => g.id === f.groupId)?.heroId) && !f.flags.withdrawn;
   const mine = view.you
     ? view.figures
         .filter((f) => f.owner === view.you && f.x !== null && !f.defeated && (!crate || isHero(f)))
         .sort((a, b) => reachOf(a, token.x, token.y) - reachOf(b, token.x, token.y))
     : [];
-  const [figureId, setFigureId] = useState(() => mine.find((f) => f.id === p.lastFigure)?.id ?? mine[0]?.id ?? "");
+  const [figureId, setFigureId] = useState(() => (mine.find((f) => f.id === acting) ?? mine.find((f) => f.id === p.lastFigure) ?? mine[0])?.id ?? "");
   const back = isTokenBack(token);
   const color = back ? TOKEN_BACK : (token.color ?? def?.color ?? "#aaa");
   const name = def && (token.faceUp || back) ? zhName(def) : token.label;
@@ -1880,7 +1922,15 @@ function TokenInspector(p: {
         {view.you && token.health != null && (
           <ObjectDamage health={token.health} damage={token.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: token.id }, damage })} />
         )}
-        {view.you && (p.story || crate) && mine.length > 0 && (
+        {carrier && (
+          <div className="token-carrier">
+            {figureName(carrier, p.units)} 带着
+            {carrier.owner === view.you && (
+              <button onClick={() => void p.run({ type: "token.drop", tokenId: token.id, figureId: carrier.id }).then((ok) => ok && p.onClose())}>放下</button>
+            )}
+          </div>
+        )}
+        {view.you && (p.story || crate) && mine.length > 0 && !carrier && (
           <div className="token-interact">
             <select value={figureId} onChange={(e) => setFigureId(e.target.value)}>
               {mine.map((f) => {
@@ -1893,7 +1943,16 @@ function TokenInspector(p: {
                 );
               })}
             </select>
-            {crate ? (
+            {figureId && figureId === acting ? (
+              <button
+                className="primary"
+                disabled={crate && supplyDeck!.count === 0}
+                title={crate && supplyDeck!.count === 0 ? "补给牌抽完了" : "用一个行动和它互动；够不着、不能互动时服务器会说原因"}
+                onClick={() => void p.run({ type: "interact", figureId, target: { kind: "token", id: token.id } }).then((ok) => ok && crate && p.onClose())}
+              >
+                {crate ? "领取补给箱" : objective ? "拾取" : "互动"}
+              </button>
+            ) : crate ? (
               <button
                 className="primary"
                 disabled={!figureId || supplyDeck!.count === 0}
@@ -1901,6 +1960,10 @@ function TokenInspector(p: {
                 onClick={() => void p.run({ type: "token.claimSupply", tokenId: token.id, figureId }).then((ok) => ok && p.onClose())}
               >
                 领取补给箱
+              </button>
+            ) : objective ? (
+              <button className="primary" disabled={!figureId} title="用一次互动拾取，之后标记跟着这个棋子走" onClick={() => void p.run({ type: "token.pickup", tokenId: token.id, figureId })}>
+                拾取
               </button>
             ) : (
               <button className="primary" disabled={!figureId} onClick={() => void p.run({ type: "token.interact", tokenId: token.id, figureId })}>
@@ -2000,6 +2063,34 @@ function DoorInspector({ door, onClose, run }: { door: DoorObject; onClose: () =
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * 棋子带着的任务标记（D 包）：标记跟着棋子走，地图上和棋子叠在一格。本方的可以放下：
+ * 单格棋子直接放在脚下，大棋子由服务器问放在占的哪一格（待选，地图上有准星）。
+ */
+function Carrying({ figure, view, pkg, run }: { figure: Figure; view: TableView; pkg: ContentPackage; run: Run }) {
+  const carried = view.tokens.filter((t) => t.carrierFigureId === figure.id);
+  if (!carried.length) return null;
+  const mine = view.you === figure.owner;
+  return (
+    <ul className="carrying">
+      {carried.map((t) => {
+        const def = t.defId ? pkg.tokens.find((d) => d.id === t.defId) : undefined;
+        return (
+          <li key={t.id}>
+            <i className="tok-dot" style={{ ["--tok" as string]: t.color ?? def?.color ?? "#aaa" }} />
+            带着<b>{tokenName(t, def)}</b>
+            {mine && (
+              <button title="放在这个棋子脚下" onClick={() => void run({ type: "token.drop", tokenId: t.id, figureId: figure.id })}>
+                放下
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -2172,6 +2263,7 @@ function Inspector(p: {
             );
           })}
         </div>}
+        <Carrying figure={figure} view={view} pkg={pkg} run={p.run} />
         {p.measure && (
           <div className="measure">
             到 {p.measure.to}：<b>{p.measure.result.distance ?? "—"}</b> 格 · {p.measure.result.los ? "有视线" : "无视线"}
@@ -2192,8 +2284,12 @@ function Inspector(p: {
             </span>
           )}
           {canSwitch && (
-            <button className="primary" title="正在行动的棋子到此为止（剩下的行动作废），换这个棋子行动" onClick={() => void p.run({ type: "activation.figure", figureId: figure.id })}>
-              换它行动
+            <button
+              className="primary"
+              title={view.activation?.figureId ? "正在行动的棋子到此为止（剩下的行动和移动点作废），换这个棋子行动" : "组里下一枚由它激活"}
+              onClick={() => void p.run({ type: "activation.figure", figureId: figure.id })}
+            >
+              {view.activation?.figureId ? "换它行动" : "让它激活"}
             </button>
           )}
           {p.onAttack && !acting && (

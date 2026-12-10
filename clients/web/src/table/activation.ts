@@ -50,13 +50,19 @@ export const maxHealth = (f: Figure, unit: UnitDef | undefined) => f.health ?? u
 export const perFigure = (a: Activation | null | undefined): a is Activation => a != null && (a.figureId !== undefined || Array.isArray(a.doneFigureIds));
 
 /**
- * 当前激活组里还能轮到的棋子：在地图上、没被击败、这次还没行动过、也不是正在行动的那个，按组里的顺序。
- * 不按棋子记的旧服务器返回空。
+ * 当前激活组里还能轮到的棋子，按组里的顺序。组内逐枚激活（#161）：服务器在 available 里给 activation.figure，
+ * 候选就是它的 targetIds；有 action 却没给这一项，说明组里没有下一枚了。
+ * 更早的服务器没有这一项：按在地图上、没被击败、这次还没行动过、也不是正在行动的推算。不按棋子记的返回空。
  */
 export function nextFigures(view: TableView): Figure[] {
   const a = view.activation;
   if (!perFigure(a)) return [];
   const group = view.groups.find((g) => g.id === a.groupId);
+  // 有待选时 available 是空的，这时照旧推算，免得“第几个”跳动。
+  if (view.action && !view.action.choice) {
+    const ids = new Set(option(view, "activation.figure")?.targetIds ?? []);
+    return (group?.figureIds ?? []).flatMap((id) => (ids.has(id) ? view.figures.filter((f) => f.id === id) : []));
+  }
   const done = new Set(a.doneFigureIds ?? []);
   return (group?.figureIds ?? [])
     .map((id) => view.figures.find((f) => f.id === id))
