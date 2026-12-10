@@ -202,7 +202,7 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
   seat?: Seat; tags?: string[]; range?: number; selector?: string; anchor?: string; limit?: number;
-  objectKind?: "figure" | "hero" | "space" | "damageable"; includeSelf?: boolean; lineOfSight?: boolean };
+  objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door"; includeSelf?: boolean; lineOfSight?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
 ```
 
@@ -220,6 +220,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
 - `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
+- `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.costKind` 和 `deploy.baseCost`。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost`，费用最低为零。待选、摆放和扣款共用同一批次。
 - 服务端按当前在场实例调度效果。通常按任务、p1、p2 排序。攻击时点（`attack.*` 和 `defense.resolve`）按任务、攻击方、防守方排序。同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
 
@@ -227,6 +228,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags`，`region` 目标要填区域编号 `selector`。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
+- 范围中心 `anchor` 支持在场实例、`cell:x:y`、`choice.<id>` 和当前事件提供的位置。 `defeat.origin` 保留击败或退出前的占格，`interact.origin` 保留成功互动目标的位置。门以全部门边两侧的可用格为中心。读取 `interact.targetKind` 可区分 `door`、`token` 和 `figure`。棋子互动可直接用 `interact.target`。多格中心按最短距离筛选，视线满足任一占格即可。找不到指定中心时没有候选。
+- `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
+- 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。 `includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
@@ -288,6 +292,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
 - 防守单位可在 `attack.declare` 配置带计数器费用的 `replacement` 效果，用 `modifyRoll` 的 `roll: "current"` 和 `field: "block"` 增加本次格挡。指定单位成为防守方且余额足够时，服务器在掷骰前向防守方发出 `effect` 待选。选 `pay` 才扣费并加格挡，选 `@skip` 或余额不足时直接继续攻击。扣费与本次攻击一起撤销。
 - 遍历在子操作执行前取得符合条件的目标快照，按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。
+- 范围检定用 `forEachTarget` 包住 `test`。服务器按实例编号顺序保存目标，每枚棋子单独掷自己的骰池。检定分支里的待选结束后继续处理下一枚。范围效果共用骰伤时，先在遍历外用 `roll` 保存结果，再让每个目标的 `damage.amount` 引用同一个 `{"ref":"<storeAs>.damage"}`。
 - 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。放置标记时只记账。
 - `extraAction` 增加当前激活的剩余行动数。带 `actionKind` 时只能用于对应的行动类型（如 `move`、`attack`、`interact` 或 `rest`），同类操作会优先花掉限类行动。行动费用从通用行动中扣除。

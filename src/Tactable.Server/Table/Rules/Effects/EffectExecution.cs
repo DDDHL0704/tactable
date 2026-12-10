@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
@@ -67,6 +68,13 @@ internal static partial class EffectRuntime
         }
         if (figure is not null && trigger.Timing is RuleTiming.FigureBeforeDefeat or RuleTiming.FigureDefeated)
             values.TryAdd("defeat.figure", JsonSerializer.SerializeToElement(figure, Database.Json));
+        if (trigger.Timing == RuleTiming.FigureDefeated && data?.Deserialize<FigureDefeatEvent>(Database.Json) is { } defeat)
+        {
+            var audience = StoryVisibility.Intersect(defeat.Audience, FigureDamage.Audience(rules.Board, defeat.FigureId));
+            values.TryAdd("defeat.audience", JsonSerializer.SerializeToElement(audience, Database.Json));
+            if (defeat.Cells is { Length: > 0 } cells)
+                values.TryAdd("defeat.origin", JsonSerializer.SerializeToElement(CellRefs(cells)));
+        }
         return raw with { Seat = raw.Seat ?? trigger.Seat ?? rules.Seat, FigureId = figure, AttackId = attackId, Values = values };
     }
 
@@ -79,10 +87,10 @@ internal static partial class EffectRuntime
         var state = new EffectContinuation(source, hook.Trigger, ReadWindow(rules, hook.Trigger));
         var execution = new EffectExecution(rules, state);
         var effect = source.Definition;
-        if (hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat &&
-            (Text(state.Window.Values!.GetValueOrDefault("defeat.audience")) is { } audience && audience != source.Seat ||
-            effect.Mode == "replacement" && rules.EffectOutputs.Any(output =>
-                output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat")))
+        var audience = EventAudience(state.Window);
+        if (audience is "p1" or "p2" && audience != source.Seat
+            || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat && effect.Mode == "replacement"
+                && rules.EffectOutputs.Any(output => output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat"))
             return;
         if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source))
             return;
@@ -105,6 +113,11 @@ internal static partial class EffectRuntime
             hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat ? Text(state.Window.Values!.GetValueOrDefault("defeat.figure")) : null)));
         execution.Continue();
     }
+
+    internal static string? EventAudience(EffectWindow window) =>
+        Text(window.Values!.GetValueOrDefault("defeat.audience"))
+        ?? Text(window.Values!.GetValueOrDefault("interact.audience"))
+        ?? Text(window.Values!.GetValueOrDefault("mission.eventAudience"));
 
     internal static void Resume(RuleBatchContext rules, string option, JsonElement? data)
     {
@@ -144,7 +157,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private EffectStep Step => state.Steps[0];
 
     private string? Audience => Stories.StoryVisibility.Intersect(
-        EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("defeat.audience")),
+        EffectRuntime.EventAudience(state.Window),
         Source.Hidden ? Seat : Definition.Visibility switch
         {
             "owner" => Seat,
@@ -201,6 +214,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return default;
         if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
             return local;
+        if (key == "source.figure" && Source.FigureId is { } figureId)
+            return JsonSerializer.SerializeToElement(figureId);
         if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)
             return JsonSerializer.SerializeToElement(choice);
         var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));

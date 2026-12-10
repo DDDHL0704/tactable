@@ -135,7 +135,7 @@ internal sealed partial class EffectValidation
         Require(target.Kind != "tag" || target.Tags is not null, $"{label}缺少 tags");
         Require(target.Kind is not ("region" or "context") || Text(target.Selector), $"{label}缺少 selector");
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
-        Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable",
+        Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door",
             $"{label}的 objectKind 无效");
     }
 
@@ -153,7 +153,10 @@ internal sealed partial class EffectValidation
             "all" => expression.All is { Length: > 0 },
             "any" => expression.Any is { Length: > 0 },
             "not" => expression.Not is not null,
-            "compare" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
+            "compare" => Text(expression.Ref) && (ValidComparison(expression.Operator, expression.Value)
+                || expression.Operator is "eq" or "neq" && expression.Value is { ValueKind: JsonValueKind.Object } reference
+                    && reference.EnumerateObject().Count() == 1 && reference.TryGetProperty("ref", out var key)
+                    && Text(String(key))),
             "tag" => Text(expression.Tag),
             "phase" => expression.Phase is "setup" or "activation" or "resolution" or "status" or "ended",
             "round" => expression.Round.HasValue,

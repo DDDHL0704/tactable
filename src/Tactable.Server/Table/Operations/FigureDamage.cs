@@ -9,7 +9,7 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record FigureDefeatEvent(
-    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin);
+    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin, Cell[]? Cells = null, string? Audience = null);
 
 internal sealed record FigureConditionState
 {
@@ -226,7 +226,7 @@ internal static class FigureDamage
     private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result, string? audience)
     {
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
-            result.EndActivation, result.TokenDropOrigin);
+            result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience);
         context.Enqueue(RuleTiming.FigureDefeated, $"defeat:{before.Id}:{RoomState.NewId()}",
             JsonSerializer.SerializeToElement(data, Database.Json));
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),
