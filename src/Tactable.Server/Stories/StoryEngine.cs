@@ -465,14 +465,15 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 || repeat == "perRound" && round != board.Round);
     }
 
-    private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null, bool offerChoice = false)
+    private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null,
+        bool offerChoice = false, string? followUpChoiceId = null)
     {
         state.Queued.Remove(item.Id);
         state.LastTriggered[item.Id] = board.Round;
         var details = new List<StoryLog>();
         state.Events.Add(new(item.Id, seq, details));
         logs.Add(new("event", $"触发剧情「{ContentName.Display(item.Name, item.NameZh)}」", item.Audience));
-        RunActions(new(item.Id, 0, timing, offerChoice), mapMoves);
+        RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId), mapMoves);
     }
 
     private void RunActions(PlacementFrame frame, JsonElement mapMoves = default)
@@ -503,6 +504,11 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                                 ("mission.eventId", item.Id), ("mission.eventAudience", item.Audience))));
                 if (frame.OfferChoice && item.Choice is { } choice)
                     OfferStoryChoice(item, choice, frame.Timing);
+                if (frame.FollowUpChoiceId is { } parentId)
+                {
+                    var parent = script.Events.Single(candidate => candidate.Id == parentId);
+                    OfferStoryChoice(parent, parent.Choice!, frame.Timing, extra: true);
+                }
             }
         }
         finally

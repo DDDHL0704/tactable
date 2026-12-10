@@ -770,8 +770,9 @@ type StoryEventDef = StoryName & {
   story?: StoryText;
   hint?: StoryText;
   actions?: StoryAction[];
-  choice?: {seat: Seat; options: string[]};
+  choice?: {seat: Seat; options: string[]; optional?: boolean; extraThreatCost?: number};
   maxUses?: number;
+  threatCost?: number;
 };
 type StoryResultDef = {
   id: string;
@@ -790,6 +791,10 @@ type StoryResultDef = {
 `options` 填同一剧本中的手动事件编号，每项只填一次。选项事件只从 `action.choice` 提交，普通手动事件仍由指挥官方从 `story.pending` 触发。自动触发事件和选项事件均通过本组待选定义调度，`event.run` 只调用其他事件。换图使用原手动换图入口。
 
 选项事件可写正整数 `maxUses`。服务器按任务房间和选项事件编号累计成功选择的次数，用尽的选项从所有待选中消失。全部用尽时直接续跑，只有一项可用时仍由座位确认。填写 `maxUses` 后，省略选项的 `repeat` 时按 `eachMatch` 处理。填写了 `repeat` 时同时遵守该频率。次数随任务保存和撤销。
+
+`choice.optional: true` 在列表末尾附加「跳过」（`optionId: "$skip"`）。跳过直接续跑当前时点。没有任何可执行项时自动续跑。选项的 `when` 可检查当前门、标记、棋子或计数器等条件。每个候选目标可写成一个带对应条件的手动事件。
+
+选项事件可写正整数 `threatCost`。服务器只列支付得起的选项，在标签上显示费用，提交该选项时扣除威胁。自动事件的 `choice.extraThreatCost` 可写正整数，且至少配置两个选项。第一项执行完后，服务器按当前状态、次数和剩余威胁计算第二轮可选项，已选的那项在同批次内排除。第二轮总价为选项本身的 `threatCost` 加上这笔附加费，可以跳过。两次选择和中间的放置待选随同一批次恢复与撤销。
 
 | 条件 `type` | 字段与判定 |
 |---|---|

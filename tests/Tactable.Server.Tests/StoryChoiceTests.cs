@@ -172,6 +172,82 @@ public sealed class StoryChoiceTests
         Assert.Equal(2, fourth.Story.Events.Count(item => item.Id == "reinforce"));
     }
 
+    [Fact]
+    public async Task OptionalChoiceFiltersConditionsAndChargesExtraOnlyAfterSelection()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        var officerId = Guid.NewGuid().ToString();
+        string room;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var script = package["scenarios"]![0]!["script"]!;
+            script["setup"]!["actions"] = JsonNode.Parse("""
+                [{"type":"tracker.set","id":"threat","value":7},{"type":"tracker.set","id":"threat-level","value":0}]
+                """);
+            script["regions"] = JsonNode.Parse("""[{"id":"depot","name":"仓库","cells":[[5,4],[6,4]]}]""");
+            script["events"] = JsonNode.Parse("""
+                [
+                  {"id":"defense","name":"仓库防守","repeat":"eachMatch","when":{"type":"round","timing":"end"},
+                    "choice":{"seat":"p1","options":["inspect","reinforce","guard","signal"],"optional":true,"extraThreatCost":2}},
+                  {"id":"inspect","name":"检查补给箱","mode":"manual","maxUses":1,"threatCost":3,
+                    "when":{"type":"manual"},"hint":{"text":"检查"},
+                    "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","regionId":"depot"}}]},
+                  {"id":"reinforce","name":"加强补给箱","mode":"manual","maxUses":1,"threatCost":2,
+                    "when":{"type":"event","eventId":"inspect","timing":"now"},"hint":{"text":"加强"}},
+                  {"id":"guard","name":"加强守卫","mode":"manual","threatCost":8,
+                    "when":{"type":"manual"},"hint":{"text":"加强守卫"}},
+                  {"id":"signal","name":"发出信号","mode":"manual",
+                    "when":{"type":"event","eventId":"guard"},"hint":{"text":"发信号"}}
+                ]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+            room = await StoryEngineTests.Start(http, heroId, token);
+            await using var hero = new TableSession(app, heroId);
+            await using var officer = new TableSession(app, officerId);
+            await hero.Connect(room, "运输队", token);
+            await officer.Join(room, "守卫", "p1", token);
+
+            var first = await RoundEnd(hero, officer, token);
+            Assert.Equal(new[] { "inspect", "$skip" }, first.Action.Choice!.Options!.Select(option => option.Id));
+            var skipped = await officer.Apply(Resolve(first, "$skip"), token);
+            Assert.Equal(7, skipped.Trackers.Single(item => item.Id == "threat").Value);
+            Assert.DoesNotContain(skipped.Story!.Events, item => item.Id == "inspect");
+            await officer.Apply(new { type = "undo" }, token);
+
+            var retried = await officer.Apply(new { type = "round.statusDone" }, token);
+            var placement = await officer.Apply(Resolve(retried, "inspect"), token);
+            Assert.Equal("story.placeCell", placement.Action.Choice!.Kind);
+            var followUp = await officer.Apply(Resolve(placement, placement.Action.Choice.Options![0].Id), token);
+            Assert.Equal(first.Round, followUp.Round);
+            Assert.Equal(4, followUp.Trackers.Single(item => item.Id == "threat").Value);
+            Assert.Equal(new[] { "reinforce", "$skip" }, followUp.Action.Choice!.Options!.Select(option => option.Id));
+            Assert.Contains("4 威胁", followUp.Action.Choice.Options![0].Label);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var rejoined = new TableSession(restarted, officerId);
+        var restored = await rejoined.Connect(room, "守卫", token);
+        var finished = await rejoined.Apply(Resolve(restored, "reinforce"), token);
+        Assert.Equal(restored.Seq, finished.Seq);
+        Assert.Equal(restored.Round + 1, finished.Round);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(0, finished.Trackers.Single(item => item.Id == "threat").Value);
+        Assert.Single(finished.Story!.Events, item => item.Id == "inspect");
+        Assert.Single(finished.Story.Events, item => item.Id == "reinforce");
+
+        var undone = await rejoined.Apply(new { type = "undo" }, token);
+        Assert.Equal(7, undone.Trackers.Single(item => item.Id == "threat").Value);
+        Assert.DoesNotContain(undone.Story!.Events, item => item.Id is "inspect" or "reinforce");
+        var offeredAgain = await rejoined.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal("inspect", offeredAgain.Action.Choice!.Options![0].Id);
+    }
+
     private static async Task<TableView> RoundEnd(TableSession hero, TableSession officer, CancellationToken token)
     {
         await hero.Apply(new { type = "round.end" }, token);
