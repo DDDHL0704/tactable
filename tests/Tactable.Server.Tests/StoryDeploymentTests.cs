@@ -1,0 +1,130 @@
+using System.Text.Json.Nodes;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class StoryDeploymentTests
+{
+    [Fact]
+    public async Task OpeningWindowDeploysAtSpecifiedCellsAndCanBeSkippedAfterUndo()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"tracker.set","id":"threat","value":7},{"type":"deploy.openWindow"}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"patrol","name":"巡逻开始","when":{"type":"round","timing":"start","rounds":[1]}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var waiting = await hero.Connect(room, "运输队", token);
+        Assert.Equal("p1", waiting.Action.WaitingFor);
+        Assert.Empty(waiting.Action.Available);
+        Assert.DoesNotContain(waiting.Story!.Events, item => item.Id == "patrol");
+        var heroGroup = waiting.Groups.First(group => group.Owner == "p2");
+        Assert.False((await hero.Do(new { type = "activation.start", groupId = heroGroup.Id }, token)).Ok);
+
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        Assert.Contains(initial.Action.Available, option => option.Type == "status.deployDone" && option.Enabled);
+        var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var groupId = Assert.Single(staging.Groups, group => group.Owner == "p1").Id;
+        Assert.Equal(groupId, Assert.Single(staging.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!));
+        var invalid = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 1, y = 0 } };
+        Assert.Contains("指定的部署格不可用",
+            (await officer.Do(new { type = "status.deploy", groupId, cells = invalid }, token)).Error);
+        var cells = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 2, y = 0 } };
+        var deploy = new { type = "status.deploy", groupId, cells };
+        Assert.False((await hero.Do(deploy, token)).Ok);
+        var deployed = await officer.Apply(deploy, token);
+        Assert.Equal(2, Threat(deployed));
+        Assert.Equal(cells.Select(cell => ((int?)cell.x, (int?)cell.y)),
+            deployed.Figures.Where(figure => figure.GroupId == groupId).Select(figure => (figure.X, figure.Y)));
+        Assert.DoesNotContain(deployed.Story!.Events, item => item.Id == "patrol");
+        Assert.False((await officer.Do(new { type = "round.end" }, token)).Ok);
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(7, Threat(undone));
+        Assert.All(undone.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.Null(figure.X));
+        var closed = await officer.Apply(new { type = "status.deployDone" }, token);
+        Assert.Contains(closed.Story!.Events, item => item.Id == "patrol" && item.Seq == closed.Seq);
+        Assert.DoesNotContain(closed.Action.Available, option => option.Type == "status.deployDone");
+        Assert.False((await officer.Do(deploy, token)).Ok);
+        var reopened = await officer.Apply(new { type = "undo" }, token);
+        Assert.Contains(reopened.Action.Available, option => option.Type == "status.deployDone" && option.Enabled);
+        Assert.DoesNotContain(reopened.Story!.Events, item => item.Id == "patrol");
+    }
+
+    [Fact]
+    public async Task RoundEndWindowSurvivesRestartDuringCostChoice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var officerId = Guid.NewGuid().ToString();
+        string room;
+        string groupId;
+        string targetId;
+        string choiceId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var script = package["scenarios"]![0]!["script"]!;
+            script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":3}]""");
+            script["events"] = JsonNode.Parse("""
+                [{"id":"reserve-patrol","name":"补充巡逻队","when":{"type":"round","timing":"end","rounds":[1]},
+                  "actions":[{"type":"deploy.openWindow"}]}]
+                """);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"dispatch","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+                  "mode":"triggered","timing":["deploy.cost"],
+                  "operations":[{"type":"modifyCost","costKind":"deploy","delta":-3,"limit":3,
+                    "target":{"kind":"playerChoice","selector":"deploy.figure"}}]}]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            await using var hero = new TableSession(app);
+            await using var officer = new TableSession(app, officerId);
+            room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+            await officer.Join(room, "守卫", "p1", token);
+            var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            var group = Assert.Single(staging.Groups, item => item.Owner == "p1");
+            groupId = group.Id;
+            targetId = group.FigureIds[0];
+            await officer.Apply(new { type = "round.end" }, token);
+            var end = await officer.Apply(new { type = "round.statusDone" }, token);
+            Assert.Equal(1, end.Round);
+            Assert.Contains(end.Action.Available, option => option.Type == "status.deployDone");
+            Assert.False((await officer.Do(new { type = "round.statusDone" }, token)).Ok);
+            var waiting = await officer.Apply(new { type = "status.deploy", groupId }, token);
+            choiceId = waiting.Action.Choice!.Id!;
+            Assert.Equal(targetId, Assert.Single(waiting.Action.Choice.Options!).Id);
+            Assert.Equal(4, Threat(waiting));
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, officerId);
+        var pending = await restored.Connect(room, "守卫", token);
+        Assert.Equal(choiceId, pending.Action.Choice!.Id);
+        var deployed = await restored.Apply(new { type = "choice.resolve", choiceId, optionId = targetId,
+            seq = pending.Seq, requestId = "deploy-cost" }, token);
+        Assert.Equal(2, Threat(deployed));
+        Assert.All(deployed.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.NotNull(figure.X));
+        Assert.Equal(pending.Seq, deployed.Seq);
+        Assert.Equal(1, deployed.Round);
+        Assert.Contains(deployed.Action.Available, option => option.Type == "status.deployDone");
+        var next = await restored.Apply(new { type = "status.deployDone" }, token);
+        Assert.Equal(2, next.Round);
+        Assert.DoesNotContain(next.Action.Available, option => option.Type == "status.deployDone");
+    }
+
+    private static int Threat(TableView view) => view.Trackers.Single(item => item.Id == "threat").Value;
+}

@@ -24,6 +24,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public List<StoryReveal> Events { get; init; } = [];
     public List<string> SetupNotes { get; init; } = [];
     public bool OpeningRulesPending { get; set; }
+    public bool DeploymentWindowOpen { get; set; }
     public bool AdvanceAfterRoundEnd { get; set; }
     public bool UsesRewardChoices { get; set; }
     public string? ResultId { get; set; }

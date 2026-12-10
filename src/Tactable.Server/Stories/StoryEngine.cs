@@ -75,13 +75,19 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public bool AfterRules()
     {
+        // 部署可分多次提交。关闭窗口后再发首轮开始钩子或进入下一轮。
+        if (state.DeploymentWindowOpen)
+            return false;
+
         if (state.OpeningRulesPending)
         {
             state.OpeningRulesPending = false;
             Check();
-            if (!IsEnded)
+            if (state.DeploymentWindowOpen)
+                state.OpeningRulesPending = true;
+            else if (!IsEnded)
                 batch!.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
-            return true;
+            return !state.DeploymentWindowOpen;
         }
 
         if (IsEnded)
@@ -498,6 +504,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         state.ResultId = result.Id;
         state.UsesRewardChoices = batch is not null && !manual;
         state.AdvanceAfterRoundEnd = false;
+        state.DeploymentWindowOpen = false;
         // 先固定结果，让队列跳过普通钩子。预填要等任务清理完成后计算。
         if (batch is null)
             state.Resolution = Resolve(result);
