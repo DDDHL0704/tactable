@@ -241,6 +241,8 @@ internal static class StoryValidation
                     _ => false
                 };
                 Require(validTarget && ValidInteractionFigure(item.Actor)
+                    && (item.Actors is null || item.Actor is null && item.Actors.Length > 0
+                        && item.Actors.All(actor => actor is not null && ValidInteractionFigure(actor)))
                     && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
                     && (item.NoNearby is null || item.NoNearby is { Distance: >= 0, Figure: not null } nearby
                         && ValidInteractionFigure(nearby.Figure))
