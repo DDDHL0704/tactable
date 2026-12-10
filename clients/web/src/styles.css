@@ -2725,6 +2725,27 @@ button.initiative:hover {
   color: color-mix(in srgb, var(--die) 70%, #fff);
 }
 /* 选目标、点落点的提示条放在地图底部：顶上是状态条，会把它盖住。 */
+/* 黄底提示条里的按钮用描边样式，深色按钮在黄底上看不清字。攻击先选武器（#274）时选中的那把反色。 */
+.targeting button {
+  padding: 3px 10px;
+  border-color: rgba(21, 19, 10, 0.45);
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 12px;
+}
+.targeting button:hover:not(:disabled) {
+  background: rgba(21, 19, 10, 0.12);
+}
+.weapon-pick {
+  display: inline-flex;
+  gap: 4px;
+  margin: 0 8px;
+}
+.targeting .weapon-pick button.on {
+  border-color: var(--accent-ink);
+  background: var(--accent-ink);
+  color: var(--accent);
+}
 .targeting {
   position: absolute;
   bottom: 16px;

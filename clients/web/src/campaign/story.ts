@@ -98,9 +98,15 @@ export type OwnedCard = {
   visibility: "all" | "owner";
   /** 关前整理转交过的物品记着最初持有的英雄（#245），服务器用来查职业牌重复购买，界面不用。 */
   acquiredForHeroId?: string | null;
+  /** 改装装在哪件武器上（#274），值是武器的持有实例；开房成功时写入，下一关沿用。 */
+  attachedToOwnedCardId?: string | null;
 };
-/** 关前整理方案（#245）：转交只列换了持有者的物品；留下的本关不上桌。 */
-export type MissionLoadout = { transfers: { ownedCardId: string; heroId: string }[]; leftBehindCardIds: string[] };
+export type WeaponAttachment = { modificationOwnedCardId: string; weaponOwnedCardId: string };
+/**
+ * 关前整理方案（#245）：转交只列换了持有者的物品；留下的本关不上桌。
+ * weaponAttachments（#274）是这一关要的完整改装列表：省略沿用存档里还有效的装配，空数组全部卸下。
+ */
+export type MissionLoadout = { transfers: { ownedCardId: string; heroId: string }[]; leftBehindCardIds: string[]; weaponAttachments?: WeaponAttachment[] | null };
 /** 可整理的物品（英雄个人持有的普通物品和带分类的奖励）、已存的方案和各类上限。只给英雄方，开任务前才有。 */
 export type MissionLoadoutView = {
   items: { ownedCardId: string; itemCategory?: ItemCategory | null; transferable: boolean }[];

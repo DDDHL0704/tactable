@@ -12,16 +12,18 @@ const blank = (packageId: string): Plan => ({ id: crypto.randomUUID(), name: "�
 
 /**
  * 本方能用的单位：没标阵营的，或者阵营和座位一致的。
- * 遭遇战按点数组军，再去掉战役专用的单位：内容包里同一个英雄常另有遭遇战版，名字一样、点数不同，混在一起首玩容易拿错。
+ * 单位填了 mode（#273）就只按它：和房间模式对得上才列，服务器建组和载入方案也按这个校验。
+ * 没填 mode 的旧内容，遭遇战再去掉看着像战役专用的单位：内容包里同一个英雄常另有遭遇战版，名字一样、点数不同，混在一起首玩容易拿错。
  * - 故事书英雄职业牌堆指向的单位；
  * - 点数为 0 的单位：战役英雄和战役专用角色不花点数，遭遇战单位都有点数。整包都没标点数（比如只写了剧本的小包）时不按这条筛。
  */
 export function rosterFor(pkg: ContentPackage, seat: Seat, campaign: boolean) {
-  const own = pkg.units.filter((u) => !u.side || u.side === seat);
+  const mode = campaign ? "campaign" : "skirmish";
+  const own = pkg.units.filter((u) => (!u.side || u.side === seat) && (!u.mode || u.mode === mode));
   if (campaign) return own;
   const heroes = new Set((pkg.storybooks ?? []).flatMap((b) => b.preparation?.decks ?? []).flatMap((d) => (d.kind === "heroClass" && d.unitDefId ? [d.unitDefId] : [])));
   const priced = pkg.units.some((u) => u.cost > 0);
-  return own.filter((u) => !heroes.has(u.id) && !(priced && !(u.cost > 0)));
+  return own.filter((u) => u.mode === "skirmish" || (!heroes.has(u.id) && !(priced && !(u.cost > 0))));
 }
 
 /**
