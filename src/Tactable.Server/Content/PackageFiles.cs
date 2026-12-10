@@ -126,7 +126,12 @@ internal sealed class PackageFiles(AssetStore assets)
         {
             Units = await Map(package.Units, async unit => unit with { Image = await Image(unit.Image), Model = await Model(unit.Model) }),
             Cards = await Map(package.Cards, async card => card with { Image = await Image(card.Image) }),
-            Tokens = await Map(package.Tokens, async token => token with { Image = await Image(token.Image), Model = await Model(token.Model) }),
+            Tokens = await Map(package.Tokens, async token => token with
+            {
+                Image = await Image(token.Image),
+                BackImage = await Image(token.BackImage),
+                Model = await Model(token.Model)
+            }),
             Tiles = await Map(package.Tiles, async tile => tile with { AssetId = await RequiredImage(tile.AssetId) }),
             Maps = await Map(package.Maps, ResolveMap),
             Scenarios = await Map(package.Scenarios, async scenario =>
