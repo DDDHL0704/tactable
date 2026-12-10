@@ -39,6 +39,8 @@ internal static partial class EffectRuntime
         var attackId = raw.AttackId ?? Text(Field(data, "rollId"));
         var values = raw.Values is null ? new Dictionary<string, JsonElement>() : new(raw.Values);
         values["window.timing"] = JsonSerializer.SerializeToElement(trigger.Timing);
+        if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
+            values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
         if (attackId is not null)
         {
             if (figure is not null)

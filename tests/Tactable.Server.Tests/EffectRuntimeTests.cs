@@ -49,6 +49,49 @@ public sealed class EffectRuntimeTests
         Assert.Single(view.Zones.Single(zone => zone.Id == "p1-discard").Cards);
     }
 
+    [Theory]
+    [InlineData(2, 2, 2)]
+    [InlineData(4, 1, 1)]
+    public async Task TargetPresenceConditionsDistinguishAdjacentAlliesFromOtherFigures(
+        int allyX, int allyY, int reward)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var nearbyAlly = new ConditionExpr("hasTargets")
+        {
+            Target = new("adjacent") { Relation = "ally", ObjectKind = "figure" }
+        };
+        var ownActivation = new ConditionExpr("compare")
+        {
+            Ref = "source.figure", Operator = "eq", Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+        };
+        var room = await Create(http, token, [
+            Effect("solo", "unit", Unit, RuleTiming.ActivationEnd,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+            {
+                Conditions = new("all") { All = [ownActivation, new("not") { Not = nearbyAlly }] }
+            },
+            Effect("partner", "unit", Unit, RuleTiming.ActivationEnd,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":2}""") with
+            {
+                Conditions = new("all") { All = [ownActivation, nearbyAlly] }
+            }
+        ]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p1", allyX, allyY, token);
+        await Place(blue, "p2", 2, 1, token);
+
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var ended = await red.Apply(new { type = "activation.end" }, token);
+        Assert.Equal(reward, ended.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
     [Fact]
     public async Task AttackEffectsRunMissionThenAttackerThenDefenderBeforeRolling()
     {

@@ -41,6 +41,8 @@ public sealed record ConditionExpr(string Type)
     public ConditionExpr[]? All { get; init; }
     public ConditionExpr[]? Any { get; init; }
     public ConditionExpr? Not { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TargetSpec? Target { get; init; }
     public string? Ref { get; init; }
     public string? Operator { get; init; }
     public JsonElement? Value { get; init; }
