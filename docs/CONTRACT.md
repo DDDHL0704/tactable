@@ -178,7 +178,7 @@ type EffectDef = {
     face?: "healthy" | "wounded"; attackScope?: TargetSpec };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
   timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
-    "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" |
+    "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "attack.beforeDeclare" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
@@ -291,6 +291,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `returnGroup` | `groupRef`（剧本部署组引用） |
 | `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |
+| `setRoundInitiative` | `seat`（`p1` 或 `p2`） |
+| `prioritizeNextActivation` | `groupRef`（剧本部署组引用，也可用效果窗口或选项提供的部署组引用） |
+| `setRegularActivation` | `groupRef`（同上）、`enabled`（布尔值） |
 | `missionRoute` | `storybookId`（包内故事书）、`next?`（该书流程节点）、`forced?`（该书不重复的强制任务编号数组）。至少填一项路由 |
 
 - 附带时长的状态在对应周期结束时移除。已有同一状态时沿用现有状态实例。
@@ -307,6 +310,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。事件直接结束任务时进入任务结算时点。
 - `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击标记。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。待选和结果随触发批次一并保存和撤销。
+- 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
+- `prioritizeNextActivation` 把指定组排到下一轮的第一次激活。该组可激活时，投影和提交只接受该组。该组无法激活时沿用常规候选。下一轮开始第一次激活时消耗这次优先权。需要可选先手时，用内容待选决定是否登记优先权。
+- `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
+- `activation.end` 按棋子触发。`activation.groupEnd` 在最后一枚棋子的结束钩子之后触发，每次组激活一次。透露给效果的上下文为 `activation.seat`、`activation.groupId`、`activation.groupRef`（有剧本引用时）及 `activation.hero`（是否为英雄阵容组）。可据此匹配一名英雄或一整个部署组的结束。插入行动结算完毕再交棒。
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。
 
 在普通目标操作里，如果合法候选超过一个，控制方通过通用待选选一个。 `playerChoice` 即使只有一个候选也请求选择。待选和同批次余下的效果随桌面存档，选完后接着结算。

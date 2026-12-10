@@ -41,6 +41,16 @@ internal static partial class EffectRuntime
         values["window.timing"] = JsonSerializer.SerializeToElement(trigger.Timing);
         if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
             values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
+        if (trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd
+            && Text(Field(data, "groupId")) is { } groupId)
+        {
+            var story = rules.Board.Story;
+            values["activation.groupId"] = JsonSerializer.SerializeToElement(groupId);
+            values["activation.seat"] = JsonSerializer.SerializeToElement(raw.Seat);
+            values["activation.hero"] = JsonSerializer.SerializeToElement(story?.HeroGroups.Contains(groupId) == true);
+            if (story?.Groups.FirstOrDefault(pair => pair.Value == groupId).Key is { } groupRef)
+                values["activation.groupRef"] = JsonSerializer.SerializeToElement(groupRef);
+        }
         if (attackId is not null)
         {
             if (figure is not null)

@@ -51,8 +51,9 @@ internal static class ModePreset
         var rotated = RotateExtraActivation(board);
         board.Round = checked(board.Round + 1);
         board.Phase = BoardState.ActivationPhase;
-        board.Initiative = "p2";
-        return $"部署和增援完成，进入第 {board.Round} 回合，英雄方先手{rotated}";
+        board.Initiative = board.Story?.RoundInitiative ?? "p2";
+        var first = board.Initiative == "p1" ? "指挥官方" : "英雄方";
+        return $"部署和增援完成，进入第 {board.Round} 回合，{first}先手{rotated}";
     }
 
     public static string EndSkirmishRound(BoardState board, Dictionary<string, SeatState> seats)
