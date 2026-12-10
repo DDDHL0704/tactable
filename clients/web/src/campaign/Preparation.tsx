@@ -3,10 +3,10 @@
 
 import { useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
-import type { CampaignSide, CardDef, Resource, Seat } from "../api/types";
+import type { CampaignSide, CardDef, ItemCategory, Resource, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { useArm } from "./StoryParts";
-import { sideName, type CampaignHero, type CardGrant, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation } from "./story";
+import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation } from "./story";
 
 export type CardIndex = Map<string, CardDef>;
 export const cardIndex = (cards: CardDef[] | undefined): CardIndex => new Map((cards ?? []).map((c) => [c.id, c]));
@@ -344,6 +344,138 @@ export function PrepRound(props: {
           );
         })}
     </section>
+  );
+}
+
+const CATEGORY_NAME: Record<ItemCategory, string> = { armor: "护甲", weapon: "武器", equipment: "装备" };
+const CATEGORIES: ItemCategory[] = ["armor", "weapon", "equipment"];
+
+/**
+ * 关前整理物品（#245）：英雄方开任务前，把物品在英雄之间转交，选这一关带哪些。
+ * 一名英雄一列，列头写各类“已带/上限”，超了标红；每件物品左边勾带不带，右边交给别人（奖励牌不能转交）。
+ * 改动先是草稿，点保存才提交；上限以服务器为准，超了照它的原话提示。不整理也能直接开任务，用现在的持有和全部物品。
+ * 父组件按已存方案给 key：方案变了（保存、清除、被买卖作废）草稿就重来。
+ */
+export function LoadoutPanel(props: {
+  loadout: MissionLoadoutView;
+  owned: OwnedCard[];
+  heroes: CampaignHero[];
+  cards: CardIndex;
+  busy: boolean;
+  onSave: (plan: MissionLoadout) => Promise<boolean>;
+}) {
+  const { loadout, owned, heroes, cards, busy, onSave } = props;
+  const plan = loadout.plan;
+  const items = loadout.items.flatMap((i) => {
+    const o = owned.find((x) => x.id === i.ownedCardId);
+    return o?.heroId ? [{ ...i, card: o, from: o.heroId }] : [];
+  });
+  const initial = () => ({
+    to: Object.fromEntries((plan?.transfers ?? []).map((t) => [t.ownedCardId, t.heroId])) as Record<string, string>,
+    left: plan?.leftBehindCardIds ?? [],
+  });
+  const [draft, setDraft] = useState(initial);
+  const holder = (i: (typeof items)[number]) => draft.to[i.ownedCardId] ?? i.from;
+  const carried = (id: string) => !draft.left.includes(id);
+  // 要提交的方案：只列真换了人的转交。
+  const next: MissionLoadout = {
+    transfers: items.filter((i) => holder(i) !== i.from).map((i) => ({ ownedCardId: i.ownedCardId, heroId: holder(i) })),
+    leftBehindCardIds: draft.left.filter((id) => items.some((i) => i.ownedCardId === id)),
+  };
+  const key = (p: MissionLoadout | null) =>
+    JSON.stringify([
+      (p?.transfers ?? []).map((t) => `${t.ownedCardId}>${t.heroId}`).sort(),
+      [...(p?.leftBehindCardIds ?? [])].sort(),
+    ]);
+  const dirty = key(next) !== key(plan);
+  const give = (id: string, heroId: string) => setDraft((d) => ({ ...d, to: { ...d.to, [id]: heroId } }));
+  const toggle = (id: string) => setDraft((d) => ({ ...d, left: d.left.includes(id) ? d.left.filter((x) => x !== id) : [...d.left, id] }));
+  const name = (heroId: string) => {
+    const h = heroes.find((x) => x.id === heroId);
+    return h ? heroName(h) : heroId;
+  };
+  if (items.length === 0) return null;
+  return (
+    <details className="prep-panel prep-loadout" open={Boolean(plan) || undefined}>
+      <summary>
+        <h3>关前整理物品</h3>
+        {plan && !dirty && <small>开任务时按已存的方案</small>}
+      </summary>
+      <div className="ld-heroes">
+        {heroes.map((h) => {
+          const mine = items.filter((i) => holder(i) === h.id);
+          return (
+            <section key={h.id} className="ld-hero">
+              <header>
+                <h4>{heroName(h)}</h4>
+                <span className="ld-limits">
+                  {CATEGORIES.map((c) => {
+                    const n = mine.filter((i) => i.itemCategory === c && carried(i.ownedCardId)).length;
+                    const limit = loadout.limits[c];
+                    return (
+                      <span key={c} className={n > limit ? "over" : undefined}>
+                        {CATEGORY_NAME[c]} {n}/{limit}
+                      </span>
+                    );
+                  })}
+                </span>
+              </header>
+              <ul>
+                {mine.map((i) => {
+                  const others = heroes.filter((x) => x.id !== h.id);
+                  const lock = i.transferable ? undefined : "奖励牌不能转交";
+                  return (
+                    <li key={i.ownedCardId} className={carried(i.ownedCardId) ? undefined : "left"}>
+                      <label title={carried(i.ownedCardId) ? "这一关带上" : "留在存档里，这一关不上桌"}>
+                        <input type="checkbox" checked={carried(i.ownedCardId)} onChange={() => toggle(i.ownedCardId)} />
+                        <span title={cardTip(cards, i.card.cardDefId)}>{cardName(cards, i.card.cardDefId)}</span>
+                      </label>
+                      {i.itemCategory && <small>{CATEGORY_NAME[i.itemCategory]}</small>}
+                      {i.from !== h.id && <small className="ld-from">来自{name(i.from)}</small>}
+                      <span className="spacer" />
+                      {others.length === 1 ? (
+                        <button className="ghost" disabled={Boolean(lock)} title={lock} onClick={() => give(i.ownedCardId, others[0].id)}>
+                          给{heroName(others[0])}
+                        </button>
+                      ) : (
+                        <select value="" disabled={Boolean(lock)} title={lock} aria-label="转交" onChange={(e) => e.target.value && give(i.ownedCardId, e.target.value)}>
+                          <option value="" disabled>
+                            转交
+                          </option>
+                          {others.map((x) => (
+                            <option key={x.id} value={x.id}>
+                              给{heroName(x)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+      <footer>
+        {dirty ? (
+          <>
+            <button className="ghost" disabled={busy} onClick={() => setDraft(initial)}>
+              还原
+            </button>
+            <button className="primary" disabled={busy} onClick={() => void onSave(next)}>
+              保存方案
+            </button>
+          </>
+        ) : (
+          plan && (
+            <button className="ghost" disabled={busy} title="回到各自现在的持有，全部带上" onClick={() => void onSave({ transfers: [], leftBehindCardIds: [] })}>
+              清除方案
+            </button>
+          )
+        )}
+      </footer>
+    </details>
   );
 }
 

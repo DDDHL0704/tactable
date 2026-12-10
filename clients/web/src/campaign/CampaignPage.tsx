@@ -3,11 +3,11 @@ import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
-import { boughtItemsThisRound, cardIndex, Holdings, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
+import { boughtItemsThisRound, cardIndex, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
-import { sideName } from "./story";
+import { sideName, type MissionLoadout } from "./story";
 
 const SEATS: Seat[] = ["p1", "p2"];
 /** 两个人各开一页，对方开任务、结算、改资料都要自己冒出来；存档很小，几秒读一次就够。 */
@@ -337,6 +337,16 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     });
     return ok;
   };
+  // 关前整理物品（#245）：存的是整份方案；成功后存档版本和选关待选编号都换新，收下返回的存档。
+  const saveLoadout = async (plan: MissionLoadout) => {
+    let ok = false;
+    await guard(async () => {
+      adopt(await api.loadout(campaign.id, { ...plan, version: campaign.version }));
+      setNotice(null);
+      ok = true;
+    });
+    return ok;
+  };
   const registerChoices = (missionIds: string[]) =>
     void guard(async () => {
       adopt(await api.sideChoices(campaign.id, missionIds, campaign.version));
@@ -376,6 +386,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
             </button>
           )}
         </section>
+      )}
+      {config && prep?.loadout && you === "p2" && (
+        <LoadoutPanel key={JSON.stringify(prep.loadout.plan)} loadout={prep.loadout} owned={owned} heroes={heroes} cards={cards} busy={busy} onSave={saveLoadout} />
       )}
       {book && config && prep?.status && you && (
         <PrepRound
