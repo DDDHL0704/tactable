@@ -53,6 +53,9 @@ public sealed record MissionScript(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryInteraction[]? Interactions { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, StoryCarrierStats>? CarrierStats { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StatusPlacementAnywhere { get; init; }
 
@@ -111,10 +114,24 @@ public sealed record StoryTokenCheck(string Attribute, int RequiredSuccesses);
 public sealed record StoryCheckPenalty(int Distance, StoryInteractionFigure Figure, int Successes);
 
 public sealed record StoryObjectTarget(string Kind, string? Ref, string? DoorId);
+public sealed record StoryCarrierStats(int SpeedBonus = 0, int BlockBonus = 0);
 public sealed record StorySetup(
     StoryGroup[] Groups, int? OpenGroupCount, int? Round, StoryTracker[]? Trackers,
     StoryAction[]? Actions, StoryText? Instructions);
-public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool Reserve, string? RegionId, int[][]? Cells);
+public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool Reserve, string? RegionId, int[][]? Cells)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryGroupStats? Stats { get; init; }
+}
+public sealed record StoryGroupStats
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Health { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement HealthBonus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement SpeedBonus { get; init; }
+}
 public sealed record StoryTracker(string Id, string Name, string? NameZh, string? Owner, int Value);
 public sealed record StoryEventDef(
     string Id, string Name, string? NameZh, StoryCondition When, string? Repeat, string? Mode,
@@ -205,6 +222,8 @@ public sealed record StoryAction(string Type)
     public StoryObjectTarget? Target { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Attackable { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement HealthDelta { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Locked { get; init; }
 

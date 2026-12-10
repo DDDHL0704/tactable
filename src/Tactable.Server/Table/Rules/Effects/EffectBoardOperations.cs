@@ -211,9 +211,12 @@ internal static partial class EffectRuntime
         _ => null
     };
 
-    internal static int AdjustStat(BoardState board, string figureId, string stat, int value) =>
-        (int)Math.Clamp((long)value + board.Effects.Stats.Where(item => item.FigureId == figureId && item.Stat == stat)
+    internal static int AdjustStat(BoardState board, string figureId, string stat, int value)
+    {
+        var basis = MissionValues.AdjustStat(board, figureId, stat, value);
+        return (int)Math.Clamp((long)basis + board.Effects.Stats.Where(item => item.FigureId == figureId && item.Stat == stat)
             .Sum(item => (long)item.Delta), 0, int.MaxValue);
+    }
 
     internal static void RefreshHealth(RoomState room, BoardState board, string id)
     {
@@ -224,11 +227,12 @@ internal static partial class EffectRuntime
         var face = FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded);
         var effectiveBase = (figure.Health ?? face.Health) - figure.EffectHealthDelta;
         var adjusted = AdjustStat(board, id, "health", effectiveBase);
+        var inherited = figure.Health is null || figure.EffectHealthInherited;
         board.Figures[i] = figure with
         {
-            Health = adjusted == face.Health && figure.EffectHealthInherited ? null : adjusted,
+            Health = adjusted == face.Health && inherited ? null : adjusted,
             EffectHealthDelta = adjusted - effectiveBase,
-            EffectHealthInherited = adjusted != effectiveBase && (figure.Health is null || figure.EffectHealthInherited)
+            EffectHealthInherited = adjusted != effectiveBase && inherited
         };
     }
 

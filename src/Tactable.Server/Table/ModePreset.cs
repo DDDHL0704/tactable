@@ -1,3 +1,5 @@
+using Tactable.Server.Stories;
+
 namespace Tactable.Server.Table;
 
 internal static class ModePreset
@@ -32,13 +34,24 @@ internal static class ModePreset
         return room;
     }
 
-    public static string StartStatus(BoardState board)
+    internal static TrackerView SetTracker(RoomState room, BoardState board, int index, long value)
+    {
+        var before = board.Trackers[index];
+        if (value > before.Value && board.Story?.TrackersWithIncreaseBlocked.Contains(before.Id) == true)
+            return before;
+        var updated = WithTrackerValue(before, value);
+        board.Trackers[index] = updated;
+        if (updated.Value != before.Value)
+            MissionValues.RefreshHealth(room, board, updated.Id);
+        return updated;
+    }
+
+    public static string StartStatus(RoomState room, BoardState board)
     {
         var level = board.Trackers.Single(tracker => tracker.Id == ThreatLevel).Value;
         var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
         var threat = board.Trackers[index];
-        var updated = WithTrackerValue(threat, (long)threat.Value + level);
-        board.Trackers[index] = updated;
+        var updated = SetTracker(room, board, index, (long)threat.Value + level);
         ReadyGroups(board);
         foreach (var zone in board.Zones.Where(zone => zone.Owner == "p1"))
             ReadyCards(zone);

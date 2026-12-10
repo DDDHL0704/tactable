@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
@@ -38,7 +39,7 @@ internal sealed partial class BoardActions
         var baseDice = attack.DiceChoice is null ? attack.Dice : CurrentAttack.ChosenDice;
         var (fixedBlock, baseDefenseDice) = defender is null
             ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
-            : (0, AttackFace(defender).Defense);
+            : (MissionValues.CarrierBlock(board, defender.Id), AttackFace(defender).Defense);
         return ([.. baseDice, .. offense.Modifier.AddedDice], [.. baseDefenseDice], fixedBlock, offense);
     }
 

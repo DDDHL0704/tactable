@@ -40,7 +40,7 @@ internal sealed partial class EffectExecution
             rules.Log("effect.cost", $"{payer.Label} 支付 {paidStrain} 点疲劳", Audience);
         }
         if (resource is not null)
-            Board.Trackers[Board.Trackers.IndexOf(resource)] = ModePreset.WithTrackerValue(resource, resource.Value - cost.Amount);
+            ModePreset.SetTracker(rules.Room, Board, Board.Trackers.IndexOf(resource), resource.Value - cost.Amount);
         if (actions > 0)
         {
             Board.Activation = active! with { ActionsLeft = active.ActionsLeft - actions };

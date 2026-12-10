@@ -164,6 +164,11 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的开局设置或部署组无效");
                 groups = setup.Groups.ToDictionary(group => group.Ref);
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
+                Require(setup.Groups.All(group => group.Stats is not { } stats ||
+                    (stats.Health.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.Health))
+                    && (stats.HealthBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.HealthBonus))
+                    && (stats.SpeedBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.SpeedBonus))),
+                    $"场景 {scenario.Id} 的部署组属性数值无效");
                 Require((setup.Trackers ?? []).All(tracker => tracker.Owner is null || IsSeat(tracker.Owner)),
                     $"场景 {scenario.Id} 的计数器座位无效");
             }
@@ -185,6 +190,8 @@ internal static class StoryValidation
                     objectives.Add(action.Objective!.Id);
             }
 
+            Require(script.CarrierStats?.All(entry => tokenRefs.Contains(entry.Key) && entry.Value is not null) != false,
+                $"场景 {scenario.Id} 的携带属性修正引用了无效标记物");
             ValidateInteractions();
             ValidateActions(script.Setup?.Actions, [initial], "开局设置");
             foreach (var item in script.Events)
@@ -468,7 +475,10 @@ internal static class StoryValidation
                 && ValidDynamicPlacement(heroPlacement, allowedStages),
             "object.set" => ValidObjectTarget(action.Target, allowedStages) && AttackableOptions.Valid(action.Attackable, dice)
                 && (action.Locked is null || action.Target!.Kind == "door")
-                && (action.Locked is not null || action.Attackable.ValueKind != JsonValueKind.Undefined),
+                && (action.HealthDelta.ValueKind == JsonValueKind.Undefined
+                    || action.Attackable.ValueKind != JsonValueKind.Null && ValidAmount(action.HealthDelta))
+                && (action.Locked is not null || action.Attackable.ValueKind != JsonValueKind.Undefined
+                    || action.HealthDelta.ValueKind != JsonValueKind.Undefined),
             "token.remove" or "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
             "token.carry" => IsAudience(action.Audience) && IsAudience(action.DropAudience)
                 && (action.Refs is null ? Has(tokenRefs, action.Ref) && ValidGroup(action.GroupRef, action.Index)
@@ -480,6 +490,7 @@ internal static class StoryValidation
                 && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),
             "tracker.adjust" => Has(trackers, action.Id) && ValidAmount(action.Delta),
+            "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
             "figure.adjust" => ValidGroup(action.GroupRef, action.Index)
                 && (action.ConditionsAdd ?? []).All(conditionDefs.Contains) && (action.ConditionsRemove ?? []).All(conditionDefs.Contains),
             "heroCards.hold" => action.Decks is { Length: > 0 } && action.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)),
