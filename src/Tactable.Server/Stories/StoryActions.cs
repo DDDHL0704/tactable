@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
