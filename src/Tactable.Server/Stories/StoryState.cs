@@ -12,6 +12,9 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public HashSet<string> EvacuatedFigures { get; init; } = [];
     public Dictionary<string, string> HeroIdsByGroup { get; init; } = [];
     public string? RotatingExtraGroupId { get; set; }
+    public string? RoundInitiative { get; set; }
+    public PriorityActivation? PriorityActivation { get; set; }
+    public HashSet<string> InsertOnlyGroups { get; init; } = [];
     public Dictionary<string, StoryToken> Tokens { get; init; } = [];
     public HashSet<string> HeldHeroCards { get; init; } = [];
     public HashSet<string> ActiveRegions { get; init; } = [];
@@ -43,6 +46,8 @@ internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDef
         && (UnitDefIds is null || UnitDefIds.Contains(unitDefId))
         && ExcludeUnitDefIds?.Contains(unitDefId) != true;
 }
+
+internal sealed record PriorityActivation(string GroupId, int Round);
 
 internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null, bool FaceKnownToHeroes = false);
 internal sealed record StoryTokenRemoval(string Reason, string? Seat);

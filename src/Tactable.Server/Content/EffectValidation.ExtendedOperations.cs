@@ -46,6 +46,16 @@ internal sealed partial class EffectValidation
                 args.String("groupRef");
                 args.String("regionId", optional: true);
                 break;
+            case "setRoundInitiative":
+                args.Check("seat", value => String(value) is "p1" or "p2");
+                break;
+            case "prioritizeNextActivation":
+                args.String("groupRef");
+                break;
+            case "setRegularActivation":
+                args.String("groupRef");
+                args.Check("enabled", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+                break;
             case "returnGroup":
                 args.String("groupRef");
                 break;

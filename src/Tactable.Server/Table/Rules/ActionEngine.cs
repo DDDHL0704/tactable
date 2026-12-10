@@ -269,6 +269,7 @@ internal static class ActionEngine
             EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
         var count = index < 0 ? null : board.Groups[index].ActivationCount;
         rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
+        EnqueueActivation(rules, RuleTiming.ActivationGroupEnd, active with { FigureId = null });
     }
 
     private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active) =>
