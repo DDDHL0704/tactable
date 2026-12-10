@@ -17,7 +17,11 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 
 internal sealed record RuleHookKey(string Timing, string EffectId, string TriggerKey);
 
-internal sealed record RegionMovement(string MapId, string FigureId, Cell Start, Cell[] Steps);
+internal sealed record RegionMovement(string MapId, string FigureId, Cell Start, Cell[] Steps)
+{
+    public MovementFootprint? StartFootprint { get; init; }
+    public MovementFootprint[]? Footprints { get; init; }
+}
 
 internal sealed record RuleBatch(string Id)
 {

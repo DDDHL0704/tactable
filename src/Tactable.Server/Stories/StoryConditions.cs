@@ -248,12 +248,15 @@ internal sealed partial class StoryEngine
     {
         if (batch?.RegionMovement is { } movement && movement.MapId == board.Map.Id && movement.FigureId == figure.Id)
         {
-            bool Contains(Cell anchor) => atPosition(figure with { X = anchor.X, Y = anchor.Y });
-
-            var inside = Contains(movement.Start);
-            foreach (var step in movement.Steps)
+            bool Contains(Cell anchor, MovementFootprint? footprint) => atPosition(figure with
             {
-                var next = Contains(step);
+                X = anchor.X, Y = anchor.Y, W = footprint?.W ?? figure.W, H = footprint?.H ?? figure.H
+            });
+
+            var inside = Contains(movement.Start, movement.StartFootprint);
+            for (var index = 0; index < movement.Steps.Length; index++)
+            {
+                var next = Contains(movement.Steps[index], movement.Footprints?[index]);
                 if (!inside && next)
                     return true;
                 inside = next;
