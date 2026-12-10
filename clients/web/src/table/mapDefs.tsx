@@ -52,6 +52,11 @@ export function MapDefs() {
         <stop offset="0.55" stopColor="#1f3a63" />
         <stop offset="1" stopColor="#0d1a2e" />
       </radialGradient>
+      <radialGradient id="g-base-neutral" cx="0.38" cy="0.32" r="0.75">
+        <stop offset="0" stopColor="#85887f" />
+        <stop offset="0.55" stopColor="#43453f" />
+        <stop offset="1" stopColor="#1d1e1b" />
+      </radialGradient>
       <radialGradient id="g-light" cx="0.5" cy="0.45" r="0.75">
         <stop offset="0" stopColor="#c8d6ff" stopOpacity={0.07} />
         <stop offset="0.55" stopColor="#000" stopOpacity={0.05} />

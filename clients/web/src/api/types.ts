@@ -3,6 +3,8 @@
 import type { CampaignHero, CampaignStory, OwnedCard, PreparationState, Storybook, StoryState } from "../campaign/story";
 
 export type Seat = "p1" | "p2";
+/** 部署组和棋子的控制方：剧本可以放中立的组（#211），没有玩家能激活它，互动目标照服务器给的。 */
+export type Owner = Seat | "neutral";
 export type Mode = "skirmish" | "campaign";
 
 // ---- 内容包（CONTRACT 第 6 节） ----
@@ -181,7 +183,7 @@ export type RoomSummary = {
  */
 export type Group = {
   id: string;
-  owner: Seat;
+  owner: Owner;
   unitDefId: string;
   label: string;
   activated: boolean;
@@ -201,7 +203,7 @@ export type Activation = { groupId: string; seat: Seat; actionsLeft: number; fig
 export type Figure = {
   id: string;
   groupId: string;
-  owner: Seat;
+  owner: Owner;
   unitDefId: string;
   label: string;
   x: number | null;

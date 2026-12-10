@@ -303,7 +303,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
     }
     case "activation.start": {
       const g = v.groups.find((x) => x.id === op.groupId);
-      if (!g || v.activation || g.activated || v.phase === "status") return { view, result: { ok: false, error: "现在不能开始激活这一组" } };
+      if (!g || g.owner === "neutral" || v.activation || g.activated || v.phase === "status") return { view, result: { ok: false, error: "现在不能开始激活这一组" } };
       if (v.activationTurn !== undefined && v.activationTurn !== g.owner) return { view, result: { ok: false, error: "还没轮到这一方激活" } };
       // 按棋子记行动（#100）：指定的棋子先行动，没指定就取组里第一个在地图上、没被击败的。
       const ready = g.figureIds.filter((id) => {
@@ -331,7 +331,7 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
     }
     case "activation.end": {
       const g = v.groups.find((x) => x.id === v.activation?.groupId);
-      if (!g) break;
+      if (!g || g.owner === "neutral") break;
       g.activationsUsed = Math.min(g.activationTokens ?? 1, (g.activationsUsed ?? 0) + 1);
       g.activated = g.activationsUsed >= (g.activationTokens ?? 1);
       v.activation = null;
