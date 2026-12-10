@@ -5,8 +5,16 @@ internal sealed partial class EffectExecution
     private bool PayCost()
     {
         var cost = Definition.Cost;
-        if (state.CostPaid || cost is null)
+        if (state.CostPaid)
             return true;
+
+        var onDeclaration = EffectRuntime.OffersOnDeclaration(Definition, state.Trigger.Timing);
+        if (cost is null)
+        {
+            // 确认随批次保存，多步效果中间再次待选时沿用这次确认。
+            state.CostPaid = !onDeclaration || ConfirmUse("使用");
+            return state.CostPaid;
+        }
         // 涨落与每次选购次数由攻击流水线核算。只接收已购买的涌动效果。
         if (cost.Type == "surge" && state.Window.PurchasedEffectId != Source.Id)
             return false;
@@ -23,11 +31,10 @@ internal sealed partial class EffectExecution
         if (cost.Strain is not null && payer is null)
             return false;
 
-        if (cost.Optional == true)
+        if (cost.Optional == true || onDeclaration)
         {
             var label = cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用" : "支付并使用";
-            var prompt = Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用 {Source.Label} 的效果？";
-            if (Pick("pay", [new("pay", label)], prompt, optional: true) is null)
+            if (!ConfirmUse(label, "pay"))
                 return false;
         }
         else if (Definition.Mode == "replacement" && (actions > 0 || cost.Amount > 0 || payer is not null)
@@ -53,6 +60,10 @@ internal sealed partial class EffectExecution
         state.Changed = true;
         return true;
     }
+
+    private bool ConfirmUse(string label, string optionId = "use") =>
+        Pick(optionId, [new(optionId, label)],
+            Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用 {Source.Label} 的效果？", optional: true) is not null;
 
     internal bool CanPayStrainCost() => Definition.Cost?.Strain is not { } amount || StrainPayer(amount) is not null;
 

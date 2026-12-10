@@ -56,6 +56,7 @@ internal static partial class EffectRuntime
             if (figure is not null)
                 values.TryAdd("attack.attacker", JsonSerializer.SerializeToElement(figure, Database.Json));
             values.TryAdd("attack.seat", JsonSerializer.SerializeToElement(raw.Seat ?? trigger.Seat ?? rules.Seat));
+            values.TryAdd("attack.attacker.seat", values["attack.seat"]);
             var roll = rules.Board.Rolls.FindLast(item => item.Id == attackId);
             if (roll?.Measure?.Distance is { } distance)
                 values.TryAdd("attack.distance", JsonSerializer.SerializeToElement(distance));

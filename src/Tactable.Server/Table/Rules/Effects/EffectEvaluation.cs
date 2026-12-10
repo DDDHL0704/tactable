@@ -72,7 +72,7 @@ internal sealed partial class EffectExecution
 
     private bool CardHasState(string? reference, string status)
     {
-        var id = Reference(reference) ?? Source.CardId;
+        var id = CardReference(reference);
         foreach (var zone in Board.Zones)
         {
             var card = zone.Cards.Find(item => item.Id == id && CanSeeCard(zone, item));
