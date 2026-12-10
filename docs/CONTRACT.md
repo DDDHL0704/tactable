@@ -182,7 +182,7 @@ type EffectDef = {
     "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "attack.beforeDeclare" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
-    "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" | "card.draw")[];
+    "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" | "deploy.windowClosed" | "card.draw")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
@@ -379,7 +379,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `initiative.set` | `seat` | |
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
 | `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段和剧本部署窗口内由 p1 使用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
-| `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署 |
+| `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署。同一批次发出 `deploy.windowClosed` |
 | `status.reinforce` | `groupId, cell?, regionId?` | 战役状态阶段仅 p1 可用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。 |
@@ -787,7 +787,7 @@ type StoryResultDef = {
 |---|---|
 | `all`、`any`、`not` | `conditions` 或 `condition`。组合触发和当前状态。 |
 | `round` | `timing: "start" \| "end" \| "statusStart"`，可加 `rounds: number[]`。省略轮次表示每轮。 |
-| `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
+| `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。区域状态还要 `regionId`。 |
@@ -810,7 +810,7 @@ type StoryResultDef = {
 | 动作 `type` | 字段与效果 |
 |---|---|
 | `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
-| `deploy.openWindow` | 无字段。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
+| `deploy.openWindow` | `regionId?, unitDefIds?, excludeUnitDefIds?, maxGroups?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
 | `hero.place` | `unitDefId?, placement`。用 `p2` 选位。省略单位编号时依次为在场或待摆放的英雄选位。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref, reason?`。翻面用 `ref`。 |
@@ -834,6 +834,10 @@ type StoryResultDef = {
 
 一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
+窗口的 `regionId` 指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署扣一个名额。达到上限后仍由 p1 确认关闭。窗口内只开放部署。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。
+
+依赖部署完成的剧情可监听 `deploy.windowClosed`。关闭窗口产生的剧情动作和待选与关闭共用同一批次，在首轮开始或轮末换轮前完成。
+
 事件自带 `story` 时一并揭示。持续规则可以写在剧情或目标里。如果达不到全自动条件，编为 `manual`，可先执行能固定表达的动作，再由玩家按提示处理。摆放和攻击等桌面操作继续使用第 7 节。增援、条件性强制行动和临时修改单位定义可写提示。事件需要解释后再选的选项，由指挥官方确认后只宣读实际选项。
 
 服务器在房间串行处理一次 `Do`。同一时点通常按任务、p1、p2 的顺序运行钩子。攻击时点按任务、攻击方、防守方排序，见第 6 节的效果说明。操作和后续动作改动桌面时检查结果，在状态阶段开始和当前轮末也检查。每次按结果数组顺序取第一项满足的自动结果。没有结果时按事件数组顺序找匹配。结果一旦确定就写日志，停止后续普通钩子，运行任务结束清理，再算奖励预填。全体英雄负伤可用 `figure` 的 `heroes: true, match: "all"` 和 `state: "wounded"` 自动判断。服务器按任务开局登记的英雄逐一检查。退出的英雄仍算负伤。删掉健康英雄的部署组后，条件仍未满足。
@@ -854,7 +858,7 @@ type StoryResultDef = {
 
 `TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是可公开的动作摘要。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
-- `TableView.story.deployRegions?: StoryRegion[]` 向双方公开当前地图阶段已启用的部署区，保留区域的名称、格子和部署定义。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
+- `TableView.story.deployRegions?: StoryRegion[]` 向双方公开当前地图阶段已启用的部署区，保留区域的名称、格子和部署定义。窗口指定部署区时，p1 视图里的本方部署区只列该区。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
 - 只有绑定在本存档 `p1` 的连接收到当前任务的完整 `script` 和 `pending: [{id, title, hint}]`。英雄方收到公开或已向自己揭示的事件、剧本文字、目标、结果和候选任务。未部署的预备组、暗面朝上标记物的正面也只发给指挥官方。未入座连接只获公开信息。桌面、日志、错误和推送都按同一可见范围处理。
 - 普通内容包 GET 发送书的目录字段和主题图片，省略书的 `flow` 和场景的 `script`。地图、场景备注和公开初始布置沿用现有字段。暗面初始标记省略 `defId` 和 `attackable`，格子和朝向仍公开。完整剧本随内容包 ZIP 导入和导出。首版编辑器不编辑剧本。
 
