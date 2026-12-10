@@ -134,6 +134,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     });
   // 发起攻击时先选攻击方，再在地图上点目标。
   const [targeting, setTargeting] = useState<string | null>(null);
+  // 状态条下沿（含展开的待选区），地图按它把要点的格子让出来。
+  const [hudBottom, setHudBottom] = useState(0);
   // 状态阶段指挥官方指定落点部署或增援（#106）：在地图上依次点够格子就提交。
   const [placing, setPlacing] = useState<Placing | null>(null);
   // 点了状态条上的“互动”：记下互动的棋子，底部提示去点门或标记物；点到了就提交 interact，按 Esc 收起。
@@ -524,6 +526,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             selectedId,
             reach: choiceCells.length ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true })) : (moveCells ?? reach),
             marks,
+            // 待选要点的格子（落点、准星）被状态条盖住时，地图往下让，免得要先拖地图才看得见。
+            focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : undefined,
+            topInset: hudBottom,
             picked: myChoice?.placement?.selectedCells.map((c, i) => ({ ...c, n: i + 1 })),
             rotations,
             onRotate: (key) => {
@@ -655,6 +660,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           choiceSending={choiceSending !== null}
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
+          onHudBottom={setHudBottom}
         />
         <StoryLayer
           view={live}
@@ -913,17 +919,24 @@ export function whoseTurn(view: TableView): Seat | null {
  */
 /**
  * 量状态条下沿，写到地图上的 --hud-bottom。状态条会换行、待选区展开时会变高，
- * 左上的效果提醒和右侧的骰卡、详情都按它让位，不写死偏移，免得被待选项盖住。
+ * 左上的效果提醒和右侧的骰卡、详情都按它让位，不写死偏移，免得被待选项盖住；
+ * 地图也按它把待选要点的格子让出来（报给 Table 再传给地图）。
  * 两个分支的根节点都是 div，React 复用同一个元素，观察一次就够。
  */
-function useHudBottom() {
+function useHudBottom(onChange: (px: number) => void) {
   const observer = useRef<ResizeObserver | null>(null);
+  const changed = useRef(onChange);
+  changed.current = onChange;
   return useCallback((el: HTMLDivElement | null) => {
     observer.current?.disconnect();
     observer.current = null;
     const board = el?.closest<HTMLElement>(".board");
     if (!el || !board) return;
-    const place = () => board.style.setProperty("--hud-bottom", `${el.offsetTop + el.offsetHeight}px`);
+    const place = () => {
+      const px = el.offsetTop + el.offsetHeight;
+      board.style.setProperty("--hud-bottom", `${px}px`);
+      changed.current(px);
+    };
     observer.current = new ResizeObserver(place);
     observer.current.observe(el);
     place();
@@ -946,6 +959,7 @@ function StatusHud({
   choiceSending,
   onResolveChoice,
   onHoverChoice,
+  onHudBottom,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -963,10 +977,12 @@ function StatusHud({
   choiceSending: boolean;
   onResolveChoice: (optionId: string) => void;
   onHoverChoice: (optionId: string | null) => void;
+  /** 状态条下沿到地图顶的距离（像素），变了就报。 */
+  onHudBottom: (px: number) => void;
 }) {
   // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
-  const hudRef = useHudBottom();
+  const hudRef = useHudBottom(onHudBottom);
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   const turn = whoseTurn(view);

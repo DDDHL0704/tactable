@@ -8,7 +8,7 @@ import { IconRecenter } from "../ui/icons";
 import { maxHealth } from "./activation";
 import { figureNo, isTokenBack, TOKEN_BACK, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { edgeSegment, hpBarColor, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapViewProps, type Ping } from "./MapView";
+import { edgeSegment, extendRoute, hpBarColor, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
 
 /*
@@ -28,6 +28,8 @@ function seatColors(el: Element): Record<Owner, string> {
   return { p1: pick("p1"), p2: pick("p2"), neutral: pick("neutral") };
 }
 const ACCENT = 0xd8b169;
+/** 地形和通行例外的提示色，和 2D 的 .map-hint 一样是淡紫。 */
+const HINT = 0xb994f0;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
 const FLOOR = 0.03;
 
@@ -301,6 +303,36 @@ function tube(a: THREE.Vector3, b: THREE.Vector3, radius: number, color: number,
 }
 
 /**
+ * 地上的一段虚线：沿 (x1,y1)→(x2,y2) 铺一串细长条（WebGL 的线宽固定 1 像素）。
+ * onTop 时不做深度测试，被墙挡着也画在上面。
+ */
+function dashes(group: THREE.Object3D, x1: number, y1: number, x2: number, y2: number, t: number, dash: number, gap: number, lift: number, onTop: boolean, color: THREE.ColorRepresentation = HINT) {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  if (len === 0) return;
+  const ux = (x2 - x1) / len;
+  const uy = (y2 - y1) / len;
+  for (let a = 0; a < len; a += dash + gap) {
+    const b = Math.min(len, a + dash);
+    const m = flatSquare(-(b - a) / 2, -t / 2, b - a, t, color, 0.85, lift);
+    // flatSquare 是贴地的横条，转到线段方向再挪到这一截的中点。
+    m.rotation.z = -Math.atan2(uy, ux);
+    m.position.set(x1 + ux * (a + b) / 2, lift, y1 + uy * (a + b) / 2);
+    const mat = m.material as THREE.MeshBasicMaterial;
+    if (onTop) {
+      mat.depthTest = false;
+      m.renderOrder = 8;
+    }
+    group.add(m);
+  }
+}
+
+/** 提示的透明底：只接射线（悬停显示说明），不画出来。 */
+function hintHit(m: THREE.Mesh, text: string) {
+  m.userData.hint = text;
+  return m;
+}
+
+/**
  * 棋子和标记物的点击范围：一个不可见的圆柱，罩住底座和模型。
  * 只对它做射线检测，不碰高面数的模型本身：几十个模型时鼠标移动也不卡，点模型的缝隙也算点中。
  */
@@ -356,6 +388,10 @@ class Board3D {
   private overlayLayer = new THREE.Group();
   private pieceLayer = new THREE.Group();
   private markLayer = new THREE.Group();
+  /** 地形和通行例外提示（#184）：淡紫虚线，透明的底接住悬停好显示说明。 */
+  private hintLayer = new THREE.Group();
+  /** 拖着正在行动的棋子时走过的路线。 */
+  private trailLayer = new THREE.Group();
   /** 大型棋子的转向落点：每个一圈底座框、一块指着时才亮的底色和一个转向钮（#252）。 */
   private rotateLayer = new THREE.Group();
   private rotateFill = new Map<string, THREE.Mesh>();
@@ -371,7 +407,17 @@ class Board3D {
   private ro: ResizeObserver;
   /** 玩家动过镜头没有；没动过时窗口大小一变就重新取景，动过就不打扰。 */
   private viewTouched = false;
-  private down: { x: number; y: number; pick: Pick | null; moved: boolean; cell: [number, number] | null } | null = null;
+  private down: {
+    x: number;
+    y: number;
+    pick: Pick | null;
+    moved: boolean;
+    cell: [number, number] | null;
+    /** 记路线时（和 2D 一样只给正在花移动点的单格棋子）：原来的格子、走过的每一步、鼠标真正走到过格子中间的格。 */
+    from?: [number, number];
+    route?: [number, number][];
+    firm?: Set<string>;
+  } | null = null;
   private hoverQueued = false;
   private mapKey = "";
   private map: MapDef | null = null;
@@ -396,7 +442,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.rotateLayer, this.pingLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -432,7 +478,8 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.rotateLayer, this.pingLayer]) clearGroup(layer);
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer])
+      clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -915,6 +962,47 @@ class Board3D {
     }
   }
 
+  /**
+   * 地形和通行例外（#184），和 2D 一样：一组格子沿外圈画虚线，有例外的墙、门、阻挡边沿边画虚线。
+   * 边上的虚线不做深度测试，被墙挡着也看得见。每块提示铺一层透明的底，鼠标停上去在地图上显示说明（hoverHint）。
+   */
+  setHints(hints: MapHint[] | undefined) {
+    clearGroup(this.hintLayer);
+    for (const h of hints ?? []) {
+      if (h.cells?.length) {
+        const { rects, segs } = zoneShape(h.cells, ZONE_INSET * 2);
+        for (const [x, y, w, hh] of rects) this.hintLayer.add(hintHit(flatSquare(x, y, w, hh, HINT, 0, 0.048), h.text));
+        for (const [x1, y1, x2, y2] of segs) dashes(this.hintLayer, x1, y1, x2, y2, 0.035, 0.12, 0.1, 0.05, false);
+      }
+      const e = h.edgeId ? edgeSegment(h.edgeId) : null;
+      if (e) {
+        const [x1, y1, x2, y2] = e;
+        dashes(this.hintLayer, x1, y1, x2, y2, 0.06, 0.1, 0.1, 0.05, true);
+        const t = 0.3;
+        this.hintLayer.add(hintHit(flatSquare(Math.min(x1, x2) - t / 2, Math.min(y1, y2) - t / 2, Math.abs(x2 - x1) + t, Math.abs(y2 - y1) + t, HINT, 0, 0.048), h.text));
+      }
+    }
+  }
+
+  /** 鼠标停在提示上：说明写进地图的悬停提示（浏览器原生的 title），离开就清掉。 */
+  private hoverHint(at: { clientX: number; clientY: number }) {
+    this.ray.setFromCamera(this.ndc(at), this.camera);
+    const hit = this.ray.intersectObjects(this.hintLayer.children.filter((o) => o.userData.hint), false)[0];
+    const text = (hit?.object.userData.hint as string | undefined) ?? "";
+    if (this.box.title !== text) this.box.title = text;
+  }
+
+  /** 拖动路线：从起点沿格子中心连成一串虚线，松手就清掉。 */
+  private showTrail(cells: [number, number][] | null) {
+    clearGroup(this.trailLayer);
+    if (!cells || cells.length < 2) return;
+    for (let i = 1; i < cells.length; i++) {
+      const [ax, ay] = cells[i - 1];
+      const [bx, by] = cells[i];
+      dashes(this.trailLayer, ax + 0.5, ay + 0.5, bx + 0.5, by + 0.5, 0.06, 0.08, 0.16, 0.07, false, ACCENT);
+    }
+  }
+
   /** Alt 点格子标点：在格子上放一圈从小到大扩散、渐隐的光环。 */
   setPings(pings: Ping[]) {
     const ids = new Set(pings.map((p) => p.id));
@@ -971,14 +1059,20 @@ class Board3D {
     return null;
   }
 
-  /** 屏幕坐标落在哪一格；不在地图上返回 null。 */
-  cellAt(e: { clientX: number; clientY: number }): [number, number] | null {
+  /** 屏幕坐标落在桌面上的位置（以格为单位，带小数）。 */
+  private groundAt(e: { clientX: number; clientY: number }): [number, number] | null {
     this.ray.setFromCamera(this.ndc(e), this.camera);
     const p = this.ray.ray.intersectPlane(this.groundPlane, new THREE.Vector3());
+    return p ? [p.x, p.z] : null;
+  }
+
+  /** 屏幕坐标落在哪一格；不在地图上返回 null。 */
+  cellAt(e: { clientX: number; clientY: number }): [number, number] | null {
+    const p = this.groundAt(e);
     const map = this.latest.current.map;
     if (!p) return null;
-    const x = Math.floor(p.x);
-    const y = Math.floor(p.z);
+    const x = Math.floor(p[0]);
+    const y = Math.floor(p[1]);
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return null;
     return [x, y];
   }
@@ -994,6 +1088,10 @@ class Board3D {
     if (e.button !== 0) return;
     const pick = this.pick(e);
     this.down = { x: e.clientX, y: e.clientY, pick, moved: false, cell: null };
+    // 只给单格棋子记路线：大棋子按哪一格算步子说不清，照旧只交落点（和 2D 一样）。
+    const p = this.latest.current;
+    const f = pick?.kind === "figure" && pick.id === p.routeFigureId ? p.figures.find((g) => g.id === pick.id) : undefined;
+    if (f && f.x !== null && f.y !== null && f.w * f.h === 1) Object.assign(this.down, { from: [f.x, f.y], route: [], firm: new Set<string>() });
     if (pick) {
       this.controls.enabled = false;
       this.box.setPointerCapture(e.pointerId);
@@ -1016,6 +1114,13 @@ class Board3D {
     this.showGhost(d.cell, w, h);
     const g = this.pieces.get(d.pick.id);
     if (g && d.cell) g.position.set(d.cell[0] + w / 2, 0.25, d.cell[1] + h / 2);
+    if (d.from && d.route && d.firm && d.cell) {
+      d.route = extendRoute(this.latest.current.map, d.from, d.route, d.cell, d.firm);
+      // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
+      const at = this.groundAt(e);
+      if (at && Math.hypot(at[0] - d.cell[0] - 0.5, at[1] - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);
+      this.showTrail([d.from, ...d.route]);
+    }
   };
 
   /** 鼠标停在棋子上显示抓手、停在门上显示手指，提示这里能操作。每帧最多算一次。 */
@@ -1029,6 +1134,7 @@ class Board3D {
       const pick = this.pick(at);
       this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" ? "pointer" : "grab") : "";
       this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
+      this.hoverHint(at);
     });
   }
 
@@ -1037,6 +1143,7 @@ class Board3D {
     this.down = null;
     this.controls.enabled = true;
     this.showGhost(null);
+    this.showTrail(null);
     this.updateZones();
     if (!d) return;
     const p = this.latest.current;
@@ -1062,7 +1169,7 @@ class Board3D {
       return;
     }
     if (d.cell) {
-      if (d.pick.kind === "figure") p.onFigureDrop(d.pick.id, d.cell[0], d.cell[1]);
+      if (d.pick.kind === "figure") p.onFigureDrop(d.pick.id, d.cell[0], d.cell[1], d.route);
       else p.onTokenDrop(d.pick.id, d.cell[0], d.cell[1]);
     }
     // 服务器不接受这一步时位置不会变，过一会儿按最新状态摆回去。
@@ -1144,6 +1251,12 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setPings(props.pings);
   }, [ready, props.pings]);
+
+  // 提示按内容比较，推送来同样的提示时不重建。
+  const hintKey = JSON.stringify(props.hints ?? null);
+  useEffect(() => {
+    if (ready) boardRef.current?.setHints(latest.current.hints);
+  }, [ready, hintKey]);
 
   const setExternalDrag = (on: boolean) => {
     const b = boardRef.current;
