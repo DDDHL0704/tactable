@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -806,6 +806,25 @@ export function whoseTurn(view: TableView): Seat | null {
  * 回合、先手、轮到谁、威胁（战役）、胜利点（遭遇战）放在地图正上方，双方抬眼就能看到。
  * 遭遇战的先手能点着换；威胁值由指挥官方调，胜利点各调各的。
  */
+/**
+ * 量状态条下沿，写到地图上的 --hud-bottom。状态条会换行、待选区展开时会变高，
+ * 左上的效果提醒和右侧的骰卡、详情都按它让位，不写死偏移，免得被待选项盖住。
+ * 两个分支的根节点都是 div，React 复用同一个元素，观察一次就够。
+ */
+function useHudBottom() {
+  const observer = useRef<ResizeObserver | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    const board = el?.closest<HTMLElement>(".board");
+    if (!el || !board) return;
+    const place = () => board.style.setProperty("--hud-bottom", `${el.offsetTop + el.offsetHeight}px`);
+    observer.current = new ResizeObserver(place);
+    observer.current.observe(el);
+    place();
+  }, []);
+}
+
 function StatusHud({
   view,
   book,
@@ -842,6 +861,7 @@ function StatusHud({
 }) {
   // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
+  const hudRef = useHudBottom();
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   const turn = whoseTurn(view);
@@ -863,7 +883,7 @@ function StatusHud({
   const freeSeats = (["p1", "p2"] as Seat[]).filter((s) => !view.seats[s].playerId);
   if (view.you === null && onTakeSeat && freeSeats.length > 0)
     return (
-      <div className="status-hud seating">
+      <div ref={hudRef} className="status-hud seating">
         <span className="hud-turn">选一个座位</span>
         {freeSeats.map((s) => (
           <button key={s} className={`seat-btn ${s} hud-pick`} onClick={() => onTakeSeat(s)}>
@@ -874,7 +894,7 @@ function StatusHud({
     );
   const mineChoice = Boolean(view.action?.choice?.id);
   return (
-    <div className={mineChoice ? "status-hud choosing" : "status-hud"}>
+    <div ref={hudRef} className={mineChoice ? "status-hud choosing" : "status-hud"}>
       <span className="hud-round">
         第 <b>{view.round}</b> 回合
       </span>
@@ -1203,22 +1223,9 @@ function EffectButtons({ view, run }: { view: TableView; run: Run }) {
 function Notices({ view }: { view: TableView }) {
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const list = [...new Map((view.action?.notices ?? []).map((n) => [n.id, n])).values()].filter((n) => !dismissed.has(n.id));
-  const ref = useRef<HTMLUListElement>(null);
-  const [top, setTop] = useState<number | undefined>();
-  const shown = list.length > 0;
-  // 状态条会随待选区展开、按钮换行变高：贴着它的下沿摆，写死偏移会盖住待选项和状态条本身。
-  useLayoutEffect(() => {
-    const hud = ref.current?.parentElement?.querySelector<HTMLElement>(":scope > .status-hud");
-    if (!shown || !hud) return;
-    const place = () => setTop(hud.offsetTop + hud.offsetHeight + 8);
-    place();
-    const ro = new ResizeObserver(place);
-    ro.observe(hud);
-    return () => ro.disconnect();
-  }, [shown]);
-  if (!shown) return null;
+  if (!list.length) return null;
   return (
-    <ul ref={ref} className="notices" style={top === undefined ? undefined : { top, maxHeight: `calc(100% - ${top + 14}px)` }} aria-live="polite">
+    <ul className="notices" aria-live="polite">
       {list.map((n) => (
         <li key={n.id}>
           <span>{n.text}</span>
