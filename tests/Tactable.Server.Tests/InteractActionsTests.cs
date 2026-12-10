@@ -519,6 +519,34 @@ public sealed class InteractActionsTests
         Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(helper));
     }
 
+    [Fact]
+    public void MissionCheckUsesCurrentTrackerThresholdAndKeepsProgress()
+    {
+        var delta = JsonSerializer.SerializeToElement(new { trackerId = "parts", multiplier = -1 });
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("repair", new("token", "controls"), null, null, new(["skill"], 4) { RequiredSuccessesDelta = delta }));
+        var board = room.Board;
+        board.Trackers.Add(new("parts", "配件", null, 1));
+        var request = new { figureId = board.Figures[0].Id, target = new { kind = "token", id = board.Tokens[0].Id } };
+
+        InteractInStory(room, request);
+        var first = Assert.Single(board.Rolls).Test!;
+        Assert.Equal(3, first.Required);
+        Assert.False(first.Passed);
+
+        var partsIndex = board.Trackers.FindIndex(tracker => tracker.Id == "parts");
+        board.Trackers[partsIndex] = board.Trackers[partsIndex] with { Value = 2 };
+        InteractInStory(room, request, seq: 2);
+        var second = board.Rolls[^1].Test!;
+        Assert.Equal(2, second.Required);
+        Assert.Equal(2, second.Total);
+        Assert.True(second.Passed);
+
+        board.Trackers[partsIndex] = board.Trackers[partsIndex] with { Value = 5 };
+        InteractInStory(room, request, seq: 3);
+        Assert.Equal(1, board.Rolls[^1].Test!.Required);
+    }
+
     private static void InteractInStory(RoomState room, object payload, int seq = 1)
     {
         var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, seq), new(), new("互动批次"));

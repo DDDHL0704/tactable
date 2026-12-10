@@ -121,6 +121,8 @@ public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, stri
 public sealed record StoryInteractionNearby(int Distance, StoryInteractionFigure Figure);
 public sealed record StoryInteractionCheck(string[]? Attributes, int RequiredSuccesses)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement RequiredSuccessesDelta { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, StoryTokenCheck>? ByTokenDef { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
