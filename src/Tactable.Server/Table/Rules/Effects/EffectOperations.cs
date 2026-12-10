@@ -222,7 +222,7 @@ internal sealed partial class EffectExecution
 
     private void RecordOutput(string type, Dictionary<string, JsonElement> arguments)
     {
-        rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId));
+        rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat));
         state.Changed = true;
     }
 
