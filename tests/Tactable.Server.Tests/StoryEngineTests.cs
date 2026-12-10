@@ -294,9 +294,11 @@ public sealed class StoryEngineTests
         Assert.False(rejected.Ok);
         await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
         var pending = await hero.Apply(new { type = "activation.end" }, token);
-        Assert.Equal("action.inserted", pending.Action.Choice!.Kind);
+        Assert.Equal("p1", pending.Action.WaitingFor);
+        Assert.Null(pending.Action.Choice!.Kind);
         var guardView = await guard.View(view => view.Seq == pending.Seq, token);
         var choice = guardView.Action.Choice!;
+        Assert.Equal("action.inserted", choice.Kind);
         var option = choice.Options!.First(item => item.Id.StartsWith("cell:"));
         var resolved = await guard.Apply(new { type = "choice.resolve", choiceId = choice.Id,
             optionId = option.Id, seq = guardView.Seq, requestId = "patrol-response" }, token);
