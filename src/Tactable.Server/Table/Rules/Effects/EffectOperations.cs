@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
@@ -41,7 +42,7 @@ internal sealed partial class EffectExecution
         ["cleave"] = effect => effect.AreaDamageOutput(),
         ["blast"] = effect => effect.AreaDamageOutput(),
         ["addDie"] = effect => effect.AttackOutput(),
-        ["removeDie"] = effect => effect.AttackOutput(),
+        ["removeDie"] = effect => effect.RemoveAttackDice(),
         ["rerollDie"] = effect => effect.AttackOutput(),
         ["replaceDie"] = effect => effect.AttackOutput(),
         ["addSurge"] = effect => effect.AttackOutput(),
@@ -167,6 +168,47 @@ internal sealed partial class EffectExecution
             if (arguments.ContainsKey(key))
                 arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue : key == "count" ? 1 : 0));
         RecordOutput(operation.Type, arguments);
+    }
+
+    private string[] PreviewAttackDicePool(string pool) =>
+        BoardActions.PreviewAttackDicePool(rules, state.Window.AttackId, pool);
+
+    private void RemoveAttackDice()
+    {
+        if (ArgText("choose") is not { } mode)
+        {
+            AttackOutput();
+            return;
+        }
+
+        var pool = ArgText("pool")!;
+        var selector = ArgText("selector");
+        var candidates = PreviewAttackDicePool(pool)
+            .Select((die, index) => (Die: die, Index: index))
+            .Where(item => selector is null || item.Die == selector).ToList();
+        List<string> selected = [];
+        var count = Number("count", 1);
+        var poolName = pool == "attack" ? "攻击" : "防御";
+        while (selected.Count < count && candidates.Count > 0)
+        {
+            var options = candidates.Select(item =>
+            {
+                var die = rules.Room.Package.Dice.Single(definition => definition.Id == item.Die);
+                return new ChoiceOptionView(item.Index.ToString(CultureInfo.InvariantCulture),
+                    $"第 {item.Index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}");
+            }).ToArray();
+            var choice = Pick($"removeDie.{selected.Count}", options, $"请选择要移除的{poolName}骰",
+                always: true, optional: mode == "optional");
+            if (rules.IsPaused)
+                return;
+            if (choice is null)
+                break;
+            var index = Array.FindIndex(options, option => option.Id == choice);
+            selected.Add(candidates[index].Die);
+            candidates.RemoveAt(index);
+        }
+        foreach (var die in selected)
+            Output("removeDie", ("pool", pool), ("count", 1), ("selector", die));
     }
 
     private void InsertAction()
