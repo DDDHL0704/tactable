@@ -342,6 +342,8 @@ internal static class PreparationRules
 
     public static Campaign Undo(Campaign campaign, string seat)
     {
+        if (campaign.ActiveRoomId is not null)
+            throw Conflict("战役已有进行中的任务房间");
         var prep = campaign.Preparation!;
         var round = prep.Round;
         if (round?.CurrentSeat != seat)
