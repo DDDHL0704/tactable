@@ -23,6 +23,14 @@ export type MapViewProps = {
   reach: ReachCell[] | null;
   /** 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。 */
   marks?: { x: number; y: number; key: string; hot?: boolean }[];
+  /** 逐枚放置时已经选好的格子（#251），按选取顺序写序号。只画不接点击。 */
+  picked?: { x: number; y: number; n: number }[];
+  /**
+   * 大型棋子能一步转向的落点（#252）：每个画一圈转向后的底座虚线，(cx, cy) 处一个转向钮（格为单位），点钮调 onRotate(key)。
+   * 几个落点的底座会叠在一起，所以只有钮能点，鼠标停在钮上时那圈底座加亮。
+   */
+  rotations?: { key: string; x: number; y: number; w: number; h: number; cx: number; cy: number }[];
+  onRotate?: (key: string) => void;
   /** 刚被击败的棋子：在它原来的格子上画一会儿红叉和名字（只画，不接点击）。 */
   fallen?: { key: string; x: number; y: number; w: number; h: number; label: string }[];
   losLines: [number, number, number, number][] | null;
@@ -54,7 +62,7 @@ export type MapViewProps = {
 export type MapHint = { key: string; text: string; cells?: [number, number][]; edgeId?: string };
 
 type Drag =
-  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; door?: string }
+  | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; door?: string; rotate?: string }
   | {
       kind: "figure" | "token";
       id: string;
@@ -203,11 +211,12 @@ export function MapView(props: MapViewProps) {
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    const target = (e.target as Element).closest("[data-figure],[data-token],[data-door]");
+    const target = (e.target as Element).closest("[data-figure],[data-token],[data-door],[data-rotate]");
     const figureId = target?.getAttribute("data-figure");
     const tokenId = target?.getAttribute("data-token");
     // 按在门上也先当平移：拖开了照常平移，没拖动松手才算点门。
     const door = target?.getAttribute("data-door") ?? undefined;
+    const rotate = target?.getAttribute("data-rotate") ?? undefined;
     if (figureId) {
       // 只给单格棋子记路线：大棋子按哪一格算步子说不清，照旧只交落点。
       const f = figureId === props.routeFigureId ? props.figures.find((g) => g.id === figureId) : undefined;
@@ -215,7 +224,7 @@ export function MapView(props: MapViewProps) {
       drag.current = { kind: "figure", id: figureId, startX: e.clientX, startY: e.clientY, moved: false, cell: null, ...(from ? { from, route: [], firm: new Set<string>() } : {}) };
     }
     else if (tokenId) drag.current = { kind: "token", id: tokenId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
-    else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, door };
+    else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, door, rotate };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
 
@@ -252,6 +261,7 @@ export function MapView(props: MapViewProps) {
     if (d.kind === "pan") {
       if (d.moved) return;
       if (d.door && props.onDoorClick) return props.onDoorClick(d.door);
+      if (d.rotate && props.onRotate) return props.onRotate(d.rotate);
       const cell = cellAt(e.clientX, e.clientY);
       if (cell) props.onCellClick(cell[0], cell[1], mods);
       else props.onSelectFigure(null, mods);
@@ -353,6 +363,34 @@ export function MapView(props: MapViewProps) {
             <g className="choice-marks" pointerEvents="none">
               {props.marks.map((m) => (
                 <rect key={m.key} className={m.hot ? "choice-mark hot" : "choice-mark"} x={m.x * CELL + 2} y={m.y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} />
+              ))}
+            </g>
+          )}
+          {props.picked && (
+            <g className="picked-marks" pointerEvents="none">
+              {props.picked.map((p) => (
+                <g key={`${p.x},${p.y}`} transform={`translate(${p.x * CELL} ${p.y * CELL})`}>
+                  <rect x={3} y={3} width={CELL - 6} height={CELL - 6} rx={4} />
+                  <text x={CELL / 2} y={CELL / 2}>
+                    {p.n}
+                  </text>
+                </g>
+              ))}
+            </g>
+          )}
+          {props.rotations && props.onRotate && (
+            <g className="rotate-marks">
+              {props.rotations.map((r) => (
+                <g key={r.key} className="rotate-mark" data-rotate={r.key}>
+                  <rect className="rotate-foot" x={r.x * CELL + 3} y={r.y * CELL + 3} width={r.w * CELL - 6} height={r.h * CELL - 6} rx={6} pointerEvents="none" />
+                  <g className="rotate-knob" transform={`translate(${r.cx * CELL} ${r.cy * CELL})`}>
+                    <title>转向到这里（花 1 点移动）</title>
+                    <circle r={13} />
+                    {/* 顺时针的弯箭头 */}
+                    <path d="M 2.75 -4.76 A 5.5 5.5 0 1 1 -2.75 -4.76" />
+                    <polygon points="-0.4,-6.4 -5.2,-6 -3,-2.1" />
+                  </g>
+                </g>
               ))}
             </g>
           )}
