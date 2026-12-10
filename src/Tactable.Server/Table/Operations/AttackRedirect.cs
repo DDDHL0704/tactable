@@ -27,7 +27,7 @@ internal sealed partial class BoardActions
                 && IsAttackFigure(figure) && FigureDamage.IsHero(room, board, figure)
                 && StoryVisibility.CanSeeFigure(board, figure.Id, seat)
                 && defenseGeometry.IsAdjacent(MeasureTarget.ForFigure(defender.Id), MeasureTarget.ForFigure(figure.Id)))
-            .Select(figure => AssessTarget(geometry, attacker, attack, new("figure", figure.Id)))
+            .Select(figure => AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: CurrentAttack.Weapon))
             .Where(candidate => candidate.Positions.Length > 0).ToArray();
         var options = candidates.SelectMany(candidate => candidate.Positions.Select(position =>
         {

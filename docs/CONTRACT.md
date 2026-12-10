@@ -159,6 +159,8 @@
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。关前整理和旧内容的处理见第 12 节。
+- 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。
+- 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
 - 标记物定义可加 `tokens[].edgeDeploymentSeat: "p1" | "p2"`。公开、正面且摆在地图外缘上的标记物可作该座位的启用部署点。外缘格须与地图外或通向地图外的空白格共边。移走、移除、翻面或拿起时随桌面更新。剧情 `activeDeployment: true` 和省略位置的状态阶段部署、增援会读取这些部署点。
@@ -395,7 +397,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `card.setExhausted` | `cardId, exhausted` | 横置 |
 | `card.exhaust` | `cardId, forTask?` | 耗用一张可用的牌。缺省横置，填 `forTask: true` 则本任务内保持耗用。这个操作不扣行动 |
 | `dice.roll` | `dice: [dieId], label?` | 自由掷骰 |
-| `attack.declare` | `attackerFigureId, target?: {kind, id}` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标 |
+| `attack.declare` | `attackerFigureId, target?: {kind, id}, weaponCardId?` | 自动攻击。目标可以是敌方棋子、可攻击标记物或关着的可攻击门。省略目标时由服务器列出合法目标 |
 | `attack.roll` | `attackerFigureId, targetFigureId, attackDice, defenseDice` | 攻防同时掷，附带当时的测量结果 |
 | `roll.reroll` | `rollId, dieIndex` | 重掷一颗 |
 | `roll.addDice` | `rollId, dice, pool` | 加骰（立即掷出） |
@@ -452,7 +454,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `attack.declare` 由当前激活的棋子使用。宣告成功扣 1 个攻击行动。非英雄每枚棋子每次激活只能花 1 个行动攻击。激活中的 `attack.declare` 和手动 `attack.roll` 共用这个额度。英雄有剩余行动时可以再次攻击。效果给的额外攻击按效果规则处理。目标省略时，只有一个合法目标就直接选择，有多个就发出待选。大型棋子的合法占格有多个时，攻击者选一格。距离和视线都以指定格计算。
 
-攻击骰取自攻击者当前面的定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
+战役英雄用场上的武器时，按牌实例选定本次攻击的类型、骰池和涌动能力。普通攻击的 `action.available[].weapons` 给出 `{cardId, label, targetIds}`，原 `targetIds` 汇总各武器的合法目标。`attack.declare.weaponCardId` 填房间牌实例编号。省略时，服务器自动使用唯一可攻击该目标的武器，有多个合法选项则先发 `attack.weapon` 待选。待选的选项编号就是武器牌实例编号。自动掷骰的 `weaponCardId` 记录所选实例。
+
+插入攻击也可选武器。临时攻击和任务攻击覆盖优先。没有配置可用武器时沿用单位当前面或任务覆盖。武器牌在攻击时只对本次使用的武器生效。改装只在攻击者使用已装配的武器时生效。效果可以读取 `attack.weaponCardId` 和 `attack.weaponOwnedCardId`，分别取得房间牌实例和存档持有实例。合法目标检查也可读取这两个字段。
+
+攻击骰取自本次使用的武器或攻击定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
 
 精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆破或顺劈时，各自加总。爆破按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。状态、爆破或顺劈要求主目标至少承受 1 点伤害。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。
 
@@ -1223,6 +1229,7 @@ type ItemCategory = "armor" | "weapon" | "equipment";
 type MissionLoadout = {
   transfers: { ownedCardId: string; heroId: string }[];
   leftBehindCardIds: string[];
+  weaponAttachments?: { modificationOwnedCardId: string; weaponOwnedCardId: string }[];
 };
 type MissionLoadoutView = {
   items: { ownedCardId: string; itemCategory?: ItemCategory; transferable: boolean }[];
@@ -1231,7 +1238,9 @@ type MissionLoadoutView = {
 };
 ```
 
-- `PUT /api/campaigns/{id}/preparation/loadout` 由已入席的 `p2` 提交 `{version, transfers?, leftBehindCardIds?}`，成功返回最新存档。两组列表均替换前次方案，省略视为空。按全部转交后的持有人校验携带数量，允许互换。同一张持有实例在各列表中分别最多出现一次。发送空方案可取消已经保存的方案，仍需满足携带上限。英雄方的持有卡发生买卖或修正时，服务器移除旧方案。
+- `PUT /api/campaigns/{id}/preparation/loadout` 由已入席的 `p2` 提交 `{version, transfers?, leftBehindCardIds?, weaponAttachments?}`，成功返回最新存档。两组列表均替换前次方案，省略视为空。按全部转交后的持有人校验携带数量，允许互换。同一张持有实例在各列表中分别最多出现一次。发送空方案可取消已经保存的方案，仍需满足携带上限。英雄方的持有卡发生买卖或修正时，服务器移除旧方案。
+- `weaponAttachments` 是本次拟保留的完整改装列表。省略时沿用仍然有效的已装配组合，空数组卸下全部改装。保存方案和开房时，按转交后的持有者校验双方归属、近战或远程类型、槽位和重复特性。
+- 开房成功时，`ownedCards[].attachedToOwnedCardId` 记录已装配的武器持有实例。房间的可见改装牌也提供该字段，可用它匹配武器牌的 `ownedCardId`。武器留在存档时，其改装也随之留在存档。改装留在存档时，本关只带武器。有效的装配关系会保留到下一关，英雄可在下次开房前重新整理。买卖或转交使组合失效时，开房会清掉该关系。依据《规则参考手册》第 16 页。
 - 方案随存档保存供刷新读取。开房成功时在同一事务更新持有者并清除方案。首次转交时用 `ownedCards[].acquiredForHeroId` 记录最初持有的英雄，供职业组检查重复购买。留在存档里的牌本关不上桌，也不应用开局加成。下一次开房可以重新选择。放弃房间保留已经生效的转交。
 
 #### 补给箱和补给牌

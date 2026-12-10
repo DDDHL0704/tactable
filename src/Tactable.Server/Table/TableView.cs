@@ -70,7 +70,11 @@ public sealed record ActionOptionView(
     public Dictionary<string, string>? TargetLabels { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[][]? RotationOptions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackWeaponOption[]? Weapons { get; init; }
 }
+public sealed record AttackWeaponOption(string CardId, string Label, string[] TargetIds);
 public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
@@ -148,6 +152,8 @@ public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhaus
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OwnedCardId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AttachedToOwnedCardId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SecretOwner { get; init; }
 

@@ -6,6 +6,7 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
+internal sealed record AttackWeapon(string CardId, string OwnedCardId, string Label, CardWeaponDef Profile);
 internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance);
 internal sealed record AttackCandidate(AttackTarget Target, string Label, AttackPosition[] Positions, string? Reason);
 
@@ -39,29 +40,59 @@ internal sealed partial class BoardActions
                     && tracker.Owner is null && tracker.Value == rule.Tracker.Value)));
 
     private AttackDef CurrentAttackDefinition(FigureView attacker) =>
-        CurrentAttack.EffectAttack ?? CurrentAttack.AttackOverride?.Attack ?? AttackFace(attacker).Attack;
+        CurrentAttack.EffectAttack ?? CurrentAttack.AttackOverride?.Attack
+        ?? CurrentAttack.Weapon?.Profile.Attack ?? AttackFace(attacker).Attack;
 
     internal string AttackLabel(FigureView attacker) => ScenarioAttack(attacker)?.Unarmed == true ? "徒手攻击" : "攻击";
 
-    internal string[] AttackTargetIds(FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null)
+    private IEnumerable<AttackWeapon> CarriedWeapons(FigureView attacker)
+    {
+        var group = board.Groups.Find(item => item.Id == attacker.GroupId);
+        var heroId = group?.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(attacker.GroupId);
+        if (heroId is null || !FigureDamage.IsHero(room, board, attacker))
+            yield break;
+        var zone = board.Zones.Find(item => item.Id == $"p2-hero-{heroId}" && !item.Disabled);
+        if (zone is null)
+            yield break;
+
+        foreach (var card in zone.Cards)
+        {
+            if (!card.FaceUp || card.Disabled || card.OwnedCardId is not { } ownedId)
+                continue;
+            var definition = room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+            if (definition?.Weapon is { } profile)
+                yield return new(card.Id, ownedId, ContentName.Display(definition.Name, definition.NameZh), profile);
+        }
+    }
+
+    internal (string[] Targets, AttackWeaponOption[]? Weapons) AttackOptions(
+        FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null)
     {
         if (!IsAttackFigure(attacker))
-            return [];
+            return ([], null);
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var profile = ScenarioAttack(attacker);
-        var attack = effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack;
-        return AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true)
-            .Where(candidate => candidate.Positions.Length > 0 && (required is null || candidate.Target == required))
-            .Select(candidate => candidate.Target.Id).ToArray();
+        var weapons = effectAttack is null && profile is null
+            ? CarriedWeapons(attacker).Select(weapon => new AttackWeaponOption(weapon.CardId, weapon.Label,
+                Targets(weapon.Profile.Attack, weapon))).ToArray()
+            : [];
+        return weapons.Length > 0
+            ? (weapons.SelectMany(weapon => weapon.TargetIds).Distinct().ToArray(), weapons)
+            : (Targets(effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack), null);
+
+        string[] Targets(AttackDef attack, AttackWeapon? weapon = null) =>
+            AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon)
+                .Where(candidate => candidate.Positions.Length > 0 && (required is null || candidate.Target == required))
+                .Select(candidate => candidate.Target.Id).ToArray();
     }
 
     private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target,
-        bool figuresOnly = false)
+        bool figuresOnly = false, AttackWeapon? weapon = null)
     {
         if (figuresOnly && target.Kind != "figure")
             return new(target, string.Empty, [], "徒手攻击只能指定敌对棋子");
         var candidate = AssessGeometry(geometry, attacker, attack, target);
-        return candidate.Positions.Length > 0 && EffectRuntime.BlocksAttackTarget(room, board, geometry, attacker, attack.Type, candidate)
+        return candidate.Positions.Length > 0 && EffectRuntime.BlocksAttackTarget(room, board, geometry, attacker, attack.Type, candidate, weapon)
             ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
             : candidate;
     }
@@ -116,12 +147,12 @@ internal sealed partial class BoardActions
     }
 
     private IEnumerable<AttackCandidate> AvailableAttackTargets(BoardGeometry geometry, FigureView attacker,
-        AttackDef attack, AttackTarget? excluded = null, bool figuresOnly = false)
+        AttackDef attack, AttackTarget? excluded = null, bool figuresOnly = false, AttackWeapon? weapon = null)
     {
         foreach (var figure in board.Figures)
             if (figure.Owner != attacker.Owner && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
-                yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id));
+                yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon);
 
         if (figuresOnly)
             yield break;
@@ -129,13 +160,13 @@ internal sealed partial class BoardActions
         foreach (var token in board.Tokens)
             if (token.Health.HasValue && (excluded?.Kind != "token" || token.Id != excluded.Id)
                 && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, seat)))
-                yield return AssessTarget(geometry, attacker, attack, new("token", token.Id));
+                yield return AssessTarget(geometry, attacker, attack, new("token", token.Id), weapon: weapon);
 
         var doors = DoorObjects.Groups(room, board);
         foreach (var (id, state) in board.DoorObjects)
             if (state.Health.HasValue && (excluded?.Kind != "door" || id != excluded.Id)
                 && DoorObjects.Find(board, doors, id) is { } door && !DoorObjects.IsOpen(board, door))
-                yield return AssessTarget(geometry, attacker, attack, new("door", id));
+                yield return AssessTarget(geometry, attacker, attack, new("door", id), weapon: weapon);
     }
 
     private IEnumerable<Cell> AttackCells(FigureView figure)

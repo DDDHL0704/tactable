@@ -7,7 +7,7 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal static partial class EffectRuntime
 {
     internal static bool BlocksAttackTarget(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView attacker, string weaponType, AttackCandidate candidate)
+        FigureView attacker, string weaponType, AttackCandidate candidate, AttackWeapon? weapon)
     {
         if (room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.AttackTargetCheck)
             && (effect.Source.Kind == "unit" && effect.Source.Ref == attacker.UnitDefId
@@ -21,7 +21,8 @@ internal static partial class EffectRuntime
             : candidate.Positions.Min(position => position.Distance);
         var window = new EffectWindow(attacker.Owner, attacker.Id, Values: Fields(
             ("attack.attacker", attacker.Id), ("attack.target", target.Id), ("attack.targetKind", target.Kind),
-            ("attack.seat", attacker.Owner), ("attack.weaponType", weaponType), ("attack.distance", distance)));
+            ("attack.seat", attacker.Owner), ("attack.weaponType", weaponType), ("attack.distance", distance),
+            ("attack.weaponCardId", weapon?.CardId), ("attack.weaponOwnedCardId", weapon?.OwnedCardId)));
         var trigger = new RuleTrigger(RuleTiming.AttackTargetCheck, target.Id,
             JsonSerializer.SerializeToElement(window, Database.Json), attacker.Owner);
         var rules = new RuleBatchContext(room, board, attacker.Owner, null, ProjectedHooks,

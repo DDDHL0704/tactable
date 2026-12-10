@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Tactable.Server.Table;
 using PreparationGame = Tactable.Server.Tests.CampaignAgendaTests.PreparationGame;
 
 namespace Tactable.Server.Tests;
@@ -154,6 +155,165 @@ public sealed class CampaignLoadoutTests
         var cards = table.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards;
         Assert.Contains(cards, card => card.OwnedCardId == id);
         Assert.Equal(4, cards.Count(card => card.DefId == "shop-item"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SelectedWeaponControlsDiceSurgesAndCardEffects(bool chooseRifle)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: ConfigureWeapons);
+        var campaign = await JoinHeroes(game);
+        var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var staff = (string)Owned(campaign, "guide-start", "guide")["id"]!;
+        var sight = (string)Owned(campaign, "reward", "scout")["id"]!;
+        var otherSight = (string)Owned(campaign, "reward", "guide")["id"]!;
+        var transfers = new[] { new { ownedCardId = staff, heroId = "scout" } };
+
+        using var otherHero = await Save(game, new
+        {
+            transfers, weaponAttachments = new[] { new { modificationOwnedCardId = otherSight, weaponOwnedCardId = rifle } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, otherHero.StatusCode);
+        using var incompatible = await Save(game, new
+        {
+            transfers, weaponAttachments = new[] { new { modificationOwnedCardId = sight, weaponOwnedCardId = staff } }
+        });
+        Assert.Equal(HttpStatusCode.Conflict, incompatible.StatusCode);
+        using var saved = await Save(game, new
+        {
+            transfers, weaponAttachments = new[] { new { modificationOwnedCardId = sight, weaponOwnedCardId = rifle } }
+        });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(game.Token));
+        game.Version++;
+
+        var room = await game.Open("first", game.HeroHttp);
+        var persisted = await game.Read(game.HeroHttp);
+        Assert.Equal(rifle, (string?)Owned(persisted, "reward", "scout")["attachedToOwnedCardId"]);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var cards = table.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards;
+        var rifleCard = Assert.Single(cards, card => card.OwnedCardId == rifle);
+        var staffCard = Assert.Single(cards, card => card.OwnedCardId == staff);
+        Assert.Equal(rifle, Assert.Single(cards, card => card.OwnedCardId == sight).AttachedToOwnedCardId);
+
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var guard = table.Figures.First(figure => figure.Owner == "p1");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
+        table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+
+        var attack = Assert.Single(table.Action.Available, option => option.Type == "attack");
+        Assert.Equal(2, attack.Weapons!.Length);
+        Assert.All(attack.Weapons, option => Assert.Contains(guard.Id, option.TargetIds));
+        var target = new { kind = "figure", id = guard.Id };
+        var rejected = await hero.Do(new
+        {
+            type = "attack.declare", attackerFigureId = scout.Id, target, weaponCardId = "wrong-card"
+        }, game.Token);
+        Assert.False(rejected.Ok);
+
+        if (chooseRifle)
+        {
+            table = await hero.Apply(new { type = "attack.declare", attackerFigureId = scout.Id, target }, game.Token);
+            Assert.Equal("attack.weapon", table.Action.Choice?.Kind);
+            Assert.Equal(new[] { rifleCard.Id, staffCard.Id }.Order(),
+                table.Action.Choice!.Options!.Select(option => option.Id).Order());
+            table = await Resolve(table, rifleCard.Id);
+        }
+        else
+            table = await hero.Apply(new
+            {
+                type = "attack.declare", attackerFigureId = scout.Id, target, weaponCardId = staffCard.Id
+            }, game.Token);
+
+        Assert.Equal("surge", table.Action.Choice?.Kind);
+        Assert.Contains(table.Action.Choice!.Options!, option =>
+            option.Label.Contains(chooseRifle ? "定点射击" : "精准挥击"));
+        var roll = Assert.Single(table.Rolls);
+        Assert.Equal(chooseRifle ? rifleCard.Id : staffCard.Id, roll.WeaponCardId);
+        Assert.Equal(chooseRifle ? "aim" : "strike", Assert.Single(roll.Dice, die => die.Pool == "attack").DieId);
+        Assert.Equal(chooseRifle ? 3 : 4, roll.Modifiers.Damage);
+        table = await Resolve(table, "finish");
+        Assert.True(Assert.Single(table.Rolls).Applied);
+        Assert.Equal(1, table.Action.ActionsLeft);
+
+        Task<TableView> Resolve(TableView current, string optionId) => hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = current.Action.Choice!.Id, optionId, current.Seq, requestId = Guid.NewGuid()
+        }, game.Token);
+    }
+
+    [Theory]
+    [InlineData(1, "改装槽已满")]
+    [InlineData(2, "特性相同")]
+    public async Task RejectsExcessSlotsAndDuplicateTraits(int slots, string reason)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            Card(package, "hero-start")["weapon"]!["modificationSlots"] = slots;
+            Card(package, "hero-advance")["modification"] = Card(package, "reward")["modification"]!.DeepClone();
+            package["storybooks"]![0]!["preparation"]!["decks"]![1]!["startingCardIds"]!
+                .AsArray().Add("hero-advance");
+        });
+        var campaign = await JoinHeroes(game);
+        var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var sight = (string)Owned(campaign, "reward", "scout")["id"]!;
+        var spare = (string)Owned(campaign, "hero-advance", "scout")["id"]!;
+        using var rejected = await Save(game, new
+        {
+            weaponAttachments = new[]
+            {
+                new { modificationOwnedCardId = sight, weaponOwnedCardId = rifle },
+                new { modificationOwnedCardId = spare, weaponOwnedCardId = rifle }
+            }
+        });
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        var error = await rejected.Content.ReadFromJsonAsync<JsonObject>(game.Token);
+        Assert.Contains(reason, (string?)error!["error"]);
+    }
+
+    private static void ConfigureWeapons(JsonObject package)
+    {
+        Card(package, "hero-start")["itemCategory"] = "weapon";
+        Card(package, "hero-start")["weapon"] = JsonNode.Parse("""
+            {"attack":{"type":"ranged","dice":["aim"]},"surges":[{"cost":1,"damage":2,"textZh":"定点射击"}],"modificationSlots":1}
+            """);
+        Card(package, "guide-start")["itemCategory"] = "weapon";
+        Card(package, "guide-start")["weapon"] = JsonNode.Parse("""
+            {"attack":{"type":"melee","dice":["strike"]},"surges":[{"cost":1,"damage":1,"textZh":"精准挥击"}]}
+            """);
+        Card(package, "reward")["modification"] = JsonNode.Parse("""{"weaponType":"ranged","traits":["sight"]}""");
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"]![0]!["reserve"] = false;
+        foreach (var die in package["dice"]!.AsArray())
+        {
+            var surge = (string?)die!["pool"] == "attack" ? 1 : 0;
+            die["faces"] = new JsonArray(Enumerable.Range(0, 6)
+                .Select(_ => (JsonNode)new JsonObject { ["accuracy"] = 3, ["surge"] = surge }).ToArray());
+        }
+        var effects = package["effects"]!.AsArray();
+        foreach (var (source, damage) in new[] { ("hero-start", 1), ("reward", 2), ("guide-start", 4) })
+            effects.Add(new JsonObject
+            {
+                ["id"] = source + "-attack",
+                ["schemaVersion"] = 1,
+                ["source"] = new JsonObject { ["kind"] = "card", ["ref"] = source },
+                ["mode"] = "triggered",
+                ["timing"] = new JsonArray("attack.roll"),
+                ["operations"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "modifyRoll", ["roll"] = "current", ["field"] = "damage", ["delta"] = damage
+                })
+            });
     }
 
     private static JsonNode Card(JsonObject package, string id) =>

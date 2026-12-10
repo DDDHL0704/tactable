@@ -147,6 +147,7 @@ internal static class CampaignCards
         new(RoomState.NewId(), card.CardDefId, !secret, false)
         {
             OwnedCardId = card.Id,
+            AttachedToOwnedCardId = card.AttachedToOwnedCardId,
             HeroId = card.HeroId,
             SecretOwner = secret ? card.Seat : null
         };

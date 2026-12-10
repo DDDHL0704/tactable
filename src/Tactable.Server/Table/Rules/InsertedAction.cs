@@ -23,7 +23,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var options = new List<ChoiceOptionView>();
         if (ActionKind != "move" && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
             && new BoardActions(rules.Room, rules.Board, figure.Owner, default)
-                .AttackTargetIds(figure, Target, Attack).Length > 0)
+                .AttackOptions(figure, Target, Attack).Targets.Length > 0)
             options.Add(new("attack", "攻击"));
         options.AddRange(Reach(rules, figure).Select(move =>
             new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}")));
