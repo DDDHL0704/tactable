@@ -328,6 +328,146 @@ public sealed class CampaignPreparationTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForcedQueueFinishesBeforeTheOriginalPreparation(bool legacyRound)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var officerHttp = app.CreateClient();
+        using var heroHttp = app.CreateClient();
+        await using var officer = new TableSession(app);
+        await using var hero = new TableSession(app);
+        officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        heroHttp.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
+        var package = await PreparationPackage(officerHttp);
+        var book = package["storybooks"]![0]!;
+        foreach (var missionId in new[] { "forced-a", "forced-b", "last-forced" })
+            book["missions"]!.AsArray().Add(new JsonObject { ["id"] = missionId, ["scenarioId"] = "supplies", ["kind"] = "forced" });
+        var steps = book["flow"]!["steps"]!.AsArray();
+        steps[0]!["byResult"] = JsonNode.Parse("""{"done":{"next":"last","forced":["forced-a","forced-b"]}}""");
+        steps[1]!["byResult"] = JsonNode.Parse("""
+            {"done":{"campaignWinner":"p2","forced":["last-forced"],"epilogue":{"text":"补给已送达"}}}
+            """);
+        package["scenarios"]![0]!["script"]!["results"]![0]!.AsObject().Remove("rewards");
+        using var imported = await StoryDataTests.Import(officerHttp, package);
+        imported.EnsureSuccessStatusCode();
+
+        var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+        using var created = await officerHttp.PostAsJsonAsync("/api/campaigns", new
+        {
+            name = "补给路线", packageId = "story-test", storybookId = "depot", seat = "p1",
+            sides = new { p1 = side, p2 = side }, heroes = StoryDataTests.Heroes()
+        }, token);
+        created.EnsureSuccessStatusCode();
+        var id = (string)(await created.Content.ReadFromJsonAsync<JsonObject>(token))!["id"]!;
+        var path = $"/api/campaigns/{id}";
+        using var setup = await officerHttp.PostAsJsonAsync($"{path}/preparation/setup",
+            new { version = 0, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } }, token);
+        setup.EnsureSuccessStatusCode();
+        await Settle(await Start("first"));
+
+        if (legacyRound)
+        {
+            // 模拟旧服务器提前发牌，且英雄方已经确认过本轮整备。
+            await using var connection = new SqliteConnection($"Data Source={Path.Combine(app.DataPath, "tactable.db")}");
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE campaigns SET document = json_set(json_remove(document, '$.story.deferredPreparation'),
+                    '$.preparation.agendaPool', json('[]'), '$.preparation.round', json($round)) WHERE id = $id
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$round", """
+                {"shopOffers":[{"tier":"1","cardDefIds":["shop-item"]}],"agendaOffers":["secret-agenda"],"finished":["p2"]}
+                """);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+        }
+
+        AssertQueue(await Load(officerHttp), "forced-a", "forced-b");
+        using (var denied = await heroHttp.PostAsJsonAsync($"{path}/preparation/finish", new { version = (int)(await Load(officerHttp))["version"]! }, token))
+            Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+        var abandonedRoom = await Start("forced-a");
+        using (var archived = await officerHttp.PostAsync($"/api/rooms/{abandonedRoom}/archive", null, token))
+            archived.EnsureSuccessStatusCode();
+        AssertQueue(await Load(officerHttp), "forced-a", "forced-b");
+        await Settle(await Start("forced-a"));
+
+        await using (var restarted = new TactableApp(app.DataPath))
+        {
+            using var client = restarted.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+            AssertQueue(await Load(client), "forced-b");
+        }
+
+        await Settle(await Start("forced-b"));
+        var preparation = await Load(officerHttp);
+        Assert.Null(preparation["story"]!["forcedQueue"]);
+        Assert.Equal("next", (string?)Assert.Single(preparation["story"]!["next"]!.AsArray()));
+        Assert.Equal(legacyRound ? "p1" : "p2", (string?)preparation["story"]!["waitingFor"]);
+        Assert.Equal("shop-item", (string?)Assert.Single(preparation["preparation"]!["shopOffers"]![0]!["cardDefIds"]!.AsArray()));
+        using (var blocked = await officerHttp.PostAsJsonAsync("/api/rooms",
+                   new { name = "终局", mode = "campaign", campaignId = id, missionId = "next" }, token))
+            Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        if (!legacyRound)
+        {
+            using var finishHero = await heroHttp.PostAsJsonAsync($"{path}/preparation/finish", new { version = (int)(await Load(officerHttp))["version"]! }, token);
+            finishHero.EnsureSuccessStatusCode();
+        }
+        var agenda = (await Load(officerHttp))["story"]!["choice"]!;
+        Assert.Contains(agenda["options"]!.AsArray(), option => (string?)option!["id"] == "agenda:secret-agenda");
+        using (var finishOfficer = await officerHttp.PostAsJsonAsync($"{path}/preparation/finish", new { version = (int)(await Load(officerHttp))["version"]! }, token))
+            finishOfficer.EnsureSuccessStatusCode();
+        Assert.Null((await Load(officerHttp))["preparation"]!["status"]);
+
+        await Settle(await Start("next"));
+        var pending = await Load(officerHttp);
+        AssertQueue(pending, "last-forced");
+        Assert.Null(pending["story"]!["campaignWinner"]);
+        Assert.Null(pending["story"]!["epilogue"]);
+        await Settle(await Start("last-forced"));
+        var finished = await Load(officerHttp);
+        Assert.Equal("epilogue", (string?)finished["story"]!["nextKind"]);
+        Assert.Equal("p2", (string?)finished["story"]!["campaignWinner"]);
+        Assert.Equal("补给已送达", (string?)finished["story"]!["epilogue"]!["text"]);
+        Assert.Null(finished["preparation"]!["status"]);
+
+        async Task<JsonObject> Load(HttpClient http) => (await http.GetFromJsonAsync<JsonObject>(path, token))!;
+
+        async Task<string> Start(string missionId)
+        {
+            using var response = await officerHttp.PostAsJsonAsync("/api/rooms",
+                new { name = "补给任务", mode = "campaign", campaignId = id, missionId }, token);
+            response.EnsureSuccessStatusCode();
+            return (string)(await response.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        }
+
+        async Task Settle(string roomId)
+        {
+            await using var officerAtTable = new TableSession(app, officer.PlayerId);
+            await using var heroAtTable = new TableSession(app, hero.PlayerId);
+            await officerAtTable.Connect(roomId, "指挥官", token);
+            var joined = await heroAtTable.Connect(roomId, "英雄", token);
+            if (joined.You is null)
+                Assert.True((await heroAtTable.Invoke<Table.TableResult>("TakeSeat", ["p2"], token)).Ok);
+            var ended = await officerAtTable.Apply(new { type = "story.end", resultId = "done" }, token);
+            await officerAtTable.Apply(new { type = "campaign.settle", sides = ended.Story!.Result!.RewardPreview!.Sides }, token);
+        }
+
+        static void AssertQueue(JsonObject campaign, params string[] queue)
+        {
+            var story = campaign["story"]!;
+            Assert.Equal(queue, story["forcedQueue"]!.AsArray().Select(mission => (string?)mission));
+            Assert.Equal(queue[0], (string?)Assert.Single(story["next"]!.AsArray()));
+            Assert.Null(story["waitingFor"]);
+            Assert.Null(story["choice"]);
+            Assert.Null(campaign["preparation"]!["status"]);
+            Assert.Null(campaign["preparation"]!["shopOffers"]);
+        }
+    }
+
     internal static async Task<JsonObject> PreparationPackage(HttpClient http)
     {
         var package = await StoryDataTests.StoryPackage(http);

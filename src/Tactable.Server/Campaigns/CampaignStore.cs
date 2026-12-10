@@ -331,8 +331,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             var resolution = room.Board.Story!.Resolution!;
             campaign = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview);
             after = campaign.Sides;
+            round = currentStory.DeferredPreparation;
             if (resolution.StepId is not null && resolution.NextStepId is not null && resolution.CampaignWinner is null)
                 round = currentStory.Step?.PreparationAfter;
+            if (round is null && currentStory.HasPriorityForcedMissions && preparation.Round is { } existingRound)
+                round = new(existingRound.ShopOffers.Select(offer => offer.Tier).ToArray());
             if (currentStory.Forced.FirstOrDefault()?.AgendaCardId is { } used)
                 campaign = campaign with { OwnedCards = campaign.OwnedCards.Where(card => card.Id != used).ToArray() };
             campaign = campaign with
@@ -358,7 +361,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             };
             if (story.StepId is null && resolved.NextStepId is not null)
                 story = story with { PendingWinner = null, PendingEpilogue = null };
-            story = story.Advance(resolved, campaign.Tasks, room.MissionId);
+            story = story.Advance(resolved, campaign.Tasks, room.MissionId) with
+            {
+                DeferredPreparation = resolved.Forced.Length > 0 ? round : null
+            };
         }
 
         if (settlement is not null && campaign.Preparation is { } prep)
@@ -375,7 +381,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             Sides = after,
             Tasks = [.. campaign.Tasks, task]
         };
-        if (round is not null)
+        if (round is not null && story is { Forced.Length: 0, Finished: false }
+            && campaign.Preparation?.Round is not { InProgress: true })
             campaign = PreparationRules.StartRound(campaign, round.ShopTiers);
         return (room with { CampaignVersion = Save(transaction, campaign).Version }, logs);
     }
