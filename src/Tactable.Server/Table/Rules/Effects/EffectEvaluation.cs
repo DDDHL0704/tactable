@@ -6,7 +6,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record EffectTarget(string Id, string Label, string Kind, string? Owner, MeasureTarget Point,
-    string[] Tags, FigureView? Figure = null);
+    string[] Tags, FigureView? Figure = null, Cell[]? Cells = null);
 
 internal sealed partial class EffectExecution
 {
@@ -21,7 +21,8 @@ internal sealed partial class EffectExecution
             "all" => expression.All!.All(Matches),
             "any" => expression.Any!.Any(Matches),
             "not" => !Matches(expression.Not),
-            "compare" or "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
+            "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
+            "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
             "tag" => FindTarget(Reference(expression.Ref) ?? Source.FigureId)?.Tags.Contains(expression.Tag!) == true,
             "phase" => expression.Phase == (Board.Story?.ResultId is not null ? "ended" : Board.Phase),
             "round" => Board.Round == expression.Round,
@@ -34,9 +35,12 @@ internal sealed partial class EffectExecution
         };
     }
 
+    private JsonElement ComparisonValue(JsonElement value) => value.ValueKind == JsonValueKind.Object
+        ? Value(EffectRuntime.Text(EffectRuntime.Field(value, "ref"))) : value;
+
     private static bool Compare(JsonElement actual, string comparison, JsonElement expected)
     {
-        if (actual.ValueKind == JsonValueKind.Undefined)
+        if (actual.ValueKind == JsonValueKind.Undefined || expected.ValueKind == JsonValueKind.Undefined)
             return false;
         if (comparison == "in")
             return expected.EnumerateArray().Any(item => Compare(actual, "eq", item));
@@ -120,9 +124,11 @@ internal sealed partial class EffectExecution
 
     private EffectTarget[] Candidates(TargetSpec spec, bool limit)
     {
-        var anchor = Anchor(spec.Anchor);
-        var geometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue
-            ? Geometry(anchor?.Figure) : null;
+        var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue;
+        var anchor = needsGeometry ? SpatialAnchor(spec.Anchor) : null;
+        if (needsGeometry && anchor is null)
+            return [];
+        var geometry = needsGeometry ? Geometry(anchor?.Figure) : null;
         var region = (CurrentStage()?.Regions ?? []).FirstOrDefault(item => item.Id == spec.Selector);
         var relation = spec.Relation ?? (spec.Kind is "self" or "ally" or "enemy" ? spec.Kind : "any");
         var pool = spec.Kind switch
@@ -138,6 +144,7 @@ internal sealed partial class EffectExecution
                 (spec.Seat is null || spec.Seat == item.Owner) &&
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
                     spec.ObjectKind == "figure" && item.Figure is not null ||
+                    spec.ObjectKind == "token" && item.Kind == "damageable" ||
                     spec.ObjectKind == "damageable" && item.Kind is "damageable" or "figure" or "hero") &&
                 (relation switch
                 {
@@ -150,11 +157,14 @@ internal sealed partial class EffectExecution
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
                 (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
-                (spec.LineOfSight is not { } los || anchor is not null && geometry!.Measure(anchor.Point, item.Point).Los == los))
+                (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item) == los))
             .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
 
-        int? Distance(EffectTarget target) => anchor is null ? null : geometry!.Distance(anchor.Point, target.Point);
+        int? Distance(EffectTarget target) =>
+            (from origin in Points(anchor!)
+             from destination in Points(target)
+             select geometry!.Distance(origin, destination)).Min();
     }
 
     private static bool Covers(EffectTarget item, int[] cell) => item.Figure is { } figure
@@ -169,6 +179,10 @@ internal sealed partial class EffectExecution
 
     private IEnumerable<EffectTarget> ContextTargets(string? key)
     {
+        if (key?.StartsWith("mission.group.", StringComparison.Ordinal) == true
+            && Board.Story?.Groups.GetValueOrDefault(key["mission.group.".Length..]) is { } group)
+            return BoardTargets("figure").Where(item => item.Figure?.GroupId == group);
+
         var value = Value(key);
         if (value.ValueKind != JsonValueKind.Array)
             return Single(Reference(key));
@@ -181,7 +195,8 @@ internal sealed partial class EffectExecution
             return null;
         if (TryCell(id, out var cell) && PackageValidation.IsPlayableCell(Board.Map, cell.X, cell.Y))
             return Space(cell.X, cell.Y);
-        var target = BoardTargets("damageable").FirstOrDefault(item => item.Id == id);
+        var target = BoardTargets("damageable").FirstOrDefault(item => item.Id == id)
+            ?? SpatialObject(id);
         if (target is not null)
             return target;
         // 费用还未确认，待部署棋子没有落点。仅改价操作可引用它。
@@ -207,6 +222,13 @@ internal sealed partial class EffectExecution
             for (var x = 0; x < Board.Map.Width; x++)
                 if (PackageValidation.IsPlayableCell(Board.Map, x, y))
                     yield return Space(x, y);
+            yield break;
+        }
+
+        if (kind is "token" or "door")
+        {
+            foreach (var item in SpatialObjects(kind))
+                yield return item;
             yield break;
         }
 
