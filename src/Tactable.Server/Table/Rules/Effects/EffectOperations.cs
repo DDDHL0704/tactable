@@ -28,6 +28,7 @@ internal sealed partial class EffectExecution
         ["extraActivation"] = effect => effect.ExtraActivation(),
         ["deploy"] = effect => effect.Deploy(),
         ["returnGroup"] = effect => effect.ReturnGroup(),
+        ["setGroupController"] = effect => effect.SetGroupController(),
         ["exhaust"] = effect => effect.ExhaustCard(),
         ["discard"] = effect => effect.DiscardCard(),
         ["draw"] = effect => effect.Draw(),
