@@ -511,6 +511,59 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task AutomaticAttackRollsDefenseDieFromScriptedDoorLock()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["doors"] = JsonNode.Parse("""
+            [{"id":"north","edgeIds":["v:6,4"],"name":"北门"}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"lock","name":"锁上北门","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"锁门"},"actions":[
+                {"type":"door.set","doorId":"north","state":"closed"},
+                {"type":"object.set","target":{"kind":"door","doorId":"north"},"locked":true,
+                 "attackable":{"health":8,"attackerSeats":["p2"],"defense":{"dice":["guard"]}}}
+              ]}]
+            """);
+        var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
+        var dice = package["dice"]!.AsArray();
+        SetFaces(dice.Single(die => (string?)die!["id"] == "strike")!, damage: 4, accuracy: 8);
+        SetFaces(dice.Single(die => (string?)die!["id"] == "guard")!, block: 2);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "运输队", token);
+        Assert.Null(Assert.Single(view.Story!.Doors).Health);
+        await commander.Join(roomId, "巡逻队", "p1", token);
+        view = await commander.Apply(new { type = "story.trigger", eventId = "lock" }, token);
+        var locked = Assert.Single(view.Story!.Doors);
+        Assert.True(locked.Locked);
+        Assert.Equal(8, locked.Health);
+
+        var attacker = await Deploy(hero, "p2-unit-1", "p2", 5, 4, token);
+        await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        view = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.Id, target = new { kind = "door", id = locked.Id }
+        }, token);
+
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal("guard", Assert.Single(roll.Dice, die => die.Pool == "defense").DieId);
+        Assert.Equal(2, roll.Tally!.Block);
+        Assert.Equal(2, roll.Tally.NetDamage);
+        Assert.Equal(2, Assert.Single(view.Story!.Doors).Damage);
+    }
+
+    [Fact]
     public async Task LegacySnapshotWithoutAttackFieldsCanResumeAndRoll()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
