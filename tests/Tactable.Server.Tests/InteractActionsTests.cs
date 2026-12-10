@@ -337,6 +337,7 @@ public sealed class InteractActionsTests
 
     [Theory]
     [InlineData("before")]
+    [InlineData("beforePublic")]
     [InlineData("passed")]
     public void HiddenTokenCheckRevealsAtConfiguredTimeAndContinuesOnTheMatchingDefinition(string reveal)
     {
@@ -353,7 +354,8 @@ public sealed class InteractActionsTests
             new("token") { Refs = ["controls"], State = "interacted", DefId = "terminal" },
             null, null, null, null, null, []);
         var other = matching with { Id = "other", When = matching.When with { DefId = "tool" } };
-        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [matching, other] } }] } };
+        var flipped = matching with { Id = "revealed", When = matching.When with { State = "flipped" } };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [flipped, matching, other] } }] } };
         var actor = room.Board.Figures[0];
         var tokenId = room.Board.Tokens[0].Id;
         var payload = new { figureId = actor.Id, target = new { kind = "token", id = tokenId } };
@@ -362,16 +364,18 @@ public sealed class InteractActionsTests
         InteractInStory(room, payload);
 
         Assert.False(Assert.Single(room.Board.Rolls).Test!.Passed);
-        Assert.Empty(room.Board.Story!.Events);
-        Assert.Null(Assert.Single(StoryVisibility.Tokens(room, null)).DefId);
-        Assert.Equal(reveal == "before" ? "terminal" : null, Assert.Single(StoryVisibility.Tokens(room, "p2")).DefId);
+        var publicBeforeRoll = reveal == "beforePublic";
+        Assert.Equal(publicBeforeRoll ? ["revealed"] : Array.Empty<string>(), room.Board.Story!.Events.Select(item => item.Id));
+        Assert.Equal(publicBeforeRoll ? "terminal" : null, Assert.Single(StoryVisibility.Tokens(room, null)).DefId);
+        Assert.Equal(reveal != "passed" ? "terminal" : null, Assert.Single(StoryVisibility.Tokens(room, "p2")).DefId);
 
         room = Restore(room);
         InteractInStory(room, payload);
 
         Assert.True(room.Board.Rolls[^1].Test!.Passed);
-        Assert.Equal("found", Assert.Single(room.Board.Story!.Events).Id);
-        Assert.Equal(reveal == "passed" ? "terminal" : null, Assert.Single(StoryVisibility.Tokens(room, null)).DefId);
+        Assert.Equal(reveal == "before" ? ["found"] : new[] { "revealed", "found" },
+            room.Board.Story!.Events.Select(item => item.Id));
+        Assert.Equal(reveal == "before" ? null : "terminal", Assert.Single(StoryVisibility.Tokens(room, null)).DefId);
         var actions = new BoardActions(room, room.Board, "p2", default);
         Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(room.Board.Figures[0]));
         Assert.Throws<OperationError>(() => InteractInStory(room, payload));
