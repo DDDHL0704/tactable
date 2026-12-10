@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { assetUrl } from "../api/rest";
 import { retryLater } from "../api/retry";
-import type { Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
+import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitDef } from "../api/types";
 import { IconRecenter } from "../ui/icons";
 import { maxHealth } from "./activation";
 import { figureNo, isTokenBack, TOKEN_BACK, zhName } from "./labels";
@@ -20,12 +20,12 @@ import type { DoorObject } from "./objects";
 
 type Pick = { kind: "figure" | "token"; id: string } | { kind: "door"; id: string };
 
-/** 座位色取页面上的 --p1 / --p2（故事书战役里换成阵营色，见 StoryParts.useSeatPalette），读不到用默认色。 */
-const SEAT_DEFAULT: Record<Seat, string> = { p1: "#e3625b", p2: "#5b95ec" };
-function seatColors(el: Element): Record<Seat, string> {
+/** 座位色取页面上的 --p1 / --p2 / --neutral（故事书战役里换成阵营色，见 StoryParts.useSeatPalette），读不到用默认色。 */
+const SEAT_DEFAULT: Record<Owner, string> = { p1: "#e3625b", p2: "#5b95ec", neutral: "#a3a69c" };
+function seatColors(el: Element): Record<Owner, string> {
   const cs = getComputedStyle(el);
-  const pick = (s: Seat) => cs.getPropertyValue(`--${s}`).trim() || SEAT_DEFAULT[s];
-  return { p1: pick("p1"), p2: pick("p2") };
+  const pick = (s: Owner) => cs.getPropertyValue(`--${s}`).trim() || SEAT_DEFAULT[s];
+  return { p1: pick("p1"), p2: pick("p2"), neutral: pick("neutral") };
 }
 const ACCENT = 0xd8b169;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */

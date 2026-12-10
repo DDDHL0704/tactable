@@ -21,6 +21,9 @@
   --p1-soft: rgba(227, 98, 91, 0.12);
   --p2: #5b95ec;
   --p2-soft: rgba(91, 149, 236, 0.12);
+  /* 剧本里的中立棋子（#211）：不属于任何一方，用灰。 */
+  --neutral: #a3a69c;
+  --neutral-soft: rgba(163, 166, 156, 0.12);
   --hp-high: #7cc254;
   --hp-mid: #e3b33a;
   --hp-low: #ff4f45;
@@ -78,6 +81,10 @@ body {
 .p2 {
   --seat: var(--p2);
   --seat-soft: var(--p2-soft);
+}
+.neutral {
+  --seat: var(--neutral);
+  --seat-soft: var(--neutral-soft);
 }
 
 /* 横排里把后面的按钮推到最右。 */
@@ -1758,6 +1765,10 @@ button.initiative:hover {
 .figure-rim {
   stroke: var(--seat);
   stroke-width: 2.5;
+}
+/* 中立棋子（#211）：灰色虚线圈，和两方的实线圈分开。 */
+.figure.neutral .figure-rim {
+  stroke-dasharray: 5 3;
 }
 .figure.selected .figure-rim {
   stroke: var(--accent);
