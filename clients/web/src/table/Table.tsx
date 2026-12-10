@@ -32,7 +32,7 @@ import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
-import { DicePanel } from "./DicePanel";
+import { DicePanel, DieChip } from "./DicePanel";
 import { ATTRIBUTE_NAMES, figureName, figureNo, isTokenBack, origName, TOKEN_BACK, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
 import { mapHints } from "./hints";
@@ -1240,19 +1240,34 @@ function ChoicePanel({
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
     const cells = choice.options.filter((o) => optionCell(choice.kind, o.id)).length;
-    // 选攻击骰（#187）：选项编号就是骰子编号，按钮前画骰子的颜色。
-    const dieColor = (id: string) => (choice.kind === "attack.dice" ? dice.find((d) => d.id === id)?.color : undefined);
+    // 选骰子的待选，选项都写成“第 N 颗，某某骰……”。
+    const dieOption = (label: string) => /^第 \d+ 颗，/.test(label);
+    // 重掷（#200）：选项编号是这次攻击里骰子的序号，按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
+    const roll = choice.prompt?.includes("重掷") ? [...view.rolls].reverse().find((r) => r.kind === "attack" && !r.applied) : undefined;
+    const rolled = (o: { id: string; label: string }) => (roll && dieOption(o.label) ? roll.dice[Number(o.id)] : undefined);
+    // 选攻击骰（#187）：选项编号就是骰子编号。掷骰前移骰（#208）：骰子还没掷，按名字配颜色。两种都在按钮前画骰子的颜色。
+    const dieColor = (o: { id: string; label: string }) =>
+      choice.kind === "attack.dice"
+        ? dice.find((d) => d.id === o.id)?.color
+        : choice.prompt?.includes("移除") && dieOption(o.label)
+          ? dice.find((d) => o.label.endsWith(`，${zhName(d)}`))?.color
+          : undefined;
     return (
       <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">{choice.prompt}</p>
         <div className="choice-options" onMouseLeave={() => onHover(null)}>
           {cells > 0 && <span className="choice-map">在地图上点落点</span>}
-          {choice.options.filter((o) => !optionCell(choice.kind, o.id)).map((o) => (
-            <button key={o.id} disabled={sending} onMouseEnter={() => onHover(o.id)} onFocus={() => onHover(o.id)} onClick={() => onResolve(o.id)}>
-              {dieColor(o.id) && <i className="choice-die" style={{ ["--die" as string]: dieColor(o.id) }} />}
-              {o.label}
-            </button>
-          ))}
+          {choice.options.filter((o) => !optionCell(choice.kind, o.id)).map((o) => {
+            const die = rolled(o);
+            const color = dieColor(o);
+            return (
+              <button key={o.id} disabled={sending} onMouseEnter={() => onHover(o.id)} onFocus={() => onHover(o.id)} onClick={() => onResolve(o.id)}>
+                {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
+                {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
+                {die ? o.label.replace(/\s*第 \d+ 面$/, "") : o.label}
+              </button>
+            );
+          })}
         </div>
       </div>
     );

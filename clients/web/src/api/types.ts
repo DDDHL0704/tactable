@@ -264,10 +264,11 @@ export type Tracker = { id: string; name: string; owner: Seat | null; value: num
 export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
 export type RollDie = { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount?: 0 | 1 };
 /**
- * 属性检定（互动时按剧本要求掷属性骰）：每个涌动符号算 1 个成功。required 要几个，rolled 这次掷出几个，
- * total 加上同一目标上次留下的，retained 没过时留给下次的，passed 过没过。
+ * 属性检定（互动时按剧本要求掷属性骰）：每个涌动符号算 1 个成功。required 要几个，rolled 这次掷出几个（扣分前），
+ * penalty 这次被扣掉几个（发起棋子附近有剧本指定的棋子，#201），total 扣分后再加上同一目标上次留下的，
+ * retained 没过时留给下次的，passed 过没过。
  */
-export type RollTest = { ruleId: string; required: number; rolled: number; total: number; retained: number; passed: boolean };
+export type RollTest = { ruleId: string; required: number; rolled: number; penalty?: number; total: number; retained: number; passed: boolean };
 export type Roll = {
   id: string;
   seq: number;
