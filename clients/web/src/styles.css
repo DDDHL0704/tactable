@@ -4221,11 +4221,19 @@ button.short .deploy-cost {
   padding: 0;
   list-style: none;
   display: grid;
+  align-content: start;
   gap: 6px;
+  /* 超出地图下沿时在列表里滚动，最下面几条也点得到。 */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   pointer-events: none;
 }
-.board:has(.status-hud .choice-panel) > .notices {
-  top: 150px;
+/* 窄屏上 45% 太窄，一条提醒会挤成好几行竖条：改成和状态条同宽。 */
+@container (max-width: 560px) {
+  .notices {
+    right: 14px;
+    max-width: none;
+  }
 }
 .notices li {
   display: flex;
