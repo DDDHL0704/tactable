@@ -167,7 +167,8 @@
 ```ts
 type EffectDef = {
   id: string; schemaVersion: 1;
-  source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string };
+  source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
+    face?: "healthy" | "wounded"; attackScope?: TargetSpec };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
   timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" |
@@ -201,6 +202,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 把 `effects` 写在 `package.json` 顶层。每条用 `source.kind` 和 `source.ref` 指向包内的定义。单位和卡牌用 `unit` 和 `card`，`ref` 写定义编号。同一来源的效果按数组顺序编号，错误会带来源和条数。效果编号全包唯一。
 
 `fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。效果执行成功后记中文日志，优先使用 `logZh`。有时点的人工效果触发后写入「需手动处理」日志，并向控制座位发提醒。提醒不会暂停批次。
+
+- 单位效果可用 `source.face` 指定健康面或负伤面。一般省略时两面都可用。旧版人工效果的 `draft-序号-单位编号` 和 `draft-序号-单位编号-wounded` 仍按各自的面处理。
+- 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
+- 单位、状态和卡牌的人工效果可用 `source.attackScope` 指定其它攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。 `target` 继续表示效果作用对象。
 
 **第二批时点**
 
