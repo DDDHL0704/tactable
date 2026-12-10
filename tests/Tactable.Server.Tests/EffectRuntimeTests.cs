@@ -796,6 +796,76 @@ public sealed class EffectRuntimeTests
         Assert.All(undone.Figures, figure => Assert.Empty(figure.Conditions));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyMassiveMoverCanPushIncapacitatedFigure(bool massive)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await Create(http, token,
+        [
+            Effect("training-hit", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"defeat","target":{"kind":"enemy"}}"""),
+            Effect("stay-on-map", "unit", Enemy, RuleTiming.FigureBeforeDefeat,
+                """{"type":"replaceDefeat","operations":[{"type":"incapacitate","allowedKinds":["move"]}]}""")
+                with { Mode = "replacement" }
+        ], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Massive = massive } : unit).ToArray()
+        });
+
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(roomId, "红方", "p1", token);
+        await blue.Join(roomId, "蓝方", "p2", token);
+        var mover = await Place(red, "p1", 1, 1, token);
+        var displaced = await Place(blue, "p2", 2, 1, token);
+        var figureId = mover.FigureIds[0];
+        var displacedId = displaced.FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        var ready = await red.Apply(new { type = "action.move" }, token);
+        Assert.True(ready.Figures.Single(figure => figure.Id == displacedId).IsIncapacitated);
+        var move = new { type = "figure.move", figureId, x = 2, y = 1, path = new[] { new { x = 2, y = 1 } } };
+        if (!massive)
+        {
+            Assert.Equal("不能停在其他棋子上", (await red.Do(move, token)).Error);
+            return;
+        }
+
+        var pending = await red.Apply(move, token);
+        Assert.Null(pending.Action.Choice!.Options);
+        Assert.Equal(1, pending.Figures.Single(figure => figure.Id == figureId).X);
+        Assert.Equal(ready.Action.MovementPoints, pending.Action.MovementPoints);
+        await using var reconnect = new TableSession(app, blue.PlayerId);
+        var choosing = await reconnect.Connect(roomId, "蓝方", token);
+        var choice = choosing.Action.Choice!;
+        Assert.Equal("figure.massivePush", choice.Kind);
+        Assert.All(choice.Options!, option =>
+        {
+            Assert.NotNull(option.Cell);
+            Assert.Equal(1, Math.Max(Math.Abs(option.Cell!.Value.X - 2), Math.Abs(option.Cell.Value.Y - 1)));
+        });
+        var option = Assert.Single(choice.Options!, item => item.Cell is { X: 3, Y: 1 });
+        var resolved = await reconnect.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = option.Id,
+            seq = choosing.Seq, requestId = "push-destination"
+        }, token);
+        Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == figureId).X);
+        Assert.Equal(3, resolved.Figures.Single(figure => figure.Id == displacedId).X);
+        Assert.Equal(0, resolved.Action.MovementPoints);
+        Assert.Equal("推离棋子后，本次激活不能再移动",
+            (await red.Do(new { type = "action.move" }, token)).Error);
+
+        var restored = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, restored.Figures.Single(figure => figure.Id == figureId).X);
+        Assert.Equal(2, restored.Figures.Single(figure => figure.Id == displacedId).X);
+        Assert.Equal(ready.Action.MovementPoints, restored.Action.MovementPoints);
+    }
+
     [Fact]
     public async Task IncapacitatedFigureStaysOnMapAndItsNextActivationOnlyAllowsOneMove()
     {
@@ -1149,10 +1219,12 @@ public sealed class EffectRuntimeTests
         Effect(id, kind, source, RuleTiming.ActivationStart,
             $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""") with { LogZh = label };
 
-    private static async Task<string> Create(HttpClient http, CancellationToken token, EffectDef[] effects)
+    private static async Task<string> Create(HttpClient http, CancellationToken token, EffectDef[] effects,
+        Func<PackageDef, PackageDef>? configure = null)
     {
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
-        using var result = await http.PutAsJsonAsync("/api/packages/effect-test", demo with { Id = "effect-test", Effects = effects }, token);
+        var package = demo with { Id = "effect-test", Effects = effects };
+        using var result = await http.PutAsJsonAsync("/api/packages/effect-test", configure?.Invoke(package) ?? package, token);
         Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
         return await TableSession.Create(http, token, packageId: "effect-test");
     }
