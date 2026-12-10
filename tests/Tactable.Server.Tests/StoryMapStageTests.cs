@@ -62,7 +62,6 @@ public sealed class StoryMapStageTests
     [InlineData("action")]
     [InlineData("group-placement")]
     [InlineData("condition")]
-    [InlineData("auto")]
     [InlineData("second-switch")]
     public async Task ImportRejectsInvalidMapStageDefinitionsAndReferences(string field)
     {
@@ -109,9 +108,6 @@ public sealed class StoryMapStageTests
                 break;
             case "condition":
                 transition["when"]!["stageId"] = "missing";
-                break;
-            case "auto":
-                transition["mode"] = "auto";
                 break;
             case "second-switch":
                 transition["actions"]!.AsArray().Add(transition["actions"]![0]!.DeepClone());
@@ -338,8 +334,10 @@ public sealed class StoryMapStageTests
         Assert.Equal(before.Log, after.Log);
     }
 
-    [Fact]
-    public async Task RestoresDoorsInPlaceAndOnStageSwitchWithoutLosingSurvivingDamage()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoresDoorsInPlaceAndOnStageSwitchWithoutLosingSurvivingDamage(bool automatic)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -363,6 +361,12 @@ public sealed class StoryMapStageTests
                 "actions":[{"type":"map.switch","stageId":"east-storage","restoreDoors":true}]}
             ]
             """);
+        if (automatic)
+        {
+            var transition = script["events"]![2]!;
+            transition["mode"] = "auto";
+            transition["when"] = JsonNode.Parse("""{"type":"round","round":1,"timing":"statusStart"}""");
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
         var room = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), token);
@@ -383,7 +387,9 @@ public sealed class StoryMapStageTests
         Assert.False(closed.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
         Assert.Equal(3, closed.Story!.Doors.Single(door => door.Id == "hinge").Damage);
         await officer.Apply(destroy, token);
-        var switched = await officer.Apply(new { type = "story.trigger", eventId = "switch" }, token);
+        var switched = automatic
+            ? await officer.Apply(new { type = "round.end" }, token)
+            : await officer.Apply(new { type = "story.trigger", eventId = "switch" }, token);
         var hinge = switched.Story!.Doors.Single(door => door.Id == "hinge");
         Assert.Equal(3, hinge.Damage);
         Assert.Equal(10, hinge.Health);
