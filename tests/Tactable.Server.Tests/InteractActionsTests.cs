@@ -12,6 +12,37 @@ namespace Tactable.Server.Tests;
 public sealed class InteractActionsTests
 {
     [Fact]
+    public async Task DirectTokenPickupSpendsOneInteractionActionAndCanBeUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await TableSession.Create(http, token);
+        await using var session = new TableSession(app);
+        await session.Join(roomId, "守卫", "p1", token);
+        var group = await session.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figure = group.Figures[0];
+        await session.Apply(new { type = "figure.move", figureId = figure.Id, x = 2, y = 2 }, token);
+        var near = await session.Apply(new { type = "token.place", label = "任务标记", x = 2, y = 2 }, token);
+        var marker = Assert.Single(near.Tokens, item => item.Label == "任务标记");
+        var far = await session.Apply(new { type = "token.place", label = "远处标记", x = 4, y = 2 }, token);
+        var distant = Assert.Single(far.Tokens, item => item.Label == "远处标记");
+        var started = await session.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId = figure.Id }, token);
+
+        var rejected = await session.Do(new { type = "token.pickup", figureId = figure.Id, tokenId = distant.Id }, token);
+        Assert.Equal("棋子不在任务标记的互动范围内", rejected.Error);
+        var pickedUp = await session.Apply(new { type = "token.pickup", figureId = figure.Id, tokenId = marker.Id }, token);
+        Assert.Equal(started.Seq + 1, pickedUp.Seq);
+        Assert.Equal(1, pickedUp.Action.ActionsLeft);
+        Assert.Equal(figure.Id, Assert.Single(pickedUp.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+
+        var restored = await session.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, restored.Action.ActionsLeft);
+        Assert.Null(Assert.Single(restored.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+    }
+
+    [Fact]
     public async Task AdjacentDoorOpensThroughSignalRAndCanBeUndone()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

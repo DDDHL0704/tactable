@@ -15,7 +15,7 @@ internal static class ActionEngine
     {
         "action.move" => "move",
         "attack.declare" or "attack.roll" => "attack",
-        "interact" or "token.interact" or "token.claimSupply" => "interact",
+        "interact" or "token.interact" or "token.pickup" or "token.claimSupply" => "interact",
         "door.toggle" when input.OptionalText("figureId") is not null => "interact",
         "figure.rest" => "rest",
         "figure.conditionDiscard" => "special",
@@ -29,7 +29,7 @@ internal static class ActionEngine
             return null;
 
         // 旧桌面在没有激活时仍可手动掷攻击骰或处理剧情标记。
-        if (rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.claimSupply")
+        if (rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.pickup" or "token.claimSupply")
         {
             if (operation == "attack.roll" && rules.Board.Figures.Find(figure =>
                     figure.Id == input.OptionalText("attackerFigureId")) is { } attacker
