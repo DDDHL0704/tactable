@@ -114,7 +114,20 @@ public sealed record StoryObjectTarget(string Kind, string? Ref, string? DoorId)
 public sealed record StorySetup(
     StoryGroup[] Groups, int? OpenGroupCount, int? Round, StoryTracker[]? Trackers,
     StoryAction[]? Actions, StoryText? Instructions);
-public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool Reserve, string? RegionId, int[][]? Cells);
+public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool Reserve, string? RegionId, int[][]? Cells)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryGroupStats? Stats { get; init; }
+}
+public sealed record StoryGroupStats
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Health { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement HealthBonus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement SpeedBonus { get; init; }
+}
 public sealed record StoryTracker(string Id, string Name, string? NameZh, string? Owner, int Value);
 public sealed record StoryEventDef(
     string Id, string Name, string? NameZh, StoryCondition When, string? Repeat, string? Mode,

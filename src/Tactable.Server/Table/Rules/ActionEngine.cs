@@ -281,7 +281,7 @@ internal static class ActionEngine
         var board = rules.Board;
         board.ActionState = new();
         var text = rules.Room.Mode == "campaign"
-            ? rules.Story?.StartStatus() ?? ModePreset.StartStatus(board)
+            ? rules.Story?.StartStatus() ?? ModePreset.StartStatus(rules.Room, board)
             : $"第 {board.Round} 回合进入状态阶段";
         if (rules.Room.Mode != "campaign")
             board.Phase = BoardState.StatusPhase;

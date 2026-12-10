@@ -164,6 +164,11 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的开局设置或部署组无效");
                 groups = setup.Groups.ToDictionary(group => group.Ref);
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
+                Require(setup.Groups.All(group => group.Stats is not { } stats ||
+                    (stats.Health.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.Health))
+                    && (stats.HealthBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.HealthBonus))
+                    && (stats.SpeedBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.SpeedBonus))),
+                    $"场景 {scenario.Id} 的部署组属性数值无效");
                 Require((setup.Trackers ?? []).All(tracker => tracker.Owner is null || IsSeat(tracker.Owner)),
                     $"场景 {scenario.Id} 的计数器座位无效");
             }

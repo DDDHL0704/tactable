@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
 
@@ -104,18 +105,28 @@ internal sealed partial class StoryEngine
         if (explicitCells?.Any(cell => !PackageValidation.IsPlayableCell(board.Map, cell[0], cell[1])) == true)
             throw new OperationError("部署坐标不在当前地图内");
 
-        var unit = room.Package.Units.Single(unit => unit.Id == definition.UnitDefId);
-        var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(reference));
-        if (group is null)
-        {
-            group = BoardActions.AddGroup(board, unit, definition.Seat, ContentName.Display(unit.Name, unit.NameZh));
-            state.Groups[reference] = group.Id;
-            if (definition.Reserve)
-                state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
-        }
-
+        var group = GetOrCreateStoryGroup(definition);
         var destination = region is null ? "指定位置" : ContentName.Display(region.Name, region.NameZh);
         return PlaceGroup(group, explicitCells ?? region?.Cells ?? [], destination);
+    }
+
+    private GroupView GetOrCreateStoryGroup(StoryGroup definition)
+    {
+        if (board.Groups.Find(item => item.Id == state.Groups.GetValueOrDefault(definition.Ref)) is { } existing)
+            return existing;
+
+        var unit = room.Package.Units.Single(item => item.Id == definition.UnitDefId);
+        var group = BoardActions.AddGroup(board, unit, definition.Seat, ContentName.Display(unit.Name, unit.NameZh));
+        state.Groups[definition.Ref] = group.Id;
+        if (definition.Reserve)
+            state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+        if (definition.Stats is { } stats)
+        {
+            state.GroupStats.Add(group.Id, stats);
+            foreach (var id in group.FigureIds)
+                EffectRuntime.RefreshHealth(room, board, id);
+        }
+        return group;
     }
 
     private StoryLog PlaceGroup(GroupView group, int[][] cells, string destination)
@@ -279,8 +290,7 @@ internal sealed partial class StoryEngine
         return new("door.set", $"{verb}{DoorLabel.For(board.Map, door)}");
     }
 
-    private long Amount(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetInt32()
-        : (long)Tracker(value.GetProperty("trackerId").GetString()!).Value * value.GetProperty("multiplier").GetInt32();
+    private long Amount(JsonElement value) => MissionValues.Amount(value, id => Tracker(id).Value);
 
     private TrackerView Tracker(string id) => board.Trackers.Find(tracker => tracker.Id == id)
         ?? throw new OperationError("找不到剧本计数器");
@@ -288,8 +298,7 @@ internal sealed partial class StoryEngine
     private StoryLog SetTracker(string id, long amount, bool adjust)
     {
         var tracker = Tracker(id);
-        var updated = ModePreset.WithTrackerValue(tracker, adjust ? tracker.Value + amount : amount);
-        board.Trackers[board.Trackers.IndexOf(tracker)] = updated;
+        var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), adjust ? tracker.Value + amount : amount);
         return new(adjust ? "tracker.adjust" : "tracker.set", $"调整计数器 {tracker.Name}，{tracker.Value} → {updated.Value}");
     }
 

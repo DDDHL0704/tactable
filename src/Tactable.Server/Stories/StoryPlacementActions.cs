@@ -90,15 +90,8 @@ internal sealed partial class StoryEngine
 
     private FigureView[] PlacementFigures(string reference)
     {
-        if (board.Groups.Find(item => item.Id == state.Groups.GetValueOrDefault(reference)) is not { } group)
-        {
-            var definition = script.Setup!.Groups.Single(item => item.Ref == reference);
-            var unit = room.Package.Units.Single(item => item.Id == definition.UnitDefId);
-            group = BoardActions.AddGroup(board, unit, definition.Seat, ContentName.Display(unit.Name, unit.NameZh));
-            state.Groups[reference] = group.Id;
-            if (definition.Reserve)
-                state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
-        }
+        var definition = script.Setup!.Groups.Single(item => item.Ref == reference);
+        var group = GetOrCreateStoryGroup(definition);
         return board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated && !figure.IsWithdrawn
             && !state.EvacuatedFigures.Contains(figure.Id)).ToArray();
     }
