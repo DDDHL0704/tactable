@@ -83,6 +83,7 @@ internal static partial class PackageValidation
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
             Require(unit.Cost >= 0 && unit.ReinforceCost is null or >= 0, $"单位 {unit.Id} 的部署或增援费用无效");
             Require(ValidAttributes(unit.Attributes, dice), $"单位 {unit.Id} 的属性检定骰无效");
+            Require(unit.FixedAttributeSuccesses is null or 0 or 1, $"单位 {unit.Id} 的固定检定成功数必须是 0 或 1");
             if (unit.Wounded is { } wounded)
             {
                 Require(wounded.Health is null or > 0 && wounded.Strain is null or >= 0 && wounded.Speed is null or >= 0

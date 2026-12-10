@@ -403,6 +403,44 @@ public sealed class InteractActionsTests
         Assert.Equal(0, room.Board.Rolls[^1].Test!.Penalty);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AllyChecksUseFixedSuccessesAndShareProgressAcrossAttempts(int successes)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), new("p2", null, "soldier", false, null), null, new(["skill"], 2)
+            {
+                OncePassed = true
+            }));
+        var ally = room.Package.Units[0] with { Attributes = null, FixedAttributeSuccesses = successes };
+        room = room with { Package = room.Package with { Units = [ally] } };
+        var figure = room.Board.Figures[0];
+        var tokenId = room.Board.Tokens[0].Id;
+        var request = new { figureId = figure.Id, target = new { kind = "token", id = tokenId } };
+
+        Assert.Contains(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(figure));
+        InteractInStory(room, request);
+
+        var first = Assert.Single(room.Board.Rolls);
+        Assert.Empty(first.Dice);
+        Assert.Null(first.Seed);
+        var check = Assert.IsType<InteractionTestView>(first.Test);
+        Assert.Equal((0, successes, successes, false), (check.Rolled, check.Total, check.Retained, check.Passed));
+        Assert.Equal(successes, check.AutomaticSuccesses);
+
+        room = Restore(room);
+        Assert.Equal(successes, Assert.Single(room.Board.Rolls).Test!.AutomaticSuccesses);
+        InteractInStory(room, request);
+
+        var second = room.Board.Rolls[^1].Test!;
+        Assert.Equal(2 * successes, second.Total);
+        Assert.Equal(successes == 1, second.Passed);
+        Assert.Empty(room.Board.Interaction.RetainedSuccesses);
+        var targets = new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(figure);
+        Assert.Equal(successes == 0, targets.Contains(tokenId));
+    }
+
     private static void InteractInStory(RoomState room, object payload)
     {
         var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, 1), new(), new("互动批次"));

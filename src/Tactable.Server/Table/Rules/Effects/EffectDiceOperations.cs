@@ -20,12 +20,21 @@ internal sealed partial class EffectExecution
         if (Target() is not { Figure: { } figure })
             return;
         var unit = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
-        var dice = unit.Attributes?.GetValueOrDefault(ArgText("attribute")!) ??
-            throw new OperationError("棋子缺少效果所需的检定属性");
-        var conditions = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
-        var result = Cast([.. dice, .. conditions.Modifier.AddedDice], "owner");
-        FigureConditionHooks.ResolveRoll(rules, figure.Id, conditions, Seat);
-        Insert(Read<EffectOp[]>(result["surge"] >= Number("difficulty", 1) ? "onSuccess" : "onFailure") ?? [], figure.Id);
+        var attribute = ArgText("attribute")!;
+        int successes;
+        if (unit.Attributes?.GetValueOrDefault(attribute) is { } dice)
+        {
+            var conditions = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
+            successes = Cast([.. dice, .. conditions.Modifier.AddedDice], "owner")["surge"];
+            FigureConditionHooks.ResolveRoll(rules, figure.Id, conditions, Seat);
+        }
+        else
+        {
+            successes = unit.FixedAttributeSuccesses ?? throw new OperationError("棋子缺少效果所需的检定属性");
+            rules.Log("effect.test", $"{figure.Label} 检定「{attribute}」自动取得 {successes} 点", Seat);
+        }
+
+        Insert(Read<EffectOp[]>(successes >= Number("difficulty", 1) ? "onSuccess" : "onFailure") ?? [], figure.Id);
     }
 
     private Dictionary<string, int> Cast(string[] dice, string? visibility)
