@@ -10,13 +10,14 @@ internal sealed class RuleBatchContext
     private readonly RuleBatch batch;
 
     public RuleBatchContext(RoomState room, BoardState board, string seat, StoryEngine? story, RuleHooks hooks,
-        RuleBatch batch, long? seq = null)
+        RuleBatch batch, long? seq = null, bool preview = false)
     {
         Room = room;
         Board = board;
         Seat = seat;
         Story = story;
         Sequence = seq ?? room.Seq;
+        IsPreview = preview;
         this.hooks = hooks;
         this.batch = batch;
         story?.BindBatch(this);
@@ -36,6 +37,7 @@ internal sealed class RuleBatchContext
     internal HashSet<string> PendingDefeats => batch.PendingDefeats;
 
     public long Sequence { get; }
+    internal bool IsPreview { get; }
     public bool IsPaused => batch.Choice is not null;
     internal bool RoundEndPending
     {

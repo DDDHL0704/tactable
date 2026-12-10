@@ -10,6 +10,8 @@ namespace Tactable.Server.Table;
 internal sealed record StatusDeploymentOrder(string GroupId, bool Reinforce, JsonElement Cells, string? RegionId)
 {
     public string CostKind => Reinforce ? "reinforce" : "deploy";
+
+    internal static StatusDeploymentOrder Automatic(string groupId, bool reinforce) => new(groupId, reinforce, default, null);
 }
 
 internal sealed partial class BoardActions
@@ -22,6 +24,9 @@ internal sealed partial class BoardActions
             ? JsonSerializer.SerializeToElement<object?>(null) : order.Cells.Clone() };
         return DeployInStatus(order, finish: false);
     }
+
+    internal static void PreviewStatusDeployment(RuleBatchContext rules, StatusDeploymentOrder order) =>
+        new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules).DeployInStatus(order, finish: false);
 
     internal static void FinishStatusDeployment(RuleBatchContext rules, StatusDeploymentOrder order)
     {
@@ -167,8 +172,10 @@ internal sealed partial class BoardActions
 
 internal static class StatusDeployment
 {
-    public static StatusDeploymentView View(RoomState room)
+    public static StatusDeploymentView View(RoomState room, Func<StatusDeploymentOrder, bool> canComplete)
     {
+        if (room.PendingBatch is not null)
+            return new([], []);
         var units = room.Package.Units.ToDictionary(unit => unit.Id);
         var figures = room.Board.Figures.ToLookup(figure => figure.GroupId);
         var deployable = new List<string>();
@@ -177,12 +184,20 @@ internal static class StatusDeployment
         {
             var (canDeploy, canReinforce) = Options(room.Board, room.Package, group, units[group.UnitDefId],
                 figures[group.Id].ToArray());
-            if (canDeploy)
+            if (canDeploy && canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: false)))
                 deployable.Add(group.Id);
-            if (canReinforce)
+            if (canReinforce && canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: true)))
                 reinforceable.Add(group.Id);
         }
         return new(deployable.ToArray(), reinforceable.ToArray());
+    }
+
+    public static bool Placed(BoardState before, BoardState after, StatusDeploymentOrder order)
+    {
+        var onMap = after.Figures.Count(figure => figure.GroupId == order.GroupId && IsOnMap(figure));
+        return order.Reinforce
+            ? onMap > before.Figures.Count(figure => figure.GroupId == order.GroupId && IsOnMap(figure))
+            : onMap > 0;
     }
 
     public static (bool Deploy, bool Reinforce) Options(BoardState board, PackageDef package, GroupView group, UnitDef unit,
