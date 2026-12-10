@@ -272,9 +272,11 @@ internal static class StoryValidation
                 return false;
             return check.ByTokenDef is { } options
                 ? token && check.Attributes is null && check.RequiredSuccesses == 0 && options.Count > 0
+                    && check.RequiredSuccessesDelta.ValueKind == JsonValueKind.Undefined
                     && options.All(item => tokenDefs.Contains(item.Key) && item.Value is { RequiredSuccesses: > 0 } test
                         && !string.IsNullOrWhiteSpace(test.Attribute))
                 : check is { RequiredSuccesses: > 0, Attributes: { Length: > 0 } attributes }
+                    && (check.RequiredSuccessesDelta.ValueKind == JsonValueKind.Undefined || ValidAmount(check.RequiredSuccessesDelta))
                     && attributes.All(attribute => !string.IsNullOrWhiteSpace(attribute))
                     && attributes.Distinct().Count() == attributes.Length;
         }

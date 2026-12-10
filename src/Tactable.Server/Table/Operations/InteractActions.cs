@@ -239,10 +239,13 @@ internal sealed partial class BoardActions
                     choices.Add((new(ruleId, position.Kind, result, Check: Test(test.Attribute, test.RequiredSuccesses)), label));
                 continue;
             }
+            var delta = MissionValues.Amount(check.RequiredSuccessesDelta,
+                id => board.Trackers.Find(tracker => tracker.Id == id)?.Value ?? 0);
+            var required = (int)Math.Clamp(check.RequiredSuccesses + delta, 1, int.MaxValue);
             foreach (var attribute in check.Attributes!.Where(attribute => FigureRules.CanTestAttribute(face, attribute)))
             {
                 choices.Add((new($"{ruleId}:{attribute}", position.Kind, result,
-                    Check: Test(attribute, check.RequiredSuccesses), ProgressId: ruleId), $"{label}（{attribute}检定）"));
+                    Check: Test(attribute, required), ProgressId: ruleId), $"{label}（{attribute}检定）"));
             }
         }
         if (strict && choices.Count == 0)
