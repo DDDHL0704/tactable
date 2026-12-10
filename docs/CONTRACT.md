@@ -254,6 +254,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `strain`、`cleave` | `amount` ≥ 0、`target` |
 | `recover` | `resource`（`damage`、`strain` 或 `both`）、`amount` ≥ 0、`target` |
 | `applyCondition`、`removeCondition` | `conditionId`（包内状态编号）、`target`。添加时可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
+| `setConditionImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除状态免疫 |
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
@@ -584,6 +585,8 @@ type Roll = {
 - 旧客户端通过 `figure.adjust` 设置故事书英雄的负伤和退出标志时，也执行上述桌面变更。用撤销回退。
 
 基础状态通过内容包的状态编号或中文名识别。兼容编号为 `stun/stunned`、`bleed/bleeding`、`weaken/weakened`、`focus/focused`、`hidden`。其他状态仍可作为手动标记。
+
+- 剧本用 `setConditionImmunity` 保护一个棋子实例。开启后，攻击、效果和手动修正添加的新状态都会被略过。已有状态仍可按原规则弃置，解除免疫后可再次获得状态。任务结束即清除该配置。
 
 - 眩晕时不能攻击或主动离格。用 `figure.conditionDiscard` 弃置。被推拉不受此限制。
 - 流血棋子在自己的激活中，每个行动结算后承受 1 点疲劳。解除流血的行动先弃置流血。
