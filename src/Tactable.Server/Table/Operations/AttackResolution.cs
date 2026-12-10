@@ -122,12 +122,28 @@ internal sealed partial class BoardActions
                 var ability = option.Ability;
                 var next = ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, ability.Id]);
                 var text = SurgeLabel(definitions[ChoiceIndex(ability.Id)], ChoiceIndex(ability.Id));
-                return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点，{text}，{next.SummaryZh}，剩余 {next.Surges.Remaining} 点涌动");
+                return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{text}") { Preview = next.SummaryZh };
             }), new(Pass, "结束花费")], SurgeChoice);
     }
 
-    private static string SurgeLabel(SurgeDef definition, int index) =>
-        (definition.TextZh ?? definition.Text ?? $"效果 {index + 1}").TrimEnd().TrimEnd('。', '.').TrimEnd();
+    private string SurgeLabel(SurgeDef definition, int index)
+    {
+        var text = (definition.TextZh ?? definition.Text)?.Trim().TrimEnd('。', '.', '，', ',').TrimEnd();
+        if (!string.IsNullOrWhiteSpace(text))
+            return text;
+
+        var benefits = new List<string>();
+        if (definition.Damage != 0) benefits.Add($"{definition.Damage:+0;-0}【伤害】");
+        if (definition.Pierce != 0) benefits.Add($"穿透 {definition.Pierce}");
+        if (definition.Accuracy != 0) benefits.Add($"{definition.Accuracy:+0;-0}【精度】");
+        if (definition.Blast != 0) benefits.Add($"爆炸 {definition.Blast}");
+        if (definition.Cleave != 0) benefits.Add($"顺劈 {definition.Cleave}");
+        if (definition.RecoverDamage != 0) benefits.Add($"恢复 {definition.RecoverDamage} 点伤害");
+        if (definition.RecoverStrain != 0) benefits.Add($"恢复 {definition.RecoverStrain} 点疲劳");
+        if (definition.Condition is { } condition)
+            benefits.Add($"{(definition.ConditionOnAttacker ? "自身获得" : "目标获得")}{FigureConditionHooks.ConditionName(room.Package, condition)}");
+        return benefits.Count == 0 ? $"效果 {index + 1}" : string.Join("，", benefits);
+    }
 
     private ConditionModifier AttackResultModifier(RuleBatchContext rules, string? figureId, ConditionRollRole role) =>
         board.Figures.Find(figure => figure.Id == figureId) is { Defeated: false, IsWithdrawn: false } figure
@@ -175,7 +191,10 @@ internal sealed partial class BoardActions
                     continue;
                 var effect = source.Definition;
                 ids.Add(definitions.Count.ToString(CultureInfo.InvariantCulture), source.Id);
-                definitions.Add(new(effect.Cost!.Amount, 0, 0, effect.Text) { TextZh = effect.TextZh ?? source.Label });
+                definitions.Add(new(effect.Cost!.Amount, 0, 0, effect.Text)
+                {
+                    TextZh = source.AbilityName ?? effect.TextZh ?? effect.Text ?? source.Label
+                });
             }
         }
         board.Attack = CurrentAttack with { Surges = [.. definitions], ContentSurges = ids };

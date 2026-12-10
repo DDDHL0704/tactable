@@ -14,6 +14,12 @@ public sealed record EffectDef(
     public DurationSpec? Duration { get; init; }
     public EffectLimits? Limits { get; init; }
     public string? Visibility { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NameZh { get; init; }
+
     public string? Text { get; init; }
     public string? TextZh { get; init; }
     public string? Log { get; init; }

@@ -41,13 +41,8 @@ internal static class ActionProjection
                     .Where(group => group.Owner == activeSeat && StoryVisibility.CanSeeGroup(board, group.Id, seat))
                     .Select(group => group.Id).ToArray();
                 var startReason = reason ?? (groups.Length == 0 ? "本轮没有可激活的部署组" : null);
-                var labels = board.Groups
-                    .Where(group => group.Owner == activeSeat && StoryVisibility.CanSeeGroup(board, group.Id, seat))
-                    .GroupBy(group => group.Label)
-                    .SelectMany(sameLabel => sameLabel.Select((group, index) => (group.Id,
-                        Label: sameLabel.Count() == 1 ? group.Label : $"{group.Label}（第 {index + 1} 组）")))
-                    .Where(group => groups.Contains(group.Id))
-                    .ToDictionary(group => group.Id, group => group.Label);
+                var labels = board.Groups.Where(group => groups.Contains(group.Id))
+                    .ToDictionary(group => group.Id, group => GroupDisplay.Group(board, group));
                 available = [new("activationStart", "activation.start", "开始激活", startReason is null, startReason, groups)
                     { TargetLabels = labels }];
             }

@@ -168,7 +168,7 @@ internal sealed partial class BoardActions
                     var added = FigureDamage.Conditions(board, after).Single(item => item.Id == id);
                     board.Effects.TimedConditions.Add(new(figure.Id, added.InstanceId, scope, period));
                 }
-                rules.Log("attack.condition", $"{figure.Label} 获得 {ConditionNames([id])}", audience);
+                rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames([id])}", audience);
             }
             figure = after;
         }
@@ -181,7 +181,7 @@ internal sealed partial class BoardActions
         if (outcome.RecoverStrain > 0 && FigureDamage.Endurance(room, board, figure) is not null)
             next = FigureDamage.ChangeStrain(rules, attackerId, StrainMode.Recover, outcome.RecoverStrain);
         if (next.Damage != figure.Damage || next.Strain != figure.Strain)
-            rules.Log("attack.recover", $"{figure.Label} 恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience);
+            rules.Log("attack.recover", $"{GroupDisplay.Figure(board, figure)} 恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience);
     }
 
     private int ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
@@ -198,7 +198,7 @@ internal sealed partial class BoardActions
         if (suffered == 0)
             return 0;
 
-        rules.Log("attack.damage", $"{figure.Label} 受到 {suffered} 点{source}伤害", audience);
+        rules.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{source}伤害", audience);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience);
         return suffered;
     }
@@ -210,6 +210,6 @@ internal sealed partial class BoardActions
         var current = board.Figures.Find(item => item.Id == figure.Id)!;
         var added = current.Conditions.Except(figure.Conditions).ToArray();
         if (added.Length > 0)
-            rules.Log("attack.condition", $"{figure.Label} 获得 {ConditionNames(added)}", audience);
+            rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames(added)}", audience);
     }
 }

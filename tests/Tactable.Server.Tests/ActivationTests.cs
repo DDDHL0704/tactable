@@ -35,6 +35,11 @@ public sealed class ActivationTests
         Assert.False((await blue.Do(new { type = "activation.start", groupId = blueGroup.Id }, token)).Ok);
         var started = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
         Assert.Equal("p1", started.Action.ActiveSeat);
+        Assert.Equal(names[redGroup.Id], started.Groups.Single(group => group.Id == redGroup.Id).DisplayLabel);
+        var active = started.Figures.Single(figure => figure.Id == redGroup.FigureIds[0]);
+        Assert.Equal($"{active.Label}（第 1 组）", active.DisplayLabel);
+        Assert.Contains(started.Log, entry => entry.Seq == started.Seq &&
+            entry.Text.Contains($"{active.DisplayLabel} 开始行动"));
         Assert.Equal(2, started.Action.BaseActions);
         Assert.Equal(2, started.Action.ActionsLeft);
         Assert.DoesNotContain(started.Action.Available, option => option.Type == "rest");

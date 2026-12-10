@@ -437,7 +437,7 @@ internal sealed partial class StoryEngine
         var group = board.Groups[index];
         // 剧本设置的是整组状态，桌面操作则每次只增减一个标记。
         var updated = BoardActions.UpdateActivations(board, index, group.ActivationTokens, active ? group.ActivationTokens : 0);
-        return new("group.setActivated", updated.ActivationCount,
+        return new("group.setActivated", updated.ActivationCount(board),
             state.UnrevealedReserveGroups.ContainsKey(group.Id) ? "p1" : null);
     }
 
