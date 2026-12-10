@@ -220,7 +220,7 @@ internal sealed partial class BoardActions
             if (check.OncePassed && board.Interaction.PassedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
                 continue;
             var unit = Find(room.Package.Units, actor.UnitDefId, unit => unit.Id, "单位");
-            var attributes = FigureRules.CurrentFace(unit, actor.IsWounded).Attributes;
+            var face = FigureRules.CurrentFace(unit, actor.IsWounded);
             var penalty = check.Penalty is { } modifier && board.Figures.Any(figure =>
                 figure.Id != actor.Id && MissionInteractions.IsOnBoard(figure)
                 && MissionInteractions.Matches(board, figure, modifier.Figure)
@@ -234,12 +234,12 @@ internal sealed partial class BoardActions
                 // 候选和待选标题不能通过属性或候选数量泄露暗面。
                 var canSeeFace = StoryVisibility.CanSeeTokenFace(board.Story!, token, actor.Owner);
                 if (token.DefId is { } defId && cases.TryGetValue(defId, out var test)
-                    && attributes?.ContainsKey(test.Attribute) == true
-                    && (canSeeFace || cases.Values.All(item => attributes.ContainsKey(item.Attribute))))
+                    && FigureRules.CanTestAttribute(face, test.Attribute)
+                    && (canSeeFace || cases.Values.All(item => FigureRules.CanTestAttribute(face, item.Attribute))))
                     choices.Add((new(ruleId, position.Kind, result, Check: Test(test.Attribute, test.RequiredSuccesses)), label));
                 continue;
             }
-            foreach (var attribute in check.Attributes!.Where(attribute => attributes?.ContainsKey(attribute) == true))
+            foreach (var attribute in check.Attributes!.Where(attribute => FigureRules.CanTestAttribute(face, attribute)))
             {
                 choices.Add((new($"{ruleId}:{attribute}", position.Kind, result,
                     Check: Test(attribute, check.RequiredSuccesses), ProgressId: ruleId), $"{label}（{attribute}检定）"));
@@ -287,7 +287,7 @@ internal sealed partial class BoardActions
             return [(new(InteractWithToken, kind, InteractWithToken), $"互动：{TokenLabel(token)}")];
 
         var unit = Find(room.Package.Units, actor.UnitDefId, unit => unit.Id, "单位");
-        var attributes = FigureRules.CurrentFace(unit, actor.IsWounded).Attributes;
+        var face = FigureRules.CurrentFace(unit, actor.IsWounded);
         var options = new List<(InteractionRule Rule, string Label)>();
         foreach (var effect in definitions)
         {
@@ -296,7 +296,7 @@ internal sealed partial class BoardActions
             if (args["difficulty"].ValueKind != JsonValueKind.Number || !args["difficulty"].TryGetInt32(out var difficulty))
                 continue;
             var attribute = args["attribute"].GetString()!;
-            if (attributes?.ContainsKey(attribute) != true)
+            if (!FigureRules.CanTestAttribute(face, attribute))
                 continue;
             var check = new AttributeCheck(attribute, difficulty);
             var rule = new InteractionRule(effect.Id, kind, InteractWithToken, token.Id, check);
@@ -595,20 +595,31 @@ internal sealed partial class BoardActions
     private bool RollInteractionCheck(RuleBatchContext context, FigureView figure, InteractionCandidate candidate, AttributeCheck check)
     {
         var unit = Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位");
-        if (FigureRules.CurrentFace(unit, figure.IsWounded).Attributes?.ContainsKey(check.Attribute) != true)
-            throw new OperationError("当前单位面没有该属性的检定骰池");
-        var conditions = FigureConditionHooks.CaptureRoll(context, figure.Id, ConditionRollRole.Test);
-        string[] pool = [.. InteractionEngine.DicePool(unit, figure.IsWounded, check.Attribute), .. conditions.Modifier.AddedDice];
-        CheckDiceCount(pool.Length);
-        var seed = RandomNumberGenerator.GetBytes(32);
-        var dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
+        var face = FigureRules.CurrentFace(unit, figure.IsWounded);
+        var hasDice = face.Attributes?.ContainsKey(check.Attribute) == true;
+        var automatic = hasDice ? null : face.FixedAttributeSuccesses;
+        ConditionRollSnapshot? conditions = null;
+        string[] pool = [];
+        RollDie[] dice = [];
+        string? seedText = null;
+        if (automatic is null)
+        {
+            if (!hasDice)
+                throw new OperationError("当前单位面没有该属性的检定骰池");
+            conditions = FigureConditionHooks.CaptureRoll(context, figure.Id, ConditionRollRole.Test);
+            pool = [.. InteractionEngine.DicePool(unit, figure.IsWounded, check.Attribute), .. conditions.Modifier.AddedDice];
+            CheckDiceCount(pool.Length);
+            var seed = RandomNumberGenerator.GetBytes(32);
+            dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
+            seedText = Convert.ToHexStringLower(seed);
+        }
         var ledger = board.Interaction.RetainedSuccesses;
         var targetId = candidate.Target.Id;
         var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
         var retainedByRule = ledger.GetValueOrDefault(targetId) ?? new Dictionary<string, int>();
         var result = InteractionEngine.ResolveCheck(pool, dice, room.Package.Dice.ToDictionary(die => die.Id),
             check.RequiredSuccesses, candidate.Rule.ResultActionId,
-            check.RetainSuccesses ? retainedByRule.GetValueOrDefault(progressId) : 0, check.Penalty);
+            check.RetainSuccesses ? retainedByRule.GetValueOrDefault(progressId) : 0, check.Penalty, automatic ?? 0);
         if (!check.RetainSuccesses)
             result = result with { RetainedSuccesses = 0 };
         if (result.RetainedSuccesses > 0)
@@ -632,16 +643,18 @@ internal sealed partial class BoardActions
         {
             Target = candidate.Target,
             TargetAudience = seat,
-            Seed = Convert.ToHexStringLower(seed),
+            Seed = seedText,
             Test = new(candidate.Rule.Id, check.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses,
-                result.RetainedSuccesses, result.Passed) { Penalty = check.Penalty }
+                result.RetainedSuccesses, result.Passed) { Penalty = check.Penalty, AutomaticSuccesses = automatic }
         });
         if (board.Rolls.Count > RollLimit)
             board.Rolls.RemoveAt(0);
         var outcome = result.Passed ? "成功" : result.RetainedSuccesses > 0 ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";
         var adjustment = check.Penalty > 0 ? $"，本次扣 {check.Penalty} 点" : "";
-        context.Log("interact.test", $"{figure.Label} 检定「{check.Attribute}」掷出 {result.RolledSuccesses} 点{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat);
-        FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
+        var successes = automatic is { } count ? $"自动取得 {count} 点" : $"掷出 {result.RolledSuccesses} 点";
+        context.Log("interact.test", $"{figure.Label} 检定「{check.Attribute}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat);
+        if (conditions is not null)
+            FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
         return result.Passed;
     }
 }

@@ -15,25 +15,32 @@ internal sealed partial class StoryEngine
 
         var figure = figures[0];
         var unit = FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded);
-        if (unit.Attributes?.GetValueOrDefault(test.Attribute) is not { } attributes)
+        var attributes = unit.Attributes?.GetValueOrDefault(test.Attribute);
+        var automatic = attributes is null ? unit.FixedAttributeSuccesses : null;
+        if (attributes is null && automatic is null)
             return new("figure.test", "当前单位面缺少剧本检定所需的属性骰池", "p1");
 
         var audience = StoryVisibility.Intersect(figure.Owner, item?.Audience);
-        var conditions = FigureConditionHooks.CaptureRoll(batch!, figure.Id, ConditionRollRole.Test);
-        string[] pool = [.. attributes, .. conditions.Modifier.AddedDice];
+        var conditions = automatic is null ? FigureConditionHooks.CaptureRoll(batch!, figure.Id, ConditionRollRole.Test) : null;
+        string[] pool = [.. attributes ?? [], .. conditions?.Modifier.AddedDice ?? []];
         var definitions = room.Package.Dice.ToDictionary(die => die.Id);
         var dice = pool.Select(id => new RollDie(id, "test", RandomNumberGenerator.GetInt32(definitions[id].Faces.Length)))
             .ToArray();
-        var result = InteractionEngine.ResolveCheck(pool, dice, definitions, test.RequiredSuccesses, "figure.test");
+        var result = InteractionEngine.ResolveCheck(pool, dice, definitions, test.RequiredSuccesses, "figure.test",
+            automaticSuccesses: automatic ?? 0);
         board.Rolls.Add(new(RoomState.NewId(), seq, figure.Owner, "test", test.Attribute, figure.Id,
             null, null, dice, new(0, 0, 0, 0, 0, 0, 0, []), null, true)
         {
             TargetAudience = audience,
             Test = new(item?.Id ?? "figure.test", test.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses, 0, result.Passed)
+            {
+                AutomaticSuccesses = automatic
+            }
         });
         if (board.Rolls.Count > 20)
             board.Rolls.RemoveAt(0);
-        FigureConditionHooks.ResolveRoll(batch!, figure.Id, conditions, audience);
+        if (conditions is not null)
+            FigureConditionHooks.ResolveRoll(batch!, figure.Id, conditions, audience);
 
         var followUp = result.Passed ? test.OnSuccessEventId : test.OnFailureEventId;
         if (followUp is not null)

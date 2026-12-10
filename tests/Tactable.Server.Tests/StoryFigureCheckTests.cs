@@ -6,16 +6,18 @@ namespace Tactable.Server.Tests;
 public sealed class StoryFigureCheckTests
 {
     [Theory]
-    [InlineData(1, true)]
-    [InlineData(2, false)]
-    public async Task StatusCheckRunsOneBranchInTheSameBatch(int required, bool passed)
+    [InlineData(1, true, null)]
+    [InlineData(2, false, null)]
+    [InlineData(1, true, 1)]
+    [InlineData(1, false, 0)]
+    public async Task StatusCheckRunsOneBranchInTheSameBatch(int required, bool passed, int? fixedSuccesses)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
-        Configure(package, required);
+        Configure(package, required, fixedSuccesses);
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
 
@@ -29,10 +31,11 @@ public sealed class StoryFigureCheckTests
         var roll = Assert.Single(status.Rolls);
         Assert.Equal(status.Seq, roll.Seq);
         Assert.Equal("test", roll.Kind);
-        Assert.Equal(1, roll.Test!.Total);
+        Assert.Equal(fixedSuccesses ?? 1, roll.Test!.Total);
+        Assert.Equal(fixedSuccesses, roll.Test.AutomaticSuccesses);
         Assert.Equal(passed, roll.Test.Passed);
         Assert.Equal(0, roll.Test.Retained);
-        Assert.Single(roll.Dice);
+        Assert.Equal(fixedSuccesses is null ? 1 : 0, roll.Dice.Length);
         Assert.Equal(passed ? 6 : 3, status.Trackers.Single(item => item.Id == "threat").Value);
         Assert.Contains(status.Story!.Events, entry => entry.Id == (passed ? "pass" : "fail") && entry.Seq == status.Seq);
         Assert.DoesNotContain(status.Story.Events, entry => entry.Id == (passed ? "fail" : "pass"));
@@ -60,12 +63,15 @@ public sealed class StoryFigureCheckTests
         Assert.Equal(HttpStatusCode.BadRequest, imported.StatusCode);
     }
 
-    private static void Configure(JsonObject package, int required)
+    private static void Configure(JsonObject package, int required, int? fixedSuccesses = null)
     {
         var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
         die["faces"] = new JsonArray(die["faces"]!.AsArray().Select(_ => (JsonNode)new JsonObject { ["surge"] = 1 }).ToArray());
         var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
-        unit["attributes"] = JsonNode.Parse("""{"alertness":["strike"]}""");
+        if (fixedSuccesses is { } successes)
+            unit["fixedAttributeSuccesses"] = successes;
+        else
+            unit["attributes"] = JsonNode.Parse("""{"alertness":["strike"]}""");
         unit["figures"] = 1;
         var script = package["scenarios"]![0]!["script"]!;
         script["setup"]!["groups"]![0]!["reserve"] = false;

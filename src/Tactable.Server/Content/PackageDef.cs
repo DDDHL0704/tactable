@@ -65,6 +65,9 @@ public sealed record UnitDef(
     public Dictionary<string, string[]>? Attributes { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? FixedAttributeSuccesses { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WoundedUnitDef? Wounded { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
