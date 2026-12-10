@@ -152,8 +152,13 @@ internal sealed partial class EffectValidation
         Require(target.Kind is not ("region" or "context") || Text(target.Selector), $"{label}缺少 selector");
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
         Require(target.SameGroupAs is null || Text(target.SameGroupAs), $"{label}的 sameGroupAs 不能为空");
-        Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door",
+        Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door" or "deploymentGroup",
             $"{label}的 objectKind 无效");
+        if (target.ObjectKind == "deploymentGroup")
+            Require(target.Kind is "ally" or "enemy" or "tag" or "random" or "playerChoice"
+                && target.Selector is null && target.SameGroupAs is null && target.Anchor is null
+                && target.Range is null && target.LineOfSight is null,
+                $"{label}的 deploymentGroup 只支持按控制方和单位标签筛选");
     }
 
     private static void ValidateCondition(ConditionExpr? expression, string label, int depth)
