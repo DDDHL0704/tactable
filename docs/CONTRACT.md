@@ -338,7 +338,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `token.remove` | `tokenId` | |
 | `interact` | `figureId, target?: {kind: "door" \| "token", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
-| `token.pickup` | `tokenId, figureId` | 用一次互动行动拾取同格或相邻的任务标记 |
+| `token.pickup` | `tokenId, figureId` | 用当前激活棋子拾取同格或相邻的任务标记，花 1 个互动行动 |
 | `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
 | `door.toggle` | `edgeId` | 开关门 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
@@ -511,7 +511,7 @@ type Roll = {
 
 当前棋子的两次行动结算且移动点用完后，自动结束该棋子的激活。行动用完后，可以继续花已有的移动点，也可以提交 `activation.end` 放弃余点。当前棋子被击败、负伤或退出时立即结束它的激活。结束钩子完成后，如果组内还有可激活的棋子，由本方选下一枚。全组结束后优先交给对方。对方无组可激活时由本方继续。双方都用完后进入状态阶段。`activationTurn` 在状态阶段和任务结束后为 null。旧存档没有交棒记录时，从当前先手方找起。
 
-激活内 `attack.declare`、`attack.roll`、`interact`、`token.interact`、`token.claimSupply`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。互动待选沿用已扣的行动，完成互动和 `interact.after` 后再跑 `action.after`。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
+激活内 `attack.declare`、`attack.roll`、`interact`、`token.interact`、`token.claimSupply`、`token.pickup`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。互动待选沿用已扣的行动，完成互动和 `interact.after` 后再跑 `action.after`。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
 
 遭遇战中，待激活部署卡较少的一方可以让过。玩家可用 `activation.passTurn` 记录让过和其他规则允许的修正。让过条件由玩家判断。
 

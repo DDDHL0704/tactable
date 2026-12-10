@@ -52,6 +52,40 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public async Task PickupAndInteractSpendTheSameActivationActions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await TableSession.Create(http, token);
+        await using var session = new TableSession(app);
+        await session.Join(roomId, "守卫", "p1", token);
+        var group = await session.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figure = group.Figures[0];
+        var door = Assert.Single(group.Map.Edges, edge => edge.Kind == "door");
+        await session.Apply(new { type = "figure.move", figureId = figure.Id, x = 5, y = 4 }, token);
+        var placed = await session.Apply(new { type = "token.place", label = "任务标记", x = 5, y = 4 }, token);
+        var marker = Assert.Single(placed.Tokens, item => item.Label == "任务标记");
+        var pickup = new { type = "token.pickup", figureId = figure.Id, tokenId = marker.Id };
+        Assert.Equal("请先开始激活", (await session.Do(pickup, token)).Error);
+
+        await session.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
+        var picked = await session.Apply(pickup, token);
+        Assert.Equal(1, picked.Action.ActionsLeft);
+        Assert.Equal(figure.Id, Assert.Single(picked.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+
+        var opened = await session.Apply(new { type = "interact", figureId = figure.Id, target = new { kind = "door", id = door.Id } }, token);
+        Assert.Equal(0, opened.Action.ActionsLeft);
+        Assert.Equal("请先开始激活", (await session.Do(pickup, token)).Error);
+
+        await session.Apply(new { type = "undo" }, token);
+        var restored = await session.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, restored.Action.ActionsLeft);
+        Assert.Null(Assert.Single(restored.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+    }
+
+    [Fact]
     public async Task InteractionChoiceResumesAfterRestartAndUndoesTheWholeBatch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
