@@ -69,6 +69,14 @@ internal sealed partial class EffectValidation
         Require(effect.Fallback is null or "choice" or "manual", $"{label}的 fallback 无效");
 
         var manual = effect.Fallback == "manual";
+        Require(effect.Source.Face is null || effect.Source is { Kind: "unit", Face: "healthy" or "wounded" },
+            $"{label}的 source.face 只用于单位来源，可填 healthy 或 wounded");
+        if (effect.Source.AttackScope is { } attackScope)
+        {
+            Require(manual && effect.Source.Kind is "unit" or "condition" or "card",
+                $"{label}的 source.attackScope 只用于单位、状态或卡牌的人工效果");
+            ValidateTarget(attackScope, $"{label}的 source.attackScope");
+        }
         Require(effect.FallbackReason is null || manual && Text(effect.FallbackReason),
             $"{label}的 fallbackReason 只用于人工兜底且不能为空");
         Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
