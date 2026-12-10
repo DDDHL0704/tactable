@@ -110,7 +110,8 @@ internal sealed partial class BoardActions
     internal static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
-        var ready = board.Groups.Where(group => !group.Activated && !UsesAnotherGroupsActivation(board, group.Id)
+        var ready = board.Groups.Where(group => group.Owner is "p1" or "p2"
+            && !group.Activated && !UsesAnotherGroupsActivation(board, group.Id)
             && deployedGroups.Contains(ActingGroupId(board, group.Id))
             && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
             && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();

@@ -157,7 +157,7 @@ internal static class StoryValidation
             {
                 Ids(setup.Groups, group => group.Ref);
                 Require(setup.Round is null or > 0 && setup.OpenGroupCount is null or >= 0
-                    && setup.Groups.All(group => IsSeat(group.Seat) && group.UnitDefId is not null
+                    && setup.Groups.All(group => IsGroupOwner(group.Seat) && group.UnitDefId is not null
                         && units.TryGetValue(group.UnitDefId, out var unit) && (string.IsNullOrEmpty(unit.Side) || unit.Side == group.Seat)
                         && (group.Reserve ? stages.Values.Any(stage => ValidPlacement(stage, group.RegionId, group.Cells))
                             : ValidPlacement(initial, group.RegionId, group.Cells))),
@@ -430,6 +430,11 @@ internal static class StoryValidation
                 && (IsSeat(selector.Seat) || selector.CarryingRef is not null);
         }
 
+        private static bool IsGroupOwner(string? owner) => IsSeat(owner) || owner == "neutral";
+
+        private bool ValidSingleFigureGroup(string? reference) => reference is not null
+            && groups.TryGetValue(reference, out var group) && units[group.UnitDefId].Figures == 1;
+
         private bool ValidGroup(string? groupRef, int? index) => groupRef is not null && groups.TryGetValue(groupRef, out var group)
             && (index is null || index > 0 && index <= units[group.UnitDefId].Figures);
 
@@ -445,6 +450,9 @@ internal static class StoryValidation
                 && action.Test is { RequiredSuccesses: > 0 } test && !string.IsNullOrWhiteSpace(test.Attribute)
                 && (test.OnSuccessEventId is not null || test.OnFailureEventId is not null)
                 && ValidFollowEvent(test.OnSuccessEventId) && ValidFollowEvent(test.OnFailureEventId),
+            "figure.replace" => ValidSingleFigureGroup(action.GroupRef) && action.GroupRef != action.SourceGroupRef
+                && (action.SourceGroupRef is null || ValidSingleFigureGroup(action.SourceGroupRef)),
+            "group.setOwner" => ValidGroup(action.GroupRef, null) && IsGroupOwner(action.Owner),
             "figure.evacuate" => ValidSelector(action.Selector) && action.Selector!.Match is null
                 && ValidPosition(action.RegionId, action.Refs, action.Within),
             "region.setActive" => action.Active is not null

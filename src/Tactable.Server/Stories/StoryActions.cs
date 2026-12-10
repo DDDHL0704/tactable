@@ -24,6 +24,8 @@ internal sealed partial class StoryEngine
         "figure.adjust" => AdjustFigures(action),
         "figure.test" => TestFigure(action.Selector!, action.Test!, timing, item),
         "figure.evacuate" => EvacuateFigures(action),
+        "figure.replace" => ReplaceFigure(action),
+        "group.setOwner" => SetGroupOwner(action),
         "heroCards.hold" => HoldHeroCards(action.Decks!),
         "heroCards.release" => ReleaseHeroCards(),
         "group.setActivated" => SetActivated(action.GroupRef!, action.Activated!.Value),
