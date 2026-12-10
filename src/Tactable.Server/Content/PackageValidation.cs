@@ -55,7 +55,7 @@ internal static partial class PackageValidation
             "英雄激活标记补偿无效");
         var tokens = Ids(package.Tokens, token => token.Id);
         Require(package.Tokens.All(token => token.Terrain is null or "~" or "x" or "#"), "标记物地形无效");
-        Require(package.Tokens.All(token => token.Kind is null or "crate"), "标记物 kind 无效");
+        Require(package.Tokens.All(token => token.Kind is null or "crate" or "objective"), "标记物 kind 无效");
         Require(package.Tokens.All(token => token.EdgeDeploymentSeat is null or "p1" or "p2"), "标记物部署座位无效");
         Require(package.Tokens.All(token => AttackableOptions.Valid(token.Attackable, dice)), "标记物的攻击设置无效");
         Ids(package.Maps, map => map.Id);

@@ -120,7 +120,7 @@ internal sealed partial class StoryEngine
                 var options = candidates.Select(cell => new ChoiceOptionView(PlacementOptionId(cell),
                     CellLabel.For(cell.X, cell.Y))).ToArray();
                 var data = new PlacementChoice([.. placementFrames], new(timing, opened, firstOpenCounts, flipped,
-                    previousFigures, interacted, interactionSeat), figures, selected, candidates);
+                    previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp), figures, selected, candidates);
                 batch!.Ask(placement.Seat, PlacementChoiceKind, "选择放置格", options, PlacementChoiceKind,
                     JsonSerializer.SerializeToElement(data, Database.Json));
                 return null;

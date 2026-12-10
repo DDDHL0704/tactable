@@ -174,12 +174,15 @@ internal sealed partial class BoardActions
         if (token.DefId == "entrance" || token.DefId?.StartsWith("deployment-", StringComparison.Ordinal) == true)
             return [];
         var crate = CampaignSupply.IsCrate(room.Package, token);
+        var missionInteraction = HasMissionTokenInteraction(token.Id);
         var objective = room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.Kind == "objective")
-            && (token.FaceUp || seat == "p1");
+            && (token.FaceUp || seat == "p1" || missionInteraction);
+        if (!objective && IsCarriedToken(token.Id))
+            return [];
         var kind = crate ? InteractionTargetKind.Crate
             : objective ? InteractionTargetKind.Objective : InteractionTargetKind.Terminal;
         var tokenTarget = new InteractionTarget(target.Id, kind, [new(token.X, token.Y)]);
-        if (HasMissionTokenInteraction(token.Id))
+        if (missionInteraction)
         {
             if (crate && SupplyUnavailable(actor) is not null || kind == InteractionTargetKind.Objective && IsCarriedToken(token.Id))
                 return [];
@@ -388,7 +391,7 @@ internal sealed partial class BoardActions
         ChangeTokenCarrier(board, token, pickedUp.Token!);
         var context = InteractionBatch;
         var audience = TokenInteractionAudience(token.Id);
-        var text = context.Story?.Interact(token.Id, figure.Id, seat)
+        var text = context.Story?.Interact(token.Id, figure.Id, seat, pickup: true)
             ?? $"{figure.Label} 拾取 {TokenLabel(token)}";
         context.Log(PickUp, text, audience);
     }
@@ -430,8 +433,7 @@ internal sealed partial class BoardActions
         var data = trigger.Data?.Deserialize<DefeatedCarrier>(Database.Json);
         if (data is null)
             return;
-        var ids = context.Board.Interaction.Carriers.Where(item => item.Value == data.FigureId)
-            .Select(item => item.Key).ToArray();
+        var ids = CarriedTokens(context.Board, data.FigureId);
         if (ids.Length == 0)
             return;
         var original = context.Room.Board.Figures.Find(figure => figure.Id == data.FigureId);
@@ -448,6 +450,9 @@ internal sealed partial class BoardActions
             DropOrAsk(context, data.FigureId, figure.Owner, ids, cells);
     }
 
+    private static string[] CarriedTokens(BoardState board, string figureId) =>
+        board.Interaction.Carriers.Where(item => item.Value == figureId).Select(item => item.Key).ToArray();
+
     private static void DropOrAsk(RuleBatchContext context, string figureId, string owner, string[] ids, Cell[] cells)
     {
         if (cells.Length == 1)
@@ -458,7 +463,9 @@ internal sealed partial class BoardActions
 
         var options = cells.Select((cell, index) => new ChoiceOptionView(
             index.ToString(System.Globalization.CultureInfo.InvariantCulture), $"坐标（{cell.X}，{cell.Y}）")).ToArray();
-        context.Ask(owner, DropChoice, "请选择任务标记的掉落格", options, DropChoice,
+        var choosingSeat = context.Board.Story is { } story && ids.All(id => !StoryVisibility.CanSeeToken(story, id, owner))
+            ? "p1" : owner;
+        context.Ask(choosingSeat, DropChoice, "请选择任务标记的掉落格", options, DropChoice,
             JsonSerializer.SerializeToElement(new DropSelection(figureId, ids, cells), Database.Json));
     }
 
@@ -479,7 +486,13 @@ internal sealed partial class BoardActions
                 continue;
             var dropped = ObjectiveTokenEngine.DropOnWoundOrDefeat(WithCarrier(board, token), figureId, cell);
             ChangeTokenCarrier(board, token, dropped);
-            var audience = board.Story?.Tokens.GetValueOrDefault(id)?.Audience;
+            var storyToken = board.Story?.Tokens.GetValueOrDefault(id);
+            if (storyToken?.DropAudience is { } audienceOnDrop)
+            {
+                storyToken = storyToken with { Audience = audienceOnDrop, DropAudience = null };
+                board.Story!.Tokens[id] = storyToken;
+            }
+            var audience = storyToken?.Audience;
             context.Log("token.drop", $"{TokenLabel(token)} 落在{CellLabel.For(cell.X, cell.Y)}", audience);
         }
     }
@@ -506,10 +519,10 @@ internal sealed partial class BoardActions
         }
     }
 
-    private static ObjectiveTokenState WithCarrier(BoardState board, TokenView token) =>
+    internal static ObjectiveTokenState WithCarrier(BoardState board, TokenView token) =>
         new(token.Id, new(token.X, token.Y), board.Interaction.Carriers.GetValueOrDefault(token.Id));
 
-    private static void ChangeTokenCarrier(BoardState board, TokenView token, ObjectiveTokenState state)
+    internal static void ChangeTokenCarrier(BoardState board, TokenView token, ObjectiveTokenState state)
     {
         board.Tokens[board.Tokens.IndexOf(token)] = token with { X = state.Cell.X, Y = state.Cell.Y };
         if (state.CarrierFigureId is { } figureId)

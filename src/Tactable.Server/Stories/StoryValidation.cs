@@ -241,7 +241,8 @@ internal static class StoryValidation
         private bool ValidInteractionFigure(StoryInteractionFigure? figure) => figure is null
             || (figure.Seat is null || IsSeat(figure.Seat))
                 && (figure.GroupRef is null || ValidGroup(figure.GroupRef, null))
-                && (figure.UnitDefId is null || units.ContainsKey(figure.UnitDefId));
+                && (figure.UnitDefId is null || units.ContainsKey(figure.UnitDefId))
+                && (figure.Carries is null || ValidTokenRefs(figure.Carries));
 
         public void ValidateRewards(Reward[]? rewards) =>
             Require((rewards ?? []).All(reward => reward is not null && IsSeat(reward.Seat)
@@ -346,8 +347,18 @@ internal static class StoryValidation
             "door" => (condition.DoorId is null || stages.Values.Any(stage => HasDoor(stage, condition.DoorId)))
                 && condition.State is "opened" or "open" or "closed" or "removed" && condition.Count is null or > 0,
             "token" => condition.Refs is { Length: > 0 } && condition.Refs.All(tokenRefs.Contains)
-                && condition.State is "interacted" or "flipped" or "removed" or "present" or "faceUp"
-                && ValidReason(condition.Reason) && (condition.Seat is null || IsSeat(condition.Seat)) && condition.MinCount is null or > 0,
+                && ValidReason(condition.Reason) && (condition.Seat is null || IsSeat(condition.Seat)) && condition.MinCount is null or > 0
+                && (condition.State switch
+                {
+                    "carried" => ValidCarrierSelector(condition.Selector)
+                        && (condition.RegionId is null || Has(regions, condition.RegionId))
+                        && (condition.Nearby is null || condition.Nearby is { Distance: >= 0, Figure: not null } nearby
+                            && ValidInteractionFigure(nearby.Figure)),
+                    "pickedUp" => ValidCarrierSelector(condition.Selector)
+                        && condition.RegionId is null && condition.Nearby is null && condition.ByActor is null,
+                    "interacted" or "flipped" or "removed" or "present" or "faceUp" => true,
+                    _ => false
+                }),
             "figure" => ValidSelector(condition.Selector) && (condition.State switch
             {
                 "entered" or "inside" => Has(regions, condition.RegionId),
@@ -366,6 +377,11 @@ internal static class StoryValidation
             "manual" => true,
             _ => false
         };
+
+        private bool ValidTokenRefs(string[]? refs) => refs is { Length: > 0 } && refs.All(tokenRefs.Contains);
+
+        private bool ValidCarrierSelector(FigureSelector? selector) =>
+            selector is null || selector.Match != "all" && ValidSelector(selector);
 
         private bool ValidSelector(FigureSelector? selector)
         {
@@ -400,6 +416,12 @@ internal static class StoryValidation
                 && (action.Locked is null || action.Target!.Kind == "door")
                 && (action.Locked is not null || action.Attackable.ValueKind != JsonValueKind.Undefined),
             "token.remove" or "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
+            "token.carry" => IsAudience(action.Audience) && IsAudience(action.DropAudience)
+                && (action.Refs is null ? Has(tokenRefs, action.Ref) && ValidGroup(action.GroupRef, action.Index)
+                    : action.Ref is null && ValidTokenRefs(action.Refs)
+                        && (action.GroupRef is null ? action.Index is null : ValidGroup(action.GroupRef, action.Index))),
+            "token.consume" => ValidTokenRefs(action.Refs)
+                && ValidCarrierSelector(action.Selector) && ValidReason(action.Reason),
             "door.set" => action.State is "open" or "closed" or "removed"
                 && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),

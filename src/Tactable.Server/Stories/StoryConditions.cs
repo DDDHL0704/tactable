@@ -101,6 +101,11 @@ internal sealed partial class StoryEngine
         {
             "interacted" => includeSignals && interacted is not null && state.Tokens.GetValueOrDefault(interacted)?.Ref == reference
                 && (condition.Seat is null || condition.Seat == interactionSeat),
+            "pickedUp" => includeSignals && pickedUp is not null && state.Tokens.GetValueOrDefault(pickedUp)?.Ref == reference
+                && (condition.Seat is null || condition.Seat == interactionSeat)
+                && (condition.Selector is null || board.Figures.Any(figure =>
+                    figure.Id == interactingFigureId && SelectsFigure(condition.Selector, figure))),
+            "carried" => (condition.ByActor != true || includeSignals) && MatchesCarrier(reference, condition),
             "flipped" => includeSignals && flipped.Any(item => state.Tokens.GetValueOrDefault(item.Key)?.Ref == reference
                 && (condition.Seat is null || condition.Seat == item.Value)),
             "removed" => state.RemovedTokens.TryGetValue(reference, out var removal)
@@ -114,13 +119,7 @@ internal sealed partial class StoryEngine
     private bool MatchFigures(StoryCondition condition, bool includeSignals)
     {
         var selector = condition.Selector!;
-        var figures = board.Figures.Where(figure => selector switch
-        {
-            { GroupRef: { } groupRef } => state.Groups.GetValueOrDefault(groupRef) == figure.GroupId
-                && (selector.Index is null || board.Groups.Find(group => group.Id == figure.GroupId)?.FigureIds[selector.Index.Value - 1] == figure.Id),
-            { Heroes: true } => state.HeroGroups.Contains(figure.GroupId),
-            _ => selector.UnitDefId == figure.UnitDefId && (selector.Seat is null || selector.Seat == figure.Owner)
-        });
+        var figures = board.Figures.Where(figure => SelectsFigure(selector, figure));
         var region = Regions.FirstOrDefault(item => item.Id == condition.RegionId);
         bool Match(FigureView figure) => condition.State switch
         {
@@ -142,6 +141,39 @@ internal sealed partial class StoryEngine
         }
         return selector.Match == "all" ? figures.Any() && figures.All(Match) : figures.Any(Match);
     }
+
+    private bool MatchesCarrier(string reference, StoryCondition condition)
+    {
+        var token = ObjectToken(reference);
+        if (token is null || !board.Interaction.Carriers.TryGetValue(token.Id, out var carrierId))
+            return false;
+        var carrier = board.Figures.Find(figure => figure.Id == carrierId);
+        if (carrier is null || !IsDeployed(carrier)
+            || condition.Seat is not null && condition.Seat != carrier.Owner
+            || condition.ByActor == true && carrierId != interactingFigureId
+            || condition.Selector is { } selector && !SelectsFigure(selector, carrier))
+            return false;
+        if (condition.RegionId is { } regionId
+            && (Regions.FirstOrDefault(region => region.Id == regionId) is not { } region || !InRegion(carrier, region)))
+            return false;
+        if (condition.Nearby is not { } nearby)
+            return true;
+
+        var geometry = TableGeometry.For(board, room.Package);
+        return board.Figures.Any(figure => figure.Id != carrierId && IsDeployed(figure)
+            && MissionInteractions.Matches(board, figure, nearby.Figure)
+            && geometry.Distance(MeasureTarget.ForFigure(carrierId), MeasureTarget.ForFigure(figure.Id))
+                is { } distance && distance <= nearby.Distance);
+    }
+
+    private bool SelectsFigure(FigureSelector selector, FigureView figure) => selector switch
+    {
+        { GroupRef: { } groupRef } => state.Groups.GetValueOrDefault(groupRef) == figure.GroupId
+            && (selector.Index is null || board.Groups.Find(group => group.Id == figure.GroupId)
+                ?.FigureIds.ElementAtOrDefault(selector.Index.Value - 1) == figure.Id),
+        { Heroes: true } => state.HeroGroups.Contains(figure.GroupId),
+        _ => selector.UnitDefId == figure.UnitDefId && (selector.Seat is null || selector.Seat == figure.Owner)
+    };
 
     private bool EnteredRegion(FigureView figure, StoryRegion region)
     {

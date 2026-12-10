@@ -22,7 +22,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private IReadOnlyList<FigureView>? previousFigures;
     private string? interacted;
     private string? interactionSeat;
-    private string? interactingGroupId;
+    private string? interactingFigureId;
+    private string? pickedUp;
+    private string? InteractingGroupId => board.Figures.Find(figure => figure.Id == interactingFigureId)?.GroupId;
 
     public IReadOnlyList<StoryLog> Logs => logs;
     public void RecordLog(StoryLog entry) => logs.Add(entry);
@@ -292,7 +294,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         previousFigures = null;
         interacted = null;
         interactionSeat = null;
-        interactingGroupId = null;
+        interactingFigureId = null;
+        pickedUp = null;
     }
 
     public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
@@ -330,24 +333,26 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
     }
 
-    public string Interact(string tokenId, string figureId, string seat)
+    public string Interact(string tokenId, string figureId, string seat, bool pickup = false)
     {
         var token = StoryVisibility.RequireToken(board, tokenId, seat);
         var figure = board.Figures.Find(item => item.Id == figureId && item.Owner == seat)
             ?? throw new OperationError("找不到本座位的棋子");
         interacted = tokenId;
         interactionSeat = seat;
-        interactingGroupId = figure.GroupId;
+        interactingFigureId = figure.Id;
+        if (pickup)
+            pickedUp = tokenId;
         var label = token.FaceUp ? token.Label : "暗面标记";
         CheckOutsideBatch();
-        return $"{figure.Label} 与 {label} 互动";
+        return pickup ? $"{figure.Label} 拾取 {label}" : $"{figure.Label} 与 {label} 互动";
     }
 
     public void InteractWithFigure(string targetId, FigureView actor, string seat)
     {
         interacted = targetId;
         interactionSeat = seat;
-        interactingGroupId = actor.GroupId;
+        interactingFigureId = actor.Id;
         CheckOutsideBatch();
     }
 
@@ -370,7 +375,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         board.ClaimedSupplyCrates++;
         interacted = tokenId;
         interactionSeat = seat;
-        interactingGroupId = figure!.GroupId;
+        interactingFigureId = figure!.Id;
         AfterOperation(room.Board, seat, tokenId, "claimed");
         var definition = room.Package.Cards.Single(item => item.Id == card.DefId);
         return $"{group.Label} 领取补给箱，抽到「{ContentName.Display(definition.Name, definition.NameZh)}」";

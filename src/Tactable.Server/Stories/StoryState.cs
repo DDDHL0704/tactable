@@ -32,7 +32,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public CampaignResolution? Resolution { get; set; }
 }
 
-internal sealed record StoryToken(string? Ref, string? Audience);
+internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null);
 internal sealed record StoryTokenRemoval(string Reason, string? Seat);
 internal sealed record StoryReveal(string Id, long Seq, List<StoryLog> Actions);
 internal sealed record StoryLog(string Type, string Text, string? Audience = null);
