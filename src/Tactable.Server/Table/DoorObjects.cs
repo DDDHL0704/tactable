@@ -43,8 +43,10 @@ internal static class DoorObjects
             ? "门已锁，须按剧本效果解锁" : null;
     }
 
-    public static void RequireManualOpening(BoardState board, StoryDoor door, string seat)
+    public static void RequireManualOpening(RoomState room, BoardState board, StoryDoor door, string seat)
     {
+        if (MissionInteractions.For(room, board, "door", door.Id).Any())
+            throw new OperationError("请用互动行动开门");
         if (OpeningSeats(board, door) is not null)
             throw new OperationError(OpeningBlockReason(board, door, seat) ?? "请用互动行动开门");
         if (board.DoorObjects.GetValueOrDefault(door.Id)?.Locked == true)

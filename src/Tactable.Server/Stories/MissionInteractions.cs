@@ -1,0 +1,43 @@
+using Tactable.Geometry;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+internal static class MissionInteractions
+{
+    private static StoryInteraction[] Rules(RoomState room, BoardState board) => board.Story is null ? []
+        : room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.Interactions ?? [];
+
+    public static IEnumerable<StoryInteraction> For(RoomState room, BoardState board, string kind, string? reference) =>
+        reference is null ? [] : Rules(room, board).Where(rule => rule.Target.Kind == kind && rule.Target.Ref == reference);
+
+    public static string? TokenRef(BoardState board, string id) => board.Story?.Tokens.GetValueOrDefault(id)?.Ref;
+
+    public static string? FigureRef(BoardState board, FigureView figure) =>
+        board.Story?.Groups.FirstOrDefault(group => group.Value == figure.GroupId).Key;
+
+    public static bool Matches(BoardState board, FigureView figure, StoryInteractionFigure? selector) => selector is null
+        || (selector.Seat is null || selector.Seat == figure.Owner)
+        && (selector.GroupRef is null || board.Story?.Groups.GetValueOrDefault(selector.GroupRef) == figure.GroupId)
+        && (selector.UnitDefId is null || selector.UnitDefId == figure.UnitDefId)
+        && (selector.Hero is null || selector.Hero == IsHero(board, figure.GroupId))
+        && (selector.Wounded is null || selector.Wounded == figure.IsWounded);
+
+    private static bool IsHero(BoardState board, string groupId) => board.Story?.HeroGroups.Contains(groupId) == true
+        || board.Groups.Find(group => group.Id == groupId)?.HeroId is not null;
+
+    public static bool IsOnBoard(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
+        && figure.X is not null && figure.Y is not null;
+
+    public static bool Allows(BoardState board, BoardGeometry geometry, FigureView actor, IReadOnlyList<Cell> cells,
+        StoryInteraction rule)
+    {
+        if (!Matches(board, actor, rule.Actor))
+            return false;
+        if (rule.NoNearby is not { } nearby)
+            return true;
+        return !board.Figures.Any(figure => IsOnBoard(figure) && Matches(board, figure, nearby.Figure)
+            && cells.Any(cell => geometry.Distance(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id))
+                is { } distance && distance <= nearby.Distance));
+    }
+}

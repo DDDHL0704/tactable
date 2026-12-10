@@ -18,6 +18,8 @@ internal sealed partial class StoryEngine
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
         "figure.adjust" => AdjustFigures(action),
+        "heroCards.hold" => HoldHeroCards(action.Decks!),
+        "heroCards.release" => ReleaseHeroCards(),
         "group.setActivated" => SetActivated(action.GroupRef!, action.Activated!.Value),
         "objective.set" => SetObjective(action.Objective!),
         "objective.remove" => RemoveObjective(action.ObjectiveId!),
@@ -25,6 +27,39 @@ internal sealed partial class StoryEngine
         "mission.end" => EndMission(script.Results.Single(result => result.Id == action.ResultId)),
         _ => throw new OperationError("未知剧本动作")
     };
+
+    private StoryLog HoldHeroCards(string[] decks)
+    {
+        var definitions = room.Package.Cards.Where(definition => decks.Contains(definition.Deck))
+            .Select(definition => definition.Id).ToHashSet();
+        foreach (var zone in board.Zones.Where(zone => zone.Id.StartsWith("p2-hero-", StringComparison.Ordinal) && !zone.Disabled))
+        {
+            for (var index = 0; index < zone.Cards.Count; index++)
+            {
+                var card = zone.Cards[index];
+                if (card is not { FaceUp: true, Disabled: false, DefId: { } id } || !definitions.Contains(id))
+                    continue;
+                state.HeldHeroCards.Add(card.Id);
+                zone.Cards[index] = card with { FaceUp = false, Disabled = true };
+            }
+        }
+        return new("heroCards.hold", "暂扣英雄的指定卡牌");
+    }
+
+    private StoryLog ReleaseHeroCards()
+    {
+        var heroId = interactingGroupId is null ? null : state.HeroIdsByGroup.GetValueOrDefault(interactingGroupId);
+        var zone = heroId is null ? null : board.Zones.Find(zone => zone.Id == $"p2-hero-{heroId}" && !zone.Disabled);
+        if (zone is null)
+            return new("heroCards.release", "没有可取回卡牌的互动英雄");
+        for (var index = 0; index < zone.Cards.Count; index++)
+        {
+            var card = zone.Cards[index];
+            if (state.HeldHeroCards.Remove(card.Id))
+                zone.Cards[index] = card with { FaceUp = true, Disabled = false };
+        }
+        return new("heroCards.release", $"取回{zone.Name}的暂扣卡牌");
+    }
 
     private StoryLog Deploy(string reference, string? regionId = null, int[][]? cells = null)
     {
