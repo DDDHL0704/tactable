@@ -109,7 +109,7 @@ public sealed class AttackPipelineTests
             Assert.Equal(new[] { "strike", "green", "guard" }, roll.Dice.Select(die => die.DieId));
             Assert.All(roll.Dice, die => Assert.InRange(die.Face, 0, 5));
             Assert.Null(roll.Seed);
-            Assert.DoesNotContain("focus", rolled.Figures.Single(figure => figure.Id == attacker).Conditions);
+            Assert.Contains("focus", rolled.Figures.Single(figure => figure.Id == attacker).Conditions);
             Assert.Equal(new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll }, stages);
             Assert.Equal("attack.reroll", rolled.Action.Choice!.Kind);
 
@@ -153,6 +153,7 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, completed.Modifiers.SurgeSpent);
         Assert.True(current.Figures.Single(figure => figure.Id == defender).Defeated);
         Assert.Equal(0, current.Figures.Single(figure => figure.Id == attacker).Damage);
+        Assert.DoesNotContain("focus", current.Figures.Single(figure => figure.Id == attacker).Conditions);
         Assert.Contains(current.Log, entry => entry.Text.Contains("获得 眩晕"));
         Assert.Equal("自动攻击由规则批次结算",
             (await restored.Do(new { type = "attack.apply", rollId = completed.Id }, token)).Error);
@@ -164,6 +165,50 @@ public sealed class AttackPipelineTests
         Assert.Contains("focus", undone.Figures.Single(figure => figure.Id == attacker).Conditions);
         Assert.Null(undone.Action.Choice);
         Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Fact]
+    public async Task AttackDiscardsLateHiddenButKeepsDefenderHiddenAndReappliedFocus()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, accuracy: 5, testConditionId: "hidden");
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(roomId, "步兵", "p1", token);
+        await opponent.Join(roomId, "守卫", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var defender = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        await player.Apply(new { type = "figure.adjust", figureId = attacker.Id, conditionsAdd = new[] { "focus" } }, token);
+        await opponent.Apply(new { type = "figure.adjust", figureId = defender.Id, conditionsAdd = new[] { "hidden" } }, token);
+
+        app.Services.GetRequiredService<RuleHooks>().Register(RuleTiming.AttackRoll, RuleHookScope.Mission, 0,
+            "test.change-conditions", (rules, _) =>
+            {
+                FigureDamage.RemoveCondition(rules, attacker.Id, "focus");
+                FigureDamage.AddCondition(rules, attacker.Id, "focus");
+                FigureDamage.AddCondition(rules, attacker.Id, "hidden");
+            });
+
+        var current = await player.Apply(Attack(attacker.Id, defender.Id), token);
+        current = await player.Apply(Choose(current, "0"), token);
+        current = await player.Apply(Choose(current, "finish"), token);
+        Assert.Equal("surge", current.Action.Choice?.Kind);
+        var rolled = Assert.Single(current.Rolls);
+        Assert.Single(rolled.Dice, die => die.DieId == "green");
+        Assert.Equal(1, rolled.Modifiers.Surge);
+        Assert.Equal(-2, rolled.Modifiers.Accuracy);
+
+        current = await player.Apply(Choose(current, "finish"), token);
+        Assert.True(Assert.Single(current.Rolls).Applied);
+        Assert.Equal(new[] { "focus" }, current.Figures.Single(figure => figure.Id == attacker.Id).Conditions);
+        Assert.Equal(new[] { "hidden" }, current.Figures.Single(figure => figure.Id == defender.Id).Conditions);
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(new[] { "focus" }, undone.Figures.Single(figure => figure.Id == attacker.Id).Conditions);
     }
 
     [Theory]
