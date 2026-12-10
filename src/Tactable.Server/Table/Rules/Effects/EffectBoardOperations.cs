@@ -69,8 +69,7 @@ internal sealed partial class EffectExecution
         RequireActive(figure);
         Board.ActionState = Board.ActionState with
         {
-            MovementPoints = checked(Board.ActionState.MovementPoints + Number("points", 1)),
-            FinishWhenMovesSpent = Board.ActionState.ActionsSpent
+            MovementPoints = checked(Board.ActionState.MovementPoints + Number("points", 1))
         };
         state.Changed = true;
     }
