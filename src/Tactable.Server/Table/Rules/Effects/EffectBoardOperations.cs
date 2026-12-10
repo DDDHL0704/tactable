@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
