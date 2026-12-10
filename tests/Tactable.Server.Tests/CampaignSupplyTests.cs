@@ -35,6 +35,7 @@ public sealed class CampaignSupplyTests
         AssertHiddenDeck(claimed, 0);
         var drawn = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
         Assert.Equal("field-kit", drawn.DefId);
+        Assert.Equal("manual", drawn.Fallback);
         Assert.True(drawn.FaceUp);
         Assert.DoesNotContain(HeroZone(publicView).Cards, card => card.Supply == true);
         Assert.DoesNotContain(publicView.Log, entry => entry.Text.Contains("急修包"));
@@ -132,9 +133,11 @@ public sealed class CampaignSupplyTests
 
         Assert.False((await game.Officer.Do(exhaust, token)).Ok);
         var used = await game.Hero.Apply(exhaust, token);
+        Assert.True(Assert.Single(HeroZone(used).Cards, item => item.Id == card.Id).ExhaustedForTask);
         Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
         var restarted = await game.ReconnectHero();
         Assert.Equal(used.Seq, restarted.Seq);
+        Assert.True(Assert.Single(HeroZone(restarted).Cards, item => item.Id == card.Id).ExhaustedForTask);
         Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
         Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(new
         {
@@ -143,6 +146,7 @@ public sealed class CampaignSupplyTests
 
         var restored = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.Equal(restarted.Seq + 1, restored.Seq);
+        Assert.False(Assert.Single(HeroZone(restored).Cards, item => item.Id == card.Id).ExhaustedForTask);
         Assert.True((await game.Hero.Do(exhaust, token)).Ok);
     }
 
@@ -297,6 +301,8 @@ public sealed class CampaignSupplyTests
         {
             Assert.Null(card.DefId);
             Assert.False(card.FaceUp);
+            Assert.False(card.ExhaustedForTask);
+            Assert.Null(card.Fallback);
         });
     }
 

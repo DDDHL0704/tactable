@@ -275,6 +275,7 @@ public sealed class InteractActionsTests
         var request = new { figureId = figure.Id, tokenId = token.Id };
         Apply(room, "token.pickup", request);
         Assert.Equal(figure.Id, room.Board.Interaction.Carriers[token.Id]);
+        Assert.Equal(figure.Id, Assert.Single(room.View(Guid.NewGuid(), []).Tokens).CarrierFigureId);
         Assert.Equal("任务标记已被携带", Assert.Throws<OperationError>(() => Apply(room, "token.pickup", request)).Message);
 
         var beforeDefeat = Restore(room);
