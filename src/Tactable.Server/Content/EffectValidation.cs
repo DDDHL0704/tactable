@@ -158,6 +158,7 @@ internal sealed partial class EffectValidation
             "all" => expression.All is { Length: > 0 },
             "any" => expression.Any is { Length: > 0 },
             "not" => expression.Not is not null,
+            "hasTargets" => expression.Target is not null,
             "compare" => Text(expression.Ref) && (ValidComparison(expression.Operator, expression.Value)
                 || expression.Operator is "eq" or "neq" && expression.Value is { ValueKind: JsonValueKind.Object } reference
                     && reference.EnumerateObject().Count() == 1 && reference.TryGetProperty("ref", out var key)
@@ -178,6 +179,11 @@ internal sealed partial class EffectValidation
             && (expression.Any is null || expression.Type == "any")
             && (expression.Not is null || expression.Type == "not"), $"{label}的逻辑分支与 type 不符");
 
+        if (expression.Target is { } target)
+        {
+            Require(expression.Type == "hasTargets", $"{label}的 target 仅用于 hasTargets");
+            ValidateTarget(target, label);
+        }
         foreach (var child in expression.All ?? expression.Any ?? [])
             ValidateCondition(child, label, depth + 1);
         if (expression.Not is { } negated)
