@@ -15,6 +15,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public string? RoundInitiative { get; set; }
     public PriorityActivation? PriorityActivation { get; set; }
     public HashSet<string> InsertOnlyGroups { get; init; } = [];
+    public Dictionary<string, string> ActivationReplacements { get; init; } = [];
     public Dictionary<string, StoryToken> Tokens { get; init; } = [];
     public HashSet<string> HeldHeroCards { get; init; } = [];
     public HashSet<string> ActiveRegions { get; init; } = [];

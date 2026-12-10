@@ -1,0 +1,66 @@
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed partial class EffectExecution
+{
+    private void SetGroupController()
+    {
+        var story = Board.Story ?? throw new OperationError("当前房间没有剧本部署组");
+        var group = ResolveStoryGroup(story, ArgText("groupRef")!);
+        var seat = ArgText("seat")!;
+        if (group.Owner == seat)
+            return;
+        if (story.HeroGroups.Contains(group.Id))
+            throw new OperationError("不能改变英雄部署组的控制方");
+        if (!StoryVisibility.CanSeeGroup(Board, group.Id, null))
+            throw new OperationError("改变控制方前须先公开部署组");
+        if (story.ActivationReplacements.ContainsKey(group.Id) || story.ActivationReplacements.ContainsValue(group.Id))
+            throw new OperationError("请先取消这个部署组的激活替换");
+        if (Board.Activation is { } active && (active.GroupId == group.Id || active.ActingGroupId == group.Id)
+            || Board.Attack is { } attack && (group.FigureIds.Contains(attack.AttackerId)
+                || attack.Position is { Target.Kind: "figure" } position && group.FigureIds.Contains(position.Target.Id)))
+            throw new OperationError("请等部署组的激活或攻击结算完毕再改变控制方");
+
+        var index = Board.Groups.IndexOf(group);
+        Board.Groups[index] = group with { Owner = seat };
+        foreach (var figure in Board.Figures.Where(figure => figure.GroupId == group.Id).ToArray())
+            ReplaceFigure(figure with { Owner = seat });
+        state.Changed = true;
+    }
+
+    private void ReplaceActivation()
+    {
+        var story = Board.Story ?? throw new OperationError("当前房间没有剧本部署组");
+        var source = ResolveStoryGroup(story, ArgText("from")!);
+        var target = ArgText("groupRef") is { } reference ? ResolveStoryGroup(story, reference) : null;
+        var replacements = story.ActivationReplacements;
+        if (target is null)
+        {
+            state.Changed |= replacements.Remove(source.Id);
+            return;
+        }
+
+        // 清除关系时，本次激活继续使用开始时记录的行动组。
+        if (Board.Activation is { } current && (current.GroupId == source.Id
+            || current.GroupId == target.Id || current.ActingGroupId == target.Id))
+            throw new OperationError("请等当前激活结束再替换");
+        if (target.Id == source.Id || target.Owner != source.Owner || story.HeroGroups.Contains(target.Id)
+            || !StoryVisibility.CanSeeGroup(Board, target.Id, null))
+            throw new OperationError("替换激活须选择同方已公开的非英雄部署组");
+        if (replacements.ContainsValue(source.Id) || replacements.ContainsKey(target.Id)
+            || replacements.Any(pair => pair.Key != source.Id && pair.Value == target.Id))
+            throw new OperationError("这个部署组已有激活替换");
+        replacements[source.Id] = target.Id;
+        state.Changed = true;
+    }
+
+    private GroupView ResolveStoryGroup(StoryState story, string value)
+    {
+        var reference = Reference(value)!;
+        var id = story.Groups.GetValueOrDefault(reference) ??
+            story.HeroIdsByGroup.FirstOrDefault(pair => pair.Value == reference).Key ?? reference;
+        return Board.Groups.Find(item => item.Id == id)
+            ?? throw new OperationError($"找不到剧本部署组「{reference}」");
+    }
+}

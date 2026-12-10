@@ -295,6 +295,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setRoundInitiative` | `seat`（`p1` 或 `p2`） |
 | `prioritizeNextActivation` | `groupRef`（剧本部署组引用，也可用效果窗口或选项提供的部署组引用） |
 | `setRegularActivation` | `groupRef`（同上）、`enabled`（布尔值） |
+| `setGroupController` | `groupRef`（剧本组引用）、`seat`（`p1` 或 `p2`）。改变公开非英雄组及其棋子的控制方 |
+| `replaceActivation` | `from`（原组的剧本引用或英雄编号）、`groupRef?`（同方公开非英雄组的剧本引用）。省略 `groupRef` 时解除替换 |
 | `missionRoute` | `storybookId`（包内故事书）、`next?`（该书流程节点）、`forced?`（该书不重复的强制任务编号数组）。至少填一项路由 |
 
 - 附带时长的状态在对应周期结束时移除。已有同一状态时沿用现有状态实例。
@@ -555,6 +557,8 @@ type Roll = {
 任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask: true` 表示本任务已耗用。补给牌和内容包标为人工处理的效果牌带 `fallback: "manual"`。这两个字段只随该座位可见的牌返回。互动检定的骰面和结果日志只发给操作方。
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
+
+剧本设置激活替换后，行动候选列出原组，原组即使暂未上场也可激活。替代组必须有可行动棋子，并从常规激活候选中移除。一次替代激活只消耗原组的标记。`activation.groupId` 是原组，存在 `activation.actingGroupId` 时由该组的棋子实际行动。激活中解除替换只影响后续的激活。本次激活仍使用记下的行动组，并按正常规则结束。替换不可串联，同一个组不能代替多个组。正在激活、参与攻击或处于激活替换关系的部署组须先结束相关流程或解除替换，再改变控制方。
 
 `figureId` 指向正在行动的棋子。`doneFigureIds` 按结束激活的顺序记录棋子。组内逐枚激活，每枚开始时有 2 个行动和 0 移动点。等待选择下一枚时 `figureId` 为 null，从 `action.available` 中 `activation.figure` 的 `targetIds` 取候选。旧快照载入时使用原有剩余行动，并选择组里第一枚可行动的棋子补上缺失的 `figureId`。
 
