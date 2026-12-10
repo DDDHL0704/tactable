@@ -122,7 +122,7 @@ internal sealed partial class BoardActions
                 var ability = option.Ability;
                 var next = ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, ability.Id]);
                 var definition = definitions[ChoiceIndex(ability.Id)];
-                var text = (definition.TextZh ?? definition.Text ?? $"效果 {ChoiceIndex(ability.Id) + 1}").TrimEnd('。', '.');
+                var text = (definition.TextZh ?? definition.Text ?? $"效果 {ChoiceIndex(ability.Id) + 1}").TrimEnd().TrimEnd('。', '.').TrimEnd();
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点，{text}，{next.SummaryZh}，剩余 {next.Surges.Remaining} 点涌动");
             }), new(Pass, "结束花费")], SurgeChoice);
     }

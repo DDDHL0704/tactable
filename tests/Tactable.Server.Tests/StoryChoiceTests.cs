@@ -228,6 +228,8 @@ public sealed class StoryChoiceTests
             Assert.Equal(4, followUp.Trackers.Single(item => item.Id == "threat").Value);
             Assert.Equal(new[] { "reinforce", "$skip" }, followUp.Action.Choice!.Options!.Select(option => option.Id));
             Assert.Contains("4 威胁", followUp.Action.Choice.Options![0].Label);
+            Assert.Equal("仓库防守", first.Action.Choice.Prompt);
+            Assert.Equal("仓库防守（再选一项）", followUp.Action.Choice.Prompt);
         }
 
         await using var restarted = new TactableApp(storage.DataPath);

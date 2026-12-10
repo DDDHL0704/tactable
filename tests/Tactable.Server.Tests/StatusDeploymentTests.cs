@@ -155,9 +155,16 @@ public sealed class StatusDeploymentTests
         Assert.Equal("story.placeCell", waiting.Action.Choice.Kind);
         Assert.Equal(8, Threat(waiting));
         var chosen = new[] { "0,0", "1,0", "2,0" };
-        foreach (var cell in chosen)
+        for (var index = 0; index < chosen.Length; index++)
         {
+            var cell = chosen[index];
             var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+            var placement = Assert.IsType<PlacementChoiceView>(choice.Placement);
+            Assert.Equal(group.FigureIds[index], placement.FigureId);
+            Assert.Equal(index + 1, placement.Index);
+            Assert.Equal(chosen.Length, placement.Total);
+            Assert.Contains(placement.FigureLabel, choice.Prompt);
+            Assert.Equal(chosen.Take(index), placement.SelectedCells.Select(point => $"{point.X},{point.Y}"));
             Assert.Contains(choice.Options!, option => option.Id == cell);
             Assert.All(waiting.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.Null(figure.X));
             Assert.True((await commander.Do(new

@@ -183,6 +183,11 @@ public sealed class StoryPlacementTests
         var paused = await hero.Connect(room, "运输队", token);
         Assert.Equal("story.placeCell", paused.Action.Choice!.Kind);
         Assert.Equal(0, paused.Seq);
+        var placement = Assert.IsType<PlacementChoiceView>(paused.Action.Choice.Placement);
+        Assert.Equal(2, placement.Total);
+        Assert.Equal(1, placement.Index);
+        Assert.Empty(placement.SelectedCells);
+        Assert.Contains(placement.FigureLabel, paused.Action.Choice.Prompt);
         Assert.True((await hero.Do(Resolve(paused, "6,4"), token)).Ok);
         var placed = await hero.View(view => view.Seq == paused.Seq && view.Action.Choice is null, token);
         Assert.Null(placed.Action.Choice);
