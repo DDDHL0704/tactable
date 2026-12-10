@@ -1,7 +1,7 @@
 // 战役剧本（故事书）前端用的数据形状，对应 docs/CONTRACT.md 第 11 节。
 // 前端只用到展示和操作需要的字段；触发条件、动作、流程由后端执行，这里不建模。
 
-import type { CampaignSide, MapDef, Resource, Seat } from "../api/types";
+import type { CampaignSide, ItemCategory, MapDef, Resource, Seat } from "../api/types";
 
 /** 剧情类文字：原文加可选中文，显示中文、悬停看原文，和内容包其他中文字段一样。 */
 export type StoryText = { text: string; textZh?: string | null };
@@ -96,6 +96,16 @@ export type OwnedCard = {
   heroId?: string | null;
   source: "starting" | "purchase" | "reward" | "manual";
   visibility: "all" | "owner";
+  /** 关前整理转交过的物品记着最初持有的英雄（#245），服务器用来查职业牌重复购买，界面不用。 */
+  acquiredForHeroId?: string | null;
+};
+/** 关前整理方案（#245）：转交只列换了持有者的物品；留下的本关不上桌。 */
+export type MissionLoadout = { transfers: { ownedCardId: string; heroId: string }[]; leftBehindCardIds: string[] };
+/** 可整理的物品（英雄个人持有的普通物品和带分类的奖励）、已存的方案和各类上限。只给英雄方，开任务前才有。 */
+export type MissionLoadoutView = {
+  items: { ownedCardId: string; itemCategory?: ItemCategory | null; transferable: boolean }[];
+  plan: MissionLoadout | null;
+  limits: Record<ItemCategory, number>;
 };
 
 /**
@@ -118,6 +128,8 @@ export type PreparationState = {
   log?: { at: string; seat: Seat; text: string; transaction?: PrepTransaction | null }[] | null;
   /** 书上配了支线牌堆才有。 */
   sideDeck?: SideDeckState | null;
+  /** 关前整理物品（#245）：整备完、有任务可开、没有进行中的房间时才给英雄方。 */
+  loadout?: MissionLoadoutView | null;
 };
 
 /** 目标：属于哪一方，audience 缺省时只给所属一方看（后端已按座位过滤）。 */

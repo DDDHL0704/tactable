@@ -111,7 +111,10 @@ export type CardDef = {
   side?: Seat | null;
   /** 战役整备用（契约第 12 节）：能不能卖、议程种类。 */
   preparation?: CardPreparation | null;
+  /** 物品分类（#245）：关前整理按它算每名英雄的携带上限。旧卡省略，照常上桌、不计数。 */
+  itemCategory?: ItemCategory | null;
 };
+export type ItemCategory = "armor" | "weapon" | "equipment";
 export type CardPreparation = {
   sellable?: boolean | null;
   sellUnpriced?: boolean | null;
