@@ -755,6 +755,20 @@ select {
   text-overflow: ellipsis;
   font-weight: 600;
 }
+/* 组卡上挂着的任务标记（#228）：小六边形加枚数，颜色和地图上的任务标记一样用强调色。 */
+.attached-tokens {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: 700 12px/18px var(--font-num);
+  color: var(--accent);
+}
+.attached-tokens i {
+  width: 10px;
+  height: 11px;
+  background: var(--accent);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
 .unit-cost {
   margin-left: auto;
   font: 700 12px/18px var(--font-num);

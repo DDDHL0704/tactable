@@ -192,6 +192,8 @@ export type Group = {
   figureIds: string[];
   /** 战役里已登记的英雄组才有，对应存档里的英雄。 */
   heroId?: string;
+  /** 剧本挂到这一组身上的任务标记，本席能看见的枚数（#228）；零枚时省略。 */
+  attachedTokenCount?: number;
 };
 /**
  * 正在激活的部署组，双方都能看到；没有时省略或为 null。
