@@ -27,6 +27,7 @@ internal sealed class RuleBatchContext
     private readonly HashSet<string> recordedTokenRemovals = [];
 
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
+    internal HashSet<string> PendingDefeats => batch.PendingDefeats;
 
     public long Sequence { get; }
     public bool IsPaused => batch.Choice is not null;
@@ -60,9 +61,10 @@ internal sealed class RuleBatchContext
         ? previous
         : previous with { Tokens = previous.Tokens.Where(token => !recordedTokenRemovals.Contains(token.Id)).ToList() };
 
-    public void Enqueue(string timing, string triggerKey, JsonElement? data = null)
+    public bool Enqueue(string timing, string triggerKey, JsonElement? data = null, string? continuation = null)
     {
         var trigger = new RuleTrigger(timing, triggerKey, data?.Clone(), Seat);
+        var queuedBefore = batch.Queue.Count;
         foreach (var effectId in hooks.Effects(this, trigger))
         {
             if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == timing && item.TriggerKey == triggerKey))
@@ -74,6 +76,12 @@ internal sealed class RuleBatchContext
             batch.Scheduled.Add(new(timing, effectId, triggerKey));
             batch.Queue.Add(new(effectId, trigger));
         }
+
+        if (batch.Queue.Count == queuedBefore)
+            return false;
+        if (continuation is not null)
+            batch.Queue.Add(new(continuation, trigger, Continuation: true));
+        return true;
     }
 
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
@@ -119,7 +127,8 @@ internal sealed class RuleBatchContext
             {
                 var hook = batch.Queue[0];
                 batch.Queue.RemoveAt(0);
-                if (Story?.AllowsHook(hook.Trigger.Timing) == false)
+                // 已经开始的基础操作仍须完成，任务结局只跳过普通效果。
+                if (!hook.Continuation && Story?.AllowsHook(hook.Trigger.Timing) == false)
                     continue;
 
                 // 剧本可以在队列续跑时换轮，进入新轮前先清掉旧轮修正。

@@ -74,6 +74,79 @@ public sealed class FigureWiringTests
     }
 
     [Theory]
+    [InlineData("recover", false)]
+    [InlineData("pass", true)]
+    public async Task BeforeDefeatChoiceSurvivesRestartAndControlsRemoval(string option, bool defeated)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string figureId;
+        string choiceId;
+        long seq;
+
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+            var replace = JsonSerializer.Deserialize<EffectDef>("""
+                {
+                  "id":"replace-removal", "schemaVersion":1, "source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"replacement", "timing":["figure.beforeDefeat"],
+                  "choices":[{"id":"decision","prompt":"使用救援吗？","optionIds":["recover","pass"]}],
+                  "operations":[{"type":"if",
+                    "condition":{"type":"compare","ref":"choice.decision","operator":"eq","value":"recover"},
+                    "then":[{"type":"replaceDefeat","operations":[{"type":"recover","amount":3,"resource":"damage"}]}]
+                  }]
+                }
+                """, Database.Json)!;
+            using var imported = await http.PutAsJsonAsync("/api/packages/defeat-window",
+                demo with { Id = "defeat-window", Effects = [replace] }, token);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+            roomId = await TableSession.Create(http, token, "campaign", packageId: "defeat-window");
+            await using var player = new TableSession(app, playerId);
+            await player.Join(roomId, "指挥官", "p1", token);
+            var created = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            figureId = created.Figures[0].Id;
+            await player.Apply(new { type = "figure.move", figureId, x = 3, y = 1 }, token);
+            app.Services.GetRequiredService<RuleHooks>().Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0,
+                "test.lethalDamage", (rules, _) => FigureDamage.ApplyDamage(rules, figureId, 3));
+
+            var paused = await player.Apply(new { type = "round.end" }, token);
+            var figure = paused.Figures.Single(item => item.Id == figureId);
+            Assert.False(figure.Defeated);
+            Assert.Equal(3, figure.X);
+            Assert.Equal(3, figure.Damage);
+            Assert.Null(paused.PendingDefeat);
+            choiceId = paused.Action.Choice!.Id!;
+            seq = paused.Seq;
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        restarted.Services.GetRequiredService<RuleHooks>().Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0,
+            "test.defeatObserved", (rules, _) => rules.Log("test.defeatObserved", "棋子已移除"));
+        await using var playerAfterRestart = new TableSession(restarted, playerId);
+        Assert.Equal(choiceId, (await playerAfterRestart.Connect(roomId, "指挥官", token)).Action.Choice!.Id);
+        var finished = await playerAfterRestart.Apply(new { type = "choice.resolve", choiceId, optionId = option, seq,
+            requestId = "defeat-choice" }, token);
+        var resolved = finished.Figures.Single(item => item.Id == figureId);
+        Assert.Equal(defeated, resolved.Defeated);
+        Assert.Equal(defeated ? (int?)null : 3, resolved.X);
+        Assert.Equal(0, resolved.Damage);
+        Assert.Equal(defeated, finished.Log.Any(entry => entry.Seq == seq && entry.Text == "棋子已移除"));
+
+        var undone = await playerAfterRestart.Apply(new { type = "undo" }, token);
+        var original = undone.Figures.Single(item => item.Id == figureId);
+        Assert.False(original.Defeated);
+        Assert.Equal(0, original.Damage);
+        Assert.Equal(3, original.X);
+        Assert.Null(undone.Action.Choice);
+    }
+
+    [Theory]
     [InlineData("figure.rest", 0, true)]
     [InlineData("figure.conditionDiscard", 2, false)]
     public async Task FigureActionSpendsOneActionAndCanResumeAndUndo(

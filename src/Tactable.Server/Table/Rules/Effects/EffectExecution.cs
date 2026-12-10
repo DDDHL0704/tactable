@@ -70,6 +70,11 @@ internal static partial class EffectRuntime
         var state = new EffectContinuation(source, hook.Trigger, ReadWindow(rules, hook.Trigger));
         var execution = new EffectExecution(rules, state);
         var effect = source.Definition;
+        if (hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat &&
+            (Text(state.Window.Values!.GetValueOrDefault("defeat.audience")) is { } audience && audience != source.Seat ||
+            effect.Mode == "replacement" && rules.EffectOutputs.Any(output =>
+                output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat")))
+            return;
         if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source))
             return;
         if (effect.Fallback == "manual")
@@ -119,12 +124,14 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private string Seat => Source.Seat;
     private EffectStep Step => state.Steps[0];
 
-    private string? Audience => Source.Hidden ? Seat : Definition.Visibility switch
-    {
-        "owner" => Seat,
-        "p1" or "p2" => Definition.Visibility,
-        _ => null
-    };
+    private string? Audience => Stories.StoryVisibility.Intersect(
+        EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("defeat.audience")),
+        Source.Hidden ? Seat : Definition.Visibility switch
+        {
+            "owner" => Seat,
+            "p1" or "p2" => Definition.Visibility,
+            _ => null
+        });
 
     internal void Continue()
     {
