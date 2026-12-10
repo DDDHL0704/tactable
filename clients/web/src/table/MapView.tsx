@@ -807,7 +807,9 @@ function FigureMark(p: {
   const cy = f.y! * CELL + h / 2;
   const round = f.w === 1 && f.h === 1;
   const r = Math.min(w, h) / 2 - 7;
-  const cls = ["figure", f.owner, p.activated && "activated", p.selected && "selected", p.faded && "faded", f.flags.wounded && "wounded"].filter(Boolean).join(" ");
+  const cls = ["figure", f.owner, p.activated && "activated", p.selected && "selected", p.faded && "faded", f.flags.wounded && "wounded", f.flags.incapacitated && "incapacitated"]
+    .filter(Boolean)
+    .join(" ");
   const art = p.unit?.image;
   // 单格棋子：p1（战役的指挥官方）底座是八角形、p2 是圆形，只看形状也分得出两边；颜色另由阵营色区分。
   const base = round
@@ -821,6 +823,7 @@ function FigureMark(p: {
   const transform = pl ? `translate(${cx + pl.dx * CELL} ${cy + pl.dy * CELL}) scale(${pl.s}) translate(${-cx} ${-cy})` : undefined;
   return (
     <g className={cls} data-figure={f.id} transform={transform}>
+      {f.flags.incapacitated && <title>失去行动能力</title>}
       <ellipse className="figure-shadow" cx={cx + 2} cy={cy + 5} rx={round ? r + 2 : w / 2 - 4} ry={round ? r : h / 2 - 6} />
       {p.selected && round && <circle className="select-ring" cx={cx} cy={cy} r={r + 8} />}
       <Base className="figure-base" fill={`url(#g-base-${f.owner})`} />
