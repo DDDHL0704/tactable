@@ -552,9 +552,12 @@ type Roll = {
   tally: { damage: number; surge: number; accuracy: number; block: number; evade: number; dodge: number;
            netSurge: number; netDamage: number; hit: boolean | null } | null;
   test?: { ruleId: string; required: number; rolled: number; penalty?: number; automaticSuccesses?: 0 | 1; total: number; retained: number; passed: boolean };
+  attackDetails?: string[];
   applied: boolean;
 };
 ```
+
+`Roll.attackDetails` 是自动攻击的中文结算明细，跟随该掷骰记录的可见范围。关掉涌动选择后，涌动明细沿用花费时的骰面和修正。攻击完成后，最后一行是主目标实际受到的伤害。旧记录可以没有该字段。房间日志同时保留初掷和重掷的骰面效果以及最终明细。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 

@@ -31,6 +31,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public RollModifiers? EffectModifiers { get; init; }
     public Dictionary<string, string>? ContentSurges { get; init; }
     public SurgeTally? ClosedSurges { get; init; }
+    public string? SurgeSources { get; init; }
     public ConditionRollSnapshot? AttackConditions { get; init; }
     public AttackCompletion? Completion { get; init; }
 }
@@ -242,7 +243,7 @@ internal sealed partial class BoardActions
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
         var modifiers = new RollModifiers(0, offense.Modifier.Surge, defense.Accuracy, fixedBlock, defense.Evade, 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
-        var label = $"{attacker.Label} 攻击 {assessed.Label}";
+        var label = $"{attacker.Label} {AttackLabel(attacker)} {assessed.Label}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
             new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {
@@ -257,8 +258,8 @@ internal sealed partial class BoardActions
             AttackConditions = offense
         };
         AddRoll(roll);
-        rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray())}，"
-            + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray())}", audience);
+        rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray(), showResult: true)}，"
+            + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience);
         EnqueueAttackWindow(rules, RuleTiming.AttackRoll);
     }
 

@@ -23,6 +23,8 @@ public sealed record RollView(
     public string? Seed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InteractionTestView? Test { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AttackDetails { get; init; }
 }
 public sealed record InteractionTestView(string RuleId, int Required, int Rolled, int Total, int Retained, bool Passed)
 {

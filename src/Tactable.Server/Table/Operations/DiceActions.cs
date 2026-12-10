@@ -239,11 +239,22 @@ internal sealed partial class BoardActions
     private DieDef Definition(string id) => Find(room.Package.Dice, id, die => die.Id, "骰子");
     private DieFace Face(RollDie die) => Definition(die.DieId).Faces[die.Face];
 
-    private string DiceText(RollDie[] dice) => dice.Length == 0 ? "无骰子" :
+    private string DiceText(RollDie[] dice, bool showResult = false) => dice.Length == 0 ? "无骰子" :
         string.Join("、", dice.Select(die =>
         {
             var def = Definition(die.DieId);
-            return $"{ContentName.Display(def.Name, def.NameZh)} 第 {die.Face + 1} 面";
+            var label = $"{ContentName.Display(def.Name, def.NameZh)} 第 {die.Face + 1} 面";
+            if (!showResult)
+                return label;
+
+            var face = def.Faces[die.Face];
+            (int Count, string Name)[] values =
+            [
+                (face.Damage, "伤害"), (face.Surge, "涌动"), (face.Accuracy, "精度"),
+                (face.Block, "格挡"), (face.Evade, "闪避"), (face.Dodge, "闪避成功")
+            ];
+            var results = values.Where(value => value.Count != 0).Select(value => $"{value.Name} {value.Count}").ToArray();
+            return $"{label}（{(results.Length == 0 ? "空白" : string.Join("、", results))}）";
         }));
 
     private static string RollLabel(RollView roll) => roll.Label ?? $"第 {roll.Seq} 步掷骰";
