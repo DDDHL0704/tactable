@@ -55,6 +55,10 @@ internal static partial class EffectRuntime
             var targetId = Text(Field(target, "id")) ?? Text(Field(target, "figureId")) ?? Text(Field(target, "tokenId")) ?? Text(Field(target, "doorId"));
             if (targetId is not null)
                 values.TryAdd("attack.target", JsonSerializer.SerializeToElement(targetId, Database.Json));
+            var targetKind = Text(Field(target, "kind")) ?? roll?.Target?.Kind
+                ?? (rules.Board.Attack is { } attack && attack.Id == attackId ? attack.Position?.Target.Kind : null);
+            if (targetKind is not null)
+                values.TryAdd("attack.targetKind", JsonSerializer.SerializeToElement(targetKind));
         }
         if (figure is not null && trigger.Timing is RuleTiming.FigureBeforeDefeat or RuleTiming.FigureDefeated)
             values.TryAdd("defeat.figure", JsonSerializer.SerializeToElement(figure, Database.Json));

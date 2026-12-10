@@ -112,6 +112,10 @@ internal sealed partial class EffectExecution
         return candidates.FirstOrDefault(item => item.Id == selected);
     }
 
+    internal bool MatchesAttackScope(TargetSpec scope, FigureView[] participants) =>
+        Candidates(scope, limit: false).Any(target => target.Figure is not null
+            && participants.Any(figure => figure.Id == target.Id));
+
     private EffectTarget[] Candidates(TargetSpec spec, bool limit)
     {
         var anchor = Anchor(spec.Anchor);

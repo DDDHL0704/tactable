@@ -25,7 +25,14 @@ public sealed record EffectDef(
     public string? FallbackReason { get; init; }
 }
 
-public sealed record EffectSource(string Kind, string Ref);
+public sealed record EffectSource(string Kind, string Ref)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Face { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TargetSpec? AttackScope { get; init; }
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 [JsonNumberHandling(JsonNumberHandling.Strict)]
