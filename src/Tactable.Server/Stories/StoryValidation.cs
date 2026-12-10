@@ -484,6 +484,10 @@ internal static class StoryValidation
                     || action.Attackable.ValueKind != JsonValueKind.Null && ValidAmount(action.HealthDelta))
                 && (action.Locked is not null || action.Attackable.ValueKind != JsonValueKind.Undefined
                     || action.HealthDelta.ValueKind != JsonValueKind.Undefined),
+            "token.assign" => action.Refs is { } refs && ValidTokenRefs(refs) && refs.Distinct().Count() == refs.Length
+                && action.DefIds is { } definitions && definitions.Length == refs.Length
+                && definitions.All(def => Has(tokenDefs, def)),
+            "token.reveal" => action.Ref is null || Has(tokenRefs, action.Ref),
             "token.remove" or "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
             "token.carry" => IsAudience(action.Audience) && IsAudience(action.DropAudience)
                 && (action.Refs is null ? Has(tokenRefs, action.Ref) && ValidGroup(action.GroupRef, action.Index)
