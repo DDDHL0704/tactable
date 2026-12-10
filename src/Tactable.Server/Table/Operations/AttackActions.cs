@@ -84,20 +84,29 @@ internal sealed partial class BoardActions
 
     private AttackState CurrentAttack => board.Attack!;
 
+    internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target) =>
+        new BoardActions(rules.Room, rules.Board, figure.Owner, default).DeclareAttack(rules, figure, target);
+
     private string DeclareAttack(RuleBatchContext rules)
     {
         if (board.Phase != BoardState.ActivationPhase)
             throw new OperationError("只能在激活阶段攻击");
         var attacker = RequireAttacker(input.Text("attackerFigureId"));
+        var target = input.Property("target").ValueKind == JsonValueKind.Undefined ? null : AttackTarget.Read(input);
+        return DeclareAttack(rules, attacker, target);
+    }
+
+    private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target)
+    {
         var attack = AttackFace(attacker).Attack;
         var geometry = TableGeometry.For(board, room.Package, attacker);
-        var candidates = input.Property("target").ValueKind == JsonValueKind.Undefined
+        var candidates = target is null
             ? AvailableAttackTargets(geometry, attacker, attack).Where(candidate => candidate.Positions.Length > 0).ToArray()
-            : [AssessTarget(geometry, attacker, attack, AttackTarget.Read(input))];
+            : [AssessTarget(geometry, attacker, attack, target)];
         if (candidates.Length == 0)
             throw new OperationError("没有合法的攻击目标");
 
-        board.Attack = new(RoomState.NewId(), room.Seq + 1, seat, attacker.Id) { Candidates = candidates };
+        board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id) { Candidates = candidates };
         if (candidates.Length == 1)
         {
             CardAudience = AttackAudience(attacker.Id, candidates[0].Target);

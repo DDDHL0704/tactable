@@ -339,6 +339,73 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task InsertedMoveAndAttackResumeAcrossSeatsAndRestartInOneUndoBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var bluePlayer = Guid.NewGuid().ToString();
+        string room, defender, attacker, choiceId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            room = await Create(http, token, [
+                Effect("insert", "unit", Unit, RuleTiming.ActivationStart, """
+                    {"type":"sequence","operations":[
+                        {"type":"insertAction","target":{"kind":"enemy","objectKind":"figure"},"actionKind":"move","points":1},
+                        {"type":"insertAction","target":{"kind":"enemy","objectKind":"figure"},"actionKind":"attack",
+                            "attackTarget":{"kind":"self"}}
+                    ]}
+                    """)
+            ]);
+            await using var red = new TableSession(app);
+            await using var blue = new TableSession(app, bluePlayer);
+            await red.Join(room, "红方", "p1", token);
+            await blue.Join(room, "蓝方", "p2", token);
+            var group = await Place(red, "p1", 1, 1, token);
+            defender = group.FigureIds[0];
+            attacker = (await Place(blue, "p2", 3, 1, token)).FigureIds[0];
+            var active = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+            Assert.Null(active.Action.Choice!.Id);
+            var pending = await blue.View(view => view.Seq == active.Seq, token);
+            Assert.Equal("action.inserted", pending.Action.Choice!.Kind);
+            Assert.DoesNotContain(pending.Action.Choice.Options!, option => option.Id == "cell:5:1");
+            choiceId = pending.Action.Choice.Id!;
+            Assert.Equal("choiceSeat", (await red.Do(Choose(pending, "cell:2:1"), token)).Code);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var player = new TableSession(restarted, bluePlayer);
+        var restored = await player.Connect(room, "蓝方", token);
+        Assert.Equal(choiceId, restored.Action.Choice!.Id);
+        var moved = await player.Apply(Choose(restored, "cell:2:1"), token);
+        Assert.Equal((2, 1), (Position(moved).X, Position(moved).Y));
+        var finished = await player.Apply(Choose(moved, "attack"), token);
+        for (var step = 0; finished.Action.Choice is { } choice && step < 8; step++)
+            finished = await player.Apply(Choose(finished, choice.Options!.Last().Id), token);
+
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(restored.Seq, finished.Seq);
+        Assert.Contains(finished.Rolls, roll => roll.Applied && roll.AttackerFigureId == attacker && roll.Target?.Id == defender);
+        Assert.Equal(defender, finished.Activation!.FigureId);
+        Assert.Equal(2, finished.Activation.ActionsLeft);
+        Assert.All(finished.Groups, group => Assert.Equal(0, group.ActivationsUsed));
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Null(undone.Activation);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal((3, 1), (Position(undone).X, Position(undone).Y));
+
+        FigureView Position(TableView view) => view.Figures.Single(figure => figure.Id == attacker);
+    }
+
+    private static object Choose(TableView view, string optionId) => new
+    {
+        type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, seq = view.Seq,
+        requestId = Guid.NewGuid().ToString()
+    };
+
+    [Fact]
     public async Task FigureEffectsApplyAndUndoDamageDefeatAndConditions()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
