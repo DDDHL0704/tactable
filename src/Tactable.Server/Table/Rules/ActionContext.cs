@@ -5,5 +5,6 @@ public sealed record ActionContext(
     int ActionIndex, int ActionsLeft, int MovementPoints, int StrainMoveUses,
     ActionOptionView[] Available, string? WaitingFor, ChoiceView? Choice)
 {
+    public int BaseActions { get; init; }
     public ActionNoticeView[] Notices { get; init; } = [];
 }

@@ -519,6 +519,7 @@ type ActionContext = {
   groupId: string | null;
   figureId: string | null;
   actionIndex: number;
+  baseActions: number;
   actionsLeft: number;
   movementPoints: number;
   strainMoveUses: number;
@@ -529,7 +530,7 @@ type ActionContext = {
 };
 type ActionOption = {
   id: string; type: string; label: string; enabled: boolean; reason?: string | null;
-  targetIds?: string[] | null; cellOptions?: [number, number][] | null;
+  targetIds?: string[] | null; targetLabels?: Record<string, string>; cellOptions?: [number, number][] | null;
 };
 type ChoiceView = {
   optionCount: number; id?: string; kind?: string; prompt?: string;
@@ -555,9 +556,11 @@ type Roll = {
 
 `action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门和标记物。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
 
+开始激活项的 `targetLabels` 按组编号给出按钮名称。同一方可见的同名组按桌面组顺序编号，已激活的组也保留在编号顺序里。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
+
 剧本部署窗口打开时，p1 从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。另一方和旁观者从 `action.waitingFor` 看到在等 p1。部署费用提出待选时，先按 `action.choice` 处理，完成后返回部署窗口。
 
-`actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
+`actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`baseActions` 是开始激活时适用的基础行动数，包含失去行动能力或任务限制，不含激活中追加的行动。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。
 
