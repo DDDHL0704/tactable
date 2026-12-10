@@ -358,6 +358,18 @@ internal sealed partial class StoryEngine
         var cells = PositionCells(action.RegionId, action.Refs, action.Within ?? 0);
         var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
             && IsAtPosition(figure, cells)).ToArray();
+        if (figures.Length > 0 && action.MovementCost is { } movementCost)
+        {
+            if (figures.Length != 1 || board.Activation?.FigureId != figures[0].Id
+                || board.Activation.Seat != figures[0].Owner)
+                throw new OperationError("只有当前激活且实际撤离的棋子可支付移动点");
+            if (board.ActionState.MovementPoints < movementCost)
+                throw new OperationError("移动点不足，不能撤离");
+            board.ActionState = board.ActionState with
+            {
+                MovementPoints = board.ActionState.MovementPoints - movementCost
+            };
+        }
         foreach (var figure in figures)
         {
             state.EvacuatedFigures.Add(figure.Id);
