@@ -3876,6 +3876,10 @@ a.button.primary {
   opacity: 1;
   cursor: default;
 }
+/* 激活中追加的行动（#249）：转成菱形，和基础行动分开。 */
+.pip.extra {
+  transform: rotate(45deg) scale(0.86);
+}
 .hud-end {
   padding: 3px 10px;
   font-size: 12px;
@@ -4318,6 +4322,56 @@ button:disabled .deploy-cost {
   fill: rgba(255, 79, 69, 0.28);
   stroke-width: 3.5;
   stroke-dasharray: none;
+}
+/* 逐枚放置已选的格子（#251）：实线框加选取序号，和还没选的准星区分开。 */
+.picked-marks rect {
+  fill: rgba(255, 79, 69, 0.22);
+  stroke: rgba(255, 79, 69, 0.9);
+  stroke-width: 2;
+}
+.picked-marks text {
+  font: 700 18px var(--font-num);
+  fill: #fff;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+/* 大型棋子转向落点（#252）：底座淡虚线，只有中间的钮能点；指着钮时那圈底座加亮。 */
+.rotate-foot {
+  fill: none;
+  stroke: rgba(95, 201, 139, 0.45);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+.rotate-mark:hover .rotate-foot {
+  fill: rgba(95, 201, 139, 0.16);
+  stroke: rgba(95, 201, 139, 0.95);
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+}
+.rotate-knob {
+  cursor: pointer;
+}
+.rotate-knob circle {
+  fill: rgba(16, 20, 18, 0.88);
+  stroke: rgba(95, 201, 139, 0.95);
+  stroke-width: 1.5;
+}
+.rotate-knob path {
+  fill: none;
+  stroke: #5fc98b;
+  stroke-width: 1.8;
+}
+.rotate-knob polygon {
+  fill: #5fc98b;
+}
+.rotate-mark:hover .rotate-knob circle {
+  fill: #5fc98b;
+}
+.rotate-mark:hover .rotate-knob path {
+  stroke: #101412;
+}
+.rotate-mark:hover .rotate-knob polygon {
+  fill: #101412;
 }
 
 /* 效果运行时的提醒：地图左上角、状态条下面一列淡色小条，不挡操作。贴着状态条下沿，待选区展开时一起往下让。 */

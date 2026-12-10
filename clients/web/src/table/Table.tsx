@@ -417,6 +417,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const choiceMarks = useMemo(
     () =>
       (myChoice?.options ?? []).flatMap((o) => {
+        // 服务器给了零基坐标就用它（目标改向，#251）；旧格式的标签“（x，y）”只作兜底。
+        if (o.cell) return [{ x: o.cell.x, y: o.cell.y, key: o.id }];
         const m = /（(\d+)，(\d+)）/.exec(o.label);
         if (m) return [{ x: Number(m[1]), y: Number(m[2]), key: o.id }];
         // 选项编号就是棋子编号的（选携带者 #225 这类）：准星画在棋子上，点棋子也能选。大棋子只画左上一格，点它任一格都算。
@@ -457,6 +459,23 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
   const moveCells: ReachCell[] | null = moveOption?.enabled && moveOption.cellOptions?.length ? moveOption.cellOptions.map(([x, y]) => ({ x, y, cost: -1, canEnd: true })) : null;
   const movingId = moveCells ? (view.action?.figureId ?? null) : null;
+  // 大型棋子转向（#252）：花费移动点项给了 rotationOptions 就在地图上摆转向钮，选中后把那格作为一步带 rotate 的路线交上去。
+  // 转向后宽高对调，底座按棋子现在的 w、h 反过来画；等待选、选目标、摆放时先不摆。
+  const rotating = moveOption?.enabled && moveOption.rotationOptions?.length && !myChoice && !targeting && !interacting && !placing
+    ? view.figures.find((f) => f.id === view.action?.figureId && f.x !== null)
+    : undefined;
+  // 转向钮摆在转向后新占的那几格中间：几个落点的钮各在不同的地方，也看得出往哪边转。
+  const rotations = rotating
+    ? moveOption!.rotationOptions!.map(([x, y]) => {
+        const own = figureCells(rotating);
+        const cells = Array.from({ length: rotating.w * rotating.h }, (_, i) => ({ x: x + (i % rotating.h), y: y + Math.floor(i / rotating.h) }));
+        const added = cells.filter((c) => !own.some((o) => o.x === c.x && o.y === c.y));
+        const pick = added.length ? added : cells;
+        const cx = pick.reduce((s, c) => s + c.x + 0.5, 0) / pick.length;
+        const cy = pick.reduce((s, c) => s + c.y + 0.5, 0) / pick.length;
+        return { key: `${x},${y}`, x, y, w: rotating.h, h: rotating.w, cx, cy };
+      })
+    : undefined;
 
   const showReach = async (f: Figure) => {
     if (reach) return setReach(null);
@@ -504,6 +523,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             selectedId,
             reach: choiceCells.length ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true })) : (moveCells ?? reach),
             marks,
+            picked: myChoice?.placement?.selectedCells.map((c, i) => ({ ...c, n: i + 1 })),
+            rotations,
+            onRotate: (key) => {
+              if (!rotating) return;
+              const [x, y] = key.split(",").map(Number);
+              void run({ type: "figure.move", figureId: rotating.id, x, y, path: [{ x, y, rotate: true }] });
+            },
             fallen,
             losLines: measure?.result.losLines ?? null,
             pings,
@@ -937,6 +963,8 @@ function StatusHud({
   const name = (s: Seat) => (book ? sideName(book, s) : view.seats[s].label);
   const canSwap = view.you !== null && view.mode === "skirmish";
   const turn = whoseTurn(view);
+  // 开始激活的按钮名（#249）：服务器按组给，同一单位有两组时带“第 N 组”；旧服务器没有就写单位名。
+  const startLabels = option(view, "activation.start")?.targetLabels;
   const anyOnMap = view.figures.some((f) => f.x !== null && !f.defeated);
   // 战役的威胁值属于指挥官一方；没有归属的计数器双方都能调，也放这里。
   const trackers = view.trackers.filter((t) => (view.mode === "campaign" && (t.id === "threat" || t.id === "threat-level")) || (t.owner === null && !PRESET_TRACKERS.has(t.id)));
@@ -1044,7 +1072,7 @@ function StatusHud({
                   const u = units.get(g.unitDefId);
                   return (
                     <button key={g.id} className="hud-pick" onClick={() => void run({ type: "activation.start", groupId: g.id })}>
-                      {u ? zhName(u) : g.label}
+                      {startLabels?.[g.id] ?? (u ? zhName(u) : g.label)}
                     </button>
                   );
                 })}
@@ -1360,9 +1388,6 @@ function Notices({ view }: { view: TableView }) {
   );
 }
 
-/** 能用特殊行动弃置的状态（规则：眩晕、流血），按状态编号或中文名认。 */
-const DISCARDABLE = new Set(["stunned", "bleeding", "眩晕", "流血"]);
-
 /** 点一下变成确认问句，再点一次才执行；过几秒没点就复原。 */
 function ArmButton({ label, confirm, onConfirm }: { label: string; confirm: string; onConfirm: () => void }) {
   const [armed, setArmed] = useState(false);
@@ -1531,18 +1556,17 @@ function ActivationStatus({
   // 剩余行动：有 action 时用服务器的 actionsLeft，旧服务器用激活里的。
   const actionsLeft = view.action?.actionsLeft ?? act.actionsLeft;
   const hero = Boolean(current && campaignHero(view, current, faceOf(units.get(current.unitDefId), current)));
+  // 行动小圆点（#249）：先画这次的基础行动数（失去行动能力、任务限制时只有 1 个，不再多画一个空的），
+  // 激活中追加的（已用 + 剩余 − 基础）接在后面、另一种样式。旧服务器没有 baseActions，按 2 个画。
+  const base = view.action?.baseActions ?? 2;
+  const pips = Math.max(base, (view.action?.baseActions !== undefined ? view.action.actionIndex : 0) + actionsLeft, actionsLeft);
   // 每类行动在前端怎么做。“花费移动点”不是按钮：可落格直接标在地图上，点格子或拖棋子走过去。
-  // “特殊行动”要等服务器给出可选项，先不放。
-  // 能解除的状态（眩晕、流血，花 1 个行动）：服务器在 available 里给了就用它的 targetIds，
-  // 还没给时按当前棋子身上的这两种状态推算。每个状态一个按钮，多个时就是在本机先选一个再提交。
-  const discardOption = view.action?.available.find((o) => o.type === "figure.conditionDiscard" || o.type === "conditionDiscard");
-  const discardIds = discardOption
-    ? (discardOption.targetIds ?? [])
-    : view.action && current
-      ? current.conditions.filter((id) => DISCARDABLE.has(id) || DISCARDABLE.has(pkg.conditions.find((c) => c.id === id)?.nameZh ?? ""))
-      : [];
-  const discardEnabled = discardOption ? discardOption.enabled : actionsLeft > 0;
-  const discardReason = discardOption?.reason ?? (actionsLeft > 0 ? null : "本次激活的行动已用完");
+  // 能解除的状态（#249）：只照服务器 available 里的 figure.conditionDiscard，targetIds 是当前棋子身上能解除的状态，
+  // 没有可解除的状态时服务器不给这一项。每个状态一个按钮，禁用时悬停写服务器的原因。
+  const discardOption = view.action?.available.find((o) => o.type === "figure.conditionDiscard");
+  const discardIds = discardOption?.targetIds ?? [];
+  const discardEnabled = discardOption?.enabled ?? false;
+  const discardReason = discardOption?.reason ?? null;
   const handlers: Record<string, () => void> = {
     move: () => current && onMove(current),
     "action.strainMove": () => void run({ type: "action.strainMove" }),
@@ -1560,10 +1584,11 @@ function ActivationStatus({
     // 组内逐枚激活：结束的只是这一枚，组里还有没激活的就接着选下一枚。
     endActivation: nexts.length > 0 ? "这一枚到此为止（剩下的行动和移动点作废），再选组里下一枚" : "这一组激活完，轮到下一组",
   };
-  // 有 action：按服务器给的 available 摆按钮，禁用的灰着、悬停看原因；休息只给英雄。旧服务器按剩余行动推算。
+  // 有 action：按服务器给的 available 摆按钮，禁用的灰着、悬停看原因。休息只有战役英雄才有（#249），照给的摆；
+  // 疲劳换点服务器对谁都给（非英雄是禁用的），只对英雄摆。旧服务器按剩余行动推算。
   const buttons: { type: string; label: string; enabled: boolean; title: string }[] = view.action
     ? view.action.available
-        .filter((o) => handlers[o.type] && ((o.type !== "rest" && o.type !== "action.strainMove") || hero))
+        .filter((o) => handlers[o.type] && (o.type !== "action.strainMove" || hero))
         .map((o) => ({ type: o.type, label: o.label, enabled: o.enabled, title: o.enabled ? titles[o.type] : (o.reason ?? "") }))
     : [
         ...(current && actionsLeft > 0
@@ -1594,14 +1619,17 @@ function ActivationStatus({
       )}
       {(view.action?.strainMoveUses ?? 0) > 0 && <span className="act-left">疲劳换点 {view.action!.strainMoveUses}/2</span>}
       <span className="act-pips">
-        {[0, 1].map((i) => {
+        {Array.from({ length: pips }, (_, i) => {
           const left = i < actionsLeft;
+          const extra = i >= base;
           return (
             <button
               key={i}
-              className={left ? "pip on" : "pip"}
+              className={`pip${left ? " on" : ""}${extra ? " extra" : ""}`}
               disabled={!mine}
-              title={mine ? (left ? "用掉一个行动" : "退回一个行动") : left ? "还能用的行动" : "用掉的行动"}
+              title={
+                (extra ? "激活中追加的行动。" : "") + (mine ? (left ? "用掉一个行动" : "退回一个行动") : left ? "还能用的行动" : "用掉的行动")
+              }
               onClick={() => setActions(left ? actionsLeft - 1 : actionsLeft + 1)}
             />
           );

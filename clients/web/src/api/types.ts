@@ -444,10 +444,24 @@ export type ActionOption = {
   enabled: boolean;
   reason?: string | null;
   targetIds?: string[] | null;
+  /** 开始激活项按组编号给的按钮名（#249），同一单位的几组带“第 N 组”。 */
+  targetLabels?: Record<string, string> | null;
   cellOptions?: [number, number][] | null;
+  /** 花费移动点项里大型棋子能一步转向的落点（#252），坐标是转向后的左上格。 */
+  rotationOptions?: [number, number][] | null;
 };
-/** 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。 */
-export type ChoiceView = { optionCount: number; id?: string; kind?: string; prompt?: string; options?: { id: string; label: string }[] };
+/**
+ * 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。
+ * 选项带 `cell`（零基）时地图准星画在那格（目标改向，#251）；逐枚放置另给 `placement`，已选格按选取顺序排。
+ */
+export type ChoiceView = {
+  optionCount: number;
+  id?: string;
+  kind?: string;
+  prompt?: string;
+  options?: { id: string; label: string; cell?: { x: number; y: number } | null }[];
+  placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
+};
 export type ActionContext = {
   phase: ActionPhase;
   activeSeat: Seat | null;
@@ -455,6 +469,8 @@ export type ActionContext = {
   groupId: string | null;
   figureId: string | null;
   actionIndex: number;
+  /** 开始激活时的基础行动数（含失去行动能力和任务限制，不含激活中追加的）；旧服务器没有。 */
+  baseActions?: number;
   actionsLeft: number;
   movementPoints: number;
   strainMoveUses: number;
