@@ -221,12 +221,12 @@ public sealed class AttackPipelineTests
         Assert.Equal("不能攻击自己", (await player.Do(Attack(attacker, attacker), token)).Error);
         Assert.Equal("目标不相邻", (await player.Do(Attack(attacker, defender), token)).Error);
         var stunned = await player.Apply(new { type = "figure.adjust", figureId = attacker, conditionsAdd = new[] { conditionId } }, token);
-        foreach (var type in new[] { "attack", "move" })
-        {
-            var option = stunned.Action.Available.Single(item => item.Type == type);
-            Assert.False(option.Enabled);
-            Assert.Equal("眩晕不能攻击", option.Reason);
-        }
+        var attack = stunned.Action.Available.Single(item => item.Type == "attack");
+        Assert.False(attack.Enabled);
+        Assert.Equal("眩晕不能攻击", attack.Reason);
+        var move = stunned.Action.Available.Single(item => item.Type == "move");
+        Assert.False(move.Enabled);
+        Assert.Equal("眩晕不能主动离格", move.Reason);
         Assert.Equal("眩晕不能攻击", (await player.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal(2, stunned.Action.ActionsLeft);
 
