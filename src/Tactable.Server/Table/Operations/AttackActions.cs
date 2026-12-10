@@ -21,6 +21,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public SurgeDef[] Surges { get; init; } = [];
     public string[] Purchases { get; init; } = [];
     public RollModifiers? EffectModifiers { get; init; }
+    public Dictionary<string, string>? ContentSurges { get; init; }
     public SurgeTally? ClosedSurges { get; init; }
     public ConditionRollSnapshot? AttackConditions { get; init; }
 }
@@ -50,6 +51,10 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
+        hooks.Register(RuleTiming.AttackSurgeSpend, RuleHookScope.AfterSides, 0, "attack.pipeline.spend",
+            (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueSurgeResolution(rules, trigger));
+        hooks.Register(RuleTiming.AttackSurgeResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.surge",
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterSurge(rules));
         hooks.Register(RuleTiming.DefenseResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.defense",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterDefense(rules));
         hooks.Register(RuleTiming.AttackResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.damage",
@@ -73,7 +78,9 @@ internal sealed partial class BoardActions
         new(rules.Room, rules.Board, rules.Board.Attack!.Seat, default);
 
     private static BoardActions? ResumeAttack(RuleBatchContext rules, RuleTrigger trigger) =>
-        trigger.Key == rules.Board.Attack?.Id ? ResumeAttack(rules) : null;
+        rules.Board.Attack is { } attack &&
+        (trigger.Key == attack.Id || EffectRuntime.ReadWindow(rules, trigger).AttackId == attack.Id)
+            ? ResumeAttack(rules) : null;
 
     private AttackState CurrentAttack => board.Attack!;
 
@@ -130,24 +137,21 @@ internal sealed partial class BoardActions
     }
 
     private void EnqueueAttackDeclaration(RuleBatchContext rules) =>
-        rules.Enqueue(RuleTiming.AttackDeclare, CurrentAttack.Id, AttackTrigger());
+        EnqueueAttackWindow(rules, RuleTiming.AttackDeclare);
 
-    private void EnqueueAttackWindow(RuleBatchContext rules, string timing)
+    private void EnqueueAttackWindow(RuleBatchContext rules, string timing) =>
+        EffectRuntime.Enqueue(rules, timing, CurrentAttack.Id, AttackWindow());
+
+    private EffectWindow AttackWindow()
     {
         var state = CurrentAttack;
         var position = state.Position!;
-        EffectRuntime.Enqueue(rules, timing, state.Id, new(seat, state.AttackerId, AttackId: state.Id,
-            Values: EffectRuntime.Fields(("attack.target", position.Target.Id), ("attack.distance", position.Distance))));
+        var attacker = board.Figures.Find(figure => figure.Id == state.AttackerId);
+        return new(seat, state.AttackerId, AttackId: state.Id, Values: EffectRuntime.Fields(
+            ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
+            ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
+            ("attack.weaponType", attacker is null ? null : AttackFace(attacker).Attack.Type)));
     }
-
-    private JsonElement AttackTrigger() => JsonSerializer.SerializeToElement(new
-    {
-        rollId = CurrentAttack.Id,
-        attackerFigureId = CurrentAttack.AttackerId,
-        target = CurrentAttack.Position!.Target,
-        targetCell = CurrentAttack.Position.Cell,
-        seat
-    }, Database.Json);
 
     private void RollAttack(RuleBatchContext rules)
     {
@@ -193,7 +197,7 @@ internal sealed partial class BoardActions
         AddRoll(roll);
         rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray())}，"
             + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray())}", audience);
-        rules.Enqueue(RuleTiming.AttackRoll, state.Id, AttackTrigger());
+        EnqueueAttackWindow(rules, RuleTiming.AttackRoll);
     }
 
     private RollDie CastAttackDie(string id, string pool, byte[] seed, int draw)

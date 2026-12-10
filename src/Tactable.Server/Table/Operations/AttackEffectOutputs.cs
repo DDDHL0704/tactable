@@ -118,7 +118,7 @@ internal sealed partial class BoardActions
     private EffectOutput[] TakeAttackOutputs(RuleBatchContext rules, params string[] types)
     {
         // 同次攻击的窗口共用编号。骰池、掷骰与结果各自取走对应的操作。
-        var outputs = rules.EffectOutputs.Where(output => output.TriggerKey == CurrentAttack.Id
+        var outputs = rules.EffectOutputs.Where(output => (output.TriggerKey == CurrentAttack.Id || output.AttackId == CurrentAttack.Id)
             && types.Contains(output.Type)).ToArray();
         rules.EffectOutputs.RemoveAll(outputs.Contains);
         return outputs;

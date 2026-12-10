@@ -37,7 +37,7 @@ internal static partial class EffectRuntime
             var effect = definitions[order];
             if (!effect.Timing.Contains(trigger.Timing) ||
                 window.EffectId is { } selected && selected != effect.Id && !selected.StartsWith(IdPrefix, StringComparison.Ordinal) ||
-                effect.Mode == "activated" && window.EffectId is null && !offerActivated && effect.Fallback != "manual")
+                effect.Mode == "activated" && window.EffectId is null && window.PurchasedEffectId is null && !offerActivated && effect.Fallback != "manual")
                 continue;
 
             var manual = effect.Fallback == "manual";
@@ -45,11 +45,17 @@ internal static partial class EffectRuntime
             {
                 if (window.EffectId is { } id && id != effect.Id && id != source.Id)
                     continue;
+                if (effect.Cost?.Type == "surge" && !offerActivated && effect.Fallback != "manual"
+                    && window.PurchasedEffectId != source.Id)
+                    continue;
                 if (manual && attackWindow)
                 {
                     if (!MatchesManualAttackSource(source))
                         continue;
                 }
+                else if (effect.Mode == "activated" && window.EffectId is null && !offerActivated
+                    && window.PurchasedEffectId != source.Id)
+                    continue;
                 else if (effect.Mode == "activated" && (source.Seat != window.Seat
                     || window.FigureId is not null && source.FigureId is not null && source.FigureId != window.FigureId))
                     continue;
@@ -93,7 +99,7 @@ internal static partial class EffectRuntime
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
                             var heroId = card.HeroId;
-                            if (manual)
+                            if (manual || effect.Cost?.Type == "surge")
                             {
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
                                     || CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)

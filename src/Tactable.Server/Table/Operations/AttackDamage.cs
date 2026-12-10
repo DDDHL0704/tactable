@@ -1,4 +1,7 @@
+using System.Text.Json;
 using Tactable.Geometry;
+using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules.Effects;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 
@@ -14,7 +17,7 @@ internal sealed partial class BoardActions
         var attacker = board.Figures.Find(figure => figure.Id == state.AttackerId);
         var outcome = resolution.Outcome!;
         var audience = roll.TargetAudience;
-        var blast = outcome.Blast is null ? [] : BlastTargets(state.Position).ToArray();
+        var blast = outcome.Blast is null ? [] : BlastTargets(state.Position.Target, state.Position.Cell, 1).ToArray();
 
         // 旧批次的专注已在掷骰时弃置，空快照只处理当前的隐匿。
         var conditions = state.AttackConditions ?? new(new(ConditionRollRole.Attack), []);
@@ -26,8 +29,13 @@ internal sealed partial class BoardActions
             .Select(condition => condition.Id).ToArray();
         if (attacker is not null && IsAttackFigure(attacker))
             RecoverFromAttack(rules, attacker.Id, outcome, attackerConditions, audience);
+        var damageSuffered = 0;
         if (outcome.Damage > 0)
-            ApplyAttackDamage(rules, target, outcome.Damage, defenderConditions, "攻击", audience);
+        {
+            ApplyDeferredAttackConditions(rules, target, audience);
+            damageSuffered = ApplyAttackDamage(rules, target, outcome.Damage, defenderConditions, "攻击", audience);
+            ApplyEffectAreaDamage(rules, outcome.Accuracy, audience);
+        }
         if (outcome.Blast is { } explosion)
             foreach (var adjacent in blast)
                 ApplyAttackDamage(rules, adjacent, explosion.DamagePerTarget, [], "爆破", audience);
@@ -37,29 +45,86 @@ internal sealed partial class BoardActions
         UpdateAttackRoll(roll with { Applied = true, Seed = Convert.ToHexStringLower(state.Seed) });
         rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{resolution.SummaryZh}", audience);
         rules.Story?.AfterOperation(room.Board, seat);
-        rules.Enqueue(RuleTiming.AttackAfter, state.Id, AttackTrigger());
+        var window = AttackWindow();
+        window.Values!.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, state.Id, window);
         board.Attack = null;
     }
 
-    private IEnumerable<AttackTarget> BlastTargets(AttackPosition position)
+    private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius)
     {
-        if (position.Cell is not { } cell)
+        if (cell is null)
             yield break;
 
         var geometry = TableGeometry.For(board, room.Package,
-            ignoredTokenId: position.Target.Kind == "token" ? position.Target.Id : null);
-        var origin = MeasureTarget.At(cell);
+            ignoredTokenId: center.Kind == "token" ? center.Id : null);
+        var origin = MeasureTarget.At(cell.Value);
         foreach (var figure in board.Figures)
-            if ((position.Target.Kind != "figure" || figure.Id != position.Target.Id) && IsAttackFigure(figure)
+            if ((center.Kind != "figure" || figure.Id != center.Id) && IsAttackFigure(figure)
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
-                && geometry.IsAdjacent(origin, MeasureTarget.ForFigure(figure.Id)))
+                && InRange(MeasureTarget.ForFigure(figure.Id)))
                 yield return new("figure", figure.Id);
 
         foreach (var token in board.Tokens)
-            if ((position.Target.Kind != "token" || token.Id != position.Target.Id) && token.Health.HasValue
+            if ((center.Kind != "token" || token.Id != center.Id) && token.Health.HasValue
                 && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, seat))
-                && geometry.IsAdjacent(origin, MeasureTarget.At(new(token.X, token.Y))))
+                && InRange(MeasureTarget.At(new(token.X, token.Y))))
                 yield return new("token", token.Id);
+
+        bool InRange(MeasureTarget target) => radius == 1 ? geometry.IsAdjacent(origin, target)
+            : geometry.Distance(origin, target) is { } distance && distance <= radius;
+    }
+
+    private void ApplyEffectAreaDamage(RuleBatchContext rules, int accuracy, string? audience)
+    {
+        var position = CurrentAttack.Position!;
+        var cleaveTargets = CleaveCandidates(accuracy).Select(candidate => candidate.Target).ToHashSet();
+        foreach (var output in TakeAttackOutputs(rules, "blast", "cleave"))
+        {
+            var args = output.Arguments;
+            var id = args["targetId"].GetString()!;
+            var damage = args["amount"].GetInt32();
+            if (damage == 0)
+                continue;
+            if (output.Type == "cleave")
+            {
+                var target = new AttackTarget("figure", id);
+                if (cleaveTargets.Contains(target))
+                    ApplyAttackDamage(rules, target, damage, [], "顺劈", audience);
+                continue;
+            }
+
+            var (center, cell) = id == position.Target.Id ? (position.Target, position.Cell)
+                : board.Figures.Find(figure => figure.Id == id) is { X: { } x, Y: { } y } ? (new AttackTarget("figure", id), new Cell(x, y))
+                : (new AttackTarget("token", id), args.TryGetValue("targetCell", out var rawCell) ? rawCell.Deserialize<Cell>(Database.Json) : (Cell?)null);
+            foreach (var target in BlastTargets(center, cell, args["radius"].GetInt32()).ToArray())
+                ApplyAttackDamage(rules, target, damage, [], "爆破", audience);
+        }
+    }
+
+    private void ApplyDeferredAttackConditions(RuleBatchContext rules, AttackTarget target, string? audience)
+    {
+        if (target.Kind != "figure" || board.Figures.Find(figure => figure.Id == target.Id) is not { } figure)
+            return;
+        foreach (var output in TakeAttackOutputs(rules, "attackCondition"))
+        {
+            var args = output.Arguments;
+            if (args["targetId"].GetString() != target.Id)
+                continue;
+            var id = args["conditionId"].GetString()!;
+            var before = FigureDamage.Conditions(board, figure);
+            var after = FigureDamage.AddCondition(rules, figure.Id, id);
+            if (before.All(item => item.Id != id))
+            {
+                if (args["scope"].GetString() is { } scope && args["period"].GetString() is { } period)
+                {
+                    var added = FigureDamage.Conditions(board, after).Single(item => item.Id == id);
+                    board.Effects.TimedConditions.Add(new(figure.Id, added.InstanceId, scope, period));
+                }
+                rules.Log("attack.condition", $"{figure.Label} 获得 {ConditionNames([id])}", audience);
+            }
+            figure = after;
+        }
     }
 
     private void RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome,
@@ -74,26 +139,27 @@ internal sealed partial class BoardActions
         AddAttackConditions(rules, next, added, audience);
     }
 
-    private void ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage, string[] conditions,
+    private int ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage, string[] conditions,
         string source, string? audience)
     {
         audience = StoryVisibility.Intersect(audience, AttackAudience(CurrentAttack.AttackerId, target));
         if (target.Kind != "figure")
         {
             if (target.Kind == "token" && !board.Tokens.Any(token => token.Id == target.Id))
-                return;
+                return 0;
             var (token, door, state) = RequireObject(target);
             var label = ChangeDamage(token, door, state, damage);
             rules.Log("attack.damage", $"{label} 受到 {damage} 点{source}伤害", audience);
-            return;
+            return damage;
         }
 
         if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !IsAttackFigure(figure))
-            return;
+            return 0;
 
         rules.Log("attack.damage", $"{figure.Label} 受到 {damage} 点{source}伤害", audience);
         AddAttackConditions(rules, figure, conditions, audience);
         FigureDamage.ApplyDamage(rules, figure.Id, damage, audience);
+        return damage;
     }
 
     private void AddAttackConditions(RuleBatchContext rules, FigureView figure, string[] conditions, string? audience)

@@ -49,6 +49,14 @@ internal sealed partial class EffectExecution
         if (FigureTarget() is not { } figure)
             return;
         var id = ArgText("conditionId")!;
+        if (state.Trigger.Timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve
+            && figure.Id == Reference("attack.target") && Reference("attack.targetKind") == "figure")
+        {
+            var attackDuration = Read<DurationSpec>("duration");
+            Output("attackCondition", ("targetId", figure.Id), ("conditionId", id),
+                ("scope", attackDuration?.Type), ("period", attackDuration is null ? null : Period(attackDuration.Type)));
+            return;
+        }
         var previous = FigureDamage.Conditions(Board, figure);
         var changed = FigureDamage.AddCondition(rules, figure.Id, id);
         if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))

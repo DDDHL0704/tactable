@@ -1,7 +1,11 @@
+using System.Globalization;
+using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -100,8 +104,9 @@ internal sealed partial class BoardActions
                 Evade = checked(defense.Evade + (effects?.Evade ?? 0))
             }
         };
+        RegisterContentSurges(rules);
         var definitions = CurrentAttack.Surges;
-        var abilities = SurgeAbilities(definitions, roll.Target!.Kind == "figure");
+        var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
         UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
         var options = resolution.Options.Where(option => option.CanSelect).ToArray();
@@ -117,7 +122,7 @@ internal sealed partial class BoardActions
                 var ability = option.Ability;
                 var next = ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, ability.Id]);
                 var definition = definitions[ChoiceIndex(ability.Id)];
-                var text = definition.TextZh ?? definition.Text ?? $"效果 {ChoiceIndex(ability.Id) + 1}";
+                var text = (definition.TextZh ?? definition.Text ?? $"效果 {ChoiceIndex(ability.Id) + 1}").TrimEnd('。', '.');
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点，{text}，{next.SummaryZh}，剩余 {next.Surges.Remaining} 点涌动");
             }), new(Pass, "结束花费")], SurgeChoice);
     }
@@ -135,7 +140,52 @@ internal sealed partial class BoardActions
             return;
         }
 
-        board.Attack = CurrentAttack with { Purchases = [.. CurrentAttack.Purchases, option] };
+        var surges = FinalAttackResolution().Surges;
+        var definition = CurrentAttack.Surges[ChoiceIndex(option)];
+        var effectId = CurrentAttack.ContentSurges?.GetValueOrDefault(option);
+        // 效果可以暂停。先保存本次花费，后续窗口沿用确认时的涌动预算。
+        board.Attack = CurrentAttack with
+        {
+            Purchases = [.. CurrentAttack.Purchases, option],
+            ClosedSurges = surges with { Spent = 0 }
+        };
+        var window = AttackWindow() with { PurchasedEffectId = effectId };
+        window.Values!.Add("attack.surgeCost", JsonSerializer.SerializeToElement(definition.Cost));
+        window.Values.Add("attack.cleaveCandidates", JsonSerializer.SerializeToElement(CleaveCandidates()
+            .Where(item => item.Target.Kind == "figure").Select(item => item.Target.Id).ToArray()));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackSurgeSpend, $"{CurrentAttack.Id}:surge:{option}", window);
+    }
+
+    private void RegisterContentSurges(RuleBatchContext rules)
+    {
+        if (CurrentAttack.ContentSurges is not null)
+            return;
+
+        var definitions = CurrentAttack.Surges.ToList();
+        var ids = new Dictionary<string, string>();
+        var data = JsonSerializer.SerializeToElement(AttackWindow(), Database.Json);
+        foreach (var timing in new[] { RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve })
+        {
+            var trigger = new RuleTrigger(timing, CurrentAttack.Id, data, seat);
+            foreach (var source in EffectRuntime.AttackSurgeOptions(rules, trigger))
+            {
+                if (ids.ContainsValue(source.Id))
+                    continue;
+                var effect = source.Definition;
+                ids.Add(definitions.Count.ToString(CultureInfo.InvariantCulture), source.Id);
+                definitions.Add(new(effect.Cost!.Amount, 0, 0, effect.Text) { TextZh = effect.TextZh ?? source.Label });
+            }
+        }
+        board.Attack = CurrentAttack with { Surges = [.. definitions], ContentSurges = ids };
+    }
+
+    private void EnqueueSurgeResolution(RuleBatchContext rules, RuleTrigger trigger) =>
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackSurgeResolve, trigger.Key,
+            EffectRuntime.ReadWindow(rules, trigger));
+
+    private void ContinueAfterSurge(RuleBatchContext rules)
+    {
+        ApplyAttackRerolls(rules);
         OfferSurge(rules);
     }
 
@@ -158,7 +208,7 @@ internal sealed partial class BoardActions
         ApplyAttackRerolls(rules);
         ApplyAttackResultModifiers(rules);
         var roll = CurrentAttackRoll;
-        var abilities = SurgeAbilities(CurrentAttack.Surges, roll.Target!.Kind == "figure");
+        var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
         UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
         OfferCleave(rules, resolution);
@@ -167,17 +217,18 @@ internal sealed partial class BoardActions
     private AttackResolution FinalAttackResolution()
     {
         var roll = CurrentAttackRoll;
-        return ResolveAttack(roll, SurgeAbilities(CurrentAttack.Surges, roll.Target!.Kind == "figure"), CurrentAttack.Purchases);
+        return ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), CurrentAttack.Purchases);
     }
 
-    private static SurgeAbility[] SurgeAbilities(SurgeDef[] definitions, bool figureTarget) =>
-        definitions.Select((definition, index) => new SurgeAbility(
-            index.ToString(System.Globalization.CultureInfo.InvariantCulture), definition.Cost,
+    private SurgeAbility[] SurgeAbilities(bool figureTarget) =>
+        CurrentAttack.Surges.Select((definition, index) => new SurgeAbility(
+            index.ToString(CultureInfo.InvariantCulture), definition.Cost,
             new(definition.Damage, definition.Pierce, definition.Accuracy,
                 definition.Condition is { } condition && (figureTarget || definition.ConditionOnAttacker)
                     ? new(condition, definition.ConditionOnAttacker ? AttackConditionTarget.Attacker : AttackConditionTarget.Defender) : null,
                 definition.RecoverDamage, definition.RecoverStrain, definition.Blast, definition.Cleave)))
-            .Where(ability => ability.Effects != new SurgeEffects()).ToArray();
+            .Where(ability => ability.Effects != new SurgeEffects()
+                || CurrentAttack.ContentSurges?.ContainsKey(ability.Id) == true).ToArray();
 
     private AttackResolution ResolveAttack(RollView roll, SurgeAbility[] abilities, string[] purchases)
     {
@@ -224,12 +275,7 @@ internal sealed partial class BoardActions
             return;
         }
 
-        var attacker = board.Figures.Single(figure => figure.Id == CurrentAttack.AttackerId);
-        var attack = AttackFace(attacker).Attack;
-        var geometry = TableGeometry.For(board, room.Package, attacker);
-        var candidates = AvailableAttackTargets(geometry, attacker, attack, CurrentAttack.Position!.Target)
-            .Where(candidate => candidate.Positions.Any(position => attack.Type != "ranged"
-                || position.Distance <= resolution.Outcome.Accuracy)).ToArray();
+        var candidates = CleaveCandidates(resolution.Outcome.Accuracy).ToArray();
         if (candidates.Length == 0)
         {
             FinishAttack(rules, resolution, null);
@@ -240,6 +286,18 @@ internal sealed partial class BoardActions
         rules.Ask(seat, CleaveChoice, "请选择顺劈目标",
             [.. candidates.Select((candidate, index) => Option(index, TargetChoiceLabel(candidate))), new(Pass, "跳过顺劈")],
             CleaveChoice);
+    }
+
+    private IEnumerable<AttackCandidate> CleaveCandidates(int? accuracy = null)
+    {
+        var attacker = board.Figures.Find(figure => figure.Id == CurrentAttack.AttackerId);
+        if (attacker is null || !IsAttackFigure(attacker))
+            return [];
+        var attack = AttackFace(attacker).Attack;
+        var geometry = TableGeometry.For(board, room.Package, attacker);
+        return AvailableAttackTargets(geometry, attacker, attack, CurrentAttack.Position!.Target)
+            .Where(candidate => candidate.Positions.Any(position => attack.Type != "ranged"
+                || accuracy is null || position.Distance <= accuracy));
     }
 
     private void ResolveCleave(RuleBatchContext rules, string option) =>
