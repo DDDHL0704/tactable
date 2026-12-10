@@ -65,9 +65,10 @@ const DETAIL = [
 // 攻击结算行：「A 攻击 B，命中，造成 2 点伤害。……」（徒手攻击同样）；有它时主目标那行「受到 N 点攻击伤害」是重复的。
 const ATTACK_RESULT = /^\S.* (徒手)?攻击 .+，(命中|未命中)/;
 const PRIMARY_DAMAGE = /受到 \d+ 点攻击伤害$/;
-// 效果生效行：「X 的「Y」 生效，说明。修正一。修正二。」默认只看来源和说明。
+// 效果生效行：「「棋子」的「能力」生效，说明。修正一。修正二。」默认只看谁的哪个能力和说明。
+// 旧房间的日志是「棋子 的「来源」 生效」（#267 前），两种都认：能力名的右括号后面紧跟“生效”。
 // 别的长行（需手动处理的规则原文、剧情）照原样全显示，折掉会漏掉要玩家照做的话。
-const EFFECT = / 生效[，。]/;
+const EFFECT = /」 ?生效[，。]/;
 
 function summarize(lines: LogEntry[]): { summary: string[]; folded: boolean } {
   const hasResult = lines.some((l) => ATTACK_RESULT.test(l.text));

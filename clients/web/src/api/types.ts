@@ -189,6 +189,8 @@ export type Group = {
   owner: Owner;
   unitDefId: string;
   label: string;
+  /** 同一方有同名组时服务器给的带组号名称（#267），如“某单位（第 2 组）”；不需要组号时没有。 */
+  displayLabel?: string;
   activated: boolean;
   activationTokens?: number;
   activationsUsed?: number;
@@ -211,6 +213,8 @@ export type Figure = {
   owner: Owner;
   unitDefId: string;
   label: string;
+  /** 所在组和同一方的同名组重名时，服务器给的带组号名称（#267），如“某单位 2（第 2 组）”。 */
+  displayLabel?: string;
   x: number | null;
   y: number | null;
   w: number;
@@ -464,7 +468,8 @@ export type ChoiceView = {
   id?: string;
   kind?: string;
   prompt?: string;
-  options?: { id: string; label: string; cell?: { x: number; y: number } | null }[];
+  /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
 };
 export type ActionContext = {
