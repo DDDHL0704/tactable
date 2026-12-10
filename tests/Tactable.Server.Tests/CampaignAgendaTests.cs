@@ -168,6 +168,11 @@ public sealed class CampaignAgendaTests
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 
         var urgentId = await game.Open("urgent");
+        var active = await game.Read(game.OfficerHttp);
+        game.Version = (int)active["version"]!;
+        using var cannotUndoActive = await game.Post(game.OfficerHttp, "undo");
+        Assert.Equal(HttpStatusCode.Conflict, cannotUndoActive.StatusCode);
+        Assert.True(JsonNode.DeepEquals(active, await game.Read(game.OfficerHttp)));
         Assert.Equal(("urgent", forcedId), Assert.Single(triggered));
         await using var urgent = new TableSession(app, game.OfficerId);
         var urgentView = await urgent.Connect(urgentId, "守卫", game.Token);
