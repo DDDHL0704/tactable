@@ -68,6 +68,8 @@ internal sealed partial class BoardActions
         {
             if (board.Story?.InsertOnlyGroups.Contains(group.Id) == true)
                 throw new OperationError("这个部署组只能按任务规则行动");
+            if (UsesAnotherGroupsActivation(board, group.Id))
+                throw new OperationError("这个部署组从另一组的激活中行动");
             if (PriorityGroup(board, available) is not null)
                 throw new OperationError("请先激活任务指定的部署组");
             throw new OperationError("请先让其他在场英雄完成第一次激活");
@@ -82,8 +84,17 @@ internal sealed partial class BoardActions
         return StartFigureLog(figure, 1, figures.Length);
     }
 
-    internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId) =>
-        board.Figures.Where(figure => figure.GroupId == groupId && CanAct(figure));
+    internal static string ActingGroupId(BoardState board, string groupId) =>
+        board.Story?.ActivationReplacements.GetValueOrDefault(groupId) ?? groupId;
+
+    private static bool UsesAnotherGroupsActivation(BoardState board, string groupId) =>
+        board.Story?.ActivationReplacements.ContainsValue(groupId) == true;
+
+    internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId)
+    {
+        var actingGroup = ActingGroupId(board, groupId);
+        return board.Figures.Where(figure => figure.GroupId == actingGroup && CanAct(figure));
+    }
 
     private static bool CanAct(FigureView figure) =>
         figure.X is not null && figure.Y is not null && !figure.Defeated && !figure.IsWithdrawn;
@@ -91,7 +102,8 @@ internal sealed partial class BoardActions
     internal static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
-        var ready = board.Groups.Where(group => !group.Activated && deployedGroups.Contains(group.Id)
+        var ready = board.Groups.Where(group => !group.Activated && !UsesAnotherGroupsActivation(board, group.Id)
+            && deployedGroups.Contains(ActingGroupId(board, group.Id))
             && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
             && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();
         if (PriorityGroup(board, ready) is { } priority)
