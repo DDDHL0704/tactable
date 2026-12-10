@@ -1,12 +1,13 @@
 using System.Text.Json;
 using Tactable.Server.Storage;
+using Tactable.Server.Table.Rules;
 using static Tactable.Server.Content.PackageValidation;
 
 namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
-    private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute);
+    private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute, string[] Timing);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -61,10 +62,14 @@ internal sealed partial class EffectValidation
                     }
                     else
                         args.String("selector", optional: true);
-                    if (operation.Type == "rerollDie" && args.Has("choose"))
+                    if (operation.Type is "rerollDie" or "removeDie" && args.Has("choose"))
                     {
                         args.Check("choose", value => String(value) is "optional" or "required");
                         args.Check("pool", value => String(value) is "attack" or "defense");
+                        if (operation.Type == "removeDie")
+                            Require(OnlyAt(scope.Timing, RuleTiming.AttackDicePool)
+                                || String(args["pool"]) == "defense" && OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackDicePool),
+                                $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 时选择");
                     }
                     break;
                 case "addSurge":

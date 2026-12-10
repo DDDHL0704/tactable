@@ -252,7 +252,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `applyCondition`、`removeCondition` | `conditionId`（包内状态编号）、`target`。添加时可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
-| `removeDie` | `pool`、`count` ≥ 1、`selector?` |
+| `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `rerollDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
@@ -429,6 +429,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
 自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、涌动、`defense.resolve`、`attack.resolve`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
+
+用 `removeDie.choose` 让效果所属座位逐颗选择要移除的骰，最多选择 `count` 颗。防御骰可在 `attack.declare` 或 `attack.dicePool` 选，攻击骰在 `attack.dicePool` 选。`selector` 可按骰子编号筛选。`optional` 可以提前结束并保留已经选中的移除。`required` 会继续选到指定颗数或候选耗尽。候选已应用前序骰池改动。对应时点可用 `compare` 读取 `attack.dicePool.attack` 或 `attack.dicePool.defense` 判断当前颗数。需要自愿付费移骰时，可先检查骰池非空，再用 `cost.optional` 和 `choose: "required"`。
 
 每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。涌动待选会列出费用为 `surge` 的当前攻击者效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的涌动预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外的合法候选棋子，最终按攻击结果复核射程。
 

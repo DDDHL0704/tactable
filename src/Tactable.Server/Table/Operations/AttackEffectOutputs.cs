@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
@@ -9,10 +10,40 @@ internal sealed partial class BoardActions
 {
     private const string EffectRerollChoice = "attack.effectReroll";
     private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing);
+    private static readonly string[] DicePoolOutputs = ["addDie", "removeDie", "replaceDie"];
 
-    private void ApplyAttackDicePool(RuleBatchContext rules, List<string> attack, List<string> defense)
+    internal static string[] PreviewAttackDicePool(RuleBatchContext rules, string? attackId, string pool)
     {
-        var outputs = TakeAttackOutputs(rules, "addDie", "removeDie", "replaceDie");
+        if (rules.Board.Attack is not { Position: { } position } state || attackId != state.Id)
+            return [];
+        var actions = ResumeAttack(rules);
+        var attacker = actions.RequireAttacker(state.AttackerId);
+        var defender = position.Target.Kind == "figure"
+            ? rules.Board.Figures.Find(figure => figure.Id == position.Target.Id && IsAttackFigure(figure))
+            : null;
+        if (position.Target.Kind == "figure" && defender is null)
+            return [];
+        var (attack, defense, _, _) = actions.AttackDicePools(rules, attacker,
+            actions.CurrentAttackDefinition(attacker), defender, position.Target);
+        // 前面的效果已确定改骰结果，预览照同一顺序应用，留到掷骰时才取走。
+        ApplyAttackDicePool(attack, defense,
+            rules.EffectOutputs.Where(output => actions.MatchesAttackOutput(output, DicePoolOutputs)));
+        return (pool == "attack" ? attack : defense).ToArray();
+    }
+
+    private (List<string> Attack, List<string> Defense, int FixedBlock, ConditionRollSnapshot Offense)
+        AttackDicePools(RuleBatchContext rules, FigureView attacker, AttackDef attack, FigureView? defender, AttackTarget target)
+    {
+        var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attack.FocusDie);
+        var baseDice = attack.DiceChoice is null ? attack.Dice : CurrentAttack.ChosenDice;
+        var (fixedBlock, baseDefenseDice) = defender is null
+            ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
+            : (0, AttackFace(defender).Defense);
+        return ([.. baseDice, .. offense.Modifier.AddedDice], [.. baseDefenseDice], fixedBlock, offense);
+    }
+
+    private static void ApplyAttackDicePool(List<string> attack, List<string> defense, IEnumerable<EffectOutput> outputs)
+    {
         foreach (var output in outputs)
         {
             var args = output.Arguments;

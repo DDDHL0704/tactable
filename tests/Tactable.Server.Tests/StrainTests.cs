@@ -95,6 +95,95 @@ public sealed class StrainTests
         }
     }
 
+    [Theory]
+    [InlineData(true, "pay")]
+    [InlineData(true, "@skip")]
+    [InlineData(false, null)]
+    public async Task CampaignHeroCanPayToRemoveAChosenDefenseDie(bool hasDefense, string? decision)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var heroUnit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        heroUnit["strain"] = 4;
+        heroUnit["attack"] = JsonNode.Parse("""{"type":"melee","dice":["strike"]}""");
+        var dice = package["dice"]!.AsArray();
+        foreach (var die in dice)
+            die!["faces"] = JsonNode.Parse("""[{},{},{},{},{},{}]""");
+        var shieldDie = dice.Single(die => (string?)die!["id"] == "guard")!.DeepClone();
+        shieldDie["id"] = "shield";
+        shieldDie["name"] = "盾牌骰";
+        dice.Add(shieldDie);
+
+        package["effects"] = JsonNode.Parse("""
+            [{
+              "id":"training-dice-pool","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["attack.declare"],"operations":[]
+            },{
+              "id":"training-disarm","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+              "mode":"triggered","timing":["attack.declare"],"cost":{"strain":2,"optional":true},
+              "conditions":{"type":"all","all":[
+                {"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"attack.attacker"}},
+                {"type":"compare","ref":"attack.weaponType","operator":"eq","value":"melee"},
+                {"type":"compare","ref":"attack.dicePool.defense","operator":"gt","value":0}
+              ]},
+              "operations":[{"type":"removeDie","pool":"defense","count":1,"choose":"required"}]
+            }]
+            """);
+        package["effects"]![0]!["operations"] = JsonNode.Parse(hasDefense
+            ? """[{"type":"addDie","pool":"defense","die":"shield","count":1}]"""
+            : """[{"type":"removeDie","pool":"defense","count":1}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "巡线员", token);
+        await guard.Join(roomId, "守卫", "p1", token);
+        var attacker = initial.Figures.First(item => item.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 1, y = 1, reason = "布置测试棋子" }, token);
+        var created = await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var defender = created.Groups[^1].FigureIds[0];
+        await guard.Apply(new { type = "figure.move", figureId = defender, x = 2, y = 1 }, token);
+        await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.Id, target = new { kind = "figure", id = defender }
+        }, token);
+        if (decision is not null)
+        {
+            Assert.Empty(view.Rolls);
+            Assert.Equal(0, view.Figures.Single(figure => figure.Id == attacker.Id).Strain);
+            view = await hero.Apply(Choose(view, decision), token);
+            if (decision == "pay")
+            {
+                Assert.Empty(view.Rolls);
+                var remove = Assert.IsType<ChoiceView>(view.Action.Choice);
+                Assert.Equal(new[] { "第 1 颗，防护骰", "第 2 颗，盾牌骰" }, remove.Options!.Select(option => option.Label));
+                view = await hero.Apply(Choose(view, remove.Options![1].Id), token);
+            }
+        }
+
+        Assert.Null(view.Action.Choice);
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(decision == "pay" ? (string[])["guard"] : hasDefense ? ["guard", "shield"] : [],
+            roll.Dice.Where(die => die.Pool == "defense").Select(die => die.DieId));
+        Assert.Equal(decision == "pay" ? 2 : 0, view.Figures.Single(figure => figure.Id == attacker.Id).Strain);
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Figures.Single(figure => figure.Id == attacker.Id).Strain);
+        Assert.Empty(undone.Rolls);
+
+        static object Choose(TableView view, string optionId) => new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, view.Seq, requestId = $"training-dice-{optionId}"
+        };
+    }
+
     [Fact]
     public async Task CampaignHeroCanSpendOneSurgeToRecoverStrainWithoutAWeaponAbility()
     {
