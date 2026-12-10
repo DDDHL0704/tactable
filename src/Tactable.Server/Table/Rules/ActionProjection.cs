@@ -46,7 +46,7 @@ internal static class ActionProjection
         }
 
         return new(phase, activeSeat, activation?.Id, activation?.GroupId, activation?.FigureId,
-            activation?.FigureId is null ? 0 : 2 + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
+            activation?.FigureId is null ? 0 : board.ActionState.BaseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
             activation is null ? 0 : board.ActionState.MovementPoints,
             activation is null ? 0 : board.ActionState.StrainMoveUses,
             available, seat == activeSeat ? null : activeSeat, choice?.View(seat));

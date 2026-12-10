@@ -24,7 +24,7 @@ internal static class FigureDamage
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        if (amount == 0)
+        if (amount == 0 || figure.IsIncapacitated)
             return figure;
 
         return Apply(context, figure, figure with { Damage = checked(figure.Damage + amount) }, audience);
@@ -40,6 +40,8 @@ internal static class FigureDamage
     internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount)
     {
         var figure = RequireFigure(context.Board, figureId);
+        if (figure.IsIncapacitated)
+            return figure;
         var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount);
         return Apply(context, figure, changed);
     }
@@ -80,6 +82,8 @@ internal static class FigureDamage
         var figure = RequireFigure(context.Board, figureId);
         if (!context.Room.Package.Conditions.Any(condition => condition.Id == conditionId))
             throw new OperationError("找不到状态");
+        if (figure.IsIncapacitated)
+            return figure;
         return SetConditions(context.Board, figure,
             ConditionEngine.Add(Conditions(context.Board, figure), new(conditionId, RoomState.NewId())));
     }
@@ -92,7 +96,7 @@ internal static class FigureDamage
     }
 
     internal static bool CanConfirmDefeat(FigureView figure, PackageDef package) =>
-        package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId) is { } unit
+        !figure.IsIncapacitated && package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId) is { } unit
         && DamageEngine.IsDefeatPending(figure, unit);
 
     internal static bool IsHero(RoomState room, BoardState board, FigureView figure) =>

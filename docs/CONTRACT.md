@@ -202,7 +202,8 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
   seat?: Seat; tags?: string[]; range?: number; selector?: string; anchor?: string; limit?: number;
-  objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door"; includeSelf?: boolean; lineOfSight?: boolean };
+  objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door"; includeSelf?: boolean; lineOfSight?: boolean;
+  includeIncapacitated?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
 ```
 
@@ -283,6 +284,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `type` | 参数 |
 |---|---|
 | `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力）、有符号 `delta`、`target`、`duration: {type}` |
+| `setActivationLimits`、`incapacitate` | `target`、`actions?`（1 或 2）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
@@ -295,6 +297,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 属性修正针对属性上限或基础值，叠加后按具体属性规则计算。 `duration.type` 只能是 `attack`、`activation`、`round` 或 `task`。在本次攻击、本次激活、本轮或本任务结束时移除修正。适用的周期须在执行时存在。
 - 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
 - 防守单位可在 `attack.declare` 配置带计数器费用的 `replacement` 效果，用 `modifyRoll` 的 `roll: "current"` 和 `field: "block"` 增加本次格挡。指定单位成为防守方且余额足够时，服务器在掷骰前向防守方发出 `effect` 待选。选 `pay` 才扣费并加格挡，选 `@skip` 或余额不足时直接继续攻击。扣费与本次攻击一起撤销。
+- `setActivationLimits` 按棋子实例保存整套限制，持续到本场任务结束。基础行动数在开始激活时读取，默认为 2。行动类型和次数限制立即生效。行动类型可用 `move`、`attack`、`interact`、`rest` 或 `special`。移动行动和花费已有移动点分别处理，次数按实际花费的行动计算。
+- `incapacitate` 同时写入 `flags.incapacitated`，清除已有状态，默认给下一次激活 1 个基础行动。用在 `replaceDefeat` 内可让棋子保留位置和控制方。失去行动能力的棋子不挡视线，其他棋子可按普通费用穿过其占格，落点仍受占用限制。它不能成为攻击目标，规则伤害、疲劳和新状态对其跳过。普通效果目标默认跳过该棋子，剧本可用 `includeIncapacitated: true` 把它纳入效果候选。
 - 遍历在子操作执行前取得符合条件的目标快照，按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。
 - 范围检定用 `forEachTarget` 包住 `test`。服务器按实例编号顺序保存目标，每枚棋子单独掷自己的骰池。检定分支里的待选结束后继续处理下一枚。范围效果共用骰伤时，先在遍历外用 `roll` 保存结果，再让每个目标的 `damage.amount` 引用同一个 `{"ref":"<storeAs>.damage"}`。
 - 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。

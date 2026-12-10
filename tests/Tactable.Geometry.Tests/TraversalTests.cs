@@ -63,6 +63,22 @@ public class TraversalTests
     }
 
     [Fact]
+    public void IncapacitatedFiguresAllowTransitAndSightButStillOccupyTheirSpaces()
+    {
+        var board = new BoardGeometry(4, 1, ["...."], [],
+        [
+            new("A", "p1", [new(0, 0)]),
+            new("E", "p2", [new(1, 0)]) { Incapacitated = true },
+            new("B", "p2", [new(3, 0)])
+        ]);
+
+        Assert.Equal(
+            [new(0, 0, 0, true), new(1, 0, 1, false), new(2, 0, 2, true)],
+            board.Reach("A", 2));
+        Assert.True(board.Measure(MeasureTarget.ForFigure("A"), MeasureTarget.ForFigure("B")).Los);
+    }
+
+    [Fact]
     public void DifficultGroundAndEnemySurchargesStack()
     {
         var board = new BoardGeometry(3, 1, ["~.~"], [],

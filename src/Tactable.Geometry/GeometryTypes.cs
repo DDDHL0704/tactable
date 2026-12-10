@@ -4,7 +4,10 @@ public readonly record struct Cell(int X, int Y);
 
 public record MapEdge(string Id, string Kind, bool Open = false);
 
-public record Figure(string Id, string Owner, IReadOnlyList<Cell> Cells);
+public record Figure(string Id, string Owner, IReadOnlyList<Cell> Cells)
+{
+    public bool Incapacitated { get; init; }
+}
 
 public record GeometrySettings(
     string Diagonal = "oneRoute",

@@ -83,7 +83,7 @@ public sealed partial class BoardGeometry
             {
                 var cell = new Cell(x, y);
                 var figureBlocks = !(ignoreTargetCellOccupants && cell == target) &&
-                    _occupants[cell].Any(figure => figure.Id != sourceId && figure.Id != targetId);
+                    _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != sourceId && figure.Id != targetId);
                 if ((BlocksStep(cell, moving: false) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))
                 {

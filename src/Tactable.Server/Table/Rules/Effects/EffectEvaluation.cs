@@ -102,7 +102,8 @@ internal sealed partial class EffectExecution
         var explicitSpec = Read<TargetSpec>(key);
         var spec = explicitSpec ?? (Step.DefaultTarget is null ? Definition.Target : null);
         if (spec is null)
-            return FindTarget(Step.DefaultTarget) is { } target && (legal?.Invoke(target) ?? true) ? target : null;
+            return FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true
+                && (legal?.Invoke(target) ?? true) ? target : null;
         var candidates = Candidates(spec, limit: false);
         if (legal is not null)
             candidates = candidates.Where(legal).ToArray();
@@ -142,6 +143,7 @@ internal sealed partial class EffectExecution
             _ => BoardTargets(spec.ObjectKind)
         };
         var result = pool.Where(item =>
+                (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
                 (spec.Seat is null || spec.Seat == item.Owner) &&
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
                     spec.ObjectKind == "figure" && item.Figure is not null ||

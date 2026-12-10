@@ -74,6 +74,20 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void SetActivationLimits(bool incapacitate)
+    {
+        if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure)
+            return;
+        Board.Effects.ActivationLimits[figure.Id] = new(Number("actions", 1, incapacitate ? 1 : 2),
+            Read<string[]>("allowedKinds"), Read<Dictionary<string, int>>("limits"));
+        if (incapacitate)
+        {
+            var flags = new Dictionary<string, bool>(figure.Flags) { ["incapacitated"] = true };
+            FigureDamage.SetConditions(Board, figure with { Flags = flags }, []);
+        }
+        state.Changed = true;
+    }
+
     private void ExtraAction()
     {
         if (Target() is not { Figure: { } figure })

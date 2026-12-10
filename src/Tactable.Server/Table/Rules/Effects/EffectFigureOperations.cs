@@ -46,7 +46,7 @@ internal sealed partial class EffectExecution
 
     private void ApplyCondition()
     {
-        if (FigureTarget() is not { } figure)
+        if (FigureTarget() is not { IsIncapacitated: false } figure)
             return;
         var id = ArgText("conditionId")!;
         if (state.Trigger.Timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve
