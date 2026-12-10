@@ -240,7 +240,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var label = input.OptionalText("label") ?? (def is null ? "标记物" : ContentName.Display(def.Name, def.NameZh));
         var token = new TokenView(RoomState.NewId(), defId, label, input.OptionalText("color") ?? def?.Color,
             x, y, input.OptionalBool("faceUp") ?? true, Seat(input.OptionalText("owner")));
-        board.Tokens.Add(AttackableOptions.Initialize(token, def?.Attackable?.Health));
+        board.Tokens.Add(AttackableOptions.Initialize(token, def?.Attackable));
         return $"放置 {label} 到{CellLabel.For(x, y)}";
     }
 

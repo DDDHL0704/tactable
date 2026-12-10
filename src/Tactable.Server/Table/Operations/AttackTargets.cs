@@ -58,19 +58,22 @@ internal sealed partial class BoardActions
             return new(target, figure.Label, positions, assessments.FirstOrDefault()?.Reason ?? "目标棋子不在场");
         }
 
-        var (token, door, _) = RequireObject(target, closedDoor: true);
+        var (token, door, state) = RequireObject(target, closedDoor: true);
+        var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
+        if (!CanAttackObject(token?.AttackRules ?? state?.AttackRules, attacker.Owner))
+            return new(target, label, [], ObjectAttackerBlocked);
+
         if (token is not null)
         {
             var cell = new Cell(token.X, token.Y);
             var assessment = Targeting.Evaluate(geometry, from,
                 [new(target.Id, MeasureTarget.At(cell))], ranged, reach).Single();
             var positions = assessment.IsLegal ? new[] { new AttackPosition(target, cell, assessment.Distance!.Value) } : [];
-            return new(target, TokenLabel(token), positions, assessment.Reason);
+            return new(target, label, positions, assessment.Reason);
         }
 
         // 门在边上，沿用手动攻击的边测量，不能用门另一侧的格代替。
         var measure = MeasureDoor(geometry, attacker, door!, ranged);
-        var label = DoorLabel.For(board.Map, door!);
         if (!measure.Los || measure.Distance is not { } distance)
             return new(target, label, [], "对门没有视线");
         if (!ranged && distance > reach)

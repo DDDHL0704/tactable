@@ -151,7 +151,27 @@ public sealed record HeroMods(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Health,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Activation);
 
-public sealed record AttackableDef(int Health);
+public sealed record AttackableDef(int Health) : ObjectAttackRules;
+
+public record ObjectAttackRules
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? AttackerSeats { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ObjectDefenseDef? Defense { get; init; }
+}
+
+public sealed record ObjectDefenseDef
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Block { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Dice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AdjacentBlockDef? AdjacentBlock { get; init; }
+}
+
+public sealed record AdjacentBlockDef(string Seat, int Block);
 
 public sealed record TokenDef(string Id, string Name, string? Color, string? Image)
 {

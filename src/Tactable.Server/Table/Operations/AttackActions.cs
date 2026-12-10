@@ -134,7 +134,8 @@ internal sealed partial class BoardActions
         var attackFace = AttackFace(attacker);
         var position = state.Position!;
         var target = position.Target;
-        var assessed = AssessTarget(TableGeometry.For(board, room.Package.Settings?.Geometry), attacker, attackFace.Attack, target);
+        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var assessed = AssessTarget(geometry, attacker, attackFace.Attack, target);
         var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
         if (currentPosition is null)
             throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");
@@ -142,13 +143,15 @@ internal sealed partial class BoardActions
         var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attackFace.Attack.FocusDie);
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
         string[] attackDice = [.. attackFace.Attack.Dice, .. offense.Modifier.AddedDice];
-        var defenseDice = defender is null ? [] : AttackFace(defender).Defense;
+        var (fixedBlock, defenseDice) = defender is null
+            ? ObjectDefense(geometry, target)
+            : (0, AttackFace(defender).Defense);
 
         CheckDiceCount(attackDice.Length + defenseDice.Length);
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Length + index))).ToArray();
-        var modifiers = new RollModifiers(0, offense.Modifier.Surge, defense.Accuracy, 0, defense.Evade, 0, 0, []);
+        var modifiers = new RollModifiers(0, offense.Modifier.Surge, defense.Accuracy, fixedBlock, defense.Evade, 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
         var label = $"{attacker.Label} 攻击 {assessed.Label}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,

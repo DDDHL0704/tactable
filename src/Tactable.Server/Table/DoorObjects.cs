@@ -1,10 +1,15 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table;
 
-internal sealed record DoorObject(string InstanceId, int? Health, int Damage, bool Locked);
+internal sealed record DoorObject(string InstanceId, int? Health, int Damage, bool Locked)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ObjectAttackRules? AttackRules { get; init; }
+}
 
 internal static class DoorObjects
 {
@@ -38,13 +43,16 @@ internal static class DoorObjects
         foreach (var group in groups)
         {
             if (!board.DoorObjects.ContainsKey(group.Id) && edges.TryGetValue(group.EdgeIds[0], out var edge))
-                Add(group.Id, AttackableOptions.Health(group.Attackable, edge.Attackable?.Health), group.Locked ?? edge.Locked);
+                Add(group.Id, AttackableOptions.Read(group.Attackable, edge.Attackable), group.Locked ?? edge.Locked);
         }
         foreach (var edge in edges.Values.Where(edge => !groups.Any(group => group.EdgeIds.Contains(edge.Id))))
-            Add(edge.Id, edge.Attackable?.Health, edge.Locked);
+            Add(edge.Id, edge.Attackable, edge.Locked);
 
-        void Add(string id, int? health, bool? locked) =>
-            board.DoorObjects[id] = new(RoomState.NewId(), health, 0, locked == true);
+        void Add(string id, AttackableDef? attackable, bool? locked) =>
+            board.DoorObjects[id] = new(RoomState.NewId(), attackable?.Health, 0, locked == true)
+            {
+                AttackRules = AttackableOptions.Rules(attackable)
+            };
     }
 
     public static MapDef MapView(BoardState board, StoryDoor[] groups) => board.Map with
@@ -62,21 +70,4 @@ internal static class DoorObjects
             };
         }).ToArray()
     };
-}
-
-internal static class AttackableOptions
-{
-    public static bool Valid(JsonElement value) => value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
-        || value.ValueKind == JsonValueKind.Object && value.TryGetProperty("health", out var health)
-            && health.ValueKind == JsonValueKind.Number && health.TryGetInt32(out var amount) && amount > 0;
-
-    public static int? Health(JsonElement value, int? fallback) => value.ValueKind switch
-    {
-        JsonValueKind.Undefined => fallback,
-        JsonValueKind.Null => null,
-        _ => value.GetProperty("health").GetInt32()
-    };
-
-    public static TokenView Initialize(TokenView token, int? health) =>
-        token with { Health = health, Damage = health is null ? null : 0 };
 }

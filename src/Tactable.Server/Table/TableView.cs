@@ -81,6 +81,9 @@ public sealed record TokenView(
     string Id, string? DefId, string Label, string? Color, int X, int Y, bool FaceUp, string? Owner)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ObjectAttackRules? AttackRules { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
