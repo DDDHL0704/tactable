@@ -593,8 +593,8 @@ class Board3D {
   setDoorBadges(doors: DoorObject[]) {
     clearGroup(this.doorBadgeLayer);
     for (const d of doors) {
-      if (d.open || (!d.locked && d.health === null)) continue;
-      const s = objectBadge(d.locked, d.health === null ? null : Math.max(0, d.health - d.damage), d.health ?? 0);
+      if (d.open || (!d.shut && d.health === null)) continue;
+      const s = objectBadge(d.shut, d.health === null ? null : Math.max(0, d.health - d.damage), d.health ?? 0);
       s.position.set(d.cx, FLOOR + 0.62, d.cy);
       this.doorBadgeLayer.add(s);
     }
@@ -1035,8 +1035,8 @@ export function MapView3D(props: MapViewProps) {
 
   // 只看会画出来的门状态，推送来新对象但锁和伤害没变时不重画。
   const doorKey = (props.doors ?? [])
-    .filter((d) => !d.open && (d.locked || d.health !== null))
-    .map((d) => `${d.id}:${d.locked}:${d.health}:${d.damage}`)
+    .filter((d) => !d.open && (d.shut || d.health !== null))
+    .map((d) => `${d.id}:${d.shut}:${d.health}:${d.damage}`)
     .join(",");
   useEffect(() => {
     if (ready) boardRef.current?.setDoorBadges(latest.current.doors ?? []);
