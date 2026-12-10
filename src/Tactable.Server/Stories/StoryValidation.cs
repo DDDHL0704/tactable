@@ -207,8 +207,8 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的事件 {item.Id} 无效或引用不存在");
                 if (item.Actions is [ { Type: "map.switch" } transition, .. ])
                 {
-                    Require(item.Mode == "manual" && transition.StageId is not null && stages.ContainsKey(transition.StageId),
-                        $"场景 {scenario.Id} 的事件 {item.Id} 必须手动切换到已定义的地图阶段");
+                    Require(transition.StageId is not null && stages.ContainsKey(transition.StageId),
+                        $"场景 {scenario.Id} 的事件 {item.Id} 必须切换到已定义的地图阶段");
                     Require(ValidOffset(transition.Offset),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.offset 必须是两个整数");
                     ValidateActions(item.Actions[1..], [stages[transition.StageId!]], $"事件 {item.Id}");
