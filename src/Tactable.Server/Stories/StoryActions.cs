@@ -223,6 +223,8 @@ internal sealed partial class StoryEngine
         }
 
         board.Tokens[index] = token with { FaceUp = !token.FaceUp };
+        if (token.FaceUp)
+            state.Tokens[token.Id] = state.Tokens[token.Id] with { FaceKnownToHeroes = false };
         flipped[token.Id] = null;
         return new(action, $"翻面标记物 {label}", audience);
     }
@@ -231,6 +233,22 @@ internal sealed partial class StoryEngine
     {
         if (state.Tokens.GetValueOrDefault(id)?.Ref is { } reference)
             state.RemovedTokens[reference] = new(reason, seat);
+    }
+
+    internal void RevealInteractionToken(string tokenId, string seat, bool publicly)
+    {
+        var token = StoryVisibility.RequireToken(board, tokenId, seat);
+        if (token.FaceUp)
+            return;
+        if (!publicly)
+        {
+            if (seat == "p2")
+                state.Tokens[tokenId] = state.Tokens[tokenId] with { FaceKnownToHeroes = true };
+            return;
+        }
+
+        board.Tokens[board.Tokens.IndexOf(token)] = token with { FaceUp = true };
+        flipped[tokenId] = seat;
     }
 
     private StoryLog SetDoor(string id, string target)

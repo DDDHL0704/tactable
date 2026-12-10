@@ -103,19 +103,22 @@ internal sealed partial class StoryEngine
         condition.Refs!.Distinct().Count(reference => condition.State switch
         {
             "interacted" => includeSignals && interacted is not null && state.Tokens.GetValueOrDefault(interacted)?.Ref == reference
-                && (condition.Seat is null || condition.Seat == interactionSeat),
+                && (condition.Seat is null || condition.Seat == interactionSeat)
+                && (condition.DefId is null || board.Tokens.Any(token => token.Id == interacted && token.DefId == condition.DefId)),
             "pickedUp" => includeSignals && pickedUp is not null && state.Tokens.GetValueOrDefault(pickedUp)?.Ref == reference
                 && (condition.Seat is null || condition.Seat == interactionSeat)
                 && (condition.Selector is null || board.Figures.Any(figure =>
                     figure.Id == interactingFigureId && SelectsFigure(condition.Selector, figure))),
             "carried" => (condition.ByActor != true || includeSignals) && MatchesCarrier(reference, condition),
             "flipped" => includeSignals && flipped.Any(item => state.Tokens.GetValueOrDefault(item.Key)?.Ref == reference
-                && (condition.Seat is null || condition.Seat == item.Value)),
+                && (condition.Seat is null || condition.Seat == item.Value)
+                && (condition.DefId is null || board.Tokens.Any(token => token.Id == item.Key && token.FaceUp && token.DefId == condition.DefId))),
             "removed" => state.RemovedTokens.TryGetValue(reference, out var removal)
                 && (condition.Reason is null || condition.Reason == removal.Reason)
                 && (condition.Seat is null || condition.Seat == removal.Seat),
             "present" => board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference),
-            "faceUp" => board.Tokens.Any(token => token.FaceUp && state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference),
+            "faceUp" => board.Tokens.Any(token => token.FaceUp && state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference
+                && (condition.DefId is null || token.DefId == condition.DefId)),
             _ => false
         }) >= (condition.MinCount ?? 1);
 

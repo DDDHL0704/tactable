@@ -94,7 +94,21 @@ public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, stri
     public string[]? Carries { get; init; }
 }
 public sealed record StoryInteractionNearby(int Distance, StoryInteractionFigure Figure);
-public sealed record StoryInteractionCheck(string[] Attributes, int RequiredSuccesses);
+public sealed record StoryInteractionCheck(string[]? Attributes, int RequiredSuccesses)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, StoryTokenCheck>? ByTokenDef { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reveal { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OncePassed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RetainSuccesses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryCheckPenalty? Penalty { get; init; }
+}
+public sealed record StoryTokenCheck(string Attribute, int RequiredSuccesses);
+public sealed record StoryCheckPenalty(int Distance, StoryInteractionFigure Figure, int Successes);
 
 public sealed record StoryObjectTarget(string Kind, string? Ref, string? DoorId);
 public sealed record StorySetup(
@@ -124,6 +138,8 @@ public sealed record StoryCondition(string Type)
     public string? State { get; init; }
     public int? Count { get; init; }
     public string[]? Refs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefId { get; init; }
     public string? Reason { get; init; }
     public string? Seat { get; init; }
     public int? MinCount { get; init; }

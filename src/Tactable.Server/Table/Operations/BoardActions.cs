@@ -259,6 +259,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             board.Tokens.RemoveAt(index);
             board.Interaction.Carriers.Remove(token.Id);
             board.Interaction.RetainedSuccesses.Remove(token.Id);
+            board.Interaction.PassedChecks.Remove(token.Id);
             verb = TokenRemovalVerb(input.OptionalText("reason"));
         }
         else if (verb == "翻面")

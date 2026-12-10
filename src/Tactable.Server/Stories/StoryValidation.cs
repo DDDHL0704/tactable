@@ -232,9 +232,7 @@ internal static class StoryValidation
                     && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
                     && (item.NoNearby is null || item.NoNearby is { Distance: >= 0, Figure: not null } nearby
                         && ValidInteractionFigure(nearby.Figure))
-                    && (item.Check is null || item.Check is { RequiredSuccesses: > 0, Attributes: { Length: > 0 } } check
-                        && check.Attributes.All(attribute => !string.IsNullOrWhiteSpace(attribute))
-                        && check.Attributes.Distinct().Count() == check.Attributes.Length),
+                    && (item.Check is null || ValidInteractionCheck(item.Check, item.Target.Kind == "token")),
                     $"场景 {scenario.Id} 的互动 {item.Id} 无效或引用不存在");
             }
         }
@@ -250,6 +248,21 @@ internal static class StoryValidation
             "event" => condition.Timing != "now",
             _ => true
         };
+
+        private bool ValidInteractionCheck(StoryInteractionCheck check, bool token)
+        {
+            if (check.Reveal is not (null or "before" or "passed") || check.Reveal is not null && !token
+                || check.Penalty is { } penalty && (penalty.Distance < 0 || penalty.Successes <= 0
+                    || penalty.Figure is null || !ValidInteractionFigure(penalty.Figure)))
+                return false;
+            return check.ByTokenDef is { } options
+                ? token && check.Attributes is null && check.RequiredSuccesses == 0 && options.Count > 0
+                    && options.All(item => tokenDefs.Contains(item.Key) && item.Value is { RequiredSuccesses: > 0 } test
+                        && !string.IsNullOrWhiteSpace(test.Attribute))
+                : check is { RequiredSuccesses: > 0, Attributes: { Length: > 0 } attributes }
+                    && attributes.All(attribute => !string.IsNullOrWhiteSpace(attribute))
+                    && attributes.Distinct().Count() == attributes.Length;
+        }
 
         private bool ValidInteractionFigure(StoryInteractionFigure? figure) => figure is null
             || (figure.Seat is null || IsSeat(figure.Seat))
@@ -361,6 +374,8 @@ internal static class StoryValidation
                 && condition.State is "opened" or "open" or "closed" or "removed" && condition.Count is null or > 0,
             "token" => condition.Refs is { Length: > 0 } && condition.Refs.All(tokenRefs.Contains)
                 && ValidReason(condition.Reason) && (condition.Seat is null || IsSeat(condition.Seat)) && condition.MinCount is null or > 0
+                && (condition.DefId is null || tokenDefs.Contains(condition.DefId)
+                    && condition.State is "interacted" or "flipped" or "faceUp")
                 && (condition.State switch
                 {
                     "carried" => ValidCarrierSelector(condition.Selector)
