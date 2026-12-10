@@ -31,6 +31,8 @@ internal sealed partial class EffectExecution
     private Dictionary<string, int> Cast(string[] dice, string? visibility)
     {
         var board = rules.Board;
+        if (rules.IsPreview && dice.Length > 0)
+            throw new OperationError("费用窗口需要掷骰");
         var faces = new List<DieFace>();
         var rolls = dice.Select(id =>
         {

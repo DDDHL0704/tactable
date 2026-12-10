@@ -97,7 +97,7 @@ internal sealed partial class RoomService(
 
         Log(room, seat, "room.join");
         room = Broadcast(room, connectionId);
-        return (room.View(player, Connected(roomId)), push.Pending);
+        return (View(room, player, Connected(roomId)), push.Pending);
     }
 
     public Task<TableResult> ChangeSeat(string connectionId, string? requestedSeat) => Locked(() =>
@@ -188,7 +188,7 @@ internal sealed partial class RoomService(
         foreach (var (id, client) in clients)
         {
             if (id != exclude && client.RoomId == room.RoomId)
-                client.Push.Send(room.RoomId, room.SeatOf(client.PlayerId), "View", room.View(client.PlayerId, connected));
+                client.Push.Send(room.RoomId, room.SeatOf(client.PlayerId), "View", View(room, client.PlayerId, connected));
         }
         return room;
     }

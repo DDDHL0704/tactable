@@ -103,6 +103,8 @@ internal sealed partial class EffectExecution
             candidates = candidates.Where(legal).ToArray();
         if (spec.Kind == "random" && candidates.Length > 1)
         {
+            if (rules.IsPreview)
+                throw new OperationError("费用窗口需要随机选择目标");
             if (!state.Selections.TryGetValue(key, out var id))
                 state.Selections[key] = id = candidates[Random.Shared.Next(candidates.Length)].Id;
             return candidates.FirstOrDefault(item => item.Id == id);

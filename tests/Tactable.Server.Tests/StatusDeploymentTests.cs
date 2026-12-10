@@ -45,7 +45,7 @@ public sealed class StatusDeploymentTests
         Assert.False((await commander.Do(deploy, token)).Ok);
 
         var status = await commander.Apply(new { type = "round.end" }, token);
-        Assert.Equal(groupId, Assert.Single(status.StatusDeployment!.DeployableGroupIds));
+        Assert.Empty(status.StatusDeployment!.DeployableGroupIds);
         var heroStatus = await hero.View(view => view.Seq == status.Seq, token);
         Assert.Null(heroStatus.StatusDeployment);
         Assert.DoesNotContain(heroStatus.Groups, group => group.Id == reserveId);
@@ -54,7 +54,8 @@ public sealed class StatusDeploymentTests
         Assert.False(unaffordable.Ok);
         Assert.Contains("威胁值不足", unaffordable.Error);
 
-        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
+        var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
+        Assert.Equal(groupId, Assert.Single(funded.StatusDeployment!.DeployableGroupIds));
         Assert.False((await commander.Do(new { type = "status.deploy", groupId, regionId = "yard" }, token)).Ok);
         var overlap = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 1, y = 0 } };
         Assert.False((await commander.Do(new { type = "status.deploy", groupId, cells = overlap }, token)).Ok);
@@ -89,6 +90,38 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task AutomaticDeploymentRequiresAvailableRegionButExplicitCellsStillWork()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["regions"] = JsonNode.Parse("""
+            [{"id":"yard","name":"货场","cells":[[0,0]],"deployment":{"seat":"p1","active":false}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var groupId = Assert.Single(staging.Groups, group => group.Owner == "p1").Id;
+        await commander.Apply(new { type = "round.end" }, token);
+        var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
+
+        Assert.Empty(funded.StatusDeployment!.DeployableGroupIds);
+        var result = await commander.Do(new { type = "status.deploy", groupId }, token);
+        Assert.False(result.Ok);
+        Assert.Contains("没有可用部署区", result.Error);
+
+        var cells = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 2, y = 0 } };
+        var deployed = await commander.Apply(new { type = "status.deploy", groupId, cells }, token);
+        Assert.Equal(3, Threat(deployed));
+    }
+
+    [Fact]
     public async Task CostChoiceSurvivesRestartAndUndoRestoresPlacementAndThreat()
     {
         await using var app = new TactableApp();
@@ -120,11 +153,15 @@ public sealed class StatusDeploymentTests
         var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         var group = staging.Groups.Last(item => item.Owner == "p1");
         await commander.Apply(new { type = "round.end" }, token);
-        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 3 }, token);
+        var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 3 }, token);
+        Assert.Equal(group.Id, Assert.Single(funded.StatusDeployment!.DeployableGroupIds));
+        Assert.Equal(3, Threat(funded));
+        Assert.DoesNotContain(funded.Log, entry => entry.Text == "部署费用已减免");
         var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
         var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
         Assert.Equal(group.FigureIds[0], Assert.Single(choice.Options!).Id);
         Assert.Equal(3, Threat(waiting));
+        Assert.Empty(waiting.StatusDeployment!.DeployableGroupIds);
         Assert.All(waiting.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.Null(figure.X));
 
         await using var restarted = new TactableApp(app.DataPath);
