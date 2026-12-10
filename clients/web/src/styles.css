@@ -3917,7 +3917,8 @@ button.short .deploy-cost {
   flex-wrap: nowrap;
   align-items: flex-end;
   justify-content: flex-end;
-  top: 64px;
+  /* 贴着状态条下沿（--hud-bottom 由状态条量出来），待选区展开时跟着往下让。 */
+  top: calc(var(--hud-bottom, 54px) + 10px);
 }
 .board-dock > .dice-slot {
   width: 320px;
@@ -3927,8 +3928,11 @@ button.short .deploy-cost {
   padding: 0;
   overflow: auto;
 }
+/* 待选区展开、地图又矮时放不下整块详情：在自己框里滚动，不往上钻到状态条底下。 */
 .board-dock > .inspector {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 .board-dock > .dice-slot:not(:has(.dice-panel)) {
   width: auto;
@@ -4138,13 +4142,18 @@ button.short .deploy-cost {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  max-width: 100%;
   margin-left: auto;
 }
+/* 涌动花法这类选项文字很长：允许折行、不超过状态条宽度，否则会伸出地图右沿被截掉。 */
 .choice-options button {
   min-width: 96px;
+  max-width: 100%;
   min-height: 40px;
   padding: 6px 18px;
-  font: 600 15px var(--font-ui);
+  font: 600 15px/1.4 var(--font-ui);
+  white-space: normal;
+  text-align: left;
   background: var(--panel-2);
   border-color: var(--line-2);
 }
@@ -4205,15 +4214,12 @@ button.short .deploy-cost {
   stroke-width: 3.5;
   stroke-dasharray: none;
 }
-/* 待选区展开时状态条变高：骰卡和详情往下让，不被待选区盖住。 */
-.board:has(.status-hud .choice-panel) > .board-dock {
-  top: 140px;
-}
 
-/* 效果运行时的提醒：地图左上角、状态条下面一列淡色小条，不挡操作。待选区展开时一起往下让。 */
+/* 效果运行时的提醒：地图左上角、状态条下面一列淡色小条，不挡操作。贴着状态条下沿，待选区展开时一起往下让。 */
 .notices {
   position: absolute;
-  top: 74px;
+  top: calc(var(--hud-bottom, 60px) + 8px);
+  max-height: calc(100% - var(--hud-bottom, 60px) - 22px);
   left: 14px;
   z-index: 4;
   max-width: min(420px, 45%);
