@@ -497,6 +497,8 @@ internal static class StoryValidation
                 && ValidCarrierSelector(action.Selector) && ValidReason(action.Reason),
             "door.set" => action.State is "open" or "closed" or "removed"
                 && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
+            "door.restore" => action.State is null or "open" or "closed"
+                && (action.DoorId is null || allowedStages.Any(stage => HasDoor(stage, action.DoorId))),
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),
             "tracker.adjust" => Has(trackers, action.Id) && ValidAmount(action.Delta),
             "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,

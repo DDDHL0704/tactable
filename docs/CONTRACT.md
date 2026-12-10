@@ -868,6 +868,7 @@ type StoryResultDef = {
 | `token.consume` | `refs, selector?, reason?`。按 `refs` 顺序移除符合携带者条件的第一枚。默认用互动发起者，也可用 `selector` 选择在场携带者。默认以 `claimed` 记录移除原因和携带者座位。 |
 | `object.set` | `target, attackable?, locked?, healthDelta?`。对可攻击物件累加生命时，`healthDelta` 可用整数或 `{trackerId, multiplier}`。生命最低为 1，保留已有伤害、阵营限制和防御。 |
 | `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
+| `door.restore` | `doorId?` 指定一扇门，省略时处理当前地图的全部门。补回已拆除门的地图边及初始属性，伤害从 0 开始。在场门保留已有伤害、锁定和攻防属性。可用 `state: "open" \| "closed"` 同时设置目标门的开关。省略时在场门保留当前开关，补回的门使用地图初值。补回的门沿用本场首开记录。 |
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。 |
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
@@ -1032,7 +1033,7 @@ type StoryMapStage = {
   regions?: StoryRegion[];
   doors?: StoryDoor[];
 };
-type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; offset?: [dx: number, dy: number] };
+type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number] };
 type StoryMapMoves = {
   seq: number;
   figures?: { figureId: string; cell: [number, number] | null }[];
@@ -1043,6 +1044,7 @@ type StoryMapMoves = {
 - 阶段 ID 在本场唯一，后续阶段的 `map.id` 等于阶段 ID。地图用第 2 节格式，尺寸、地形、边、贴图都按目标阶段填写。追加区域、替换板块及滚动地图都预先拼好各个布局。连接口或朝向有多个合法布局时，为各布局写对应的手动事件，由指挥官方选本次实际的一项。
 - 阶段地图只写在 `script.mapStages` 里。地图内的资源依第 6 节解析和导出。普通内容包 GET 发开局地图，省略后续阶段及其资源引用。整个房间都使用当前阶段的地图，格子、边、门名和贴图跟随 `TableView.map` 与 `story.doors` 更新。`story.mapStageId` 在有阶段的任务里发给所有连接，只给当前阶段。待触发事件、后续地图和提示随完整剧本仅发给绑定的 `p1`。已落桌对象仍按原有座位和暗面规则投影。测量、移动辅助和标点也只使用当前地图。
 - 切换后使用目标阶段的区域和门。相邻两次快照都定义的同 ID 部署区保留启用状态，其余按目标阶段初值启用。相同门 ID 且边集合相同的门组保留开、关或已拆除状态，包括已拆除的边。其余门按目标地图初始化。`reset: true` 时所有区域和门按目标阶段初始化。不同的门使用不同 ID，首开记录按门 ID 在本任务内累计。
+- `restoreDoors: true` 时用目标阶段的定义布置全部门并恢复已拆除的门。目标阶段可承伤的同编号门继承原阶段在场门的伤害。门的边、开关、攻防和锁定使用目标阶段的设置。棋子和标记的落点仍遵循 `reset`、`offset` 和 `mapMoves`。
 - 条件可加 `{type: "mapStage", stageId}`，判断当前阶段，支持 `initial`。门、区域的条件只检查当前阶段内声明的对象。暂未出现的门也不会匹配 `removed`。同一 ID 可在多个阶段表示同一处部署区或同一扇门。导入时按阶段检查每张地图、区域格子和门边，检查剧本的地图引用至少存在于某个阶段。开局布置必须引用开局地图，切换事件跟在换图之后的坐标和地图引用必须在目标阶段有效。其他事件可用 `mapStage` 限定有效阶段，动作执行时检查当前地图和引用。
 - `map.switch` 写在 `mode: "manual"` 事件的第一个动作，每个事件至多一次，目标须与当前阶段不同，也可切回 `initial`。指挥官方用 `Do({type: "story.trigger", eventId, mapMoves?})` 触发。只有含 `map.switch` 的事件接收 `mapMoves`。提供该字段时，`seq` 必须等于当前桌面的 `seq`，棋子和标记物的 ID 分别指当前地图上的实例且各填一次。省略 `mapMoves` 时按默认规则处理所有实例。
 - 场上棋子和标记物的默认落点为 `[x + dx, y + dy]`。`offset` 缺省时取 `[0, 0]`，导入时检查该字段由两个整数组成。同一事件的后续动作仍使用目标阶段的坐标。指定 `cell` 时直接使用该目标格。棋子的 `cell: null` 表示回备战区，标记物的 `cell: null` 表示从旧地图收起。`reset: true` 时忽略偏移，未列出的场上棋子和标记物分别回备战区及收起。保留或移动的实例沿用 ID、引用、归属、状态和可见性。回备战区的棋子也沿用这些数据。清图和迁移只更新布置状态，轮次、计数器、任务进度和已揭示剧情随房间延续。
