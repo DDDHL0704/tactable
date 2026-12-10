@@ -229,6 +229,7 @@ internal static class StoryValidation
                     _ => false
                 };
                 Require(validTarget && ValidInteractionFigure(item.Actor)
+                    && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
                     && (item.NoNearby is null || item.NoNearby is { Distance: >= 0, Figure: not null } nearby
                         && ValidInteractionFigure(nearby.Figure))
                     && (item.Check is null || item.Check is { RequiredSuccesses: > 0, Attributes: { Length: > 0 } } check
@@ -237,6 +238,18 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的互动 {item.Id} 无效或引用不存在");
             }
         }
+
+        private static bool IsBoardCondition(StoryCondition condition) => condition.Type switch
+        {
+            "all" or "any" => condition.Conditions!.All(IsBoardCondition),
+            "not" => IsBoardCondition(condition.Condition!),
+            "round" or "timing" or "manual" => false,
+            "figure" => condition.State is not ("entered" or "interacted"),
+            "door" => condition.State != "opened",
+            "token" => condition.State is "present" or "faceUp" || condition.State == "carried" && condition.ByActor != true,
+            "event" => condition.Timing != "now",
+            _ => true
+        };
 
         private bool ValidInteractionFigure(StoryInteractionFigure? figure) => figure is null
             || (figure.Seat is null || IsSeat(figure.Seat))

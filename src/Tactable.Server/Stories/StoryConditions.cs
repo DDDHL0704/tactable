@@ -6,6 +6,9 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
+    internal static bool MatchesBoard(RoomState room, BoardState board, StoryCondition condition) =>
+        new StoryEngine(room, board, room.Seq).Matches(condition, null, includeSignals: false);
+
     private bool Matches(StoryCondition condition, string? timing, bool manual = false, bool includeSignals = true) => condition.Type switch
     {
         "all" => condition.Conditions!.All(item => Matches(item, timing, manual, includeSignals)),

@@ -208,7 +208,7 @@ internal sealed partial class BoardActions
         var choices = new List<(InteractionRule Rule, string Label)>();
         foreach (var definition in definitions)
         {
-            if (!MissionInteractions.Allows(board, geometry, actor, position.Cells, definition))
+            if (!MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition))
                 continue;
             var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
             if (definition.Check is not { } check)

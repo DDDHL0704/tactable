@@ -31,10 +31,11 @@ internal static class MissionInteractions
     public static bool IsOnBoard(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
         && figure.X is not null && figure.Y is not null;
 
-    public static bool Allows(BoardState board, BoardGeometry geometry, FigureView actor, IReadOnlyList<Cell> cells,
+    public static bool Allows(RoomState room, BoardState board, BoardGeometry geometry, FigureView actor, IReadOnlyList<Cell> cells,
         StoryInteraction rule)
     {
-        if (!Matches(board, actor, rule.Actor))
+        if (!Matches(board, actor, rule.Actor)
+            || rule.When is { } when && !StoryEngine.MatchesBoard(room, board, when))
             return false;
         if (rule.NoNearby is not { } nearby)
             return true;
