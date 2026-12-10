@@ -73,6 +73,7 @@ public sealed class CampaignReplayTests
 
         await Start(hero, lead);
         var interacted = await hero.Apply(new { type = "interact", figureId = lead.Id, target = new { kind = "door", id = "gate" } }, token);
+        Assert.Equal(1, interacted.Action.ActionsLeft);
         Assert.True(Assert.Single(interacted.Map.Edges).Open);
         Assert.Contains(interacted.Story!.Events, item => item.Id == "opened");
         var handedOff = await hero.Apply(new { type = "activation.end" }, token);
