@@ -95,7 +95,11 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryInteractionFigure[]? Actors { get; init; }
 }
-public sealed record StoryInteractionTarget(string Kind, string Ref);
+public sealed record StoryInteractionTarget(string Kind, string? Ref)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefId { get; init; }
+}
 public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, string? UnitDefId, bool? Hero, bool? Wounded)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

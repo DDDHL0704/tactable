@@ -99,8 +99,21 @@ internal sealed partial class StoryEngine
     private static bool DoorOpen(StoryDoor door, BoardState map) =>
         door.EdgeIds.All(id => map.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door" && edge.Open));
 
-    private bool MatchToken(StoryCondition condition, bool includeSignals) =>
-        condition.Refs!.Distinct().Count(reference => condition.State switch
+    private bool MatchToken(StoryCondition condition, bool includeSignals)
+    {
+        // 动态标记按定义筛选，检定进度仍由互动入口按实例编号分别保存。
+        if (condition.Refs is null)
+            return board.Tokens.Count(token => token.DefId == condition.DefId && (condition.State switch
+            {
+                "present" => true,
+                "faceUp" => token.FaceUp,
+                "interacted" => includeSignals && token.Id == interacted
+                    && (condition.Seat is null || condition.Seat == interactionSeat)
+                    && (condition.Nearby is null || interactingFigureId is { } actorId && MatchNearby(actorId, condition.Nearby, true)),
+                _ => false
+            })) >= (condition.MinCount ?? 1);
+
+        return condition.Refs.Distinct().Count(reference => condition.State switch
         {
             "interacted" => includeSignals && interacted is not null && state.Tokens.GetValueOrDefault(interacted)?.Ref == reference
                 && (condition.Seat is null || condition.Seat == interactionSeat)
@@ -119,11 +132,13 @@ internal sealed partial class StoryEngine
                 && (condition.Seat is null || condition.Seat == removal.Seat),
             "attached" => state.Groups.TryGetValue(condition.GroupRef!, out var groupId)
                 && state.TokenGroupAttachments.Any(item => item.Value == groupId && state.Tokens[item.Key].Ref == reference),
-            "present" => board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference),
+            "present" => board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference
+                && (condition.DefId is null || token.DefId == condition.DefId)),
             "faceUp" => board.Tokens.Any(token => token.FaceUp && state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference
                 && (condition.DefId is null || token.DefId == condition.DefId)),
             _ => false
         }) >= (condition.MinCount ?? 1);
+    }
 
     private bool MatchFigures(StoryCondition condition, bool includeSignals)
     {

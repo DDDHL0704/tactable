@@ -382,6 +382,50 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void DynamicallyPlacedTokensShareARuleButRetainAndResolveChecksPerInstance()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("disarm", new("token", null) { DefId = "terminal" }, null, null, new(["skill"], 2)));
+        room.Board.Tokens.Clear();
+        room.Board.Story!.Tokens.Clear();
+        var scene = Assert.Single(room.Package.Scenarios);
+        var first = new StoryAction("token.place") { DefId = "terminal", X = 0, Y = 1 };
+        var place = new StoryEventDef("place", "放置装置", null, new("manual"), null,
+            "manual", null, null, new("放置装置", null), [first, first with { X = 1, Y = 1 }]);
+        var present = new StoryCondition("token") { DefId = "terminal", State = "present" };
+        var disarm = new StoryEventDef("disarm", "拆除装置", null,
+            present with { State = "interacted" }, "eachMatch", null, null, null, null,
+            [new("token.remove") { Reason = "disarmed" }]);
+        var clear = new StoryEventDef("clear", "装置已清除", null, new("not") { Condition = present },
+            null, null, null, null, null, []);
+        room = room with { Package = room.Package with
+        {
+            Scenarios = [scene with { Script = scene.Script! with { Events = [place, disarm, clear] } }]
+        } };
+
+        new StoryEngine(room, room.Board, 1).Trigger("place", default);
+        Assert.True(StoryEngine.MatchesBoard(room, room.Board, present with { MinCount = 2 }));
+        var actor = room.Board.Figures[0].Id;
+        var firstId = room.Board.Tokens[0].Id;
+        var secondId = room.Board.Tokens[1].Id;
+        object Request(string id) => new { figureId = actor, target = new { kind = "token", id } };
+
+        InteractInStory(room, Request(firstId), seq: 2);
+        Assert.Equal(1, room.Board.Rolls[^1].Test!.Retained);
+        InteractInStory(room, Request(secondId), seq: 3);
+        Assert.Equal(1, room.Board.Rolls[^1].Test!.Retained);
+        Assert.Equal(2, room.Board.Tokens.Count);
+        room = Restore(room);
+
+        InteractInStory(room, Request(firstId), seq: 4);
+        Assert.Equal(secondId, Assert.Single(room.Board.Tokens).Id);
+        Assert.DoesNotContain(room.Board.Story!.Events, item => item.Id == "clear");
+        InteractInStory(room, Request(secondId), seq: 5);
+        Assert.Empty(room.Board.Tokens);
+        Assert.Contains(room.Board.Story!.Events, item => item.Id == "clear");
+    }
+
+    [Fact]
     public void NearbyGuardReducesOnlyTheCurrentAttemptWithoutRetainingSuccesses()
     {
         var room = WithMissionRules(NewRoom(surge: 2),
@@ -475,9 +519,9 @@ public sealed class InteractActionsTests
         Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(helper));
     }
 
-    private static void InteractInStory(RoomState room, object payload)
+    private static void InteractInStory(RoomState room, object payload, int seq = 1)
     {
-        var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, 1), new(), new("互动批次"));
+        var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, seq), new(), new("互动批次"));
         var input = new OperationInput(JsonSerializer.SerializeToElement(payload, Database.Json));
         new BoardActions(room, room.Board, "p2", input, context).Apply("interact");
         context.Drain();
