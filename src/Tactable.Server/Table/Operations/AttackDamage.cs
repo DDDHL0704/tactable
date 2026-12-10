@@ -34,7 +34,7 @@ internal sealed partial class BoardActions
         {
             ApplyDeferredAttackConditions(rules, target, audience);
             damageSuffered = ApplyAttackDamage(rules, target, outcome.Damage, defenderConditions, "攻击", audience);
-            ApplyEffectAreaDamage(rules, outcome.Accuracy, audience);
+            ApplyEffectAreaDamage(rules, audience);
         }
         if (outcome.Blast is { } explosion)
             foreach (var adjacent in blast)
@@ -93,10 +93,10 @@ internal sealed partial class BoardActions
             && geometry.Distance(origin, MeasureTarget.At(doorCell)) is { } distance && distance < radius;
     }
 
-    private void ApplyEffectAreaDamage(RuleBatchContext rules, int accuracy, string? audience)
+    private void ApplyEffectAreaDamage(RuleBatchContext rules, string? audience)
     {
         var position = CurrentAttack.Position!;
-        var cleaveTargets = CleaveCandidates(accuracy).Select(candidate => candidate.Target).ToHashSet();
+        var cleaveTargets = CleaveCandidates().Select(candidate => candidate.Target).ToHashSet();
         foreach (var output in TakeAttackOutputs(rules, "blast", "cleave"))
         {
             var args = output.Arguments;

@@ -6,6 +6,48 @@ namespace Tactable.Server.Tests;
 
 public sealed class CleaveTests
 {
+    [Fact]
+    public async Task RangedCleaveCanReachBeyondTheAttackAccuracy()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
+        package["id"] = "cleave-range-test";
+        var infantry = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        infantry["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
+        infantry["surges"] = JsonNode.Parse("""[{"cost":1,"cleave":2}]""");
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["defense"] = new JsonArray();
+        package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!["faces"] =
+            new JsonArray(Enumerable.Range(0, 6)
+                .Select(_ => JsonNode.Parse("""{"damage":1,"surge":1,"accuracy":1}""")).ToArray());
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var room = await TableSession.Create(http, token, packageId: "cleave-range-test");
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "巡逻队", "p1", token);
+        await opponent.Join(room, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        var distant = await Deploy(opponent, "p2-unit-1", "p2", 1, 4, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var spending = await player.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.Id, target = new { kind = "figure", id = target.Id }
+        }, token);
+        Assert.Equal("surge", spending.Action.Choice!.Kind);
+        var choosing = await player.Apply(Choose(spending, "0"), token);
+
+        Assert.Equal("attack.cleave", choosing.Action.Choice!.Kind);
+        Assert.Contains(choosing.Action.Choice.Options!, option => option.Label.Contains(distant.Label));
+        var settled = await player.Apply(Choose(choosing, "0"), token);
+        Assert.Equal(2, settled.Figures.Single(figure => figure.Id == distant.Id).Damage);
+    }
+
     [Theory]
     [InlineData("0", 2)]
     [InlineData("finish", 0)]
