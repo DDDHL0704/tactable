@@ -56,7 +56,13 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
     if (!target) return;
     void run({ type: "card.move", cardId: c.id, toZoneId: target.id, faceUp: to === "play" || to === "discard" ? true : undefined, toTop });
   };
-  const row = (kind: Shown, z: Zone | undefined) =>
+  /**
+   * 横置走 card.exhaust（服务器拦住重复横置和本任务已用的牌）；forTask 是“本任务用掉”，回合和激活开始都不复位。
+   * 复位是手动修正（平时英雄激活、指挥官状态阶段由服务器自动复位），本任务用掉的不给复位。
+   */
+  const exhaust = (c: CardInstance, forTask?: boolean) =>
+    void run(c.exhausted ? { type: "card.setExhausted", cardId: c.id, exhausted: false } : { type: "card.exhaust", cardId: c.id, ...(forTask ? { forTask } : {}) });
+  const row = (kind: Shown, z: Zone | undefined, hero?: boolean) =>
     z && z.cards.length > 0 ? (
       <CardRow
         kind={kind}
@@ -64,8 +70,9 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
         defs={defs}
         seat={seat}
         mine={mine}
+        hero={hero}
         onMove={move}
-        onExhaust={(c) => void run({ type: "card.setExhausted", cardId: c.id, exhausted: !c.exhausted })}
+        onExhaust={exhaust}
         onRemove={(c) => void run({ type: "card.removeInstance", cardId: c.id })}
         onAgenda={onAgenda}
         disabled={z.disabled}
@@ -78,7 +85,7 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
       {heroZones.map((z) => (
         <div key={z.id} className={z.disabled ? "card-hero disabled" : "card-hero"} title={z.disabled ? "英雄已退出任务，个人牌保留但不能用" : undefined}>
           <h5>{z.name}</h5>
-          {row("play", z)}
+          {row("play", z, true)}
         </div>
       ))}
       {mine
@@ -144,14 +151,16 @@ function CardRow(p: {
   defs: Map<string, CardDef>;
   seat: Seat;
   mine: boolean;
+  /** 英雄的个人牌区：多给一个“本任务用掉”。 */
+  hero?: boolean;
   onMove: (c: CardInstance, to: Kind, toTop?: boolean) => void;
-  onExhaust: (c: CardInstance) => void;
+  onExhaust: (c: CardInstance, forTask?: boolean) => void;
   onRemove: (c: CardInstance) => void;
   onAgenda?: OnAgenda;
   /** 整个区停用（英雄退出任务）：牌照常显示、能悬停看，不给操作。 */
   disabled?: boolean;
 }) {
-  const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
+  const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect; manual: boolean } | null>(null);
   const { armed, press } = useArm();
   /**
    * 按战役持有牌摆上的议程。秘密议程只会在自己手牌里（后端不让普通操作把它挪进公开区），
@@ -165,11 +174,11 @@ function CardRow(p: {
       </button>
     ) : (
       <>
-        {p.kind === "play" && (
-                        <button title={c.exhausted ? "转回竖着，表示又能用了" : "横过来，表示这一轮用过了"} onClick={() => p.onExhaust(c)}>
-                          {c.exhausted ? "复位" : "横置"}
-                        </button>
-                      )}
+        {p.kind === "play" && !c.exhaustedForTask && (
+          <button title={c.exhausted ? "转回竖着，表示又能用了" : "横过来，表示这一轮用过了"} onClick={() => p.onExhaust(c)}>
+            {c.exhausted ? "复位" : "横置"}
+          </button>
+        )}
         <button title="从战役存档里去掉这张议程" onClick={() => press(`discard:${c.id}`, () => p.onAgenda!(id, "discard"))}>
           {armed === `discard:${c.id}` ? "确认移出" : "移出"}
         </button>
@@ -182,23 +191,41 @@ function CardRow(p: {
           const def = c.defId ? p.defs.get(c.defId) : undefined;
           const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
           const off = p.disabled || c.disabled;
+          // 补给牌的效果由玩家按牌面自己处理（服务器标 fallback: "manual"；旧服务器没这个字段，补给牌一律算）。
+          const manual = c.fallback === "manual" || Boolean(c.supply);
+          // 横置（这一轮用过，激活开始时自动复位）和本任务用掉（到任务结束都不能再用）分开画。
+          const spent = Boolean(c.exhaustedForTask);
           return (
             <li
               key={c.id}
-              className={["mini-card", p.seat, c.exhausted && "exhausted", c.supply && "supply", agenda && p.kind === "hand" && "secret", off && "disabled"].filter(Boolean).join(" ")}
-              onMouseEnter={(e) => def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
+              className={["mini-card", p.seat, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && p.kind === "hand" && "secret", off && "disabled"].filter(Boolean).join(" ")}
+              onMouseEnter={(e) => def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect(), manual })}
               onMouseLeave={() => setPeek(null)}
             >
               <CardFace def={def} />
+              {spent ? (
+                <i className="card-stamp">本任务已用</i>
+              ) : (
+                manual && (
+                  <i className="card-flag" title="效果按牌面自己处理">
+                    手动
+                  </i>
+                )
+              )}
               {p.mine && !off && (
                 <span className="card-tools">
                   {agenda ? (
                     agendaTools(c, agenda)
                   ) : (
                     <>
-                      {p.kind === "play" && (
+                      {p.kind === "play" && !spent && (
                         <button title={c.exhausted ? "转回竖着，表示又能用了" : "横过来，表示这一轮用过了"} onClick={() => p.onExhaust(c)}>
                           {c.exhausted ? "复位" : "横置"}
+                        </button>
+                      )}
+                      {p.hero && !spent && !c.exhausted && (
+                        <button title="用掉以后到这次任务结束都不能再用" onClick={() => p.onExhaust(c, true)}>
+                          本任务用掉
                         </button>
                       )}
                       {/* 补给牌只能自己用：不给收回手牌，弃掉或移出游戏都行。 */}
@@ -222,19 +249,20 @@ function CardRow(p: {
           );
         })}
       </ul>
-      {peek && <CardPeek def={peek.def} rect={peek.rect} seat={p.seat} />}
+      {peek && <CardPeek def={peek.def} rect={peek.rect} seat={p.seat} manual={peek.manual} />}
     </>
   );
 }
 
 /** 悬停时在卡旁边放大显示，玩家导入的卡图上的字才看得清；有中文就在卡下面附上译文。 */
-export function CardPeek({ def, rect, seat }: { def: CardDef; rect: DOMRect; seat: Seat }) {
+export function CardPeek({ def, rect, seat, manual }: { def: CardDef; rect: DOMRect; seat: Seat; manual?: boolean }) {
   return (
     <Peek rect={rect} width={220}>
       <div className={`card-peek mini-card ${seat}`}>
         <CardFace def={def} />
       </div>
       <ZhNote name={def.name} nameZh={def.nameZh} text={def.textZh} />
+      {manual && <p className="peek-manual">平台不替这张牌结算，用的时候按牌面自己处理。</p>}
     </Peek>
   );
 }

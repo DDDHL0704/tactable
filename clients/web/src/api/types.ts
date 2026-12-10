@@ -209,8 +209,10 @@ export type Token = {
   y: number;
   faceUp: boolean;
   owner: Seat | null;
-  /** 通用补给箱（第 12 节）：启用补给的任务里英雄能领取。 */
-  kind?: "crate";
+  /** 通用补给箱（第 12 节）：启用补给的任务里英雄能领取。objective 是能拾取、携带的任务标记。 */
+  kind?: "crate" | "objective";
+  /** 任务标记被哪个棋子带着（只在看得见携带者时给）；标记跟着它走。 */
+  carrierFigureId?: string | null;
   /** 当前可攻击才有：生命值和已受伤害。 */
   health?: number | null;
   damage?: number;
@@ -218,7 +220,19 @@ export type Token = {
 /** ownedCardId：开任务时按战役持有牌自动摆上的实例，指向存档里那张牌。 */
 /** supply：领补给箱抽到的补给牌，只在本任务用，不能交给别人，结算时收回洗进补给牌堆。 */
 /** disabled：英雄退出任务后个人牌保留但停用。 */
-export type CardInstance = { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; ownedCardId?: string | null; supply?: true; heroId?: string | null; disabled?: boolean };
+/** exhaustedForTask：本任务内已用掉，回合和激活开始都不复位，任务结束才恢复。fallback: "manual"：效果要玩家按牌面自己处理。 */
+export type CardInstance = {
+  id: string;
+  defId: string | null;
+  faceUp: boolean;
+  exhausted: boolean;
+  ownedCardId?: string | null;
+  supply?: true;
+  heroId?: string | null;
+  disabled?: boolean;
+  exhaustedForTask?: true;
+  fallback?: "manual";
+};
 export type Zone = {
   id: string;
   owner: Seat | null;
@@ -233,12 +247,18 @@ export type Zone = {
 export type Tracker = { id: string; name: string; owner: Seat | null; value: number };
 /** 攻击目标：门用剧本门组 ID，没有组的用门边 ID。 */
 export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
-export type RollDie = { dieId: string; pool: "attack" | "defense" | "free"; face: number; rerolled: boolean; rerollCount?: 0 | 1 };
+export type RollDie = { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount?: 0 | 1 };
+/**
+ * 属性检定（互动时按剧本要求掷属性骰）：每个涌动符号算 1 个成功。required 要几个，rolled 这次掷出几个，
+ * total 加上同一目标上次留下的，retained 没过时留给下次的，passed 过没过。
+ */
+export type RollTest = { ruleId: string; required: number; rolled: number; total: number; retained: number; passed: boolean };
 export type Roll = {
   id: string;
   seq: number;
   seat: Seat;
-  kind: "free" | "attack";
+  /** test 是属性检定：label 是属性编号，attackerFigureId 是检定的棋子，只发给检定的一方。 */
+  kind: "free" | "attack" | "test";
   label: string | null;
   attackerFigureId: string | null;
   /** 目标是标记物或门时为 null，看 target。 */
@@ -273,6 +293,7 @@ export type Roll = {
     netDamage: number;
     hit: boolean | null;
   } | null;
+  test?: RollTest | null;
   applied: boolean;
 };
 export type LogEntry = { seq: number; at: string; seat: Seat | null; text: string; undone: boolean };

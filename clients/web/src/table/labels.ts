@@ -38,3 +38,7 @@ export function tokenName(t: Token, def: TokenDef | undefined) {
  */
 export const isTokenBack = (t: Token) => !t.faceUp && t.defId !== null;
 export const TOKEN_BACK = "#8d929b";
+
+// 属性检定的三种属性，名字照术语表；内容包里别的键原样显示。
+export const ATTRIBUTE_NAMES: Record<string, string> = { strength: "力量", insight: "洞察", tech: "技术" };
+export const attributeName = (key: string | null | undefined) => (key ? (ATTRIBUTE_NAMES[key] ?? key) : "属性");
