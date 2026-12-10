@@ -34,7 +34,10 @@ internal static class MissionInteractions
     public static bool Allows(RoomState room, BoardState board, BoardGeometry geometry, FigureView actor, IReadOnlyList<Cell> cells,
         StoryInteraction rule)
     {
-        if (!Matches(board, actor, rule.Actor)
+        var actorAllowed = rule.Actors is { } actors
+            ? actors.Any(selector => Matches(board, actor, selector))
+            : Matches(board, actor, rule.Actor);
+        if (!actorAllowed
             || rule.When is { } when && !StoryEngine.MatchesBoard(room, board, when))
             return false;
         if (rule.NoNearby is not { } nearby)
