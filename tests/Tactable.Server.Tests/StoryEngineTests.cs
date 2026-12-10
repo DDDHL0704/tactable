@@ -224,6 +224,82 @@ public sealed class StoryEngineTests
         Assert.DoesNotContain(safe.Log, entry => entry.Text.Contains("警报"));
     }
 
+    [Fact]
+    public async Task HeroesAtDifferentExitMarkersEndMissionAndUndoTogether()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![1]!["ref"] = "exit-east";
+        scenario["script"]!["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p2","story":{"text":"运输队抵达出口"},
+              "when":{"type":"figure","selector":{"heroes":true,"match":"all"},"state":"inside",
+                 "refs":["crate","exit-east"],"within":1}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var heroes = initial.Figures.Where(figure => figure.Owner == "p2").ToArray();
+        var first = await hero.Apply(new { type = "figure.move", figureId = heroes[0].Id, x = 5, y = 2, reason = "抵达出口" }, token);
+        Assert.Null(first.Story!.Result);
+
+        var finished = await hero.Apply(new { type = "figure.move", figureId = heroes[1].Id, x = 7, y = 5, reason = "抵达出口" }, token);
+        Assert.Equal("done", finished.Story!.Result?.Id);
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Null(undone.Story!.Result);
+        Assert.Equal(first.Figures.Select(figure => (figure.Id, figure.X, figure.Y)),
+            undone.Figures.Select(figure => (figure.Id, figure.X, figure.Y)));
+    }
+
+    [Fact]
+    public async Task RegionCountGatesInteractionInProjectionAndServer()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+        script["setup"]!["groups"]![0]!["reserve"] = false;
+        script["setup"]!["groups"]![0]!["regionId"] = "depot";
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"open","target":{"kind":"door","ref":"north"},"actor":{"seat":"p2"},
+              "when":{"type":"figure","selector":{"seat":"p1"},"state":"inside","regionId":"depot","op":"lte","value":2}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var roomId = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        await guard.Join(roomId, "守卫", "p1", token);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+        var sentry = initial.Figures.First(figure => figure.Owner == "p1");
+        await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 5, y = 4, reason = "布置运输队" }, token);
+        await guard.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队先行动" }, token);
+        var active = await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var door = new { kind = "door", id = "north" };
+        var interact = new { type = "interact", figureId = actor.Id, target = door };
+        Assert.DoesNotContain(active.Action.Available.Where(option => option.Type == "interact")
+            .SelectMany(option => option.TargetIds ?? []), id => id == door.id);
+        Assert.Equal("当前棋子不符合互动条件", (await hero.Do(interact, token)).Error);
+
+        var moved = await guard.Apply(new { type = "figure.move", figureId = sentry.Id, x = 4, y = 1, reason = "调动守卫" }, token);
+        var enabled = await hero.View(view => view.Seq == moved.Seq, token);
+        Assert.Contains(door.id, Assert.Single(enabled.Action.Available, option => option.Type == "interact").TargetIds!);
+        var opened = await hero.Apply(interact, token);
+        Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
+    }
+
     internal static async Task<string> Start(HttpClient http, string hero, CancellationToken token)
     {
         http.DefaultRequestHeaders.Add("X-Player-Id", hero);
