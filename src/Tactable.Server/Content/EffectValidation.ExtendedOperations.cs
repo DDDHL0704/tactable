@@ -20,6 +20,7 @@ internal sealed partial class EffectValidation
                     $"{args.Label}的 duration 只能是一个攻击、激活、轮次或任务");
                 break;
             case "setActivationLimits":
+            case "incapacitate":
                 args.Target("target", scope.Target);
                 args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 2, optional: true);
                 args.Check("allowedKinds", value => ArrayOf(value, item => IsActionKind(String(item))), optional: true);
