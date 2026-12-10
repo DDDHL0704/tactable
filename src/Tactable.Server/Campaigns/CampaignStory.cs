@@ -63,11 +63,11 @@ internal sealed record CampaignStory(
         if (Forced.FirstOrDefault() is { } forced)
             return ([forced.MissionId], null);
         if (Step is { Kind: "mission" } step)
-            return ([step.MissionId!], null);
+            return (CampaignTask.IsSettled(tasks, step.MissionId) ? [] : [step.MissionId!], null);
         if (Step is not { Kind: "choice" } choice)
             return ([], null);
         if (!IsSideChoice(choice))
-            return (choice.MissionIds!, choice.ChooseBy);
+            return (choice.MissionIds!.Where(id => !CampaignTask.IsSettled(tasks, id)).ToArray(), choice.ChooseBy);
 
         var settled = tasks.Where(task => task.Status == "settled").Select(task => task.MissionId).ToHashSet();
         var revealed = UsesDeckAtSideChoice ? (deck?.Revealed ?? []).Select(card => card.MissionId).ToHashSet() : null;

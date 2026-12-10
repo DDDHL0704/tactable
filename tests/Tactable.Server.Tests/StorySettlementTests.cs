@@ -37,7 +37,7 @@ public sealed class StorySettlementTests
                 "done":{"next":"after-branch","epilogue":{"text":"补给抵达"},
                 "rewards":[{"seat":"p1","kind":"value","name":"经验值","amount":3}]} }},
               {"id":"branches","kind":"choice","chooseBy":"p2","missionIds":["side-a","side-b"],
-               "skipTo":"after-branch","byResult":{"done":{"campaignWinner":"p1","forced":["last-forced"],
+               "skipTo":"after-branch","byResult":{"done":{"campaignWinner":"p1","forced":["forced","last-forced","last-forced"],
                 "epilogue":{"text":"仓库交回守卫"}}}},
               {"id":"after-branch","kind":"mission","missionId":"last"}
             ]}
@@ -50,7 +50,10 @@ public sealed class StorySettlementTests
               {"id":"settlement-route","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
                "mode":"triggered","timing":["campaign.settle"],
                "conditions":{"type":"compare","ref":"mission.resultId","operator":"eq","value":"done"},
-               "operations":[{"type":"missionRoute","storybookId":"depot","next":"branches"}]}
+               "operations":[{"type":"missionRoute","storybookId":"depot","next":"branches"}]},
+              {"id":"forced-route","schemaVersion":1,"source":{"kind":"mission","ref":"forced"},
+               "mode":"triggered","timing":["campaign.settle"],
+               "operations":[{"type":"missionRoute","storybookId":"depot","forced":["forced"]}]}
             ]
             """);
         var script = package["scenarios"]![0]!["script"]!;
@@ -223,6 +226,7 @@ public sealed class StorySettlementTests
         await hero.Apply(new { type = "campaign.settle", sides = final.Story!.Result!.RewardPreview!.Sides }, token);
 
         var pending = (await Load())["story"]!;
+        Assert.Equal("last-forced", (string?)Assert.Single(pending["forcedQueue"]!.AsArray()));
         Assert.Equal("last-forced", (string?)pending["next"]?[0]);
         Assert.Null(pending["campaignWinner"]);
         Assert.Null(pending["epilogue"]);
@@ -253,5 +257,85 @@ public sealed class StorySettlementTests
         var legacy = (await Load())["story"]!;
         Assert.Equal("仓库交回守卫", (string?)legacy["epilogue"]?["text"]);
         Assert.Equal("p1", (string?)legacy["campaignWinner"]);
+
+        // 模拟旧版本在终局结算时把已打过的强制任务重新加入队列。
+        command.CommandText = """
+            UPDATE campaigns SET document = json_set(document,
+                '$.story.forced', json('[{"missionId":"forced","threatLevel":4}]'),
+                '$.story.pendingWinner', 'p1',
+                '$.story.pendingEpilogue', json('{"text":"仓库交回守卫"}'))
+            WHERE id = $id
+            """;
+        Assert.Equal(1, command.ExecuteNonQuery());
+        await using var repaired = new TactableApp(app.DataPath);
+        using var repairedClient = repaired.CreateClient();
+        repairedClient.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
+        var repairedCampaign = (await repairedClient.GetFromJsonAsync<JsonObject>(path, token))!;
+        Assert.Null(repairedCampaign["story"]!["forcedQueue"]);
+        Assert.Equal("epilogue", (string?)repairedCampaign["story"]!["nextKind"]);
+        Assert.Equal("p1", (string?)repairedCampaign["story"]!["campaignWinner"]);
+        Assert.Equal("仓库交回守卫", (string?)repairedCampaign["story"]!["epilogue"]!["text"]);
+        Assert.Equal(4, repairedCampaign["tasks"]!.AsArray().Count);
     }
+
+    [Theory]
+    [InlineData("mission")]
+    [InlineData("choice")]
+    public async Task SettledStoryMissionCannotOpenAgainButAbandonedRoomCanReopen(string nextKind)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var officer = new TableSession(app);
+        http.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        var package = await StoryDataTests.StoryPackage(http);
+        var book = package["storybooks"]![0]!;
+        book["missions"] = JsonNode.Parse("""
+            [{"id":"first","scenarioId":"supplies","kind":"story"},
+             {"id":"next","scenarioId":"supplies","kind":"finale"}]
+            """);
+        book["flow"] = JsonNode.Parse("""
+            {"start":"opening","steps":[
+                {"id":"opening","kind":"mission","missionId":"first","next":"repeat"},
+                {"id":"repeat","kind":"mission","missionId":"first"}]}
+            """);
+        if (nextKind == "choice")
+            book["flow"]!["steps"]![1] = JsonNode.Parse("""
+                {"id":"repeat","kind":"choice","chooseBy":"p1","missionIds":["first","next"]}
+                """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+        var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+        using var created = await http.PostAsJsonAsync("/api/campaigns", new
+        {
+            name = "补给路线", packageId = "story-test", storybookId = "depot", seat = "p1",
+            sides = new { p1 = side, p2 = side }, heroes = StoryDataTests.Heroes()
+        }, token);
+        created.EnsureSuccessStatusCode();
+        var id = (string)(await created.Content.ReadFromJsonAsync<JsonObject>(token))!["id"]!;
+        var request = new { name = "补给任务", mode = "campaign", campaignId = id, missionId = "first" };
+
+        using var firstRoom = await http.PostAsJsonAsync("/api/rooms", request, token);
+        firstRoom.EnsureSuccessStatusCode();
+        var abandonedId = (string)(await firstRoom.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        using var archived = await http.PostAsync($"/api/rooms/{abandonedId}/archive", null, token);
+        archived.EnsureSuccessStatusCode();
+        using var reopened = await http.PostAsJsonAsync("/api/rooms", request, token);
+        reopened.EnsureSuccessStatusCode();
+        var roomId = (string)(await reopened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        await officer.Connect(roomId, "指挥官", token);
+        var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
+        await officer.Apply(new { type = "campaign.settle", sides = ended.Story!.Result!.RewardPreview!.Sides }, token);
+
+        var campaign = (await http.GetFromJsonAsync<JsonObject>($"/api/campaigns/{id}", token))!;
+        var available = campaign["story"]!["next"]!.AsArray();
+        if (nextKind == "choice")
+            Assert.Equal("next", (string?)Assert.Single(available));
+        else
+            Assert.Empty(available);
+        using var denied = await http.PostAsJsonAsync("/api/rooms", request, token);
+        Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+    }
+
 }
