@@ -36,7 +36,8 @@ internal static class FigureRules
         isHero ? CurrentFace(unit, figure.IsWounded).Strain : null;
 
     // null 表示非英雄，身份由战役上下文决定，不能仅凭单位卡有耐力就认作英雄。
-    internal static FigureView ChangeStrain(FigureView figure, int? endurance, StrainMode mode, int amount)
+    internal static FigureView ChangeStrain(FigureView figure, int? endurance, StrainMode mode, int amount,
+        int? damageCapacity = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         if (figure.IsWithdrawn)
@@ -52,10 +53,11 @@ internal static class FigureRules
                 return figure with { Strain = checked(strain + amount) };
             case StrainMode.Suffer:
                 var accepted = endurance is null ? 0 : Math.Min(amount, endurance.Value - strain);
+                var damage = Math.Min(amount - accepted, damageCapacity ?? int.MaxValue);
                 return figure with
                 {
                     Strain = checked(strain + accepted),
-                    Damage = checked(figure.Damage + (amount - accepted))
+                    Damage = checked(figure.Damage + damage)
                 };
             case StrainMode.Recover:
                 if (endurance is null)

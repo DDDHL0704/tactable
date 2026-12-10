@@ -28,7 +28,14 @@ internal static class FigureDamage
         if (amount == 0 || figure.IsIncapacitated)
             return figure;
 
-        return Apply(context, figure, figure with { Damage = checked(figure.Damage + amount) }, audience);
+        var suffered = SufferedDamage(figure, context.Room.Package, amount);
+        return ResolveDamage(context, figure with { Damage = checked(figure.Damage + suffered) }, audience);
+    }
+
+    internal static int SufferedDamage(FigureView figure, PackageDef package, int amount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(amount);
+        return Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage));
     }
 
     internal static FigureView RecoverDamage(RuleBatchContext context, string figureId, int amount)
@@ -43,20 +50,25 @@ internal static class FigureDamage
         var figure = RequireFigure(context.Board, figureId);
         if (figure.IsIncapacitated)
             return figure;
-        var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount);
-        return Apply(context, figure, changed);
+        var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(figure, context.Room.Package, int.MaxValue) : (int?)null;
+        var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity);
+        return changed.Damage > figure.Damage ? ResolveDamage(context, changed) : Store(context.Board, changed);
     }
 
     // 手动修正保留待确认流程。规则效果走带批次的重载。
-    internal static FigureView AdjustStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount) =>
-        Store(board, ChangeStrain(room, board, figure, mode, amount));
+    internal static FigureView AdjustStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount)
+    {
+        var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(figure, room.Package, int.MaxValue) : (int?)null;
+        return Store(board, ChangeStrain(room, board, figure, mode, amount, damageCapacity));
+    }
 
-    private static FigureView ChangeStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount)
+    private static FigureView ChangeStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount,
+        int? damageCapacity = null)
     {
         var endurance = Endurance(room, board, figure);
         try
         {
-            var changed = FigureRules.ChangeStrain(figure, endurance, mode, amount);
+            var changed = FigureRules.ChangeStrain(figure, endurance, mode, amount, damageCapacity);
             return endurance is null ? changed with { Strain = 0 } : changed;
         }
         catch (InvalidOperationException error)
@@ -110,9 +122,9 @@ internal static class FigureDamage
     internal static string? Audience(BoardState board, string figureId) =>
         StoryVisibility.CanSeeFigure(board, figureId, null) ? null : "p1";
 
-    private static FigureView Apply(RuleBatchContext context, FigureView before, FigureView after, string? audience = null)
+    private static FigureView ResolveDamage(RuleBatchContext context, FigureView after, string? audience = null)
     {
-        if (after.Damage <= before.Damage || !CanConfirmDefeat(after, context.Room.Package) ||
+        if (!CanConfirmDefeat(after, context.Room.Package) ||
             context.PendingDefeats.Contains(after.Id))
             return Store(context.Board, after);
 

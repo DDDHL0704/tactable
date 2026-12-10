@@ -454,7 +454,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。涌动待选会列出费用为 `surge` 的当前攻击者效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的涌动预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外的合法候选棋子，最终按攻击结果复核射程。
 
-效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.distance`、`attack.weaponType` 读取本次攻击。主目标受到伤害才结算涌动附带的状态、结构化爆破和顺劈。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
+效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.distance`、`attack.weaponType` 读取本次攻击。主目标受到伤害才结算涌动附带的状态、结构化爆破和顺劈。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 
 在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。省略 `choose` 时按骰池顺序重掷相符的骰。
 

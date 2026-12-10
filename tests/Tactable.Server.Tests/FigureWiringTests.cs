@@ -164,7 +164,7 @@ public sealed class FigureWiringTests
             figureId = created.Figures[0].Id;
             await player.Apply(new { type = "figure.move", figureId, x = 3, y = 1 }, token);
             app.Services.GetRequiredService<RuleHooks>().Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0,
-                "test.lethalDamage", (rules, _) => FigureDamage.ApplyDamage(rules, figureId, 3));
+                "test.lethalDamage", (rules, _) => FigureDamage.ApplyDamage(rules, figureId, 8));
 
             var paused = await player.Apply(new { type = "round.end" }, token);
             var figure = paused.Figures.Single(item => item.Id == figureId);

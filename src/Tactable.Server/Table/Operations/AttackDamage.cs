@@ -174,10 +174,14 @@ internal sealed partial class BoardActions
         if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
             return 0;
 
-        rules.Log("attack.damage", $"{figure.Label} 受到 {damage} 点{source}伤害", audience);
+        var suffered = FigureDamage.SufferedDamage(figure, room.Package, damage);
+        if (suffered == 0)
+            return 0;
+
+        rules.Log("attack.damage", $"{figure.Label} 受到 {suffered} 点{source}伤害", audience);
         AddAttackConditions(rules, figure, conditions, audience);
-        FigureDamage.ApplyDamage(rules, figure.Id, damage, audience);
-        return damage;
+        FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience);
+        return suffered;
     }
 
     private void AddAttackConditions(RuleBatchContext rules, FigureView figure, string[] conditions, string? audience)
