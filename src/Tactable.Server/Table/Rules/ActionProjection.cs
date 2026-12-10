@@ -81,7 +81,7 @@ internal static class ActionProjection
             : [];
         var actions = new BoardActions(room, board, active.Seat, default);
         var attackReason = ActionReason("attack") ?? attackBlocked;
-        var attacks = attackReason is null ? actions.AttackTargetIds(figure!) : [];
+        var (attacks, weapons) = attackReason is null ? actions.AttackOptions(figure!) : ([], null);
         var interactReason = ActionReason("interact");
         var interactions = interactReason is null ? actions.InteractionTargetIds(figure!) : [];
         var visible = figure is not null && StoryVisibility.CanSeeFigure(board, figure.Id, seat);
@@ -99,7 +99,7 @@ internal static class ActionProjection
             Option("action.strainMove", "支付疲劳换移动点",
                 actorReason ?? ActionEngine.StrainMoveReason(room, board, figure!)),
             Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),
-                attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks),
+                attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks) with { Weapons = weapons },
             Option("interact", "互动", interactReason ?? (interactions.Length == 0 ? "没有合法目标" : null), interactions),
             .. rest,
             .. discardable.Length > 0

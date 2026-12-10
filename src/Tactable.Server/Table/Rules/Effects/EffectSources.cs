@@ -47,6 +47,8 @@ internal static partial class EffectRuntime
             || trigger.Timing == RuleTiming.DefenseResolve;
         var values = window.Values!;
         var attackerId = Text(values.GetValueOrDefault("attack.attacker"));
+        var weaponCardId = Text(values.GetValueOrDefault("attack.weaponCardId"));
+        var weaponOwnedCardId = Text(values.GetValueOrDefault("attack.weaponOwnedCardId"));
         var targetId = Text(values.GetValueOrDefault("attack.target"));
         var targetKind = Text(values.GetValueOrDefault("attack.targetKind"));
         var participants = attackWindow ? board.Figures.Where(figure => figure.Id == attackerId
@@ -149,6 +151,10 @@ internal static partial class EffectRuntime
                             if (figure is null && (hero is not null || (manual || onDeclaration) && heroId is not null))
                                 continue;
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+                            if (def?.Weapon is not null && attackWindow && card.Id != weaponCardId
+                                || def?.Modification is not null && (!attackWindow || weaponOwnedCardId is null
+                                    || card.AttachedToOwnedCardId != weaponOwnedCardId || figure?.Id != attackerId))
+                                continue;
                             yield return Entry(card.Id, def is null ? "场上牌" : ContentName.Display(def.Name, def.NameZh),
                                 seat, figure?.Id, card.Id, card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp);
                         }

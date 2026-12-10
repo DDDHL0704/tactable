@@ -4,8 +4,11 @@ using Tactable.Server.Content;
 namespace Tactable.Server.Campaigns;
 
 internal sealed record ItemTransfer(string OwnedCardId, string HeroId);
-internal sealed record SetMissionLoadout(int? Version, ItemTransfer[]? Transfers, string[]? LeftBehindCardIds);
-internal sealed record MissionLoadout(ItemTransfer[] Transfers, string[] LeftBehindCardIds);
+internal sealed record WeaponAttachment(string ModificationOwnedCardId, string WeaponOwnedCardId);
+internal sealed record SetMissionLoadout(int? Version, ItemTransfer[]? Transfers, string[]? LeftBehindCardIds,
+    WeaponAttachment[]? WeaponAttachments);
+internal sealed record MissionLoadout(ItemTransfer[] Transfers, string[] LeftBehindCardIds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WeaponAttachment[]? WeaponAttachments = null);
 internal sealed record MissionItem(string OwnedCardId, bool Transferable,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ItemCategory);
 internal sealed record MissionLoadoutView(MissionItem[] Items, MissionLoadout? Plan, Dictionary<string, int> Limits);
@@ -33,9 +36,13 @@ internal static class CampaignLoadout
         if (!Available(campaign))
             throw PreparationRules.Conflict("当前不能整理物品，请在整备完成后、任务开房前提交");
 
-        var plan = new MissionLoadout(request.Transfers ?? [], request.LeftBehindCardIds ?? []);
+        var plan = new MissionLoadout(request.Transfers ?? [], request.LeftBehindCardIds ?? [], request.WeaponAttachments);
         Resolve(campaign, plan);
-        return campaign with { Loadout = plan.Transfers.Length + plan.LeftBehindCardIds.Length == 0 ? null : plan };
+        return campaign with
+        {
+            Loadout = plan.Transfers.Length + plan.LeftBehindCardIds.Length == 0 && plan.WeaponAttachments is null
+                ? null : plan
+        };
     }
 
     public static (OwnedCard[] Owned, OwnedCard[] Carried) Resolve(Campaign campaign, MissionLoadout? plan)
@@ -69,7 +76,9 @@ internal static class CampaignLoadout
             transfers.TryGetValue(card.Id, out var heroId) && heroId != card.HeroId
                 ? card with { HeroId = heroId, AcquiredForHeroId = card.AcquiredForHeroId ?? card.HeroId }
                 : card).ToArray();
-        var carried = leftBehind.Count == 0 ? owned : owned.Where(card => !leftBehind.Contains(card.Id)).ToArray();
+        owned = AttachWeapons(story.Package, owned, plan?.WeaponAttachments);
+        var carried = owned.Where(card => !leftBehind.Contains(card.Id)
+            && (card.AttachedToOwnedCardId is not { } weapon || !leftBehind.Contains(weapon))).ToArray();
         foreach (var group in carried.Where(card => items.GetValueOrDefault(card.Id)?.ItemCategory is not null)
                      .GroupBy(card => (card.HeroId, Category: items[card.Id].ItemCategory!)))
         {
@@ -83,6 +92,45 @@ internal static class CampaignLoadout
         return (owned, carried);
     }
 
+    private static OwnedCard[] AttachWeapons(PackageDef package, OwnedCard[] owned, WeaponAttachment[]? requested)
+    {
+        var definitions = package.Cards.ToDictionary(card => card.Id);
+        var heroItems = owned.Where(card => card.Seat == "p2" && card.HeroId is not null)
+            .ToDictionary(card => card.Id);
+        var attachments = new Dictionary<string, string>();
+        var slotsUsed = new Dictionary<string, int>();
+        var traitsUsed = new HashSet<(string Weapon, string Trait)>();
+        var pairs = requested ?? heroItems.Values.Where(card => card.AttachedToOwnedCardId is not null)
+            .Select(card => new WeaponAttachment(card.Id, card.AttachedToOwnedCardId!)).ToArray();
+        foreach (var pair in pairs)
+        {
+            if (pair is null || string.IsNullOrWhiteSpace(pair.ModificationOwnedCardId)
+                || string.IsNullOrWhiteSpace(pair.WeaponOwnedCardId)
+                || !heroItems.TryGetValue(pair.ModificationOwnedCardId, out var mod)
+                || !heroItems.TryGetValue(pair.WeaponOwnedCardId, out var weapon)
+                || mod.HeroId != weapon.HeroId || definitions[mod.CardDefId].Modification is not { } modification
+                || definitions[weapon.CardDefId].Weapon is not { } profile)
+            {
+                // 转交或卖出后的旧组合失效。显式提交的新组合须完整校验。
+                if (requested is null)
+                    continue;
+                throw PreparationRules.BadRequest("改装和武器须由同一名英雄持有");
+            }
+            if (modification.WeaponType != profile.Attack.Type)
+                throw PreparationRules.Conflict("改装的近战或远程类型与武器不符");
+            if (slotsUsed.GetValueOrDefault(weapon.Id) >= profile.ModificationSlots)
+                throw PreparationRules.Conflict("武器的改装槽已满");
+            if (modification.Traits.Any(trait => traitsUsed.Contains((weapon.Id, trait))))
+                throw PreparationRules.Conflict("一件武器不能安装特性相同的改装");
+            if (!attachments.TryAdd(mod.Id, weapon.Id))
+                throw PreparationRules.BadRequest("同一件改装只能装到一件武器上");
+            slotsUsed[weapon.Id] = slotsUsed.GetValueOrDefault(weapon.Id) + 1;
+            foreach (var trait in modification.Traits)
+                traitsUsed.Add((weapon.Id, trait));
+        }
+        return owned.Select(card => card with { AttachedToOwnedCardId = attachments.GetValueOrDefault(card.Id) }).ToArray();
+    }
+
     private static MissionItem[] Items(Campaign campaign)
     {
         var story = campaign.Story!;
@@ -94,7 +142,7 @@ internal static class CampaignLoadout
         return campaign.OwnedCards.Where(owned => owned.Seat == "p2" && owned.HeroId is not null)
             .Select(owned => (Owned: owned, Def: definitions[owned.CardDefId]))
             .Where(item => item.Def.Preparation is not ({ DeploymentOnly: true } or { AgendaKind: not null })
-                && (item.Def.ItemCategory is not null || shop.Contains(item.Def.Id)
+                && (item.Def.ItemCategory is not null || item.Def.Modification is not null || shop.Contains(item.Def.Id)
                     || item.Def.Preparation?.SellUnpriced == true))
             .Select(item => new MissionItem(item.Owned.Id,
                 item.Owned.Source != "reward" && !awards.Contains(item.Def.Id)

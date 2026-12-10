@@ -53,6 +53,22 @@ internal static partial class PackageValidation
         Ids(package.Cards, card => card.Id);
         Require(package.Cards.All(card => card.ItemCategory is null or "armor" or "weapon" or "equipment"),
             "物品牌的 itemCategory 须为 armor、weapon 或 equipment");
+        foreach (var card in package.Cards)
+        {
+            if (card.Weapon is { } weapon)
+                Require(card.ItemCategory == "weapon" && card.Modification is null
+                    && ValidAttack(weapon.Attack, attackDice, attackDice)
+                    && (weapon.Attack.Dice.Length > 0 || weapon.Attack.DiceChoice is not null)
+                    && weapon.ModificationSlots >= 0
+                    && (weapon.Surges is null || ValidSurges(weapon.Surges, conditions)
+                        && weapon.Surges.All(surge => surge.Cost > 0)),
+                    $"物品牌「{ContentName.Display(card.Name, card.NameZh)}」的武器定义无效");
+            if (card.Modification is { } modification)
+                Require(card.ItemCategory is null && modification.WeaponType is "melee" or "ranged"
+                    && modification.Traits is not null && modification.Traits.All(trait => !string.IsNullOrWhiteSpace(trait))
+                    && modification.Traits.Distinct().Count() == modification.Traits.Length,
+                    $"物品牌「{ContentName.Display(card.Name, card.NameZh)}」的武器改装定义无效");
+        }
         Require(package.Cards.All(card => card.Preparation?.HeroMods?.Activation is null or "extra" or "rotatingExtra"),
             "英雄激活标记补偿无效");
         var tokens = Ids(package.Tokens, token => token.Id);

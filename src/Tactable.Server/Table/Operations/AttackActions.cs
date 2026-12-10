@@ -14,10 +14,14 @@ namespace Tactable.Server.Table;
 internal sealed record AttackCompletion(int DamageSuffered, string? Audience,
     AttackCondition[] Conditions, EffectWindow Window, string Summary);
 
+internal sealed record AttackWeaponChoice(AttackWeapon Weapon, AttackCandidate[] Candidates);
+
 internal sealed record AttackState(string Id, long Seq, string Seat, string AttackerId)
 {
     public AttackPosition? Position { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
+    public AttackWeapon? Weapon { get; init; }
+    public AttackWeaponChoice[]? WeaponChoices { get; init; }
     public ScenarioAttackOverride? AttackOverride { get; init; }
     public AttackDef? EffectAttack { get; init; }
     public SurgeDef[]? EffectSurges { get; init; }
@@ -43,6 +47,7 @@ internal sealed partial class BoardActions
         RecoverStrain = 1, TextZh = "恢复 1 点疲劳"
     };
 
+    private const string WeaponChoice = "attack.weapon";
     private const string AttackTargetChoice = "attack.target";
     private const string AttackCellChoice = "attack.cell";
     private const string RerollChoice = "attack.reroll";
@@ -69,6 +74,13 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterDefense(rules));
         hooks.Register(RuleTiming.AttackResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.damage",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterAttackResolve(rules));
+        hooks.RegisterChoice(WeaponChoice, (rules, option, _) =>
+        {
+            var actions = ResumeAttack(rules);
+            var chosen = actions.CurrentAttack.WeaponChoices!.Single(item => item.Weapon.CardId == option);
+            rules.Board.Attack = actions.CurrentAttack with { Weapon = chosen.Weapon, WeaponChoices = null };
+            actions.OfferAttackTargets(rules, chosen.Candidates);
+        });
         hooks.RegisterChoice(AttackTargetChoice, (rules, option, _) =>
         {
             var actions = ResumeAttack(rules);
@@ -110,43 +122,79 @@ internal sealed partial class BoardActions
             throw new OperationError("只能在激活阶段攻击");
         var attacker = RequireAttacker(input.Text("attackerFigureId"));
         var target = input.Property("target").ValueKind == JsonValueKind.Undefined ? null : AttackTarget.Read(input);
-        return DeclareAttack(rules, attacker, target);
+        return DeclareAttack(rules, attacker, target, weaponCardId: input.OptionalText("weaponCardId"));
     }
 
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
-        AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null)
+        AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null)
     {
         var profile = ScenarioAttack(attacker);
-        var attack = effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack;
+        var weapons = effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : [];
+        if (weaponCardId is not null)
+        {
+            var selected = weapons.SingleOrDefault(weapon => weapon.CardId == weaponCardId)
+                ?? throw new OperationError("这件武器不可用于本次攻击");
+            weapons = [selected];
+        }
+
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var unarmed = profile?.Unarmed == true;
-        var candidates = target is null
-            ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed)
-                .Where(candidate => candidate.Positions.Length > 0).ToArray()
-            : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed)];
-        if (candidates.Length == 0)
-            throw new OperationError("没有合法的攻击目标");
-
         board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id)
         {
-            Candidates = candidates,
             AttackOverride = profile,
             EffectAttack = effectAttack,
             EffectSurges = effectSurges
         };
-        if (candidates.Length == 1)
+        if (weapons.Length <= 1)
         {
-            CardAudience = AttackAudience(attacker.Id, candidates[0].Target);
-            ChoosePosition(rules, candidates[0]);
+            var weapon = weapons.SingleOrDefault();
+            board.Attack = CurrentAttack with { Weapon = weapon };
+            var attack = effectAttack ?? profile?.Attack ?? weapon?.Profile.Attack ?? AttackFace(attacker).Attack;
+            OfferAttackTargets(rules, Candidates(attack, weapon));
         }
         else
         {
-            if (!StoryVisibility.CanSeeFigure(board, attacker.Id, null))
-                CardAudience = "p1";
-            rules.Ask(seat, AttackTargetChoice, "请选择攻击目标",
-                candidates.Select((candidate, index) => Option(index, TargetChoiceLabel(candidate))).ToArray(), AttackTargetChoice);
+            var choices = weapons.Select(weapon => new AttackWeaponChoice(weapon, Candidates(weapon.Profile.Attack, weapon)))
+                .Where(choice => choice.Candidates.Any(candidate => candidate.Positions.Length > 0)).ToArray();
+            if (choices.Length == 0)
+                throw new OperationError("没有合法的攻击目标");
+            if (choices.Length == 1)
+            {
+                board.Attack = CurrentAttack with { Weapon = choices[0].Weapon };
+                OfferAttackTargets(rules, choices[0].Candidates);
+            }
+            else
+            {
+                board.Attack = CurrentAttack with { WeaponChoices = choices };
+                rules.Ask(seat, WeaponChoice, "请选择本次攻击使用的武器",
+                    choices.Select(choice => new ChoiceOptionView(choice.Weapon.CardId, choice.Weapon.Label)).ToArray(),
+                    WeaponChoice);
+            }
         }
         return "宣告自动攻击";
+
+        AttackCandidate[] Candidates(AttackDef attack, AttackWeapon? weapon) => target is null
+            ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon)
+                .Where(candidate => candidate.Positions.Length > 0).ToArray()
+            : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon)];
+    }
+
+    private void OfferAttackTargets(RuleBatchContext rules, AttackCandidate[] candidates)
+    {
+        if (candidates.Length == 0)
+            throw new OperationError("没有合法的攻击目标");
+        if (candidates.Length == 1)
+        {
+            CardAudience = AttackAudience(CurrentAttack.AttackerId, candidates[0].Target);
+            ChoosePosition(rules, candidates[0]);
+            return;
+        }
+
+        board.Attack = CurrentAttack with { Candidates = candidates };
+        if (!StoryVisibility.CanSeeFigure(board, CurrentAttack.AttackerId, null))
+            CardAudience = "p1";
+        rules.Ask(seat, AttackTargetChoice, "请选择攻击目标",
+            candidates.Select((candidate, index) => Option(index, TargetChoiceLabel(candidate))).ToArray(), AttackTargetChoice);
     }
 
     private void ChoosePosition(RuleBatchContext rules, AttackCandidate candidate)
@@ -193,7 +241,9 @@ internal sealed partial class BoardActions
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
             ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type),
-            ("attack.unarmed", state.AttackOverride?.Unarmed == true)));
+            ("attack.unarmed", state.AttackOverride?.Unarmed == true),
+            ("attack.weaponCardId", state.Weapon?.CardId),
+            ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId)));
     }
 
     private void PrepareAttackDice(RuleBatchContext rules)
@@ -224,7 +274,7 @@ internal sealed partial class BoardActions
             return;
         }
         var geometry = TableGeometry.For(board, room.Package, attacker);
-        var assessed = AssessTarget(geometry, attacker, attack, target);
+        var assessed = AssessTarget(geometry, attacker, attack, target, weapon: state.Weapon);
         var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
         if (currentPosition is null)
             throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");
@@ -235,7 +285,8 @@ internal sealed partial class BoardActions
         CheckDiceCount(attackDice.Count + defenseDice.Count);
         var extraSurges = TakeAttackOutputs(rules, "addSurge");
         var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
-            ?? (state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
+            ?? (state.Weapon is { } weapon ? weapon.Profile.Surges ?? []
+                : state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
         SurgeDef[] surges = [.. baseSurges,
             .. extraSurges.Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!)];
         var seed = RandomNumberGenerator.GetBytes(32);
@@ -243,11 +294,13 @@ internal sealed partial class BoardActions
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
         var modifiers = new RollModifiers(0, offense.Modifier.Surge, defense.Accuracy, fixedBlock, defense.Evade, 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
-        var label = $"{GroupDisplay.Figure(board, attacker)} {AttackLabel(attacker)} {assessed.Label}";
+        var attackLabel = state.Weapon is { } used ? $"用「{used.Label}」攻击" : AttackLabel(attacker);
+        var label = $"{GroupDisplay.Figure(board, attacker)} {attackLabel} {assessed.Label}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
             new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {
             Automatic = true, Target = target, TargetCell = position.Cell, TargetAudience = audience,
+            WeaponCardId = state.Weapon?.CardId,
             TargetInstanceId = target.Kind == "door" ? board.DoorObjects[target.Id].InstanceId : null
         };
         board.Attack = state with
