@@ -34,7 +34,7 @@ import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook 
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
-import { ATTRIBUTE_NAMES, figureName, figureNo, isTokenBack, origName, TOKEN_BACK, tokenName, zhName } from "./labels";
+import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, origName, TOKEN_BACK, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
 import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
@@ -1096,7 +1096,7 @@ function StatusHud({
                   const u = units.get(g.unitDefId);
                   return (
                     <button key={g.id} className="hud-pick" onClick={() => void run({ type: "activation.start", groupId: g.id })}>
-                      {startLabels?.[g.id] ?? (u ? zhName(u) : g.label)}
+                      {startLabels?.[g.id] ?? groupName(g, u)}
                     </button>
                   );
                 })}
@@ -1170,7 +1170,7 @@ function StatusHud({
       )}
       <DefeatAsk view={view} units={units} run={run} />
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onPlace={onPlace} run={run} />}
-      <ChoicePanel view={view} dice={pkg.dice} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
+      <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -1223,7 +1223,7 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
                 title={cost === null ? undefined : cost > threat ? `基础费用 ${cost}，减费后付得起` : `基础费用 ${cost}，剩 ${threat - cost}`}
                 onClick={() => setPick(on ? null : { kind: l.kind, groupId: id })}
               >
-                {unit ? zhName(unit) : g.label}
+                {groupName(g, unit)}
                 <i className="deploy-cost">{cost ?? "—"}</i>
               </button>
             );
@@ -1303,6 +1303,13 @@ function ChoicePanel({
   onResolve: (optionId: string) => void;
   onHover: (optionId: string | null) => void;
 }) {
+  // 鼠标指着（或键盘停在）哪个选项：地图准星由上层画，这里只用来显示这一项的估算。
+  // 上层按待选 ID 给 key，换了待选就重来，不会把上一个待选指着的项带过来。
+  const [hot, setHot] = useState<string | null>(null);
+  const hover = (id: string | null) => {
+    setHot(id);
+    onHover(id);
+  };
   const choice = view.action?.choice;
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
@@ -1319,16 +1326,26 @@ function ChoicePanel({
         : choice.prompt?.includes("移除") && dieOption(o.label)
           ? dice.find((d) => o.label.endsWith(`，${zhName(d)}`))?.color
           : undefined;
+    const previews = choice.options.some((o) => o.preview);
+    const hotPreview = choice.options.find((o) => o.id === hot)?.preview;
     return (
       <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
-        <p className="choice-prompt">{choice.prompt}</p>
-        <div className="choice-options" onMouseLeave={() => onHover(null)}>
+        {previews ? (
+          <div className="choice-head">
+            <p className="choice-prompt">{choice.prompt}</p>
+            {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。这一行常驻占位，指来指去状态条不跳。 */}
+            <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}` : "\u00a0"}</p>
+          </div>
+        ) : (
+          <p className="choice-prompt">{choice.prompt}</p>
+        )}
+        <div className="choice-options" onMouseLeave={() => hover(null)}>
           {cells > 0 && <span className="choice-map">在地图上点落点</span>}
           {choice.options.filter((o) => !optionCell(choice.kind, o.id)).map((o) => {
             const die = rolled(o);
             const color = dieColor(o);
             return (
-              <button key={o.id} disabled={sending} onMouseEnter={() => onHover(o.id)} onFocus={() => onHover(o.id)} onClick={() => onResolve(o.id)}>
+              <button key={o.id} disabled={sending} onMouseEnter={() => hover(o.id)} onFocus={() => hover(o.id)} onClick={() => onResolve(o.id)}>
                 {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
                 {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
                 {die ? o.label.replace(/\s*第 \d+ 面$/, "") : o.label}
@@ -1554,15 +1571,17 @@ function ActivationStatus({
   const nexts = nextFigures(view);
   const done = act.doneFigureIds?.length ?? 0;
   const total = done + (current ? 1 : 0) + nexts.length;
-  const groupName = unit ? zhName(unit) : (group?.label ?? "?");
+  // 同名组的组号和“第几个”并进同一对括号：“某单位 1（第 2 组，第 1/3 个）”。
+  const groupBase = unit ? zhName(unit) : (group?.label ?? "?");
+  const groupNo = group ? groupNumber(group) : "";
   // 组内逐枚激活（#161）：一枚结束后停在这里等本方选下一枚，组里每枚都激活完才算这组用完。
   // 服务器这时只给 activation.figure（候选是还没激活的棋子），不给结束激活；旧服务器照旧可以直接结束。
   if (byFigure && !current)
     return (
       <span className={`hud-active ${act.seat}`}>
         {mine ? "" : "对方："}
-        {groupName}
-        {paren([standInName, done > 0 && `${done}/${total} 已激活`])}
+        {groupBase}
+        {paren([groupNo, standInName, done > 0 && `${done}/${total} 已激活`])}
         {mine && nexts.length > 0 ? "，选下一枚" : !mine && "，正在选下一枚"}
         {mine &&
           nexts.map((f) => (
@@ -1631,8 +1650,8 @@ function ActivationStatus({
   return (
     <span className={`hud-active ${act.seat}`}>
       {mine ? "" : "对方："}
-      {current ? figureName(current, units) : groupName}
-      {paren([standInName, current && total > 1 && `第 ${done + 1}/${total} 个`])}
+      {current ? figureName(current, units, false) : groupBase}
+      {paren([current ? groupNumber(current) : groupNo, standInName, current && total > 1 && `第 ${done + 1}/${total} 个`])}
       {current?.flags.incapacitated && <span className="face-tag">失去行动能力</span>}
       <span className="act-left">剩 {actionsLeft} 行动</span>
       {/* 移动点和这次激活已用的疲劳换点（A 包）：有才显示。 */}
@@ -1920,7 +1939,7 @@ function SeatPanel(p: {
               const rounds = [...new Set(figures.flatMap((f) => (f.evacuatedRound ? [f.evacuatedRound] : [])))];
               return (
                 <span key={g.id} className={`escaped-item ${g.owner}`}>
-                  {unit ? zhName(unit) : g.label}
+                  {groupName(g, unit)}
                   {/* 只撤走了组里几枚时写编号，整组撤走时写枚数。 */}
                   {whole ? figures.length > 1 && ` ×${figures.length}` : ` ${figures.map((f) => figureNo(f, unit)).join("、")}`}
                   {rounds.length > 0 && <small>第 {rounds.join("、")} 轮</small>}
@@ -2000,7 +2019,7 @@ function UnitCard(p: {
       <UnitArt unit={face} seat={g.owner} size="s" peek={p.peek} />
       <div className="unit-body">
         <div className="unit-title">
-          <strong title={origName(unit)}>{unit ? zhName(unit) : g.label}</strong>
+          <strong title={origName(unit)}>{groupName(g, unit)}</strong>
           {/* 一组一枚（英雄）时状态写在名字旁边；多枚的组看各枚的编号。 */}
           {g.figureIds.length === 1 &&
             stateTags(first, true).map((t) => (
@@ -2441,7 +2460,7 @@ function Inspector(p: {
       <div className="inspector-body">
         <header>
           <strong title={origName(unit)}>
-            {unit ? zhName(unit) : "?"} <span className="muted">{figureNo(figure, unit)}</span>
+            {unit ? zhName(unit) : "?"} <span className="muted">{figureNo(figure, unit)}{groupSuffix(figure)}</span>
             {stateTags(figure).map((t) => (
               <span key={t.text} className="face-tag">
                 {t.text}
@@ -2609,7 +2628,7 @@ function Inspector(p: {
           {manual && (
             <button
               title="从地图上拿下来，之后可以再拖上去"
-              onClick={() => p.askReason(`把 ${unit ? zhName(unit) : "棋子"} ${figureNo(figure, unit)} 放回备战区`, { type: "figure.move", figureId: figure.id, x: null, y: null })}
+              onClick={() => p.askReason(`把 ${unit ? zhName(unit) : "棋子"} ${figureNo(figure, unit)}${groupSuffix(figure)} 放回备战区`, { type: "figure.move", figureId: figure.id, x: null, y: null })}
               disabled={figure.x === null}
             >
               放回备战区
