@@ -1,0 +1,83 @@
+using Tactable.Geometry;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Stories;
+
+internal sealed partial class StoryEngine
+{
+    private StoryLog CarryToken(StoryAction action)
+    {
+        var token = action.Ref is { } reference ? ObjectToken(reference) : FindCarriedToken(action.Refs!, null).Token;
+        if (token is null)
+            return new(action.Type, "当前没有符合条件的标记", "p1");
+
+        var recipientId = interacted;
+        if (action.GroupRef is { } groupRef)
+        {
+            var groupId = state.Groups.GetValueOrDefault(groupRef);
+            recipientId = board.Groups.Find(item => item.Id == groupId)
+                ?.FigureIds.ElementAtOrDefault((action.Index ?? 1) - 1);
+        }
+        var recipient = board.Figures.Find(figure => figure.Id == recipientId && IsDeployed(figure));
+        if (recipient is null)
+            return new(action.Type, "携带者当前不在场", "p1");
+
+        var carried = BoardActions.WithCarrier(board, token);
+        var cell = new Cell(recipient.X!.Value, recipient.Y!.Value);
+        var updated = carried.CarrierFigureId switch
+        {
+            null => ObjectiveTokenEngine.PickUp(carried, recipient.Id, cell, true, true).Token!,
+            var fromId when fromId == recipient.Id => carried,
+            var fromId => ObjectiveTokenEngine.Transfer(carried, fromId, recipient.Id, cell, true, true, true).Token!
+        };
+        BoardActions.ChangeTokenCarrier(board, token, updated);
+
+        var previous = state.Tokens[token.Id];
+        var current = previous with
+        {
+            Audience = action.Audience ?? previous.Audience,
+            DropAudience = action.DropAudience ?? previous.DropAudience
+        };
+        state.Tokens[token.Id] = current;
+        var audience = StoryVisibility.Intersect(previous.Audience, current.Audience);
+        if (!StoryVisibility.CanSeeFigure(board, recipient.Id, "p2"))
+            audience = "p1";
+        return new(action.Type, $"{recipient.Label} 携带 {(token.FaceUp ? token.Label : "暗面标记")}", audience);
+    }
+
+    private StoryLog ConsumeToken(StoryAction action)
+    {
+        var (token, carrier) = FindCarriedToken(action.Refs!, action.Selector);
+        if (token is null)
+            return new(action.Type, "当前没有符合条件的携带标记", "p1");
+
+        RemoveStoryToken(token, action.Reason ?? "claimed", carrier!.Owner);
+        var audience = state.Tokens[token.Id].Audience;
+        return new(action.Type, $"耗用标记物 {(token.FaceUp ? token.Label : "暗面标记")}", audience);
+    }
+
+    private (TokenView? Token, FigureView? Carrier) FindCarriedToken(string[] references, FigureSelector? selector)
+    {
+        foreach (var reference in references)
+        {
+            var token = ObjectToken(reference);
+            if (token is null || !board.Interaction.Carriers.TryGetValue(token.Id, out var carrierId))
+                continue;
+            var carrier = board.Figures.Find(figure => figure.Id == carrierId && IsDeployed(figure));
+            if (carrier is not null && (selector is null ? carrierId == interactingFigureId : SelectsFigure(selector, carrier)))
+                return (token, carrier);
+        }
+
+        return default;
+    }
+
+    private void RemoveStoryToken(TokenView token, string reason, string? seat)
+    {
+        board.Tokens.Remove(token);
+        board.Interaction.Carriers.Remove(token.Id);
+        board.Interaction.RetainedSuccesses.Remove(token.Id);
+        RecordRemoval(token.Id, reason, seat);
+        batch?.MarkTokenRemovalRecorded(token.Id);
+    }
+}

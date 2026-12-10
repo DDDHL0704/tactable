@@ -130,12 +130,14 @@ internal sealed class RuleBatchContext
         batch.Choice = null;
         var previous = Story?.CaptureHookState();
         hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
+        BoardActions.FollowObjectiveTokens(Board);
         if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), timing: null, canRunEvents: batch.Choice is null))
             batch.Choice = null;
     }
 
     public void Drain()
     {
+        BoardActions.FollowObjectiveTokens(Board);
         // 先处理操作本身造成的结果，包括操作同时提出的普通待选。
         if (Story?.CheckState(canRunEvents: batch.Choice is null) == true)
             batch.Choice = null;
@@ -154,6 +156,7 @@ internal sealed class RuleBatchContext
                     EffectRuntime.Expire(Room, Board);
                 var previous = Story?.CaptureHookState();
                 hooks.Run(this, hook);
+                BoardActions.FollowObjectiveTokens(Board);
                 if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }

@@ -84,7 +84,11 @@ public sealed record StoryDoor(string Id, string[] EdgeIds,
 public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, StoryInteractionFigure? Actor,
     StoryInteractionNearby? NoNearby, StoryInteractionCheck? Check);
 public sealed record StoryInteractionTarget(string Kind, string Ref);
-public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, string? UnitDefId, bool? Hero, bool? Wounded);
+public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, string? UnitDefId, bool? Hero, bool? Wounded)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Carries { get; init; }
+}
 public sealed record StoryInteractionNearby(int Distance, StoryInteractionFigure Figure);
 public sealed record StoryInteractionCheck(string[] Attributes, int RequiredSuccesses);
 
@@ -120,6 +124,10 @@ public sealed record StoryCondition(string Type)
     public string? Seat { get; init; }
     public int? MinCount { get; init; }
     public FigureSelector? Selector { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryInteractionNearby? Nearby { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ByActor { get; init; }
     public string? RegionId { get; init; }
     public string? Id { get; init; }
     public string? Op { get; init; }
@@ -165,6 +173,12 @@ public sealed record StoryAction(string Type)
     public int[][]? Cells { get; init; }
     public bool? Active { get; init; }
     public string? Ref { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Refs { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FigureSelector? Selector { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DropAudience { get; init; }
     public string? DefId { get; init; }
     public int? X { get; init; }
     public int? Y { get; init; }

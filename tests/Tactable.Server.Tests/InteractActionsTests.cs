@@ -421,6 +421,57 @@ public sealed class InteractActionsTests
         Assert.Equal(stillHeld.Id, Assert.Single(room.Board.Story!.HeldHeroCards));
     }
 
+    [Fact]
+    public void FigureDeliveryTransfersOneMarkerFromTheActorAndConsumesItFromTheRecipient()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("deliver", new("figure", "worker"), new(null, null, null, null, null) { Carries = ["controls", "spare"] }, null, null));
+        var board = room.Board;
+        var actor = board.Figures[0];
+        BoardActions.AddGroup(board, room.Package.Units[0], "p1", "工人");
+        var worker = board.Figures[1] = board.Figures[1] with { X = 0, Y = 1 };
+        board.Story!.Groups["worker"] = worker.GroupId;
+        var spare = board.Tokens[0] with { Id = "备用标记" };
+        board.Tokens.Add(spare);
+        board.Story.Tokens.Add(spare.Id, new("spare", null));
+        board.Interaction.Carriers[board.Tokens[0].Id] = actor.Id;
+        board.Interaction.Carriers[spare.Id] = actor.Id;
+        var delivered = new StoryEventDef("deliver", "交给工人", null,
+            new("all")
+            {
+                Conditions =
+                [
+                    new("figure") { State = "interacted", Selector = new("worker", null, null, null, null, null) },
+                    new("token")
+                    {
+                        Refs = ["controls", "spare"], State = "carried", ByActor = true,
+                        Nearby = new(1, new(null, "worker", null, null, null))
+                    }
+                ]
+            }, null, null, null, null, null,
+            [new("token.carry") { Refs = ["controls", "spare"] }]);
+        var consumed = new StoryEventDef("consume", "工人用掉标记", null,
+            new("token") { Refs = ["controls"], State = "carried", Seat = "p1" }, null, null, null, null, null,
+            [new("token.consume") { Refs = ["spare", "controls"], Selector = new("worker", 1, null, null, null, null) }]);
+        var scene = Assert.Single(room.Package.Scenarios);
+        scene = scene with { Script = scene.Script! with { Events = [delivered, consumed] } };
+        room = room with { Package = room.Package with { Scenarios = [scene] } };
+        var engine = new StoryEngine(room, board, 1);
+        var context = new RuleBatchContext(room, board, "p2", engine, new(), new("交付批次"));
+        var input = new OperationInput(JsonSerializer.SerializeToElement(new
+        {
+            figureId = actor.Id, target = new { kind = "figure", id = worker.Id }
+        }, Database.Json));
+
+        new BoardActions(room, board, "p2", input, context).Apply("interact");
+        engine.CheckState(canRunEvents: true);
+
+        Assert.Equal(spare.Id, Assert.Single(board.Tokens).Id);
+        Assert.Equal(actor.Id, Assert.Single(board.Interaction.Carriers).Value);
+        Assert.Equal(new StoryTokenRemoval("claimed", "p1"), board.Story.RemovedTokens["controls"]);
+        Assert.Equal(new[] { "deliver", "consume" }, board.Story.Events.Select(item => item.Id));
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with

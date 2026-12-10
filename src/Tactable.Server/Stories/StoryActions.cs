@@ -15,6 +15,8 @@ internal sealed partial class StoryEngine
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
         "object.set" => SetObject(action),
         "token.remove" or "token.flip" => ChangeToken(action.Ref!, action.Type, action.Reason),
+        "token.carry" => CarryToken(action),
+        "token.consume" => ConsumeToken(action),
         "door.set" => SetDoor(action.DoorId!, action.State!),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
@@ -49,7 +51,7 @@ internal sealed partial class StoryEngine
 
     private StoryLog ReleaseHeroCards()
     {
-        var heroId = interactingGroupId is null ? null : state.HeroIdsByGroup.GetValueOrDefault(interactingGroupId);
+        var heroId = InteractingGroupId is { } groupId ? state.HeroIdsByGroup.GetValueOrDefault(groupId) : null;
         var zone = heroId is null ? null : board.Zones.Find(zone => zone.Id == $"p2-hero-{heroId}" && !zone.Disabled);
         if (zone is null)
             return new("heroCards.release", "没有可取回卡牌的互动英雄");
@@ -203,8 +205,7 @@ internal sealed partial class StoryEngine
         var label = token.FaceUp ? token.Label : "暗面标记";
         if (action == "token.remove")
         {
-            board.Tokens.RemoveAt(index);
-            RecordRemoval(token.Id, reason ?? "removed", null);
+            RemoveStoryToken(token, reason ?? "removed", null);
             return new(action, $"{BoardActions.TokenRemovalVerb(reason)}标记物 {label}", audience);
         }
 
