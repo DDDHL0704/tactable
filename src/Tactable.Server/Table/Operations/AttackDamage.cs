@@ -164,6 +164,8 @@ internal sealed partial class BoardActions
 
     private void AddAttackConditions(RuleBatchContext rules, FigureView figure, string[] conditions, string? audience)
     {
+        if (figure.IsIncapacitated)
+            return;
         var added = conditions.Except(figure.Conditions).ToArray();
         foreach (var condition in added)
             FigureDamage.AddCondition(rules, figure.Id, condition);
