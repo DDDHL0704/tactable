@@ -43,6 +43,7 @@ internal sealed partial class EffectExecution
         ["damage"] = effect => effect.Damage(),
         ["strain"] = effect => effect.SufferStrain(),
         ["recover"] = effect => effect.Recover(),
+        ["setConditionImmunity"] = effect => effect.SetConditionImmunity(),
         ["applyCondition"] = effect => effect.ApplyCondition(),
         ["removeCondition"] = effect => effect.RemoveCondition(),
         ["defeat"] = effect => effect.Defeat(),

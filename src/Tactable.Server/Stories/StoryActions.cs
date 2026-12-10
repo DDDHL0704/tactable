@@ -324,7 +324,7 @@ internal sealed partial class StoryEngine
             if (position < 0)
                 continue;
             var figure = board.Figures[position];
-            board.Figures[position] = BoardActions.ApplyFigureAdjustment(figure, action.Damage ?? 0, action.Strain ?? 0,
+            board.Figures[position] = BoardActions.ApplyFigureAdjustment(board, figure, action.Damage ?? 0, action.Strain ?? 0,
                 action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], figure.Flags);
         }
         var target = action.Index is { } number ? $"{group.Label} {number}" : group.Label;

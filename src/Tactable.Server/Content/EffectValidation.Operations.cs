@@ -35,6 +35,10 @@ internal sealed partial class EffectValidation
                     if (operation.Type == "damage")
                         args.String("damageType", optional: true);
                     break;
+                case "setConditionImmunity":
+                    args.Target("target", scope.Target);
+                    args.Check("enabled", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+                    break;
                 case "applyCondition":
                 case "removeCondition":
                     args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id));
