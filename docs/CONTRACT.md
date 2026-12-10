@@ -370,6 +370,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
 | `undo` | 无 | 任何一方都可以撤销最近一个未撤销的批次。撤销本身也记日志，最多保存 50 个撤销快照 |
 
+战役状态阶段的 `statusDeployment` 候选对应只带 `groupId` 的请求。服务端按提交时相同的费用窗口和自动落点规则检查，至少有一条待选路径可付清且能落位才列出该组。投影在桌面副本上计算。需要掷骰或随机目标的费用窗口，请明确提交部署或增援请求来实际结算。待选期间候选为空。明确提交 `cells`、`cell` 或 `regionId` 时，服务端校验请求指定的位置。
+
 同一房间内，已入座玩家用同一个 `requestId` 重试时直接拿到第一次的结果。房间持久化最近 256 条结果，按玩家 ID 和 `requestId` 查找。一次成功的 `Do` 和它触发的剧本连锁共用一个 `batchId` 和 `seq`。日志、状态变化和可撤销操作的快照属于同一批次。整批错误不写入桌面，`undo` 一次撤回整批。
 
 带 `seq` 的普通写操作在桌面版本不一致时返回 `staleSeq`，并带中文错误短句。旧客户端可继续省略 `requestId` 和 `seq`。
@@ -429,7 +431,7 @@ type TableView = {
   activationTurn: Seat | null;
   activation?: { groupId: string; seat: Seat; figureId: string | null; actionsLeft: number; doneFigureIds: string[] } | null;
   pendingDefeat?: { figureId: string };
-  statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1
+  statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1，按默认落点列可提交的组
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
   groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string }[];

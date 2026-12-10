@@ -176,11 +176,49 @@ internal sealed partial class RoomService
     private static BoardState CopyBoard(BoardState board) =>
         JsonSerializer.Deserialize<BoardState>(JsonSerializer.SerializeToUtf8Bytes(board, Database.Json), Database.Json)!;
 
-    private RuleBatchContext CreateRules(RoomState room, BoardState board, string seat, long seq, RuleBatch batch)
+    private TableView View(RoomState room, Guid player, HashSet<Guid> connected) =>
+        room.View(player, connected, order => CanCompleteDeployment(room, order));
+
+    private bool CanCompleteDeployment(RoomState room, StatusDeploymentOrder order)
+    {
+        // Live effects can pause for a choice. Explore its options on independent copies.
+        var remainingOptions = 256;
+        return CanFinish(CopyBoard(room.Board), new RuleBatch("deployment-preview"), optionId: null);
+
+        bool CanFinish(BoardState board, RuleBatch batch, string? optionId)
+        {
+            try
+            {
+                var rules = CreateRules(room, board, batch.Choice?.Seat ?? "p1", room.Seq + 1, batch, preview: true);
+                if (optionId is null)
+                    BoardActions.PreviewStatusDeployment(rules, order);
+                else
+                    rules.Resolve(optionId);
+                rules.Drain();
+                if (batch.Choice is not { } choice || batch.PendingDeployment is null)
+                    return StatusDeployment.Placed(room.Board, board, order);
+                foreach (var option in choice.Options)
+                {
+                    if (remainingOptions-- <= 0)
+                        break;
+                    if (CanFinish(CopyBoard(board), batch.Copy(), option.Id))
+                        return true;
+                }
+                return false;
+            }
+            catch (Exception exception) when (exception is OperationError or OverflowException)
+            {
+                return false;
+            }
+        }
+    }
+
+    private RuleBatchContext CreateRules(RoomState room, BoardState board, string seat, long seq, RuleBatch batch,
+        bool preview = false)
     {
         // 只有计算任务结局才需要读取整份战役存档。
         var story = board.Story is null ? null : new StoryEngine(room, board, seq, () => campaigns.CampaignForRoom(room));
-        return new(room, board, seat, story, ruleHooks, batch, seq);
+        return new(room, board, seat, story, ruleHooks, batch, seq, preview);
     }
 
     private static StoryLog[] RuleLogs(RuleBatchContext rules) => [.. rules.Story?.Logs ?? [], .. rules.Logs];

@@ -84,7 +84,8 @@ internal sealed record RoomState(
 
     public string? SeatOf(Guid player) => Seats.FirstOrDefault(entry => entry.Value.PlayerId == player).Key;
 
-    public TableView View(Guid player, HashSet<Guid> connected)
+    public TableView View(Guid player, HashSet<Guid> connected,
+        Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
     {
         var seat = SeatOf(player);
         var visibleTokens = Board.Story is null ? (IEnumerable<TokenView>)Board.Tokens : StoryVisibility.Tokens(this, seat);
@@ -124,7 +125,8 @@ internal sealed record RoomState(
                     .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
             },
             StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
-                && Board.Story?.ResultId is null ? StatusDeployment.View(this) : null
+                && Board.Story?.ResultId is null && canCompleteDeployment is not null
+                ? StatusDeployment.View(this, canCompleteDeployment) : null
         };
     }
 
