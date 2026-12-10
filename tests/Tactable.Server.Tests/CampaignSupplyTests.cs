@@ -78,7 +78,7 @@ public sealed class CampaignSupplyTests
         var crate = opened.Tokens[0];
         var scout = Hero(opened, "scout");
         var interact = new { type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id } };
-        Assert.Equal("目标不在互动范围内或当前不能互动", (await game.Hero.Do(interact, token)).Error);
+        Assert.Equal("请先开始激活", (await game.Hero.Do(interact, token)).Error);
 
         await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, x = crate.X, y = crate.Y, reason = "布置互动桌面" }, token);
         if (choose)

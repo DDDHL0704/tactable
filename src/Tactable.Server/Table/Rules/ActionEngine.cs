@@ -15,7 +15,7 @@ internal static class ActionEngine
     {
         "action.move" => "move",
         "attack.declare" or "attack.roll" => "attack",
-        "token.interact" or "token.claimSupply" => "interact",
+        "interact" or "token.interact" or "token.claimSupply" => "interact",
         "door.toggle" when input.OptionalText("figureId") is not null => "interact",
         "figure.rest" => "rest",
         "figure.conditionDiscard" => "special",
@@ -82,8 +82,8 @@ internal static class ActionEngine
         {
             before.Seat, before.GroupId, before.FigureId, kind = ActionType(operation, input), operation
         }, Storage.Database.Json);
-        if (operation == "attack.declare")
-            rules.DeferAfterAttackAction(triggerKey, data);
+        if (operation is "attack.declare" or "interact")
+            rules.DeferAfterAction(triggerKey, data);
         else
             rules.Enqueue(RuleTiming.AfterAction, triggerKey, data);
     }
