@@ -966,7 +966,7 @@ type StoryResultDef = {
 - `POST /api/rooms` 对该类存档改用 `campaignId, missionId` 选择任务，服务器按书找场景并检查当前流程和选择方。存档详情带 `story: {storybookId, active, played, next, choicesBy?, sideChoices?: string[], campaignWinner?}`。每个已结算条目加 `missionId, resultId, winner, stepId, nextStepId, rewardPreview?`。服务器保存当前节点、已登记支线候选、待打强制任务队列、分支记录和已确认奖励。归档未结算房间可重开同一任务，按第 10 节保留中止记录。
 - 未启用第 12 节支线牌堆时，`PUT /api/campaigns/{id}/story/side-choices` 提交 `{missionIds}`，由任一已绑定的参与者在无活跃房间时登记。非空列表按当前可选支线取交集，并在存档详情的 `story.sideChoices` 返回已登记的候选。`missionIds: []` 清除登记，省略响应中的 `sideChoices`，`story.next` 恢复为当前全部可选支线。实际选关仍由 `chooseBy` 所指的玩家在开房时决定。开房或结算与流程写入串行。结算成功后才推进节点、公开符合条件的下一步并存下分支。
 - `Reward` 为 `{seat, kind: "value" | "item" | "note", name, nameZh?, amount?, unit?: "fixed" | "perHero" | "eachHero" | "perTrackerStep", trackerId?, step?, cardDefId?, group?, when?, text?, textZh?, mayDefer?}`。`fixed` 是一次固定量，`perHero` 按开场登记人数乘算并记团队总值，`eachHero` 分别写到每个英雄组，`perTrackerStep` 按计数器满 `step` 的次数乘算。物品引用已有卡定义。结构化资源、奖励牌和接收者字段见第 12 节。
-- 结束时服务器按清理后的快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes}`，其中 `sides` 是可编辑的双方结算后资料，`notes` 是说明文本数组。自动结束用第 7 节的待选处理接收者和延后领取。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。同一个 `requestId` 重试复用结果，该房间只入账一次。手动 `story.end` 可用于人工裁定，仍在结算时指定接收者。普通战役继续用第 10 节的手动结算。
+- 结束时服务器按清理后的快照计算通用奖励、结果和实际尾声的增加值，第一次结算还计入故事书的开场奖励，生成 `rewardPreview: {sides, notes, calculations?}`。其中 `sides` 是可编辑的双方结算后资料，`notes` 是说明文本数组。`calculations` 每项为 `{text}`，列出奖励来源和计算，例如每名英雄的金额和人数。私有奖励和计数器的明细按座位过滤。历史预览也可带该字段。结算成功后，房间同一批日志列出余额、数量变化和发放的卡，私有卡只向领取座位显示。自动结束用第 7 节的待选处理接收者和延后领取。确认用既有 `campaign.settle` 提交双方最终绝对值，一次事务写桌面结果、资料、历史和流程。同一个 `requestId` 重试复用结果，该房间只入账一次。手动 `story.end` 可用于人工裁定，仍在结算时指定接收者。普通战役继续用第 10 节的手动结算。
 
 ### 战役推进
 

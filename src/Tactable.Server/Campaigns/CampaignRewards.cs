@@ -18,13 +18,21 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? OwnerNotes { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RewardCalculation[]? Calculations { get; init; }
+
     internal RewardPreview ForSeat(string? seat) => this with
     {
         CardGrants = CardGrants?.Where(grant => grant.Visibility == "all" || grant.Seat == seat).ToArray(),
         Notes = seat == "p1" && OwnerNotes is not null ? [.. Notes, .. OwnerNotes] : Notes,
-        OwnerNotes = null
+        OwnerNotes = null,
+        Calculations = Calculations?.Where(calculation => calculation.Audience is null || calculation.Audience == seat)
+            .Select(calculation => calculation with { Audience = null }).ToArray()
     };
 }
+
+public sealed record RewardCalculation(string Text,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Audience = null);
 
 public sealed record CardGrant(string Id, string CardDefId, int Count, string Seat, string? HeroId,
     bool? ChooseHero, string Visibility)
@@ -63,7 +71,7 @@ internal static class CampaignRewards
     private const string AcceptOption = "accept";
     private const string HeroOptionPrefix = "hero:";
 
-    public static RewardPreview Apply(Campaign campaign, IEnumerable<Reward> rewards, BoardState board, bool mayDefer)
+    public static RewardPreview Apply(Campaign campaign, IEnumerable<(Reward Reward, string Source)> rewards, BoardState board, bool mayDefer)
     {
         var heroes = campaign.Story!.Heroes;
         var values = new Dictionary<string, List<CampaignValue>>
@@ -76,6 +84,7 @@ internal static class CampaignRewards
         };
         var notes = new List<string>();
         var ownerNotes = new List<string>();
+        var calculations = new List<RewardCalculation>();
         var cardGrants = campaign.Story.DeferredCards.Select(grant => grant with
         {
             Deferred = false, MayDefer = mayDefer && grant.MayDefer
@@ -86,27 +95,40 @@ internal static class CampaignRewards
         }).ToList();
         var prepared = campaign.Preparation is not null;
         var fixedBalances = campaign.Sides;
-        foreach (var reward in rewards)
+        foreach (var (reward, source) in rewards)
         {
             var name = ContentName.Display(reward.Name, reward.NameZh);
+            var privateCard = prepared && reward.CardDefId is { } id
+                && campaign.Story.Package.Cards.Single(card => card.Id == id).Preparation?.AgendaKind == "secret";
             if (!string.IsNullOrWhiteSpace(reward.TextZh ?? reward.Text) || reward.Kind == "note")
             {
-                var privateCard = prepared && reward.CardDefId is { } id
-                    && campaign.Story.Package.Cards.Single(card => card.Id == id).Preparation?.AgendaKind == "secret";
                 (privateCard ? ownerNotes : notes).Add(ContentName.Display(reward.Text ?? name, reward.TextZh));
             }
             if (reward.Kind == "note")
                 continue;
 
+            var tracker = reward.Unit == "perTrackerStep" ? board.Trackers.Find(item => item.Id == reward.TrackerId) : null;
             var multiplier = reward.Unit switch
             {
                 "perHero" => heroes.Length,
-                "perTrackerStep" => Math.Max(0, board.Trackers.Find(tracker => tracker.Id == reward.TrackerId)?.Value ?? 0) / reward.Step!.Value,
+                "perTrackerStep" => Math.Max(0, tracker?.Value ?? 0) / reward.Step!.Value,
                 _ => 1
             };
             var amount = checked((reward.Amount ?? 0) * multiplier);
             if (amount == 0)
                 continue;
+            var formula = reward.Unit switch
+            {
+                "perHero" => $"每名英雄 {reward.Amount} × {multiplier} = {amount}",
+                "eachHero" => $"每名英雄各 {amount}",
+                "perTrackerStep" => $"{tracker?.Name} {tracker?.Value ?? 0}，每 {reward.Step} 点一份，"
+                    + $"每份 {reward.Amount} × {multiplier} = {amount}",
+                _ => $"固定 {amount}"
+            };
+            var recipient = reward.Seat == "p1" ? "指挥官方" : "英雄方";
+            if (!privateCard || tracker?.Owner is null || tracker.Owner == reward.Seat)
+                calculations.Add(new($"{recipient} · {source}奖励「{name}」，{formula}。",
+                    privateCard ? reward.Seat : tracker?.Owner));
             if (prepared && (reward.CardDefId is not null || reward.Resource is not null))
             {
                 var heroIds = reward.Unit == "eachHero" && reward.Seat == "p2"
@@ -149,6 +171,7 @@ internal static class CampaignRewards
             && board.Zones.Any(zone => zone.Id == CampaignSupply.ZoneId))
         {
             var amount = checked(board.ClaimedSupplyCrates * supply.CreditsPerCrate);
+            calculations.Add(new($"英雄方 · 补给箱 {board.ClaimedSupplyCrates} 个 × 每箱 {supply.CreditsPerCrate} 信用点 = {amount}。"));
             resourceGrants.Add(new("supply-crates", "credits", amount, "p2", null, null)
             {
                 Label = "补给箱", Editable = true, CrateCount = board.ClaimedSupplyCrates
@@ -167,7 +190,8 @@ internal static class CampaignRewards
         {
             CardGrants = cardGrants.Count == 0 ? null : cardGrants.ToArray(),
             ResourceGrants = resourceGrants.Count == 0 ? null : resourceGrants.ToArray(),
-            OwnerNotes = ownerNotes.Count == 0 ? null : ownerNotes.ToArray()
+            OwnerNotes = ownerNotes.Count == 0 ? null : ownerNotes.ToArray(),
+            Calculations = calculations.Count == 0 ? null : calculations.ToArray()
         };
     }
 
@@ -250,6 +274,7 @@ internal static class CampaignRewards
         var grants = preview.ResourceGrants?.ToArray() ?? [];
         var sides = preview.Sides;
         var edited = new HashSet<string>();
+        var calculations = preview.Calculations?.ToList() ?? [];
         foreach (var edit in edits)
         {
             if (edit is null || edit.Amount < 0 || !edited.Add(edit.GrantId))
@@ -259,10 +284,13 @@ internal static class CampaignRewards
                 throw new OperationError("找不到可编辑的奖励");
             var grant = grants[index];
             grants[index] = grant with { Amount = edit.Amount };
+            if (edit.Amount != grant.Amount)
+                calculations.Add(new($"调整「{grant.Label ?? grant.Resource}」奖励，{grant.Amount} → {edit.Amount}。"));
             sides = PreparationRules.AddBalance(campaign, sides, grant.Seat, grant.Resource, grant.HeroId, edit.Amount - grant.Amount);
         }
 
-        return preview with { ResourceGrants = grants, Sides = sides };
+        return preview with { ResourceGrants = grants, Sides = sides,
+            Calculations = calculations.Count == 0 ? null : [.. calculations] };
     }
 
     public static Campaign Confirm(Campaign campaign, CampaignSettlement settlement, RewardPreview preview)
