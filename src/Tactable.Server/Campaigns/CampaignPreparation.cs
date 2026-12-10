@@ -156,7 +156,9 @@ internal static class PreparationRules
             prepared = prepared with { SideDeck = CampaignSideDeck.Build(sideDeck, story.Heroes, sideDeck.Chosen) };
         var sides = SetBalance(campaign, campaign.Sides, "p1", "xp", null, config.StartingBalances.CommanderXp);
         sides = SetBalance(campaign, sides, "p1", "influence", null, config.StartingBalances.Influence);
-        sides = SetBalance(campaign, sides, "p2", "credits", null, config.StartingBalances.Credits);
+        var credits = config.StartingBalances.Credits
+            + story.Heroes.Length * config.StartingBalances.CreditsPerHero.GetValueOrDefault();
+        sides = SetBalance(campaign, sides, "p2", "credits", null, credits);
         var starting = commander.StartingCardIds!.Select(id => NewCard(story, id, "p1", null, "starting")).ToList();
         var awards = config.StartingAwards?.SingleOrDefault(award => award.HeroCount == story.Heroes.Length)?.EachHeroCardIds ?? [];
         foreach (var hero in story.Heroes)
@@ -166,7 +168,10 @@ internal static class PreparationRules
             starting.AddRange(deck.StartingCardIds!.Concat(awards).Select(id => NewCard(story, id, "p2", hero.Id, "starting")));
         }
 
-        return campaign with { Sides = sides, Preparation = prepared, OwnedCards = [.. campaign.OwnedCards, .. starting] };
+        var initialized = campaign with { Sides = sides, Preparation = prepared, OwnedCards = [.. campaign.OwnedCards, .. starting] };
+        return config.StartingUpgrade is { } upgrade
+            ? StartRound(initialized, upgrade.ShopTiers, drawAgenda: false)
+            : initialized;
     }
 
     private static string SetupChoiceId(Campaign campaign) => $"agenda-setup:{campaign.Id}";
@@ -224,7 +229,7 @@ internal static class PreparationRules
     public static PreparationRound? VisibleRound(Campaign campaign) =>
         campaign.Story is { Forced.Length: > 0 } ? null : campaign.Preparation?.Round;
 
-    public static Campaign StartRound(Campaign campaign, string[] tiers)
+    public static Campaign StartRound(Campaign campaign, string[] tiers, bool drawAgenda = true)
     {
         var prep = campaign.Preparation!;
         var config = campaign.Story!.Book.Preparation!;
@@ -236,7 +241,8 @@ internal static class PreparationRules
             return new ShopOffer(tier, available.Take(config.Shop!.DrawPerTier).ToArray());
         }).ToArray();
         prep.AgendaPool.RemoveAll(id => campaign.OwnedCards.Any(card => card.CardDefId == id));
-        var agenda = prep.AgendaPool.Take(config.Agenda?.Draw ?? 0).ToArray();
+        // 首关前只买职业牌和物品，议程牌留在牌库等关后整备。
+        var agenda = drawAgenda ? prep.AgendaPool.Take(config.Agenda?.Draw ?? 0).ToArray() : [];
         prep.AgendaPool.RemoveRange(0, agenda.Length);
         return campaign with { Preparation = prep with { Round = new(shop, agenda) } };
     }

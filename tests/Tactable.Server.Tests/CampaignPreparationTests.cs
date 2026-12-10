@@ -347,6 +347,55 @@ public sealed class CampaignPreparationTests
         }
     }
 
+    [Fact]
+    public async Task OpeningUpgradeStartsWithPerHeroCreditsAndKeepsAgendaForAfterFirstMission()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var officer = new TableSession(app);
+        using var heroHttp = app.CreateClient();
+        await using var hero = new TableSession(app);
+        http.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        heroHttp.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
+        var package = await PreparationPackage(http);
+        var book = package["storybooks"]![0]!;
+        book["preparation"]!["startingBalances"]!["creditsPerHero"] = 30;
+        book["preparation"]!["startingUpgrade"] = JsonNode.Parse("""{"shopTiers":["1"]}""");
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+        using var creation = await http.PostAsJsonAsync("/api/campaigns", new
+        {
+            name = "首关升级", packageId = "story-test", storybookId = "depot", seat = "p1",
+            sides = new { p1 = side, p2 = side }, heroes = StoryDataTests.Heroes()
+        });
+        creation.EnsureSuccessStatusCode();
+        var campaign = (await creation.Content.ReadFromJsonAsync<JsonObject>())!;
+        var id = (string)campaign["id"]!;
+        using var joined = await heroHttp.PostAsync($"/api/campaigns/{id}/join", null);
+        joined.EnsureSuccessStatusCode();
+        var choice = campaign["story"]!["choice"]!;
+        using var response = await http.PostAsJsonAsync($"/api/campaigns/{id}/preparation/setup", new
+        {
+            version = 1, choiceId = (string?)choice["id"], commanderDeckId = "commander", agendaSetIds = new[] { "agenda" }
+        });
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var setup = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        var heroView = (await heroHttp.GetFromJsonAsync<JsonObject>($"/api/campaigns/{id}"))!;
+
+        Assert.Equal(135, Balance(setup, "p2", "credits"));
+        Assert.True((bool)setup["preparation"]!["setupComplete"]!);
+        Assert.Equal("p2", (string?)setup["story"]!["waitingFor"]);
+        Assert.Single(heroView["preparation"]!["shopOffers"]!.AsArray());
+        Assert.Null(heroView["story"]!["choice"]);
+        using var blocked = await http.PostAsJsonAsync("/api/rooms", new
+        {
+            name = "首关", mode = "campaign", campaignId = id, missionId = "first"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -10,6 +10,9 @@ public sealed record StoryPreparation(PreparationDeck[] Decks, PreparationAgenda
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PreparationSupply? Supply { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreparationAfter? StartingUpgrade { get; init; }
 }
 
 public sealed record StorySideDeck(StoryPersonalSideCard[] Personal, StoryChosenSideCard[] Chosen, StorySideCard[] Random,
@@ -41,6 +44,10 @@ public sealed record PreparationAgenda(
 public sealed record PreparationShop([property: JsonRequired] int DrawPerTier,
     [property: JsonRequired] int SellRoundUpTo, [property: JsonRequired] int SellUnpricedFor);
 public sealed record PreparationBalances([property: JsonRequired] int HeroXp, [property: JsonRequired] int CommanderXp,
-    [property: JsonRequired] int Credits, [property: JsonRequired] int Influence);
+    [property: JsonRequired] int Credits, [property: JsonRequired] int Influence)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CreditsPerHero { get; init; }
+}
 public sealed record PreparationAward([property: JsonRequired] int HeroCount, string[] EachHeroCardIds);
 public sealed record PreparationAfter(string[] ShopTiers);
