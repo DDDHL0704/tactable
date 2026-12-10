@@ -335,6 +335,82 @@ public sealed class InteractActionsTests
         Assert.Empty(room.Board.Interaction.RetainedSuccesses);
     }
 
+    [Theory]
+    [InlineData("before")]
+    [InlineData("passed")]
+    public void HiddenTokenCheckRevealsAtConfiguredTimeAndContinuesOnTheMatchingDefinition(string reveal)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(null, 0)
+            {
+                ByTokenDef = new() { ["terminal"] = new("skill", 2) },
+                Reveal = reveal,
+                OncePassed = true
+            }));
+        room.Board.Tokens[0] = room.Board.Tokens[0] with { FaceUp = false };
+        var scene = Assert.Single(room.Package.Scenarios);
+        var matching = new StoryEventDef("found", "找到零件", null,
+            new("token") { Refs = ["controls"], State = "interacted", DefId = "terminal" },
+            null, null, null, null, null, []);
+        var other = matching with { Id = "other", When = matching.When with { DefId = "tool" } };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [matching, other] } }] } };
+        var actor = room.Board.Figures[0];
+        var tokenId = room.Board.Tokens[0].Id;
+        var payload = new { figureId = actor.Id, target = new { kind = "token", id = tokenId } };
+        Assert.Null(Assert.Single(StoryVisibility.Tokens(room, "p2")).DefId);
+
+        InteractInStory(room, payload);
+
+        Assert.False(Assert.Single(room.Board.Rolls).Test!.Passed);
+        Assert.Empty(room.Board.Story!.Events);
+        Assert.Null(Assert.Single(StoryVisibility.Tokens(room, null)).DefId);
+        Assert.Equal(reveal == "before" ? "terminal" : null, Assert.Single(StoryVisibility.Tokens(room, "p2")).DefId);
+
+        room = Restore(room);
+        InteractInStory(room, payload);
+
+        Assert.True(room.Board.Rolls[^1].Test!.Passed);
+        Assert.Equal("found", Assert.Single(room.Board.Story!.Events).Id);
+        Assert.Equal(reveal == "passed" ? "terminal" : null, Assert.Single(StoryVisibility.Tokens(room, null)).DefId);
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(room.Board.Figures[0]));
+        Assert.Throws<OperationError>(() => InteractInStory(room, payload));
+    }
+
+    [Fact]
+    public void NearbyGuardReducesOnlyTheCurrentAttemptWithoutRetainingSuccesses()
+    {
+        var room = WithMissionRules(NewRoom(surge: 2),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 2)
+            {
+                RetainSuccesses = false,
+                Penalty = new(2, new("p1", null, null, null, null), 1)
+            }));
+        BoardActions.AddGroup(room.Board, room.Package.Units[0], "p1", "守卫");
+        room.Board.Figures[1] = room.Board.Figures[1] with { X = 1, Y = 1 };
+        var payload = new { figureId = room.Board.Figures[0].Id, target = new { kind = "token", id = room.Board.Tokens[0].Id } };
+
+        InteractInStory(room, payload);
+
+        var failed = Assert.Single(room.Board.Rolls).Test!;
+        Assert.Equal((2, 1, 1, 0, false), (failed.Rolled, failed.Penalty, failed.Total, failed.Retained, failed.Passed));
+        Assert.Empty(room.Board.Interaction.RetainedSuccesses);
+        room.Board.Figures[1] = room.Board.Figures[1] with { X = 3, Y = 1 };
+
+        InteractInStory(room, payload);
+
+        Assert.True(room.Board.Rolls[^1].Test!.Passed);
+        Assert.Equal(0, room.Board.Rolls[^1].Test!.Penalty);
+    }
+
+    private static void InteractInStory(RoomState room, object payload)
+    {
+        var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, 1), new(), new("互动批次"));
+        var input = new OperationInput(JsonSerializer.SerializeToElement(payload, Database.Json));
+        new BoardActions(room, room.Board, "p2", input, context).Apply("interact");
+        context.Drain();
+    }
+
     [Fact]
     public void MissionTokenRequiresHealthyActorAndNoHealthyGuardInRange()
     {
