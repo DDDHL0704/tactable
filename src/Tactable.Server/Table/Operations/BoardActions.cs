@@ -84,6 +84,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
 
     private void RequireRosterUnit(UnitDef unit, string owner)
     {
+        if (unit.Mode is not null && unit.Mode != room.Mode)
+            throw new OperationError($"当前模式不能加入 {ContentName.Display(unit.Name, unit.NameZh)}");
         if (board.Story is null)
             return;
         var script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script;
