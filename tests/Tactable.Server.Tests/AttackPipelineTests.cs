@@ -156,6 +156,9 @@ public sealed class AttackPipelineTests
         var choosing = await heroes.View(view => view.Seq == waiting.Seq, token);
         Assert.Equal("attack.redirect", choosing.Action.Choice!.Kind);
         Assert.Equal(2, choosing.Action.Choice.OptionCount);
+        var replacement = Assert.Single(choosing.Action.Choice.Options!, option => option.Id == "0");
+        Assert.Equal($"{hero.Label}（第 3 行第 4 列）", replacement.Label);
+        Assert.Equal(new Cell(3, 2), replacement.Cell);
         var rolled = await heroes.Apply(Choose(choosing, "0"), token);
 
         Assert.Equal(hero.Id, Assert.Single(rolled.Rolls).Target!.Id);
@@ -275,6 +278,7 @@ public sealed class AttackPipelineTests
         var selecting = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
         var surges = await attacker.Apply(Choose(selecting, "0"), token);
         Assert.Equal("surge", surges.Action.Choice?.Kind);
+        Assert.StartsWith("花 1 点，穿透并眩晕，", Assert.Single(surges.Action.Choice!.Options!, option => option.Id == "0").Label);
         var adjusted = await attacker.Apply(Choose(surges, "0"), token);
         var waiting = await attacker.Apply(Choose(adjusted, "1"), token);
         Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
@@ -1054,7 +1058,7 @@ public sealed class AttackPipelineTests
         if (chooseDice)
             attacker["attack"]!["diceChoice"] = JsonNode.Parse("""{"count":3,"limits":{"strike":2,"green":2}}""");
         attacker["surges"] = JsonNode.Parse("""
-            [{"cost":1,"pierce":2,"condition":"stun","textZh":"穿透并眩晕"},
+            [{"cost":1,"pierce":2,"condition":"stun","textZh":"穿透并眩晕。 "},
              {"cost":1,"recoverDamage":1,"textZh":"恢复伤害"}]
             """);
         if (area)

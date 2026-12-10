@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tactable.Geometry;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
@@ -68,9 +69,18 @@ public sealed record ChoiceView(int OptionCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Id = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Prompt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChoiceOptionView[]? Options = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChoiceOptionView[]? Options = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PlacementChoiceView? Placement { get; init; }
+}
+public sealed record PlacementChoiceView(string FigureId, string FigureLabel, int Index, int Total, Cell[] SelectedCells);
 public sealed record ActionNoticeView(string Id, string Text);
-public sealed record ChoiceOptionView(string Id, string Label);
+public sealed record ChoiceOptionView(string Id, string Label)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Cell? Cell { get; init; }
+}
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
     int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated)

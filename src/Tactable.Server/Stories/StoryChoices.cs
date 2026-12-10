@@ -32,7 +32,10 @@ internal sealed partial class StoryEngine
         // 同一时点的其余剧情还会用到开门、互动和进区域等本批次信号。
         var continuation = new ChoiceContinuation(timing, opened, firstOpenCounts, flipped,
             previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp, parent.Id, extra);
-        batch!.Ask(choice.Seat, ChoiceKind, ContentName.Display(parent.Name, parent.NameZh), options.ToArray(), ChoiceKind,
+        var prompt = ContentName.Display(parent.Name, parent.NameZh);
+        if (extra)
+            prompt = $"{prompt}（再选一项）";
+        batch!.Ask(choice.Seat, ChoiceKind, prompt, options.ToArray(), ChoiceKind,
             JsonSerializer.SerializeToElement(continuation, Database.Json));
     }
 

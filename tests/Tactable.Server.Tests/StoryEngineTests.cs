@@ -458,6 +458,7 @@ public sealed class StoryEngineTests
             Assert.Null(evacuated.Y);
             Assert.True(evacuated.Evacuated);
             Assert.Equal(first.Round, evacuated.EvacuatedRound);
+            Assert.Contains(first.Log, entry => entry.Seq == first.Seq && entry.Text.Contains($"撤离 {evacuated.Label}"));
             Assert.Null(first.Story!.Result);
         }
 

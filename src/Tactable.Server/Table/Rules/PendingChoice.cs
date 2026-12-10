@@ -8,8 +8,10 @@ namespace Tactable.Server.Table.Rules;
 internal sealed record PendingChoice(string Id, string Seat, string Kind, string Prompt,
     ChoiceOptionView[] Options, string HandlerId, JsonElement? Data)
 {
+    public PlacementChoiceView? Placement { get; init; }
+
     public ChoiceView View(string? seat) => seat == Seat
-        ? new(Options.Length, Id, Kind, Prompt, Options)
+        ? new(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement }
         : new(Options.Length);
 }
 

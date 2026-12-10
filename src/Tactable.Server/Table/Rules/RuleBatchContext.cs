@@ -103,7 +103,7 @@ internal sealed class RuleBatchContext
     }
 
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
-        string handlerId, JsonElement? data = null)
+        string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -111,7 +111,10 @@ internal sealed class RuleBatchContext
             options.Select(option => option.Id).Distinct(StringComparer.Ordinal).Count() != options.Length)
             throw new OperationError("规则待选的座位或选项无效");
         hooks.ChoiceHandler(handlerId);
-        batch.Choice = new(RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone());
+        if (placement is not null)
+            prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";
+        batch.Choice = new(RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
+            { Placement = placement };
     }
 
     public void Log(string type, string text, string? audience = null)
