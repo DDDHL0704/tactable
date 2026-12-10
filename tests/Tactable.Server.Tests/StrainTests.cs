@@ -5,6 +5,96 @@ namespace Tactable.Server.Tests;
 
 public sealed class StrainTests
 {
+    [Theory]
+    [InlineData(3, "pay", 0)]
+    [InlineData(3, "pay", 4)]
+    [InlineData(3, "@skip", 0)]
+    [InlineData(4, null, 0)]
+    public async Task AttackEffectCanOfferAStrainCostBeforeApplyingBlast(int initialStrain, string? option, int block)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        unit["strain"] = 4;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
+        unit["surges"] = new JsonArray();
+        foreach (var die in package["dice"]!.AsArray())
+        foreach (var face in die!["faces"]!.AsArray())
+        {
+            face!["accuracy"] = 6;
+            face["damage"] = 2;
+            face["surge"] = 0;
+            face["block"] = (string?)die["pool"] == "defense" ? block : 0;
+            face["evade"] = 0;
+            face["dodge"] = 0;
+        }
+        package["effects"] = JsonNode.Parse("""
+            [{
+              "id":"training-blast","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+              "mode":"triggered","timing":["attack.declare"],"cost":{"strain":1,"optional":true},
+              "hint":{"text":"Training blast","textZh":"使用演习爆破？"},
+              "conditions":{"type":"all","all":[
+                {"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"attack.attacker"}},
+                {"type":"compare","ref":"attack.weaponType","operator":"eq","value":"ranged"}
+              ]},
+              "operations":[{"type":"blast","target":{"kind":"target"},"radius":1,"amount":1}]
+            }]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "巡线员", token);
+        await opponent.Join(roomId, "守卫", "p1", token);
+        var figure = initial.Figures.First(item => item.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = figure.Id, x = 1, y = 1, reason = "布置测试棋子" }, token);
+        var target = await PlaceEnemy(3, 1);
+        var nearby = await PlaceEnemy(3, 2);
+        await hero.Apply(new { type = "figure.strain", figureId = figure.Id, amount = initialStrain, mode = "pay" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
+
+        var view = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = figure.Id, target = new { kind = "figure", id = target }
+        }, token);
+        if (option is not null)
+        {
+            var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
+            Assert.Equal("effect", choice.Kind);
+            Assert.Equal("使用演习爆破？", choice.Prompt);
+            Assert.Empty(view.Rolls);
+            Assert.Equal(initialStrain, view.Figures.Single(item => item.Id == figure.Id).Strain);
+            view = await hero.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = option, view.Seq, requestId = "pay-for-blast"
+            }, token);
+        }
+
+        Assert.Null(view.Action.Choice);
+        Assert.True(Assert.Single(view.Rolls).Applied);
+        var paid = option == "pay";
+        Assert.Equal(initialStrain + (paid ? 1 : 0), view.Figures.Single(item => item.Id == figure.Id).Strain);
+        Assert.Equal(paid && block == 0 ? 1 : 0, view.Figures.Single(item => item.Id == nearby).Damage);
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(initialStrain, undone.Figures.Single(item => item.Id == figure.Id).Strain);
+        Assert.Equal(0, undone.Figures.Single(item => item.Id == nearby).Damage);
+
+        async Task<string> PlaceEnemy(int x, int y)
+        {
+            var created = await opponent.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            var id = created.Groups[^1].FigureIds[0];
+            await opponent.Apply(new { type = "figure.move", figureId = id, x, y }, token);
+            return id;
+        }
+    }
+
     [Fact]
     public async Task CampaignHeroCanSpendOneSurgeToRecoverStrainWithoutAWeaponAbility()
     {
