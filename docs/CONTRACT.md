@@ -784,6 +784,7 @@ type MissionScript = {
   objectives: Objective[];
   regions?: StoryRegion[];
   doors?: StoryDoor[];
+  rosterExclusions?: Partial<Record<Seat, string[]>>;
   setup?: StorySetup;
   events: StoryEventDef[];
   results: StoryResultDef[];
@@ -849,6 +850,8 @@ type StoryResultDef = {
 `carried` 用 `seat, selector` 筛选在场的携带者。`byActor: true` 要求携带者就是本批次发起互动的棋子。`regionId` 检查携带者的占格是否落在当前地图的区域内。`nearby: {distance, figure}` 检查携带者到另一枚符合条件的在场棋子的距离，`figure` 使用互动资格的筛选写法。区域和距离条件可以同时用。`minCount` 按符合条件的不同 `ref` 数量计。
 
 `opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 时才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
+
+`script.rosterExclusions` 按座位列出本任务不能自行加入阵容的单位定义编号。服务器在 `group.create` 按目标座位校验，在 `plan.apply` 按提交座位校验。方案含受限单位时整份拒绝。剧本布置、剧情部署和存档已登记英雄沿用各自入口。各座位从 `story.rosterExclusions` 读取自己的限制，用于筛选加组和载入方案。省略字段时沿用原操作权限。
 
 ### 动作与撤销
 

@@ -134,6 +134,11 @@ internal static class StoryValidation
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
             events = Ids(script.Events, item => item.Id);
             results = Ids(script.Results, item => item.Id);
+            Require(script.RosterExclusions?.All(entry => IsSeat(entry.Key)
+                && entry.Value is { Length: > 0 }
+                && entry.Value.All(id => id is not null && units.ContainsKey(id))
+                && entry.Value.Distinct().Count() == entry.Value.Length) != false,
+                $"场景 {scenario.Id} 的阵容限制座位或单位无效");
             ValidateChoices();
 
             var initial = script.FindMapStage(StoryMapStage.Initial, map)!;
