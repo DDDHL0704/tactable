@@ -27,7 +27,10 @@ public sealed class AttackPipelineTests
         var transport = await Deploy(carrier, "p2-unit-1", "p2", 3, 1, token);
         var placed = await carrier.Apply(new { type = "token.place", label = "任务标记", x = 3, y = 1 }, token);
         var marker = Assert.Single(placed.Tokens, item => item.Label == "任务标记");
+        await carrier.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队先拾取标记" }, token);
+        await carrier.Apply(new { type = "activation.start", groupId = transport.GroupId }, token);
         await carrier.Apply(new { type = "token.pickup", figureId = transport.Id, tokenId = marker.Id }, token);
+        await carrier.Apply(new { type = "activation.end" }, token);
         await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
 
         var selecting = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
@@ -327,9 +330,8 @@ public sealed class AttackPipelineTests
         await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, conditionsAdd = new[] { "bleed" } }, token);
         var placed = await heroes.Apply(new { type = "token.place", label = "任务标记", x = 3, y = 2 }, token);
         var marker = Assert.Single(placed.Tokens, item => item.Label == "任务标记");
-        await heroes.Apply(new { type = "token.pickup", figureId = defender.Id, tokenId = marker.Id }, token);
-
         await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
+        await heroes.Apply(new { type = "token.pickup", figureId = defender.Id, tokenId = marker.Id }, token);
         await heroes.Apply(new { type = "activation.end" }, token);
         await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
         var settled = await commander.Apply(Attack(attacker.Id, defender.Id), token);

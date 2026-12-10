@@ -102,7 +102,8 @@ internal sealed partial class StoryEngine
         var kept = keptDoors.SelectMany(door => door.EdgeIds).ToHashSet();
         var previousEdges = board.Map.Edges.ToDictionary(edge => edge.Id);
         // 旧地图中已拆除的门边不在快照里，切换后也保持拆除。
-        return target.Map.Edges.Select(edge => kept.Contains(edge.Id) ? previousEdges.GetValueOrDefault(edge.Id) : edge)
+        return target.Map.Edges.Select(edge => !kept.Contains(edge.Id) ? edge
+            : previousEdges.TryGetValue(edge.Id, out var previous) ? previous with { OpenSeats = edge.OpenSeats } : null)
             .OfType<EdgeDef>().ToArray();
     }
 

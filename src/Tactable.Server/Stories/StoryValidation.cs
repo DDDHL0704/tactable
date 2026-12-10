@@ -247,8 +247,10 @@ internal static class StoryValidation
                 && (door.Attackable.ValueKind != JsonValueKind.Undefined
                     || door.EdgeIds.All(id => AttackableOptions.Same(edges[door.EdgeIds[0]].Attackable, edges[id].Attackable)))
                 && (door.Locked is not null || door.EdgeIds.Select(id => edges[id].Locked == true).Distinct().Count() == 1)
+                && (door.OpenSeats?.All(IsSeat) ?? door.EdgeIds.All(id =>
+                    DoorObjects.SameOpeningSeats(edges[door.EdgeIds[0]].OpenSeats, edges[id].OpenSeats)))
                 && (!edges.ContainsKey(door.Id) || door.EdgeIds.Contains(door.Id))),
-                $"场景 {scenario.Id} 的地图阶段 {stage.Id} 门边或攻击初值无效");
+                $"场景 {scenario.Id} 的地图阶段 {stage.Id} 门边、攻击初值或开门座位无效");
             Require((stage.Regions ?? []).All(region => ValidCells(stage.Map, region.Cells)
                 && (region.Deployment is null || IsSeat(region.Deployment.Seat))),
                 $"场景 {scenario.Id} 的地图阶段 {stage.Id} 区域坐标或座位无效");

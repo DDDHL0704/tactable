@@ -15,7 +15,7 @@ internal static class ActionEngine
     {
         "action.move" => "move",
         "attack.declare" or "attack.roll" => "attack",
-        "interact" or "token.interact" or "token.claimSupply" => "interact",
+        "interact" or "token.interact" or "token.claimSupply" or "token.pickup" => "interact",
         "door.toggle" when input.OptionalText("figureId") is not null => "interact",
         "figure.rest" => "rest",
         "figure.conditionDiscard" => "special",

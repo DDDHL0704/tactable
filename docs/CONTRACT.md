@@ -33,6 +33,7 @@
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
 - 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
 - 两种例外里的 `seat` 和 `unitDefIds` 限定发起棋子的座位和单位定义 ID，可同时使用。用 `trackerId` 时要一起给整数 `minValue`，规则仅在该公开计数器达到阈值时启用。从坐标发起的测量只使用无棋子限制的规则。
+- 门边可写 `openSeats`，值是由 `"p1"` 和 `"p2"` 组成的数组。只允许列出的座位用互动打开，空数组允许零个座位。写了 `openSeats` 时以它判定开门权限。省略时两方都有开门资格，仍受 `locked` 限制。关着的门无论谁能开，几何阻挡都相同。
 
 ```json
 {
@@ -338,9 +339,9 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `token.remove` | `tokenId` | |
 | `interact` | `figureId, target?: {kind: "door" \| "token", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
-| `token.pickup` | `tokenId, figureId` | 用一次互动行动拾取同格或相邻的任务标记 |
+| `token.pickup` | `tokenId, figureId` | 用当前激活棋子拾取同格或相邻的任务标记，花 1 个互动行动 |
 | `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
-| `door.toggle` | `edgeId` | 开关门 |
+| `door.toggle` | `edgeId` | 手动开关门。配置了 `openSeats` 的门须用 `interact` 打开 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
 | `card.draw` | `fromZoneId, toZoneId, count` | 抽牌 |
@@ -511,7 +512,7 @@ type Roll = {
 
 当前棋子的两次行动结算且移动点用完后，自动结束该棋子的激活。行动用完后，可以继续花已有的移动点，也可以提交 `activation.end` 放弃余点。当前棋子被击败、负伤或退出时立即结束它的激活。结束钩子完成后，如果组内还有可激活的棋子，由本方选下一枚。全组结束后优先交给对方。对方无组可激活时由本方继续。双方都用完后进入状态阶段。`activationTurn` 在状态阶段和任务结束后为 null。旧存档没有交棒记录时，从当前先手方找起。
 
-激活内 `attack.declare`、`attack.roll`、`interact`、`token.interact`、`token.claimSupply`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。互动待选沿用已扣的行动，完成互动和 `interact.after` 后再跑 `action.after`。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
+激活内 `attack.declare`、`attack.roll`、`interact`、`token.interact`、`token.claimSupply`、`token.pickup`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。互动待选沿用已扣的行动，完成互动和 `interact.after` 后再跑 `action.after`。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
 
 遭遇战中，待激活部署卡较少的一方可以让过。玩家可用 `activation.passTurn` 记录让过和其他规则允许的修正。让过条件由玩家判断。
 
@@ -699,7 +700,7 @@ type StoryRoute = {
 ### 地图引用和布置
 
 - `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
-- `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
+- `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
 - `script.setup` 写 `{groups, openGroupCount?, round?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 初始布置在第一个房间快照提交前完成。正文指定选兵、随机藏标记、付费部署、特殊初始位置时，可在 `instructions` 给指挥官方操作提示。若全组放不下，留下待处理说明及所在区域，由指挥官方摆放。已有场景的地图、门和标记物仍可作为默认布置。
 
@@ -1086,7 +1087,7 @@ type StorySideDeck = {
 - 第 6 节标记物定义及第 2 节门边可加 `attackable: {health, attackerSeats?, defense?}`，`health` 为正整数。场景初始标记、剧本 `token.place` 与 `script.doors[]` 可覆盖为同一结构或用 `null` 关闭攻击能力。门边、门组可加 `locked?: boolean`，默认未锁。一个门组以整扇门记录状态。组有配置时优先用组配置，组未配置时各引用边须使用一致的初值。初始伤害为零。
 - `attackerSeats` 列出可攻击该物件的棋子阵营，值用 `p1`、`p2`。省略或填 `null` 时双方都可攻击，空数组禁止双方选作目标。自动攻击和手动攻击都校验阵营。物件能否承受爆破或由玩家手动记伤，仍按该物件是否有生命判定。
 - `defense` 可填 `{block?, dice?, adjacentBlock?: {seat, block}}`。固定 `block` 为非负整数，`dice` 填防御骰编号。自动攻击掷骰时，指定阵营若至少有一枚在场且对攻击者可见的棋子相邻，就把 `adjacentBlock.block`（正整数）加一次。标记物按所在格判断相邻，门按棋子是否占用与门共边的格判断。所有格挡一起扣穿透。省略防御时用零格挡和空骰池，现有房间存档也使用此默认值。
-- 第 11 节加剧本动作 `object.set {target, attackable?, locked?}`，`target` 用 `{kind: "token", ref}` 或 `{kind: "door", doorId}`，`locked` 只用于门。它可在事件中改变物件生命、攻击规则或锁定，保留已有伤害。只写 `attackable.health` 时沿用当前阵营及防御，写 `attackerSeats` 或 `defense` 时替换该字段，字段值用 `null` 可恢复默认值。剧本 `door.set` 仍按任务规则开门、关门或拆除。玩家 `door.toggle` 开锁门时返回“门已锁”，走旧 `edgeId` 也判整扇门的锁定状态。前端给开门和攻击各自入口。切换地图沿用第 11 节的门状态保留条件，保留同一扇门时一并保留锁定和伤害，重置或换成新门时按新初值布置。
+- 第 11 节加剧本动作 `object.set {target, attackable?, locked?}`，`target` 用 `{kind: "token", ref}` 或 `{kind: "door", doorId}`，`locked` 只用于门。它可在事件中改变物件生命、攻击规则或锁定，保留已有伤害。只写 `attackable.health` 时沿用当前阵营及防御，写 `attackerSeats` 或 `defense` 时替换该字段，字段值用 `null` 可恢复默认值。剧本 `door.set` 仍按任务规则开门、关门或拆除。玩家 `door.toggle` 开普通锁门时返回“门已锁”，走旧 `edgeId` 也判整扇门的设置。配置了 `openSeats` 的门通过 `interact` 花一个行动打开，照常触发开门事件。有效的 `openSeats` 随桌面的门边或 `story.doors` 返回。前端给开门和攻击各自入口。切换地图沿用第 11 节的门状态保留条件，保留同一扇门时一并保留锁定和伤害，重置或换成新门时按新初值布置。
 - `attack.roll` 可提交 `target: {kind: "figure" | "token" | "door", id}`，一次只传 `target` 或旧的 `targetFigureId`。门用第 11 节组 ID，无组的门用边 ID。`Roll` 加可选 `target`，非棋子目标的旧 `targetFigureId` 为 null。服务器只接受在场、可见且可攻击的对象。已打开或已拆除的门不能攻击。防御骰和固定格挡继续由玩家按任务规则填入骰池和修正值，无防御骰可传空数组。
 - 标记物测量用所在格，目标格内的棋子与标记物可分别选择。门的测量候选为所占边相邻的有效格。攻击者站在候选格上时，距离按 1、视线按有。测门时只忽略目标候选格里的棋子占用，沿途棋子照常挡线。远程从有视线的候选取最近距离，无视线时返回现有的无视线结果。近战可判断攻击者是否与门共享边，延伸攻击等特殊能力由玩家裁定。现有骰池、修正和命中判定继续适用。相关规则见《规则参考手册》第 6 页。
 - `attack.apply` 把净伤害加到本次记录的目标实例。目标已离场或被替换时拒绝结算。`Do({type: "object.adjust", target, damage})` 可手动增减标记物或门的伤害，伤害下限为零。攻击和调整日志用对象的可见名称，未揭示的标记物用公开标签。当前可攻击物件在 `TableView.tokens[]`、`story.doors[]` 或无组的 `map.edges[]` 返回 `health`、`damage`。所有门均可返回 `locked`，缺省为未锁。沿用第 8、11 节的暗面投影。

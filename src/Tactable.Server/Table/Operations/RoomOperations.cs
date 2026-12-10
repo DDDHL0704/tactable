@@ -270,7 +270,7 @@ internal sealed partial class RoomService
         if (engine is not null)
         {
             if (type == "door.toggle" && input.OptionalText("doorId") is { } doorId)
-                return (engine.ToggleDoor(doorId), null);
+                return (engine.ToggleDoor(doorId, seat), null);
             if (type == "token.interact")
             {
                 var tokenId = input.Text("tokenId");

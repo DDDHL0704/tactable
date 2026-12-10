@@ -111,16 +111,19 @@ internal sealed partial class BoardActions
         {
             var door = DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id)
                 ?? throw new OperationError("找不到门");
-            var locked = board.DoorObjects.GetValueOrDefault(target.Id)?.Locked == true;
             if (DoorObjects.IsOpen(board, door))
             {
                 if (strict)
                     throw new OperationError("门已经打开");
                 return [];
             }
-            if (strict && locked)
-                throw new OperationError("门已锁，须按剧本效果解锁");
-            return LegalOptions(geometry, actor, target, new(target.Id, InteractionTargetKind.Door, DoorCells(board, door), locked),
+            if (DoorObjects.OpeningBlockReason(board, door, seat) is { } reason)
+            {
+                if (strict)
+                    throw new OperationError(reason);
+                return [];
+            }
+            return LegalOptions(geometry, actor, target, new(target.Id, InteractionTargetKind.Door, DoorCells(board, door)),
                 [(new(OpenDoor, InteractionTargetKind.Door, OpenDoor), $"打开{DoorLabel.For(board.Map, door)}")]);
         }
 
