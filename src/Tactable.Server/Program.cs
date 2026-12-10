@@ -82,6 +82,7 @@ app.UseWhen(context => HttpMethods.IsGet(context.Request.Method)
     branch => branch.UseResponseCompression());
 app.MapPackageEndpoints();
 app.MapRoomEndpoints();
+app.Services.GetRequiredService<CampaignStore>().RepairForcedQueues();
 app.MapCampaignEndpoints();
 app.MapPlanEndpoints();
 app.MapHub<TableHub>("/hubs/table");
