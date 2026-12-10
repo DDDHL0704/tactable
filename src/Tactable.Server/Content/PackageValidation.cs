@@ -83,6 +83,7 @@ internal static partial class PackageValidation
                 && unit.Defense is not null && unit.Defense.All(dice.Contains)
                 && unit.Surges is not null && ValidSurges(unit.Surges, conditions),
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
+            Require(unit.Mode is null or "skirmish" or "campaign", $"单位 {unit.Id} 的可用模式无效");
             Require(unit.Cost >= 0 && unit.ReinforceCost is null or >= 0, $"单位 {unit.Id} 的部署或增援费用无效");
             Require(ValidAttributes(unit.Attributes, dice), $"单位 {unit.Id} 的属性检定骰无效");
             Require(unit.FixedAttributeSuccesses is null or 0 or 1, $"单位 {unit.Id} 的固定检定成功数必须是 0 或 1");

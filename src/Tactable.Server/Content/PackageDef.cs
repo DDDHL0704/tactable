@@ -46,6 +46,9 @@ public sealed record UnitDef(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Massive { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Mode { get; init; }
+
     private readonly string? source;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

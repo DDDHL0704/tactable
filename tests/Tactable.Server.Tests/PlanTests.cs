@@ -118,6 +118,52 @@ public sealed class PlanTests
         Assert.True(undone.Log.Single(entry => entry.Seq == applied.Seq).Undone);
     }
 
+    [Theory]
+    [InlineData("campaign", "skirmish")]
+    [InlineData("skirmish", "campaign")]
+    public async Task RosterOperationsRespectExplicitUnitMode(string roomMode, string otherMode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await using var player = new TableSession(app);
+        http.DefaultRequestHeaders.Add("X-Player-Id", player.PlayerId);
+
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var unit = demo.Units.Single(item => item.Id == "p1-unit-1");
+        var restricted = unit with { Id = "signal-guard", NameZh = "信号站守卫", Mode = otherMode };
+        var allowed = unit with { Id = "cargo-guard", Mode = roomMode };
+        var package = demo with { Units = [.. demo.Units, restricted, allowed] };
+        using var invalid = await http.PutAsJsonAsync("/api/packages/demo",
+            package with { Units = [.. demo.Units, restricted with { Mode = "unknown" }] }, token);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        using var saved = await http.PutAsJsonAsync("/api/packages/demo", package, token);
+        saved.EnsureSuccessStatusCode();
+        var loaded = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        Assert.Equal(otherMode, loaded.Units.Single(item => item.Id == restricted.Id).Mode);
+        Assert.Null(loaded.Units.Single(item => item.Id == unit.Id).Mode);
+
+        var room = await TableSession.Create(http, token, mode: roomMode);
+        var joined = await player.Join(room, "巡线队", "p1", token);
+        var create = await player.Do(new { type = "group.create", unitDefId = restricted.Id, owner = "p1" }, token);
+        Assert.Equal("当前模式不能加入 信号站守卫", create.Error);
+
+        var planId = Guid.NewGuid().ToString();
+        var allowedGroup = new { unitDefId = allowed.Id, count = 1 };
+        await Save(http, planId, Payload([allowedGroup, new { unitDefId = restricted.Id, count = 1 }], []));
+        var apply = await player.Do(new { type = "plan.apply", planId }, token);
+        Assert.Equal(create.Error, apply.Error);
+
+        await Save(http, planId, Payload([allowedGroup, new { unitDefId = unit.Id, count = 1 }], []));
+        var applied = await player.Apply(new { type = "plan.apply", planId }, token);
+        Assert.Equal(joined.Seq + 1, applied.Seq);
+        Assert.Single(applied.Groups, group => group.UnitDefId == allowed.Id);
+        Assert.Single(applied.Groups, group => group.UnitDefId == unit.Id);
+        Assert.DoesNotContain(applied.Groups, group => group.UnitDefId == restricted.Id);
+    }
+
     private static object Payload(object[] groups, object[] cards) =>
         new { name = "补给站方案", packageId = "demo", groups, cards };
 
