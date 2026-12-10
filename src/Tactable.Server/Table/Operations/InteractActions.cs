@@ -70,7 +70,7 @@ internal sealed partial class BoardActions
     }
 
     internal bool HasMissionTokenInteraction(string tokenId) =>
-        MissionInteractions.For(room, board, "token", MissionInteractions.TokenRef(board, tokenId)).Any();
+        MissionInteractions.For(room, board, "token", MissionInteractions.TokenRef(board, tokenId), tokenId).Any();
 
     internal string InteractWithMissionToken(string tokenId, string figureId) =>
         StartInteraction(RequireInteractingFigure(figureId), [new("token", tokenId)], requested: true);
@@ -202,7 +202,7 @@ internal sealed partial class BoardActions
     private InteractionCandidate[]? MissionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
         InteractionTarget position, string? reference, string result, string label, bool strict)
     {
-        var definitions = MissionInteractions.For(room, board, target.Kind, reference).ToArray();
+        var definitions = MissionInteractions.For(room, board, target.Kind, reference, target.Id).ToArray();
         if (definitions.Length == 0)
             return null;
 
