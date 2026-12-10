@@ -115,6 +115,10 @@ internal static partial class PackageValidation
                 && (rule.Tracker is null || !string.IsNullOrWhiteSpace(rule.Tracker.Id))),
                 $"场景 {scenario.Id} 的攻击定义无效");
 
+            Require((scenario.AttackRedirects ?? []).All(rule =>
+                    rule is { UnitDefId: not null, Strain: > 0 } && units.Contains(rule.UnitDefId)),
+                $"场景 {scenario.Id} 的攻击转移规则无效");
+
             Require(scenario.Tokens is not null && scenario.Tokens.All(token =>
                     token is not null && tokens.Contains(token.DefId) && InMap(map, token.X, token.Y)
                     && AttackableOptions.Valid(token.Attackable, dice))

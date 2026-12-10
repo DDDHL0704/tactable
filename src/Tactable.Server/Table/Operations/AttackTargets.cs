@@ -26,8 +26,11 @@ internal sealed partial class BoardActions
     private UnitDef AttackFace(FigureView figure) =>
         FigureRules.CurrentFace(Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位"), figure.IsWounded);
 
+    private ScenarioDef? AttackScenario =>
+        room.Package.Scenarios.FirstOrDefault(scenario => scenario.Id == room.ScenarioId);
+
     private ScenarioAttackOverride? ScenarioAttack(FigureView attacker) =>
-        room.Package.Scenarios.FirstOrDefault(scenario => scenario.Id == room.ScenarioId)?.AttackOverrides?
+        AttackScenario?.AttackOverrides?
             .LastOrDefault(rule => rule.UnitDefId == attacker.UnitDefId
                 && (rule.Seat is null || rule.Seat == attacker.Owner)
                 && (rule.Tracker is null || board.Trackers.Any(tracker => tracker.Id == rule.Tracker.Id

@@ -1,0 +1,63 @@
+using Tactable.Geometry;
+using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Table;
+
+internal sealed partial class BoardActions
+{
+    private const string AttackRedirectChoice = "attack.redirect";
+
+    private bool OfferAttackRedirect(RuleBatchContext rules)
+    {
+        var target = CurrentAttack.Position!.Target;
+        if (target.Kind != "figure" || AttackScenario?.AttackRedirects is not { Length: > 0 } redirects)
+            return false;
+
+        var defender = board.Figures.Single(figure => figure.Id == target.Id);
+        var redirect = redirects.LastOrDefault(rule => rule.UnitDefId == defender.UnitDefId);
+        if (redirect is null)
+            return false;
+
+        var attacker = RequireAttacker(CurrentAttack.AttackerId);
+        var geometry = TableGeometry.For(board, room.Package, attacker);
+        var defenseGeometry = TableGeometry.For(board, room.Package, defender);
+        var attack = CurrentAttackDefinition(attacker);
+        var candidates = board.Figures.Where(figure => figure.Owner == defender.Owner && figure.Id != defender.Id
+                && IsAttackFigure(figure) && FigureDamage.IsHero(room, board, figure)
+                && StoryVisibility.CanSeeFigure(board, figure.Id, seat)
+                && defenseGeometry.IsAdjacent(MeasureTarget.ForFigure(defender.Id), MeasureTarget.ForFigure(figure.Id)))
+            .Select(figure => AssessTarget(geometry, attacker, attack, new("figure", figure.Id)))
+            .Where(candidate => candidate.Positions.Length > 0).ToArray();
+        var options = candidates.SelectMany(candidate => candidate.Positions.Select(position =>
+        {
+            var cell = position.Cell!.Value;
+            return $"{candidate.Label}（{cell.X}，{cell.Y}）";
+        })).Select((label, index) => Option(index, label)).ToArray();
+        if (options.Length == 0)
+            return false;
+
+        board.Attack = CurrentAttack with { Candidates = candidates };
+        rules.Ask(defender.Owner, AttackRedirectChoice, $"可让相邻英雄承受 {redirect.Strain} 点疲劳，替代攻击目标",
+            [new(Pass, "保留原目标"), .. options], AttackRedirectChoice);
+        return true;
+    }
+
+    private void ResolveAttackRedirect(RuleBatchContext rules, string option)
+    {
+        var state = CurrentAttack;
+        var position = state.Position!;
+        if (option != Pass)
+        {
+            var original = board.Figures.Single(figure => figure.Id == position.Target.Id);
+            var redirect = AttackScenario!.AttackRedirects!.Last(rule => rule.UnitDefId == original.UnitDefId);
+            position = state.Candidates.SelectMany(candidate => candidate.Positions).ElementAt(ChoiceIndex(option));
+            var replacement = FigureDamage.ChangeStrain(rules, position.Target.Id, StrainMode.Suffer, redirect.Strain);
+            rules.Log(RuleTiming.AttackDeclare, $"{replacement.Label} 承受 {redirect.Strain} 点疲劳并替代攻击目标",
+                AttackAudience(state.AttackerId, position.Target));
+        }
+
+        board.Attack = state with { Position = position, Candidates = [], Redirected = option != Pass };
+        BeginAttackDeclaration(rules);
+    }
+}

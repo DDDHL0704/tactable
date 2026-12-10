@@ -13,6 +13,56 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Fact]
+    public async Task AdjacentHeroCanReplaceTargetAndUndoStrain()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        foreach (var scenario in package["scenarios"]!.AsArray())
+            scenario!["attackRedirects"] = JsonNode.Parse("""[{"unitDefId":"p2-unit-1","strain":1}]""");
+        var units = package["units"]!.AsArray();
+        var patrolDef = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        patrolDef["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"]}""");
+        patrolDef["surges"] = new JsonArray();
+        var heroDef = units.Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        heroDef["strain"] = 3;
+        heroDef["health"] = 20;
+        SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!, damage: 1, accuracy: 5);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var heroes = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, heroes.PlayerId, token);
+        var initial = await heroes.Connect(roomId, "运输队", token);
+        await commander.Join(roomId, "巡逻队", "p1", token);
+        var hero = initial.Figures.First(figure => figure.Owner == "p2");
+        await heroes.Apply(new { type = "figure.move", figureId = hero.Id, x = 3, y = 2, reason = "布置测试棋子" }, token);
+        var protectedFigure = await Deploy(heroes, "p2-unit-1", "p2", 3, 1, token);
+        var patrol = await Deploy(commander, "p1-unit-1", "p1", 2, 1, token);
+        await heroes.Apply(new { type = "activation.start", groupId = hero.GroupId }, token);
+        await heroes.Apply(new { type = "activation.end" }, token);
+        await commander.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+
+        var waiting = await commander.Apply(Attack(patrol.Id, protectedFigure.Id), token);
+        Assert.Equal("p2", waiting.Action.WaitingFor);
+        Assert.Empty(waiting.Rolls);
+        var choosing = await heroes.View(view => view.Seq == waiting.Seq, token);
+        Assert.Equal("attack.redirect", choosing.Action.Choice!.Kind);
+        Assert.Equal(2, choosing.Action.Choice.OptionCount);
+        var rolled = await heroes.Apply(Choose(choosing, "0"), token);
+
+        Assert.Equal(hero.Id, Assert.Single(rolled.Rolls).Target!.Id);
+        Assert.Equal(1, rolled.Figures.Single(figure => figure.Id == hero.Id).Strain);
+        Assert.Equal(0, rolled.Figures.Single(figure => figure.Id == protectedFigure.Id).Damage);
+        var undone = await heroes.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Figures.Single(figure => figure.Id == hero.Id).Strain);
+        Assert.Empty(undone.Rolls);
+    }
+
+    [Fact]
     public async Task ScenarioAttackChangesBothTargetProjectionAndRoll()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

@@ -16,6 +16,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackPosition? Position { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
     public ScenarioAttackOverride? AttackOverride { get; init; }
+    public bool Redirected { get; init; }
     public string[] ChosenDice { get; init; } = [];
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
@@ -71,6 +72,8 @@ internal sealed partial class BoardActions
             var actions = ResumeAttack(rules);
             actions.SelectPosition(rules, actions.CurrentAttack.Candidates.Single().Positions[ChoiceIndex(option)]);
         });
+        hooks.RegisterChoice(AttackRedirectChoice, (rules, option, _) =>
+            ResumeAttack(rules).ResolveAttackRedirect(rules, option));
         hooks.RegisterChoice(AttackDiceChoiceKind, (rules, option, _) =>
             ResumeAttack(rules).ChooseAttackDie(rules, option));
         hooks.RegisterChoice(RerollChoice, (rules, option, _) => ResumeAttack(rules).ResolveReroll(rules, option));
@@ -147,6 +150,12 @@ internal sealed partial class BoardActions
     private void SelectPosition(RuleBatchContext rules, AttackPosition position)
     {
         board.Attack = CurrentAttack with { Position = position, Candidates = [] };
+        if (!OfferAttackRedirect(rules))
+            BeginAttackDeclaration(rules);
+    }
+
+    private void BeginAttackDeclaration(RuleBatchContext rules)
+    {
         EnqueueAttackWindow(rules, RuleTiming.AttackBeforeDeclare);
     }
 
@@ -181,6 +190,13 @@ internal sealed partial class BoardActions
         }
         var position = state.Position!;
         var target = position.Target;
+        if (state.Redirected && !board.Figures.Any(figure => figure.Id == target.Id && IsAttackFigure(figure)))
+        {
+            rules.Log(RuleTiming.AttackAfter, "替代目标已离场，攻击结束", AttackAudience(attacker.Id, target));
+            rules.Enqueue(RuleTiming.AttackAfter, state.Id, AttackTrigger());
+            board.Attack = null;
+            return;
+        }
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var assessed = AssessTarget(geometry, attacker, attack, target);
         var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
