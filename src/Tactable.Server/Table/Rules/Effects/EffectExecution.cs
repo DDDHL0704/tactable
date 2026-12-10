@@ -220,6 +220,14 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(figureId);
         if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)
             return JsonSerializer.SerializeToElement(choice);
+        var dicePool = key switch
+        {
+            "attack.dicePool.attack" when state.Trigger.Timing == RuleTiming.AttackDicePool => "attack",
+            "attack.dicePool.defense" when state.Trigger.Timing is RuleTiming.AttackDeclare or RuleTiming.AttackDicePool => "defense",
+            _ => null
+        };
+        if (dicePool is not null)
+            return JsonSerializer.SerializeToElement(PreviewAttackDicePool(dicePool).Length);
         var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));
         return tracker is null ? default : JsonSerializer.SerializeToElement(tracker.Value);
     }

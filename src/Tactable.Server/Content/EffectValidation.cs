@@ -109,7 +109,8 @@ internal sealed partial class EffectValidation
         var effectTimings = effect.Timing ?? [];
         var scope = new OperationScope(effect.Target, manual,
             effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
-            OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle));
+            OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle),
+            effectTimings);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

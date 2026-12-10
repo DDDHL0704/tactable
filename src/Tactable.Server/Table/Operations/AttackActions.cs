@@ -211,15 +211,9 @@ internal sealed partial class BoardActions
         if (currentPosition is null)
             throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;
-        var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attack.FocusDie);
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
-        var baseDice = attack.DiceChoice is null ? attack.Dice : state.ChosenDice;
-        List<string> attackDice = [.. baseDice, .. offense.Modifier.AddedDice];
-        var (fixedBlock, baseDefenseDice) = defender is null
-            ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
-            : (0, AttackFace(defender).Defense);
-        List<string> defenseDice = [.. baseDefenseDice];
-        ApplyAttackDicePool(rules, attackDice, defenseDice);
+        var (attackDice, defenseDice, fixedBlock, offense) = AttackDicePools(rules, attacker, attack, defender, target);
+        ApplyAttackDicePool(attackDice, defenseDice, TakeAttackOutputs(rules, DicePoolOutputs));
         CheckDiceCount(attackDice.Count + defenseDice.Count);
         var extraSurges = TakeAttackOutputs(rules, "addSurge");
         SurgeDef[] surges = [.. state.AttackOverride?.Surges ?? attackFace.Surges,
