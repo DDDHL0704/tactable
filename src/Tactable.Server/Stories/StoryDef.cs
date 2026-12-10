@@ -156,6 +156,8 @@ public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDe
     public string? CarryingRef { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OnMap { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WasDeployed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Wounded { get; init; }
 }
@@ -191,6 +193,8 @@ public sealed record StoryAction(string Type)
     public string? GroupRef { get; init; }
     public string? RegionId { get; init; }
     public int[][]? Cells { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Within { get; init; }
     public bool? Active { get; init; }
     public string? Ref { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

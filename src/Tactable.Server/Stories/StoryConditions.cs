@@ -125,30 +125,28 @@ internal sealed partial class StoryEngine
         if (!includeSignals && condition.State is "entered" or "interacted")
             return false;
         var figures = board.Figures.Where(figure => SelectsFigure(selector, figure)).ToArray();
-        var cells = condition.State is "inside" or "entered" ? PositionCells(condition) : [];
-        var within = condition.Within ?? 0;
+        var cells = condition.State is "inside" or "entered"
+            ? PositionCells(condition.RegionId, condition.Refs, condition.Within ?? 0) : [];
         if (condition.State is "inside" or "entered" && cells.Count == 0)
             return false;
-        if (within > 0 && cells.Count > 0)
-            cells = TableGeometry.For(board, room.Package).CellsByDistance(cells)
-                .TakeWhile(item => item.Distance <= within).Select(item => item.Cell).ToHashSet();
-        bool AtPosition(FigureView? figure) => figure is not null && IsDeployed(figure)
-            && BoardActions.OccupiedCells(board, figure).Any(cells.Contains);
+        bool AtPosition(FigureView? figure) => IsAtPosition(figure, cells);
         bool Match(FigureView figure) => condition.State switch
         {
             "deployed" => IsDeployed(figure),
             "defeated" => figure.Defeated,
             "wounded" => figure.IsWounded || figure.IsWithdrawn,
             "withdrawn" => figure.IsWithdrawn,
+            "evacuated" => state.EvacuatedFigures.Contains(figure.Id),
             "inside" => AtPosition(figure),
             "entered" => EnteredPosition(figure, AtPosition),
             "interacted" => interacted == figure.Id
                 && (condition.Seat is null || condition.Seat == interactionSeat),
             _ => false
         };
-        if (selector is { Heroes: true, Match: "all" } && condition.State == "wounded")
+        if (selector is { Heroes: true, Match: "all", OnMap: false, WasDeployed: false, Wounded: null, CarryingRef: null }
+            && condition.State is "wounded" or "inside" or "evacuated")
         {
-            // 移除部署组只是桌面操作。全体负伤仍以开场登记的英雄为准。
+            // 移除部署组只是桌面操作。全体条件仍以开场登记的英雄为准。
             return state.HeroGroups.Count > 0
                 && state.HeroGroups.IsSubsetOf(figures.Where(Match).Select(figure => figure.GroupId));
         }
@@ -185,6 +183,7 @@ internal sealed partial class StoryEngine
     private bool SelectsFigure(FigureSelector selector, FigureView figure)
     {
         if (selector.OnMap && !IsDeployed(figure)
+            || selector.WasDeployed && !state.DeployedFigures.Contains(figure.Id) && !IsDeployed(figure)
             || selector.Wounded is { } wounded && figure.IsWounded != wounded
             || selector.CarryingRef is { } reference && !board.Tokens.Any(token =>
                 state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference
@@ -202,16 +201,24 @@ internal sealed partial class StoryEngine
         };
     }
 
-    private HashSet<Cell> PositionCells(StoryCondition condition)
+    private HashSet<Cell> PositionCells(string? regionId, string[]? refs, int within)
     {
-        if (condition.Refs is { } refs)
-            return board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
+        var origins = refs is not null
+            ? board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
                     && state.Tokens.GetValueOrDefault(token.Id)?.Ref is { } reference && refs.Contains(reference))
-                .Select(token => new Cell(token.X, token.Y)).ToHashSet();
-
-        return (Regions.FirstOrDefault(item => item.Id == condition.RegionId)?.Cells ?? [])
-            .Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+                .Select(token => new Cell(token.X, token.Y))
+            : (Regions.FirstOrDefault(item => item.Id == regionId)?.Cells ?? [])
+                .Select(cell => new Cell(cell[0], cell[1]));
+        var cells = origins.ToHashSet();
+        if (within == 0 || cells.Count == 0)
+            return cells;
+        cells.UnionWith(TableGeometry.For(board, room.Package).CellsByDistance(cells)
+            .TakeWhile(item => item.Distance <= within).Select(item => item.Cell));
+        return cells;
     }
+
+    private bool IsAtPosition(FigureView? figure, HashSet<Cell> cells) => figure is not null && IsDeployed(figure)
+        && BoardActions.OccupiedCells(board, figure).Any(cells.Contains);
 
     private bool EnteredPosition(FigureView figure, Func<FigureView?, bool> atPosition)
     {

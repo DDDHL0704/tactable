@@ -307,6 +307,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private void CaptureChanges(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
     {
         previousFigures = previous.Figures;
+        state.DeployedFigures.UnionWith(previous.Figures.Where(IsDeployed).Select(figure => figure.Id));
         if (destroyedDoor is not null)
             Opened(destroyedDoor);
         foreach (var edge in board.Map.Edges.Where(edge => edge.Kind == "door" && edge.Open
@@ -440,6 +441,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private bool CheckResult(string? timing)
     {
+        state.DeployedFigures.UnionWith(board.Figures.Where(IsDeployed).Select(figure => figure.Id));
         if (!state.OpeningRulesPending && state.ResultId is null && script.Results.FirstOrDefault(result =>
                 result.Mode != "manual" && Matches(result.When, timing)) is { } result)
             logs.Add(EndMission(result));

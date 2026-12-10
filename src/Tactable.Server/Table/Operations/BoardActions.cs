@@ -116,6 +116,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var figure = board.Figures[index];
         if (figure.IsWithdrawn && board.Story?.HeroGroups.Contains(figure.GroupId) == true)
             throw new OperationError("英雄已退出任务");
+        if (board.Story?.EvacuatedFigures.Contains(figure.Id) == true)
+            throw new OperationError("棋子已撤离任务");
         var x = input.OptionalInt("x");
         var y = input.OptionalInt("y");
         if ((x is null) != (y is null))

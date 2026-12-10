@@ -377,11 +377,8 @@ internal static class StoryValidation
                     && condition.Selector!.Match is null)
                 && (condition.State switch
             {
-                "entered" or "inside" => condition.Within is null or >= 0
-                    && (condition.Refs is null ? Has(regions, condition.RegionId)
-                        : condition.RegionId is null && condition.Refs is { Length: > 0 }
-                            && condition.Refs.All(tokenRefs.Contains)),
-                "deployed" or "defeated" or "wounded" or "withdrawn" => true,
+                "entered" or "inside" => ValidPosition(condition.RegionId, condition.Refs, condition.Within),
+                "deployed" or "defeated" or "wounded" or "withdrawn" or "evacuated" => true,
                 "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false
             }),
@@ -396,6 +393,9 @@ internal static class StoryValidation
             "manual" => true,
             _ => false
         };
+
+        private bool ValidPosition(string? regionId, string[]? refs, int? within) =>
+            within is null or >= 0 && (refs is null ? Has(regions, regionId) : regionId is null && ValidTokenRefs(refs));
 
         private bool ValidTokenRefs(string[]? refs) => refs is { Length: > 0 } && refs.All(tokenRefs.Contains);
 
@@ -426,6 +426,8 @@ internal static class StoryValidation
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)
                 && (action.RegionId is null || allowedStages.Any(stage => stage.Regions?.Any(region =>
                     region.Id == action.RegionId && region.Deployment?.Seat == "p1") == true)),
+            "figure.evacuate" => ValidSelector(action.Selector) && action.Selector!.Match is null
+                && ValidPosition(action.RegionId, action.Refs, action.Within),
             "region.setActive" => action.Active is not null
                 && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
             "token.place" => Has(tokenDefs, action.DefId) && IsAudience(action.Audience)

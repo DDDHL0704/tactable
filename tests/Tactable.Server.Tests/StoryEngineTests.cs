@@ -300,6 +300,92 @@ public sealed class StoryEngineTests
         Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
     }
 
+    [Fact]
+    public async Task EvacuatedHeroesStayOffMapAndCountAfterRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        string roomId;
+        string firstHeroId;
+        string secondHeroId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var script = package["scenarios"]![0]!["script"]!;
+            script["events"] = JsonNode.Parse("""
+                [{"id":"exit","name":"撤离","repeat":"eachMatch",
+                  "when":{"type":"figure","selector":{"heroes":true},"state":"entered","regionId":"depot"},
+                  "actions":[{"type":"figure.evacuate","selector":{"heroes":true},"regionId":"depot"}]}]
+                """);
+            script["results"] = JsonNode.Parse("""
+                [{"id":"done","winner":"p2","story":{"text":"运输队已经撤离"},
+                  "when":{"type":"figure","selector":{"heroes":true,"match":"all"},"state":"evacuated"}}]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+            await using var hero = new TableSession(app, heroId);
+            roomId = await Start(http, heroId, token);
+            var initial = await hero.Connect(roomId, "运输队", token);
+            var heroes = initial.Figures.Where(figure => figure.Owner == "p2").ToArray();
+            firstHeroId = heroes[0].Id;
+            secondHeroId = heroes[1].Id;
+            var first = await hero.Apply(new { type = "figure.move", figureId = firstHeroId, x = 1, y = 1, reason = "抵达出口" }, token);
+            Assert.Null(first.Figures.Single(figure => figure.Id == firstHeroId).X);
+            Assert.Null(first.Story!.Result);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, heroId);
+        var reconnected = await restored.Connect(roomId, "运输队", token);
+        var retired = reconnected.Figures.Single(figure => figure.Id == firstHeroId);
+        Assert.Null(retired.X);
+        Assert.False(retired.Defeated);
+        Assert.Equal("棋子已撤离任务", (await restored.Do(new
+            { type = "figure.move", figureId = firstHeroId, x = 2, y = 2, reason = "校验撤离" }, token)).Error);
+
+        var finished = await restored.Apply(new { type = "figure.move", figureId = secondHeroId, x = 1, y = 1, reason = "抵达出口" }, token);
+        Assert.Equal("done", finished.Story!.Result?.Id);
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Null(undone.Story!.Result);
+        Assert.Null(undone.Figures.Single(figure => figure.Id == firstHeroId).X);
+        Assert.Equal(reconnected.Figures.Single(figure => figure.Id == secondHeroId).X,
+            undone.Figures.Single(figure => figure.Id == secondHeroId).X);
+    }
+
+    [Fact]
+    public async Task DefeatingEveryDeployedGuardDoesNotWaitForAnUnusedReserve()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p2","story":{"text":"守卫全部败退"},
+              "when":{"type":"figure","selector":{"seat":"p1","wasDeployed":true,"match":"all"},"state":"defeated"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var roomId = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        Assert.Null(initial.Story!.Result);
+        await guard.Join(roomId, "守卫", "p1", token);
+        var created = await guard.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-1" }, token);
+        var deployed = created.Figures.First(figure => figure.Owner == "p1");
+        await guard.Apply(new { type = "figure.move", figureId = deployed.Id, x = 1, y = 1, reason = "布置守卫" }, token);
+
+        var finished = await guard.Apply(new { type = "figure.defeat", figureId = deployed.Id }, token);
+        Assert.Contains(finished.Figures, figure => figure.Owner == "p1" && !figure.Defeated && figure.X is null);
+        Assert.Equal("done", finished.Story!.Result?.Id);
+    }
+
     internal static async Task<string> Start(HttpClient http, string hero, CancellationToken token)
     {
         http.DefaultRequestHeaders.Add("X-Player-Id", hero);
