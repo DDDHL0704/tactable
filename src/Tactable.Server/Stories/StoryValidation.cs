@@ -485,6 +485,7 @@ internal static class StoryValidation
                 && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),
             "tracker.adjust" => Has(trackers, action.Id) && ValidAmount(action.Delta),
+            "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
             "figure.adjust" => ValidGroup(action.GroupRef, action.Index)
                 && (action.ConditionsAdd ?? []).All(conditionDefs.Contains) && (action.ConditionsRemove ?? []).All(conditionDefs.Contains),
             "heroCards.hold" => action.Decks is { Length: > 0 } && action.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)),

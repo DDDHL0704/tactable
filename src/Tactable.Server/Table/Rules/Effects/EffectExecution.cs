@@ -84,6 +84,14 @@ internal static partial class EffectRuntime
         {
             var audience = StoryVisibility.Intersect(defeat.Audience, FigureDamage.Audience(rules.Board, defeat.FigureId));
             values.TryAdd("defeat.audience", JsonSerializer.SerializeToElement(audience, Database.Json));
+            values.TryAdd("defeat.kind", JsonSerializer.SerializeToElement(defeat.Kind switch
+            {
+                FigureDefeatKind.Wounded => "wounded",
+                FigureDefeatKind.Withdrawn => "withdrawn",
+                _ => "defeated"
+            }));
+            if (defeat.ActivationTokens is { } tokens)
+                values.TryAdd("defeat.activationTokens", JsonSerializer.SerializeToElement(tokens));
             if (defeat.Cells is { Length: > 0 } cells)
                 values.TryAdd("defeat.origin", JsonSerializer.SerializeToElement(CellRefs(cells)));
         }
@@ -216,11 +224,20 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         var value = Arg(key);
         if (value.ValueKind == JsonValueKind.Undefined && fallback is { } defaultValue)
             return defaultValue;
+        var multiplier = 1;
         if (value.ValueKind == JsonValueKind.Object)
+        {
+            if (value.TryGetProperty("multiplier", out var factor))
+                multiplier = factor.GetInt32();
             value = Value(EffectRuntime.Text(EffectRuntime.Field(value, "ref")));
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number) || number < minimum)
-            throw new OperationError($"效果的「{key}」缺少有效数值");
-        return number;
+        }
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number))
+        {
+            var result = (long)number * multiplier;
+            if (result >= minimum && result <= int.MaxValue)
+                return (int)result;
+        }
+        throw new OperationError($"效果的「{key}」缺少有效数值");
     }
 
     private JsonElement Value(string? key)

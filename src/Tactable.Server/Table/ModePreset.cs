@@ -37,6 +37,8 @@ internal static class ModePreset
     internal static TrackerView SetTracker(RoomState room, BoardState board, int index, long value)
     {
         var before = board.Trackers[index];
+        if (value > before.Value && board.Story?.TrackersWithIncreaseBlocked.Contains(before.Id) == true)
+            return before;
         var updated = WithTrackerValue(before, value);
         board.Trackers[index] = updated;
         if (updated.Value != before.Value)

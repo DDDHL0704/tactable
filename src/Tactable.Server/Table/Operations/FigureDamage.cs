@@ -9,7 +9,7 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record FigureDefeatEvent(
-    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin, Cell[]? Cells = null, string? Audience = null);
+    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin, Cell[]? Cells = null, string? Audience = null, int? ActivationTokens = null);
 
 internal sealed record FigureConditionState
 {
@@ -148,8 +148,9 @@ internal static class FigureDamage
 
     private static FigureView Defeat(RuleBatchContext context, FigureView figure, string? audience)
     {
+        var tokens = context.Board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens;
         var result = ResolveDefeat(context.Room, context.Board, figure);
-        EnqueueDefeat(context, figure, result, audience);
+        EnqueueDefeat(context, figure, result, audience, tokens);
         return result.Figure;
     }
 
@@ -227,10 +228,10 @@ internal static class FigureDamage
             CampaignCards.DisableHero(board, groupId);
     }
 
-    private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result, string? audience)
+    private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result, string? audience, int? activationTokens)
     {
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
-            result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience);
+            result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience, activationTokens);
         context.Enqueue(RuleTiming.FigureDefeated, $"defeat:{before.Id}:{RoomState.NewId()}",
             JsonSerializer.SerializeToElement(data, Database.Json));
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),

@@ -233,8 +233,9 @@ internal sealed partial class EffectValidation
         // 引用只读取运行时上下文。动态值的数量范围由执行器在取值后检查。
         public void Value(string key, int minimum, bool optional = false) =>
             Check(key, value => Integer(value, minimum) || value.ValueKind == JsonValueKind.Object
-                && value.EnumerateObject().Count() == 1 && value.TryGetProperty("ref", out var reference)
-                && Text(EffectValidation.String(reference)), optional);
+                && value.TryGetProperty("ref", out var reference) && Text(EffectValidation.String(reference))
+                && (value.EnumerateObject().Count() == 1 || value.EnumerateObject().Count() == 2
+                    && value.TryGetProperty("multiplier", out var multiplier) && Integer(multiplier, int.MinValue)), optional);
 
         public void Target(string key, TargetSpec? inherited = null, bool optional = false)
         {

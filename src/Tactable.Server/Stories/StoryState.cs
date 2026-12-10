@@ -8,6 +8,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public Dictionary<string, string> Groups { get; init; } = [];
     public Dictionary<string, string[]> UnrevealedReserveGroups { get; init; } = [];
     public Dictionary<string, StoryGroupStats> GroupStats { get; init; } = [];
+    public HashSet<string> TrackersWithIncreaseBlocked { get; init; } = [];
     public HashSet<string> HeroGroups { get; init; } = [];
     public HashSet<string> DeployedFigures { get; init; } = [];
     public HashSet<string> EvacuatedFigures { get; init; } = [];

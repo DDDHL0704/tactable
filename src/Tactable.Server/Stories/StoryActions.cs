@@ -22,6 +22,7 @@ internal sealed partial class StoryEngine
         "door.set" => SetDoor(action.DoorId!, action.State!),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
+        "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action),
         "figure.test" => TestFigure(action.Selector!, action.Test!, timing, item),
         "figure.evacuate" => EvacuateFigures(action),
@@ -318,6 +319,16 @@ internal sealed partial class StoryEngine
                 RemoveStoryToken(token, "claimed", figure.Owner);
         }
         return new(action.Type, $"撤离 {figures.Length} 枚棋子");
+    }
+
+    private StoryLog BlockTrackerIncrease(string id, bool active)
+    {
+        var tracker = Tracker(id);
+        if (active)
+            state.TrackersWithIncreaseBlocked.Add(id);
+        else
+            state.TrackersWithIncreaseBlocked.Remove(id);
+        return new("tracker.blockIncrease", $"{tracker.Name}{(active ? "暂停增长" : "恢复增长")}");
     }
 
     private StoryLog AdjustFigures(StoryAction action)
