@@ -9,7 +9,7 @@ namespace Tactable.Server.Table;
 internal sealed partial class BoardActions
 {
     private const string EffectRerollChoice = "attack.effectReroll";
-    private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing);
+    private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing, bool WithinWindow = false);
     private static readonly string[] DicePoolOutputs = ["addDie", "removeDie", "replaceDie"];
 
     internal static string[] PreviewAttackDicePool(RuleBatchContext rules, string? attackId, string pool)
@@ -92,14 +92,31 @@ internal sealed partial class BoardActions
         }
     }
 
-    private bool PauseForAttackRerolls(RuleBatchContext rules, string timing)
+    internal static int CountRerollableDice(RuleBatchContext rules, string? attackId, string pool)
+    {
+        var roll = rules.Board.Rolls.Find(item => item.Id == attackId);
+        return roll is null ? 0 : RerollCandidates(roll, pool, null).Length;
+    }
+
+    internal static void ApplyRollWindowRerolls(RuleBatchContext rules, string? attackId)
+    {
+        if (rules.Board.Attack is { } attack && attack.Id == attackId)
+            ResumeAttack(rules).PauseForAttackRerolls(rules, RuleTiming.AttackRoll, withinWindow: true);
+    }
+
+    private static (RollDie Die, int Index)[] RerollCandidates(RollView roll, string pool, string? selector) =>
+        roll.Dice.Select((die, index) => (Die: die, Index: index))
+            .Where(item => item.Die.Pool == pool && !item.Die.Rerolled
+                && (selector is null || item.Die.DieId == selector)).ToArray();
+
+    private bool PauseForAttackRerolls(RuleBatchContext rules, string timing, bool withinWindow = false)
     {
         var pending = rules.EffectOutputs;
         while (pending.FindIndex(output => MatchesAttackOutput(output, "rerollDie")) is var index && index >= 0)
         {
             var output = pending[index];
             pending.RemoveAt(index);
-            if (OfferEffectReroll(rules, new(output, output.Arguments["count"].GetInt32(), timing)))
+            if (OfferEffectReroll(rules, new(output, output.Arguments["count"].GetInt32(), timing, withinWindow)))
                 return true;
         }
         return false;
@@ -111,11 +128,9 @@ internal sealed partial class BoardActions
             return false;
         var roll = CurrentAttackRoll;
         var args = choice.Output.Arguments;
-        var pool = args["pool"].GetString();
+        var pool = args["pool"].GetString()!;
         var selector = args.GetValueOrDefault("selector");
-        var candidates = roll.Dice.Select((die, index) => (Die: die, Index: index))
-            .Where(item => item.Die.Pool == pool && !item.Die.Rerolled
-                && (selector.ValueKind != JsonValueKind.String || item.Die.DieId == selector.GetString())).ToArray();
+        var candidates = RerollCandidates(roll, pool, selector.ValueKind == JsonValueKind.String ? selector.GetString() : null);
         if (candidates.Length == 0)
             return false;
         if (args.TryGetValue("choose", out var mode))
@@ -148,7 +163,12 @@ internal sealed partial class BoardActions
             if (OfferEffectReroll(rules, choice with { Remaining = choice.Remaining - 1 }))
                 return;
         }
-        // 待选可能出现在多个攻击窗口，按暂停时的窗口回到原结算入口。
+        if (choice.WithinWindow)
+        {
+            PauseForAttackRerolls(rules, choice.Timing, withinWindow: true);
+            return;
+        }
+        // 窗口收尾阶段的待选完成后，回到原结算入口。
         switch (choice.Timing)
         {
             case RuleTiming.AttackRoll:

@@ -198,6 +198,82 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "pay")]
+    [InlineData(true, "@skip")]
+    public async Task RerollCostIsOfferedOnlyWhenTheEarlierEffectLeavesACandidate(bool extraDie, string? decision)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        List<EffectDef> effects = [
+            Effect("initial-reroll", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"rerollDie","pool":"defense","count":1,"choose":"required"}"""),
+            Effect("paid-reroll", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"rerollDie","pool":"defense","count":1,"choose":"required"}""") with
+                {
+                    Cost = new("vp-p1", 1) { Optional = true },
+                    Conditions = new("compare")
+                    {
+                        Ref = "attack.rerollable.defense", Operator = "gt", Value = JsonSerializer.SerializeToElement(0)
+                    }
+                }
+        ];
+        if (extraDie)
+            effects.Add(Effect("reserve-guard", "unit", Unit, RuleTiming.AttackDicePool,
+                """{"type":"addDie","pool":"defense","die":"guard","count":1}"""));
+        var room = await Create(http, token, [.. effects]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        await red.Apply(new { type = "tracker.set", trackerId = "vp-p1", value = 2 }, token);
+        var defender = await Place(red, "p1", 1, 1, token);
+        var attacker = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var view = await blue.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        var pending = await red.View(item => item.Seq == view.Seq, token);
+        var firstChoice = Assert.IsType<ChoiceView>(pending.Action.Choice);
+        Assert.Equal(extraDie ? 2 : 1, firstChoice.Options!.Length);
+        var priorDie = firstChoice.Options![0].Id;
+        pending = await red.Apply(Choose(pending, priorDie), token);
+        if (decision is not null)
+        {
+            Assert.Equal(new[] { "pay", "@skip" }, pending.Action.Choice!.Options!.Select(item => item.Id));
+            Assert.Equal(2, pending.Trackers.Single(item => item.Id == "vp-p1").Value);
+            pending = await red.Apply(Choose(pending, decision), token);
+            if (decision == "pay")
+            {
+                var candidate = Assert.Single(pending.Action.Choice!.Options!);
+                Assert.NotEqual(priorDie, candidate.Id);
+                pending = await red.Apply(Choose(pending, candidate.Id), token);
+            }
+        }
+
+        Assert.NotEqual("p1", pending.Action.WaitingFor);
+        view = await blue.View(item => item.Seq == pending.Seq && item.Action.WaitingFor != "p1", token);
+        if (view.Action.Choice is { Kind: "surge" })
+            view = await blue.Apply(Choose(view, "finish"), token);
+        Assert.Null(view.Action.Choice);
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(decision == "pay" ? 2 : 1, roll.Dice.Count(die => die.Pool == "defense" && die.Rerolled));
+        Assert.Equal(decision == "pay" ? 1 : 2, view.Trackers.Single(item => item.Id == "vp-p1").Value);
+
+        var undone = await blue.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(2, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
+    [Theory]
     [InlineData(2, "pay", true)]
     [InlineData(2, "@skip", false)]
     [InlineData(1, null, false)]
