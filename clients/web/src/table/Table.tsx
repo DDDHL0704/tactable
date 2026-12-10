@@ -7,6 +7,7 @@ import type {
   CampaignSides,
   ConditionDef,
   ContentPackage,
+  DieDef,
   Figure,
   Group,
   Measure,
@@ -29,7 +30,7 @@ import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option } from "./activation";
+import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { ATTRIBUTE_NAMES, figureName, figureNo, isTokenBack, origName, TOKEN_BACK, tokenName, zhName } from "./labels";
@@ -303,8 +304,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const activationId = view.action?.activationId ?? view.activation?.groupId ?? null;
   const actingFigureId = view.activation?.figureId ?? null;
   useEffect(() => setInteracting(null), [doorId, tokenId, activationId, actingFigureId]);
-  // 离开状态阶段（确认完成、撤销）就不再等落点。
-  const statusNow = inStatusPhase(view);
+  // 离开状态阶段或剧本部署窗口（确认完成、撤销）就不再等落点。
+  const statusNow = inStatusPhase(view) || storyDeployWindow(view);
   useEffect(() => {
     if (!statusNow) setPlacing(null);
   }, [statusNow]);
@@ -409,12 +410,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       }),
     [myChoice],
   );
-  // 待选项里的落点（插入行动的 cell:x:y，#188）：画成可落格，点格子就选它，不在待选区逐个列按钮。
+  // 待选项里的落点（插入行动、剧情放置）：画成可落格，点格子就选它，不在待选区逐个列按钮。
   const choiceCells = useMemo(
     () =>
       (myChoice?.options ?? []).flatMap((o) => {
-        const m = /^cell:(\d+):(\d+)$/.exec(o.id);
-        return m ? [{ x: Number(m[1]), y: Number(m[2]), key: o.id }] : [];
+        const c = optionCell(myChoice?.kind, o.id);
+        return c ? [{ ...c, key: o.id }] : [];
       }),
     [myChoice],
   );
@@ -927,7 +928,10 @@ function StatusHud({
   const vp = (s: Seat) => view.trackers.find((t) => t.id === `vp-${s}`);
   // 战役分阶段（旧服务器没有 phase 就不显示）。状态阶段里指挥官方确认部署和增援完成才换轮；任务已有结局就不再给确认。
   const phased = view.mode === "campaign" && view.phase !== undefined;
-  const status = inStatusPhase(view);
+  // 剧本部署窗口（#181）期间暂停激活和换轮，状态条只说在等指挥官方部署；它也可能开在轮末的状态阶段里。
+  const deployWindow = storyDeployWindow(view);
+  const deployDone = option(view, "status.deployDone");
+  const status = inStatusPhase(view) && !deployWindow;
   // 遭遇战也有状态阶段（A 包）：所有组激活完服务器自动进入，由本轮先手方确认进入下一回合。
   const skirmishStatus = view.mode === "skirmish" && view.action?.phase === "status";
   const statusDone = option(view, "statusDone");
@@ -954,7 +958,20 @@ function StatusHud({
       <span className="hud-round">
         第 <b>{view.round}</b> 回合
       </span>
-      {phased && !status && <span className="hud-phase">激活阶段</span>}
+      {phased && !status && !deployWindow && <span className="hud-phase">激活阶段</span>}
+      {deployWindow &&
+        !ended &&
+        (deployDone ? (
+          <span className="hud-phase status p1">
+            剧本部署
+            {/* 直接点也行，等于跳过部署；部署和关窗都能撤销。 */}
+            <button className="primary hud-end" disabled={!deployDone.enabled} title={deployDone.reason ?? undefined} onClick={() => void run({ type: "status.deployDone" })}>
+              {deployDone.label}
+            </button>
+          </span>
+        ) : (
+          <span className="hud-phase status p1">剧本部署：等{name("p1")}部署</span>
+        ))}
       {status &&
         (view.you === "p1" && !ended ? (
           <span className="hud-phase status p1">
@@ -997,6 +1014,7 @@ function StatusHud({
         // 有结局就以结局为准，不再说轮到谁；状态阶段由上面的阶段说明代替；有待选时看下面的待选区。
         !status &&
         !skirmishStatus &&
+        !deployWindow &&
         !ended &&
         !choosing &&
         anyOnMap &&
@@ -1085,7 +1103,7 @@ function StatusHud({
       )}
       <DefeatAsk view={view} units={units} run={run} />
       {!choosing && <StatusDeploy view={view} units={units} regions={regions} onPlace={onPlace} run={run} />}
-      <ChoicePanel view={view} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
+      <ChoicePanel view={view} dice={pkg.dice} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
     </div>
@@ -1095,15 +1113,17 @@ function StatusHud({
 type Placing = { kind: "deploy" | "reinforce"; groupId: string; need: number; cells: { x: number; y: number }[] };
 
 /**
- * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment。服务器已经按减费后的费用和默认落点
+ * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment；剧本部署窗口（#181）里来自
+ * available 的 status.deploy（只有部署，候选没按默认落点筛过，多半要点地图）。服务器已经按减费后的费用和默认落点
  * 筛过（#183），列出来的就是“自动摆放”付得起、放得下的，按钮上的数字只是基础费用。选中一组后：自动摆放
  * （只提交组 ID，后端从第一个启用的部署区由近到远摆）、指定另一个启用的部署区，或者在地图上点落点；
  * 后两种由服务器校验落点，放不下时把它的错误原样显示。
  */
 function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView; units: Map<string, UnitDef>; regions: StoryRegion[]; onPlace: (p: Placing) => void; run: Run }) {
   const [pick, setPick] = useState<{ kind: Placing["kind"]; groupId: string } | null>(null);
-  const sd = view.statusDeployment;
-  if (!sd || view.you !== "p1" || !inStatusPhase(view) || view.story?.result) return null;
+  const windowDeploy = option(view, "status.deploy");
+  const sd = windowDeploy ? { deployableGroupIds: windowDeploy.targetIds ?? [], reinforceableGroupIds: [] } : view.statusDeployment;
+  if (!sd || view.you !== "p1" || (!windowDeploy && !inStatusPhase(view)) || view.story?.result) return null;
   const threat = view.trackers.find((t) => t.id === "threat")?.value ?? 0;
   // 没有候选的一栏不显示，两栏都空就整行不显示。
   const lists = [
@@ -1192,14 +1212,25 @@ function TurnHandOff({ view, name, askReason }: { view: TableView; name: (s: Sea
  * 提交时新生成 requestId、带当前 seq；断线补发用的是同一个操作对象，requestId 不变（服务器按它去重）。
  * 撤销照常在顶栏，服务器允许待选时撤销整批。
  */
+/**
+ * 待选项里的落点：插入行动的 `cell:x:y`（#188）、剧情和状态阶段放置的 `x,y`（`story.placeCell`，#193）。
+ * 这些画在地图上点，待选区不逐个列按钮（全图选空格时会有几百个）。
+ */
+function optionCell(kind: string | undefined, id: string) {
+  const m = /^cell:(\d+):(\d+)$/.exec(id) ?? (kind === "story.placeCell" ? /^(\d+),(\d+)$/.exec(id) : null);
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
+
 function ChoicePanel({
   view,
+  dice,
   name,
   sending,
   onResolve,
   onHover,
 }: {
   view: TableView;
+  dice: DieDef[];
   name: (s: Seat) => string;
   sending: boolean;
   onResolve: (optionId: string) => void;
@@ -1208,15 +1239,17 @@ function ChoicePanel({
   const choice = view.action?.choice;
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
-    // 落点选项（cell:x:y）画在地图上点，这里只留一句提示和其余按钮。
-    const cells = choice.options.filter((o) => o.id.startsWith("cell:")).length;
+    const cells = choice.options.filter((o) => optionCell(choice.kind, o.id)).length;
+    // 选攻击骰（#187）：选项编号就是骰子编号，按钮前画骰子的颜色。
+    const dieColor = (id: string) => (choice.kind === "attack.dice" ? dice.find((d) => d.id === id)?.color : undefined);
     return (
       <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">{choice.prompt}</p>
         <div className="choice-options" onMouseLeave={() => onHover(null)}>
           {cells > 0 && <span className="choice-map">在地图上点落点</span>}
-          {choice.options.filter((o) => !o.id.startsWith("cell:")).map((o) => (
+          {choice.options.filter((o) => !optionCell(choice.kind, o.id)).map((o) => (
             <button key={o.id} disabled={sending} onMouseEnter={() => onHover(o.id)} onFocus={() => onHover(o.id)} onClick={() => onResolve(o.id)}>
+              {dieColor(o.id) && <i className="choice-die" style={{ ["--die" as string]: dieColor(o.id) }} />}
               {o.label}
             </button>
           ))}
