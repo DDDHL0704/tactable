@@ -71,6 +71,7 @@ public sealed class StoryDeploymentTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = true;
         script["regions"] = JsonNode.Parse("""
             [{"id":"landing","name":"卸货点","cells":[[0,0],[1,0],[2,0]],
               "deployment":{"seat":"p1","active":true}},
