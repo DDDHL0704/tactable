@@ -38,6 +38,7 @@ import { ATTRIBUTE_NAMES, figureName, figureNo, isTokenBack, origName, TOKEN_BAC
 import { useUnitPeek } from "./Peek";
 import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
+import { logBatches, sentences, type LogBatch } from "./logBatches";
 import { canAttackDoor, doorObjects, type DoorObject } from "./objects";
 import { PlanBuilder, rosterFor } from "./PlanBuilder";
 
@@ -2684,15 +2685,50 @@ function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: R
 
 // ---------- 日志 ----------
 
-/** 日志和聊天按时间排在一起，聊天行带昵称。 */
+/**
+ * 一批日志：折叠时只显示结论（每行第一句，过程行不显示），有藏起来的内容就在末尾给展开钮；
+ * 展开后整批逐行列出，长行按句号拆开，一句一行。
+ */
+function LogBatchItem({ batch: b, open, onToggle }: { batch: LogBatch; open: boolean; onToggle: () => void }) {
+  return (
+    <li className={["log-batch", b.seat ?? "", b.undone ? "undone" : "", open ? "open" : ""].join(" ")}>
+      {open ? (
+        <ol className="log-detail">
+          {b.lines.flatMap((l, i) =>
+            sentences(l.text).map((s, k) => (
+              <li key={`${i}-${k}`} className={[k > 0 ? "cont" : "", l.undone ? "undone" : ""].join(" ")}>
+                {s}
+              </li>
+            )),
+          )}
+        </ol>
+      ) : (
+        b.summary.map((s, i) => <span key={i}>{s}</span>)
+      )}
+      {b.folded && (
+        <button className="log-more" aria-expanded={open} title={open ? "收起" : "展开这一步的过程和数值"} onClick={onToggle}>
+          {open ? "收起" : "明细"}
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** 日志和聊天按时间排在一起，聊天行带昵称。日志按批次折叠：默认只看结果，点开看每一步和数值。 */
 function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void }) {
   const endRef = useRef<HTMLLIElement>(null);
   const [text, setText] = useState("");
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const toggle = (key: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (!n.delete(key)) n.add(key);
+      return n;
+    });
   const items = useMemo(
     () =>
       [
-        // 剧本动作和触发它的操作共用一个 seq（同一批），所以 key 要带上位置。
-        ...view.log.map((l, i) => ({ at: Date.parse(l.at), node: <li key={`l${l.seq}-${i}`} className={[l.seat ?? "", l.undone ? "undone" : ""].join(" ")}>{l.text}</li> })),
+        ...logBatches(view.log).map((b) => ({ at: b.at, node: <LogBatchItem key={`l${b.key}`} batch={b} open={open.has(b.key)} onToggle={() => toggle(b.key)} /> })),
         ...view.chat.map((c, i) => ({
           at: Date.parse(c.at),
           node: (
@@ -2703,12 +2739,13 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
           ),
         })),
       ].sort((a, b) => a.at - b.at),
-    [view.log, view.chat],
+    [view.log, view.chat, open],
   );
   // 新版浏览器的 scrollIntoView 会返回 Promise，不能直接当 effect 的返回值。
+  // 按日志行数滚：同一批里追加的行（攻击选完涌动出结果）也要滚到底；展开、收起不滚。
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [items.length]);
+  }, [view.log.length, view.chat.length]);
   return (
     <div className="log-box">
       <ol className="log">

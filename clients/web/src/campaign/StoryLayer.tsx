@@ -79,6 +79,13 @@ export function StoryLayer({
     if (!fresh.length) knownObjectives.current = new Set(objectiveIds.split("\n"));
   }, [fresh.length, objectiveIds]);
   const newObjectives = fresh.length ? (story?.objectives ?? []).filter((o) => !knownObjectives.current.has(o.id)) : [];
+  // 触发原因（#260）：服务器在同一批日志里写「原因，触发剧情「名字」。」，通讯头上照着说这条是怎么来的。
+  const reasons: Record<string, string> = {};
+  for (const e of fresh) {
+    const line = view.log.find((l) => l.seq === e.seq && l.text.includes(`触发剧情「${storyZh(e.title)}」`));
+    const reason = line?.text.match(/^(.+?)，触发剧情「/)?.[1];
+    if (reason) reasons[e.id] = reason;
+  }
   const markRead = () => {
     localStorage.setItem(seenKey, String(maxSeq));
     setSeen(maxSeq);
@@ -175,6 +182,7 @@ export function StoryLayer({
           settled={settled}
           lines={lines}
           notes={preview?.notes}
+          calculations={preview?.calculations}
           campaignHref={view.campaignId ? `#/campaign/${encodeURIComponent(view.campaignId)}` : undefined}
           onSettle={onSettle}
           onClose={() => setEndOpen(false)}
@@ -183,7 +191,7 @@ export function StoryLayer({
           onConfirm={preview && !needsPick && seat !== null ? onConfirm : undefined}
         />
       )}
-      {!brief && fresh.length > 0 && <StoryComm events={fresh} objectives={newObjectives} book={book} seat={seat} round={view.round} onDone={markRead} />}
+      {!brief && fresh.length > 0 && <StoryComm events={fresh} objectives={newObjectives} book={book} seat={seat} round={view.round} reasons={reasons} onDone={markRead} />}
       {banner && !veil && <RoundBanner key={banner.round} book={book} seat={seat} round={banner.round} threat={banner.threat} onDone={() => setBanner(null)} />}
     </>
   );

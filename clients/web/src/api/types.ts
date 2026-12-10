@@ -323,9 +323,12 @@ export type Roll = {
     hit: boolean | null;
   } | null;
   test?: RollTest | null;
+  /** 自动攻击的中文结算明细，一句一行（#259）。没结算完是按当前骰面的估算，结算完最后一行是主目标实际受到的伤害。 */
+  attackDetails?: string[] | null;
   applied: boolean;
 };
-export type LogEntry = { seq: number; at: string; seat: Seat | null; text: string; undone: boolean };
+/** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
+export type LogEntry = { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean };
 export type ChatEntry = { at: string; seat: Seat | null; nickname: string; text: string };
 
 export type TableView = {
@@ -394,6 +397,8 @@ export type CampaignTask = {
   /** 按故事书打的任务才有。 */
   missionId?: string;
   winner?: Seat | null;
+  /** 结算时的奖励预览（#263）：notes 是要玩家定的事，calculations 是奖励怎么算的。旧记录没有。 */
+  rewardPreview?: { notes?: string[] | null; calculations?: { text: string }[] | null } | null;
 };
 export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string };
 /** story：按故事书走的战役进程，只发给绑定了座位的参与者；自由战役没有。 */

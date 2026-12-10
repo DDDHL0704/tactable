@@ -21,6 +21,7 @@ import {
   type MissionScript,
   type Objective,
   type PendingEvent,
+  type RewardCalculation,
   type StoryEvent,
   type Storybook,
   type StoryState,
@@ -198,7 +199,16 @@ export function RoundBanner(props: { book?: Storybook | null; seat: Seat | null;
  * 剧情通讯：从地图右上角弹出，不挡战场中间。一次触发可能连着几条，逐条读。
  * 剧情文字下面列出平台这次自动做了什么；这一批新公布的目标放在最后一条下面。
  */
-export function StoryComm(props: { events: StoryEvent[]; objectives?: Objective[]; book?: Storybook | null; seat: Seat | null; round: number; onDone: () => void }) {
+/** reasons：按事件编号给出的触发原因（#260，取自同一批日志），没有就只写回合。 */
+export function StoryComm(props: {
+  events: StoryEvent[];
+  objectives?: Objective[];
+  book?: Storybook | null;
+  seat: Seat | null;
+  round: number;
+  reasons?: Record<string, string>;
+  onDone: () => void;
+}) {
   const { events, book, seat, round, onDone } = props;
   const [i, setI] = useState(0);
   useEsc(onDone);
@@ -216,7 +226,9 @@ export function StoryComm(props: { events: StoryEvent[]; objectives?: Objective[
           <b />
           <b />
         </i>
-        <span>第 {round} 回合</span>
+        {/* 回合开始、结束这类原因本身带回合，不再重复写。 */}
+        {!props.reasons?.[e.id]?.startsWith("第 ") && <span>第 {round} 回合</span>}
+        {props.reasons?.[e.id] && <span>{props.reasons[e.id]}</span>}
         {events.length > 1 && (
           <span className="comm-count">
             {i + 1} / {events.length}
@@ -246,6 +258,21 @@ export function StoryComm(props: { events: StoryEvent[]; objectives?: Objective[
         </button>
       </footer>
     </aside>
+  );
+}
+
+/** 奖励怎么算的（#263）：默认收成一行，点开逐条列出。结局页、结算弹窗共用。 */
+export function RewardMath({ items, className }: { items?: RewardCalculation[] | null; className?: string }) {
+  if (!items?.length) return null;
+  return (
+    <details className={`reward-math ${className ?? ""}`}>
+      <summary>奖励怎么算的</summary>
+      <ul>
+        {items.map((c, i) => (
+          <li key={i}>{c.text}</li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -363,6 +390,8 @@ export function MissionEnd(props: {
   settled?: boolean;
   lines?: RewardLines | null;
   notes?: string[] | null;
+  /** 奖励怎么算的（#263），默认收着。 */
+  calculations?: RewardCalculation[] | null;
   /** 打开结算弹窗：要手选英雄（手动结束的任务）或想改预填时用。 */
   onSettle: () => void;
   onClose: () => void;
@@ -374,7 +403,7 @@ export function MissionEnd(props: {
   /** 服务器自动结束、去向都定了：直接按最新预填结算，不再开弹窗。返回错误文字，成功返回 null。 */
   onConfirm?: () => Promise<string | null>;
 }) {
-  const { result, book, scenario, seat, settled, lines, notes, onSettle, onClose, campaignHref, choice, grants, onConfirm } = props;
+  const { result, book, scenario, seat, settled, lines, notes, calculations, onSettle, onClose, campaignHref, choice, grants, onConfirm } = props;
   // 结算后桌面只读：点一下先变成确认问句，再点一次才交。
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -432,6 +461,7 @@ export function MissionEnd(props: {
             ))}
           </section>
         )}
+        <RewardMath items={calculations} className="me-calc" />
         {!settled && choice}
         {grants}
         {result.after && <Paras className="me-text me-after" text={storyZh(result.after)} />}

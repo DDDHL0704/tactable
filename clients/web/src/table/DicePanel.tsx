@@ -548,6 +548,17 @@ function RollCard(p: {
         </div>
       )}
       {r.applied && r.kind === "attack" && <div className="applied">{r.automatic && r.tally?.hit === false ? "已结算：未命中" : "已结算：伤害已记到目标身上"}</div>}
+      {/* 自动攻击的结算明细（#259），默认收着：没结算完是按当前骰面的估算，结算完是实际结果。 */}
+      {r.attackDetails && r.attackDetails.length > 0 && (
+        <details className="roll-details">
+          <summary>{r.applied ? "结算明细" : "估算明细"}</summary>
+          <ol>
+            {r.attackDetails.map((d, i) => (
+              <li key={i}>{d}</li>
+            ))}
+          </ol>
+        </details>
+      )}
       {adjusting && !locked && (
         <div className="modifiers">
           {(r.kind === "attack" ? (["damage", "surge", "accuracy", "pierce", "block", "evade"] as const) : (["damage", "surge", "accuracy", "block", "evade"] as const)).map((k) => (
