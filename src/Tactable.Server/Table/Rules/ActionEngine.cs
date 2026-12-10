@@ -24,6 +24,11 @@ internal static class ActionEngine
 
     public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input)
     {
+        if (rules.Board.Story?.DeploymentWindowOpen == true
+            && !(rules.Seat == "p1" && (operation is "status.deploy" or "status.deployDone" or "plan.apply"
+                || operation == "group.create" && input.OptionalText("owner") == "p1")))
+            throw new OperationError("请等待指挥官方完成剧本部署");
+
         var kind = ActionType(operation, input);
         if (kind is null)
             return null;

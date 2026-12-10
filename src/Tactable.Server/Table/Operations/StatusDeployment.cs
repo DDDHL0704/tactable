@@ -38,8 +38,9 @@ internal sealed partial class BoardActions
     private string DeployInStatus(StatusDeploymentOrder order, bool finish)
     {
         var reinforce = order.Reinforce;
-        if (room.Mode != "campaign" || board.Phase != BoardState.StatusPhase)
-            throw new OperationError("只能在战役的状态阶段部署或增援");
+        var storyWindow = board.Story?.DeploymentWindowOpen == true;
+        if (room.Mode != "campaign" || (storyWindow ? reinforce : board.Phase != BoardState.StatusPhase))
+            throw new OperationError(reinforce ? "只能在战役的常规状态阶段增援" : "当前没有可用的部署窗口");
         if (seat != "p1")
             throw new OperationError("仅指挥官方可以部署或增援");
 
@@ -172,7 +173,7 @@ internal sealed partial class BoardActions
 
 internal static class StatusDeployment
 {
-    public static StatusDeploymentView View(RoomState room, Func<StatusDeploymentOrder, bool> canComplete)
+    public static StatusDeploymentView View(RoomState room, Func<StatusDeploymentOrder, bool>? canComplete = null)
     {
         if (room.PendingBatch is not null)
             return new([], []);
@@ -184,9 +185,11 @@ internal static class StatusDeployment
         {
             var (canDeploy, canReinforce) = Options(room.Board, room.Package, group, units[group.UnitDefId],
                 figures[group.Id].ToArray());
-            if (canDeploy && canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: false)))
+            // 剧本窗口可手选落点，常规状态阶段的候选对应默认落点的请求。
+            if (canDeploy && (canComplete is null || canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: false))))
                 deployable.Add(group.Id);
-            if (canReinforce && canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: true)))
+            if (canReinforce && room.Board.Story?.DeploymentWindowOpen != true
+                && (canComplete is null || canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: true))))
                 reinforceable.Add(group.Id);
         }
         return new(deployable.ToArray(), reinforceable.ToArray());

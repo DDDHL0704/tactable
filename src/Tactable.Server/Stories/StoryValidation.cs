@@ -358,6 +358,7 @@ internal static class StoryValidation
         private bool ValidAction(StoryAction action, IEnumerable<StoryMapStage> allowedStages) => action.Type switch
         {
             "deploy" => ValidDeploy(action, allowedStages),
+            "deploy.openWindow" => true,
             "region.setActive" => action.Active is not null
                 && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
             "token.place" => Has(tokenDefs, action.DefId) && action.X is { } x && action.Y is { } y
@@ -414,6 +415,7 @@ internal static class StoryValidation
         private void ValidateChoices()
         {
             var definitions = script.Events.ToDictionary(item => item.Id);
+            var options = new HashSet<string>();
             foreach (var item in script.Events)
             {
                 if (item.Choice is not { } choice)
@@ -425,8 +427,12 @@ internal static class StoryValidation
                         && option.Mode == "manual" && option.Actions is not [{ Type: "map.switch" }, ..]),
                     $"场景 {scenario.Id} 的事件 {item.Id} 的待选须指定座位和有效的手动事件，且不能要求换图落点");
                 choiceEvents.Add(item.Id);
-                choiceEvents.UnionWith(choice.Options!);
+                options.UnionWith(choice.Options!);
             }
+            choiceEvents.UnionWith(options);
+            foreach (var item in script.Events.Where(item => item.MaxUses.HasValue))
+                Require(item.MaxUses > 0 && options.Contains(item.Id),
+                    $"场景 {scenario.Id} 的事件 {item.Id} 的 maxUses 只能用于待选项，且必须是正整数");
         }
 
         private void CheckEventCycles()

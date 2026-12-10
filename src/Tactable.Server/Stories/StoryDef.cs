@@ -97,6 +97,8 @@ public sealed record StoryEventDef(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryChoiceDef? Choice { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxUses { get; init; }
 }
 public sealed record StoryChoiceDef(string Seat, string[] Options);
 public sealed record StoryResultDef(string Id, StoryCondition When, string? Mode, string? Winner, StoryText Story, Reward[]? Rewards);

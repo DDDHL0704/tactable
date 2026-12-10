@@ -18,7 +18,7 @@ internal sealed partial class StoryEngine
     private void OfferStoryChoice(StoryEventDef parent, StoryChoiceDef choice, string? timing)
     {
         var options = choice.Options.Select(id => script.Events.Single(item => item.Id == id))
-            .Where(item => CanRun(item) && Matches(item.When, timing, manual: true))
+            .Where(item => CanUseChoiceOption(item) && Matches(item.When, timing, manual: true))
             .Select(item => new ChoiceOptionView(item.Id, ContentName.Display(item.Name, item.NameZh))).ToArray();
         if (options.Length == 0)
             return;
@@ -43,10 +43,19 @@ internal sealed partial class StoryEngine
         interactionSeat = continuation.InteractionSeat;
 
         // 批次已校验选择者、版本和可用选项。按提出待选时的时点继续检查剧情。
-        RunEvent(script.Events.Single(item => item.Id == option), timing: continuation.Timing);
+        var item = script.Events.Single(item => item.Id == option);
+        if (!CanUseChoiceOption(item))
+            throw new OperationError("该剧情选项已不可用");
+        if (item.MaxUses.HasValue)
+            state.ChoiceUses[option] = state.ChoiceUses.GetValueOrDefault(option) + 1;
+        RunEvent(item, timing: continuation.Timing);
         if (continuation.Timing is { } timing)
             RunStoryTiming(timing);
         else
             Check();
     }
+
+    private bool CanUseChoiceOption(StoryEventDef item) =>
+        (item.MaxUses is not { } limit || state.ChoiceUses.GetValueOrDefault(item.Id) < limit)
+        && CanRun(item, item.MaxUses.HasValue ? "eachMatch" : "once");
 }

@@ -10,6 +10,7 @@ internal sealed partial class StoryEngine
     {
         "map.switch" => SwitchMap(action, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
+        "deploy.openWindow" => OpenDeploymentWindow(),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
         "object.set" => SetObject(action),
@@ -59,6 +60,20 @@ internal sealed partial class StoryEngine
                 zone.Cards[index] = card with { FaceUp = true, Disabled = false };
         }
         return new("heroCards.release", $"取回{zone.Name}的暂扣卡牌");
+    }
+
+    private StoryLog OpenDeploymentWindow()
+    {
+        state.DeploymentWindowOpen = true;
+        return new("deploy.openWindow", "指挥官方可以花费威胁部署");
+    }
+
+    public string CloseDeploymentWindow()
+    {
+        if (!state.DeploymentWindowOpen)
+            throw new OperationError("当前没有剧本部署窗口");
+        state.DeploymentWindowOpen = false;
+        return "完成剧本部署";
     }
 
     private StoryLog Deploy(string reference, string? regionId = null, int[][]? cells = null)

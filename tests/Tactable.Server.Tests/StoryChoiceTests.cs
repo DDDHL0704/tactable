@@ -115,10 +115,73 @@ public sealed class StoryChoiceTests
         Assert.Contains(inspected.Story!.Events, item => item.Id == "inspect");
     }
 
-    private static object Resolve(TableView view) => new
+    [Fact]
+    public async Task ChoiceLimitsSurviveRestartAndUndoRestoresAUse()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        var officerId = Guid.NewGuid().ToString();
+        string room;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var script = package["scenarios"]![0]!["script"]!;
+            script["events"] = JsonNode.Parse("""
+                [
+                  {"id":"defense","name":"仓库防守","repeat":"eachMatch","when":{"type":"round","timing":"end"},
+                    "choice":{"seat":"p1","options":["inspect","reinforce"]}},
+                  {"id":"inspect","name":"检查补给箱","mode":"manual","maxUses":1,"when":{"type":"manual"},"hint":{"text":"检查"}},
+                  {"id":"reinforce","name":"加强补给箱","mode":"manual","maxUses":2,"when":{"type":"manual"},"hint":{"text":"加强"}}
+                ]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+            room = await StoryEngineTests.Start(http, heroId, token);
+            await using var hero = new TableSession(app, heroId);
+            await using var officer = new TableSession(app, officerId);
+            await hero.Connect(room, "运输队", token);
+            await officer.Join(room, "守卫", "p1", token);
+            var first = await RoundEnd(hero, officer, token);
+            Assert.Equal(new[] { "inspect", "reinforce" }, first.Action.Choice!.Options!.Select(option => option.Id));
+            await officer.Apply(Resolve(first, "inspect"), token);
+            var second = await RoundEnd(hero, officer, token);
+            Assert.Equal("reinforce", Assert.Single(second.Action.Choice!.Options!).Id);
+            await officer.Apply(Resolve(second, "reinforce"), token);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var rejoinedHero = new TableSession(restarted, heroId);
+        await using var rejoined = new TableSession(restarted, officerId);
+        await rejoinedHero.Connect(room, "运输队", token);
+        await rejoined.Connect(room, "守卫", token);
+        var third = await RoundEnd(rejoinedHero, rejoined, token);
+        Assert.Equal("reinforce", Assert.Single(third.Action.Choice!.Options!).Id);
+        await rejoined.Apply(Resolve(third, "reinforce"), token);
+
+        await rejoined.Apply(new { type = "undo" }, token);
+        var retried = await rejoined.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal("reinforce", Assert.Single(retried.Action.Choice!.Options!).Id);
+        await rejoined.Apply(Resolve(retried, "reinforce"), token);
+        var fourth = await RoundEnd(rejoinedHero, rejoined, token);
+        Assert.Equal(5, fourth.Round);
+        Assert.Null(fourth.Action.Choice);
+        Assert.Single(fourth.Story!.Events, item => item.Id == "inspect");
+        Assert.Equal(2, fourth.Story.Events.Count(item => item.Id == "reinforce"));
+    }
+
+    private static async Task<TableView> RoundEnd(TableSession hero, TableSession officer, CancellationToken token)
+    {
+        await hero.Apply(new { type = "round.end" }, token);
+        return await officer.Apply(new { type = "round.statusDone" }, token);
+    }
+
+    private static object Resolve(TableView view, string optionId = "lock") => new
     {
         type = "choice.resolve", choiceId = view.Action.Choice!.Id, seq = view.Seq,
-        optionId = "lock", requestId = $"lock-{view.Seq}"
+        optionId, requestId = $"{optionId}-{view.Seq}"
     };
 
     private static async Task Import(HttpClient http, string timing)
