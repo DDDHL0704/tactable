@@ -536,6 +536,34 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void HoldingSpecificCardDefinitionsDoesNotHoldTheRestOfTheirDeck()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("hold", new("token", "controls"), new("p2", null, null, true, null), null, null));
+        var scene = Assert.Single(room.Package.Scenarios);
+        var hold = new StoryEventDef("hold", "暂扣起始武器", null, new("manual"), null, "manual", null, null, null,
+            [new("heroCards.hold") { CardDefIds = ["tool-a"] }]);
+        scene = scene with { Script = scene.Script! with { Events = [hold] } };
+        var tool = Assert.Single(room.Package.Cards);
+        room = room with
+        {
+            Package = room.Package with
+            {
+                Scenarios = [scene],
+                Cards = [tool with { Id = "tool-a" }, tool with { Id = "tool-b" }]
+            }
+        };
+        var board = room.Board;
+        var hero = board.Figures[0];
+        board.Story!.HeroIdsByGroup[hero.GroupId] = "mechanic";
+        board.Zones.Add(new("p2-hero-mechanic", "p2", "play", "技师", "all",
+            [new("tool-a", "tool-a", true, true), new("tool-b", "tool-b", true, true)]));
+        new StoryEngine(room, board, 1).Trigger("hold", default);
+        Assert.True(board.Zones[^1].Cards[0].Disabled);
+        Assert.False(board.Zones[^1].Cards[1].Disabled);
+    }
+
+    [Fact]
     public void FigureDeliveryTransfersOneMarkerFromTheActorAndConsumesItFromTheRecipient()
     {
         var room = WithMissionRules(NewRoom(surge: 1),

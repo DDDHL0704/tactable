@@ -876,7 +876,7 @@ type StoryResultDef = {
 | `figure.replace` | `groupRef, sourceGroupRef?`。用目标单棋子部署组替换在场的单棋子剧情组。省略来源时取本次互动的发起者。已在场的目标留在原位，待部署的目标使用来源落点。来源组离场，携带的标记交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
 | `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
 | `group.setActivated` | `groupRef, activated`。 |
-| `heroCards.hold` | `decks: string[]`。将各英雄个人区内、来自指定牌堆的可用正面牌翻至暗面并停用。 |
+| `heroCards.hold` | `decks?: string[]`、`cardDefIds?: string[]`（至少填一项）。将各英雄个人区内、来自指定牌堆或指定定义 ID 的可用正面牌翻至暗面并停用，可同时填写两者。 |
 | `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。 |
 | `objective.set`、`objective.remove` | 增改用 `objective`，移除用 `objectiveId`。 |
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
