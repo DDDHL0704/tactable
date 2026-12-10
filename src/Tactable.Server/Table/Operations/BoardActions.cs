@@ -273,10 +273,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var token = board.Tokens[index];
         if (verb == "移除")
         {
-            board.Tokens.RemoveAt(index);
-            board.Interaction.Carriers.Remove(token.Id);
-            board.Interaction.RetainedSuccesses.Remove(token.Id);
-            board.Interaction.PassedChecks.Remove(token.Id);
+            RemoveBoardToken(token);
             verb = TokenRemovalVerb(input.OptionalText("reason"));
         }
         else if (verb == "翻面")
@@ -289,6 +286,14 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         }
 
         return $"{verb}标记物 {token.Label}";
+    }
+
+    internal void RemoveBoardToken(TokenView token)
+    {
+        board.Tokens.Remove(token);
+        board.Interaction.Carriers.Remove(token.Id);
+        board.Interaction.RetainedSuccesses.Remove(token.Id);
+        board.Interaction.PassedChecks.Remove(token.Id);
     }
 
     internal static string TokenRemovalVerb(string? reason) => reason switch

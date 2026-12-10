@@ -1,6 +1,7 @@
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
@@ -82,6 +83,43 @@ internal sealed partial class BoardActions
     private static int NewDamage(int previous, int delta) => checked((int)Math.Max(0, previous + (long)delta));
     private static string TokenLabel(TokenView token) => token.FaceUp ? token.Label : "暗面标记";
 
+    private int ApplyObjectAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
+        string source, string? audience)
+    {
+        if (damage <= 0)
+            return 0;
+
+        // 同次攻击可以多次列出同一个爆破目标。已移除的物件直接跳过。
+        var token = target.Kind == "token" ? board.Tokens.Find(item => item.Id == target.Id) : null;
+        var state = target.Kind == "door" ? board.DoorObjects.GetValueOrDefault(target.Id) : null;
+        if ((token?.Health ?? state?.Health) is not { } health)
+            return 0;
+        var door = state is null ? null : DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id);
+        var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
+        var total = (token?.Damage ?? state?.Damage ?? 0) + (long)damage;
+
+        rules.Log("attack.damage", $"{label} 受到 {damage} 点{source}伤害", audience);
+        if (total < health)
+        {
+            ChangeDamage(token, door, state, damage);
+        }
+        else if (token is not null)
+        {
+            if (rules.Story is { } story)
+                story.RemoveStoryToken(token, "destroyed", seat);
+            else
+                RemoveBoardToken(token);
+            rules.Log("token.remove", $"摧毁标记物 {label}", audience);
+        }
+        else
+        {
+            RemoveDoor(door!);
+            rules.Story?.Opened(door!.Id);
+            rules.Log("door.destroy", $"摧毁{label}", audience);
+        }
+        return damage;
+    }
+
     private string DestroyDoor()
     {
         var target = AttackTarget.Read(input);
@@ -89,9 +127,14 @@ internal sealed partial class BoardActions
             throw new OperationError("摧毁门需要指定门");
         var (_, door, _) = RequireObject(target);
         var label = DoorLabel.For(board.Map, door!);
-        board.Map = board.Map with { Edges = board.Map.Edges.Where(edge => !door!.EdgeIds.Contains(edge.Id)).ToArray() };
-        board.DoorObjects.Remove(target.Id);
+        RemoveDoor(door!);
         return $"摧毁{label}";
+    }
+
+    private void RemoveDoor(StoryDoor door)
+    {
+        board.Map = board.Map with { Edges = board.Map.Edges.Where(edge => !door.EdgeIds.Contains(edge.Id)).ToArray() };
+        board.DoorObjects.Remove(door.Id);
     }
 
     private static bool Occupies(FigureView figure, Cell cell) => !figure.Defeated && figure.X is { } x && figure.Y is { } y

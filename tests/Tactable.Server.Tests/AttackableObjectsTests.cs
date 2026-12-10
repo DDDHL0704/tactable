@@ -43,7 +43,7 @@ public sealed class AttackableObjectsTests
     }
 
     [Fact]
-    public async Task LockedDoorTakesDamageAndOnlyExplicitDestructionOpensIt()
+    public async Task LethalAttackAutomaticallyDestroysAndOpensDoor()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -80,28 +80,71 @@ public sealed class AttackableObjectsTests
         Assert.Equal("门已锁", (await hero.Do(new { type = "door.toggle", edgeId = "v:6,4" }, token)).Error);
         view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
         var attackerFigureId = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1").Id;
-        await hero.Apply(new { type = "figure.move", figureId = attackerFigureId, x = 5, y = 4 }, token);
+        view = await hero.Apply(new { type = "figure.move", figureId = attackerFigureId, x = 5, y = 4 }, token);
 
         var target = new { kind = "door", id = "north" };
         view = await hero.Apply(new { type = "attack.roll", attackerFigureId, target,
             attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
         var roll = Assert.Single(view.Rolls);
+        Assert.Equal(3, roll.Tally!.NetDamage);
         Assert.Equal("north", roll.Target!.Id);
         Assert.Null(roll.TargetFigureId);
         var rollId = roll.Id;
         view = await hero.Apply(new { type = "attack.apply", rollId }, token);
-        Assert.Equal(3, Assert.Single(view.Story!.Doors).Damage);
-        Assert.False(view.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
-        Assert.Equal("breach", Assert.Single(view.Story.Events).Id);
+        Assert.Null(Assert.Single(view.Story!.Doors).Health);
+        Assert.DoesNotContain(view.Map.Edges, edge => edge.Id == "v:6,4");
+        Assert.Equal(new[] { "open", "removed" }, view.Story.Events.Select(item => item.Id));
         Assert.Contains(view.Log, entry => entry.Seq == view.Seq && entry.Text.Contains("北门"));
 
-        view = await hero.Apply(new { type = "door.destroy", target }, token);
-        Assert.DoesNotContain(view.Map.Edges, edge => edge.Id == "v:6,4");
-        Assert.Equal(new[] { "breach", "open", "removed" }, view.Story!.Events.Select(item => item.Id));
         view = await hero.Apply(new { type = "undo" }, token);
         Assert.Contains(view.Map.Edges, edge => edge.Id == "v:6,4" && !edge.Open);
-        Assert.Equal(3, Assert.Single(view.Story!.Doors).Damage);
-        Assert.Equal("breach", Assert.Single(view.Story.Events).Id);
+        Assert.Equal(0, Assert.Single(view.Story!.Doors).Damage);
+        Assert.Empty(view.Story.Events);
+    }
+
+    [Fact]
+    public async Task LethalAttackAutomaticallyRemovesTokenAsDestroyed()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var targetSetup = scenario["tokens"]!.AsArray()[1]!;
+        scenario["tokens"]!.AsArray()[0]!["ref"] = null;
+        targetSetup["ref"] = "crate";
+        targetSetup["faceUp"] = true;
+        targetSetup["attackable"] = JsonNode.Parse("""{"health":2}""");
+        scenario["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"destroyed","name":"标记物摧毁","when":{"type":"token","refs":["crate"],"state":"removed","reason":"destroyed"}}]
+            """);
+        var die = package["dice"]!.AsArray().First(die => (string?)die!["id"] == "strike")!;
+        foreach (var face in die["faces"]!.AsArray())
+        {
+            face!["damage"] = 3;
+            face["accuracy"] = 8;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "英雄", token);
+        view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var attackerFigureId = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1").Id;
+        await hero.Apply(new { type = "figure.move", figureId = attackerFigureId, x = 5, y = 4 }, token);
+        var crate = view.Tokens.Single(item => item.DefId == "crate" && item.Health == 2);
+
+        view = await hero.Apply(new { type = "attack.roll", attackerFigureId,
+            target = new { kind = "token", id = crate.Id }, attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+        view = await hero.Apply(new { type = "attack.apply", rollId = Assert.Single(view.Rolls).Id }, token);
+
+        Assert.DoesNotContain(view.Tokens, item => item.Id == crate.Id);
+        Assert.Equal("destroyed", Assert.Single(view.Story!.Events).Id);
+        view = await hero.Apply(new { type = "undo" }, token);
+        Assert.Contains(view.Tokens, item => item.Id == crate.Id);
+        Assert.Empty(view.Story!.Events);
     }
 
     [Fact]

@@ -86,7 +86,7 @@ internal sealed partial class StoryEngine
     };
 
     private readonly Dictionary<string, int> firstOpenCounts = [];
-    private void Opened(string id)
+    internal void Opened(string id)
     {
         opened.Add(id);
         if (state.OpenedDoors.Add(id))

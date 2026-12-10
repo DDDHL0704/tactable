@@ -172,7 +172,11 @@ internal sealed partial class BoardActions
             if ((token?.AttackRules ?? state?.AttackRules)?.AttackerSeats is { } attackers
                 && !attackers.Contains(board.Figures.Find(figure => figure.Id == roll.AttackerFigureId)?.Owner))
                 throw new OperationError(ObjectAttackerBlocked);
-            label = ChangeDamage(token, door, state, damage);
+            label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
+            if (rules is null)
+                ChangeDamage(token, door, state, damage);
+            else
+                ApplyObjectAttackDamage(rules, target, damage, "攻击", roll.TargetAudience);
         }
 
         board.Rolls[index] = roll with { Applied = true };

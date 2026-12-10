@@ -187,14 +187,7 @@ internal sealed partial class BoardActions
     {
         audience = StoryVisibility.Intersect(audience, AttackAudience(CurrentAttack.AttackerId, target));
         if (target.Kind != "figure")
-        {
-            if (target.Kind == "token" && !board.Tokens.Any(token => token.Id == target.Id))
-                return 0;
-            var (token, door, state) = RequireObject(target);
-            var label = ChangeDamage(token, door, state, damage);
-            rules.Log("attack.damage", $"{label} 受到 {damage} 点{source}伤害", audience);
-            return damage;
-        }
+            return ApplyObjectAttackDamage(rules, target, damage, source, audience);
 
         if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
             return 0;
