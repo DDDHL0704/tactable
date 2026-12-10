@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
@@ -19,7 +20,8 @@ internal sealed record RuleBatch(string Id)
     public List<QueuedRuleHook> Queue { get; init; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
     public StatusDeploymentOrder? PendingDeployment { get; set; }
-    public RuleTrigger? AfterAttackAction { get; set; }
+    [JsonPropertyName("afterAttackAction")]
+    public RuleTrigger? DeferredAfterAction { get; set; }
     public List<EffectOutput> EffectOutputs { get; init; } = [];
     public HashSet<string> PendingDefeats { get; init; } = [];
     public bool RoundEndPending { get; set; }
