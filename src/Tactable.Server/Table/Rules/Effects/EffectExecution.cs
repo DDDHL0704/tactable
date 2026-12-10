@@ -201,6 +201,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (Definition.Limits is not null)
             Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
         rules.Log("effect.execute", Definition.LogZh ?? $"结算 {Source.Label} 的效果", Audience);
+        // 本效果先重掷，再让下一效果判断剩余骰子并询问费用。
+        if (state.Trigger.Timing == RuleTiming.AttackRoll)
+            BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);
     }
 
     private JsonElement Arg(string key) => Step.Operation.Arguments?.GetValueOrDefault(key) ?? default;
@@ -238,6 +241,14 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         };
         if (dicePool is not null)
             return JsonSerializer.SerializeToElement(PreviewAttackDicePool(dicePool).Length);
+        var rerollPool = key switch
+        {
+            "attack.rerollable.attack" when state.Trigger.Timing == RuleTiming.AttackRoll => "attack",
+            "attack.rerollable.defense" when state.Trigger.Timing == RuleTiming.AttackRoll => "defense",
+            _ => null
+        };
+        if (rerollPool is not null)
+            return JsonSerializer.SerializeToElement(BoardActions.CountRerollableDice(rules, state.Window.AttackId, rerollPool));
         var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));
         return tracker is null ? default : JsonSerializer.SerializeToElement(tracker.Value);
     }
