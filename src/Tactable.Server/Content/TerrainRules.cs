@@ -1,0 +1,54 @@
+using System.Text.Json.Serialization;
+
+namespace Tactable.Server.Content;
+
+public record TerrainScope
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Seat { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? UnitDefIds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TrackerId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MinValue { get; init; }
+}
+
+public sealed record TerrainOverride(int[][] Cells, string Terrain) : TerrainScope
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MovementOnly { get; init; }
+}
+
+public sealed record EdgePassage : TerrainScope
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Adjacent { get; init; }
+}
+
+internal static partial class PackageValidation
+{
+    private static void ValidateGeometry(MapDef map, string label)
+    {
+        Require((map.TerrainOverrides ?? []).All(rule =>
+                rule is { Terrain: "." or "~" or "x" or "#", Cells.Length: > 0 }
+                && ValidTerrainScope(rule)
+                && rule.Cells.All(cell => cell is { Length: 2 } && IsPlayableCell(map, cell[0], cell[1])))
+            && map.Edges.All(edge => (edge.PassThrough ?? []).All(rule => rule is not null && ValidTerrainScope(rule))),
+            $"{label} 的地形覆盖或通行例外无效");
+    }
+
+    private static bool ValidTerrainScope(TerrainScope rule) =>
+        rule.Seat is null or "p1" or "p2"
+        && (rule.UnitDefIds is null || rule.UnitDefIds.Length > 0 && rule.UnitDefIds.All(id => !string.IsNullOrWhiteSpace(id)))
+        && (rule.TrackerId is null ? rule.MinValue is null : !string.IsNullOrWhiteSpace(rule.TrackerId) && rule.MinValue.HasValue);
+
+    private static void ValidateGeometryUnits(MapDef map, HashSet<string> units) =>
+        Require((map.TerrainOverrides ?? []).Cast<TerrainScope>()
+            .Concat(map.Edges.SelectMany(edge => edge.PassThrough ?? []))
+            .All(rule => rule.UnitDefIds?.All(units.Contains) != false),
+            $"地图 {map.Id} 的地形规则引用了不存在的单位");
+}

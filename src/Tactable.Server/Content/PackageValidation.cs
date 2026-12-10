@@ -43,11 +43,12 @@ internal static partial class PackageValidation
         var dice = Ids(package.Dice, die => die.Id);
         var conditions = Ids(package.Conditions, condition => condition.Id);
         var attackDice = package.Dice.Where(die => die.Pool == "attack").Select(die => die.Id).ToHashSet();
-        Ids(package.Units, unit => unit.Id);
+        var units = Ids(package.Units, unit => unit.Id);
         Ids(package.Cards, card => card.Id);
         Require(package.Cards.All(card => card.Preparation?.HeroMods?.Activation is null or "extra" or "rotatingExtra"),
             "英雄激活标记补偿无效");
         var tokens = Ids(package.Tokens, token => token.Id);
+        Require(package.Tokens.All(token => token.Terrain is null or "~" or "x" or "#"), "标记物地形无效");
         Require(package.Tokens.All(token => token.Kind is null or "crate"), "标记物 kind 无效");
         Require(package.Tokens.All(token => AttackableOptions.Valid(token.Attackable, dice)), "标记物的攻击设置无效");
         Ids(package.Maps, map => map.Id);
@@ -87,7 +88,10 @@ internal static partial class PackageValidation
         }
 
         foreach (var map in package.Maps)
+        {
             ValidateMap(map, $"地图 {map.Id}", dice);
+            ValidateGeometryUnits(map, units);
+        }
 
         var maps = package.Maps.ToDictionary(map => map.Id);
         foreach (var scenario in package.Scenarios)
@@ -108,6 +112,9 @@ internal static partial class PackageValidation
         }
 
         StoryValidation.Validate(package, maps);
+        foreach (var scenario in package.Scenarios)
+            foreach (var stage in scenario.Script?.MapStages ?? [])
+                ValidateGeometryUnits(stage.Map, units);
         EffectValidation.Validate(package, dice);
     }
 
@@ -122,6 +129,7 @@ internal static partial class PackageValidation
             $"{label} 的贴图宽和高必须大于 0，旋转只支持 0、90、180、270 度");
         Ids(map.Edges, edge => edge.Id);
         Require(map.Edges.All(edge => ValidEdge(edge, map, dice)), $"{label} 的边无效");
+        ValidateGeometry(map, label);
     }
 
     internal static HashSet<string> Ids<T>(T[] items, Func<T, string> getId)
