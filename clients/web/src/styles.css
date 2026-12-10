@@ -4185,6 +4185,11 @@ button:disabled .deploy-cost {
   background: var(--panel-2);
   border-color: var(--line-2);
 }
+.choice-map {
+  align-self: center;
+  font-size: 14px;
+  color: var(--text-2);
+}
 .choice-options button:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--panel-2);
