@@ -16,6 +16,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public HashSet<string> OpenedDoors { get; init; } = [];
     public Dictionary<string, StoryTokenRemoval> RemovedTokens { get; init; } = [];
     public Dictionary<string, int> LastTriggered { get; init; } = [];
+    public Dictionary<string, int> ChoiceUses { get; init; } = [];
     public HashSet<string> Skipped { get; init; } = [];
     public HashSet<string> Queued { get; init; } = [];
     public HashSet<string> Matched { get; set; } = [];

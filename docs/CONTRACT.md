@@ -748,6 +748,7 @@ type StoryEventDef = StoryName & {
   hint?: StoryText;
   actions?: StoryAction[];
   choice?: {seat: Seat; options: string[]};
+  maxUses?: number;
 };
 type StoryResultDef = {
   id: string;
@@ -764,6 +765,8 @@ type StoryResultDef = {
 必须当场选择的剧情在自动事件上写 `choice`。事件执行自身动作后，服务器按 `options` 的顺序列出当前时点满足条件的手动事件。至少有一项时暂停本批次。`action.choice` 使用 `kind: "story.event"`，指定座位看到事件名和选项，其他连接看到 `action.waitingFor`。用 `choice.resolve` 提交其中一项，只有选中的事件执行，随后在同一时点续跑。换轮、激活等操作要等待选完成。待选和原批次一起恢复与撤销。
 
 `options` 填同一剧本中的手动事件编号，每项只填一次。选项事件只从 `action.choice` 提交，普通手动事件仍由指挥官方从 `story.pending` 触发。自动触发事件和选项事件均通过本组待选定义调度，`event.run` 只调用其他事件。换图使用原手动换图入口。
+
+选项事件可写正整数 `maxUses`。服务器按任务房间和选项事件编号累计成功选择的次数，用尽的选项从所有待选中消失。全部用尽时直接续跑，只有一项可用时仍由座位确认。填写 `maxUses` 后，省略选项的 `repeat` 时按 `eachMatch` 处理。填写了 `repeat` 时同时遵守该频率。次数随任务保存和撤销。
 
 | 条件 `type` | 字段与判定 |
 |---|---|

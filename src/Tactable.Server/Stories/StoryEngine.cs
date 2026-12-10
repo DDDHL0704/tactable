@@ -442,9 +442,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private HashSet<string> PersistentMatches() => script.Events
         .Where(item => Matches(item.When, null, includeSignals: false)).Select(item => item.Id).ToHashSet();
 
-    private bool CanRun(StoryEventDef item) => !TriggeredThisBatch(item.Id) && !state.Skipped.Contains(item.Id)
-        && (!state.LastTriggered.TryGetValue(item.Id, out var round) || item.Repeat == "eachMatch"
-            || item.Repeat == "perRound" && round != board.Round);
+    private bool CanRun(StoryEventDef item, string defaultRepeat = "once")
+    {
+        var repeat = item.Repeat ?? defaultRepeat;
+        return !TriggeredThisBatch(item.Id) && !state.Skipped.Contains(item.Id)
+            && (!state.LastTriggered.TryGetValue(item.Id, out var round) || repeat == "eachMatch"
+                || repeat == "perRound" && round != board.Round);
+    }
 
     private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null)
     {
