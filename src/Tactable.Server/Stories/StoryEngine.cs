@@ -19,7 +19,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private readonly HashSet<string> opened = [];
     private readonly Dictionary<string, string?> flipped = [];
     private RuleBatchContext? batch;
-    private BoardState? before;
+    private IReadOnlyList<FigureView>? previousFigures;
     private string? interacted;
     private string? interactionSeat;
 
@@ -34,8 +34,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     public void RunStoryTiming(string timing)
     {
         Check(timing);
-        if (timing == RuleTiming.RoundStatus && !IsEnded)
-            batch!.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(board));
+        if (timing == RuleTiming.RoundStatus && !IsEnded && !batch!.IsPaused)
+            batch.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(board));
     }
 
     // 棋子、标记和地图是触发信号的来源。集合可变，保存本钩子之前的引用列表。
@@ -282,7 +282,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         opened.Clear();
         firstOpenCounts.Clear();
         flipped.Clear();
-        before = null;
+        previousFigures = null;
         interacted = null;
         interactionSeat = null;
     }
@@ -295,7 +295,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private void CaptureChanges(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
     {
-        before = previous;
+        previousFigures = previous.Figures;
         if (destroyedDoor is not null)
             Opened(destroyedDoor);
         foreach (var edge in board.Map.Edges.Where(edge => edge.Kind == "door" && edge.Open
@@ -371,7 +371,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     }
 
     public IEnumerable<StoryEventDef> Pending() => script.Events.Where(item =>
-        state.ResultId is null && item.Mode == "manual" && CanRun(item) && (state.Queued.Contains(item.Id) || Matches(item.When, null, manual: true)));
+        state.ResultId is null && item.Mode == "manual" && CanRun(item) && !IsChoiceOption(item.Id)
+        && (state.Queued.Contains(item.Id) || Matches(item.When, null, manual: true)));
 
     public void Trigger(string id, JsonElement mapMoves)
     {
@@ -397,9 +398,10 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private void Check(string? timing = null)
     {
-        while (state.ResultId is null && !CheckResult(timing))
+        while (!IsEnded && batch?.IsPaused != true && !CheckResult(timing))
         {
             var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item)
+                && (item.Choice is null || batch is not null)
                 && Matches(item.When, timing) && (!Matches(item.When, null, includeSignals: false) || !state.Matched.Contains(item.Id)));
             if (match is null)
                 break;
@@ -407,9 +409,12 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             // 保留已有的持续匹配，让同批新满足的其他事件也能依次触发。
             state.Matched.IntersectWith(PersistentMatches());
             RunEvent(match, timing: timing);
+            if (match.Choice is { } choice && !IsEnded)
+                OfferStoryChoice(match, choice, timing);
         }
 
-        state.Matched = PersistentMatches();
+        if (batch?.IsPaused != true)
+            state.Matched = PersistentMatches();
     }
 
     private bool CheckResult(string? timing)

@@ -19,6 +19,8 @@ internal static class StoryBatch
                 (context, trigger) => context.Story?.RunStoryTiming(trigger.Timing));
         }
 
+        hooks.RegisterChoice(StoryEngine.ChoiceKind, (context, option, data) =>
+            context.Story!.ResumeStoryChoice(option, data!.Value));
         Campaigns.CampaignRewards.RegisterChoices(hooks);
     }
 

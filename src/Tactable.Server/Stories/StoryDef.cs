@@ -81,7 +81,12 @@ public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool 
 public sealed record StoryTracker(string Id, string Name, string? NameZh, string? Owner, int Value);
 public sealed record StoryEventDef(
     string Id, string Name, string? NameZh, StoryCondition When, string? Repeat, string? Mode,
-    string? Audience, StoryText? Story, StoryText? Hint, StoryAction[]? Actions);
+    string? Audience, StoryText? Story, StoryText? Hint, StoryAction[]? Actions)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryChoiceDef? Choice { get; init; }
+}
+public sealed record StoryChoiceDef(string Seat, string[] Options);
 public sealed record StoryResultDef(string Id, StoryCondition When, string? Mode, string? Winner, StoryText Story, Reward[]? Rewards);
 
 public sealed record StoryCondition(string Type)
