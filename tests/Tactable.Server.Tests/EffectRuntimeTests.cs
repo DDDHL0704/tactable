@@ -66,7 +66,9 @@ public sealed class EffectRuntimeTests
 
         var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
         Assert.Equal(["任务效果", "红方第一项", "红方第二项", "补给箱已弃置", "蓝方效果"],
-            view.Log.Where(entry => entry.Seq == view.Seq).Skip(1).Select(entry => entry.Text));
+            view.Log.Where(entry => entry.Seq == view.Seq && entry.Text.Contains("生效，")).Select(entry => EffectLogText(entry.Text)));
+        Assert.Contains(view.Log, entry => entry.Text.Contains($"「{ContentName.Display(package.Cards[0].Name, package.Cards[0].NameZh)}」") && entry.Text.Contains("补给箱已弃置"));
+        Assert.Contains(view.Log, entry => entry.Text.Contains("「任务」") && entry.Text.Contains("0 + 1，结算后 1"));
         Assert.Equal(3, view.Trackers.Single(item => item.Id == "vp-p1").Value);
         Assert.Equal(1, view.Trackers.Single(item => item.Id == "vp-p2").Value);
         Assert.Empty(view.Zones.Single(zone => zone.Id == "p1-play").Cards);
@@ -168,9 +170,11 @@ public sealed class EffectRuntimeTests
         Assert.Equal(roll.Dice[0], Assert.Single(roll.Dice, die => die.Rerolled));
         var log = view.Log.Where(entry => entry.Seq == view.Seq).Skip(1).Select(entry => entry.Text).ToArray();
         Assert.Equal(new[] { "攻击声明前效果", "任务效果", "攻击方效果", "防守方效果",
-            "增加一颗攻击骰", "替换一颗攻击骰", "移除一颗防御骰" }, log.Take(7));
-        Assert.Contains("攻击骰", log[7]);
-        Assert.Equal(new[] { "增加格挡", "增加穿透" }, log.Where(item => item is "增加格挡" or "增加穿透"));
+            "增加一颗攻击骰", "替换一颗攻击骰", "移除一颗防御骰" }, log.Where(line => line.Contains("生效，")).Take(7).Select(EffectLogText));
+        Assert.Contains(log, line => line.Contains("攻击骰") && line.Contains("防御骰"));
+        Assert.Equal(new[] { "增加格挡", "增加穿透" }, log.Select(EffectLogText).Where(item => item is "增加格挡" or "增加穿透"));
+        Assert.Contains(log, line => line.Contains(defender.Label) && line.Contains("格挡 + 3"));
+        Assert.Contains(log, line => line.Contains(attacker.Label) && line.Contains("增加 2 点穿透"));
     }
 
     [Fact]
@@ -411,8 +415,9 @@ public sealed class EffectRuntimeTests
             optionId = option.Id, seq = offered.Seq, requestId = "purchase-blast" }, token);
         var next = Assert.IsType<ChoiceView>(purchased.Action.Choice);
         Assert.DoesNotContain(next.Options!, item => item.Id == option.Id);
-        var texts = purchased.Log.Where(entry => entry.Seq == purchased.Seq).Select(entry => entry.Text).ToList();
+        var texts = purchased.Log.Where(entry => entry.Seq == purchased.Seq).Select(entry => EffectLogText(entry.Text)).ToList();
         Assert.Contains("确认涌动花费", texts);
+        Assert.Contains("结算演习爆破", texts);
         Assert.True(texts.IndexOf("确认涌动花费") < texts.IndexOf("结算演习爆破"));
         Assert.False(Assert.Single(purchased.Rolls).Applied);
         Assert.Empty(purchased.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions);
@@ -423,7 +428,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, Assert.Single(finished.Rolls).Modifiers.SurgeSpent);
         Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
         Assert.Equal(block == 0, finished.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions.Contains("stalled"));
-        Assert.Equal(block == 0, finished.Log.Any(entry => entry.Text == "主目标实际受伤"));
+        Assert.Equal(block == 0, finished.Log.Any(entry => EffectLogText(entry.Text) == "主目标实际受伤"));
         var undone = await blue.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);
         Assert.All(undone.Figures, item => Assert.Equal(0, item.Damage));
@@ -548,7 +553,7 @@ public sealed class EffectRuntimeTests
         Assert.Null(finished.Action.Choice);
         Assert.Null(finished.Figures.Single(figure => figure.Id == target).Health);
         Assert.Equal(["第一轮结束效果", "第二轮开始效果"], finished.Log
-            .Where(entry => entry.Text is "第一轮结束效果" or "第二轮开始效果").Select(entry => entry.Text));
+            .Select(entry => EffectLogText(entry.Text)).Where(line => line is "第一轮结束效果" or "第二轮开始效果"));
         var undone = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(1, undone.Round);
         Assert.Equal(0, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
@@ -1089,9 +1094,9 @@ public sealed class EffectRuntimeTests
         Assert.Equal(hasReplacement ? "p1-card-02" : "p1-card-01",
             Assert.Single(drawn.Zones.Single(zone => zone.Id == "p1-hand").Cards).DefId);
         Assert.Equal(hasReplacement ? 1 : 0, drawn.Zones.Single(zone => zone.Id == "p1-deck").Count);
-        Assert.Single(drawn.Log, entry => entry.Seq == drawn.Seq && entry.Text == "换抽补给");
+        Assert.Single(drawn.Log, entry => entry.Seq == drawn.Seq && entry.Text.Contains("换抽补给"));
         var opponent = await blue.View(view => view.Seq == drawn.Seq, token);
-        Assert.DoesNotContain(opponent.Log, entry => entry.Text == "换抽补给");
+        Assert.DoesNotContain(opponent.Log, entry => entry.Text.Contains("换抽补给"));
 
         var undone = await red.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Zones.Single(zone => zone.Id == "p1-hand").Cards);
@@ -1214,6 +1219,9 @@ public sealed class EffectRuntimeTests
 
     private static EffectDef Effect(string id, string kind, string source, string timing, string operation) =>
         new(id, 1, new(kind, source), "triggered", [timing], [JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!]);
+
+    private static string EffectLogText(string text) =>
+        text.Split("生效，", 2).Last().Split('。', 2)[0];
 
     private static EffectDef Reward(string id, string kind, string source, string seat, string label) =>
         Effect(id, kind, source, RuleTiming.ActivationStart,
