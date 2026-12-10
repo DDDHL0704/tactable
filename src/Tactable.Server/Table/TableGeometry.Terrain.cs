@@ -7,7 +7,7 @@ namespace Tactable.Server.Table;
 internal static partial class TableGeometry
 {
     public static string[] Terrain(BoardState board, PackageDef package, FigureView? actor,
-        bool moving = false, string? ignoredTokenId = null)
+        bool moving = false, string? ignoredTokenId = null, string? ignoredTargetTokenId = null)
     {
         var map = board.Map;
         var cells = new Dictionary<Cell, char>();
@@ -15,7 +15,8 @@ internal static partial class TableGeometry
         // 先叠公开标记，再应用该棋子的例外。标记叠放时取最强的阻挡。
         foreach (var token in board.Tokens)
         {
-            if (token.Id == ignoredTokenId || TokenTerrain(board, package, token) is not { } terrain
+            if (token.Id == ignoredTokenId || token.Id == ignoredTargetTokenId
+                || TokenTerrain(board, package, token) is not { } terrain
                 || !PackageValidation.IsPlayableCell(map, token.X, token.Y))
                 continue;
 
