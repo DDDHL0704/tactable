@@ -74,6 +74,15 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void SetActivationLimits()
+    {
+        if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure)
+            return;
+        Board.Effects.ActivationLimits[figure.Id] = new(Number("actions", 1, 2),
+            Read<string[]>("allowedKinds"), Read<Dictionary<string, int>>("limits"));
+        state.Changed = true;
+    }
+
     private void ExtraAction()
     {
         if (Target() is not { Figure: { } figure })

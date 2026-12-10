@@ -5,6 +5,8 @@ namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
+    private static bool IsActionKind(string? kind) => kind is "move" or "attack" or "interact" or "rest" or "special";
+
     private bool ValidateExtendedOperation(string type, Arguments args, OperationScope scope, int depth)
     {
         switch (type)
@@ -16,6 +18,13 @@ internal sealed partial class EffectValidation
                 var duration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
                 Require(duration is { Type: "attack" or "activation" or "round" or "task", Amount: null },
                     $"{args.Label}的 duration 只能是一个攻击、激活、轮次或任务");
+                break;
+            case "setActivationLimits":
+                args.Target("target", scope.Target);
+                args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 2, optional: true);
+                args.Check("allowedKinds", value => ArrayOf(value, item => IsActionKind(String(item))), optional: true);
+                args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
+                    value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
                 break;
             case "replaceDefeat":
                 Require(scope.ReplaceDefeat, $"{args.Label}只能用于 figure.beforeDefeat 的替代效果，且不能重复替代");

@@ -22,6 +22,18 @@ internal static class ActionEngine
         _ => null
     };
 
+    internal static ActivationView StartFigure(BoardState board, ActivationView activation, FigureView figure)
+    {
+        var actions = board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.Actions ?? 2;
+        board.ActionState = new() { BaseActions = actions };
+        return board.Activation = activation with
+        {
+            Id = RoomState.NewId(),
+            FigureId = figure.Id,
+            ActionsLeft = actions
+        };
+    }
+
     public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input)
     {
         if (rules.Board.Story?.DeploymentWindowOpen == true
@@ -69,7 +81,9 @@ internal static class ActionEngine
         if (board.Activation is { } current && current.Id == before.Id)
         {
             board.Activation = current with { ActionsLeft = remaining };
-            var kind = ActionType(operation, input);
+            var kind = ActionType(operation, input)!;
+            var counts = board.ActionState.ActionsByKind;
+            counts[kind] = counts.GetValueOrDefault(kind) + 1;
             if (kind == "attack")
                 board.ActionState = board.ActionState with { AttackActionUsed = true };
             var restricted = board.ActionState.RestrictedActions;
@@ -102,6 +116,14 @@ internal static class ActionEngine
             return "本次激活的行动已用完";
         if (UnrestrictedActions(board, active) <= 0 && !board.ActionState.RestrictedActions.Contains(kind))
             return "剩余行动不能用于此操作";
+        if (board.Effects.ActivationLimits.GetValueOrDefault(figure.Id) is { } limits)
+        {
+            if (limits.AllowedKinds is { } allowed && !allowed.Contains(kind))
+                return "任务规则限制了这枚棋子可用的行动类型";
+            if (limits.Limits?.TryGetValue(kind, out var maximum) == true &&
+                board.ActionState.ActionsByKind.GetValueOrDefault(kind) >= maximum)
+                return "本次激活中这种行动已达任务规定的次数上限";
+        }
         if (kind == "attack" && board.ActionState.AttackActionUsed && !FigureDamage.IsHero(room, board, figure))
             return "非英雄每次激活只能花一个行动攻击";
         return null;
@@ -187,8 +209,7 @@ internal static class ActionEngine
                 board.ActionState = new();
                 if (remainingFigures.FirstOrDefault(figure => figure.Id == nextFigureId) is not { } nextFigure)
                     return;
-                var startedFigure = waiting with { Id = RoomState.NewId(), FigureId = nextFigure.Id, ActionsLeft = 2 };
-                board.Activation = startedFigure;
+                var startedFigure = StartFigure(board, waiting, nextFigure);
                 EnqueueActivation(rules, RuleTiming.ActivationStart, startedFigure);
                 var done = startedFigure.DoneFigureIds.Length;
                 rules.Log("activation.figure", BoardActions.StartFigureLog(nextFigure, done + 1, done + remainingFigures.Length));

@@ -18,6 +18,7 @@ internal sealed partial class EffectExecution
         ["modifyStat"] = effect => effect.ModifyStat(),
         ["move"] = effect => effect.Move(),
         ["extraMovement"] = effect => effect.ExtraMovement(),
+        ["setActivationLimits"] = effect => effect.SetActivationLimits(),
         ["extraAction"] = effect => effect.ExtraAction(),
         ["insertAction"] = effect => effect.InsertAction(),
         ["extraActivation"] = effect => effect.ExtraActivation(),

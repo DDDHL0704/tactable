@@ -28,6 +28,9 @@ internal static partial class EffectRuntime
         rules.Enqueue(timing, triggerKey, window is null ? null : JsonSerializer.SerializeToElement(window, Database.Json));
 }
 
+internal sealed record FigureActivationLimits(int Actions = 2, string[]? AllowedKinds = null,
+    Dictionary<string, int>? Limits = null);
+
 internal sealed record EffectNotice(string Seat, string Id, string Text);
 
 internal sealed record EffectUse(string EffectId, int Round, string? Activation);
@@ -45,6 +48,7 @@ internal sealed record EffectRoomState
     public List<EffectUse> Uses { get; init; } = [];
     public List<EffectMark> Marks { get; init; } = [];
     public List<EffectChoiceMemory> Choices { get; init; } = [];
+    public Dictionary<string, FigureActivationLimits> ActivationLimits { get; init; } = [];
     public List<EffectStat> Stats { get; init; } = [];
     public List<TimedEffectCondition> TimedConditions { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];

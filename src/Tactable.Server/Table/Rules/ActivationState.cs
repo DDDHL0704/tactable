@@ -4,6 +4,8 @@ internal sealed record ActivationState
 {
     public int MovementPoints { get; init; }
     public int StrainMoveUses { get; init; }
+    public int BaseActions { get; init; } = 2;
+    public Dictionary<string, int> ActionsByKind { get; init; } = [];
     public int GrantedActions { get; init; }
     public string[] RestrictedActions { get; init; } = [];
     public bool AttackActionUsed { get; init; }
