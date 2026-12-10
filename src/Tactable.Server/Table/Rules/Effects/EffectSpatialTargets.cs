@@ -1,0 +1,76 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed partial class EffectExecution
+{
+    private EffectTarget? SpatialAnchor(string? reference)
+    {
+        if (reference is null)
+            return Anchor(null);
+
+        // 事件可以保留离场前的整块底座，也可以引用还在桌上的对象。
+        var value = Value(reference);
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            var cells = value.EnumerateArray().SelectMany(item => Single(EffectRuntime.Text(item)))
+                .Where(item => item.Kind == "space").Select(item => item.Point.Cell).Distinct().ToArray();
+            return cells.Length == 0 ? null : Space(cells[0].X, cells[0].Y) with { Cells = cells };
+        }
+
+        var targets = ContextTargets(reference).Take(2).ToArray();
+        return targets.Length == 1 ? targets[0] : null;
+    }
+
+    private EffectTarget? SpatialObject(string id)
+    {
+        if (id.StartsWith("mission.token.", StringComparison.Ordinal))
+        {
+            var reference = id["mission.token.".Length..];
+            return SpatialObjects("token").FirstOrDefault(item =>
+                Board.Story?.Tokens.GetValueOrDefault(item.Id)?.Ref == reference);
+        }
+
+        if (id.StartsWith("mission.door.", StringComparison.Ordinal))
+            return SpatialObjects("door").FirstOrDefault(item => item.Id == id["mission.door.".Length..]);
+
+        return SpatialObjects("token").FirstOrDefault(item => item.Id == id)
+            ?? SpatialObjects("door").FirstOrDefault(item => item.Id == id);
+    }
+
+    private IEnumerable<EffectTarget> SpatialObjects(string kind)
+    {
+        if (kind == "token")
+        {
+            foreach (var token in Board.Tokens.Where(item => Board.Story is null
+                || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat)))
+                yield return new(token.Id, token.FaceUp ? token.Label : "暗面标记", kind, token.Owner,
+                    MeasureTarget.At(new(token.X, token.Y)), []);
+            yield break;
+        }
+
+        var groups = DoorObjects.Groups(rules.Room, Board);
+        var ids = groups.Select(item => item.Id).Concat(Board.Map.Edges.Where(edge => edge.Kind == "door"
+            && !groups.Any(group => group.EdgeIds.Contains(edge.Id))).Select(edge => edge.Id));
+        foreach (var id in ids)
+        {
+            if (DoorObjects.Find(Board, groups, id) is { } door && DoorObjects.Cells(Board, door) is { Length: > 0 } cells)
+                yield return new(id, DoorLabel.For(Board.Map, door), kind, null, MeasureTarget.At(cells[0]), [], Cells: cells);
+        }
+    }
+
+    private static IEnumerable<MeasureTarget> Points(EffectTarget target) => target.Cells is { } cells
+        ? cells.Select(MeasureTarget.At) : [target.Point];
+
+    private static bool HasSight(BoardGeometry geometry, EffectTarget anchor, EffectTarget target) =>
+        Points(anchor).Any(origin => Points(target).Any(destination =>
+            geometry.Measure(origin, destination, ignoreTargetCellOccupants: target.Kind is "token" or "damageable").Los));
+}
+
+internal static partial class EffectRuntime
+{
+    internal static string[] CellRefs(IEnumerable<Cell> cells) =>
+        cells.Select(cell => $"cell:{cell.X}:{cell.Y}").ToArray();
+}

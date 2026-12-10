@@ -135,7 +135,7 @@ internal sealed partial class EffectValidation
         Require(target.Kind != "tag" || target.Tags is not null, $"{label}缺少 tags");
         Require(target.Kind is not ("region" or "context") || Text(target.Selector), $"{label}缺少 selector");
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
-        Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable",
+        Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door",
             $"{label}的 objectKind 无效");
     }
 

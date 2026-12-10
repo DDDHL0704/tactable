@@ -143,7 +143,7 @@ internal sealed partial class BoardActions
                     throw new OperationError("门已经打开");
                 return [];
             }
-            var doorTarget = new InteractionTarget(target.Id, InteractionTargetKind.Door, DoorCells(board, door));
+            var doorTarget = new InteractionTarget(target.Id, InteractionTargetKind.Door, DoorObjects.Cells(board, door));
             var label = $"打开{DoorLabel.For(board.Map, door)}";
             if (MissionOptions(geometry, actor, target, doorTarget, door.Id, OpenDoor, label, strict) is { } options)
                 return options;
@@ -305,15 +305,19 @@ internal sealed partial class BoardActions
 
         if (candidate.Rule.Check is { } check && !RollInteractionCheck(context, figure, candidate, check))
             return;
+        var door = selected.Target.Kind == "door"
+            ? DoorObjects.Find(board, DoorObjects.Groups(room, board), selected.Target.Id) : null;
+        var cells = door is not null ? DoorObjects.Cells(board, door)
+            : selected.Target.Kind == "token" && board.Tokens.Find(item => item.Id == selected.Target.Id) is { } targetToken
+                ? [new Cell(targetToken.X, targetToken.Y)] : [];
         if (candidate.Rule.ResultActionId == OpenDoor)
         {
-            var door = DoorObjects.Find(board, DoorObjects.Groups(room, board), selected.Target.Id)!;
             board.Map = board.Map with
             {
-                Edges = board.Map.Edges.Select(edge => door.EdgeIds.Contains(edge.Id) ? edge with { Open = true } : edge).ToArray()
+                Edges = board.Map.Edges.Select(edge => door!.EdgeIds.Contains(edge.Id) ? edge with { Open = true } : edge).ToArray()
             };
             context.Story?.AfterOperation(room.Board, seat);
-            context.Log("interact", $"打开{DoorLabel.For(board.Map, door)}");
+            context.Log("interact", $"打开{DoorLabel.For(board.Map, door!)}");
         }
         else if (candidate.Rule.ResultActionId == ClaimSupply)
             ClaimSupplyAt(context, figure, selected.Target.Id);
@@ -333,12 +337,14 @@ internal sealed partial class BoardActions
             context.Log("interact", text, audience);
         }
 
-        EnqueueInteractionAfter(context, figure.Id, selected.Target.Id);
+        EnqueueInteractionAfter(context, figure.Id, selected.Target, cells, audience);
     }
 
-    private static void EnqueueInteractionAfter(RuleBatchContext context, string figureId, string targetId) =>
+    private static void EnqueueInteractionAfter(RuleBatchContext context, string figureId, AttackTarget target,
+        Cell[] cells, string? audience) =>
         EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}", new(context.Seat, figureId,
-            Values: EffectRuntime.Fields(("interact.target", targetId))));
+            Values: EffectRuntime.Fields(("interact.target", target.Id), ("interact.targetKind", target.Kind),
+                ("interact.origin", EffectRuntime.CellRefs(cells)), ("interact.audience", audience))));
 
     private sealed record DropSelection(string FigureId, string[] TokenIds, Cell[] Cells);
     internal sealed record DefeatedCarrier(string FigureId, Cell[]? Cells = null, Cell? TokenDropOrigin = null);
@@ -368,7 +374,7 @@ internal sealed partial class BoardActions
         if (!legal)
             throw new OperationError("棋子不在任务标记的互动范围内");
         ApplyTokenPickup(figure, token);
-        EnqueueInteractionAfter(InteractionBatch, figure.Id, token.Id);
+        EnqueueInteractionAfter(InteractionBatch, figure.Id, target, [new(token.X, token.Y)], TokenInteractionAudience(token.Id));
         return "拾取任务标记";
     }
 
