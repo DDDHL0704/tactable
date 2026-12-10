@@ -10,7 +10,8 @@ internal sealed partial class StoryEngine
 {
     internal const string PlacementChoiceKind = "story.placeCell";
 
-    private sealed record PlacementFrame(string? EventId, int NextAction, string? Timing, bool OfferChoice);
+    private sealed record PlacementFrame(string? EventId, int NextAction, string? Timing, bool OfferChoice,
+        string? FollowUpChoiceId = null);
     private sealed record PlacementChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
         FigureView[] Figures, Cell[] Selected, Cell[] Candidates);
 
