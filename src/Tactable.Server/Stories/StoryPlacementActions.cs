@@ -76,6 +76,7 @@ internal sealed partial class StoryEngine
         {
             "deploy" => PlacementFigures(action.GroupRef!),
             "hero.place" => board.Figures.Where(figure => !figure.Defeated && !figure.IsWithdrawn
+                && !state.EvacuatedFigures.Contains(figure.Id)
                 && state.HeroGroups.Contains(figure.GroupId)
                 && (action.UnitDefId is null || action.UnitDefId == figure.UnitDefId)).ToArray(),
             _ => []
@@ -97,7 +98,8 @@ internal sealed partial class StoryEngine
             if (definition.Reserve)
                 state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         }
-        return board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated && !figure.IsWithdrawn).ToArray();
+        return board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated && !figure.IsWithdrawn
+            && !state.EvacuatedFigures.Contains(figure.Id)).ToArray();
     }
 
     private StoryLog? ContinuePlacement(StoryAction action, FigureView[] figures, Cell[] selected, string? timing)

@@ -260,7 +260,8 @@ internal static class StatusDeployment
         var anotherUniqueInPlay = unit.Unique && board.Groups.Any(other => other.Id != group.Id && other.Owner == "p1"
             && package.Units.Any(definition => definition.Id == other.UnitDefId && definition.Unique && definition.Name == unit.Name)
             && board.Figures.Any(figure => figure.GroupId == other.Id && IsOnMap(figure)));
-        return (!anotherUniqueInPlay && (defeated == 0 || defeated == figures.Length && !unit.Unique), false);
+        return (!anotherUniqueInPlay && !figures.Any(figure => board.Story?.EvacuatedFigures.Contains(figure.Id) == true)
+            && (defeated == 0 || defeated == figures.Length && !unit.Unique), false);
     }
 
     public static bool IsOnMap(FigureView figure) =>
