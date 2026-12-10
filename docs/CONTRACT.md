@@ -793,7 +793,7 @@ type StoryResultDef = {
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
-| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
+| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
 | `result` | `resultId`。供奖励引用已选结果。 |
