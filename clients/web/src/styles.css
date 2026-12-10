@@ -4185,6 +4185,16 @@ button:disabled .deploy-cost {
   background: var(--panel-2);
   border-color: var(--line-2);
 }
+.choice-die {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  border-radius: 3px;
+  background: var(--die);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
 .choice-map {
   align-self: center;
   font-size: 14px;
