@@ -7,7 +7,7 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
-    private StoryLog Apply(StoryAction action, JsonElement mapMoves, string? timing) => action.Type switch
+    private StoryLog Apply(StoryAction action, JsonElement mapMoves, string? timing, StoryEventDef? item) => action.Type switch
     {
         "map.switch" => SwitchMap(action, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
@@ -22,6 +22,7 @@ internal sealed partial class StoryEngine
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
         "figure.adjust" => AdjustFigures(action),
+        "figure.test" => TestFigure(action.Selector!, action.Test!, timing, item),
         "figure.evacuate" => EvacuateFigures(action),
         "heroCards.hold" => HoldHeroCards(action.Decks!),
         "heroCards.release" => ReleaseHeroCards(),
