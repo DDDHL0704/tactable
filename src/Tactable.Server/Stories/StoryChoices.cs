@@ -33,14 +33,7 @@ internal sealed partial class StoryEngine
     public void ResumeStoryChoice(string option, JsonElement data)
     {
         var continuation = data.Deserialize<ChoiceContinuation>(Database.Json)!;
-        opened.UnionWith(continuation.Opened);
-        foreach (var (id, count) in continuation.FirstOpenCounts)
-            firstOpenCounts.Add(id, count);
-        foreach (var (id, seat) in continuation.Flipped)
-            flipped.Add(id, seat);
-        previousFigures = continuation.PreviousFigures;
-        interacted = continuation.Interacted;
-        interactionSeat = continuation.InteractionSeat;
+        RestoreChoiceSignals(continuation);
 
         // 批次已校验选择者、版本和可用选项。按提出待选时的时点继续检查剧情。
         var item = script.Events.Single(item => item.Id == option);
@@ -58,4 +51,16 @@ internal sealed partial class StoryEngine
     private bool CanUseChoiceOption(StoryEventDef item) =>
         (item.MaxUses is not { } limit || state.ChoiceUses.GetValueOrDefault(item.Id) < limit)
         && CanRun(item, item.MaxUses.HasValue ? "eachMatch" : "once");
+
+    private void RestoreChoiceSignals(ChoiceContinuation continuation)
+    {
+        opened.UnionWith(continuation.Opened);
+        foreach (var (id, count) in continuation.FirstOpenCounts)
+            firstOpenCounts.Add(id, count);
+        foreach (var (id, seat) in continuation.Flipped)
+            flipped.Add(id, seat);
+        previousFigures = continuation.PreviousFigures;
+        interacted = continuation.Interacted;
+        interactionSeat = continuation.InteractionSeat;
+    }
 }
