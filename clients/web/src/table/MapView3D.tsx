@@ -18,7 +18,7 @@ import type { DoorObject } from "./objects";
  * 模型约定见 docs/CONTRACT.md 第 6 节（1 单位 = 1 格，最低点在 y=0，正面朝 +Z）。
  */
 
-type Pick = { kind: "figure" | "token"; id: string } | { kind: "door"; id: string };
+type Pick = { kind: "figure" | "token"; id: string } | { kind: "door"; id: string } | { kind: "rotate"; id: string };
 
 /** 座位色取页面上的 --p1 / --p2 / --neutral（故事书战役里换成阵营色，见 StoryParts.useSeatPalette），读不到用默认色。 */
 const SEAT_DEFAULT: Record<Owner, string> = { p1: "#e3625b", p2: "#5b95ec", neutral: "#a3a69c" };
@@ -191,6 +191,38 @@ function setHud(s: THREE.Sprite, m: THREE.SpriteMaterial, inv: number) {
   sizeBadge(s);
 }
 
+/** 大型棋子的转向钮（#252）：深色圆片加顺时针弯箭头，屏幕上固定大小；hot 是鼠标指着时的反色。 */
+function rotateKnob(hot: boolean) {
+  const S = 52;
+  const c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  const ink = hot ? "#101412" : "#5fc98b";
+  g.fillStyle = hot ? "#5fc98b" : "rgba(16,20,18,0.88)";
+  g.strokeStyle = "#5fc98b";
+  g.lineWidth = 3;
+  g.beginPath();
+  g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.strokeStyle = g.fillStyle = ink;
+  g.lineWidth = 3.5;
+  g.beginPath();
+  g.arc(S / 2, S / 2, 11, -Math.PI / 3, (Math.PI * 4) / 3);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(S / 2 - 1, S / 2 - 14);
+  g.lineTo(S / 2 - 11, S / 2 - 13);
+  g.lineTo(S / 2 - 6, S / 2 - 4);
+  g.fill();
+  const m = new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false });
+  const s = new THREE.Sprite(m);
+  s.userData.px = [S / 2, S / 2];
+  sizeBadge(s);
+  s.renderOrder = 11;
+  return s;
+}
+
 /** 门和标记物头上的小牌：锁着画一把锁，可攻击写剩余生命（按比例变色）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
 function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1) {
   const H = 40;
@@ -324,6 +356,10 @@ class Board3D {
   private overlayLayer = new THREE.Group();
   private pieceLayer = new THREE.Group();
   private markLayer = new THREE.Group();
+  /** 大型棋子的转向落点：每个一圈底座框、一块指着时才亮的底色和一个转向钮（#252）。 */
+  private rotateLayer = new THREE.Group();
+  private rotateFill = new Map<string, THREE.Mesh>();
+  private rotateHot: string | null = null;
   private zoneLayer = new THREE.Group();
   private pingLayer = new THREE.Group();
   private pieces = new Map<string, THREE.Group>();
@@ -360,7 +396,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.pingLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.rotateLayer, this.pingLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -396,7 +432,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.pingLayer]) clearGroup(layer);
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.rotateLayer, this.pingLayer]) clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -417,7 +453,7 @@ class Board3D {
     this.camera.updateProjectionMatrix();
     // 不随远近缩放的精灵：屏幕上的像素 = 缩放 × 投影矩阵 [1][1] × 画布高 / 2。
     badgeUnit = 2 / (this.camera.projectionMatrix.elements[5] * height);
-    for (const layer of [this.pieceLayer, this.doorBadgeLayer])
+    for (const layer of [this.pieceLayer, this.doorBadgeLayer, this.rotateLayer])
       layer.traverse((o) => {
         if (o.userData.px) sizeBadge(o as THREE.Sprite);
       });
@@ -818,6 +854,47 @@ class Board3D {
     }
   }
 
+  /**
+   * 大型棋子转向落点（#252），和 2D 一样：转向后的底座画一圈淡色框，转向钮摆在 (cx, cy)（新占的格子中间）。
+   * 几个落点的框会叠在一起，只有钮能点；指着钮时那块底座加亮（hoverRotate）。
+   */
+  setRotations(rotations: MapViewProps["rotations"]) {
+    clearGroup(this.rotateLayer);
+    this.rotateFill.clear();
+    this.rotateHot = null;
+    const t = 0.035;
+    for (const r of rotations ?? []) {
+      const [x, y, w, h] = [r.x + 0.06, r.y + 0.06, r.w - 0.12, r.h - 0.12];
+      for (const [fx, fy, fw, fh] of [
+        [x, y, w, t],
+        [x, y + h - t, w, t],
+        [x, y, t, h],
+        [x + w - t, y, t, h],
+      ])
+        this.rotateLayer.add(flatSquare(fx, fy, fw, fh, 0x5fc98b, 0.55, 0.056));
+      const fill = flatSquare(x, y, w, h, 0x5fc98b, 0, 0.054);
+      this.rotateFill.set(r.key, fill);
+      const knob = rotateKnob(false);
+      knob.position.set(r.cx, 0.12, r.cy);
+      knob.userData.pick = { kind: "rotate", id: r.key } satisfies Pick;
+      this.rotateLayer.add(fill, knob);
+    }
+  }
+
+  private hoverRotate(key: string | null) {
+    if (key === this.rotateHot) return;
+    this.rotateHot = key;
+    for (const [k, fill] of this.rotateFill) (fill.material as THREE.MeshBasicMaterial).opacity = k === key ? 0.22 : 0;
+    for (const o of this.rotateLayer.children) {
+      const pick = o.userData.pick as Pick | undefined;
+      if (pick?.kind !== "rotate") continue;
+      const s = o as THREE.Sprite;
+      s.material.map?.dispose();
+      s.material.dispose();
+      s.material = rotateKnob(pick.id === key).material;
+    }
+  }
+
   /** 部署区和 2D 一样：开局还没人上图、或者正拖着棋子时才显示；zonesPinned 时一直显示。 */
   updateZones() {
     const p = this.latest.current;
@@ -879,6 +956,9 @@ class Board3D {
 
   private pick(e: { clientX: number; clientY: number }): Pick | null {
     this.ray.setFromCamera(this.ndc(e), this.camera);
+    // 转向钮画在最上层，先认它。
+    const knob = this.ray.intersectObjects(this.rotateLayer.children.filter((o) => o.userData.pick), false)[0];
+    if (knob && this.latest.current.onRotate) return knob.object.userData.pick as Pick;
     const boxes = this.pieceLayer.children.map((g) => g.userData.hit as THREE.Object3D).filter(Boolean);
     const hits = this.ray.intersectObjects(boxes, false);
     // 缩在格角、和棋子同格的标记物先认：棋子的点击柱子高，斜着看会挡住它。
@@ -928,7 +1008,7 @@ class Board3D {
       d.moved = true;
       this.updateZones();
     }
-    if (!d.pick || d.pick.kind === "door") return;
+    if (!d.pick || d.pick.kind === "door" || d.pick.kind === "rotate") return;
     d.cell = this.cellAt(e);
     const f = this.latest.current.figures.find((x) => x.id === d.pick!.id);
     const w = f?.w ?? 1;
@@ -947,7 +1027,8 @@ class Board3D {
       this.hoverQueued = false;
       if (this.down) return;
       const pick = this.pick(at);
-      this.box.style.cursor = pick ? (pick.kind === "door" ? "pointer" : "grab") : "";
+      this.box.style.cursor = pick ? (pick.kind === "door" || pick.kind === "rotate" ? "pointer" : "grab") : "";
+      this.hoverRotate(pick?.kind === "rotate" ? pick.id : null);
     });
   }
 
@@ -969,6 +1050,10 @@ class Board3D {
     }
     if (d.pick.kind === "door") {
       if (!d.moved) p.onDoorClick?.(d.pick.id);
+      return;
+    }
+    if (d.pick.kind === "rotate") {
+      if (!d.moved) p.onRotate?.(d.pick.id);
       return;
     }
     if (!d.moved) {
@@ -1049,6 +1134,12 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setMarks(props.selectedId, props.reach, props.losLines, props.figures);
   }, [ready, props.selectedId, props.reach, props.losLines, props.figures]);
+
+  // 转向落点按内容比较，推送来同样的落点时不重建。
+  const rotationKey = JSON.stringify(props.rotations ?? null);
+  useEffect(() => {
+    if (ready) boardRef.current?.setRotations(latest.current.rotations);
+  }, [ready, rotationKey, mapKey]);
 
   useEffect(() => {
     if (ready) boardRef.current?.setPings(props.pings);

@@ -542,13 +542,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             onSelectFigure: (id, e) => {
               const f = id ? view.figures.find((x) => x.id === id) : undefined;
               const picked = f && !e.altKey && !e.shiftKey ? choiceAt(figureCells(f)) : undefined;
+              // 巨型棋子能停进失去行动能力的棋子的格子（#253）：移动中点到站在可停格上的别的棋子，当作点那一格。
+              const stepOnto =
+                movingId && f && id !== movingId && !e.altKey && !e.shiftKey
+                  ? figureCells(f).find((c) => moveCells!.some((m) => m.x === c.x && m.y === c.y))
+                  : undefined;
               if (picked) resolveChoice(picked);
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
               else if (interacting && id && id !== interacting) interactWith(interacting, { kind: "figure", id });
               else if (targeting) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id });
                 else setTargeting(null);
-              } else if (id && e.shiftKey && selected && id !== selected.id) {
+              } else if (stepOnto) void run({ type: "figure.move", figureId: movingId!, x: stepOnto.x, y: stepOnto.y });
+              else if (id && e.shiftKey && selected && id !== selected.id) {
                 const f = view.figures.find((x) => x.id === id);
                 void measureTo({ figureId: id }, figureName(f, units));
               } else select(id);
