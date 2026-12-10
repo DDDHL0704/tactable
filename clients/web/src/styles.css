@@ -1571,6 +1571,47 @@ button.initiative:hover {
   text-decoration: line-through;
   opacity: 0.45;
 }
+/* 一批日志：结论一句一行，展开钮跟在最后一句后面；展开后逐句列出，接在上一句后面的明细缩进。 */
+.log-batch > span {
+  display: block;
+}
+.log-batch > span:last-of-type {
+  display: inline;
+}
+.log-more {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  vertical-align: 1px;
+  cursor: pointer;
+}
+.log-more:hover,
+.log-more[aria-expanded="true"] {
+  color: var(--text);
+  border-color: var(--muted);
+}
+.log-detail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: inline;
+}
+.log-detail > li {
+  display: block;
+}
+.log-detail > li.cont {
+  padding-left: 10px;
+  color: var(--muted);
+}
+.log-detail > li:last-child {
+  display: inline;
+}
 
 /* ---- 地图：桌布 ---- */
 
@@ -2545,6 +2586,56 @@ button.initiative:hover {
   color: #8fe0b0;
   background: rgba(63, 174, 122, 0.15);
 }
+/* 攻击结算明细、奖励怎么算的：收着时只是一行小字，点开一条一行。 */
+.roll-details,
+.reward-math {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.roll-details summary,
+.reward-math summary {
+  width: max-content;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+.roll-details summary::-webkit-details-marker,
+.reward-math summary::-webkit-details-marker {
+  display: none;
+}
+.roll-details summary::before,
+.reward-math summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 4px;
+  transition: transform 0.12s;
+}
+.roll-details[open] summary::before,
+.reward-math[open] summary::before {
+  transform: rotate(90deg);
+}
+.roll-details summary:hover,
+.reward-math summary:hover {
+  color: var(--text);
+}
+.roll-details ol,
+.reward-math ul {
+  margin: 4px 0 0;
+  padding-left: 14px;
+  display: grid;
+  gap: 2px;
+  line-height: 1.45;
+}
+.roll-details li::marker,
+.reward-math li::marker {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .roll-details summary::before,
+  .reward-math summary::before {
+    transition: none;
+  }
+}
 .modifiers {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -2871,7 +2962,7 @@ a.button.primary {
   display: grid;
   gap: 8px;
 }
-.cp-history li {
+.cp-history ol > li {
   padding: 10px 12px;
   border-radius: var(--radius);
   background: var(--panel);
@@ -2879,15 +2970,15 @@ a.button.primary {
   display: grid;
   gap: 4px;
 }
-.cp-history li.abandoned {
+.cp-history ol > li.abandoned {
   opacity: 0.6;
 }
 /* 跳过的可选任务没有房间和奖励，只占一行，虚线框区别于打过的任务。 */
-.cp-history li.skipped {
+.cp-history ol > li.skipped {
   background: transparent;
   border-style: dashed;
 }
-.cp-history li.skipped strong {
+.cp-history ol > li.skipped strong {
   font-weight: 500;
   color: var(--text-2);
 }

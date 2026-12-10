@@ -860,6 +860,18 @@
   color: var(--sk-text-2);
 }
 
+/* 奖励怎么算的（#263）：靠左贴在奖励下面，文字跟着阵营皮肤。 */
+.me-calc {
+  width: 100%;
+  margin-top: 8px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--sk-text-2);
+}
+.reward-math.me-calc summary {
+  color: var(--sk-text-2);
+}
+
 .me-rewards {
   width: 100%;
   display: grid;
