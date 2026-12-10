@@ -4,9 +4,12 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private string? CardReference(string? reference) =>
+        reference is null or "self" && Source.CardId is { } cardId ? cardId : Reference(reference) ?? Source.CardId;
+
     private (ZoneState Zone, int Index, CardView Card)? FindCard(string? reference)
     {
-        var id = Reference(reference) ?? Source.CardId;
+        var id = CardReference(reference);
         foreach (var zone in Board.Zones)
         {
             var index = zone.Cards.FindIndex(card => (card.Id == id || card.Id == Source.CardId && card.DefId == id)

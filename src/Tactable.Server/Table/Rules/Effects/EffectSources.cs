@@ -11,6 +11,10 @@ internal static partial class EffectRuntime
 {
     internal const string IdPrefix = "content:";
 
+    internal static bool OffersOnDeclaration(EffectDef effect, string timing) =>
+        timing == RuleTiming.AttackDeclare && effect.Source.Kind == "card" && effect.Mode == "activated"
+        && effect.Fallback != "manual" && effect.Cost?.Type != "surge";
+
     internal static IEnumerable<ActiveEffect> Discover(RuleBatchContext rules, RuleTrigger trigger, bool offerActivated = false)
     {
         var board = rules.Board;
@@ -37,9 +41,10 @@ internal static partial class EffectRuntime
         for (var order = 0; order < definitions.Length; order++)
         {
             var effect = definitions[order];
+            var onDeclaration = OffersOnDeclaration(effect, trigger.Timing);
             if (!effect.Timing.Contains(trigger.Timing) ||
                 window.EffectId is { } selected && selected != effect.Id && !selected.StartsWith(IdPrefix, StringComparison.Ordinal) ||
-                effect.Mode == "activated" && window.EffectId is null && window.PurchasedEffectId is null && !offerActivated && effect.Fallback != "manual")
+                effect.Mode == "activated" && window.EffectId is null && window.PurchasedEffectId is null && !offerActivated && !onDeclaration && effect.Fallback != "manual")
                 continue;
 
             var manual = effect.Fallback == "manual";
@@ -61,12 +66,13 @@ internal static partial class EffectRuntime
                     if (!MatchesManualAttackSource(source))
                         continue;
                 }
-                else if (effect.Mode == "activated" && window.EffectId is null && !offerActivated
-                    && window.PurchasedEffectId != source.Id)
-                    continue;
-                else if (effect.Mode == "activated" && (source.Seat != window.Seat
-                    || window.FigureId is not null && source.FigureId is not null && source.FigureId != window.FigureId))
-                    continue;
+                else if (effect.Mode == "activated" && !onDeclaration)
+                {
+                    if (window.EffectId is null && !offerActivated && window.PurchasedEffectId != source.Id
+                        || source.Seat != window.Seat
+                        || window.FigureId is not null && source.FigureId is not null && source.FigureId != window.FigureId)
+                        continue;
+                }
                 yield return source;
             }
 
@@ -104,7 +110,7 @@ internal static partial class EffectRuntime
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
                             var heroId = card.HeroId;
-                            if (manual || effect.Cost?.Type == "surge")
+                            if (manual || onDeclaration || effect.Cost?.Type == "surge")
                             {
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
                                     || CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
@@ -120,7 +126,7 @@ internal static partial class EffectRuntime
                             var hero = heroId is null ? null : board.Groups.Find(group =>
                                 (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId);
                             var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && InPlay(item));
-                            if (figure is null && (hero is not null || manual && heroId is not null))
+                            if (figure is null && (hero is not null || (manual || onDeclaration) && heroId is not null))
                                 continue;
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
                             yield return Entry(card.Id, def is null ? "场上牌" : ContentName.Display(def.Name, def.NameZh),
