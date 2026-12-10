@@ -108,6 +108,13 @@ internal static partial class PackageValidation
                 throw new InvalidDataException($"场景 {scenario.Id} 找不到地图");
             }
 
+            Require((scenario.AttackOverrides ?? []).All(rule =>
+                rule is { UnitDefId: not null, Seat: null or "p1" or "p2" } && units.Contains(rule.UnitDefId)
+                && ValidAttack(rule.Attack, dice, attackDice)
+                && (rule.Surges is null || ValidSurges(rule.Surges, conditions))
+                && (rule.Tracker is null || !string.IsNullOrWhiteSpace(rule.Tracker.Id))),
+                $"场景 {scenario.Id} 的攻击定义无效");
+
             Require(scenario.Tokens is not null && scenario.Tokens.All(token =>
                     token is not null && tokens.Contains(token.DefId) && InMap(map, token.X, token.Y)
                     && AttackableOptions.Valid(token.Attackable, dice))

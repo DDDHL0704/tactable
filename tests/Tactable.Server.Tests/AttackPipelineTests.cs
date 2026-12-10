@@ -13,6 +13,31 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Fact]
+    public async Task ScenarioAttackChangesBothTargetProjectionAndRoll()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0, scenarioAttack: true);
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var near = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        var far = await Deploy(defender, "p2-unit-1", "p2", 4, 3, token);
+        var active = await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+        Assert.Equal(new[] { near.Id }, active.Action.Available.Single(item => item.Type == "attack").TargetIds);
+        Assert.Equal("目标不相邻", (await attacker.Do(Attack(patrol.Id, far.Id), token)).Error);
+
+        var rolled = await attacker.Apply(Attack(patrol.Id, near.Id), token);
+        var roll = Assert.Single(rolled.Rolls);
+        Assert.False(roll.Measure!.Ranged);
+        Assert.Equal(new[] { "green", "strike" }, roll.Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
+        Assert.Null(rolled.Action.Choice);
+    }
+
+    [Fact]
     public async Task ChosenAttackPoolEnforcesDieLimitsAndSurvivesRestart()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -722,7 +747,7 @@ public sealed class AttackPipelineTests
     }
 
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
-        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null, bool chooseDice = false)
+        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null, bool chooseDice = false, bool scenarioAttack = false)
     {
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
@@ -760,6 +785,11 @@ public sealed class AttackPipelineTests
         if (testConditionId is not null and not "stun")
             conditions.Add(new JsonObject { ["id"] = testConditionId, ["name"] = "测试状态", ["color"] = "purple" });
 
+        if (scenarioAttack)
+            foreach (var scenario in package["scenarios"]!.AsArray())
+                scenario!["attackOverrides"] = JsonNode.Parse("""
+                    [{"unitDefId":"p1-unit-1","seat":"p1","attack":{"type":"melee","dice":["green","strike"]},"surges":[]}]
+                    """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         return await TableSession.Create(http, token, packageId: "attack-test");

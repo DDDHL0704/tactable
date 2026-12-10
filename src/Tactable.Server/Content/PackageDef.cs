@@ -242,7 +242,24 @@ public sealed record ScenarioDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MissionScript? Script { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ScenarioAttackOverride[]? AttackOverrides { get; init; }
 }
+
+public sealed record ScenarioAttackOverride(string UnitDefId, AttackDef Attack)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Seat { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackTrackerCondition? Tracker { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SurgeDef[]? Surges { get; init; }
+}
+
+public sealed record AttackTrackerCondition(string Id, int Value);
 
 public sealed record ScenarioToken(string DefId, int X, int Y)
 {
