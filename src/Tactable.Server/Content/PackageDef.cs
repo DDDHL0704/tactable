@@ -171,7 +171,11 @@ public sealed record ObjectDefenseDef
     public AdjacentBlockDef? AdjacentBlock { get; init; }
 }
 
-public sealed record AdjacentBlockDef(string Seat, int Block);
+public sealed record AdjacentBlockDef(string Seat, int Block)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PerFigure { get; init; }
+}
 
 public sealed record TokenDef(string Id, string Name, string? Color, string? Image)
 {

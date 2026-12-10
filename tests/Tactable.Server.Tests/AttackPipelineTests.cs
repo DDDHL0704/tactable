@@ -417,10 +417,11 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
-    [InlineData(0, false, 1)]
-    [InlineData(2, false, 2)]
-    [InlineData(2, true, 3)]
-    public async Task ObjectAttackUsesAllowedSeatsAndAutomaticDefense(int guards, bool useDefenseDie, int block)
+    [InlineData(0, false, false, 1)]
+    [InlineData(2, false, false, 2)]
+    [InlineData(2, true, false, 3)]
+    [InlineData(2, false, true, 3)]
+    public async Task ObjectAttackUsesAllowedSeatsAndAutomaticDefense(int guards, bool useDefenseDie, bool perFigure, int block)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -438,6 +439,8 @@ public sealed class AttackPipelineTests
         original["attackable"] = JsonNode.Parse("""
             {"health":4,"attackerSeats":["p2"],"defense":{"block":1,"adjacentBlock":{"seat":"p1","block":1}}}
             """);
+        if (perFigure)
+            original["attackable"]!["defense"]!["adjacentBlock"]!["perFigure"] = true;
         if (useDefenseDie)
             original["attackable"]!["defense"]!["dice"] = new JsonArray("guard");
         tokens[1]!["attackable"] = JsonNode.Parse("""{"health":4}""");
