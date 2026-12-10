@@ -406,7 +406,10 @@ public sealed class EffectRuntimeTests
                         {"type":"insertAction","target":{"kind":"enemy","objectKind":"figure"},"actionKind":"attack",
                             "attackTarget":{"kind":"self"}}
                     ]}
-                    """)
+                    """),
+                // 此用例检查原激活的恢复，固定格挡以免随机伤害击败原激活者。
+                Effect("keep-defender", "unit", Unit, RuleTiming.DefenseResolve,
+                    """{"type":"modifyRoll","roll":"current","field":"block","delta":10}""")
             ]);
             await using var red = new TableSession(app);
             await using var blue = new TableSession(app, bluePlayer);
