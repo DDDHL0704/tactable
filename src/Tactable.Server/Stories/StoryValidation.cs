@@ -509,7 +509,9 @@ internal static class StoryValidation
             "token.remove" => (action.Ref is null || Has(tokenRefs, action.Ref)) && ValidReason(action.Reason),
             "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
             "token.carry" => IsAudience(action.Audience) && IsAudience(action.DropAudience)
-                && (action.Refs is null ? Has(tokenRefs, action.Ref) && ValidGroup(action.GroupRef, action.Index)
+                && (action.ByActor
+                    ? Has(tokenRefs, action.Ref) && action.Refs is null && action.GroupRef is null && action.Index is null
+                    : action.Refs is null ? Has(tokenRefs, action.Ref) && ValidGroup(action.GroupRef, action.Index)
                     : action.Ref is null && ValidTokenRefs(action.Refs)
                         && (action.GroupRef is null ? action.Index is null : ValidGroup(action.GroupRef, action.Index))),
             "token.consume" => ValidTokenRefs(action.Refs)
