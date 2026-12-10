@@ -329,8 +329,11 @@ internal sealed partial class BoardActions
 
         if (candidate.Rule.Check is { } check)
         {
-            if (check.Reveal == "before")
-                context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: false);
+            if (check.Reveal is "before" or "beforePublic")
+            {
+                context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: check.Reveal == "beforePublic");
+                audience = TokenInteractionAudience(selected.Target.Id);
+            }
             if (!RollInteractionCheck(context, figure, candidate, check))
                 return;
             if (check.Reveal == "passed")
