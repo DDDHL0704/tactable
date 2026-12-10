@@ -230,7 +230,7 @@ public sealed class StatusDeploymentTests
         var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 3 }, token);
         Assert.Equal(group.Id, Assert.Single(funded.StatusDeployment!.DeployableGroupIds));
         Assert.Equal(3, Threat(funded));
-        Assert.DoesNotContain(funded.Log, entry => entry.Text == "部署费用已减免");
+        Assert.DoesNotContain(funded.Log, entry => entry.Text.Contains("生效，部署费用已减免。"));
         var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
         var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
         Assert.Equal(group.FigureIds[0], Assert.Single(choice.Options!).Id);
@@ -249,7 +249,7 @@ public sealed class StatusDeploymentTests
         Assert.Equal(1, Threat(deployed));
         Assert.All(deployed.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.NotNull(figure.X));
         Assert.Equal(deployed.Seq, (await restored.Do(selection, token)).Seq);
-        Assert.Single(deployed.Log, entry => entry.Text == "部署费用已减免");
+        Assert.Single(deployed.Log, entry => entry.Text.Contains("生效，部署费用已减免。"));
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Equal(3, Threat(undone));
         Assert.All(undone.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.Null(figure.X));

@@ -113,7 +113,8 @@ public sealed class HeroActivationTests
 
         if (structured)
             Assert.Equal(["资深巡查就位", "资深巡查就位", "首轮就位"],
-                initial.Log.Select(entry => entry.Text).Where(text => text is "资深巡查就位" or "首轮就位"));
+                initial.Log.Select(entry => entry.Text.Split("生效，").Last().TrimEnd('。'))
+                    .Where(text => text is "资深巡查就位" or "首轮就位"));
 
         if (count != 3 || stackHealth)
             return;
