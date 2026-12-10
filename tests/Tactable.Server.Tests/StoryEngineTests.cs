@@ -1,6 +1,11 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Stories;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 
@@ -530,6 +535,49 @@ public sealed class StoryEngineTests
         var unchanged = await hero.Apply(new
             { type = "figure.move", figureId = figure.Id, x = 2, y = 2, reason = "确认撤离未生效" }, token);
         Assert.False(unchanged.Figures.Single(item => item.Id == figure.Id).Evacuated);
+    }
+
+    [Fact]
+    public async Task EvacuationChargesEachDepartingFigureWithoutUsingAnotherFiguresMovement()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var json = await StoryDataTests.StoryPackage(http);
+        var script = json["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1]]");
+        script["events"]![0]!["actions"] = JsonNode.Parse("""
+            [{"type":"figure.evacuate","selector":{"seat":"p2"},"regionId":"depot","movementCost":1}]
+            """);
+        var package = json.Deserialize<PackageDef>(Database.Json)!;
+        var scene = package.Scenarios[0];
+        var map = package.Maps.Single(map => map.Id == scene.MapId);
+        var unit = package.Units.First(unit => unit.Side == "p2");
+        var first = new FigureView("first", "team", "p2", unit.Id, "队员甲", 1, 1, 1, 1, 0, 0, [], [], false);
+        var second = first with { Id = "second", X = 2 };
+        var active = first with { Id = "active", X = 3 };
+        var board = new BoardState(map, 1, "p2")
+        {
+            Story = new("depot", "crate-run", 1),
+            Figures = [first, second, active],
+            Activation = new("team", "p2", active.Id, 2, []),
+            ActionState = new() { MovementPoints = 4 }
+        };
+        var room = new RoomState("room", "code", "货运站", "campaign", package, scene.Id, DateTimeOffset.UtcNow, [], board);
+        board.StoredMovementPoints[first.Id] = 2;
+        Assert.Throws<OperationError>(() => new StoryEngine(room, board, 1).Trigger("check", default));
+        Assert.Equal(2, board.StoredMovementPoints[first.Id]);
+        Assert.Empty(board.Story!.EvacuatedFigures);
+
+        // 真实操作失败后会丢弃这一批次的快照。
+        board.Story.Events.Clear();
+        board.Story.LastTriggered.Clear();
+        board.StoredMovementPoints[second.Id] = 1;
+        new StoryEngine(room, board, 2).Trigger("check", default);
+        Assert.Equal(4, board.ActionState.MovementPoints);
+        Assert.Equal(1, board.StoredMovementPoints[first.Id]);
+        Assert.False(board.StoredMovementPoints.ContainsKey(second.Id));
+        Assert.Equal(new[] { first.Id, second.Id }, board.Story.EvacuatedFigures.Order());
+        Assert.All(board.Figures.Take(2), figure => Assert.Equal(1, figure.EvacuatedRound));
     }
 
     [Fact]
