@@ -1,0 +1,163 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Stories;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class SpatialEffectTests
+{
+    [Fact]
+    public async Task DefeatedFigureRollsOnceFromItsLastFootprint()
+    {
+        var room = await Create("""
+            {
+              "id":"burst","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["figure.defeated"],
+              "conditions":{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}},
+              "operations":[
+                {"type":"roll","dice":["training"],"storeAs":"burst","visibility":"all"},
+                {"type":"forEachTarget","target":{"kind":"range","anchor":"defeat.origin","range":1,"objectKind":"figure"},
+                 "limit":16,"operations":[{"type":"damage","amount":{"ref":"burst.damage"}}]}
+              ]
+            }
+            """);
+        var board = room.Board;
+        var source = Figure("source", 1, 1) with { W = 2, Health = 1 };
+        board.Figures.AddRange([source, Figure("one", 1, 2), Figure("two", 3, 1), Figure("far", 5, 1)]);
+        var rules = Batch(room, new("defeat"));
+
+        FigureDamage.ApplyDamage(rules, source.Id, 1);
+        rules.Drain();
+
+        Assert.Null(board.Figures[0].X);
+        Assert.Single(board.Rolls);
+        Assert.Equal([0, 2, 2, 0], board.Figures.Select(figure => figure.Damage));
+    }
+
+    [Fact]
+    public async Task OpeningDoorTestsNearbyFiguresAndResumesEachInOrder()
+    {
+        var room = await Create("""
+            {
+              "id":"alarm","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["interact.after"],
+              "conditions":{"type":"compare","ref":"interact.targetKind","operator":"eq","value":"door"},
+              "target":{"kind":"range","anchor":"interact.origin","range":1,"objectKind":"figure","seat":"p2"},
+              "operations":[
+                {"type":"forEachTarget","limit":16,"operations":[
+                  {"type":"test","attribute":"training","difficulty":2,"onFailure":[
+                    {"type":"choose","choiceId":"penalty","source":["confirm"],"required":true,"prompt":"确认未通过"},
+                    {"type":"damage","amount":1}
+                  ]}
+                ]}
+              ]
+            }
+            """, door: true);
+        var board = room.Board;
+        board.Figures.AddRange([Figure("actor", 1, 1), Figure("a", 0, 1, "p2"),
+            Figure("b", 3, 1, "p2"), Figure("far", 5, 1, "p2")]);
+        var batch = new RuleBatch("door");
+        var rules = Batch(room, batch);
+        var input = JsonSerializer.SerializeToElement(new { figureId = "actor", target = new { kind = "door", id = "v:2,1" } });
+        new BoardActions(room, board, "p1", new(input), rules).Apply("interact");
+        rules.Drain();
+
+        Assert.True(board.Map.Edges[0].Open);
+        Assert.Single(board.Rolls);
+        var choiceId = Assert.IsType<PendingChoice>(batch.Choice).Id;
+        board = RoundTrip(board);
+        batch = RoundTrip(batch);
+        room = room with { Board = board };
+        rules = Batch(room, batch);
+        Assert.Equal(choiceId, batch.Choice?.Id);
+
+        rules.Resolve("confirm");
+        rules.Drain();
+        Assert.NotNull(batch.Choice);
+        Assert.Equal([0, 1, 0, 0], board.Figures.Select(figure => figure.Damage));
+        Assert.Equal(2, board.Rolls.Count);
+
+        rules.Resolve("confirm");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal([0, 1, 1, 0], board.Figures.Select(figure => figure.Damage));
+        Assert.Equal(2, board.Rolls.Count);
+    }
+
+    [Fact]
+    public async Task MissionEventCanChooseAVisibleObjectThenUseItsPosition()
+    {
+        var room = await Create("""
+            {
+              "id":"delivery","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"delivery"},
+              "operations":[
+                {"type":"choose","choiceId":"box","prompt":"选择物资箱","required":true,
+                 "source":{"kind":"context","selector":"mission.token.supplies","objectKind":"token"}},
+                {"type":"forEachTarget","target":{"kind":"range","anchor":"choice.box","range":1,"objectKind":"figure"},
+                 "limit":16,"operations":[{"type":"recover","resource":"damage","amount":2}]}
+              ]
+            }
+            """);
+        var board = room.Board;
+        board.Tokens.AddRange([
+            new("box", null, "物资箱", null, 3, 1, true, null),
+            new("private", null, "隐藏物资箱", null, 0, 1, true, null)
+        ]);
+        board.Story!.Tokens.Add("box", new("supplies", null));
+        board.Story.Tokens.Add("private", new("supplies", "p1"));
+        board.Figures.AddRange([Figure("near", 2, 1) with { Damage = 3 }, Figure("far", 5, 1) with { Damage = 3 }]);
+        var batch = new RuleBatch("delivery");
+        var rules = Batch(room, batch);
+        rules.Story!.Trigger("delivery", default);
+        rules.Drain();
+
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", choice.Seat);
+        Assert.Equal("box", Assert.Single(choice.Options).Id);
+        rules.Resolve("box");
+        rules.Drain();
+        Assert.Equal([1, 3], board.Figures.Select(figure => figure.Damage));
+    }
+
+    private static T RoundTrip<T>(T item) =>
+        JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
+
+    private static FigureView Figure(string id, int x, int y, string seat = "p1") =>
+        new(id, id, seat, "p1-unit-1", "演习步兵", x, y, 1, 1, 0, 0, [], [], false) { Health = 10 };
+
+    private static RuleBatchContext Batch(RoomState room, RuleBatch batch) =>
+        new(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), new RuleHooks(), batch);
+
+    private static async Task<RoomState> Create(string json, bool door = false)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var unit = demo.Units.Single(item => item.Id == "p1-unit-1") with
+        {
+            Name = "演习步兵", Attributes = new() { ["training"] = ["training"] }
+        };
+        var map = new MapDef("spatial-effect-yard", "练习场", 7, 3, Enumerable.Repeat(".......", 3).ToArray(),
+            door ? [new("v:2,1", "door", false)] : [], null);
+        var script = new MissionScript(new("物资演习", null), [], null, null, null,
+            [new("delivery", "送达物资", null, new("manual"), null, "manual", "p2", null, null, null)], [], null);
+        var scenario = new ScenarioDef("supplies", "物资演习", map.Id, [], [], null) { Script = script };
+        var effect = JsonSerializer.Deserialize<EffectDef>(json, Database.Json)!;
+        var training = new DieDef("training", "训练骰", "#008844", "attack", [new(2, 1, 0, 0, 0, 0, null)]);
+        var package = demo with
+        {
+            Dice = [.. demo.Dice, training],
+            Units = demo.Units.Select(item => item.Id == unit.Id ? unit : item).ToArray(),
+            Maps = [.. demo.Maps, map], Scenarios = [scenario], Effects = [effect]
+        };
+        EffectValidation.Validate(package, package.Dice.Select(die => die.Id).ToHashSet());
+        var board = new BoardState(map, 1, "p1") { Story = new("book", "mission", 1) };
+        return new("room", "code", "练习场", "campaign", package, scenario.Id, DateTimeOffset.UtcNow, [], board);
+    }
+}
