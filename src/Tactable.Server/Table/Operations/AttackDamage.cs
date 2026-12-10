@@ -70,8 +70,10 @@ internal sealed partial class BoardActions
                 AddAttackConditions(attacker, AttackConditionTarget.Attacker);
         }
 
-        UpdateAttackRoll(roll with { Applied = true, Seed = Convert.ToHexStringLower(state.Seed) });
-        rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary}", audience);
+        var actual = $"主目标实际受到 {completion.DamageSuffered} 点伤害。";
+        string[] details = [.. roll.AttackDetails ?? [], actual];
+        UpdateAttackRoll(roll with { Applied = true, Seed = Convert.ToHexStringLower(state.Seed), AttackDetails = details });
+        rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience);
         EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, state.Id, completion.Window);
         board.Attack = null;
 

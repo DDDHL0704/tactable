@@ -83,7 +83,7 @@ internal sealed partial class BoardActions
         var draw = dice.Length + dice.Count(candidate => candidate.Rerolled);
         var rerolled = CastAttackDie(die.DieId, die.Pool, CurrentAttack.Seed, draw) with { Rerolled = true };
         dice[index] = rerolled;
-        rules.Log(RerollChoice, $"重掷 {roll.Label} 的第 {index + 1} 颗骰，{DiceText([die])} → {DiceText([rerolled])}",
+        rules.Log(RerollChoice, $"重掷 {roll.Label} 的第 {index + 1} 颗骰，{DiceText([die], showResult: true)} → {DiceText([rerolled], showResult: true)}",
             roll.TargetAudience);
     }
 
@@ -121,11 +121,13 @@ internal sealed partial class BoardActions
             {
                 var ability = option.Ability;
                 var next = ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, ability.Id]);
-                var definition = definitions[ChoiceIndex(ability.Id)];
-                var text = (definition.TextZh ?? definition.Text ?? $"效果 {ChoiceIndex(ability.Id) + 1}").TrimEnd().TrimEnd('。', '.').TrimEnd();
+                var text = SurgeLabel(definitions[ChoiceIndex(ability.Id)], ChoiceIndex(ability.Id));
                 return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点，{text}，{next.SummaryZh}，剩余 {next.Surges.Remaining} 点涌动");
             }), new(Pass, "结束花费")], SurgeChoice);
     }
+
+    private static string SurgeLabel(SurgeDef definition, int index) =>
+        (definition.TextZh ?? definition.Text ?? $"效果 {index + 1}").TrimEnd().TrimEnd('。', '.').TrimEnd();
 
     private ConditionModifier AttackResultModifier(RuleBatchContext rules, string? figureId, ConditionRollRole role) =>
         board.Figures.Find(figure => figure.Id == figureId) is { Defeated: false, IsWithdrawn: false } figure
@@ -254,20 +256,61 @@ internal sealed partial class BoardActions
 
     private RollView WithAttackTally(RollView roll, AttackResolution resolution, SurgeAbility[] abilities)
     {
-        var effects = abilities.Where(ability => CurrentAttack.Purchases.Contains(ability.Id)).Select(ability => ability.Effects).ToArray();
+        var state = CurrentAttack;
+        var purchased = state.Purchases.Select(id => abilities.Single(ability => ability.Id == id)).ToArray();
+        var effects = purchased.Select(ability => ability.Effects).ToArray();
         var attack = roll.Dice.Where(die => die.Pool == "attack").Select(Face).ToArray();
         var defense = roll.Dice.Where(die => die.Pool == "defense").Select(Face).ToArray();
         var modifiers = roll.Modifiers;
         var outcome = resolution.Outcome!;
+        var surges = resolution.Surges;
+        var details = new List<string>();
+        if (state.ClosedSurges is null)
+        {
+            // 保存确认花费前的骰面和修正。防御窗口之后的重掷只影响攻击的其余结果。
+            board.Attack = state with
+            {
+                SurgeSources = $"攻击骰涌动 {attack.Sum(face => face.Surge)}，修正 {Signed(modifiers.Surge)}。"
+                    + $"防御骰闪避 {defense.Sum(face => face.Evade)}，修正 {Signed(modifiers.Evade)}。"
+            };
+        }
+        details.Add($"{CurrentAttack.SurgeSources}涌动 {surges.Total}，闪避抵消 {surges.Evaded}，"
+            + $"花费 {surges.Spent}，剩余 {surges.Remaining}。");
+        foreach (var ability in purchased)
+        {
+            var index = ChoiceIndex(ability.Id);
+            // 内容效果按来源权限单独记日志，攻击明细只公开花费。
+            var label = state.ContentSurges?.ContainsKey(ability.Id) == true
+                ? "涌动能力" : SurgeLabel(state.Surges[index], index);
+            details.Add($"花费 {ability.Cost} 点涌动，使用「{label}」。");
+        }
+        if (roll.Measure is { Ranged: true } measure)
+        {
+            details.Add($"精度 {attack.Sum(face => face.Accuracy)}（骰面）{Signed(modifiers.Accuracy)}（修正）"
+                + $"{Signed(effects.Sum(effect => effect.Accuracy))}（涌动能力）= {outcome.Accuracy}，需要 {measure.Distance}。");
+        }
+        if (outcome.Hit)
+        {
+            details.Add($"伤害 {attack.Sum(face => face.Damage)}（骰面）{Signed(modifiers.Damage)}（修正）"
+                + $"{Signed(effects.Sum(effect => effect.Damage))}（涌动能力）。"
+                + $"格挡 {defense.Sum(face => face.Block)}（骰面）{Signed(modifiers.Block)}（修正）。"
+                + $"穿透 {modifiers.Pierce}（修正）{Signed(effects.Sum(effect => effect.Pierce))}（涌动能力）抵消格挡。"
+                + $"结算 {outcome.Damage} 点伤害。");
+        }
+        else
+            details.Add(resolution.SummaryZh.Split('。', 2)[0] + "。");
         return roll with
         {
-            Modifiers = modifiers with { SurgeSpent = resolution.Surges.Spent },
+            AttackDetails = [.. details],
+            Modifiers = modifiers with { SurgeSpent = surges.Spent },
             Tally = new(checked(attack.Sum(face => face.Damage) + modifiers.Damage + effects.Sum(effect => effect.Damage)),
                 resolution.Surges.Total, outcome.Accuracy, checked(defense.Sum(face => face.Block) + modifiers.Block),
                 checked(defense.Sum(face => face.Evade) + modifiers.Evade), defense.Sum(face => face.Dodge),
                 resolution.Surges.Remaining, outcome.Damage, outcome.Hit)
         };
     }
+
+    private static string Signed(int value) => value < 0 ? $" - {-(long)value}" : $" + {value}";
 
     private void OfferCleave(RuleBatchContext rules, AttackResolution resolution)
     {
