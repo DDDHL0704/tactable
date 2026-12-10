@@ -40,6 +40,9 @@ public sealed record ResourceGrant(string Id, string Resource, int Amount, strin
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Label { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CrateCount { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Editable { get; init; }
 
@@ -148,7 +151,7 @@ internal static class CampaignRewards
             var amount = checked(board.ClaimedSupplyCrates * supply.CreditsPerCrate);
             resourceGrants.Add(new("supply-crates", "credits", amount, "p2", null, null)
             {
-                Label = "补给箱", Editable = true
+                Label = "补给箱", Editable = true, CrateCount = board.ClaimedSupplyCrates
             });
         }
 

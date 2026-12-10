@@ -62,14 +62,11 @@ internal static class ActionProjection
                 .Where(cell => cell.CanEnd && (cell.Cell.X != figure!.X || cell.Cell.Y != figure.Y))
                 .Select(cell => new[] { cell.Cell.X, cell.Cell.Y }).ToArray()
             : [];
-        var attackActions = new BoardActions(room, board, active.Seat, default);
+        var actions = new BoardActions(room, board, active.Seat, default);
         var attackReason = ActionReason("attack") ?? attackBlocked;
-        var attacks = attackReason is null ? attackActions.AttackTargetIds(figure!) : [];
+        var attacks = attackReason is null ? actions.AttackTargetIds(figure!) : [];
         var interactReason = ActionReason("interact");
-        var interactions = interactReason is null && board.Story is { } story
-            ? board.Tokens.Where(token => StoryVisibility.CanSeeToken(story, token.Id, seat))
-                .Select(token => token.Id).ToArray()
-            : [];
+        var interactions = interactReason is null ? actions.InteractionTargetIds(figure!) : [];
 
         return
         [

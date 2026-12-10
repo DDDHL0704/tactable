@@ -127,6 +127,9 @@ internal sealed partial class BoardActions
         if (target.Kind != "token")
             throw new OperationError("互动目标须为门或标记物");
         var token = RequireInteractionToken(target.Id);
+        // 入口和部署点用定义 ID 标识，暗面和不同语言的标记也用同一判定。
+        if (token.DefId == "entrance" || token.DefId?.StartsWith("deployment-", StringComparison.Ordinal) == true)
+            return [];
         var crate = CampaignSupply.IsCrate(room.Package, token);
         var objective = room.Package.Tokens.Any(definition => definition.Id == token.DefId && definition.Kind == "objective")
             && (token.FaceUp || seat == "p1");
