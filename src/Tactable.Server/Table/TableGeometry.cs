@@ -12,7 +12,8 @@ internal static partial class TableGeometry
         var map = board.Map;
         var settings = package.Settings?.Geometry;
         var figures = board.Figures.Where(figure => !figure.Defeated && figure.X is not null && figure.Y is not null)
-            .Select(figure => new Figure(figure.Id, figure.Owner, Cells(figure, map.Width, map.Height)));
+            .Select(figure => new Figure(figure.Id, figure.Owner, Cells(figure, map.Width, map.Height))
+            { Incapacitated = figure.IsIncapacitated });
 
         // 以前保存的内容包可能带有旧版契约的占位值。
         var diagonal = settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute";

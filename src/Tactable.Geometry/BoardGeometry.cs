@@ -92,7 +92,7 @@ public sealed partial class BoardGeometry
                     if (other.Id != figure.Id)
                     {
                         occupied = true;
-                        hostile |= other.Owner != figure.Owner;
+                        hostile |= !other.Incapacitated && other.Owner != figure.Owner;
                     }
                 }
 

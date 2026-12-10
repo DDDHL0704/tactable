@@ -61,6 +61,8 @@ internal sealed partial class BoardActions
                 target.Id, figure => figure.Id, "目标棋子");
             if (!IsAttackFigure(figure))
                 return new(target, figure.Label, [], "目标棋子不在场");
+            if (figure.IsIncapacitated)
+                return new(target, figure.Label, [], "不能攻击失去行动能力的棋子");
 
             var cells = AttackCells(figure).ToArray();
             var candidates = cells.Select((cell, index) => new TargetCandidate(index.ToString(),
@@ -101,7 +103,7 @@ internal sealed partial class BoardActions
         AttackDef attack, AttackTarget? excluded = null)
     {
         foreach (var figure in board.Figures)
-            if (figure.Owner != attacker.Owner && IsAttackFigure(figure) && figure.Id != excluded?.Id
+            if (figure.Owner != attacker.Owner && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
                 yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id));
 
@@ -129,6 +131,9 @@ internal sealed partial class BoardActions
 
     private static bool IsAttackFigure(FigureView figure) =>
         StatusDeployment.IsOnMap(figure) && !figure.IsWithdrawn;
+
+    private static bool CanBeAttacked(FigureView figure) =>
+        IsAttackFigure(figure) && !figure.IsIncapacitated;
 
     private static string TargetChoiceLabel(AttackCandidate candidate) =>
         candidate.Positions[0].Cell is { } cell ? $"{candidate.Label}（{cell.X}，{cell.Y}）" : candidate.Label;

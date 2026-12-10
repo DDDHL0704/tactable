@@ -42,7 +42,8 @@ internal sealed class MovementEngine
 
         var others = figures.Where(figure => figure.Id != mover.Id).ToArray();
         _occupied = others.SelectMany(figure => figure.Cells).ToHashSet();
-        _hostile = others.Where(figure => figure.Owner != mover.Owner).SelectMany(figure => figure.Cells).ToHashSet();
+        _hostile = others.Where(figure => !figure.Incapacitated && figure.Owner != mover.Owner)
+            .SelectMany(figure => figure.Cells).ToHashSet();
         var cells = mover.Cells.ToArray();
         if (cells.Length > 0 && CanOccupy(cells))
         {

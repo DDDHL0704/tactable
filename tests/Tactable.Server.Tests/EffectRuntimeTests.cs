@@ -550,6 +550,93 @@ public sealed class EffectRuntimeTests
     };
 
     [Fact]
+    public async Task IncapacitatedFigureStaysOnMapAndItsNextActivationOnlyAllowsOneMove()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string room;
+        string figureId;
+        string groupId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            room = await Create(http, token,
+            [
+                Effect("training-hit", "unit", Unit, RuleTiming.ActivationStart, """
+                    {"type":"sequence","operations":[
+                      {"type":"applyCondition","conditionId":"stalled","target":{"kind":"enemy"}},
+                      {"type":"defeat","target":{"kind":"enemy"}}
+                    ]}
+                    """),
+                Effect("stay-on-map", "unit", Enemy, RuleTiming.FigureBeforeDefeat, """
+                    {"type":"replaceDefeat","operations":[{"type":"incapacitate","allowedKinds":["move"]}]}
+                    """) with { Mode = "replacement" }
+            ]);
+            await using var red = new TableSession(app);
+            await using var blue = new TableSession(app, playerId);
+            await red.Join(room, "红方", "p1", token);
+            await blue.Join(room, "蓝方", "p2", token);
+            var own = await Place(red, "p1", 1, 1, token);
+            var opposing = await Place(blue, "p2", 2, 1, token);
+            groupId = opposing.Id;
+            figureId = opposing.FigureIds[0];
+
+            var activate = new { type = "activation.start", groupId = own.Id };
+            var started = await red.Apply(activate, token);
+            var affected = started.Figures.Single(figure => figure.Id == figureId);
+            Assert.True(affected.Flags["incapacitated"]);
+            Assert.False(affected.Defeated);
+            Assert.Equal(("p2", 2, 1), (affected.Owner, affected.X, affected.Y));
+            Assert.Empty(affected.Conditions);
+
+            var undone = await red.Apply(new { type = "undo" }, token);
+            Assert.False(undone.Figures.Single(figure => figure.Id == figureId).Flags.ContainsKey("incapacitated"));
+            await red.Apply(activate, token);
+            await red.Apply(new { type = "activation.end" }, token);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        await restored.Connect(room, "蓝方", token);
+        var limited = await restored.Apply(new { type = "activation.start", groupId }, token);
+        Assert.Equal((0, 1), (limited.Action.ActionIndex, limited.Action.ActionsLeft));
+        const string reason = "任务规则限制了这枚棋子可用的行动类型";
+        Assert.Equal(reason, limited.Action.Available.Single(option => option.Type == "attack").Reason);
+        Assert.Equal(reason, (await restored.Do(new { type = "attack.declare", attackerFigureId = figureId }, token)).Error);
+        var moved = await restored.Apply(new { type = "action.move" }, token);
+        Assert.Equal((1, 0), (moved.Action.ActionIndex, moved.Action.ActionsLeft));
+        Assert.True(moved.Action.MovementPoints > 0);
+    }
+
+    [Fact]
+    public async Task MissionLimitCountsMoveActionsSeparatelyFromTheOrdinaryBudget()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+        [
+            Effect("training-limit", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"setActivationLimits","target":{"kind":"self"},"limits":{"move":1}}
+                """)
+        ]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var moved = await red.Apply(new { type = "action.move" }, token);
+        Assert.Equal(1, moved.Action.ActionsLeft);
+        const string reason = "本次激活中这种行动已达任务规定的次数上限";
+        Assert.Equal(reason, moved.Action.Available.Single(option => option.Type == "move").Reason);
+        Assert.Equal(reason, (await red.Do(new { type = "action.move" }, token)).Error);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.True(undone.Action.Available.Single(option => option.Type == "move").Enabled);
+    }
+
+    [Fact]
     public async Task FigureEffectsApplyAndUndoDamageDefeatAndConditions()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
