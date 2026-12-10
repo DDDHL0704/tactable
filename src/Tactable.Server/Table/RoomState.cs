@@ -111,8 +111,14 @@ internal sealed record RoomState(
         var action = ActionProjection.Create(this, seat);
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && BoardActions.CanConfirmDefeat(figure, Package));
+        var projectedFigures = figures.Select(figure => figure with
+        {
+            EffectHealthDelta = 0,
+            EffectHealthInherited = false,
+            Evacuated = Board.Story?.EvacuatedFigures.Contains(figure.Id) == true
+        }).ToArray();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
-            seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures.Select(figure => figure with { EffectHealthDelta = 0, EffectHealthInherited = false }).ToArray(), projectedTokens,
+            seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, projectedFigures, projectedTokens,
             zones, Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {

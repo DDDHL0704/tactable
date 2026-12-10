@@ -77,6 +77,12 @@ public sealed record FigureView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool EffectHealthInherited { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Evacuated { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EvacuatedRound { get; init; }
+
     internal bool IsWounded => Flags.GetValueOrDefault("wounded");
     internal bool IsIncapacitated => Flags.GetValueOrDefault("incapacitated");
     internal bool IsWithdrawn => Flags.GetValueOrDefault("withdrawn");
