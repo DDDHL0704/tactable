@@ -361,7 +361,7 @@ internal static class ActionEngine
         : figure.Strain >= limit ? "疲劳已达上限"
         : null);
 
-    public static (int Cost, IReadOnlyList<Cell> Path) SpendMovement(RoomState room, BoardState board, string seat, FigureView figure,
+    public static (int Cost, IReadOnlyList<Cell> Path, MovementFootprint[]? Footprints) SpendMovement(RoomState room, BoardState board, string seat, FigureView figure,
         Cell destination, JsonElement path)
     {
         RequireFigure(board, seat, figure.Id);
@@ -380,19 +380,55 @@ internal static class ActionEngine
         var route = OperationInput.Elements(path, "path").Select(element =>
         {
             var cell = new OperationInput(element);
-            return new Cell(cell.Int("x"), cell.Int("y"));
+            return (Cell: new Cell(cell.Int("x"), cell.Int("y")), Rotate: cell.OptionalBool("rotate") == true);
         }).ToArray();
-        if (route.Length == 0 || route[^1] != destination)
+        if (route.Length == 0 || route[^1].Cell != destination)
             throw new OperationError("路径必须以目标格结束");
-        var result = movement.ValidatePath(route, points);
-        if (result.Reason is { } reason)
-            throw new OperationError(reason);
-        return Deduct((int)result.Cost!.Value, route);
+        var steps = route.Select(step => step.Cell).ToArray();
+        if (!route.Any(step => step.Rotate))
+        {
+            var result = movement.ValidatePath(steps, points);
+            if (result.Reason is { } reason)
+                throw new OperationError(reason);
+            return Deduct((int)result.Cost!.Value, steps);
+        }
 
-        (int, IReadOnlyList<Cell>) Deduct(int cost, IReadOnlyList<Cell> steps)
+        var current = MovementFootprint.Of(figure);
+        var footprints = new MovementFootprint[route.Length];
+        var remaining = points;
+        for (var index = 0; index < route.Length; index++)
+        {
+            var (cell, rotate) = route[index];
+            var engine = Movement(room, board, figure with { X = current.Cell.X, Y = current.Cell.Y, W = current.W, H = current.H });
+            if (rotate)
+            {
+                if (current.W == current.H)
+                    throw new OperationError("此底座不需要转向");
+                current = new(cell, current.H, current.W);
+                var rotation = engine.ValidateRotation(current.Cells(), remaining);
+                if (rotation.Reason is { } reason)
+                    throw new OperationError(reason);
+                remaining -= (int)rotation.Cost!.Value;
+            }
+            else
+            {
+                var move = engine.ValidatePath([cell], remaining, requireEnd: index == route.Length - 1);
+                if (move.Reason is { } reason)
+                    throw new OperationError(reason);
+                remaining -= (int)move.Cost!.Value;
+                current = current with { Cell = cell };
+            }
+
+            footprints[index] = current;
+        }
+
+        return Deduct(points - remaining, steps, footprints);
+
+        (int, IReadOnlyList<Cell>, MovementFootprint[]?) Deduct(int cost, IReadOnlyList<Cell> positions,
+            MovementFootprint[]? footprints = null)
         {
             board.ActionState = board.ActionState with { MovementPoints = points - cost };
-            return (cost, steps);
+            return (cost, positions, footprints);
         }
     }
 
@@ -401,10 +437,8 @@ internal static class ActionEngine
         var map = board.Map;
         var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
             && (visibleTo is null || StoryVisibility.CanSeeGroup(board, other.GroupId, visibleTo)))
-            .Select(other => new Figure(other.Id, other.Owner,
-                [.. from dy in Enumerable.Range(0, other.H)
-                    from dx in Enumerable.Range(0, other.W)
-                    select new Cell(other.X!.Value + dx, other.Y!.Value + dy)])
+            .Select(other => other.Id == figure.Id ? figure : other)
+            .Select(other => new Figure(other.Id, other.Owner, MovementFootprint.Of(other).Cells())
             { Incapacitated = other.IsIncapacitated }).ToArray();
         var settings = room.Package.Settings?.Geometry;
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),

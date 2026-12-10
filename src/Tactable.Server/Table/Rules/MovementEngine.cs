@@ -2,6 +2,16 @@ using Tactable.Geometry;
 
 namespace Tactable.Server.Table.Rules;
 
+internal sealed record MovementFootprint(Cell Cell, int W, int H)
+{
+    public static MovementFootprint Of(FigureView figure) => new(new(figure.X!.Value, figure.Y!.Value), figure.W, figure.H);
+
+    public Cell[] Cells() =>
+        [.. from dy in Enumerable.Range(0, H)
+            from dx in Enumerable.Range(0, W)
+            select new Cell(Cell.X + dx, Cell.Y + dy)];
+}
+
 internal sealed record MovementReach(Cell Cell, int Cost, bool CanEnd, IReadOnlyList<Cell> Path);
 
 internal sealed record MovementPathValidation(long? Cost, string? Reason)
@@ -94,7 +104,7 @@ internal sealed class MovementEngine
             .ToArray();
     }
 
-    public MovementPathValidation ValidatePath(IReadOnlyList<Cell> path, int movementPoints)
+    public MovementPathValidation ValidatePath(IReadOnlyList<Cell> path, int movementPoints, bool requireEnd = true)
     {
         if (_start is not { } from)
             return new(null, "棋子没有可用的起点");
@@ -113,9 +123,21 @@ internal sealed class MovementEngine
 
         if (cost > movementPoints)
             return new(cost, "移动点不足");
-        if (!CanEnd(from))
+        if (requireEnd && !CanEnd(from))
             return new(cost, "不能停在其他棋子上");
         return new(cost, null);
+    }
+
+    public int[][] RotationOptions(MovementFootprint current, int movementPoints)
+    {
+        if (current.W == current.H || _offsets.Length is not (2 or 6) || movementPoints < 1)
+            return [];
+
+        return [.. from y in Enumerable.Range(current.Cell.Y - current.W + 1, current.W + current.H - 1)
+                   from x in Enumerable.Range(current.Cell.X - current.H + 1, current.W + current.H - 1)
+                   let turned = new MovementFootprint(new(x, y), current.H, current.W)
+                   where ValidateRotation(turned.Cells(), movementPoints).Reason is null
+                   select new[] { x, y }];
     }
 
     public MovementRotationValidation ValidateRotation(IReadOnlyList<Cell> targetCells, int movementPoints)

@@ -77,8 +77,10 @@ internal static class ActionProjection
         var leaveReason = actorReason ?? FigureConditionHooks.MoveBlocked(room.Package, figure!, voluntary: true);
         var attackBlocked = actorReason is null ? FigureConditionHooks.AttackBlocked(room.Package, figure!) : null;
         var points = board.ActionState.MovementPoints;
-        var cells = leaveReason is null && points > 0
-            ? ActionEngine.Movement(room, board, figure!, seat).Reach(points)
+        var movement = leaveReason is null && points > 0 ? ActionEngine.Movement(room, board, figure!, seat) : null;
+        var rotations = movement?.RotationOptions(MovementFootprint.Of(figure!), points) ?? [];
+        var cells = movement is not null
+            ? movement.Reach(points)
                 .Where(cell => cell.CanEnd && (cell.Cell.X != figure!.X || cell.Cell.Y != figure.Y))
                 .Select(cell => new[] { cell.Cell.X, cell.Cell.Y }).ToArray()
             : [];
@@ -97,7 +99,8 @@ internal static class ActionProjection
         [
             Option("move", "移动行动", ActionReason("move") ?? leaveReason),
             Option("figure.move", "花费移动点", leaveReason ?? (points == 0 ? "没有可用移动点"
-                : cells.Length == 0 ? "没有可达格" : null), cells: cells),
+                : cells.Length == 0 && rotations.Length == 0 ? "没有可达格" : null), cells: cells)
+                with { RotationOptions = rotations.Length == 0 ? null : rotations },
             Option("action.strainMove", "支付疲劳换移动点",
                 actorReason ?? ActionEngine.StrainMoveReason(room, board, figure!)),
             Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),
