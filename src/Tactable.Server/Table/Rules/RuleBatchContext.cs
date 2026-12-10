@@ -160,7 +160,7 @@ internal sealed class RuleBatchContext
                 if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }
-        } while (batch.Choice is null && (CompleteStatusDeployment() || ContinueInsertedActions()
+        } while (batch.Choice is null && (BoardActions.CompleteAttack(this) || CompleteStatusDeployment() || ContinueInsertedActions()
             || Story?.AfterRules() == true || EnqueueAfterAction()));
     }
 
