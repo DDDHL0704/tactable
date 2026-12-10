@@ -488,6 +488,8 @@ internal static class StoryValidation
                     : action.X is { } x && action.Y is { } y && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y))),
             "hero.place" => action.Placement is { Seat: "p2", AllowOccupied: false } heroPlacement
                 && (action.UnitDefId is null || units.ContainsKey(action.UnitDefId))
+                && (action.HeroId is null || !string.IsNullOrWhiteSpace(action.HeroId))
+                && action.Damage is null or >= 0
                 && ValidDynamicPlacement(heroPlacement, allowedStages),
             "figure.place" => action.Placement is { AllowOccupied: false } figurePlacement
                 && (action.Selector is null || ValidSelector(action.Selector) && action.Selector.Match is null)
