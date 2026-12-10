@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -1203,9 +1203,22 @@ function EffectButtons({ view, run }: { view: TableView; run: Run }) {
 function Notices({ view }: { view: TableView }) {
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
   const list = [...new Map((view.action?.notices ?? []).map((n) => [n.id, n])).values()].filter((n) => !dismissed.has(n.id));
-  if (!list.length) return null;
+  const ref = useRef<HTMLUListElement>(null);
+  const [top, setTop] = useState<number | undefined>();
+  const shown = list.length > 0;
+  // 状态条会随待选区展开、按钮换行变高：贴着它的下沿摆，写死偏移会盖住待选项和状态条本身。
+  useLayoutEffect(() => {
+    const hud = ref.current?.parentElement?.querySelector<HTMLElement>(":scope > .status-hud");
+    if (!shown || !hud) return;
+    const place = () => setTop(hud.offsetTop + hud.offsetHeight + 8);
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(hud);
+    return () => ro.disconnect();
+  }, [shown]);
+  if (!shown) return null;
   return (
-    <ul className="notices" aria-live="polite">
+    <ul ref={ref} className="notices" style={top === undefined ? undefined : { top, maxHeight: `calc(100% - ${top + 14}px)` }} aria-live="polite">
       {list.map((n) => (
         <li key={n.id}>
           <span>{n.text}</span>
