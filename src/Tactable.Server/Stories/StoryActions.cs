@@ -22,6 +22,7 @@ internal sealed partial class StoryEngine
         "token.carry" => CarryToken(action),
         "token.consume" => ConsumeToken(action),
         "door.set" => SetDoor(action.DoorId!, action.State!),
+        "door.restore" => RestoreDoors(action),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
@@ -302,6 +303,42 @@ internal sealed partial class StoryEngine
 
         var verb = target switch { "open" => "打开", "closed" => "关闭", _ => "拆除" };
         return new("door.set", $"{verb}{DoorLabel.For(board.Map, door)}");
+    }
+
+    private StoryLog RestoreDoors(StoryAction action)
+    {
+        var stage = CurrentStage;
+        var groups = stage.Doors ?? [];
+        var groupedEdges = groups.SelectMany(door => door.EdgeIds).ToHashSet();
+        var templateEdges = stage.Map.Edges.Where(edge => edge.Kind == "door").ToDictionary(edge => edge.Id);
+        var doors = groups.Concat(templateEdges.Keys.Where(id => !groupedEdges.Contains(id))
+            .Select(id => new StoryDoor(id, [id])));
+        var targets = doors.Where(door => action.DoorId is null || door.Id == action.DoorId).ToArray();
+        if (action.DoorId is not null && targets.Length == 0)
+            throw new OperationError("当前地图找不到要恢复的门");
+
+        var edges = board.Map.Edges.ToDictionary(edge => edge.Id);
+        var kept = board.DoorObjects.Keys.ToHashSet();
+        foreach (var door in targets)
+        {
+            var present = door.EdgeIds.All(edges.ContainsKey);
+            var wasOpen = present && DoorOpen(door, board);
+            if (!present)
+                kept.Remove(door.Id);
+            foreach (var id in door.EdgeIds)
+            {
+                var edge = present ? edges[id] : templateEdges[id];
+                edges[id] = action.State is { } state ? edge with { Open = state == "open" } : edge;
+            }
+            // 补回地图初值属于布置。已有门改为开启时照常触发开门事件。
+            if (present && !wasOpen && action.State == "open")
+                Opened(door.Id);
+        }
+
+        board.Map = board.Map with { Edges = edges.Values.ToArray() };
+        DoorObjects.Initialize(board, groups, kept);
+        var label = action.DoorId is null ? "地图上的门" : DoorLabel.For(board.Map, targets[0]);
+        return new("door.restore", $"恢复{label}");
     }
 
     private long Amount(JsonElement value) => MissionValues.Amount(value, id => Tracker(id).Value);
