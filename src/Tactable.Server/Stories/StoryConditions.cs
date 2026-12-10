@@ -128,8 +128,8 @@ internal sealed partial class StoryEngine
             "wounded" => figure.IsWounded || figure.IsWithdrawn,
             "withdrawn" => figure.IsWithdrawn,
             "inside" => region is not null && InRegion(figure, region),
-            "entered" => region is not null && includeSignals && before is not null && InRegion(figure, region)
-                && !InRegion(before.Figures.Find(item => item.Id == figure.Id), region),
+            "entered" => region is not null && includeSignals && previousFigures is not null && InRegion(figure, region)
+                && !InRegion(previousFigures.FirstOrDefault(item => item.Id == figure.Id), region),
             _ => false
         };
         if (selector is { Heroes: true, Match: "all" } && condition.State == "wounded")
