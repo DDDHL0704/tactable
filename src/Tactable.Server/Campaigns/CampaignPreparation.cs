@@ -312,6 +312,9 @@ internal static class PreparationRules
         var round = ActiveRound(campaign, seat);
         if (seat != "p2")
             throw Forbidden("仅英雄方可以出售物品");
+        // 物品购买开始后，本轮的出售阶段已经结束。撤销购买会一并恢复可出售状态。
+        if (round.Trades.Any(trade => trade.Bought && trade.Resource == "credits"))
+            throw Conflict("请在本轮购买物品前出售已有物品");
         var story = campaign.Story!;
         var card = RequireOwned(campaign, seat, request.OwnedCardId);
         var definition = story.Package.Cards.Single(item => item.Id == card.CardDefId);
