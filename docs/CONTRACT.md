@@ -337,11 +337,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `token.move` | `tokenId, x, y` | |
 | `token.flip` | `tokenId` | |
 | `token.remove` | `tokenId` | |
-| `interact` | `figureId, target?: {kind: "door" \| "token", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
+| `interact` | `figureId, target?: {kind: "door" \| "token" \| "figure", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
 | `token.pickup` | `tokenId, figureId` | 用当前激活棋子拾取同格或相邻的任务标记，花 1 个互动行动 |
 | `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
-| `door.toggle` | `edgeId` | 手动开关门。配置了 `openSeats` 的门须用 `interact` 打开 |
+| `door.toggle` | `edgeId` | 手动开关门。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
 | `card.draw` | `fromZoneId, toZoneId, count` | 抽牌 |
@@ -703,6 +703,9 @@ type StoryRoute = {
 
 - `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
 - `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
+- `script.interactions[]` 使用 `{id, target: {kind, ref}, actor?, noNearby?, check?}`。目标用 `kind: "door"` 引用门组或独立门边 ID，用 `"token"` 引用标记物 `ref`，用 `"figure"` 引用部署组 `ref`。棋子目标按实例互动，须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
+- `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?}`，须同时满足已填条件。多条规则可放行不同棋子。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。
+- 目标配置了规则后，互动候选与提交都按这些规则检查，门的 `locked` 和 `openSeats` 在未配置规则的门上继续生效。标记物的旧互动和拾取操作也检查资格。互动扣一个行动，检定失败也扣。可加 `check: {attributes, requiredSuccesses}`。当前棋子有多项可用属性时，由座位选择。未达标的成功数按目标实例和规则保留，同一规则列出的属性共用累计数。通过后执行目标的常规互动，开门仍触发开门事件。
 - `script.setup` 写 `{groups, openGroupCount?, round?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 初始布置在第一个房间快照提交前完成。正文指定选兵、随机藏标记、付费部署、特殊初始位置时，可在 `instructions` 给指挥官方操作提示。若全组放不下，留下待处理说明及所在区域，由指挥官方摆放。已有场景的地图、门和标记物仍可作为默认布置。
 
@@ -754,7 +757,7 @@ type StoryResultDef = {
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
-| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "entered" \| "inside"`，区域状态还要 `regionId`。 |
+| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。区域状态还要 `regionId`。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
 | `result` | `resultId`。供奖励引用已选结果。 |

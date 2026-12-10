@@ -3,13 +3,13 @@ using Tactable.Server.Content;
 
 namespace Tactable.Server.Table.Rules;
 
-internal enum InteractionTargetKind { Door, Terminal, Crate, Objective }
+internal enum InteractionTargetKind { Door, Terminal, Crate, Objective, Figure }
 
 internal sealed record InteractionTarget(string Id, InteractionTargetKind Kind, IReadOnlyList<Cell> Cells,
     bool Locked = false);
 
 internal sealed record InteractionRule(string Id, InteractionTargetKind TargetKind, string ResultActionId,
-    string? TargetId = null, AttributeCheck? Check = null, bool CanUseOnLockedDoor = false);
+    string? TargetId = null, AttributeCheck? Check = null, bool CanUseOnLockedDoor = false, string? ProgressId = null);
 
 internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses);
 

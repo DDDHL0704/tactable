@@ -312,6 +312,10 @@ internal sealed partial class RoomService
             if (type == "token.interact")
             {
                 var tokenId = input.Text("tokenId");
+                var interaction = new BoardActions(room, board, seat, input, rules);
+                if (interaction.HasMissionTokenInteraction(tokenId))
+                    return (interaction.InteractWithMissionToken(tokenId, input.Text("figureId")),
+                        board.Story!.Tokens.GetValueOrDefault(tokenId)?.Audience);
                 var text = engine.Interact(tokenId, input.Text("figureId"), seat);
                 return (text, board.Story!.Tokens.GetValueOrDefault(tokenId)?.Audience);
             }

@@ -334,6 +334,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         return $"{figure.Label} 与 {label} 互动";
     }
 
+    public void InteractWithFigure(string targetId, string seat)
+    {
+        interacted = targetId;
+        interactionSeat = seat;
+        CheckOutsideBatch();
+    }
+
     public string ClaimSupplyCrate(string tokenId, string figureId, string seat)
     {
         if (seat != "p2")
@@ -364,7 +371,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             ?? throw new OperationError("找不到门");
         var open = DoorOpen(door, board);
         if (!open)
-            DoorObjects.RequireManualOpening(board, door, seat);
+            DoorObjects.RequireManualOpening(room, board, door, seat);
         var entry = SetDoor(id, open ? "closed" : "open");
         CheckOutsideBatch();
         return entry.Text;

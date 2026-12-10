@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
@@ -312,6 +313,85 @@ public sealed class InteractActionsTests
         Assert.Throws<OperationError>(() => Apply(room, "door.toggle", new { edgeId = door.Id }));
         Apply(room, "interact", new { figureId = figure.Id, target = new { kind = "door", id = door.Id } });
         Assert.True(Assert.Single(room.Board.Map.Edges).Open);
+    }
+
+    [Fact]
+    public void MissionDoorRetainsSuccessesForNextAttempt()
+    {
+        const string doorId = "v:1,0";
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("unlock", new("door", doorId), new("p2", null, "soldier", null, null), null, new(["skill"], 2)));
+        room.Board.DoorObjects[doorId] = new("门实例", null, 0, true);
+        var figure = room.Board.Figures[0];
+        var request = new { figureId = figure.Id, target = new { kind = "door", id = doorId } };
+
+        Apply(room, "interact", request);
+        Assert.False(Assert.Single(room.Board.Map.Edges).Open);
+        Assert.Equal(1, Assert.Single(room.Board.Rolls).Test?.Retained);
+
+        room = Restore(room);
+        Apply(room, "interact", request);
+        Assert.True(Assert.Single(room.Board.Map.Edges).Open);
+        Assert.Empty(room.Board.Interaction.RetainedSuccesses);
+    }
+
+    [Fact]
+    public void MissionTokenRequiresHealthyActorAndNoHealthyGuardInRange()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("work", new("token", "controls"), new("p2", null, "soldier", null, false),
+                new(2, new("p1", null, null, null, false)), null));
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var marker = board.Tokens[0];
+        BoardActions.AddGroup(board, room.Package.Units[0], "p1", "守卫");
+        board.Figures[1] = board.Figures[1] with { X = 2, Y = 1 };
+        var actions = new BoardActions(room, board, "p2", default);
+        var request = new { figureId = actor.Id, target = new { kind = "token", id = marker.Id } };
+
+        Assert.DoesNotContain(marker.Id, actions.InteractionTargetIds(actor));
+        Assert.Throws<OperationError>(() => Apply(room, "interact", request));
+        Assert.Throws<OperationError>(() => Apply(room, "token.pickup", new { figureId = actor.Id, tokenId = marker.Id }));
+        board.Figures[1].Flags["wounded"] = true;
+        Assert.Contains(marker.Id, actions.InteractionTargetIds(actor));
+        Apply(room, "interact", request);
+        Assert.Empty(board.Rolls);
+        actor.Flags["wounded"] = true;
+        Assert.DoesNotContain(marker.Id, actions.InteractionTargetIds(actor));
+    }
+
+    [Fact]
+    public void MissionFigureTargetsMustBeVisibleAndOnTheBoard()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("speak", new("figure", "worker"), new("p2", null, null, null, null), null, null));
+        var board = room.Board;
+        var actor = board.Figures[0];
+        BoardActions.AddGroup(board, room.Package.Units[0], "p1", "工人");
+        var worker = board.Figures[1] = board.Figures[1] with { X = 0, Y = 1 };
+        board.Story!.Groups["worker"] = worker.GroupId;
+        var actions = new BoardActions(room, board, "p2", default);
+        var request = new { figureId = actor.Id, target = new { kind = "figure", id = worker.Id } };
+
+        Assert.Contains(worker.Id, actions.InteractionTargetIds(actor));
+        Assert.Contains(Apply(room, "interact", request).Logs, log => log.Text == $"{actor.Label} 与 {worker.Label} 互动");
+        board.Story.UnrevealedReserveGroups[worker.GroupId] = [worker.Id];
+        Assert.DoesNotContain(worker.Id, actions.InteractionTargetIds(actor));
+        Assert.Throws<OperationError>(() => Apply(room, "interact", request));
+        board.Story.UnrevealedReserveGroups.Clear();
+        board.Figures[1] = worker with { X = null, Y = null };
+        Assert.DoesNotContain(worker.Id, actions.InteractionTargetIds(actor));
+    }
+
+    private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
+    {
+        var scene = Assert.Single(room.Package.Scenarios) with
+        {
+            Script = new(new("工坊任务", null), [], null, null, null, [], [], null) { Interactions = [interaction] }
+        };
+        var story = new StoryState("工坊册", "工坊任务", 1);
+        story.Tokens.Add(room.Board.Tokens[0].Id, new("controls", null));
+        return room with { Package = room.Package with { Scenarios = [scene] }, Board = room.Board with { Story = story } };
     }
 
     [Fact]

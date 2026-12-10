@@ -22,6 +22,7 @@ internal sealed partial class BoardActions
     private const string DropChoice = "token.chooseDropCell";
     private const string PickUp = "token.pickup";
     private const string InteractWithToken = "token.interact";
+    private const string InteractWithFigure = "figure.interact";
     private const string ClaimSupply = "token.claimSupply";
     private const string OpenDoor = "door.open";
 
@@ -49,6 +50,12 @@ internal sealed partial class BoardActions
     {
         var tokenId = input.Text("tokenId");
         var figure = RequireInteractingFigure(input.Text("figureId"));
+        if (HasMissionTokenInteraction(tokenId))
+        {
+            if (!CampaignSupply.IsCrate(room.Package, RequireInteractionToken(tokenId)))
+                throw new OperationError("请选择补给箱");
+            return StartInteraction(figure, [new("token", tokenId)], requested: true);
+        }
         ClaimSupplyAt(InteractionBatch, figure, tokenId);
         return "领取补给箱";
     }
@@ -58,9 +65,24 @@ internal sealed partial class BoardActions
         var figure = RequireInteractingFigure(input.Text("figureId"));
         var requested = input.Property("target").ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);
         var targets = requested ? [AttackTarget.Read(input)] : InteractionTargets();
-        var candidates = InteractionOptions(figure, targets, strict: requested).ToArray();
+        return StartInteraction(figure, targets, requested);
+    }
+
+    internal bool HasMissionTokenInteraction(string tokenId) =>
+        MissionInteractions.For(room, board, "token", MissionInteractions.TokenRef(board, tokenId)).Any();
+
+    internal string InteractWithMissionToken(string tokenId, string figureId) =>
+        StartInteraction(RequireInteractingFigure(figureId), [new("token", tokenId)], requested: true);
+
+    private string StartInteraction(FigureView figure, AttackTarget[] targets, bool requested)
+    {
+        return StartInteractionOptions(figure, InteractionOptions(figure, targets, strict: requested).ToArray(), targets.Length);
+    }
+
+    private string StartInteractionOptions(FigureView figure, InteractionCandidate[] candidates, int targetCount)
+    {
         if (candidates.Length == 0)
-            throw new OperationError(targets.Length == 1 ? "目标不在互动范围内或当前不能互动" : "附近没有可互动的目标");
+            throw new OperationError(targetCount == 1 ? "目标不在互动范围内或当前不能互动" : "附近没有可互动的目标");
 
         var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, candidate.Target, candidate.Rule.Id)).ToArray();
         if (choices.Length == 1)
@@ -101,7 +123,11 @@ internal sealed partial class BoardActions
             .. board.Map.Edges.Where(edge => edge.Kind == "door" && !groups.Any(door => door.EdgeIds.Contains(edge.Id)))
                 .Select(edge => new AttackTarget("door", edge.Id)),
             .. board.Tokens.Where(token => board.Story is not { } story || StoryVisibility.CanSeeToken(story, token.Id, seat))
-                .Select(token => new AttackTarget("token", token.Id))
+                .Select(token => new AttackTarget("token", token.Id)),
+            .. board.Figures.Where(figure => MissionInteractions.IsOnBoard(figure)
+                    && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
+                    && MissionInteractions.For(room, board, "figure", MissionInteractions.FigureRef(board, figure)).Any())
+                .Select(figure => new AttackTarget("figure", figure.Id))
         ];
     }
 
@@ -117,18 +143,32 @@ internal sealed partial class BoardActions
                     throw new OperationError("门已经打开");
                 return [];
             }
+            var doorTarget = new InteractionTarget(target.Id, InteractionTargetKind.Door, DoorCells(board, door));
+            var label = $"打开{DoorLabel.For(board.Map, door)}";
+            if (MissionOptions(geometry, actor, target, doorTarget, door.Id, OpenDoor, label, strict) is { } options)
+                return options;
             if (DoorObjects.OpeningBlockReason(board, door, seat) is { } reason)
             {
                 if (strict)
                     throw new OperationError(reason);
                 return [];
             }
-            return LegalOptions(geometry, actor, target, new(target.Id, InteractionTargetKind.Door, DoorCells(board, door)),
-                [(new(OpenDoor, InteractionTargetKind.Door, OpenDoor), $"打开{DoorLabel.For(board.Map, door)}")]);
+            return LegalOptions(geometry, actor, target, doorTarget,
+                [(new(OpenDoor, InteractionTargetKind.Door, OpenDoor), label)]);
+        }
+
+        if (target.Kind == "figure")
+        {
+            var other = board.Figures.Find(figure => figure.Id == target.Id && figure.Id != actor.Id
+                && MissionInteractions.IsOnBoard(figure) && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat));
+            if (other is null)
+                return [];
+            return MissionOptions(geometry, actor, target, new(target.Id, InteractionTargetKind.Figure, OccupiedCells(board, other)),
+                MissionInteractions.FigureRef(board, other), InteractWithFigure, $"互动：{other.Label}", strict) ?? [];
         }
 
         if (target.Kind != "token")
-            throw new OperationError("互动目标须为门或标记物");
+            throw new OperationError("互动目标须为门、标记物或棋子");
         var token = RequireInteractionToken(target.Id);
         // 入口和部署点用定义 ID 标识，暗面和不同语言的标记也用同一判定。
         if (token.DefId == "entrance" || token.DefId?.StartsWith("deployment-", StringComparison.Ordinal) == true)
@@ -138,8 +178,52 @@ internal sealed partial class BoardActions
             && (token.FaceUp || seat == "p1");
         var kind = crate ? InteractionTargetKind.Crate
             : objective ? InteractionTargetKind.Objective : InteractionTargetKind.Terminal;
-        var rules = TokenInteractionRules(actor, token, kind, strict);
-        return LegalOptions(geometry, actor, target, new(target.Id, kind, [new(token.X, token.Y)]), rules);
+        var tokenTarget = new InteractionTarget(target.Id, kind, [new(token.X, token.Y)]);
+        if (HasMissionTokenInteraction(token.Id))
+        {
+            if (crate && SupplyUnavailable(actor) is not null || kind == InteractionTargetKind.Objective && IsCarriedToken(token.Id))
+                return [];
+            var result = kind switch
+            {
+                InteractionTargetKind.Crate => ClaimSupply,
+                InteractionTargetKind.Objective => PickUp,
+                _ => InteractWithToken
+            };
+            return MissionOptions(geometry, actor, target, tokenTarget, MissionInteractions.TokenRef(board, token.Id),
+                result, $"互动：{TokenLabel(token)}", strict)!;
+        }
+        return LegalOptions(geometry, actor, target, tokenTarget, TokenInteractionRules(actor, token, kind, strict));
+    }
+
+    private InteractionCandidate[]? MissionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
+        InteractionTarget position, string? reference, string result, string label, bool strict)
+    {
+        var definitions = MissionInteractions.For(room, board, target.Kind, reference).ToArray();
+        if (definitions.Length == 0)
+            return null;
+
+        var choices = new List<(InteractionRule Rule, string Label)>();
+        foreach (var definition in definitions)
+        {
+            if (!MissionInteractions.Allows(board, geometry, actor, position.Cells, definition))
+                continue;
+            var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
+            if (definition.Check is not { } check)
+            {
+                choices.Add((new(ruleId, position.Kind, result), label));
+                continue;
+            }
+            var unit = Find(room.Package.Units, actor.UnitDefId, unit => unit.Id, "单位");
+            var attributes = FigureRules.CurrentFace(unit, actor.IsWounded).Attributes;
+            foreach (var attribute in check.Attributes.Where(attribute => attributes?.ContainsKey(attribute) == true))
+            {
+                choices.Add((new($"{ruleId}:{attribute}", position.Kind, result,
+                    Check: new(attribute, check.RequiredSuccesses), ProgressId: ruleId), $"{label}（{attribute}检定）"));
+            }
+        }
+        if (strict && choices.Count == 0)
+            throw new OperationError("当前棋子不符合互动条件");
+        return LegalOptions(geometry, actor, target, position, choices.ToArray());
     }
 
     private TokenView RequireInteractionToken(string id) => board.Story is null
@@ -235,6 +319,13 @@ internal sealed partial class BoardActions
             ClaimSupplyAt(context, figure, selected.Target.Id);
         else if (candidate.Rule.ResultActionId == PickUp)
             ApplyTokenPickup(figure, RequireInteractionToken(selected.Target.Id));
+        else if (candidate.Rule.ResultActionId == InteractWithFigure)
+        {
+            var other = board.Figures.Find(item => item.Id == selected.Target.Id)!;
+            context.Story?.InteractWithFigure(other.Id, seat);
+            context.Log("interact", $"{figure.Label} 与 {other.Label} 互动",
+                StoryVisibility.CanSeeGroup(board, other.GroupId, "p2") ? null : "p1");
+        }
         else
         {
             var token = RequireInteractionToken(selected.Target.Id);
@@ -263,6 +354,13 @@ internal sealed partial class BoardActions
             throw new OperationError("这不是可携带的任务标记");
 
         var target = new AttackTarget("token", token.Id);
+        if (HasMissionTokenInteraction(token.Id))
+        {
+            var candidates = InteractionOptions(figure, [target], strict: true)
+                .Where(candidate => candidate.Rule.ResultActionId == PickUp).ToArray();
+            return StartInteractionOptions(figure, candidates, targetCount: 1);
+        }
+
         var geometry = TableGeometry.For(board, room.Package);
         var rule = new InteractionRule(PickUp, InteractionTargetKind.Objective, PickUp);
         var legal = LegalOptions(geometry, figure, target, new(token.Id, InteractionTargetKind.Objective,
@@ -455,15 +553,16 @@ internal sealed partial class BoardActions
         var dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         var ledger = board.Interaction.RetainedSuccesses;
         var targetId = candidate.Target.Id;
+        var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
         var retainedByRule = ledger.GetValueOrDefault(targetId) ?? new Dictionary<string, int>();
         var result = InteractionEngine.ResolveCheck(pool, dice, room.Package.Dice.ToDictionary(die => die.Id),
-            check.RequiredSuccesses, candidate.Rule.ResultActionId, retainedByRule.GetValueOrDefault(candidate.Rule.Id));
+            check.RequiredSuccesses, candidate.Rule.ResultActionId, retainedByRule.GetValueOrDefault(progressId));
         if (result.RetainedSuccesses > 0)
         {
-            retainedByRule[candidate.Rule.Id] = result.RetainedSuccesses;
+            retainedByRule[progressId] = result.RetainedSuccesses;
             ledger[targetId] = retainedByRule;
         }
-        else if (retainedByRule.Remove(candidate.Rule.Id) && retainedByRule.Count == 0)
+        else if (retainedByRule.Remove(progressId) && retainedByRule.Count == 0)
             ledger.Remove(targetId);
 
         var id = RoomState.NewId();
