@@ -33,6 +33,9 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? HeroId { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AttachedTokenCount { get; init; }
+
     public int ActivationTokens { get; init; } = 1;
 
     // 较早的房间快照只存了布尔值。

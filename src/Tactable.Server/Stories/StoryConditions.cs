@@ -104,7 +104,8 @@ internal sealed partial class StoryEngine
         {
             "interacted" => includeSignals && interacted is not null && state.Tokens.GetValueOrDefault(interacted)?.Ref == reference
                 && (condition.Seat is null || condition.Seat == interactionSeat)
-                && (condition.DefId is null || board.Tokens.Any(token => token.Id == interacted && token.DefId == condition.DefId)),
+                && (condition.DefId is null || board.Tokens.Any(token => token.Id == interacted && token.DefId == condition.DefId))
+                && (condition.Nearby is null || interactingFigureId is { } actorId && MatchNearby(actorId, condition.Nearby, true)),
             "pickedUp" => includeSignals && pickedUp is not null && state.Tokens.GetValueOrDefault(pickedUp)?.Ref == reference
                 && (condition.Seat is null || condition.Seat == interactionSeat)
                 && (condition.Selector is null || board.Figures.Any(figure =>
@@ -116,6 +117,8 @@ internal sealed partial class StoryEngine
             "removed" => state.RemovedTokens.TryGetValue(reference, out var removal)
                 && (condition.Reason is null || condition.Reason == removal.Reason)
                 && (condition.Seat is null || condition.Seat == removal.Seat),
+            "attached" => state.Groups.TryGetValue(condition.GroupRef!, out var groupId)
+                && state.TokenGroupAttachments.Any(item => item.Value == groupId && state.Tokens[item.Key].Ref == reference),
             "present" => board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference),
             "faceUp" => board.Tokens.Any(token => token.FaceUp && state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference
                 && (condition.DefId is null || token.DefId == condition.DefId)),
@@ -173,14 +176,17 @@ internal sealed partial class StoryEngine
             && (Regions.FirstOrDefault(region => region.Id == regionId) is not { } region || !BoardActions.OccupiedCells(board, carrier).Any(cell =>
                 region.Cells.Any(position => cell.X == position[0] && cell.Y == position[1]))))
             return false;
-        if (condition.Nearby is not { } nearby)
-            return true;
+        return condition.Nearby is not { } nearby || MatchNearby(carrierId, nearby, false);
+    }
 
+    private bool MatchNearby(string figureId, StoryInteractionNearby nearby, bool includeSelf)
+    {
         var geometry = TableGeometry.For(board, room.Package);
-        return board.Figures.Any(figure => figure.Id != carrierId && IsDeployed(figure)
-            && MissionInteractions.Matches(board, figure, nearby.Figure)
-            && geometry.Distance(MeasureTarget.ForFigure(carrierId), MeasureTarget.ForFigure(figure.Id))
-                is { } distance && distance <= nearby.Distance);
+        return board.Figures.Any(figure => IsDeployed(figure) && MissionInteractions.Matches(board, figure, nearby.Figure)
+            && (figure.Id == figureId
+                ? includeSelf
+                : geometry.Distance(MeasureTarget.ForFigure(figureId), MeasureTarget.ForFigure(figure.Id))
+                    is { } distance && distance <= nearby.Distance));
     }
 
     private bool SelectsFigure(FigureSelector selector, FigureView figure)
