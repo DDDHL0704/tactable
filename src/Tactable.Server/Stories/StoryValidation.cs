@@ -123,6 +123,7 @@ internal static class StoryValidation
         private readonly Dictionary<string, StoryMapStage> stages = [];
         private readonly HashSet<string> regions = [];
         private HashSet<string> events = [];
+        private readonly HashSet<string> choiceEvents = [];
         private HashSet<string> results = [];
         private Dictionary<string, StoryGroup> groups = [];
 
@@ -133,6 +134,7 @@ internal static class StoryValidation
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
             events = Ids(script.Events, item => item.Id);
             results = Ids(script.Results, item => item.Id);
+            ValidateChoices();
 
             var initial = script.FindMapStage(StoryMapStage.Initial, map)!;
             stages.Add(initial.Id, initial);
@@ -342,7 +344,8 @@ internal static class StoryValidation
             "group.setActivated" => ValidGroup(action.GroupRef, null) && action.Activated is not null,
             "objective.set" => ValidObjective(action.Objective),
             "objective.remove" => Has(objectives, action.ObjectiveId),
-            "event.run" or "event.skip" => Has(events, action.EventId),
+            "event.run" => Has(events, action.EventId) && !choiceEvents.Contains(action.EventId!),
+            "event.skip" => Has(events, action.EventId),
             "mission.end" => Has(results, action.ResultId),
             _ => false
         };
@@ -373,6 +376,24 @@ internal static class StoryValidation
         };
 
         private static bool Has(HashSet<string> ids, string? id) => id is not null && ids.Contains(id);
+
+        private void ValidateChoices()
+        {
+            var definitions = script.Events.ToDictionary(item => item.Id);
+            foreach (var item in script.Events)
+            {
+                if (item.Choice is not { } choice)
+                    continue;
+
+                Require(item.Mode != "manual" && IsSeat(choice.Seat) && choice.Options is { Length: > 0 }
+                    && choice.Options.Distinct().Count() == choice.Options.Length
+                    && choice.Options.All(id => id is not null && definitions.TryGetValue(id, out var option)
+                        && option.Mode == "manual" && option.Actions is not [{ Type: "map.switch" }, ..]),
+                    $"场景 {scenario.Id} 的事件 {item.Id} 的待选须指定座位和有效的手动事件，且不能要求换图落点");
+                choiceEvents.Add(item.Id);
+                choiceEvents.UnionWith(choice.Options!);
+            }
+        }
 
         private void CheckEventCycles()
         {

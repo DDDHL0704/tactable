@@ -1,0 +1,147 @@
+using System.Text.Json.Nodes;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Tests;
+
+public sealed class StoryChoiceTests
+{
+    [Fact]
+    public async Task RoundEndChoiceSurvivesRestartAndLocksDoorBeforeNextActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        var officerId = Guid.NewGuid().ToString();
+        string room;
+        TableView paused;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            await Import(http, "round.end");
+            room = await StoryEngineTests.Start(http, heroId, token);
+            await using var hero = new TableSession(app, heroId);
+            await using var officer = new TableSession(app, officerId);
+            await hero.Connect(room, "运输队", token);
+            var initial = await officer.Join(room, "守卫", "p1", token);
+            Assert.Equal("inspect", Assert.Single(initial.Story!.Pending!).Id);
+
+            var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+            Assert.True(opened.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+            await hero.Apply(new { type = "round.end" }, token);
+            paused = await officer.Apply(new { type = "round.statusDone" }, token);
+            Assert.Equal(1, paused.Round);
+            Assert.Equal("status", paused.Phase);
+            var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
+            Assert.Equal("story.event", choice.Kind);
+            Assert.Equal("仓库防守", choice.Prompt);
+            Assert.Equal(new[] { "reinforce", "lock" }, choice.Options!.Select(option => option.Id));
+            Assert.Equal("inspect", Assert.Single(paused.Story!.Pending!).Id);
+
+            var waiting = await hero.View(view => view.Seq == paused.Seq, token);
+            Assert.Equal("p1", waiting.Action.WaitingFor);
+            Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+            Assert.Empty(waiting.Action.Available);
+            Assert.Equal("choicePending", (await hero.Do(new { type = "round.end" }, token)).Code);
+            Assert.Equal("choicePending", (await hero.Do(new { type = "activation.start",
+                groupId = waiting.Groups.First(group => group.Owner == "p2").Id }, token)).Code);
+            Assert.Equal("choicePending", (await officer.Do(new { type = "round.statusDone" }, token)).Code);
+            Assert.Equal("choicePending", (await officer.Do(new { type = "story.trigger", eventId = "lock" }, token)).Code);
+            Assert.Equal("choiceSeat", (await hero.Do(Resolve(paused), token)).Code);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var rejoined = new TableSession(restarted, officerId);
+        var restored = await rejoined.Connect(room, "守卫", token);
+        Assert.Equal(paused.Seq, restored.Seq);
+        Assert.Equal(paused.Action.Choice!.Id, restored.Action.Choice!.Id);
+        Assert.Equal(paused.Action.Choice.Options, restored.Action.Choice.Options);
+        var finished = await rejoined.Apply(Resolve(restored), token);
+        Assert.Equal(restored.Seq, finished.Seq);
+        Assert.Equal(2, finished.Round);
+        Assert.Null(finished.Action.Choice);
+        Assert.True(Assert.Single(finished.Story!.Doors).Locked);
+        Assert.False(finished.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Contains(finished.Story.Events, item => item.Id == "after-lock" && item.Seq == finished.Seq);
+        Assert.DoesNotContain(finished.Story.Events, item => item.Id == "reinforce");
+        Assert.Equal("inspect", Assert.Single(finished.Story.Pending!).Id);
+
+        var undone = await rejoined.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Round);
+        Assert.Equal("status", undone.Phase);
+        Assert.Null(undone.Action.Choice);
+        Assert.Null(Assert.Single(undone.Story!.Doors).Locked);
+        Assert.True(undone.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.DoesNotContain(undone.Story.Events, item => item.Id is "defense" or "lock" or "after-lock");
+        var repeated = await rejoined.Apply(new { type = "round.statusDone" }, token);
+        Assert.NotEqual(restored.Action.Choice.Id, repeated.Action.Choice!.Id);
+        await rejoined.Apply(Resolve(repeated), token);
+
+        await using var nextHero = new TableSession(restarted, heroId);
+        var next = await nextHero.Connect(room, "运输队", token);
+        Assert.Contains(next.Action.Available, option => option.Type == "activation.start" && option.Enabled);
+        var active = await nextHero.Apply(new { type = "activation.start",
+            groupId = next.Groups.First(group => group.Owner == "p2").Id }, token);
+        Assert.Equal(2, active.Round);
+        Assert.True(Assert.Single(active.Story!.Doors).Locked);
+        Assert.Contains(active.Story.Events, item => item.Id == "lock" && item.Seq < active.Seq);
+    }
+
+    [Fact]
+    public async Task ActivationStartChoiceBlocksFurtherActionsAndLeavesManualEventsAvailable()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, "activation.start");
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        var waiting = await hero.Apply(new { type = "activation.start",
+            groupId = opened.Groups.First(group => group.Owner == "p2").Id }, token);
+        Assert.Equal("p1", waiting.Action.WaitingFor);
+        Assert.Equal("choicePending", (await hero.Do(new { type = "activation.end" }, token)).Code);
+
+        var paused = await officer.View(view => view.Seq == waiting.Seq, token);
+        var finished = await officer.Apply(Resolve(paused), token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(paused.Seq, finished.Seq);
+        Assert.Contains(finished.Story!.Events, item => item.Id == "after-lock");
+        var inspected = await officer.Apply(new { type = "story.trigger", eventId = "inspect" }, token);
+        Assert.Contains(inspected.Story!.Events, item => item.Id == "inspect");
+    }
+
+    private static object Resolve(TableView view) => new
+    {
+        type = "choice.resolve", choiceId = view.Action.Choice!.Id, seq = view.Seq,
+        optionId = "lock", requestId = $"lock-{view.Seq}"
+    };
+
+    private static async Task Import(HttpClient http, string timing)
+    {
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
+        script["events"] = JsonNode.Parse($$$"""
+            [
+              {"id":"defense","name":"仓库防守","when":{"type":"all","conditions":[
+                {"type":"timing","timing":"{{{timing}}}"},{"type":"door","doorId":"north","state":"open"}]},
+                "choice":{"seat":"p1","options":["reinforce","lock"]}},
+              {"id":"reinforce","name":"加强补给箱","mode":"manual","when":{"type":"manual"},"hint":{"text":"增加生命"},
+                "actions":[{"type":"object.set","target":{"kind":"token","ref":"crate"},"attackable":{"health":7}}]},
+              {"id":"lock","name":"锁门","mode":"manual","when":{"type":"manual"},"hint":{"text":"关闭并锁门"},
+                "actions":[{"type":"door.set","doorId":"north","state":"closed"},
+                  {"type":"object.set","target":{"kind":"door","doorId":"north"},"locked":true}]},
+              {"id":"after-lock","name":"锁门完毕","when":{"type":"all","conditions":[
+                {"type":"timing","timing":"{{{timing}}}"},{"type":"event","eventId":"lock","timing":"now"}]}},
+              {"id":"inspect","name":"检查补给箱","mode":"manual","when":{"type":"manual"},"hint":{"text":"随时检查"}}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+    }
+}
