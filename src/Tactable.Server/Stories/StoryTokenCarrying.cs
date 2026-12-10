@@ -76,10 +76,11 @@ internal sealed partial class StoryEngine
         return default;
     }
 
-    private void RemoveStoryToken(TokenView token, string reason, string? seat)
+    internal void RemoveStoryToken(TokenView token, string reason, string? seat)
     {
         TakeTokenOffMap(token);
         RecordRemoval(token.Id, reason, seat);
+        batch?.MarkTokenRemovalRecorded(token.Id);
     }
 
     private void TakeTokenOffMap(TokenView token)
@@ -88,6 +89,5 @@ internal sealed partial class StoryEngine
         board.Interaction.Carriers.Remove(token.Id);
         board.Interaction.RetainedSuccesses.Remove(token.Id);
         board.Interaction.PassedChecks.Remove(token.Id);
-        batch?.MarkTokenRemovalRecorded(token.Id);
     }
 }
