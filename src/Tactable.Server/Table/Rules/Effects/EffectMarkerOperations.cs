@@ -1,0 +1,184 @@
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed partial class EffectExecution
+{
+    private sealed record MarkerHolder(string Id, string Label, string? Owner, string? Audience,
+        InstanceMarkerView[]? Markers, int Index, ZoneState? Zone = null);
+
+    private MarkerHolder? FindMarkerFigure(string? id)
+    {
+        var index = Board.Figures.FindIndex(figure => figure.Id == id
+            && EffectRuntime.InPlay(figure) && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat));
+        if (index < 0)
+            return null;
+        var figure = Board.Figures[index];
+        return new(id!, GroupDisplay.Figure(Board, figure), figure.Owner,
+            FigureDamage.Audience(Board, figure.Id), figure.Markers, index);
+    }
+
+    private MarkerHolder? FindMarkerCard(string reference)
+    {
+        if (FindCard(reference) is not { } entry)
+            return null;
+        var definition = rules.Room.Package.Cards.FirstOrDefault(definition => definition.Id == entry.Card.DefId);
+        var label = definition is null ? "牌" : ContentName.Display(definition.Name, definition.NameZh);
+        var owner = entry.Card.SecretOwner ?? entry.Zone.Owner;
+        var audience = entry.Card.SecretOwner is not null || entry.Zone.Visibility != "all"
+            ? StoryVisibility.Only(owner ?? Seat) : null;
+        return new(entry.Card.Id, label, owner, audience, entry.Card.Markers, entry.Index, entry.Zone);
+    }
+
+    private MarkerHolder? SelectMarkerHolder(string targetKey, string cardKey, Func<InstanceMarkerView[]?, bool>? legal = null)
+    {
+        if (ArgText(cardKey) is { } card)
+        {
+            var holder = FindMarkerCard(card);
+            return holder is not null && (legal?.Invoke(holder.Markers) ?? true) ? holder : null;
+        }
+        var target = Target(targetKey, item => item.Figure is { } figure && (legal?.Invoke(figure.Markers) ?? true));
+        return FindMarkerFigure(target?.Id);
+    }
+
+    private MarkerHolder? MarkerPayer(MarkerCostSpec marker) => marker.Card is { } card
+        ? FindMarkerCard(card) : FindMarkerFigure(Reference(marker.Figure));
+
+    private void StoreMarkers(MarkerHolder holder, InstanceMarkerView[] markers)
+    {
+        var saved = markers.Length == 0 ? null : markers;
+        if (holder.Zone is { } zone)
+            zone.Cards[holder.Index] = zone.Cards[holder.Index] with { Markers = saved };
+        else
+            Board.Figures[holder.Index] = Board.Figures[holder.Index] with { Markers = saved };
+    }
+
+    private void LogMarkerChange(MarkerHolder holder, string id, string label, int delta, string type = "effect.result")
+    {
+        var before = InstanceMarkers.Count(holder.Markers, id);
+        var action = type == "effect.cost" ? "花费" : delta > 0 ? "获得" : "移除";
+        rules.Log(type, $"{EffectLabel}，{holder.Label}{action} {Math.Abs((long)delta)} 枚{label}，{before} → {before + (long)delta}。",
+            StoryVisibility.Intersect(Audience, holder.Audience));
+    }
+
+    private void ChangeMarker()
+    {
+        var holder = SelectMarkerHolder("target", "card");
+        if (holder is null)
+            return;
+        var id = ArgText("markerId")!;
+        var delta = Number("delta", id == "power" ? 1 : int.MinValue);
+        if (id == "power")
+        {
+            GainAnyPower(holder, delta);
+            return;
+        }
+        delta = Math.Max(-InstanceMarkers.Count(holder.Markers, id), delta);
+        if (delta == 0)
+            return;
+        var label = InstanceMarkers.Label(holder.Markers, id, ArgText("label"));
+        var updated = InstanceMarkers.Change(holder.Markers, id, label, delta);
+        if (holder.Zone is null && InstanceMarkers.IsPower(id))
+            updated = LimitPower(holder, updated);
+        if (rules.IsPaused)
+            return;
+        StoreMarkers(holder, updated);
+        var suffix = delta > 0 && holder.Zone is null && InstanceMarkers.IsPower(id)
+            ? PowerSummary(updated) : null;
+        if (suffix is null)
+            LogMarkerChange(holder, id, label, delta);
+        else
+            LogPowerGain(holder, $"获得 {delta} 枚{label}", suffix);
+        state.Changed = true;
+    }
+
+    private void TransferMarker()
+    {
+        var id = ArgText("markerId")!;
+        var amount = Number("amount", 1);
+        var from = SelectMarkerHolder("target", "card", markers => InstanceMarkers.Count(markers, id) >= amount);
+        if (from is null)
+            return;
+        var to = SelectMarkerHolder("destination", "destinationCard");
+        if (to is null || (from.Id == to.Id && from.Zone == to.Zone))
+            return;
+
+        var label = InstanceMarkers.Label(from.Markers, id);
+        var updated = InstanceMarkers.Change(to.Markers, id, label, amount);
+        if (to.Zone is null && InstanceMarkers.IsPower(id))
+            updated = LimitPower(to, updated);
+        if (rules.IsPaused)
+            return;
+        StoreMarkers(from, InstanceMarkers.Change(from.Markers, id, label, -amount));
+        StoreMarkers(to, updated);
+        var remaining = InstanceMarkers.Count(updated, id);
+        var result = to.Zone is null && InstanceMarkers.IsPower(id) ? PowerSummary(updated) : $"余 {remaining} 枚{label}";
+        rules.Log("effect.result", $"{EffectLabel}，从{from.Label}给{to.Label}转交 {amount} 枚{label}。{to.Label}{result}。",
+            StoryVisibility.Intersect(Audience, StoryVisibility.Intersect(from.Audience, to.Audience)));
+        state.Changed = true;
+    }
+
+    private void ReadMarker()
+    {
+        var holder = SelectMarkerHolder("target", "card");
+        if (!rules.IsPaused)
+            state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(
+                InstanceMarkers.Count(holder?.Markers, ArgText("markerId")!));
+    }
+
+    private void GainAnyPower(MarkerHolder holder, int amount)
+    {
+        if (amount > 32)
+            throw new OperationError("一次最多选择 32 枚强化标记");
+        var updated = holder.Markers ?? [];
+        var options = InstanceMarkers.Power.Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToArray();
+        for (var index = 0; index < amount; index++)
+        {
+            var id = Pick($"power.gain.{index}", options, $"{holder.Label}选择第 {index + 1}/{amount} 枚强化标记",
+                choosingSeat: holder.Owner ?? Seat);
+            if (id is null)
+                return;
+            updated = InstanceMarkers.Change(updated, id, InstanceMarkers.Label(updated, id), 1);
+        }
+        if (holder.Zone is null)
+            updated = LimitPower(holder, updated);
+        if (rules.IsPaused)
+            return;
+        StoreMarkers(holder, updated);
+        LogPowerGain(holder, $"获得 {amount} 枚强化标记", PowerSummary(updated));
+        state.Changed = true;
+    }
+
+    private InstanceMarkerView[] LimitPower(MarkerHolder holder, InstanceMarkerView[] updated)
+    {
+        var power = updated.Where(marker => InstanceMarkers.IsPower(marker.Id)).ToArray();
+        if (power.Sum(marker => (long)marker.Count) <= InstanceMarkers.PowerLimit)
+            return updated;
+        // 直接选保留的两枚。同类标记只生成一个选项，避免逐枚弃置时反复询问。
+        var pairs = (from first in power
+                     from second in power
+                     where string.CompareOrdinal(first.Id, second.Id) < 0 || first.Id == second.Id && first.Count >= 2
+                     select (first, second)).ToArray();
+        var options = pairs.Select((pair, index) => new ChoiceOptionView(index.ToString(),
+            pair.first.Id == pair.second.Id ? $"保留 2 枚{pair.first.Label}" : $"保留{pair.first.Label}和{pair.second.Label}")).ToArray();
+        var selected = Pick("power.keep", options, $"{holder.Label}最多持有 2 枚强化标记，请选择保留的标记",
+            choosingSeat: holder.Owner ?? Seat);
+        if (selected is null)
+            return updated;
+        var (firstKept, secondKept) = pairs[int.Parse(selected)];
+        var other = updated.Where(marker => !InstanceMarkers.IsPower(marker.Id));
+        return firstKept.Id == secondKept.Id
+            ? [.. other, firstKept with { Count = 2 }]
+            : [.. other, firstKept with { Count = 1 }, secondKept with { Count = 1 }];
+    }
+
+    private void LogPowerGain(MarkerHolder holder, string gain, string result) =>
+        rules.Log("effect.result", $"{EffectLabel}，{holder.Label}{gain}。{holder.Label}{result}。",
+            StoryVisibility.Intersect(Audience, holder.Audience));
+
+    private static string PowerSummary(InstanceMarkerView[] markers) =>
+        "持有" + string.Join("、", markers.Where(marker => InstanceMarkers.IsPower(marker.Id))
+            .Select(marker => $" {marker.Count} 枚{marker.Label}"));
+}

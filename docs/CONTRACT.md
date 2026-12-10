@@ -194,7 +194,8 @@ type EffectDef = {
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
-  cost?: { type?: string; amount?: number; actions?: number; strain?: number; optional?: boolean };
+  cost?: { type?: string; amount?: number; actions?: number; strain?: number; optional?: boolean;
+           marker?: { id: string; figure?: string; card?: string } };
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   duration?: { type: string; amount?: number };
   limits?: { perRound?: number; perActivation?: number; perTask?: number; once?: boolean };
@@ -292,8 +293,17 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?` |
 | `test` | `attribute`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组） |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限） |
+| `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子 `target` 或牌实例引用 `card` |
+| `transferMarker` | `markerId`、正整数 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子目标）或 `destinationCard`（牌实例引用） |
+| `readMarker` | `markerId`、`storeAs`，以及棋子 `target` 或牌实例引用 `card` |
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
+
+棋子和牌的标记按房间实例记录，可用 `source.card` 引用来源牌。加标记时可用 `label` 指定中文名。已有同类标记时沿用原名。减到零时移除记录。转交需要来源持有足够数量，数量不足时不转交。`readMarker` 把数量存入当前效果，后续数值参数可用 `{"ref":"<storeAs>"}` 读取。没有该标记时读到 0。
+
+标记费用填写 `{"type":"marker","amount":1,"marker":{"id":"charge","card":"source.card"}}`。付款实例可改用 `figure: "source.figure"` 或其他棋子引用。`figure` 和 `card` 二选一。存量不足时不能使用效果。只填 `type: "marker"` 和 `amount` 的旧定义仍读取编号为 `marker` 的计数器。
+
+强化标记使用 `power.damage`、`power.surge`、`power.block`、`power.evade`。发放任意强化标记时，用 `changeMarker` 和 `markerId: "power"`。控制方在 `effect` 待选里逐枚选类别，一次最多选 32 枚。棋子最多同时持有两枚强化标记，超出时再发 `effect` 待选，请控制方选择保留的两枚。
 
 **第二批操作**
 
@@ -465,6 +475,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
+宣告完成后、准备骰池前，持有强化标记的攻击者和防守棋子依次选择。每个参战棋子可花费一枚标记，给本次攻击结果增加一项对应数值。待选 `kind` 为 `attack.powerMarker`，选项使用标记编号，`finish` 表示不花费。选择随当前攻击批次保存，可重连和整批撤销。
+
 自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、涌动、`defense.resolve`、`attack.resolve`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
 
 正面朝上且可用的场上牌可用 `source.kind: "card"`、`mode: "activated"` 和 `timing: ["attack.declare"]` 配置宣告时的主动效果。条件成立后，服务器在掷骰前向牌的所属方发出 `kind: "effect"` 待选。用 `choice.resolve` 提交服务器给的选项。确认后才支付费用、执行包括横置在内的操作。选 `@skip` 继续攻击。`attack.attacker.seat` 与 `attack.seat` 都指攻击方。卡牌操作的 `card: "self"` 指这张牌的实例。手动效果和涌动费用沿用各自的结算入口。
@@ -511,14 +523,16 @@ type TableView = {
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
              x: number | null; y: number | null; w: number; h: number;
              health?: number; damage: number; strain: number; conditions: string[];
-             flags: Record<string, boolean>; defeated: boolean; evacuated?: true; evacuatedRound?: number }[];
+             flags: Record<string, boolean>; defeated: boolean; evacuated?: true; evacuatedRound?: number;
+             markers?: { id: string; label: string; count: number }[] }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
             x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" | "objective";
             carrierFigureId?: string }[];
   zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
            name: string; visibility: "none" | "owner" | "all"; count: number; disabled?: boolean;
            cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true;
-                    exhaustedForTask?: true; fallback?: "manual"; disabled?: boolean }[] }[];
+                    exhaustedForTask?: true; fallback?: "manual"; disabled?: boolean;
+                    markers?: { id: string; label: string; count: number }[] }[] }[];
   trackers: { id: string; name: string; owner: Seat | null; value: number }[];
   rolls: Roll[];                           // 最近 20 次
   log: { seq: number; batchId?: string; at: string; seat: Seat | null; text: string; undone: boolean }[];  // 最近 200 条
@@ -595,6 +609,8 @@ type Roll = {
 - `visibility: "all"`：都看得到。
 
 任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask: true` 表示本任务已耗用。补给牌和内容包标为人工处理的效果牌带 `fallback: "manual"`。这两个字段只随该座位可见的牌返回。互动检定的骰面和结果日志只发给操作方。
+
+`figures[].markers` 和 `zones[].cards[].markers` 每个编号最多一项，数量为正整数。实例上没有标记时省略字段。棋子和牌的标记随房间快照、重连和撤销保存。牌换区时沿用原实例的标记。棋子被击败并移出地图时清除标记。暗牌标记只随该座位可见的牌返回，涉及暗牌的标记明细也只发给该座位。
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
 

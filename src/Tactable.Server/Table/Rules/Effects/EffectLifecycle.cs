@@ -76,7 +76,7 @@ internal static partial class EffectRuntime
             || LimitReached(rules.Board, effect))
             return false;
         var execution = new EffectExecution(rules, new(effect, trigger, ReadWindow(rules, trigger)));
-        return execution.CanPayStrainCost() && execution.Matches(effect.Definition.Conditions);
+        return execution.CanPayPreviewCosts() && execution.Matches(effect.Definition.Conditions);
     }
 
     internal static string Activate(RuleBatchContext rules, string id)

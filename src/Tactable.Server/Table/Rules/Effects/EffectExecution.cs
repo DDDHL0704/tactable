@@ -111,6 +111,7 @@ internal static partial class EffectRuntime
         var effect = source.Definition;
         var audience = EventAudience(state.Window);
         if (audience is "p1" or "p2" && audience != source.Seat
+            || !StoryVisibility.Allows(audience, source.Seat)
             || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat && effect.Mode == "replacement"
                 && rules.EffectOutputs.Any(output => output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat"))
             return;
@@ -123,7 +124,7 @@ internal static partial class EffectRuntime
             notices.Add(new(source.Seat, RoomState.NewId(), text));
             if (notices.Count(notice => notice.Seat == source.Seat) > 32)
                 notices.RemoveAt(notices.FindIndex(notice => notice.Seat == source.Seat));
-            rules.Log("effect.manual", text, source.Seat);
+            rules.Log("effect.manual", text, source.Hidden ? StoryVisibility.Only(source.Seat) : source.Seat);
             return;
         }
 
@@ -195,7 +196,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     private string? Audience => Stories.StoryVisibility.Intersect(
         EffectRuntime.EventAudience(state.Window),
-        Source.Hidden ? Seat : Definition.Visibility switch
+        Source.Hidden ? StoryVisibility.Only(Seat) : Definition.Visibility switch
         {
             "owner" => Seat,
             "p1" or "p2" => Definition.Visibility,
@@ -297,7 +298,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         _ => key
     });
 
-    private string? Pick(string key, ChoiceOptionView[] options, string prompt, bool always = false, bool optional = false)
+    private string? Pick(string key, ChoiceOptionView[] options, string prompt, bool always = false,
+        bool optional = false, string? choosingSeat = null)
     {
         if (state.Selections.TryGetValue(key, out var selected))
             return selected == state.SkipOption ? null : options.FirstOrDefault(option => option.Id == selected)?.Id
@@ -318,7 +320,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             state.SkipOption = skip;
         }
         state.Awaiting = key;
-        rules.Ask(Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
+        rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
             JsonSerializer.SerializeToElement(state, Database.Json));
         return null;
     }

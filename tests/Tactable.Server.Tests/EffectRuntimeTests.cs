@@ -1014,6 +1014,26 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task MarkerCanStillBeUsedAsTheNameOfATrackerCost()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var effect = Effect("check", "scenario", "supplies", RuleTiming.AttackAfter,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with { Cost = new("marker", 2) };
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Trackers.Add(new("marker", "补给点", "p1", 3));
+
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("attack"));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "a1");
+        rules.Drain();
+
+        Assert.Equal(1, room.Board.Trackers.Single(item => item.Id == "marker").Value);
+        Assert.Equal(1, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
+    [Fact]
     public async Task ChoiceIsReusedInAnotherWindowAfterRestoringBoardAndIsolatedByAttack()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

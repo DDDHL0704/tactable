@@ -93,6 +93,11 @@ internal sealed partial class EffectValidation
             Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && cost.Strain > 0)
                 && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0,
                 $"{label}的 cost 需要费用类型和非负整数，或只填疲劳费用。附加行动数和疲劳费用必须大于 0");
+            Require(cost.Marker is null ||
+                cost is { Type: "marker", Amount: > 0, Marker: { } marker }
+                && MarkerId(marker.Id) && (Text(marker.Figure) && marker.Card is null
+                    || Text(marker.Card) && marker.Figure is null),
+                $"{label}的标记费用需要标记 ID、正数数量，以及 figure 或 card 引用之一");
             Require(cost.Type != "surge" || cost.Strain is null && cost.Optional != true,
                 $"{label}的涌动费用由购买窗口一次确认，不可再附加疲劳或另行确认");
         }

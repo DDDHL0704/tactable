@@ -65,5 +65,9 @@ internal static class DamageEngine
     }
 
     internal static FigureView RemoveFromMap(FigureView figure) =>
-        figure with { X = null, Y = null, Damage = 0, Conditions = [], Defeated = true };
+        figure with
+        {
+            X = null, Y = null, Damage = 0, Conditions = [], Defeated = true,
+            Markers = null
+        };
 }
