@@ -105,7 +105,7 @@ internal sealed partial class StoryEngine
         var id = RoomState.NewId();
         var label = ContentName.Display(definition.Name, definition.NameZh);
         board.Tokens.Add(AttackableOptions.Initialize(new(id, definition.Id, label, definition.Color, x, y, faceUp, null),
-            AttackableOptions.Health(attackable, definition.Attackable?.Health)));
+            AttackableOptions.Read(attackable, definition.Attackable)));
         state.Tokens.Add(id, new(reference, audience));
         if (reference is not null)
             state.RemovedTokens.Remove(reference);
@@ -123,8 +123,11 @@ internal sealed partial class StoryEngine
             var token = ObjectToken(target.Ref!);
             if (token is null)
                 return new("object.set", "标记物当前不在桌上", "p1");
-            var health = AttackableOptions.Health(action.Attackable, token.Health);
-            board.Tokens[board.Tokens.IndexOf(token)] = token with { Health = health, Damage = token.Damage ?? 0 };
+            var (health, attackRules) = AttackableOptions.Update(action.Attackable, token.Health, token.AttackRules);
+            board.Tokens[board.Tokens.IndexOf(token)] = token with
+            {
+                Health = health, AttackRules = attackRules, Damage = token.Damage ?? 0
+            };
             var label = token.FaceUp ? token.Label : "暗面标记";
             return new("object.set", $"更新 {label} 的攻击设置", state.Tokens[token.Id].Audience);
         }
@@ -132,10 +135,10 @@ internal sealed partial class StoryEngine
         var door = DoorObjects.Find(board, Doors, target.DoorId!);
         if (door is null || !board.DoorObjects.TryGetValue(door.Id, out var previous))
             return new("object.set", "门当前不在桌上", "p1");
+        var updated = AttackableOptions.Update(action.Attackable, previous.Health, previous.AttackRules);
         board.DoorObjects[door.Id] = previous with
         {
-            Health = AttackableOptions.Health(action.Attackable, previous.Health),
-            Locked = action.Locked ?? previous.Locked
+            Health = updated.Health, AttackRules = updated.Rules, Locked = action.Locked ?? previous.Locked
         };
         return new("object.set", $"更新{DoorLabel.For(board.Map, door)}的攻击设置");
     }

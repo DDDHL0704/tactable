@@ -87,7 +87,8 @@ internal sealed record RoomState(
     public TableView View(Guid player, HashSet<Guid> connected)
     {
         var seat = SeatOf(player);
-        IReadOnlyList<TokenView> tokens = Board.Story is null ? Board.Tokens : StoryVisibility.Tokens(this, seat);
+        var visibleTokens = Board.Story is null ? (IEnumerable<TokenView>)Board.Tokens : StoryVisibility.Tokens(this, seat);
+        var tokens = visibleTokens.Select(token => token with { AttackRules = null }).ToArray();
         var log = StoryVisibility.Log(this, seat);
         var hasUnrevealedReserves = seat != "p1" && Board.Story?.UnrevealedReserveGroups.Count > 0;
         IReadOnlyList<GroupView> groups = hasUnrevealedReserves
@@ -147,7 +148,7 @@ internal sealed record RoomState(
                 var definition = definitions[token.DefId];
                 var label = ContentName.Display(definition.Name, definition.NameZh);
                 return AttackableOptions.Initialize(new(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null),
-                    AttackableOptions.Health(token.Attackable, definition.Attackable?.Health));
+                    AttackableOptions.Read(token.Attackable, definition.Attackable));
             }).ToList()
         };
 

@@ -49,7 +49,7 @@ internal static partial class PackageValidation
             "英雄激活标记补偿无效");
         var tokens = Ids(package.Tokens, token => token.Id);
         Require(package.Tokens.All(token => token.Kind is null or "crate"), "标记物 kind 无效");
-        Require(package.Tokens.All(token => token.Attackable is null or { Health: > 0 }), "标记物生命值必须大于零");
+        Require(package.Tokens.All(token => AttackableOptions.Valid(token.Attackable, dice)), "标记物的攻击设置无效");
         Ids(package.Maps, map => map.Id);
         Ids(package.Scenarios, scenario => scenario.Id);
 
@@ -87,7 +87,7 @@ internal static partial class PackageValidation
         }
 
         foreach (var map in package.Maps)
-            ValidateMap(map, $"地图 {map.Id}");
+            ValidateMap(map, $"地图 {map.Id}", dice);
 
         var maps = package.Maps.ToDictionary(map => map.Id);
         foreach (var scenario in package.Scenarios)
@@ -100,7 +100,7 @@ internal static partial class PackageValidation
 
             Require(scenario.Tokens is not null && scenario.Tokens.All(token =>
                     token is not null && tokens.Contains(token.DefId) && InMap(map, token.X, token.Y)
-                    && AttackableOptions.Valid(token.Attackable))
+                    && AttackableOptions.Valid(token.Attackable, dice))
                 && scenario.Zones is not null && scenario.Zones.All(zone => zone?.Seat is "p1" or "p2"
                     && zone.Cells is not null && zone.Cells.All(cell =>
                         cell is { Length: 2 } && InMap(map, cell[0], cell[1]))),
@@ -111,7 +111,7 @@ internal static partial class PackageValidation
         EffectValidation.Validate(package, dice);
     }
 
-    internal static void ValidateMap(MapDef map, string label)
+    internal static void ValidateMap(MapDef map, string label, HashSet<string> dice)
     {
         Require(map.Width is > 0 and <= 256 && map.Height is > 0 and <= 256
             && map.Terrain is not null && map.Terrain.Length == map.Height
@@ -121,7 +121,7 @@ internal static partial class PackageValidation
                 image is { W: > 0, H: > 0, Rotation: null or 0 or 90 or 180 or 270 }),
             $"{label} 的贴图宽和高必须大于 0，旋转只支持 0、90、180、270 度");
         Ids(map.Edges, edge => edge.Id);
-        Require(map.Edges.All(edge => ValidEdge(edge, map)), $"{label} 的边无效");
+        Require(map.Edges.All(edge => ValidEdge(edge, map, dice)), $"{label} 的边无效");
     }
 
     internal static HashSet<string> Ids<T>(T[] items, Func<T, string> getId)
@@ -141,7 +141,7 @@ internal static partial class PackageValidation
         return ids;
     }
 
-    private static bool ValidEdge(EdgeDef edge, MapDef map)
+    private static bool ValidEdge(EdgeDef edge, MapDef map, HashSet<string> dice)
     {
         var match = EdgeId().Match(edge.Id);
         if (!match.Success || !int.TryParse(match.Groups[2].Value, out var x)
@@ -151,7 +151,7 @@ internal static partial class PackageValidation
             return false;
         }
 
-        if (edge.Kind == "door" ? edge.Attackable is { Health: <= 0 } : edge.Attackable is not null || edge.Locked is not null)
+        if (edge.Kind == "door" ? !AttackableOptions.Valid(edge.Attackable, dice) : edge.Attackable is not null || edge.Locked is not null)
             return false;
 
         return match.Groups[1].Value == "h" ? x < map.Width && y <= map.Height : x <= map.Width && y < map.Height;
