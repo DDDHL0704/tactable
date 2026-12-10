@@ -730,7 +730,7 @@ type StoryRoute = {
 - `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
 - `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
 - `script.interactions[]` 使用 `{id, target: {kind, ref}, actor?, noNearby?, check?}`。目标用 `kind: "door"` 引用门组或独立门边 ID，用 `"token"` 引用标记物 `ref`，用 `"figure"` 引用部署组 `ref`。棋子目标按实例互动，须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
-- `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?}`，须同时满足已填条件。多条规则可放行不同棋子。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。
+- `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?, carries?}`，须同时满足已填条件。`carries` 是任务标记 `ref` 的列表。棋子携带其中任一枚即满足。多条规则可放行不同棋子。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。
 - 目标配置了规则后，互动候选与提交都按这些规则检查，门的 `locked` 和 `openSeats` 在未配置规则的门上继续生效。标记物的旧互动和拾取操作也检查资格。互动扣一个行动，检定失败也扣。可加 `check: {attributes, requiredSuccesses}`。当前棋子有多项可用属性时，由座位选择。未达标的成功数按目标实例和规则保留，同一规则列出的属性共用累计数。通过后执行目标的常规互动，开门仍触发开门事件。
 - `script.setup` 写 `{groups, openGroupCount?, round?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 初始布置在第一个房间快照提交前完成。正文指定选兵、随机藏标记、付费部署、特殊初始位置时，可在 `instructions` 给指挥官方操作提示。若全组放不下，留下待处理说明及所在区域，由指挥官方摆放。已有场景的地图、门和标记物仍可作为默认布置。
@@ -785,7 +785,7 @@ type StoryResultDef = {
 | `round` | `timing: "start" \| "end" \| "statusStart"`，可加 `rounds: number[]`。省略轮次表示每轮。 |
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
-| `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
+| `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。区域状态还要 `regionId`。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
@@ -793,7 +793,11 @@ type StoryResultDef = {
 | `storybook` | `storybookId`，用于同场景在不同战役中的结果或奖励。 |
 | `manual` | 指挥官方确认才成立。可与可机读的前置条件组合。 |
 
-`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}` 或 `{heroes: true}`，加 `match: "any" | "all"`，默认 `any`。全体条件须有已登记的非空集合。击败和退出按棋子状态判断。已退出的英雄仍计入全体英雄负伤。`entered` 从区域外到内，移动时检查服务器验证过的每一步和棋子占格，经过后离开也触发。手动摆放或移动修正只检查起点和终点。携带关系、支付费用或检定结果可按对应条件或人工确认处理。
+`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}` 或 `{heroes: true}`，加 `match: "any" | "all"`，默认 `any`。全体条件须有已登记的非空集合。击败和退出按棋子状态判断。已退出的英雄仍计入全体英雄负伤。`entered` 从区域外到内，移动时检查服务器验证过的每一步和棋子占格，经过后离开也触发。手动摆放或移动修正只检查起点和终点。支付费用或检定结果可按对应条件或人工确认处理。
+
+`pickedUp` 只在玩家成功拾取时成立。`seat` 和 `selector` 筛选实际拾取者。首次拾取用默认的一次性事件，可用 `token.flip` 翻开标记。暗面任务标记可通过 `script.interactions` 配置拾取资格，翻面前仍只显示暗面。
+
+`carried` 用 `seat, selector` 筛选在场的携带者。`byActor: true` 要求携带者就是本批次发起互动的棋子。`regionId` 检查携带者的占格是否落在当前地图的区域内。`nearby: {distance, figure}` 检查携带者到另一枚符合条件的在场棋子的距离，`figure` 使用互动资格的筛选写法。区域和距离条件可以同时用。`minCount` 按符合条件的不同 `ref` 数量计。
 
 `opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 时才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
 
@@ -806,6 +810,8 @@ type StoryResultDef = {
 | `hero.place` | `unitDefId?, placement`。用 `p2` 选位。省略单位编号时依次为在场或待摆放的英雄选位。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref, reason?`。翻面用 `ref`。 |
+| `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |
+| `token.consume` | `refs, selector?, reason?`。按 `refs` 顺序移除符合携带者条件的第一枚。默认用互动发起者，也可用 `selector` 选择在场携带者。默认以 `claimed` 记录移除原因和携带者座位。 |
 | `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
@@ -1013,7 +1019,7 @@ type StoryMapMoves = {
 
 - 小战役用 `byResult` 的 `epilogue`、`rewards`、`next` 和 `campaignWinner` 结算。胜负分别给不同座位选关时，路由接各自的 `chooseBy` 节点。延后公布的主线经过中间选关节点，到主线成为当前步骤时公开。两种战役共用场景时，用 `storybook` 条件分开事件、结果和奖励，按实际书的流程读尾声。开场就要花掉的奖励可在创建或首次开房前编辑存档资料时手填，并按 `opening.text` 升级。第一场自动结算的 `opening.rewards` 留给需要在第一场结算入账的奖励。
 - 同名普通组、精英组和重复预备组用各自的 `ref`。固定位置的增援、部署区开关、首开门、标记翻面或拿取、固定轮次的威胁增减和组合目标沿用已有动作与条件。依阶段失效的截止条件可加 `mapStage` 或 `not(event)`。玩家确认选项后，可触发各自的手动事件，只揭示选中的正文。
-- 按携带者位置撤离、临时改变激活和视线、动态跨区连接、按单位算费用、同伴时点、控制权或身份变化用手动提示。控制权改变后可由新操控方接手，也可重建对应座位的棋子并手填状态。原实例与剧本引用有联动时，用手动事件确认后续目标。可领取的门可收去原边，再用普通标记物表示领走或重摆的门，玩家裁定阻挡及再次开门。两个固定的独立区域可放在同一地图，以地图外格隔开。
+- 临时改变激活和视线、动态跨区连接、按单位算费用、同伴时点、控制权或身份变化用手动提示。控制权改变后可由新操控方接手，也可重建对应座位的棋子并手填状态。原实例与剧本引用有联动时，用手动事件确认后续目标。可领取的门可收去原边，再用普通标记物表示领走或重摆的门，玩家裁定阻挡及再次开门。两个固定的独立区域可放在同一地图，以地图外格隔开。
 - 玩家按书管理牌堆、抽取、时代限制和隐藏候选，再登记当次公开的支线候选。下一任务需要的跨关物品可记入存档。开局费用换算、跨任务计数、位置或队伍状况产生的可变奖励、下次升级的限制和选人，可用提示、预设计数器、奖励备注和可编辑的结算预填处理。
 
 ## 12. 战役整备、场景物件受击与存档版本

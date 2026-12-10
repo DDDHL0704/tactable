@@ -19,6 +19,7 @@ internal sealed partial class BoardActions
 
         var result = FigureDamage.ResolveDefeat(room, board, figure, board.Story?.HeroGroups.Contains(figure.GroupId) == true);
         EndLegacyDefeatActivation(result);
+        DropAfterManualDefeat(figure);
         return FigureDamage.DescribeDefeat(result);
     }
 
@@ -34,6 +35,8 @@ internal sealed partial class BoardActions
         if (defeated && CanConfirmDefeat(figure, room.Package))
             return ConfirmDefeat();
         FigureDamage.SetDefeated(room, board, figure, defeated);
+        if (defeated)
+            DropAfterManualDefeat(figure);
         return defeated ? $"击败 {figure.Label}，移出地图" : $"恢复 {figure.Label} 到备战区";
     }
 
@@ -43,9 +46,20 @@ internal sealed partial class BoardActions
 
     private string ForceHeroDefeat(int index, bool withdraw)
     {
-        var result = FigureDamage.ForceHeroDefeat(room, board, board.Figures[index], withdraw);
+        var figure = board.Figures[index];
+        var result = FigureDamage.ForceHeroDefeat(room, board, figure, withdraw);
         EndLegacyDefeatActivation(result);
+        DropAfterManualDefeat(figure);
         return FigureDamage.DescribeDefeat(result);
+    }
+
+    private void DropAfterManualDefeat(FigureView figure)
+    {
+        if (rules is null)
+            return;
+        var ids = CarriedTokens(board, figure.Id);
+        if (ids.Length > 0 && OccupiedCells(board, figure) is { Length: > 0 } cells)
+            DropOrAsk(rules, figure.Id, figure.Owner, ids, cells);
     }
 
     // 手动确认和旧 flags 修正沿用原来的激活兼容处理。规则伤害只入队。
