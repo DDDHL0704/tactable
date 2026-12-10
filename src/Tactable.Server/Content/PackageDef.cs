@@ -89,6 +89,9 @@ public sealed record UnitSize(int W, int H);
 public sealed record AttackDef(string Type, string[] Dice)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackDiceChoice? DiceChoice { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Reach { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -97,6 +100,8 @@ public sealed record AttackDef(string Type, string[] Dice)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FocusDie { get; init; }
 }
+public sealed record AttackDiceChoice(int Count, Dictionary<string, int> Limits);
+
 public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -171,7 +176,11 @@ public sealed record ObjectDefenseDef
     public AdjacentBlockDef? AdjacentBlock { get; init; }
 }
 
-public sealed record AdjacentBlockDef(string Seat, int Block);
+public sealed record AdjacentBlockDef(string Seat, int Block)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PerFigure { get; init; }
+}
 
 public sealed record TokenDef(string Id, string Name, string? Color, string? Image)
 {
@@ -233,7 +242,29 @@ public sealed record ScenarioDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MissionScript? Script { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ScenarioAttackOverride[]? AttackOverrides { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ScenarioAttackRedirect[]? AttackRedirects { get; init; }
 }
+
+public sealed record ScenarioAttackOverride(string UnitDefId, AttackDef Attack)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Seat { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AttackTrackerCondition? Tracker { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SurgeDef[]? Surges { get; init; }
+}
+
+public sealed record AttackTrackerCondition(string Id, int Value);
+
+public sealed record ScenarioAttackRedirect(string UnitDefId, int Strain);
 
 public sealed record ScenarioToken(string DefId, int X, int Y)
 {

@@ -163,6 +163,7 @@
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
 - `pool` 是 `attack` 或 `defense`，只用来给前端分组。
 - `attack` 可填 `reach`（近战能打到的距离，默认 1）、`rerolls`（攻击骰重掷次数，默认 0）、`focusDie`（专注追加的绿色攻击骰编号）。没有填写 `focusDie` 时，服务器在攻击骰中找编号或颜色为 `green` 的骰。
+- `attack.diceChoice` 可填 `{count, limits}`，为自动攻击选择基本攻击骰池。 `count` 是总颗数，`limits` 用攻击骰编号作键、用正整数写每种骰的上限。各上限之和必须够选。服务器逐颗发 `attack.dice` 待选，某种骰到上限后从候选去掉，只剩一种时自动补齐。专注和其他效果在基本骰池之外修正骰数。省略此字段时用 `attack.dice`。
 - `surges` 是单位能用涌动买的能力。每项的 `cost` 是花费，自动攻击只提供正费用的能力，每项每击可买一次。伤害和穿透用 `damage` 和 `pierce`。可选数值还有 `accuracy`、`recoverDamage`、`recoverStrain`、`blast` 和 `cleave`，缺省为 0。用 `condition` 指向包内状态。默认加给受击棋子，`conditionOnAttacker: true` 加给攻击者。只填 `text` 或 `textZh` 的能力由玩家手动处理。
 
 ### 自动效果定义（P0）
@@ -245,6 +246,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `removeDie`、`rerollDie` | `pool`、`count` ≥ 1、`selector?` |
 | `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
+| `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
 | `modifyRoll` | `field`（`accuracy`、`damage`、`surge`、`block` 或 `evade`）、`delta`、`roll`（结果引用） |
 | `pierce` | `amount` ≥ 0、`roll` |
 | `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?` |
@@ -283,6 +285,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 附带时长的状态在对应周期结束时移除。已有同一状态时沿用现有状态实例。
 - 属性修正针对属性上限或基础值，叠加后按具体属性规则计算。 `duration.type` 只能是 `attack`、`activation`、`round` 或 `task`。在本次攻击、本次激活、本轮或本任务结束时移除修正。适用的周期须在执行时存在。
 - 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
+- 防守单位可在 `attack.declare` 配置带计数器费用的 `replacement` 效果，用 `modifyRoll` 的 `roll: "current"` 和 `field: "block"` 增加本次格挡。指定单位成为防守方且余额足够时，服务器在掷骰前向防守方发出 `effect` 待选。选 `pay` 才扣费并加格挡，选 `@skip` 或余额不足时直接继续攻击。扣费与本次攻击一起撤销。
 - 遍历在子操作执行前取得符合条件的目标快照，按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。
 - 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。放置标记时只记账。
@@ -399,6 +402,10 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 `roll.reroll` 和 `roll.removeDie` 的 `dieIndex` 从 0 开始。自由掷骰加骰用 `pool: "free"`。已结算的攻击不能重复结算或修改，可以撤销结算。
 
 ### 自动攻击
+
+场景可填 `attackOverrides: [{unitDefId, seat?, tracker?: {id, value}, attack, surges?}]`。按单位编号、可选阵营和公开计数器的当前值匹配，同一棋子命中多条时用最后一条。合法目标和宣告使用临时攻击定义，并在本次攻击内保存该定义。 `surges` 省略时沿用单位当前面的能力，空数组可清空单位面自带能力。
+
+场景可填 `attackRedirects: [{unitDefId, strain}]`，让该单位的同阵营英雄可替它成为攻击目标。服务器要求英雄在场、与原目标相邻，且该英雄的占格对本次攻击合法。防守方在 `attack.redirect` 中选择一个替代占格或保留原目标。替代者立即承受指定疲劳，再以它为目标继续宣告。装备与防御都按实际目标计算。疲劳、占格选择和这次攻击一起撤销。
 
 `attack.declare` 由当前激活的棋子使用。宣告成功扣 1 个攻击行动。非英雄每枚棋子每次激活只能花 1 个行动攻击。激活中的 `attack.declare` 和手动 `attack.roll` 共用这个额度。英雄有剩余行动时可以再次攻击。效果给的额外攻击按效果规则处理。目标省略时，只有一个合法目标就直接选择，有多个就发出待选。大型棋子的合法占格有多个时，攻击者选一格。距离和视线都以指定格计算。
 
@@ -1101,7 +1108,7 @@ type StorySideDeck = {
 
 - 第 6 节标记物定义及第 2 节门边可加 `attackable: {health, attackerSeats?, defense?}`，`health` 为正整数。场景初始标记、剧本 `token.place` 与 `script.doors[]` 可覆盖为同一结构或用 `null` 关闭攻击能力。门边、门组可加 `locked?: boolean`，默认未锁。一个门组以整扇门记录状态。组有配置时优先用组配置，组未配置时各引用边须使用一致的初值。初始伤害为零。
 - `attackerSeats` 列出可攻击该物件的棋子阵营，值用 `p1`、`p2`。省略或填 `null` 时双方都可攻击，空数组禁止双方选作目标。自动攻击和手动攻击都校验阵营。物件能否承受爆破或由玩家手动记伤，仍按该物件是否有生命判定。
-- `defense` 可填 `{block?, dice?, adjacentBlock?: {seat, block}}`。固定 `block` 为非负整数，`dice` 填防御骰编号。自动攻击掷骰时，指定阵营若至少有一枚在场且对攻击者可见的棋子相邻，就把 `adjacentBlock.block`（正整数）加一次。标记物按所在格判断相邻，门按棋子是否占用与门共边的格判断。所有格挡一起扣穿透。省略防御时用零格挡和空骰池，现有房间存档也使用此默认值。
+- `defense` 可填 `{block?, dice?, adjacentBlock?: {seat, block, perFigure?}}`。固定 `block` 为非负整数，`dice` 填防御骰编号。自动攻击掷骰时，指定阵营若至少有一枚在场且对攻击者可见的棋子相邻，就把 `adjacentBlock.block`（正整数）加一次。设置 `perFigure: true` 后，每枚符合条件的棋子各加一次。标记物按所在格判断相邻，门按棋子是否占用与门共边的格判断。所有格挡一起扣穿透。省略防御时用零格挡和空骰池，现有房间存档也使用此默认值。
 - 第 11 节加剧本动作 `object.set {target, attackable?, locked?}`，`target` 用 `{kind: "token", ref}` 或 `{kind: "door", doorId}`，`locked` 只用于门。它可在事件中改变物件生命、攻击规则或锁定，保留已有伤害。只写 `attackable.health` 时沿用当前阵营及防御，写 `attackerSeats` 或 `defense` 时替换该字段，字段值用 `null` 可恢复默认值。剧本 `door.set` 仍按任务规则开门、关门或拆除。玩家 `door.toggle` 开普通锁门时返回“门已锁”，走旧 `edgeId` 也判整扇门的设置。配置了 `openSeats` 的门通过 `interact` 花一个行动打开，照常触发开门事件。有效的 `openSeats` 随桌面的门边或 `story.doors` 返回。前端给开门和攻击各自入口。切换地图沿用第 11 节的门状态保留条件，保留同一扇门时一并保留锁定和伤害，重置或换成新门时按新初值布置。
 - `attack.roll` 可提交 `target: {kind: "figure" | "token" | "door", id}`，一次只传 `target` 或旧的 `targetFigureId`。门用第 11 节组 ID，无组的门用边 ID。`Roll` 加可选 `target`，非棋子目标的旧 `targetFigureId` 为 null。服务器只接受在场、可见且可攻击的对象。已打开或已拆除的门不能攻击。防御骰和固定格挡继续由玩家按任务规则填入骰池和修正值，无防御骰可传空数组。
 - 标记物测量用所在格，目标格内的棋子与标记物可分别选择。门的测量候选为所占边相邻的有效格。攻击者站在候选格上时，距离按 1、视线按有。测门时只忽略目标候选格里的棋子占用，沿途棋子照常挡线。远程从有视线的候选取最近距离，无视线时返回现有的无视线结果。近战可判断攻击者是否与门共享边，延伸攻击等特殊能力由玩家裁定。现有骰池、修正和命中判定继续适用。相关规则见《规则参考手册》第 6 页。
