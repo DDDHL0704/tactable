@@ -12,6 +12,57 @@ namespace Tactable.Server.Tests;
 public sealed class FigureWiringTests
 {
     [Fact]
+    public async Task EffectAttributeTestAddsAndConsumesFocusInItsBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var gray = new DieDef("check-gray", "灰骰", "gray", "attack",
+            Enumerable.Repeat(new DieFace(0, 0, 0, 0, 0, 0, null), 6).ToArray());
+        var green = new DieDef("check-green", "绿骰", "green", "attack",
+            Enumerable.Repeat(new DieFace(0, 1, 0, 0, 0, 0, null), 6).ToArray());
+        var check = JsonSerializer.Deserialize<EffectDef>("""
+            {
+              "id":"scout-check", "schemaVersion":1, "source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered", "timing":["activation.start"],
+              "operations":[{"type":"test","attribute":"skill","difficulty":1,"target":{"kind":"self"},
+                "onSuccess":[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]}]
+            }
+            """, Database.Json)!;
+        const string packageId = "effect-check-focus";
+        var package = demo with
+        {
+            Id = packageId,
+            Dice = [.. demo.Dice, gray, green],
+            Conditions = [.. demo.Conditions.Where(item => item.Id != "focus"), new("focus", "专注", "green")],
+            Units = demo.Units.Select(unit => unit.Id == "p1-unit-1"
+                ? unit with { Attributes = new() { ["skill"] = [gray.Id] } } : unit).ToArray(),
+            Effects = [check]
+        };
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var roomId = await TableSession.Create(http, token, packageId: packageId);
+        await using var player = new TableSession(app);
+        await player.Join(roomId, "指挥官", "p1", token);
+        var created = await player.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figure = created.Figures[0];
+        await player.Apply(new { type = "figure.move", figureId = figure.Id, x = 3, y = 1 }, token);
+        await player.Apply(new { type = "figure.adjust", figureId = figure.Id, conditionsAdd = new[] { "focus" } }, token);
+        var resolved = await player.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
+        Assert.Equal(new[] { gray.Id, green.Id }, Assert.Single(resolved.Rolls).Dice.Select(die => die.DieId));
+        Assert.Equal(1, resolved.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        Assert.DoesNotContain("focus", resolved.Figures.Single(item => item.Id == figure.Id).Conditions);
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        Assert.Contains("focus", undone.Figures.Single(item => item.Id == figure.Id).Conditions);
+    }
+
+    [Fact]
     public async Task BleedingAfterAnActionContinuesAfterRestartAndCanBeUndoneWithDefeat()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

@@ -22,7 +22,9 @@ internal sealed partial class EffectExecution
         var unit = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
         var dice = unit.Attributes?.GetValueOrDefault(ArgText("attribute")!) ??
             throw new OperationError("棋子缺少效果所需的检定属性");
-        var result = Cast(dice, "owner");
+        var conditions = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
+        var result = Cast([.. dice, .. conditions.Modifier.AddedDice], "owner");
+        FigureConditionHooks.ResolveRoll(rules, figure.Id, conditions, Seat);
         Insert(Read<EffectOp[]>(result["surge"] >= Number("difficulty", 1) ? "onSuccess" : "onFailure") ?? [], figure.Id);
     }
 
