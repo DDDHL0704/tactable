@@ -30,7 +30,7 @@ internal sealed partial class BoardActions
     {
         if (!IsAttackFigure(attacker))
             return [];
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var geometry = TableGeometry.For(board, room.Package, attacker);
         return AvailableAttackTargets(geometry, attacker, AttackFace(attacker).Attack)
             .Where(candidate => candidate.Positions.Length > 0)
             .Select(candidate => candidate.Target.Id).ToArray();
@@ -66,6 +66,8 @@ internal sealed partial class BoardActions
         if (token is not null)
         {
             var cell = new Cell(token.X, token.Y);
+            if (TableGeometry.TokenTerrain(board, room.Package, token) is "#")
+                geometry = TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id);
             var assessment = Targeting.Evaluate(geometry, from,
                 [new(target.Id, MeasureTarget.At(cell))], ranged, reach).Single();
             var positions = assessment.IsLegal ? new[] { new AttackPosition(target, cell, assessment.Distance!.Value) } : [];

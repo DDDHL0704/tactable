@@ -29,7 +29,7 @@ internal sealed partial class BoardActions
                 throw new OperationError("一次只能指定一个攻击目标");
             target = legacy ? new("figure", input.Text("targetFigureId")) : AttackTarget.Read(input);
             var unit = Find(room.Package.Units, attacker.UnitDefId, def => def.Id, "单位");
-            var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+            var geometry = TableGeometry.For(board, room.Package, attacker);
             var attackDef = (attacker.IsWounded ? unit.Wounded?.Attack : null) ?? unit.Attack;
             var ranged = attackDef.Type == "ranged";
             var from = MeasureTarget.ForFigure(attacker.Id);
@@ -53,7 +53,9 @@ internal sealed partial class BoardActions
                 targetLabel = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
                 if (token is not null)
                 {
-                    var measured = geometry.Measure(from, MeasureTarget.At(new Cell(token.X, token.Y)));
+                    var objectGeometry = TableGeometry.TokenTerrain(board, room.Package, token) is "#"
+                        ? TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id) : geometry;
+                    var measured = objectGeometry.Measure(from, MeasureTarget.At(new Cell(token.X, token.Y)));
                     measure = new(measured.Distance, measured.Los, ranged);
                 }
                 else

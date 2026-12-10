@@ -108,7 +108,7 @@ internal sealed partial class BoardActions
             throw new OperationError("没有可用部署区，请指定落点");
 
         // 按数格规则从启用区向外找可落脚的位置。棋子占位只影响落点。
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var geometry = TableGeometry.For(board, room.Package);
         return geometry.CellsByDistance(cells.Select(cell => new Cell(cell[0], cell[1])))
             .Select(item => item.Cell);
     }

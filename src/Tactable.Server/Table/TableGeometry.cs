@@ -1,22 +1,27 @@
 using System.Text.Json;
 using Tactable.Geometry;
+using Tactable.Server.Content;
 using Tactable.Server.Stories;
-using Settings = Tactable.Server.Content.GeometrySettings;
 
 namespace Tactable.Server.Table;
 
-internal static class TableGeometry
+internal static partial class TableGeometry
 {
-    public static BoardGeometry For(BoardState board, Settings? settings)
+    public static BoardGeometry For(BoardState board, PackageDef package, FigureView? actor = null, string? ignoredTokenId = null)
     {
         var map = board.Map;
+        var settings = package.Settings?.Geometry;
         var figures = board.Figures.Where(figure => !figure.Defeated && figure.X is not null && figure.Y is not null)
             .Select(figure => new Figure(figure.Id, figure.Owner, Cells(figure, map.Width, map.Height)));
 
         // 以前保存的内容包可能带有旧版契约的占位值。
         var diagonal = settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute";
-        return new(map.Width, map.Height, map.Terrain,
-            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), figures,
+        var ignoresEdge = TraversalOverride(board, actor);
+        var footprint = actor is { X: not null, Y: not null } && ignoresEdge is not null
+            ? Cells(actor, map.Width, map.Height) : [];
+        return new(map.Width, map.Height, Terrain(board, package, actor, ignoredTokenId: ignoredTokenId),
+            map.Edges.Where(edge => ignoresEdge?.Invoke(edge.Id, footprint) != true)
+                .Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), figures,
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
     }
 

@@ -376,9 +376,11 @@ internal static class ActionEngine
                     from dx in Enumerable.Range(0, other.W)
                     select new Cell(other.X!.Value + dx, other.Y!.Value + dy)])).ToArray();
         var settings = room.Package.Settings?.Geometry;
-        return new(map.Width, map.Height, map.Terrain, map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
+        return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
+            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
             figures.Single(item => item.Id == figure.Id), figures,
             new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute",
-                settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
+                settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
+            ignoreEdge: TableGeometry.TraversalOverride(board, figure));
     }
 }
