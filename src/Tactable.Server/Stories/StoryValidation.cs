@@ -496,7 +496,8 @@ internal static class StoryValidation
                     : action.Ref is null && ValidTokenRefs(action.Refs)
                         && (action.GroupRef is null ? action.Index is null : ValidGroup(action.GroupRef, action.Index))),
             "token.consume" => ValidTokenRefs(action.Refs)
-                && ValidCarrierSelector(action.Selector) && ValidReason(action.Reason),
+                && ValidCarrierSelector(action.Selector) && ValidReason(action.Reason)
+                && (action.ChooseSeat is null || IsSeat(action.ChooseSeat)) && action.Damage is null or >= 0,
             "door.set" => action.State is "open" or "closed" or "removed"
                 && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
             "door.restore" => action.State is null or "open" or "closed"

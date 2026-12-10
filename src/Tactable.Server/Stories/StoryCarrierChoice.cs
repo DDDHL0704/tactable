@@ -1,0 +1,43 @@
+using System.Text.Json;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+internal sealed partial class StoryEngine
+{
+    internal const string CarrierChoiceKind = "story.chooseCarrier";
+
+    private sealed record CarrierChoice(PlacementFrame[] Frames, ChoiceContinuation Signals);
+
+    private StoryLog? StartCarrierChoice(StoryAction action, string? timing)
+    {
+        var seat = action.ChooseSeat!;
+        var options = board.Figures.Where(figure => IsDeployed(figure) && StoryVisibility.CanSeeFigure(board, figure.Id, seat)
+                && FindCarriedToken(action.Refs!, action.Selector, figure.Id, seat).Token is not null)
+            .Select(figure => new ChoiceOptionView(figure.Id, figure.Label)).ToArray();
+        if (options.Length == 0)
+            return new(action.Type, "当前没有符合条件的携带标记", seat);
+        if (options.Length == 1)
+            return ConsumeToken(action, options[0].Id, seat);
+
+        var data = new CarrierChoice([.. placementFrames], new(timing, opened, firstOpenCounts, flipped,
+            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp));
+        batch!.Ask(seat, CarrierChoiceKind, "选择一名携带者", options, CarrierChoiceKind,
+            JsonSerializer.SerializeToElement(data, Database.Json));
+        return null;
+    }
+
+    public void ResumeCarrierChoice(string option, JsonElement data)
+    {
+        var pending = data.Deserialize<CarrierChoice>(Database.Json)!;
+        RestoreChoiceSignals(pending.Signals);
+        placementFrames.AddRange(pending.Frames);
+        var frame = placementFrames[^1];
+        var actions = frame.EventId is { } id ? script.Events.Single(item => item.Id == id).Actions : script.Setup?.Actions;
+        var action = actions![frame.NextAction - 1];
+        RecordAction(frame, ConsumeToken(action, option, action.ChooseSeat));
+        CheckResult(frame.Timing);
+        ResumeActionFrames(pending.Signals.Timing);
+    }
+}

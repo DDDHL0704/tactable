@@ -489,9 +489,12 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             {
                 var action = actions[i];
                 placementFrames[^1] = frame with { NextAction = i + 1 };
-                var entry = action.Placement is null
-                    ? Apply(action, mapMoves, frame.Timing, item)
-                    : StartPlacement(action, item?.Audience, frame.Timing);
+                var entry = action switch
+                {
+                    { Placement: not null } => StartPlacement(action, item?.Audience, frame.Timing),
+                    { Type: "token.consume", ChooseSeat: not null } => StartCarrierChoice(action, frame.Timing),
+                    _ => Apply(action, mapMoves, frame.Timing, item)
+                };
                 if (entry is not null)
                     RecordAction(frame, entry);
                 if (batch?.IsPaused != true)

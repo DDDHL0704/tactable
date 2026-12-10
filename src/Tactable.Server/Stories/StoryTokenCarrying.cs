@@ -46,26 +46,30 @@ internal sealed partial class StoryEngine
         return new(action.Type, $"{recipient.Label} 携带 {(token.FaceUp ? token.Label : "暗面标记")}", audience);
     }
 
-    private StoryLog ConsumeToken(StoryAction action)
+    private StoryLog ConsumeToken(StoryAction action, string? selectedCarrierId = null, string? choosingSeat = null)
     {
-        var (token, carrier) = FindCarriedToken(action.Refs!, action.Selector);
+        var (token, carrier) = FindCarriedToken(action.Refs!, action.Selector, selectedCarrierId, choosingSeat);
         if (token is null)
             return new(action.Type, "当前没有符合条件的携带标记", "p1");
 
         RemoveStoryToken(token, action.Reason ?? "claimed", carrier!.Owner);
         var audience = state.Tokens[token.Id].Audience;
+        if (action.Damage is > 0 && batch is not null)
+            FigureDamage.ApplyDamage(batch, carrier.Id, action.Damage.Value, audience);
         return new(action.Type, $"耗用标记物 {(token.FaceUp ? token.Label : "暗面标记")}", audience);
     }
 
-    private (TokenView? Token, FigureView? Carrier) FindCarriedToken(string[] references, FigureSelector? selector)
+    private (TokenView? Token, FigureView? Carrier) FindCarriedToken(string[] references, FigureSelector? selector, string? selectedCarrierId = null, string? choosingSeat = null)
     {
         foreach (var reference in references)
         {
             var token = ObjectToken(reference);
-            if (token is null || !board.Interaction.Carriers.TryGetValue(token.Id, out var carrierId))
+            if (token is null || choosingSeat is not null && !StoryVisibility.CanSeeToken(state, token.Id, choosingSeat)
+                || !board.Interaction.Carriers.TryGetValue(token.Id, out var carrierId))
                 continue;
             var carrier = board.Figures.Find(figure => figure.Id == carrierId && IsDeployed(figure));
-            if (carrier is not null && (selector is null ? carrierId == interactingFigureId : SelectsFigure(selector, carrier)))
+            if (carrier is not null && (selectedCarrierId is null || carrier.Id == selectedCarrierId)
+                && (selector is null ? selectedCarrierId is not null || carrierId == interactingFigureId : SelectsFigure(selector, carrier)))
                 return (token, carrier);
         }
 
