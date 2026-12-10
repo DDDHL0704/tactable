@@ -6,7 +6,7 @@ namespace Tactable.Server.Table.Rules;
 internal enum RuleHookScope { Mission, P1, P2, AfterSides }
 
 internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data, string? Seat = null);
-internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger);
+internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger, bool Continuation = false);
 
 internal sealed class RuleHooks
 {
@@ -16,7 +16,13 @@ internal sealed class RuleHooks
     private readonly Dictionary<string, List<Subscription>> subscriptions = [];
     private readonly Dictionary<string, Action<RuleBatchContext, string, JsonElement?>> choices = [];
 
-    public RuleHooks() => RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
+    private readonly Dictionary<string, Action<RuleBatchContext, RuleTrigger>> continuations = [];
+
+    public RuleHooks()
+    {
+        RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
+        continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);
+    }
 
     // 在服务启动时注册。效果和续跑 ID 会写入快照，重启时用同一 ID 找到处理器。
     public void Register(string timing, RuleHookScope scope, int order, string effectId,
@@ -55,6 +61,11 @@ internal sealed class RuleHooks
 
     public void Run(RuleBatchContext context, QueuedRuleHook hook)
     {
+        if (hook.Continuation)
+        {
+            continuations[hook.EffectId](context, hook.Trigger);
+            return;
+        }
         if (hook.EffectId.StartsWith(EffectRuntime.IdPrefix, StringComparison.Ordinal))
         {
             EffectRuntime.Run(context, hook);
