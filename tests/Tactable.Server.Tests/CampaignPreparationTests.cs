@@ -159,6 +159,8 @@ public sealed class CampaignPreparationTests
         var heroPreview = (await hero.View(view => view.Seq == ended.Seq, token)).Story!.Result!.RewardPreview!;
         Assert.DoesNotContain("secret-reward", System.Text.Json.JsonSerializer.Serialize(heroPreview));
         Assert.DoesNotContain("密封奖励提示", System.Text.Json.JsonSerializer.Serialize(heroPreview));
+        Assert.Contains(preview.Calculations!, line => line.Text.Contains("保密调令"));
+        Assert.DoesNotContain(heroPreview.Calculations!, line => line.Text.Contains("保密调令"));
         var failed = await hero.Do(new { type = "campaign.settle", campaignVersion = version, sides = preview.Sides }, token);
         Assert.False(failed.Ok);
         var settled = await hero.Apply(new
@@ -166,6 +168,9 @@ public sealed class CampaignPreparationTests
             type = "campaign.settle", campaignVersion = version, sides = heroPreview.Sides,
             cardRecipients = new[] { new { grantId = Assert.Single(heroPreview.CardGrants!).Id, heroId = "scout" } }
         }, token);
+        Assert.DoesNotContain(settled.Log, entry => entry.Text.Contains("保密调令"));
+        var officerSettled = await officer.View(view => view.Seq == settled.Seq, token);
+        Assert.Single(officerSettled.Log, entry => entry.Text.Contains("获得「保密调令」×1"));
         version = settled.CampaignVersion!.Value;
         var heroAfter = (await heroHttp.GetFromJsonAsync<JsonObject>(path, token))!;
         Assert.Equal(4, Balance(heroAfter, "p2", "xp", "scout"));

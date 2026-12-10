@@ -125,6 +125,9 @@ public sealed class StorySettlementTests
         Assert.Equal(10, preview.Sides.P2.Values.Single(value => value.Name == "信用点").Value);
         Assert.Equal("p1-card-01", Assert.Single(preview.Sides.P1.Items).CardDefId);
         Assert.Equal("清点完成", Assert.Single(preview.Notes));
+        Assert.Contains(preview.Calculations!, line => line.Text.Contains("开场奖励") && line.Text.Contains("固定 2"));
+        Assert.Contains(preview.Calculations!, line => line.Text.Contains("每名英雄 5 × 2 = 10"));
+        Assert.Contains(preview.Calculations!, line => line.Text.Contains("每 2 点一份") && line.Text.Contains("4 × 2 = 8"));
         Assert.NotNull((await Load())["activeRoomId"]);
         Assert.Null((await hero.Apply(new { type = "undo" }, token)).Story?.Result);
         ended = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
@@ -149,6 +152,8 @@ public sealed class StorySettlementTests
         var settled = await hero.Apply(settle, token);
         Assert.Equal(2, settleRuns);
         var hookLog = Assert.Single(settled.Log, entry => entry.Text == "清点仓库");
+        Assert.Single(settled.Log, entry => entry.Text.Contains("经验值 0 → 5（+5）"));
+        Assert.Single(settled.Log, entry => entry.Text.Contains("工具箱 数量 0 → 1"));
         Assert.Equal(settled.Seq, hookLog.Seq);
         Assert.All(settled.Log.Where(entry => entry.Seq == settled.Seq), entry => Assert.Equal(hookLog.BatchId, entry.BatchId));
         Assert.Equal(13, settled.Trackers.Single(tracker => tracker.Id == "threat").Value);
