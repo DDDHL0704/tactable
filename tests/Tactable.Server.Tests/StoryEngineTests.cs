@@ -199,6 +199,115 @@ public sealed class StoryEngineTests
     }
 
     [Fact]
+    public async Task MissionInitiativeAndPriorityUseTheSameCandidatesForProjectionAndSubmission()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1],[4,1],[5,1],[6,1]]");
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [
+              {"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
+              {"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}
+            ]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [
+              {"id":"first","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+                "mode":"script","timing":["mission.start"],
+                "operations":[{"type":"setRoundInitiative","seat":"p1"}]},
+              {"id":"priority","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+                "mode":"script","timing":["round.end"],"conditions":{"type":"round","round":1},
+                "operations":[{"type":"prioritizeNextActivation","groupRef":"patrol"}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var first = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        Assert.Equal("p1", first.Initiative);
+        Assert.Equal("p1", first.ActivationTurn);
+        var groups = first.Groups.Where(group => group.Owner == "p1").ToArray();
+        Assert.Equal(2, groups.Length);
+
+        await hero.Apply(new { type = "round.end" }, token);
+        var second = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(2, second.Round);
+        Assert.Equal("p1", second.Initiative);
+        var offered = Assert.Single(second.Action.Available).TargetIds!;
+        var priority = Assert.Single(offered);
+        var other = Assert.Single(groups.Where(group => group.Id != priority));
+        var rejected = await officer.Do(new { type = "activation.start", groupId = other.Id }, token);
+        Assert.Equal("请先激活任务指定的部署组", rejected.Error);
+        await officer.Apply(new { type = "activation.start", groupId = priority }, token);
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(offered, Assert.Single(undone.Action.Available).TargetIds);
+        await officer.Apply(new { type = "activation.start", groupId = priority }, token);
+        await hero.Apply(new { type = "round.end" }, token);
+        var third = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal("p1", third.ActivationTurn);
+        Assert.Equal(2, Assert.Single(third.Action.Available).TargetIds!.Length);
+    }
+
+    [Fact]
+    public async Task MissionGroupEndInsertsAnActionOnceAfterTheLastFigure()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        ((JsonArray)package["units"]!).Single(unit => unit!["id"]!.GetValue<string>() == "p1-unit-1")!["figures"] = 1;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+        script["setup"]!["groups"]![0]!["reserve"] = false;
+        script["setup"]!["groups"]![0]!["regionId"] = "depot";
+        package["effects"] = JsonNode.Parse("""
+            [
+              {"id":"setup","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+                "mode":"script","timing":["mission.start"],
+                "operations":[{"type":"setRegularActivation","groupRef":"guard","enabled":false}]},
+              {"id":"patrol","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                "mode":"triggered","timing":["activation.groupEnd"],
+                "conditions":{"type":"compare","ref":"activation.seat","operator":"eq","value":"p2"},
+                "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var first = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var heroGroup = first.Groups.First(group => group.Owner == "p2");
+        var guardGroup = first.Groups.Single(group => group.Owner == "p1");
+        var rejected = await guard.Do(new { type = "activation.start", groupId = guardGroup.Id }, token);
+        Assert.False(rejected.Ok);
+        await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        var pending = await hero.Apply(new { type = "activation.end" }, token);
+        Assert.Equal("action.inserted", pending.Action.Choice!.Kind);
+        var guardView = await guard.View(view => view.Seq == pending.Seq, token);
+        var choice = guardView.Action.Choice!;
+        var option = choice.Options!.First(item => item.Id.StartsWith("cell:"));
+        var resolved = await guard.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = option.Id, seq = guardView.Seq, requestId = "patrol-response" }, token);
+        Assert.Null(resolved.Action.Choice);
+        Assert.Equal(0, resolved.Groups.Single(group => group.Id == guardGroup.Id).ActivationsUsed);
+        var undone = await guard.Apply(new { type = "undo" }, token);
+        Assert.Equal(heroGroup.Id, undone.Activation?.GroupId);
+        Assert.Null(undone.Action.Choice);
+    }
+
+    [Fact]
     public async Task FailedStoryActionRollsBackUserChangeAndDoesNotAdvanceSeq()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
