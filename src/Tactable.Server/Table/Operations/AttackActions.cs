@@ -72,7 +72,7 @@ internal sealed partial class BoardActions
             throw new OperationError("只能在激活阶段攻击");
         var attacker = RequireAttacker(input.Text("attackerFigureId"));
         var attack = AttackFace(attacker).Attack;
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var geometry = TableGeometry.For(board, room.Package, attacker);
         var candidates = input.Property("target").ValueKind == JsonValueKind.Undefined
             ? AvailableAttackTargets(geometry, attacker, attack).Where(candidate => candidate.Positions.Length > 0).ToArray()
             : [AssessTarget(geometry, attacker, attack, AttackTarget.Read(input))];
@@ -134,7 +134,7 @@ internal sealed partial class BoardActions
         var attackFace = AttackFace(attacker);
         var position = state.Position!;
         var target = position.Target;
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var geometry = TableGeometry.For(board, room.Package, attacker);
         var assessed = AssessTarget(geometry, attacker, attackFace.Attack, target);
         var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
         if (currentPosition is null)
@@ -144,7 +144,7 @@ internal sealed partial class BoardActions
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
         string[] attackDice = [.. attackFace.Attack.Dice, .. offense.Modifier.AddedDice];
         var (fixedBlock, defenseDice) = defender is null
-            ? ObjectDefense(geometry, target)
+            ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
             : (0, AttackFace(defender).Defense);
 
         CheckDiceCount(attackDice.Length + defenseDice.Length);

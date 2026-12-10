@@ -34,7 +34,7 @@ public sealed partial class BoardGeometry
                             new(Math.Min(first.X, second.X), Math.Min(first.Y, second.Y)),
                             Horizontal: first.Y == second.Y);
                         // Corners are clockwise in screen coordinates, with the target on the positive side.
-                        if (side < 0 && _blockingEdges.Contains(baseEdge))
+                        if (side < 0 && _blockingEdges.ContainsKey(baseEdge))
                         {
                             continue;
                         }
@@ -62,7 +62,7 @@ public sealed partial class BoardGeometry
             return false;
         }
 
-        foreach (var edge in _blockingEdges)
+        foreach (var edge in _blockingEdges.Keys)
         {
             if (ObstructsSight(sight, Bounds.Between(edge.Start, edge.End)))
             {

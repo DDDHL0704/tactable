@@ -331,7 +331,7 @@ internal static class ActionEngine
         : figure.Strain >= limit ? "疲劳已达上限"
         : null);
 
-    public static int SpendMovement(RoomState room, BoardState board, string seat, FigureView figure,
+    public static (int Cost, IReadOnlyList<Cell> Path) SpendMovement(RoomState room, BoardState board, string seat, FigureView figure,
         Cell destination, JsonElement path)
     {
         RequireFigure(board, seat, figure.Id);
@@ -344,7 +344,7 @@ internal static class ActionEngine
             var reachable = movement.Reach(points).FirstOrDefault(cell => cell.Cell == destination && cell.CanEnd);
             if (reachable is null)
                 throw new OperationError("移动点不足或无法到达目标格");
-            return Deduct(reachable.Cost);
+            return Deduct(reachable.Cost, reachable.Path);
         }
 
         var route = OperationInput.Elements(path, "path").Select(element =>
@@ -357,12 +357,12 @@ internal static class ActionEngine
         var result = movement.ValidatePath(route, points);
         if (result.Reason is { } reason)
             throw new OperationError(reason);
-        return Deduct((int)result.Cost!.Value);
+        return Deduct((int)result.Cost!.Value, route);
 
-        int Deduct(int cost)
+        (int, IReadOnlyList<Cell>) Deduct(int cost, IReadOnlyList<Cell> steps)
         {
             board.ActionState = board.ActionState with { MovementPoints = points - cost };
-            return cost;
+            return (cost, steps);
         }
     }
 
@@ -376,9 +376,11 @@ internal static class ActionEngine
                     from dx in Enumerable.Range(0, other.W)
                     select new Cell(other.X!.Value + dx, other.Y!.Value + dy)])).ToArray();
         var settings = room.Package.Settings?.Geometry;
-        return new(map.Width, map.Height, map.Terrain, map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
+        return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
+            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
             figures.Single(item => item.Id == figure.Id), figures,
             new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute",
-                settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
+                settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
+            ignoreEdge: TableGeometry.TraversalOverride(board, figure));
     }
 }

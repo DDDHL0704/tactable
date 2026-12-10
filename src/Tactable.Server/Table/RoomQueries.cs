@@ -12,12 +12,12 @@ internal sealed partial class RoomService
             throw Error("请先加入房间");
 
         var figure = room.Board.Figures.FirstOrDefault(figure => figure.Id == figureId);
-        if (figure is not { W: 1, H: 1 } || mp < 0
+        if (figure is not { W: 1, H: 1 } || !StatusDeployment.IsOnMap(figure) || mp < 0
             || !StoryVisibility.CanSeeGroup(room.Board, figure.GroupId, room.SeatOf(client.PlayerId)))
             return new ReachView([]);
 
-        var geometry = TableGeometry.For(room.Board, room.Package.Settings?.Geometry);
-        return new ReachView(geometry.Reach(figureId, mp));
+        var cells = Rules.ActionEngine.Movement(room, room.Board, figure, room.SeatOf(client.PlayerId)).Reach(mp);
+        return new ReachView(cells.Select(cell => new ReachCell(cell.Cell.X, cell.Cell.Y, cell.Cost, cell.CanEnd)).ToArray());
     });
 
     public Task<MeasureResult> QueryMeasure(string connectionId, JsonElement from, JsonElement to) => Locked(() =>
@@ -30,7 +30,8 @@ internal sealed partial class RoomService
             var seat = room.SeatOf(client.PlayerId);
             var start = TableGeometry.Target(room.Board, from, seat);
             var end = TableGeometry.Target(room.Board, to, seat);
-            var geometry = TableGeometry.For(room.Board, room.Package.Settings?.Geometry);
+            var actor = start.FigureId is { } id ? room.Board.Figures.Find(figure => figure.Id == id) : null;
+            var geometry = TableGeometry.For(room.Board, room.Package, actor);
             return geometry.Measure(start, end);
         }
         catch (OperationError exception)

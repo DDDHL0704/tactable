@@ -81,16 +81,16 @@ internal sealed partial class EffectExecution
         return false;
     }
 
-    private BoardGeometry Geometry => TableGeometry.For(Board, rules.Room.Package.Settings?.Geometry);
+    private BoardGeometry Geometry(FigureView? actor) => TableGeometry.For(Board, rules.Room.Package, actor);
     private string? DefaultTarget => state.Steps.FirstOrDefault()?.DefaultTarget;
     private EffectTarget? Anchor(string? reference) => FindTarget(Reference(reference) ?? Source.FigureId ?? state.Window.FigureId);
     private EffectTarget? DistanceTarget(string? reference) => FindTarget(Reference(reference) ?? Reference("attack.target"));
 
     private int? DistanceTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
-        ? Geometry.Distance(from.Point, to.Point) : null;
+        ? Geometry(from.Figure).Distance(from.Point, to.Point) : null;
 
     private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
-        ? Geometry.Measure(from.Point, to.Point).Los : null;
+        ? Geometry(from.Figure).Measure(from.Point, to.Point).Los : null;
 
     private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null)
     {
@@ -119,7 +119,8 @@ internal sealed partial class EffectExecution
     private EffectTarget[] Candidates(TargetSpec spec, bool limit)
     {
         var anchor = Anchor(spec.Anchor);
-        var geometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue ? Geometry : null;
+        var geometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue
+            ? Geometry(anchor?.Figure) : null;
         var region = (CurrentStage()?.Regions ?? []).FirstOrDefault(item => item.Id == spec.Selector);
         var relation = spec.Relation ?? (spec.Kind is "self" or "ally" or "enemy" ? spec.Kind : "any");
         var pool = spec.Kind switch

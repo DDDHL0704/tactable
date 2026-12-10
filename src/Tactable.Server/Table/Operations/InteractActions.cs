@@ -82,7 +82,7 @@ internal sealed partial class BoardActions
 
     private IEnumerable<InteractionCandidate> InteractionOptions(FigureView figure, AttackTarget[] targets, bool strict)
     {
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var geometry = TableGeometry.For(board, room.Package);
         return targets.SelectMany(target => InteractionOptions(geometry, figure, target, strict));
     }
 
@@ -210,7 +210,7 @@ internal sealed partial class BoardActions
     {
         var context = InteractionBatch;
         var figure = RequireInteractingFigure(selected.FigureId);
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var geometry = TableGeometry.For(board, room.Package);
         var candidate = InteractionOptions(geometry, figure, selected.Target, strict: true)
             .SingleOrDefault(item => item.Rule.Id == selected.RuleId)
             ?? throw new OperationError("这个互动选项已不可用");
@@ -260,7 +260,7 @@ internal sealed partial class BoardActions
             throw new OperationError("这不是可携带的任务标记");
 
         var target = new AttackTarget("token", token.Id);
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var geometry = TableGeometry.For(board, room.Package);
         var rule = new InteractionRule(PickUp, InteractionTargetKind.Objective, PickUp);
         var legal = LegalOptions(geometry, figure, target, new(token.Id, InteractionTargetKind.Objective,
             [new(token.X, token.Y)]), [(rule, "")]).Length != 0;

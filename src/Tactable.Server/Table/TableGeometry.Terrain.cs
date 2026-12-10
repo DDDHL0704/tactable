@@ -1,0 +1,88 @@
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table;
+
+internal static partial class TableGeometry
+{
+    public static string[] Terrain(BoardState board, PackageDef package, FigureView? actor,
+        bool moving = false, string? ignoredTokenId = null)
+    {
+        var map = board.Map;
+        var cells = new Dictionary<Cell, char>();
+
+        // 先叠公开标记，再应用该棋子的例外。标记叠放时取最强的阻挡。
+        foreach (var token in board.Tokens)
+        {
+            if (token.Id == ignoredTokenId || TokenTerrain(board, package, token) is not { } terrain
+                || !PackageValidation.IsPlayableCell(map, token.X, token.Y))
+                continue;
+
+            var cell = new Cell(token.X, token.Y);
+            var previous = cells.GetValueOrDefault(cell, map.Terrain[cell.Y][cell.X]);
+            if (TerrainRank(terrain[0], moving) > TerrainRank(previous, moving))
+                cells[cell] = terrain[0];
+        }
+
+        foreach (var rule in map.TerrainOverrides ?? [])
+        {
+            if ((!rule.MovementOnly || moving) && Matches(board, actor, rule))
+                foreach (var cell in rule.Cells)
+                    cells[new(cell[0], cell[1])] = rule.Terrain[0];
+        }
+
+        if (cells.Count == 0)
+            return map.Terrain;
+        var rows = (string[])map.Terrain.Clone();
+        foreach (var row in cells.GroupBy(item => item.Key.Y))
+        {
+            var text = rows[row.Key].ToCharArray();
+            foreach (var (cell, terrain) in row)
+                text[cell.X] = terrain;
+            rows[row.Key] = new string(text);
+        }
+        return rows;
+    }
+
+    public static string? TokenTerrain(BoardState board, PackageDef package, TokenView token) =>
+        token.FaceUp && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null))
+            ? package.Tokens.FirstOrDefault(def => def.Id == token.DefId)?.Terrain : null;
+
+    public static Func<string, IReadOnlyList<Cell>, bool>? TraversalOverride(BoardState board, FigureView? actor)
+    {
+        var passages = new Dictionary<string, Cell[]?>(StringComparer.Ordinal);
+        foreach (var edge in board.Map.Edges)
+        {
+            var rules = (edge.PassThrough ?? []).Where(rule => Matches(board, actor, rule)).ToArray();
+            if (rules.Length == 0)
+                continue;
+            passages[edge.Id] = rules.Any(rule => !rule.Adjacent) ? null : EdgeCells(edge.Id);
+        }
+
+        return passages.Count == 0 ? null : (id, footprint) =>
+            passages.TryGetValue(id, out var adjacent) && (adjacent is null || footprint.Any(adjacent.Contains));
+    }
+
+    private static bool Matches(BoardState board, FigureView? actor, TerrainScope rule) =>
+        (rule.Seat is null || actor?.Owner == rule.Seat)
+        && (rule.UnitDefIds is null || actor is not null && rule.UnitDefIds.Contains(actor.UnitDefId))
+        && (rule.TrackerId is null || board.Trackers.Any(tracker =>
+            tracker.Id == rule.TrackerId && tracker.Owner is null && tracker.Value >= rule.MinValue));
+
+    private static Cell[] EdgeCells(string id)
+    {
+        var pair = id[2..].Split(',');
+        var x = int.Parse(pair[0]);
+        var y = int.Parse(pair[1]);
+        return [new(x, y), id[0] == 'h' ? new(x, y - 1) : new(x - 1, y)];
+    }
+
+    private static int TerrainRank(char terrain, bool moving) => terrain switch
+    {
+        '#' => 3,
+        'x' when moving => 2,
+        '~' => 1,
+        _ => 0
+    };
+}

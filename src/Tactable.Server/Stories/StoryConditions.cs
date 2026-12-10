@@ -1,3 +1,4 @@
+using Tactable.Geometry;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
@@ -128,8 +129,7 @@ internal sealed partial class StoryEngine
             "wounded" => figure.IsWounded || figure.IsWithdrawn,
             "withdrawn" => figure.IsWithdrawn,
             "inside" => region is not null && InRegion(figure, region),
-            "entered" => region is not null && includeSignals && previousFigures is not null && InRegion(figure, region)
-                && !InRegion(previousFigures.FirstOrDefault(item => item.Id == figure.Id), region),
+            "entered" => region is not null && includeSignals && EnteredRegion(figure, region),
             _ => false
         };
         if (selector is { Heroes: true, Match: "all" } && condition.State == "wounded")
@@ -139,6 +139,27 @@ internal sealed partial class StoryEngine
                 && state.HeroGroups.IsSubsetOf(figures.Where(Match).Select(figure => figure.GroupId));
         }
         return selector.Match == "all" ? figures.Any() && figures.All(Match) : figures.Any(Match);
+    }
+
+    private bool EnteredRegion(FigureView figure, StoryRegion region)
+    {
+        if (batch?.RegionMovement is { } movement && movement.MapId == board.Map.Id && movement.FigureId == figure.Id)
+        {
+            bool Contains(Cell anchor) => region.Cells.Any(cell =>
+                cell[0] >= anchor.X && cell[0] < anchor.X + figure.W
+                && cell[1] >= anchor.Y && cell[1] < anchor.Y + figure.H);
+
+            var inside = Contains(movement.Start);
+            foreach (var step in movement.Steps)
+            {
+                var next = Contains(step);
+                if (!inside && next)
+                    return true;
+                inside = next;
+            }
+        }
+        return previousFigures is not null && InRegion(figure, region)
+            && !InRegion(previousFigures.FirstOrDefault(item => item.Id == figure.Id), region);
     }
 
     private static bool IsDeployed(FigureView figure) => figure.X is not null && figure.Y is not null

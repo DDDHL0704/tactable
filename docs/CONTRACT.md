@@ -30,6 +30,9 @@
 | `_` | 地图外 | 不能 | 挡 | 挡 |
 
 - 边的种类：`wall` 墙、`door` 门（有 `open` 状态，开着时不挡）、`blocking` 阻挡边。三者关着时都挡移动、数格和视线。
+- 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
+- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- 两种例外里的 `seat` 和 `unitDefIds` 限定发起棋子的座位和单位定义 ID，可同时使用。用 `trackerId` 时要一起给整数 `minValue`，规则仅在该公开计数器达到阈值时启用。从坐标发起的测量只使用无棋子限制的规则。
 
 ```json
 {
@@ -153,6 +156,7 @@
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
+- 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
 - 可携带的任务标记定义填 `tokens[].kind: "objective"`。标记实例的携带关系保存在房间里。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
@@ -754,7 +758,7 @@ type StoryResultDef = {
 | `storybook` | `storybookId`，用于同场景在不同战役中的结果或奖励。 |
 | `manual` | 指挥官方确认才成立。可与可机读的前置条件组合。 |
 
-`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}` 或 `{heroes: true}`，加 `match: "any" | "all"`，默认 `any`。全体条件须有已登记的非空集合。击败和退出按棋子状态判断。已退出的英雄仍计入全体英雄负伤。`entered` 从区域外到内，检查这次操作的移动终点。需要判断未记录的中途路径、携带关系、支付费用或检定结果时由玩家确认。
+`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}` 或 `{heroes: true}`，加 `match: "any" | "all"`，默认 `any`。全体条件须有已登记的非空集合。击败和退出按棋子状态判断。已退出的英雄仍计入全体英雄负伤。`entered` 从区域外到内，移动时检查服务器验证过的每一步和棋子占格，经过后离开也触发。手动摆放或移动修正只检查起点和终点。携带关系、支付费用或检定结果可按对应条件或人工确认处理。
 
 `opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 时才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
 

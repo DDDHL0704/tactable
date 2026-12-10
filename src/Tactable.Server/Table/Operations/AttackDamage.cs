@@ -46,7 +46,8 @@ internal sealed partial class BoardActions
         if (position.Cell is not { } cell)
             yield break;
 
-        var geometry = TableGeometry.For(board, room.Package.Settings?.Geometry);
+        var geometry = TableGeometry.For(board, room.Package,
+            ignoredTokenId: position.Target.Kind == "token" ? position.Target.Id : null);
         var origin = MeasureTarget.At(cell);
         foreach (var figure in board.Figures)
             if ((position.Target.Kind != "figure" || figure.Id != position.Target.Id) && IsAttackFigure(figure)

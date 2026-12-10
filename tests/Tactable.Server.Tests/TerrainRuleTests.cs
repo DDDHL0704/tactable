@@ -1,0 +1,92 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class TerrainRuleTests
+{
+    [Fact]
+    public async Task MovementChecksDoorAtEachStepAndTriggersPassedRegion()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var map = package["maps"]![0]!;
+        var door = map["edges"]!.AsArray().Single(edge => (string?)edge!["id"] == "v:6,4")!;
+        door["passThrough"] = JsonNode.Parse("""[{"seat":"p2","adjacent":true,"trackerId":"access","minValue":1}]""");
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""[{"id":"hall","name":"走廊","cells":[[5,4]]}]""");
+        script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"access","name":"通行许可","value":0}]""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"crossed","name":"经过走廊","when":{"type":"figure","selector":{"heroes":true},"state":"entered","regionId":"hall"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        var mover = view.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4, reason = "起点" }, token);
+        Assert.DoesNotContain((await hero.Invoke<ReachView>("QueryReach", [mover.Id, 2], token)).Cells,
+            cell => cell is { X: 6, Y: 4 });
+        await hero.Apply(new { type = "tracker.adjust", trackerId = "access", delta = 1 }, token);
+        Assert.Contains((await hero.Invoke<ReachView>("QueryReach", [mover.Id, 2], token)).Cells,
+            cell => cell is { X: 6, Y: 4, Cost: 2, CanEnd: true });
+        Assert.False((await hero.Invoke<MeasureResult>("QueryMeasure",
+            [new { figureId = mover.Id }, new { x = 6, y = 4 }], token)).Los);
+
+        await hero.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
+        await hero.Apply(new { type = "action.move" }, token);
+        view = await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 6, y = 4 }, token);
+        Assert.Contains(view.Story!.Events, entry => entry.Id == "crossed");
+        Assert.False(view.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.True((await hero.Invoke<MeasureResult>("QueryMeasure",
+            [new { figureId = mover.Id }, new { x = 5, y = 4 }], token)).Los);
+        view = await hero.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(view.Story!.Events, entry => entry.Id == "crossed");
+        Assert.Equal(4, view.Figures.Single(figure => figure.Id == mover.Id).X);
+    }
+
+    [Fact]
+    public async Task TerrainUsesUnitScopeAndTracksPublicFaceUpMarkers()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo"))!.Deserialize<PackageDef>(Database.Json)!;
+        package = package with { Tokens = [new("barrier", "路障", null, null) { Terrain = "#" }] };
+        var map = new MapDef("hall", "走廊", 5, 1, ["....."],
+            [new("v:2,0", "door", false) { PassThrough = [new() { Seat = "p2", Adjacent = true }] }], null)
+        {
+            TerrainOverrides = [new([[3, 0]], "x") { UnitDefIds = ["heavy"], MovementOnly = true }]
+        };
+        var mover = new FigureView("mover", "team", "p2", "heavy", "重装兵", 0, 0, 1, 1, 0, 0, [], [], false);
+        var board = new BoardState(map, 1, "p2") { Figures = [mover] };
+        var room = new RoomState("room", "code", "货运站", "skirmish", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        Assert.Contains(ActionEngine.Movement(room, board, mover).Reach(4), cell => cell.Cell == new Cell(2, 0));
+        Assert.DoesNotContain(ActionEngine.Movement(room, board, mover).Reach(4), cell => cell.Cell.X >= 3);
+        var opponent = mover with { Owner = "p1" };
+        Assert.DoesNotContain(ActionEngine.Movement(room, board, opponent).Reach(4), cell => cell.Cell.X >= 2);
+
+        var nearby = mover with { X = 1 };
+        board.Figures[0] = nearby;
+        var from = MeasureTarget.ForFigure(mover.Id);
+        var end = MeasureTarget.At(new(4, 0));
+        Assert.Equal(3, TableGeometry.For(board, package, nearby).Distance(from, end));
+        Assert.True(TableGeometry.For(board, package, nearby).Measure(from, end).Los);
+        board.Tokens.Add(new("wall", "barrier", "路障", null, 3, 0, false, null));
+        Assert.True(TableGeometry.For(board, package, nearby).Measure(from, end).Los);
+        board.Tokens[0] = board.Tokens[0] with { FaceUp = true };
+        Assert.False(TableGeometry.For(board, package, nearby).Measure(from, end).Los);
+        board.Tokens[0] = board.Tokens[0] with { X = 0 };
+        Assert.True(TableGeometry.For(board, package, nearby).Measure(from, end).Los);
+    }
+}

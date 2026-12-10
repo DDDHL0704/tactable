@@ -13,7 +13,7 @@ public sealed partial class BoardGeometry
     private readonly string[] _terrain;
     private readonly Dictionary<string, Figure> _figures;
     private readonly ILookup<Cell, Figure> _occupants;
-    private readonly HashSet<Edge> _blockingEdges = [];
+    private readonly Dictionary<Edge, string> _blockingEdges = [];
     private readonly GeometrySettings _settings;
     private readonly bool _requireBothRoutes;
 
@@ -46,7 +46,7 @@ public sealed partial class BoardGeometry
                 case "door" when edge.Open:
                     break;
                 case "wall" or "door" or "blocking":
-                    _blockingEdges.Add(coordinates);
+                    _blockingEdges[coordinates] = edge.Id;
                     break;
                 default:
                     throw new ArgumentException($"未知的边类型 {edge.Kind}。", nameof(edges));
@@ -185,7 +185,10 @@ public sealed partial class BoardGeometry
         }
     }
 
-    private IEnumerable<Cell> Neighbors(Cell from, bool moving)
+    public IEnumerable<Cell> StepNeighbors(Cell from, Func<string, bool>? ignoreEdge = null) =>
+        Neighbors(from, moving: true, ignoreEdge);
+
+    private IEnumerable<Cell> Neighbors(Cell from, bool moving, Func<string, bool>? ignoreEdge = null)
     {
         foreach (var offset in StepOffsets)
         {
@@ -197,7 +200,7 @@ public sealed partial class BoardGeometry
 
             if (offset.X == 0 || offset.Y == 0)
             {
-                if (!BlocksBetween(from, to))
+                if (!BlocksBetween(from, to, ignoreEdge))
                 {
                     yield return to;
                 }
@@ -206,8 +209,8 @@ public sealed partial class BoardGeometry
             }
 
             // An orthogonal route only tests the shared corner. The step still enters one cell.
-            var horizontal = RouteOpen(from, new(to.X, from.Y), to, moving);
-            var vertical = RouteOpen(from, new(from.X, to.Y), to, moving);
+            var horizontal = RouteOpen(from, new(to.X, from.Y), to, moving, ignoreEdge);
+            var vertical = RouteOpen(from, new(from.X, to.Y), to, moving, ignoreEdge);
             if (_requireBothRoutes ? horizontal && vertical : horizontal || vertical)
             {
                 yield return to;
@@ -215,8 +218,8 @@ public sealed partial class BoardGeometry
         }
     }
 
-    private bool RouteOpen(Cell from, Cell via, Cell to, bool moving) =>
-        !BlocksStep(via, moving) && !BlocksBetween(from, via) && !BlocksBetween(via, to);
+    private bool RouteOpen(Cell from, Cell via, Cell to, bool moving, Func<string, bool>? ignoreEdge) =>
+        !BlocksStep(via, moving) && !BlocksBetween(from, via, ignoreEdge) && !BlocksBetween(via, to, ignoreEdge);
 
     private bool BlocksStep(Cell cell, bool moving) =>
         TerrainAt(cell) switch
@@ -232,10 +235,10 @@ public sealed partial class BoardGeometry
             ? row[cell.X]
             : '_';
 
-    private bool BlocksBetween(Cell first, Cell second) =>
-        _blockingEdges.Contains(new(
+    private bool BlocksBetween(Cell first, Cell second, Func<string, bool>? ignoreEdge = null) =>
+        _blockingEdges.TryGetValue(new(
             new(Math.Max(first.X, second.X), Math.Max(first.Y, second.Y)),
-            Horizontal: first.Y != second.Y));
+            Horizontal: first.Y != second.Y), out var id) && ignoreEdge?.Invoke(id) != true;
 
     private readonly record struct Edge(Cell Start, bool Horizontal)
     {
