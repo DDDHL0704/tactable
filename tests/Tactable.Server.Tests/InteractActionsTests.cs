@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
@@ -25,7 +26,7 @@ public sealed class InteractActionsTests
         var door = Assert.Single(group.Map.Edges, edge => edge.Kind == "door");
         var interact = new { type = "interact", figureId, target = new { kind = "door", id = door.Id } };
 
-        Assert.Equal("请选择本方在场的棋子", (await session.Do(interact, token)).Error);
+        Assert.Equal("请先开始激活", (await session.Do(interact, token)).Error);
         await session.Apply(new { type = "figure.move", figureId, x = 4, y = 4 }, token);
         await session.Apply(new { type = "activation.start", groupId = group.Figures[0].GroupId, figureId }, token);
         Assert.Equal("目标不在互动范围内或当前不能互动", (await session.Do(interact, token)).Error);
@@ -33,6 +34,7 @@ public sealed class InteractActionsTests
         await session.Apply(new { type = "figure.move", figureId, x = 5, y = 4 }, token);
         var opened = await session.Apply(interact, token);
         Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == door.Id).Open);
+        Assert.Equal(0, opened.Action.ActionsLeft);
 
         await using var reconnected = new TableSession(app, session.PlayerId);
         var latest = await reconnected.Connect(roomId, "守卫", token);
@@ -40,6 +42,7 @@ public sealed class InteractActionsTests
         Assert.True(Assert.Single(latest.Map.Edges, edge => edge.Id == door.Id).Open);
         var restored = await reconnected.Apply(new { type = "undo" }, token);
         Assert.False(Assert.Single(restored.Map.Edges, edge => edge.Id == door.Id).Open);
+        Assert.Equal(1, restored.Action.ActionsLeft);
     }
 
     [Fact]
@@ -53,8 +56,17 @@ public sealed class InteractActionsTests
         string doorId;
         long seq;
         string choiceId;
+        var timings = new List<string>();
+        void Observe(TactableApp app)
+        {
+            var hooks = app.Services.GetRequiredService<RuleHooks>();
+            foreach (var timing in new[] { RuleTiming.InteractAfter, RuleTiming.AfterAction })
+                hooks.Register(timing, RuleHookScope.Mission, 0, $"observe:{timing}", (_, trigger) => timings.Add(trigger.Timing));
+        }
+
         await using (var app = new TactableApp(storage.DataPath))
         {
+            Observe(app);
             using var http = app.CreateClient();
             roomId = await TableSession.Create(http, token);
             await using var player = new TableSession(app, playerId);
@@ -69,6 +81,8 @@ public sealed class InteractActionsTests
             await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId = figure.Id }, token);
 
             var paused = await player.Apply(new { type = "interact", figureId = figure.Id }, token);
+            Assert.Equal(1, paused.Action.ActionsLeft);
+            Assert.Empty(timings);
             seq = paused.Seq;
             var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
             Assert.Equal("interact.choose", choice.Kind);
@@ -83,10 +97,12 @@ public sealed class InteractActionsTests
         }
 
         await using var restarted = new TactableApp(storage.DataPath);
+        Observe(restarted);
         await using var restored = new TableSession(restarted, playerId);
         var resumed = await restored.Connect(roomId, "守卫", token);
         Assert.Equal(seq, resumed.Seq);
         Assert.Equal(choiceId, resumed.Action.Choice?.Id);
+        Assert.Equal(1, resumed.Action.ActionsLeft);
         var option = Assert.Single(resumed.Action.Choice!.Options!, option => option.Label.StartsWith("打开"));
         var finished = await restored.Apply(new
         {
@@ -94,10 +110,13 @@ public sealed class InteractActionsTests
         }, token);
         Assert.Equal(seq, finished.Seq);
         Assert.Null(finished.Action.Choice);
+        Assert.Equal(1, finished.Action.ActionsLeft);
+        Assert.Equal(new[] { RuleTiming.InteractAfter, RuleTiming.AfterAction }, timings);
         Assert.True(Assert.Single(finished.Map.Edges, edge => edge.Id == doorId).Open);
 
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Null(undone.Action.Choice);
+        Assert.Equal(2, undone.Action.ActionsLeft);
         Assert.False(Assert.Single(undone.Map.Edges, edge => edge.Id == doorId).Open);
         Assert.All(undone.Log.Where(entry => entry.Seq == seq), entry => Assert.True(entry.Undone));
     }

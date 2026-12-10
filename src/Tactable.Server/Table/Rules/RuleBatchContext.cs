@@ -51,8 +51,8 @@ internal sealed class RuleBatchContext
         return true;
     }
 
-    public void DeferAfterAttackAction(string triggerKey, JsonElement data) =>
-        batch.AfterAttackAction = new(RuleTiming.AfterAction, triggerKey, data);
+    public void DeferAfterAction(string triggerKey, JsonElement data) =>
+        batch.DeferredAfterAction = new(RuleTiming.AfterAction, triggerKey, data);
 
     public void MarkTokenRemovalRecorded(string tokenId) => recordedTokenRemovals.Add(tokenId);
 
@@ -139,7 +139,7 @@ internal sealed class RuleBatchContext
                 if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }
-        } while (batch.Choice is null && (CompleteStatusDeployment() || Story?.AfterRules() == true || EnqueueAfterAttackAction()));
+        } while (batch.Choice is null && (CompleteStatusDeployment() || Story?.AfterRules() == true || EnqueueAfterAction()));
     }
 
     private bool CompleteStatusDeployment()
@@ -158,12 +158,12 @@ internal sealed class RuleBatchContext
         return true;
     }
 
-    private bool EnqueueAfterAttackAction()
+    private bool EnqueueAfterAction()
     {
-        // 攻击状态在结算完成时清空。继续执行前先跑完攻击后钩子及它们产生的待选。
-        if (Board.Attack is not null || batch.AfterAttackAction is not { } action)
+        // 攻击状态在结算完成时清空。攻击和互动的后置钩子及待选都结束后，再跑行动后钩子。
+        if (Board.Attack is not null || batch.DeferredAfterAction is not { } action)
             return false;
-        batch.AfterAttackAction = null;
+        batch.DeferredAfterAction = null;
         Enqueue(action.Timing, action.Key, action.Data);
         return true;
     }
