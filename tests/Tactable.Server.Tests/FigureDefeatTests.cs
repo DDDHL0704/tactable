@@ -83,6 +83,15 @@ public sealed class FigureDefeatTests
         var wounded = await heroes.Apply(new { type = "figure.defeatConfirm", figureId }, token);
         var woundedFigure = wounded.Figures.Single(figure => figure.Id == figureId);
         Assert.True(woundedFigure.IsWounded);
+        var withoutSecond = await officer.Apply(new { type = "group.remove", groupId = second.GroupId }, token);
+        Assert.DoesNotContain(withoutSecond.Figures, figure => figure.Id == second.Id);
+        Assert.Null(withoutSecond.Story!.Result);
+        Assert.DoesNotContain(withoutSecond.Story.Events, entry => entry.Id == "all-wounded");
+        var restoredSecond = await officer.Apply(new { type = "undo" }, token);
+        Assert.Contains(restoredSecond.Figures, figure => figure.Id == second.Id && !figure.IsWounded);
+
+        var ally = await heroes.Apply(new { type = "group.create", unitDefId = "p2-unit-3", owner = "p2" }, token);
+        var allyId = ally.Groups[^1].FigureIds.Single();
         Assert.Equal(bonus ? 16 : 6, woundedFigure.Health);
         Assert.Equal(0, woundedFigure.Damage);
         Assert.Equal(3, woundedFigure.Strain);
@@ -131,6 +140,7 @@ public sealed class FigureDefeatTests
         await officer.Apply(new { type = "figure.adjust", figureId = second.Id, damage = bonus ? 18 : 8 }, token);
         var ended = await heroes.Apply(new { type = "figure.defeatConfirm", figureId = second.Id }, token);
         Assert.Contains(ended.Story!.Events, entry => entry.Id == "all-wounded");
+        Assert.Contains(ended.Figures, figure => figure.Id == allyId && !figure.IsWounded);
         var choice = Assert.IsType<ChoiceView>(ended.Action.Choice);
         Assert.Equal("campaign.reward", choice.Kind);
         var selected = await heroes.Apply(new
