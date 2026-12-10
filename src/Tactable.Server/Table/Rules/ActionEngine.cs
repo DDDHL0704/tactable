@@ -65,7 +65,7 @@ internal static class ActionEngine
         var blockedReason = kind switch
         {
             "attack" => FigureConditionHooks.AttackBlocked(rules.Room.Package, figure),
-            "move" => FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true),
+            "move" => MoveBlocked(rules.Room, rules.Board, figure),
             _ => null
         };
         if (blockedReason is not null)
@@ -353,8 +353,12 @@ internal static class ActionEngine
         return $"{figure.Label} 支付 1 点疲劳，获得 1 点移动";
     }
 
+    internal static string? MoveBlocked(RoomState room, BoardState board, FigureView figure) =>
+        board.ActionState.MovementStoppedByPush ? "推离棋子后，本次激活不能再移动"
+            : FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true);
+
     internal static string? StrainMoveReason(RoomState room, BoardState board, FigureView figure) =>
-        FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true)
+        MoveBlocked(room, board, figure)
         ?? (figure.IsIncapacitated ? "失去行动能力时不能用疲劳换移动点"
         : Endurance(room, board, figure) is not { } limit ? "只有英雄可以用疲劳换移动点"
         : board.ActionState.StrainMoveUses >= 2 ? "本次激活已用过两次疲劳换移动点"
@@ -365,7 +369,7 @@ internal static class ActionEngine
         Cell destination, JsonElement path)
     {
         RequireFigure(board, seat, figure.Id);
-        if (FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true) is { } blocked)
+        if (MoveBlocked(room, board, figure) is { } blocked)
             throw new OperationError(blocked);
         var points = board.ActionState.MovementPoints;
         var movement = Movement(room, board, figure);
@@ -405,7 +409,7 @@ internal static class ActionEngine
                 if (current.W == current.H)
                     throw new OperationError("此底座不需要转向");
                 current = new(cell, current.H, current.W);
-                var rotation = engine.ValidateRotation(current.Cells(), remaining);
+                var rotation = engine.ValidateRotation(current.Cells(), remaining, allowPush: index == route.Length - 1);
                 if (rotation.Reason is { } reason)
                     throw new OperationError(reason);
                 remaining -= (int)rotation.Cost!.Value;
@@ -432,20 +436,35 @@ internal static class ActionEngine
         }
     }
 
+    internal static bool IsMassive(RoomState room, FigureView figure) =>
+        room.Package.Units.Any(unit => unit.Id == figure.UnitDefId && unit.Massive);
+
+    internal static bool CanBePushed(RoomState room, FigureView figure) =>
+        figure.IsIncapacitated && !IsMassive(room, figure);
+
     internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null)
     {
-        var map = board.Map;
+        var canPush = IsMassive(room, figure);
         var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
             && (visibleTo is null || StoryVisibility.CanSeeGroup(board, other.GroupId, visibleTo)))
             .Select(other => other.Id == figure.Id ? figure : other)
             .Select(other => new Figure(other.Id, other.Owner, MovementFootprint.Of(other).Cells())
             { Incapacitated = other.IsIncapacitated }).ToArray();
+        var pushableIds = canPush ? board.Figures.Where(other => CanBePushed(room, other))
+            .Select(other => other.Id).ToHashSet() : [];
+        return MovementFor(room, board, figure, figures, pushableIds);
+    }
+
+    internal static MovementEngine MovementFor(RoomState room, BoardState board, FigureView figure, Figure[] figures,
+        HashSet<string>? pushableIds = null)
+    {
+        var map = board.Map;
         var settings = room.Package.Settings?.Geometry;
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
             figures.Single(item => item.Id == figure.Id), figures,
             new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute",
                 settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
-            ignoreEdge: TableGeometry.TraversalOverride(board, figure));
+            ignoreEdge: TableGeometry.TraversalOverride(board, figure), pushableIds: pushableIds);
     }
 }
