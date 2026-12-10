@@ -18,6 +18,7 @@ public sealed class StoryConditionImmunityTests
         {
             using var http = app.CreateClient();
             var package = await StoryDataTests.StoryPackage(http);
+            ((JsonArray)package["conditions"]!).Add(new JsonObject { ["id"] = "stun", ["name"] = "眩晕", ["color"] = "purple" });
             var script = package["scenarios"]![0]!["script"]!;
             script["setup"]!["groups"] = JsonNode.Parse("""
                 [{"ref":"shielded","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
