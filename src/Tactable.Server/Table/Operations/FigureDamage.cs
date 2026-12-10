@@ -14,6 +14,7 @@ internal sealed record FigureDefeatEvent(
 internal sealed record FigureConditionState
 {
     public Dictionary<string, Dictionary<string, string>> Instances { get; init; } = [];
+    public HashSet<string> ImmuneFigureIds { get; init; } = [];
 }
 
 internal static class FigureDamage
@@ -82,7 +83,7 @@ internal static class FigureDamage
         var figure = RequireFigure(context.Board, figureId);
         if (!context.Room.Package.Conditions.Any(condition => condition.Id == conditionId))
             throw new OperationError("找不到状态");
-        if (figure.IsIncapacitated)
+        if (figure.IsIncapacitated || context.Board.FigureConditions.ImmuneFigureIds.Contains(figureId))
             return figure;
         return SetConditions(context.Board, figure,
             ConditionEngine.Add(Conditions(context.Board, figure), new(conditionId, RoomState.NewId())));
