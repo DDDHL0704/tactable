@@ -860,6 +860,8 @@ type StoryResultDef = {
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。 |
 | `figure.evacuate` | `selector, regionId?, refs?, within?`。让当前占格符合出口条件的在场棋子撤离。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。 |
+| `figure.replace` | `groupRef, sourceGroupRef?`。用目标单棋子部署组替换在场的单棋子剧情组。省略来源时取本次互动的发起者。已在场的目标留在原位，待部署的目标使用来源落点。来源组离场，携带的标记交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
+| `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
 | `group.setActivated` | `groupRef, activated`。 |
 | `heroCards.hold` | `decks: string[]`。将各英雄个人区内、来自指定牌堆的可用正面牌翻至暗面并停用。 |
 | `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。 |
@@ -870,6 +872,8 @@ type StoryResultDef = {
 `figure.test` 可用于开局动作或事件，例如状态阶段。用 `selector` 指定一枚在场棋子，例如 `{groupRef: "guard", index: 1}`。匹配零枚、多枚或当前单位面缺少属性骰池时，记一条仅指挥官方可见的原因，接着处理后续动作。
 
 每个涌动计一次成功。检定会使用专注等检定骰修正，不扣行动，也不保留成功数。骰面与结果沿用 `Roll.test`，`ruleId` 为事件编号，开局动作为 `"figure.test"`。结果只在棋子所属座位和事件受众的可见范围内返回，指挥官方可查阅。分支沿用 `event.run` 的重复次数和手动确认语义。仅由分支调用的自动事件可填 `when: {type: "manual"}`，省略 `mode`。状态阶段每轮都要跑的事件和分支填 `repeat: "perRound"`。
+
+剧情组的初始 `seat` 可为 `neutral`，使用未限定阵营的单位定义。桌面上该组与棋子的 `owner` 均为 `neutral`。中立棋子照常占格。互动由 `script.interactions` 授权，双方都可获得授权。中立组没有玩家可发动的激活。
 
 剧本部署窗口允许指挥官方分次为备战区的合法组选择部署区或逐枚指定落点，沿用 `status.deploy` 的落点、费用和威胁校验。可用 `group.create` 或 `plan.apply` 准备本方开放组。窗口期间暂停激活和换轮。开场窗口关闭后才触发首轮开始。轮末窗口关闭后才进入下一轮。关闭即恢复当前阶段的常规操作权限。窗口随房间保存，每次部署及关闭分别可撤销。
 

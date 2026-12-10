@@ -215,6 +215,10 @@ public sealed record StoryAction(string Type)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Offset { get; init; }
     public string? GroupRef { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceGroupRef { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Owner { get; init; }
     public string? RegionId { get; init; }
     public int[][]? Cells { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
