@@ -88,7 +88,7 @@ internal sealed partial class BoardActions
         {
             if (regionId is not null)
                 throw new OperationError("此任务的状态阶段部署请选择空格");
-            return PlaceAnywhere(new(group.Id, placing, reinforce, cost, []), requested);
+            return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, delta), requested);
         }
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             PlaceStatusFigures(placing, DeploymentCells(requiredRegion ?? regionId).Select(item => item.Cell), automatic: true);
@@ -104,10 +104,11 @@ internal sealed partial class BoardActions
             PlaceStatusFigures(placing, cells, automatic: false, regionCells);
         }
 
-        return PayForStatusPlacement(group, placing.Length, reinforce, cost, index);
+        return PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, delta);
     }
 
-    private string PayForStatusPlacement(GroupView group, int count, bool reinforce, long cost, int index)
+    private string PayForStatusPlacement(GroupView group, int count, bool reinforce, long cost, int index,
+        long baseCost, long delta)
     {
         var threat = board.Trackers[index];
         if (!reinforce)
@@ -115,7 +116,9 @@ internal sealed partial class BoardActions
         ModePreset.SetTracker(room, board, index, threat.Value - cost);
         if (board.Story?.DeploymentWindow is { MaxGroups: not null } window)
             window.DeployedGroups++;
-        return $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，花费 {cost} 威胁，剩余 {board.Trackers[index].Value}";
+        var adjustment = delta == 0 ? "" : $"，费用修正 {delta:+0;-0;0}";
+        return $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，基础费用 {baseCost}{adjustment}。"
+            + $"花费 {cost} 点威胁，{threat.Value} → {board.Trackers[index].Value}。";
     }
 
     private IEnumerable<(Cell Cell, int Distance)> DeploymentCells(string? regionId)

@@ -474,9 +474,29 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         state.LastTriggered[item.Id] = board.Round;
         var details = new List<StoryLog>();
         state.Events.Add(new(item.Id, seq, details));
-        logs.Add(new("event", $"触发剧情「{ContentName.Display(item.Name, item.NameZh)}」", item.Audience));
+        var name = ContentName.Display(item.Name, item.NameZh);
+        if (string.IsNullOrWhiteSpace(name))
+            name = $"事件 {item.Id}";
+        var reason = item.Mode == "manual" ? "手动触发" : DescribeEventTrigger(item.When, timing);
+        logs.Add(new("event", $"{reason}，触发剧情「{name}」。", item.Audience));
         RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId), mapMoves);
     }
+
+    private string DescribeEventTrigger(StoryCondition condition, string? timing) => timing switch
+    {
+        RuleTiming.RoundStart => $"第 {board.Round} 回合开始",
+        RuleTiming.RoundStatus => $"第 {board.Round} 回合进入状态阶段",
+        RuleTiming.RoundEnd => $"第 {board.Round} 回合结束",
+        _ => condition.Type switch
+        {
+            "door" => "门的状态满足条件",
+            "figure" => "棋子满足条件",
+            "token" => "标记物满足条件",
+            "tracker" => "计数器满足条件",
+            "objectDamage" => "物件伤害满足条件",
+            _ => "满足剧情条件"
+        }
+    };
 
     private void RunActions(PlacementFrame frame, JsonElement mapMoves = default)
     {

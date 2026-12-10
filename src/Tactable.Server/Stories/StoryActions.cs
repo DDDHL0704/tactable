@@ -356,7 +356,9 @@ internal sealed partial class StoryEngine
     {
         var tracker = Tracker(id);
         var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), adjust ? tracker.Value + amount : amount);
-        return new(adjust ? "tracker.adjust" : "tracker.set", $"调整计数器 {tracker.Name}，{tracker.Value} → {updated.Value}");
+        var instruction = adjust ? $"计划调整 {amount:+0;-0;0}" : $"计划设为 {amount}";
+        return new(adjust ? "tracker.adjust" : "tracker.set",
+            $"剧情调整 {tracker.Name}，{instruction}，{tracker.Value} → {updated.Value}。", tracker.Owner);
     }
 
     private StoryLog EvacuateFigures(StoryAction action)
