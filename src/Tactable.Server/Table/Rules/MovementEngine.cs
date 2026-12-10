@@ -31,6 +31,7 @@ internal sealed class MovementEngine
     private readonly int _width;
     private readonly int _height;
     private readonly HashSet<Cell> _occupied;
+    private readonly HashSet<Cell> _blockedEnd;
     private readonly HashSet<Cell> _hostile;
     private readonly Cell? _start;
     private readonly Cell[] _offsets;
@@ -39,7 +40,7 @@ internal sealed class MovementEngine
 
     public MovementEngine(int width, int height, IReadOnlyList<string> terrain, IEnumerable<MapEdge> edges,
         Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2,
-        Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null)
+        Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null, HashSet<string>? pushableIds = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -52,6 +53,9 @@ internal sealed class MovementEngine
 
         var others = figures.Where(figure => figure.Id != mover.Id).ToArray();
         _occupied = others.SelectMany(figure => figure.Cells).ToHashSet();
+        _blockedEnd = pushableIds is { Count: > 0 }
+            ? others.Where(figure => !pushableIds.Contains(figure.Id)).SelectMany(figure => figure.Cells).ToHashSet()
+            : _occupied;
         _hostile = others.Where(figure => !figure.Incapacitated && figure.Owner != mover.Owner)
             .SelectMany(figure => figure.Cells).ToHashSet();
         var cells = mover.Cells.ToArray();
@@ -136,11 +140,11 @@ internal sealed class MovementEngine
         return [.. from y in Enumerable.Range(current.Cell.Y - current.W + 1, current.W + current.H - 1)
                    from x in Enumerable.Range(current.Cell.X - current.H + 1, current.W + current.H - 1)
                    let turned = new MovementFootprint(new(x, y), current.H, current.W)
-                   where ValidateRotation(turned.Cells(), movementPoints).Reason is null
+                   where ValidateRotation(turned.Cells(), movementPoints, allowPush: true).Reason is null
                    select new[] { x, y }];
     }
 
-    public MovementRotationValidation ValidateRotation(IReadOnlyList<Cell> targetCells, int movementPoints)
+    public MovementRotationValidation ValidateRotation(IReadOnlyList<Cell> targetCells, int movementPoints, bool allowPush = false)
     {
         if (_start is not { } start)
             return new(null, "棋子没有可用的起点");
@@ -157,7 +161,7 @@ internal sealed class MovementEngine
             return new(null, "转向后的底座不是九十度转向");
         if (after.Intersect(before).Count() < (before.Length + 1) / 2)
             return new(null, "转向后没有保留一半底座");
-        if (!CanOccupy(after) || after.Any(_occupied.Contains))
+        if (!CanOccupy(after) || after.Any((allowPush ? _blockedEnd : _occupied).Contains))
             return new(null, "转向后的底座不能占用该位置");
         if (movementPoints < 1)
             return new(1, "移动点不足");
@@ -183,6 +187,39 @@ internal sealed class MovementEngine
 
             return false;
         }
+    }
+
+    // 推离不花移动点。地形和阻挡边仍限制路线，大底座只能正交平移。
+    public Cell[] ClosestPushCells()
+    {
+        if (_start is not { } start)
+            return [];
+
+        var frontier = new List<Cell> { start };
+        var seen = new HashSet<Cell> { start };
+        while (frontier.Count > 0)
+        {
+            var free = frontier.Where(CanEnd).OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
+            if (free.Length > 0)
+                return free;
+
+            var next = new List<Cell>();
+            foreach (var from in frontier)
+            foreach (var to in Neighbors(from, Footprint(from)))
+            {
+                if (_offsets.Length > 1 && from.X != to.X && from.Y != to.Y)
+                    continue;
+                if (!seen.Contains(to) && StepCost(from, to) is not null)
+                {
+                    seen.Add(to);
+                    next.Add(to);
+                }
+            }
+
+            frontier = next;
+        }
+
+        return [];
     }
 
     private long? StepCost(Cell from, Cell to)
@@ -230,7 +267,7 @@ internal sealed class MovementEngine
     private Cell[] Footprint(Cell anchor) =>
         _offsets.Select(offset => new Cell(anchor.X + offset.X, anchor.Y + offset.Y)).ToArray();
 
-    private bool CanEnd(Cell anchor) => !Footprint(anchor).Any(_occupied.Contains);
+    private bool CanEnd(Cell anchor) => !Footprint(anchor).Any(_blockedEnd.Contains);
 
     private static Cell[] BuildPath(Cell cell, Dictionary<Cell, PathNode> reached)
     {

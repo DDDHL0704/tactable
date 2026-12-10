@@ -34,6 +34,7 @@ builder.Services.AddSingleton(_ =>
     var hooks = new RuleHooks();
     StatusConfirmation.Register(hooks);
     BoardActions.RegisterAttack(hooks);
+    BoardActions.RegisterMassivePush(hooks);
     StoryBatch.Register(hooks);
     FigureConditionHooks.Register(hooks);
     BoardActions.RegisterInteractionHooks(hooks);

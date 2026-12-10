@@ -3,6 +3,7 @@ namespace Tactable.Server.Table.Rules;
 internal sealed record ActivationState
 {
     public int MovementPoints { get; init; }
+    public bool MovementStoppedByPush { get; init; }
     public int StrainMoveUses { get; init; }
     public int BaseActions { get; init; } = 2;
     public Dictionary<string, int> ActionsByKind { get; init; } = [];

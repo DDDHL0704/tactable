@@ -74,7 +74,7 @@ internal static class ActionProjection
 
         var actorReason = turnReason ?? (figure is null ? "当前没有可行动的棋子" : null);
         string? ActionReason(string kind) => actorReason ?? ActionEngine.ActionReason(room, board, active, figure!, kind);
-        var leaveReason = actorReason ?? FigureConditionHooks.MoveBlocked(room.Package, figure!, voluntary: true);
+        var leaveReason = actorReason ?? ActionEngine.MoveBlocked(room, board, figure!);
         var attackBlocked = actorReason is null ? FigureConditionHooks.AttackBlocked(room.Package, figure!) : null;
         var points = board.ActionState.MovementPoints;
         var movement = leaveReason is null && points > 0 ? ActionEngine.Movement(room, board, figure!, seat) : null;

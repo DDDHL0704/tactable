@@ -43,6 +43,9 @@ public sealed record UnitDef(
     int Health, int? Strain, int Speed, string[] Defense, AttackDef Attack,
     SurgeDef[] Surges, int Cost, string? Notes)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Massive { get; init; }
+
     private readonly string? source;
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
