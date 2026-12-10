@@ -159,7 +159,9 @@ internal static partial class PackageValidation
             return false;
         }
 
-        if (edge.Kind == "door" ? !AttackableOptions.Valid(edge.Attackable, dice) : edge.Attackable is not null || edge.Locked is not null)
+        if (edge.Kind == "door"
+            ? !AttackableOptions.Valid(edge.Attackable, dice) || edge.OpenSeats?.All(StoryValidation.IsSeat) == false
+            : edge.Attackable is not null || edge.Locked is not null || edge.OpenSeats is not null)
             return false;
 
         return match.Groups[1].Value == "h" ? x < map.Width && y <= map.Height : x <= map.Width && y < map.Height;

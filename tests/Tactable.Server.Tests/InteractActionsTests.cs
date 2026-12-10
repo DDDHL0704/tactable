@@ -299,6 +299,22 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void SingleDoorOpeningSeatsOverrideTheLock()
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0];
+        var door = Assert.Single(room.Board.Map.Edges);
+        room.Board.Map.Edges[0] = door with { OpenSeats = ["p2"] };
+        room.Board.DoorObjects[door.Id] = new("门实例", null, 0, true);
+
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        Assert.Contains(door.Id, actions.InteractionTargetIds(figure));
+        Assert.Throws<OperationError>(() => Apply(room, "door.toggle", new { edgeId = door.Id }));
+        Apply(room, "interact", new { figureId = figure.Id, target = new { kind = "door", id = door.Id } });
+        Assert.True(Assert.Single(room.Board.Map.Edges).Open);
+    }
+
+    [Fact]
     public void InteractionTargetIdsUseTheSameDoorAndRangeRules()
     {
         var room = NewRoom(surge: 1);

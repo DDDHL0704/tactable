@@ -285,8 +285,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             throw new OperationError("找不到门");
         var edge = board.Map.Edges[index];
         var door = DoorObjects.Groups(room, board).FirstOrDefault(group => group.EdgeIds.Contains(id));
-        if (!edge.Open && board.DoorObjects.GetValueOrDefault(door?.Id ?? id)?.Locked == true)
-            throw new OperationError("门已锁");
+        if (!edge.Open)
+            DoorObjects.RequireManualOpening(board, door ?? new(id, [id]), seat);
         board.Map.Edges[index] = edge with { Open = !edge.Open };
         return $"{(edge.Open ? "关闭" : "打开")}{DoorLabel.For(board.Map, id, door)}";
     }
