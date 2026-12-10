@@ -191,11 +191,8 @@ internal sealed partial class EffectExecution
 
     private void ReturnGroup()
     {
-        var reference = ArgText("groupRef")!;
-        var story = Board.Story;
-        var group = Board.Groups.Find(item => item.Id == story?.Groups.GetValueOrDefault(reference));
-        if (group is null)
-            throw new OperationError($"找不到剧本部署组「{reference}」");
+        var story = Board.Story ?? throw new OperationError("当前房间没有剧本部署组");
+        var group = ResolveStoryGroup(story, ArgText("groupRef")!);
         for (var i = 0; i < Board.Figures.Count; i++)
         {
             var figure = Board.Figures[i];

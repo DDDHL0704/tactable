@@ -87,6 +87,8 @@ internal sealed partial class StoryEngine
             "hero.place" => board.Figures.Where(figure => !figure.Defeated && !figure.IsWithdrawn
                 && !state.EvacuatedFigures.Contains(figure.Id)
                 && state.HeroGroups.Contains(figure.GroupId)
+                && (!action.OffMapOnly || figure.X is null && figure.Y is null)
+                && (action.HeroId is null || state.HeroIdsByGroup.GetValueOrDefault(figure.GroupId) == action.HeroId)
                 && (action.UnitDefId is null || action.UnitDefId == figure.UnitDefId)).ToArray(),
             _ => []
         };
@@ -150,6 +152,9 @@ internal sealed partial class StoryEngine
             WritePlacement(board, figures[i], selected[i]);
             state.UnrevealedReserveGroups.Remove(figures[i].GroupId);
         }
+        if (action.Type == "hero.place" && action.Damage is > 0)
+            foreach (var figure in figures)
+                FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);
         return new(action.Type, $"放置 {figures.Length} 个棋子");
     }
 
