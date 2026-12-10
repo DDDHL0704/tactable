@@ -67,11 +67,20 @@ internal sealed partial class EffectExecution
     {
         if (Target() is not { Figure: { } figure })
             return;
-        RequireActive(figure);
-        Board.ActionState = Board.ActionState with
+        var points = Number("points", 1);
+        if (Board.Activation?.FigureId == figure.Id)
         {
-            MovementPoints = checked(Board.ActionState.MovementPoints + Number("points", 1))
-        };
+            Board.ActionState = Board.ActionState with
+            {
+                MovementPoints = checked(Board.ActionState.MovementPoints + points)
+            };
+        }
+        else
+        {
+            if (figure.X is null || figure.Y is null || figure.Defeated || figure.Evacuated)
+                return;
+            Board.StoredMovementPoints[figure.Id] = checked(Board.StoredMovementPoints.GetValueOrDefault(figure.Id) + points);
+        }
         state.Changed = true;
     }
 
