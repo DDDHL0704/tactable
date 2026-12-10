@@ -8,8 +8,11 @@ internal static class MissionInteractions
     private static StoryInteraction[] Rules(RoomState room, BoardState board) => board.Story is null ? []
         : room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.Interactions ?? [];
 
-    public static IEnumerable<StoryInteraction> For(RoomState room, BoardState board, string kind, string? reference) =>
-        reference is null ? [] : Rules(room, board).Where(rule => rule.Target.Kind == kind && rule.Target.Ref == reference);
+    public static IEnumerable<StoryInteraction> For(RoomState room, BoardState board, string kind, string? reference,
+        string? tokenId = null) => Rules(room, board).Where(rule => rule.Target.Kind == kind
+            && (rule.Target.DefId is { } defId
+                ? kind == "token" && board.Tokens.Any(token => token.Id == tokenId && token.FaceUp && token.DefId == defId)
+                : reference is not null && rule.Target.Ref == reference));
 
     public static string? TokenRef(BoardState board, string id) => board.Story?.Tokens.GetValueOrDefault(id)?.Ref;
 

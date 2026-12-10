@@ -771,7 +771,7 @@ type StoryRoute = {
 
 - `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
 - `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
-- `script.interactions[]` 使用 `{id, target: {kind, ref}, actor?, noNearby?, check?, when?}`。目标用 `kind: "door"` 引用门组或独立门边 ID，用 `"token"` 引用标记物 `ref`，用 `"figure"` 引用部署组 `ref`。棋子目标按实例互动，须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
+- `script.interactions[]` 使用 `{id, target: {kind, ref?, defId?}, actor?, noNearby?, check?, when?}`。门和棋子目标用 `ref` 引用门组、独立门边或部署组。标记物目标填 `ref` 或 `defId`，两者只能填一个。按定义指定时，所有匹配的明面标记物都可使用这条规则，包括动态放置的实例。累计成功数和通过记录按实例保存。暗面标记物用 `ref` 配置规则，避免互动选项暴露身份。棋子目标须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
 - `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?, carries?}`，须同时满足已填条件。`carries` 是任务标记 `ref` 的列表。棋子携带其中任一枚即满足。多条规则可放行不同棋子。需要共用累计检定时，用非空的 `actors` 数组代替 `actor`。数组每项与 `actor` 写法相同，满足任一项即可。检定进度和通过后停用状态由这些棋子共用。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。
 - `when` 可加当前桌面的剧本条件，例如区域内某阵营的棋子不超过两枚。服务器在投影互动候选和提交时都检查。轮次时点、进入区域等瞬时条件用于剧本事件。
 - 目标配置了规则后，互动候选与提交都按这些规则检查，门的 `locked` 和 `openSeats` 在未配置规则的门上继续生效。标记物的旧互动和拾取操作也检查资格。互动扣一个行动，检定失败也扣。可加 `check: {attributes, requiredSuccesses}`。当前棋子有多项可用属性时，由座位选择。未达标的成功数按目标实例和规则保留，同一规则列出的属性共用累计数。通过后执行目标的常规互动，开门仍触发开门事件。
@@ -851,6 +851,8 @@ type StoryResultDef = {
 
 `inside` 检查棋子当前占格。`entered` 检查从外到内的变化，普通移动逐步检查，手动摆放或修正只检查起点和终点。使用 `refs` 时，目标是这些引用对应的未被携带标记的格子。各棋子可以抵达不同格子。`within` 默认 0，大于 0 时按数格规则扩展目标。区域不在当前地图或标记都已离场时，空间条件不成立。
 
+`present`、`faceUp` 或 `interacted` 可省略 `refs` 并填写 `defId`。`minCount` 按匹配的在场实例计数，`interacted` 只匹配本批次实际成功互动的标记物。要判断同类标记物已清空，用 `not` 包住按定义匹配的 `present`。
+
 `pickedUp` 只在玩家成功拾取时成立。`seat` 和 `selector` 筛选实际拾取者。首次拾取用默认的一次性事件，可用 `token.flip` 翻开标记。暗面任务标记可通过 `script.interactions` 配置拾取资格，翻面前仍只显示暗面。
 
 `interacted`、`flipped` 和 `faceUp` 可加 `defId`，按标记物的实际定义分支。`flipped` 带 `defId` 时只匹配翻到公开正面的标记。`faceUp` 可配合 `minCount` 按已公开翻面数量继续剧情。
@@ -873,7 +875,7 @@ type StoryResultDef = {
 | `hero.place` | `unitDefId?, placement`。用 `p2` 选位。省略单位编号时依次为在场或待摆放的英雄选位。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
-| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref, reason?`。翻面用 `ref`。 |
+| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。翻面用 `ref`。 |
 | `token.assign` | `refs, defIds, shuffle?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。 |
 | `token.reveal` | `ref?`。翻开指定标记，省略时用当前互动目标。已翻开的标记保持正面。结果沿用标记的可见范围。 |
 | `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |

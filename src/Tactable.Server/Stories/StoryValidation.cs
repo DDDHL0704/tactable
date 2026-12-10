@@ -235,9 +235,10 @@ internal static class StoryValidation
             {
                 var validTarget = item.Target switch
                 {
-                    { Kind: "door" } target => stages.Values.Any(stage => HasDoor(stage, target.Ref)),
-                    { Kind: "token" } target => Has(tokenRefs, target.Ref),
-                    { Kind: "figure" } target => ValidGroup(target.Ref, null),
+                    { Kind: "door", DefId: null, Ref: { } doorRef } => stages.Values.Any(stage => HasDoor(stage, doorRef)),
+                    { Kind: "token", DefId: null } target => Has(tokenRefs, target.Ref),
+                    { Kind: "token", Ref: null, DefId: { } defId } => tokenDefs.Contains(defId),
+                    { Kind: "figure", DefId: null } target => ValidGroup(target.Ref, null),
                     _ => false
                 };
                 Require(validTarget && ValidInteractionFigure(item.Actor)
@@ -386,10 +387,12 @@ internal static class StoryValidation
             "timing" => StoryBatch.IsStoryTiming(condition.Timing),
             "door" => (condition.DoorId is null || stages.Values.Any(stage => HasDoor(stage, condition.DoorId)))
                 && condition.State is "opened" or "open" or "closed" or "removed" && condition.Count is null or > 0,
-            "token" => condition.Refs is { Length: > 0 } && condition.Refs.All(tokenRefs.Contains)
+            "token" => (condition.Refs is { Length: > 0 } && condition.Refs.All(tokenRefs.Contains)
+                    || condition.Refs is null && condition.DefId is not null
+                        && condition.State is "present" or "faceUp" or "interacted")
                 && ValidReason(condition.Reason) && (condition.Seat is null || IsSeat(condition.Seat)) && condition.MinCount is null or > 0
                 && (condition.DefId is null || tokenDefs.Contains(condition.DefId)
-                    && condition.State is "interacted" or "flipped" or "faceUp")
+                    && condition.State is "interacted" or "flipped" or "faceUp" or "present")
                 && (condition.State switch
                 {
                     "carried" => ValidCarrierSelector(condition.Selector)
@@ -497,7 +500,8 @@ internal static class StoryValidation
                 && action.DefIds is { } definitions && definitions.Length == refs.Length
                 && definitions.All(def => Has(tokenDefs, def)),
             "token.reveal" => action.Ref is null || Has(tokenRefs, action.Ref),
-            "token.remove" or "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
+            "token.remove" => (action.Ref is null || Has(tokenRefs, action.Ref)) && ValidReason(action.Reason),
+            "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
             "token.carry" => IsAudience(action.Audience) && IsAudience(action.DropAudience)
                 && (action.Refs is null ? Has(tokenRefs, action.Ref) && ValidGroup(action.GroupRef, action.Index)
                     : action.Ref is null && ValidTokenRefs(action.Refs)
