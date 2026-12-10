@@ -1152,8 +1152,9 @@ type StoryPreparation = {
   decks: PreparationDeck[];
   agenda?: { setsToChoose: number; cardsPerSet: number; draw: number };
   shop?: { drawPerTier: number; sellRoundUpTo: number; sellUnpricedFor: number };
-  startingBalances: { heroXp: number; commanderXp: number; credits: number; influence: number };
+  startingBalances: { heroXp: number; commanderXp: number; credits: number; influence: number; creditsPerHero?: number };
   startingAwards?: { heroCount: number; eachHeroCardIds: string[] }[];
+  startingUpgrade?: { shopTiers: string[] };
   sideDeck?: StorySideDeck;
   supply?: { cardIds: string[]; creditsPerCrate: number };
 };
@@ -1178,6 +1179,7 @@ type OwnedCard = {
 
 - 启用整备的故事书由 `p1` 或 `p2` 建档。创建者绑定到 `seat` 所选的座位，并选好有英雄职业组的英雄。只有绑定的 `p1` 能在战役页选指挥官职业组和议程套组。`preparation.setupComplete` 为 `false` 时须等指挥官方完成设置。如果 `story.seats.p1` 也为 `false`，英雄方先邀请指挥官方入席。服务器检查套组和数量，一次写入初始余额、起始牌、人数奖励及议程牌库。完成设置后才能开第一关。存档保留选择和发放状态，重复设置请求或重开首关都只发一次。开房沿用第 11 节的座位绑定。整备分工依据《入门规则书》第 10 页、《规则参考手册》第 4、7、8 页。
 - 故事书存档使用存档 ID 作为入席邀请。受邀者用自己的 `X-Player-Id` 调用 `POST /api/campaigns/{id}/join`，无须正文。入席检查和绑定在同一次写入完成，返回调用者所在座位的存档详情。已绑定的玩家重试时取回本席详情，版本保持原值。两席已绑定时其他人收到 403。缺少有效的玩家 UUID 返回 400，无此存档返回 404，未启用故事书的存档返回 409。
+- 起始团队信用点为 `startingBalances.credits` 加上开场登记英雄人数乘以 `creditsPerHero`。省略 `creditsPerHero` 时按零计算。设置 `startingUpgrade.shopTiers` 时，设置请求会开一轮首关前整备，按配置抽取商店，双方可购买职业牌。首关前保留完整议程牌库。两方都完成整备后才可开首关。省略 `startingUpgrade` 时设置完成后可直接开首关。
 - `StoryStep` 可加 `preparationAfter: {shopTiers: string[]}`，按战役流程表写当次整备的档位，`after` 保留双语提示。基础战役开局信用点、经验值与影响力均为零。档位按该次完成的流程节点取值，过渡阶段可同时列两档。只有有 `preparationAfter` 的节点会开启整备。跳过、放弃及战役结束不新开整备。结算排入剧情强制任务时，先按第 11 节的队列与威胁等级完成全部强制任务，再开启原定整备。排队期间不显示整备轮次和商店。强制任务自身不另开整备。依据《基础战役指南》第 44 页、《规则参考手册》第 17–18 页。
 - 普通任务结算时，服务器洗出并保存本轮整备的商店和议程候选，重连或刷新继续使用同一批。商店按 `shopTiers` 每档各抽 `drawPerTier` 张，基础战役各六张，候选双方公开。议程从已选套组组成的牌库秘密抽取，基础战役开局选六组三张，每次抽四张，只给 `p1`。可抽牌不足时翻剩余牌。抽牌依据《入门规则书》第 13–14 页、《规则参考手册》第 4、14、21 页。
 - 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前，`p1` 收到职业组 `commanderDeckIds`、议程套组 `agendaSetIds` 和服务器要求的 `agendaSetsToChoose`。议程套组也出现在本席的 `story.choice`，类别为 `campaign.agendaSetup`。提交前端暂选的套组时一次送齐。套组名称按 `nameZh`、`name`、ID 的顺序取值。

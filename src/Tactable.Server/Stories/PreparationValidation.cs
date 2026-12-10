@@ -16,7 +16,9 @@ internal static class PreparationValidation
 
         var label = $"故事书 {book.Id} 的 preparation";
         Ids(config.Decks, deck => deck.Id);
-        Require(config.StartingBalances is { HeroXp: >= 0, CommanderXp: >= 0, Credits: >= 0, Influence: >= 0 },
+        Require(config.StartingBalances is { HeroXp: >= 0, CommanderXp: >= 0, Credits: >= 0, Influence: >= 0 } balances
+            && (balances.CreditsPerHero is null or >= 0)
+            && balances.Credits + 4L * balances.CreditsPerHero.GetValueOrDefault() <= int.MaxValue,
             $"{label}.startingBalances 无效");
         Require(config.Agenda is null or { SetsToChoose: > 0, CardsPerSet: > 0, Draw: > 0 }, $"{label}.agenda 无效");
         Require(config.Shop is null or { DrawPerTier: > 0, SellRoundUpTo: > 0, SellUnpricedFor: >= 0 },
@@ -58,12 +60,17 @@ internal static class PreparationValidation
 
         Require(config.Agenda is null || config.Decks.Count(deck => deck.Kind == "agenda") >= config.Agenda.SetsToChoose,
             $"{label}.agenda 的可选套组不足");
+        if (config.StartingUpgrade is { } upgrade)
+            Require(upgrade.ShopTiers is { } startingTiers && ValidShopTiers(startingTiers),
+                $"{label}.startingUpgrade.shopTiers 无效");
         foreach (var step in book.Flow!.Steps.Where(step => step.PreparationAfter is not null))
         {
             var shopTiers = step.PreparationAfter!.ShopTiers;
-            Require(shopTiers is not null && shopTiers.All(tiers.Contains) && shopTiers.Distinct().Count() == shopTiers.Length,
+            Require(shopTiers is not null && ValidShopTiers(shopTiers),
                 $"故事书 {book.Id} 的节点 {step.Id} 的 preparationAfter.shopTiers 无效");
         }
+
+        bool ValidShopTiers(string[] values) => values.All(tiers.Contains) && values.Distinct().Count() == values.Length;
 
         if (config.SideDeck is { } sideDeck)
             ValidateSideDeck(sideDeck, $"{label}.sideDeck", cards, missions, heroes);
