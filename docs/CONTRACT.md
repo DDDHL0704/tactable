@@ -1164,7 +1164,7 @@ type OwnedCard = {
 |---|---|---|
 | `POST /setup` | `{version, commanderDeckId, agendaSetIds, choiceId?}` | `p1` 开第一关前一次性选组并发放。书未配置议程时用空数组。 `choiceId` 取自 `campaign.agendaSetup`。 |
 | `POST /buy` | `{version, cardDefId, heroId?}` | 核对可购候选或已选职业组中的未购卡、付费人和余额。英雄职业牌给对应英雄，商店物品由英雄方指定接收英雄。扣款并按牌种登记持有。 |
-| `POST /sell` | `{version, ownedCardId}` | 英雄方可在本方整备期间出售自己持有的可售物品。价值为原价一半向上取整至指定倍数。基础战役为 25 的倍数，可售无标价物品得 50。售出移出本战役并增加团队信用点。 |
+| `POST /sell` | `{version, ownedCardId}` | 英雄方须在本轮首次购买物品前出售已有的可售物品。开始买物品后，出售返回 HTTP 409。撤销本轮全部物品购买可恢复出售。价值为原价一半向上取整至指定倍数。基础战役为 25 的倍数，可售无标价物品得 50。售出移出本战役并增加团队信用点。 |
 | `POST /undo` | `{version}` | 本方点完成前，依次撤销本方最后一笔买卖。以反向增量恢复本方余额、持有卡和候选。撤销议程购买时同时撤销该牌本轮加入的支线候选或强制任务。 |
 | `POST /finish` | `{version}` | 当前座位确认本方完成，由服务器洗回本方未购牌。两方均完成后解除选关限制。 |
 | `POST /resolve-agenda` | `{version, ownedCardId}` | `p1` 按公开任务型议程的牌面确认任务，服务器把对应的任务加入流程。同一张牌只确认一次。 |
