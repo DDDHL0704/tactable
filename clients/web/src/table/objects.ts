@@ -18,9 +18,9 @@ export type DoorObject = {
   name: string | null;
   open: boolean;
   locked: boolean;
-  /** 能用互动开门的几方（#179）；null 是没限定，双方都能开（仍看 locked）。 */
+  /** 能用互动开门的几方（#179）；null 是没限定，双方都能开（仍看 locked）。限定了就以它为准，锁不挡这几方（服务器同样这么判）。 */
   openSeats: Seat[] | null;
-  /** 看的这一方开不了：锁着，或者限定了开门的几方而这一方不在里面。地图上画锁。 */
+  /** 看的这一方开不了：限定了开门的几方而这一方不在里面，或者没限定、门锁着。地图上画锁。 */
   shut: boolean;
   health: number | null;
   damage: number;
@@ -35,7 +35,7 @@ function center(edges: MapEdge[]) {
 }
 
 export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefined, you: Seat | null): DoorObject[] {
-  const shut = (locked: boolean, seats: Seat[] | null) => locked || (seats !== null && !(you && seats.includes(you)));
+  const shut = (locked: boolean, seats: Seat[] | null) => (seats !== null ? !(you && seats.includes(you)) : locked);
   const edges = new Map(map.edges.filter((e) => e.kind === "door").map((e) => [e.id, e]));
   const grouped = new Set<string>();
   const out: DoorObject[] = [];
