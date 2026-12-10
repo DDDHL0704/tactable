@@ -43,14 +43,19 @@ internal sealed partial class EffectExecution
 
         if (payer is not null && cost.Strain is { } paidStrain)
         {
-            FigureDamage.ChangeStrain(rules, payer.Id, StrainMode.Pay, paidStrain);
-            rules.Log("effect.cost", $"{payer.Label} 支付 {paidStrain} 点疲劳", Audience);
+            var changed = FigureDamage.ChangeStrain(rules, payer.Id, StrainMode.Pay, paidStrain);
+            LogFigureResult(payer, $"支付 {paidStrain} 点疲劳，{payer.Strain} → {changed.Strain}。", "effect.cost");
         }
         if (resource is not null)
-            ModePreset.SetTracker(rules.Room, Board, Board.Trackers.IndexOf(resource), resource.Value - cost.Amount);
+        {
+            var updated = ModePreset.SetTracker(rules.Room, Board, Board.Trackers.IndexOf(resource), resource.Value - cost.Amount);
+            rules.Log("effect.cost", $"使用{EffectLabel}，支付 {cost.Amount} 点{resource.Name}，{resource.Value} → {updated.Value}。",
+                Stories.StoryVisibility.Intersect(Audience, resource.Owner));
+        }
         if (actions > 0)
         {
             Board.Activation = active! with { ActionsLeft = active.ActionsLeft - actions };
+            rules.Log("effect.cost", $"使用{EffectLabel}，花费 {actions} 个行动，剩余 {Board.Activation.ActionsLeft} 个。", Audience);
             if (Board.Activation.ActionsLeft == 0)
                 Board.ActionState = Board.ActionState with { ActionsSpent = true };
         }

@@ -13,6 +13,7 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public Dictionary<string, string> Selections { get; init; } = [];
     public string? Awaiting { get; set; }
     public string? SkipOption { get; set; }
+    public List<string> Details { get; init; } = [];
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
     public bool CostPaid { get; set; }
@@ -176,6 +177,17 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private EffectDef Definition => Source.Definition;
     private string Seat => Source.Seat;
     private EffectStep Step => state.Steps[0];
+    private string EffectLabel
+    {
+        get
+        {
+            var actor = Board.Figures.Find(figure => figure.Id == Source.FigureId)?.Label
+                ?? rules.Room.Seats.GetValueOrDefault(Seat)?.Label;
+            var label = Definition.Source.Kind == "condition"
+                ? FigureConditionHooks.ConditionName(rules.Room.Package, Definition.Source.Ref) : Source.Label;
+            return actor == label ? $"「{label}」" : $"{actor} 的「{label}」";
+        }
+    }
 
     private string? Audience => Stories.StoryVisibility.Intersect(
         EffectRuntime.EventAudience(state.Window),
@@ -209,7 +221,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return;
         if (Definition.Limits is not null)
             Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
-        rules.Log("effect.execute", Definition.LogZh ?? $"结算 {Source.Label} 的效果", Audience);
+        var description = string.IsNullOrWhiteSpace(Definition.LogZh) ? $"{EffectLabel} 生效。" :
+            $"{EffectLabel} 生效，{Definition.LogZh.Trim().TrimEnd('。', '.')}。";
+        rules.Log("effect.execute", description + string.Join("", state.Details), Audience);
         // 本效果先重掷，再让下一效果判断剩余骰子并询问费用。
         if (state.Trigger.Timing == RuleTiming.AttackRoll)
             BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);

@@ -138,7 +138,13 @@ internal sealed partial class EffectExecution
         if (index == -1)
             throw new OperationError($"找不到效果使用的资源「{id}」");
         var tracker = Board.Trackers[index];
-        ModePreset.SetTracker(rules.Room, Board, index, (long)tracker.Value + Number("delta", int.MinValue));
+        var delta = Number("delta", int.MinValue);
+        var updated = ModePreset.SetTracker(rules.Room, Board, index, (long)tracker.Value + delta);
+        var detail = $"{tracker.Name} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
+        if (tracker.Owner is null || tracker.Owner == Audience)
+            state.Details.Add(detail);
+        else
+            rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Owner));
         state.Changed = true;
     }
 
@@ -177,7 +183,20 @@ internal sealed partial class EffectExecution
             if (arguments.ContainsKey(key))
                 arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue : key == "count" ? 1 : 0));
         RecordOutput(operation.Type, arguments);
+        if (operation.Type == "modifyRoll")
+        {
+            var field = ArgText("field") switch
+            {
+                "damage" => "伤害", "accuracy" => "精度", "block" => "格挡",
+                "surge" => "涌动", "evade" => "闪避", _ => "掷骰结果"
+            };
+            state.Details.Add($"本次攻击的{field}{SignedDelta(arguments["delta"].GetInt32())}。");
+        }
+        if (operation.Type == "pierce")
+            state.Details.Add($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
     }
+
+    private static string SignedDelta(int delta) => delta < 0 ? $" - {-(long)delta}" : $" + {delta}";
 
     private string[] PreviewAttackDicePool(string pool) =>
         BoardActions.PreviewAttackDicePool(rules, state.Window.AttackId, pool);

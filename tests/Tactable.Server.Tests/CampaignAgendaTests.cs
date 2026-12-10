@@ -178,7 +178,7 @@ public sealed class CampaignAgendaTests
         var urgentView = await urgent.Connect(urgentId, "守卫", game.Token);
         Assert.Equal(4, urgentView.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
         Assert.Equal(1, urgentView.Trackers.Single(tracker => tracker.Id == "threat").Value);
-        Assert.Contains(urgentView.Log, entry => entry.Text == "紧急调度生效");
+        Assert.Contains(urgentView.Log, entry => entry.Text.Contains("生效，紧急调度生效。"));
         game.Version = (await game.Settle(urgent)).CampaignVersion!.Value;
         var afterUrgent = await game.Read(game.OfficerHttp);
         Assert.DoesNotContain(forcedId, afterUrgent["ownedCards"]!.ToJsonString());

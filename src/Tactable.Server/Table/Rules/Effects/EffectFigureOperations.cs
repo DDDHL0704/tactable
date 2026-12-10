@@ -6,13 +6,21 @@ internal sealed partial class EffectExecution
 {
     private FigureView? FigureTarget() => Target(legal: item => item.Figure is not null)?.Figure;
 
+    private void LogFigureResult(FigureView figure, string detail, string type = "effect.result") =>
+        rules.Log(type, $"{EffectLabel}，{figure.Label} {detail}",
+            Stories.StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)));
+
     private void Damage()
     {
         if (Target(legal: item => item.Figure is not null || item.Kind == "damageable") is not { } target)
             return;
         var amount = Number("amount");
         if (target.Figure is { } figure)
+        {
+            var suffered = figure.IsIncapacitated ? 0 : FigureDamage.SufferedDamage(figure, rules.Room.Package, amount);
             FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience);
+            LogFigureResult(figure, $"结算 {amount} 点伤害，实际承受 {suffered} 点。");
+        }
         else
             new BoardActions(rules.Room, Board, Seat, default).ApplyEffectTokenDamage(target.Id, amount);
         state.Changed = true;
@@ -22,7 +30,9 @@ internal sealed partial class EffectExecution
     {
         if (FigureTarget() is not { } figure)
             return;
-        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, Number("amount"));
+        var amount = Number("amount");
+        var changed = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount);
+        LogFigureResult(figure, $"结算 {amount} 点疲劳，疲劳 {figure.Strain} → {changed.Strain}，伤害 {figure.Damage} → {changed.Damage}。");
         state.Changed = true;
     }
 
@@ -41,6 +51,8 @@ internal sealed partial class EffectExecution
         }
         if (resource is "damage" or "both")
             FigureDamage.RecoverDamage(rules, figure.Id, amount);
+        var changed = FigureDamage.RequireFigure(Board, figure.Id);
+        LogFigureResult(figure, $"恢复上限 {amount}，疲劳 {figure.Strain} → {changed.Strain}，伤害 {figure.Damage} → {changed.Damage}。");
         state.Changed = true;
     }
 
@@ -69,6 +81,7 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.AddCondition(rules, figure.Id, id);
         if (ReferenceEquals(changed, figure))
             return;
+        LogFigureResult(figure, $"获得{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
         if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))
         {
             if (duration.Amount is > 1)
@@ -83,7 +96,10 @@ internal sealed partial class EffectExecution
     {
         if (FigureTarget() is not { } figure)
             return;
-        FigureDamage.RemoveCondition(rules, figure.Id, ArgText("conditionId")!);
+        var id = ArgText("conditionId")!;
+        var changed = FigureDamage.RemoveCondition(rules, figure.Id, id);
+        if (!ReferenceEquals(changed, figure))
+            LogFigureResult(figure, $"弃置{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
         state.Changed = true;
     }
 
