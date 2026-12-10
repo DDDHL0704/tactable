@@ -195,8 +195,9 @@ export type Group = {
  * 正在激活的部署组，双方都能看到；没有时省略或为 null。
  * 组里每个棋子各做 2 个行动，一个做完再换下一个：figureId 是正在行动的棋子（组里暂时没有能行动的棋子时为 null），
  * actionsLeft 是它剩下的行动，doneFigureIds 是这次激活里已经行动完的棋子。旧服务器没有这两个字段，按整组算。
+ * 替换激活（#199）：groupId 是用掉标记的原组，actingGroupId 是实际行动的组，棋子都出自它。
  */
-export type Activation = { groupId: string; seat: Seat; actionsLeft: number; figureId?: string | null; doneFigureIds?: string[] };
+export type Activation = { groupId: string; seat: Seat; actionsLeft: number; figureId?: string | null; doneFigureIds?: string[]; actingGroupId?: string | null };
 export type Figure = {
   id: string;
   groupId: string;
@@ -212,8 +213,12 @@ export type Figure = {
   damage: number;
   strain: number;
   conditions: string[];
+  /** wounded 负伤，withdrawn 退出任务，incapacitated 失去行动能力（#192，留在原地，不挡视线，不能被攻击）。 */
   flags: Record<string, boolean>;
   defeated: boolean;
+  /** 已撤离（#217）：坐标为空，不能再上地图；evacuatedRound 是撤离那一轮，旧存档没有。 */
+  evacuated?: true;
+  evacuatedRound?: number;
 };
 export type Token = {
   id: string;
@@ -266,9 +271,10 @@ export type RollDie = { dieId: string; pool: "attack" | "defense" | "free" | "te
 /**
  * 属性检定（互动时按剧本要求掷属性骰）：每个涌动符号算 1 个成功。required 要几个，rolled 这次掷出几个（扣分前），
  * penalty 这次被扣掉几个（发起棋子附近有剧本指定的棋子，#201），total 扣分后再加上同一目标上次留下的，
- * retained 没过时留给下次的，passed 过没过。
+ * retained 没过时留给下次的，passed 过没过。automaticSuccesses 是固定检定（#213，没有这项属性的骰子，不掷骰）的固定成功数，
+ * 有这个字段时骰子为空、rolled 为 0，包括固定 0 个。
  */
-export type RollTest = { ruleId: string; required: number; rolled: number; penalty?: number; total: number; retained: number; passed: boolean };
+export type RollTest = { ruleId: string; required: number; rolled: number; penalty?: number; automaticSuccesses?: 0 | 1; total: number; retained: number; passed: boolean };
 export type Roll = {
   id: string;
   seq: number;

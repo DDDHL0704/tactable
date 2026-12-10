@@ -851,6 +851,31 @@ select {
   text-decoration: line-through;
   opacity: 0.4;
 }
+/* 失去行动能力的棋子：编号淡下去，和地图上的半透明对应。 */
+.chip.incapacitated {
+  opacity: 0.5;
+  border-style: dotted;
+}
+/* 已撤离（#217）：一方桌面区的组卡后面一小列，写谁撤走了、第几轮撤的；不能再拖上地图。 */
+.escaped-area {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 12px;
+  border-left: 1px solid var(--line-2);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.escaped-head {
+  font-weight: 600;
+  color: var(--muted);
+}
+.escaped-item small {
+  margin-left: 6px;
+  color: var(--muted);
+}
 /* 负伤的英雄：编号和血条换成警示色，双方在侧栏一眼能看出来 */
 .chip.wounded {
   color: var(--danger);
@@ -1702,6 +1727,10 @@ button.initiative:hover {
 }
 .figure.activated {
   filter: grayscale(0.7) brightness(0.8);
+}
+/* 失去行动能力（#192）：留在原地，但不挡视线、别的棋子能穿过，画成半透明。 */
+.figure.incapacitated {
+  opacity: 0.5;
 }
 .figure.faded,
 .token.faded {
