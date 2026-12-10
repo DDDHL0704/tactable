@@ -35,17 +35,22 @@ internal sealed partial class StoryEngine
             CheckResult(frame.Timing);
         }
 
+        ResumeActionFrames(pending.Signals.Timing);
+    }
+
+    private void ResumeActionFrames(string? originalTiming)
+    {
         // 先续跑提出待选的事件，再由内到外续跑调用它的事件。
         while (placementFrames.Count > 0 && !IsEnded && !batch!.IsPaused)
         {
-            frame = placementFrames[^1];
+            var frame = placementFrames[^1];
             placementFrames.RemoveAt(placementFrames.Count - 1);
             RunActions(frame);
         }
         placementFrames.Clear();
         if (batch!.IsPaused || state.OpeningRulesPending)
             return;
-        if (pending.Signals.Timing is { } timing)
+        if (originalTiming is { } timing)
             RunStoryTiming(timing);
         else
             Check();

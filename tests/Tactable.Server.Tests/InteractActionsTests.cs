@@ -648,6 +648,92 @@ public sealed class InteractActionsTests
         Assert.Equal(new[] { "deliver", "consume" }, board.Story.Events.Select(item => item.Id));
     }
 
+    [Fact]
+    public void StoryChoiceConsumesOneTokenAndDamagesOnlyTheSelectedCarrierAfterRestore()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, null));
+        BoardActions.AddGroup(room.Board, room.Package.Units[0], "p2", "助手");
+        var board = room.Board;
+        var first = board.Figures[0];
+        var second = board.Figures[1] = board.Figures[1] with { X = 2, Y = 1 };
+        var firstToken = Assert.Single(board.Tokens);
+        var secondToken = firstToken with { Id = "第二枚标记" };
+        var thirdToken = firstToken with { Id = "第三枚标记" };
+        board.Tokens.AddRange([secondToken, thirdToken]);
+        board.Story!.Tokens.Add(secondToken.Id, new("spare", null));
+        board.Story.Tokens.Add(thirdToken.Id, new("other", null));
+        board.Interaction.Carriers[firstToken.Id] = first.Id;
+        board.Interaction.Carriers[secondToken.Id] = second.Id;
+        board.Interaction.Carriers[thirdToken.Id] = second.Id;
+        var scene = Assert.Single(room.Package.Scenarios);
+        var script = scene.Script! with
+        {
+            Events =
+            [
+                new("detonate", "消耗标记", null, new("manual"), null, "manual", null, null, null,
+                [
+                    new("token.consume") { Refs = ["controls", "spare", "other"], ChooseSeat = "p1", Damage = 4 },
+                    new("token.flip") { Ref = "controls" }
+                ])
+            ]
+        };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+        var hooks = new RuleHooks();
+        StoryBatch.Register(hooks);
+        var batch = new RuleBatch("携带者批次");
+        var engine = new StoryEngine(room, board, 1);
+        _ = new RuleBatchContext(room, board, "p1", engine, hooks, batch);
+        engine.Trigger("detonate", default);
+        var pending = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal(("p1", "story.chooseCarrier"), (pending.Seat, pending.Kind));
+        Assert.Equal(new[] { first.Id, second.Id }, pending.Options.Select(option => option.Id));
+
+        room = Restore(room);
+        board = room.Board;
+        var restored = new StoryEngine(room, board, 1);
+        new RuleBatchContext(room, board, "p1", restored, hooks, Restore(batch)).Resolve(second.Id);
+
+        Assert.Equal(new[] { firstToken.Id, thirdToken.Id }, board.Tokens.Select(token => token.Id));
+        Assert.Equal(new StoryTokenRemoval("claimed", "p2"), board.Story!.RemovedTokens["spare"]);
+        Assert.Equal(new[] { 0, 4 }, board.Figures.Select(figure => figure.Damage));
+        Assert.False(board.Tokens[0].FaceUp);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CarrierChoiceSkipsHiddenTokensAndAutomaticallyHandlesAtMostOneCandidate(bool hideAll)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, null));
+        var board = room.Board;
+        BoardActions.AddGroup(board, room.Package.Units[0], "p2", "助手");
+        board.Figures[1] = board.Figures[1] with { X = 2, Y = 1 };
+        var hidden = Assert.Single(board.Tokens);
+        var other = hidden with { Id = "另一枚标记" };
+        board.Tokens.Add(other);
+        board.Story!.Tokens[hidden.Id] = new("controls", "p1");
+        board.Story.Tokens.Add(other.Id, new("spare", hideAll ? "p1" : null));
+        board.Interaction.Carriers[hidden.Id] = board.Figures[0].Id;
+        board.Interaction.Carriers[other.Id] = board.Figures[1].Id;
+        var scene = Assert.Single(room.Package.Scenarios);
+        var evt = new StoryEventDef("consume", "处理携带标记", null, new("manual"), null, "manual", null, null, null,
+            [new("token.consume") { Refs = ["controls", "spare"], ChooseSeat = "p2", Damage = 2 }]);
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [evt] } }] } };
+        var batch = new RuleBatch("单候选批次");
+        var engine = new StoryEngine(room, board, 1);
+        _ = new RuleBatchContext(room, board, "p1", engine, new(), batch);
+
+        engine.Trigger("consume", default);
+
+        Assert.Null(batch.Choice);
+        Assert.Contains(board.Tokens, token => token.Id == hidden.Id);
+        Assert.Equal(hideAll ? 2 : 1, board.Tokens.Count);
+        Assert.Equal(0, board.Figures[0].Damage);
+        Assert.Equal(hideAll ? 0 : 2, board.Figures[1].Damage);
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with

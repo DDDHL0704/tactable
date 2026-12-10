@@ -23,6 +23,8 @@ internal static class StoryBatch
             context.Story!.ResumeStoryChoice(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.PlacementChoiceKind, (context, option, data) =>
             context.Story!.ResumePlacement(option, data!.Value));
+        hooks.RegisterChoice(StoryEngine.CarrierChoiceKind, (context, option, data) =>
+            context.Story!.ResumeCarrierChoice(option, data!.Value));
         Campaigns.CampaignRewards.RegisterChoices(hooks);
     }
 
