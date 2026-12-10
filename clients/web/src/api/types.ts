@@ -11,8 +11,18 @@ export type EdgeKind = "wall" | "door" | "blocking";
 /** 可攻击的物件（CONTRACT 第 12 节）：内容里写生命值，桌面上另发当前的 health、damage。 */
 export type Attackable = { health: number };
 /**
+ * 按单位的地形和通行例外（第 2 节）：seat、unitDefIds 限定发起的棋子，两者都省略就是所有棋子；
+ * trackerId 加 minValue 是公开计数器到了阈值才启用。判定全在服务器，前端只拿来在地图上提示。
+ */
+export type ExceptionScope = { seat?: Seat | null; unitDefIds?: string[] | null; trackerId?: string | null; minValue?: number | null };
+/** 边的通行例外：任一条匹配就能穿过这条边；adjacent 要求发起的棋子贴着这条边。 */
+export type EdgePassage = ExceptionScope & { adjacent?: boolean | null };
+/** 格子的地形覆盖：对匹配的棋子按 terrain 算；movementOnly 只影响移动，不影响数格和视线。 */
+export type TerrainOverride = ExceptionScope & { cells: [number, number][]; terrain: "." | "~" | "x" | "#"; movementOnly?: boolean | null };
+/**
  * 门边：locked 是锁着（玩家开不了，要按任务规则由剧本解锁）。无组的可攻击门在桌面上直接带 health、damage；
- * 剧本编成一扇的门这些字段在 story.doors 上。
+ * 剧本编成一扇的门这些字段在 story.doors 上。openSeats 是哪几方能用互动开这扇门（#179，空数组是谁都不能开），
+ * 无组的门在门边上给，编成组的在 story.doors 上给。
  */
 export type MapEdge = {
   id: string;
@@ -22,6 +32,8 @@ export type MapEdge = {
   locked?: boolean;
   health?: number | null;
   damage?: number;
+  openSeats?: Seat[] | null;
+  passThrough?: EdgePassage[] | null;
 };
 export type MapBackground = { assetId: string; x: number; y: number; w: number; h: number; opacity?: number };
 /** 地图板块贴图：玩家自己的板块扫描图，按格摆放。 */
@@ -35,6 +47,7 @@ export type MapDef = {
   /** 每行一个字符串，每个字符一格：. 普通 ~ 困难 # 阻挡 x 不可通行 _ 地图外 */
   terrain: string[];
   edges: MapEdge[];
+  terrainOverrides?: TerrainOverride[] | null;
   background?: MapBackground | null;
   images?: MapImage[];
 };
@@ -113,6 +126,8 @@ export type TokenDef = {
   image?: string | null;
   model?: string | null;
   attackable?: Attackable | null;
+  /** 公开正面的标记让所在格多一层地形限制（第 6 节）。 */
+  terrain?: "~" | "x" | "#" | null;
 };
 /** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
 export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };

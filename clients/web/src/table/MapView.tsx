@@ -36,7 +36,12 @@ export type MapViewProps = {
   viewKey?: string;
   onSelectFigure: (figureId: string | null, e: { altKey: boolean; shiftKey: boolean }) => void;
   onCellClick: (x: number, y: number, e: { altKey: boolean; shiftKey: boolean }) => void;
-  onFigureDrop: (figureId: string, x: number, y: number) => void;
+  /** route 是拖着 routeFigureId 走过的每一步（不含起点，最后一步是落点），见 routeFigureId。 */
+  onFigureDrop: (figureId: string, x: number, y: number, route?: [number, number][]) => void;
+  /** 正在花移动点的单格棋子：拖它时记下鼠标经过的格子当路线，地图上画出来，松手时随落点交给 onFigureDrop。 */
+  routeFigureId?: string | null;
+  /** 地形和通行例外的提示（#184）：格子一组画虚线框，门边墙边画虚线，鼠标停上去看 text。只是提示，判定在服务器。 */
+  hints?: MapHint[];
   onTokenDrop: (tokenId: string, x: number, y: number) => void;
   /** 点一下标记物（没拖动）：看详情、翻面、移除、互动。 */
   onSelectToken?: (tokenId: string, e: { altKey: boolean; shiftKey: boolean }) => void;
@@ -46,9 +51,71 @@ export type MapViewProps = {
   doors?: DoorObject[];
 };
 
+export type MapHint = { key: string; text: string; cells?: [number, number][]; edgeId?: string };
+
 type Drag =
   | { kind: "pan"; startX: number; startY: number; tx: number; ty: number; moved: boolean; door?: string }
-  | { kind: "figure" | "token"; id: string; startX: number; startY: number; moved: boolean; cell: [number, number] | null };
+  | {
+      kind: "figure" | "token";
+      id: string;
+      startX: number;
+      startY: number;
+      moved: boolean;
+      cell: [number, number] | null;
+      /** 记路线时：棋子原来的格子、走过的每一步，以及鼠标真正走到过格子中间的那些格（"x,y"）。 */
+      from?: [number, number];
+      route?: [number, number][];
+      firm?: Set<string>;
+    };
+
+/** 斜走一步时拐角是空的：拐角上没有墙、关着的门、阻挡边，两侧的格也不是阻挡或不可通行。只用来拉直拖出来的路线，能不能走由服务器判断。 */
+function cornerOpen(map: MapDef, a: [number, number], c: [number, number]) {
+  const cx = Math.max(a[0], c[0]);
+  const cy = Math.max(a[1], c[1]);
+  const ids = new Set([`h:${cx - 1},${cy}`, `h:${cx},${cy}`, `v:${cx},${cy - 1}`, `v:${cx},${cy}`]);
+  if (map.edges.some((e) => ids.has(e.id) && !(e.kind === "door" && e.open))) return false;
+  return [
+    [a[0], c[1]],
+    [c[0], a[1]],
+  ].every(([x, y]) => !"#x_".includes(map.terrain[y]?.[x] ?? "_"));
+}
+
+/**
+ * 拖动时鼠标从路线末端跳到 to（拖得快会跳格）：按国王步一格一格补上，走回头路就把绕的圈剪掉，回到起点就清空。
+ * 鼠标斜着拖总会擦过旁边一格，变成先横后竖两步：擦过的那格鼠标没走到过中间（不在 firm 里）、拐角又是空的，
+ * 就拉直成一步斜走，免得白花移动点；故意拖进格子中间的照样留着（比如要经过某个区域）。返回新的路线，不改原来的。
+ */
+export function extendRoute(
+  map: MapDef,
+  from: [number, number],
+  route: [number, number][],
+  to: [number, number],
+  firm: Set<string>,
+): [number, number][] {
+  const out = [...route];
+  let [x, y] = out.at(-1) ?? from;
+  while (x !== to[0] || y !== to[1]) {
+    x += Math.sign(to[0] - x);
+    y += Math.sign(to[1] - y);
+    if (x === from[0] && y === from[1]) {
+      out.length = 0;
+      continue;
+    }
+    const i = out.findIndex(([px, py]) => px === x && py === y);
+    if (i >= 0) {
+      out.length = i + 1;
+      continue;
+    }
+    // 新格和倒数第二格（没有就是起点）本来就挨着：中间那格只是擦过、能直接过去，就去掉。
+    const a = out.length >= 2 ? out[out.length - 2] : out.length === 1 ? from : null;
+    const b = out.at(-1);
+    const c: [number, number] = [x, y];
+    const grazed = b && !firm.has(`${b[0]},${b[1]}`);
+    if (a && grazed && Math.abs(a[0] - x) <= 1 && Math.abs(a[1] - y) <= 1 && (a[0] === x || a[1] === y || cornerOpen(map, a, c))) out.pop();
+    out.push(c);
+  }
+  return out;
+}
 
 /** 桌面在地图顶上放的状态条大约占的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
@@ -61,6 +128,8 @@ export function MapView(props: MapViewProps) {
   viewRef.current = view;
   const drag = useRef<Drag | null>(null);
   const [ghost, setGhost] = useState<[number, number] | null>(null);
+  // 拖着正在行动的棋子时走过的路线（含起点），松手就清掉。
+  const [trail, setTrail] = useState<[number, number][] | null>(null);
   const artMode = Boolean(map.images?.length || map.background);
 
   // 玩家手动拖动或缩放过之后，就不再自动适配，免得窗口一变视角就跳。
@@ -118,11 +187,16 @@ export function MapView(props: MapViewProps) {
     return () => box.removeEventListener("wheel", onWheel);
   }, []);
 
-  const cellAt = (clientX: number, clientY: number): [number, number] | null => {
+  /** 鼠标位置换成格子坐标（带小数）。 */
+  const cellFraction = (clientX: number, clientY: number): [number, number] => {
     const rect = boxRef.current!.getBoundingClientRect();
     const { k, tx, ty } = viewRef.current;
-    const x = Math.floor((clientX - rect.left - tx) / k / CELL);
-    const y = Math.floor((clientY - rect.top - ty) / k / CELL);
+    return [(clientX - rect.left - tx) / k / CELL, (clientY - rect.top - ty) / k / CELL];
+  };
+  const cellAt = (clientX: number, clientY: number): [number, number] | null => {
+    const [fx, fy] = cellFraction(clientX, clientY);
+    const x = Math.floor(fx);
+    const y = Math.floor(fy);
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return null;
     return [x, y];
   };
@@ -134,7 +208,12 @@ export function MapView(props: MapViewProps) {
     const tokenId = target?.getAttribute("data-token");
     // 按在门上也先当平移：拖开了照常平移，没拖动松手才算点门。
     const door = target?.getAttribute("data-door") ?? undefined;
-    if (figureId) drag.current = { kind: "figure", id: figureId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
+    if (figureId) {
+      // 只给单格棋子记路线：大棋子按哪一格算步子说不清，照旧只交落点。
+      const f = figureId === props.routeFigureId ? props.figures.find((g) => g.id === figureId) : undefined;
+      const from: [number, number] | undefined = f && f.x !== null && f.y !== null && f.w * f.h === 1 ? [f.x, f.y] : undefined;
+      drag.current = { kind: "figure", id: figureId, startX: e.clientX, startY: e.clientY, moved: false, cell: null, ...(from ? { from, route: [], firm: new Set<string>() } : {}) };
+    }
     else if (tokenId) drag.current = { kind: "token", id: tokenId, startX: e.clientX, startY: e.clientY, moved: false, cell: null };
     else drag.current = { kind: "pan", startX: e.clientX, startY: e.clientY, tx: view.tx, ty: view.ty, moved: false, door };
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -153,6 +232,13 @@ export function MapView(props: MapViewProps) {
     } else {
       d.cell = cellAt(e.clientX, e.clientY);
       setGhost(d.cell);
+      if (d.from && d.route && d.firm && d.cell) {
+        d.route = extendRoute(map, d.from, d.route, d.cell, d.firm);
+        // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
+        const [fx, fy] = cellFraction(e.clientX, e.clientY);
+        if (Math.hypot(fx - d.cell[0] - 0.5, fy - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);
+        setTrail([d.from, ...d.route]);
+      }
     }
   };
 
@@ -160,6 +246,7 @@ export function MapView(props: MapViewProps) {
     const d = drag.current;
     drag.current = null;
     setGhost(null);
+    setTrail(null);
     if (!d) return;
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (d.kind === "pan") {
@@ -176,7 +263,7 @@ export function MapView(props: MapViewProps) {
       return;
     }
     if (!d.cell) return;
-    if (d.kind === "figure") props.onFigureDrop(d.id, d.cell[0], d.cell[1]);
+    if (d.kind === "figure") props.onFigureDrop(d.id, d.cell[0], d.cell[1], d.route);
     else props.onTokenDrop(d.id, d.cell[0], d.cell[1]);
   };
 
@@ -223,7 +310,9 @@ export function MapView(props: MapViewProps) {
           {!artMode && <Lighting map={map} />}
           {(props.zonesPinned || ghost || props.figures.every((f) => f.x === null)) && <DeployZones zones={props.deployZones} />}
           {props.reach && <Reach cells={props.reach} />}
+          {props.hints && <CellHints hints={props.hints} />}
           {showMarks && <Edges map={map} subtle={artMode} />}
+          {props.hints && <EdgeHints hints={props.hints} />}
           {props.onDoorClick && <DoorHits map={map} />}
           {props.tokens.filter((t) => !tokenPlace.get(t.id)?.top).map(tokenMark)}
           {byArea.map((f) =>
@@ -270,6 +359,9 @@ export function MapView(props: MapViewProps) {
           {props.losLines?.map(([x1, y1, x2, y2], i) => (
             <line key={i} className="los" x1={x1 * CELL} y1={y1 * CELL} x2={x2 * CELL} y2={y2 * CELL} />
           ))}
+          {trail && trail.length > 1 && (
+            <polyline className="move-trail" points={trail.map(([x, y]) => `${(x + 0.5) * CELL},${(y + 0.5) * CELL}`).join(" ")} pointerEvents="none" />
+          )}
           {ghost && <rect className="drop-ghost" x={ghost[0] * CELL + 2} y={ghost[1] * CELL + 2} width={CELL - 4} height={CELL - 4} rx={8} />}
           {props.pings.map((p) => (
             <circle key={p.id} className={`ping ${p.seat ?? ""}`} cx={(p.x + 0.5) * CELL} cy={(p.y + 0.5) * CELL} r={CELL / 2} />
@@ -468,14 +560,14 @@ function DoorBadges({ doors }: { doors: DoorObject[] }) {
   return (
     <g>
       {doors
-        .filter((d) => !d.open && (d.locked || d.health !== null))
+        .filter((d) => !d.open && (d.shut || d.health !== null))
         .map((d) => {
           const hp = d.health === null ? null : Math.max(0, d.health - d.damage);
-          const w = (d.locked ? 14 : 0) + (hp === null ? 0 : 16) + (d.locked && hp !== null ? 2 : 0);
+          const w = (d.shut ? 14 : 0) + (hp === null ? 0 : 16) + (d.shut && hp !== null ? 2 : 0);
           return (
             <g key={d.id} className="door-badge" data-door={d.edgeIds[0]} transform={`translate(${d.cx * CELL} ${d.cy * CELL})`}>
               <rect x={-w / 2 - 3} y={-8} width={w + 6} height={16} rx={8} />
-              {d.locked && <LockGlyph x={-w / 2 + 7} />}
+              {d.shut && <LockGlyph x={-w / 2 + 7} />}
               {hp !== null && (
                 <text x={w / 2 - 8} y={4} fill={hpColor(d.health! > 0 ? hp / d.health! : 1)}>
                   {hp}
@@ -534,6 +626,49 @@ export function zoneShape(cells: [number, number][], inset: number) {
     }
   }
   return { rects, segs };
+}
+
+/**
+ * 按单位的地形例外：一组格子画一圈虚线框。框里透明地铺一层接住悬停，好显示说明；
+ * 点击照样按坐标落到格子上（地图的点击按鼠标位置算格，不看点中了哪个元素）。
+ */
+function CellHints({ hints }: { hints: MapHint[] }) {
+  const c = (v: number) => v * CELL;
+  return (
+    <g className="map-hints">
+      {hints.map((h) => {
+        if (!h.cells?.length) return null;
+        const { rects, segs } = zoneShape(h.cells, ZONE_INSET * 2);
+        return (
+          <g key={h.key} className="map-hint">
+            <title>{h.text}</title>
+            <path className="hint-fill" d={rects.map(([x, y, w, hh]) => `M${c(x)} ${c(y)}h${c(w)}v${c(hh)}h${-c(w)}z`).join("")} />
+            <path className="hint-line" d={segs.map(([x1, y1, x2, y2]) => `M${c(x1)} ${c(y1)}L${c(x2)} ${c(y2)}`).join("")} />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** 有通行例外的墙、门、阻挡边：沿边画一条虚线，悬停看谁能穿过。画在门的点击区下面，不挡开门。 */
+function EdgeHints({ hints }: { hints: MapHint[] }) {
+  return (
+    <g className="map-hints">
+      {hints.map((h) => {
+        const s = h.edgeId ? edgeSegment(h.edgeId) : null;
+        if (!s) return null;
+        const [x1, y1, x2, y2] = s.map((v) => v * CELL);
+        return (
+          <g key={h.key} className="map-hint edge">
+            <title>{h.text}</title>
+            <line className="hint-hit" x1={x1} y1={y1} x2={x2} y2={y2} />
+            <line className="hint-line" x1={x1} y1={y1} x2={x2} y2={y2} />
+          </g>
+        );
+      })}
+    </g>
+  );
 }
 
 function DeployZones({ zones }: { zones: { seat: Seat; cells: [number, number][] }[] }) {

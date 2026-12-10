@@ -1912,6 +1912,34 @@ button.initiative:hover {
   stroke-width: 2;
   pointer-events: none;
 }
+/* 拖着正在行动的棋子走过的路线：松手就按这条路走。 */
+.move-trail {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 2 7;
+}
+/* 地形和通行例外（#184）：只对某些棋子不一样的格子和边画淡紫虚线（和可达格的青色、门的橙色分开），悬停看说明。透明的底接住悬停，不挡点击。 */
+.map-hint .hint-fill {
+  fill: transparent;
+}
+.map-hint .hint-line {
+  fill: none;
+  stroke: #b994f0;
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+  opacity: 0.85;
+}
+.map-hint.edge .hint-line {
+  stroke-width: 3;
+  stroke-dasharray: 4 4;
+}
+.map-hint.edge .hint-hit {
+  stroke: transparent;
+  stroke-width: 12;
+}
 .ping {
   fill: none;
   stroke: var(--seat, var(--accent));
@@ -2081,6 +2109,11 @@ button.initiative:hover {
   margin: 0 auto 0 6px;
   display: inline-flex;
   color: var(--accent);
+}
+.door-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
 }
 /* 标记物详情：和棋子详情同一个外框，左边是标记物本身的样子。 */
 .token-inspector {
@@ -3828,12 +3861,7 @@ a.button.primary {
   font-family: var(--font-num);
   color: var(--accent);
 }
-button:disabled .deploy-cost,
-button.short .deploy-cost {
-  color: var(--muted);
-}
-/* 按基础费用威胁不够：还能点（减费效果由服务器算），只是压暗。 */
-.deploy-list button.short:not(.on) {
+button:disabled .deploy-cost {
   color: var(--muted);
 }
 /* 没轮到自己时“开始激活”点不了，旁边一句说明。 */
