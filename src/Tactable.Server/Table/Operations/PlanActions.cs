@@ -17,6 +17,7 @@ internal sealed partial class BoardActions
             var name = ContentName.Display(unit.Name, unit.NameZh);
             if (!string.IsNullOrEmpty(unit.Side) && unit.Side != seat)
                 throw new OperationError($"单位 {name} 不属于当前座位");
+            RequireRosterUnit(unit, seat);
             return (Unit: unit, group.Count, Label: group.Label ?? name);
         }).ToArray();
 
