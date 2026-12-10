@@ -418,9 +418,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     () =>
       (myChoice?.options ?? []).flatMap((o) => {
         const m = /（(\d+)，(\d+)）/.exec(o.label);
-        return m ? [{ x: Number(m[1]), y: Number(m[2]), key: o.id }] : [];
+        if (m) return [{ x: Number(m[1]), y: Number(m[2]), key: o.id }];
+        // 选项编号就是棋子编号的（选携带者 #225 这类）：准星画在棋子上，点棋子也能选。大棋子只画左上一格，点它任一格都算。
+        const f = view.figures.find((x) => x.id === o.id && x.x !== null && x.y !== null);
+        return f ? [{ x: f.x!, y: f.y!, key: o.id }] : [];
       }),
-    [myChoice],
+    [myChoice, view.figures],
   );
   // 待选项里的落点（插入行动、剧情放置）：画成可落格，点格子就选它，不在待选区逐个列按钮。
   const choiceCells = useMemo(
@@ -1953,6 +1956,13 @@ function UnitCard(p: {
                 {t.text}
               </span>
             ))}
+          {/* 剧本挂在这组身上的任务标记（#228），只数本席看得见的。 */}
+          {g.attachedTokenCount ? (
+            <span className="attached-tokens" title={`身上挂着 ${g.attachedTokenCount} 枚任务标记`}>
+              <i />
+              {g.attachedTokenCount}
+            </span>
+          ) : null}
           {unit && unit.cost > 0 && (
             <span className="unit-cost" title="部署费用">
               {unit.cost} 点
