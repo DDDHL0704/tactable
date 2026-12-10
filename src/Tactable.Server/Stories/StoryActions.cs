@@ -66,6 +66,9 @@ internal sealed partial class StoryEngine
 
     private StoryLog OpenDeploymentWindow(StoryAction action)
     {
+        if (state.DeploymentWindowOpen)
+            return new("deploy.openWindow", "剧本部署窗口已打开");
+
         if (action.RegionId is { } id && !Regions.Any(region => region.Id == id
                 && region.Deployment?.Seat == "p1" && state.ActiveRegions.Contains(id)))
             throw new OperationError("当前地图没有启用该部署区");
