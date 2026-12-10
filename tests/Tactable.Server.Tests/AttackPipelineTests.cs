@@ -12,6 +12,38 @@ namespace Tactable.Server.Tests;
 
 public sealed class AttackPipelineTests
 {
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AttributeTestGrantsSurgeOnlyOnSuccess(int testSurge)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0, scenarioAttack: true, testSurge: testSurge);
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var transport = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+
+        var rolled = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
+        Assert.Equal(2, rolled.Rolls.Count());
+        if (testSurge == 0)
+        {
+            Assert.Null(rolled.Action.Choice);
+            Assert.Equal(1, rolled.Figures.Single(figure => figure.Id == transport.Id).Damage);
+        }
+        else
+        {
+            Assert.Equal("surge", rolled.Action.Choice!.Kind);
+            var resolved = await attacker.Apply(Choose(rolled, "0"), token);
+            Assert.Equal(3, resolved.Figures.Single(figure => figure.Id == transport.Id).Damage);
+        }
+    }
+
     [Fact]
     public async Task AdjacentHeroCanReplaceTargetAndUndoStrain()
     {
@@ -797,7 +829,7 @@ public sealed class AttackPipelineTests
     }
 
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
-        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null, bool chooseDice = false, bool scenarioAttack = false)
+        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null, bool chooseDice = false, bool scenarioAttack = false, int? testSurge = null)
     {
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
@@ -820,13 +852,13 @@ public sealed class AttackPipelineTests
                 """);
         var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
         defender["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
-        defender["health"] = area ? 10 : 3;
+        defender["health"] = area || testSurge is not null ? 10 : 3;
         defender["defense"] = JsonNode.Parse("""["guard"]""");
         var dice = package["dice"]!.AsArray();
         SetFaces(dice.Single(die => (string?)die!["id"] == "strike")!, damage: 3, surge: 2, accuracy);
         SetFaces(dice.Single(die => (string?)die!["id"] == "guard")!, block: 2, dodge: dodge);
         var green = new JsonObject { ["id"] = "green", ["name"] = "绿骰", ["color"] = "green", ["pool"] = "attack" };
-        SetFaces(green);
+        SetFaces(green, surge: testSurge ?? 0);
         dice.Add(green);
         var conditions = package["conditions"]!.AsArray();
         conditions.Add(new JsonObject { ["id"] = "focus", ["name"] = "专注", ["color"] = "green" });
@@ -840,6 +872,17 @@ public sealed class AttackPipelineTests
                 scenario!["attackOverrides"] = JsonNode.Parse("""
                     [{"unitDefId":"p1-unit-1","seat":"p1","attack":{"type":"melee","dice":["green","strike"]},"surges":[]}]
                     """);
+        if (testSurge is not null)
+        {
+            attacker["attributes"] = JsonNode.Parse("""{"strength":["green"]}""");
+            var scenarioId = package["scenarios"]!.AsArray().First()!["id"]!.GetValue<string>();
+            package["effects"] = JsonNode.Parse($$"""
+                [{"id":"test-before-strike","schemaVersion":1,"source":{"kind":"scenario","ref":"{{scenarioId}}"},
+                  "mode":"triggered","timing":["attack.declare"],"operations":[
+                    {"type":"test","target":{"kind":"attacker"},"attribute":"strength","difficulty":1,"onSuccess":[
+                      {"type":"addSurge","ability":{"cost":1,"damage":2,"textZh":"重击"} }]}]}]
+                """);
+        }
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         return await TableSession.Create(http, token, packageId: "attack-test");

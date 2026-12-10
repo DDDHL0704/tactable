@@ -246,6 +246,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `removeDie`、`rerollDie` | `pool`、`count` ≥ 1、`selector?` |
 | `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
+| `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
 | `modifyRoll` | `field`（`accuracy`、`damage`、`surge`、`block` 或 `evade`）、`delta`、`roll`（结果引用） |
 | `pierce` | `amount` ≥ 0、`roll` |
 | `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?` |

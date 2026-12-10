@@ -62,6 +62,10 @@ internal sealed partial class EffectValidation
                     else
                         args.String("selector", optional: true);
                     break;
+                case "addSurge":
+                    var ability = ReadObject<SurgeDef>(args["ability"], args.Label + "的 ability");
+                    Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的涌动能力无效");
+                    break;
                 case "modifyRoll":
                     args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade");
                     args.Value("delta", int.MinValue);

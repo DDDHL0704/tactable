@@ -34,7 +34,7 @@ internal static partial class PackageValidation
         && choice.Limits.All(limit => attackDice.Contains(limit.Key) && limit.Value is >= 1 && limit.Value <= choice.Count)
         && choice.Limits.Values.Sum(value => (long)value) >= choice.Count;
 
-    private static bool ValidSurges(SurgeDef[] surges, HashSet<string> conditions) =>
+    internal static bool ValidSurges(SurgeDef[] surges, HashSet<string> conditions) =>
         surges.All(surge => surge is
             { Accuracy: >= 0, RecoverDamage: >= 0, RecoverStrain: >= 0, Blast: >= 0, Cleave: >= 0 }
             && (surge.Condition is null || conditions.Contains(surge.Condition))

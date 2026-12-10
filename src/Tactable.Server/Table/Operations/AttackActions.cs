@@ -182,7 +182,6 @@ internal sealed partial class BoardActions
         var attacker = RequireAttacker(state.AttackerId);
         var attackFace = AttackFace(attacker);
         var attack = state.AttackOverride?.Attack ?? attackFace.Attack;
-        var surges = state.AttackOverride?.Surges ?? attackFace.Surges;
         if (attack.DiceChoice is { } choice && state.ChosenDice.Length < choice.Count)
         {
             OfferAttackDie(rules, choice);
@@ -213,6 +212,9 @@ internal sealed partial class BoardActions
         List<string> defenseDice = [.. baseDefenseDice];
         ApplyAttackDicePool(rules, attackDice, defenseDice);
         CheckDiceCount(attackDice.Count + defenseDice.Count);
+        var extraSurges = TakeAttackOutputs(rules, "addSurge");
+        SurgeDef[] surges = [.. state.AttackOverride?.Surges ?? attackFace.Surges,
+            .. extraSurges.Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!)];
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
