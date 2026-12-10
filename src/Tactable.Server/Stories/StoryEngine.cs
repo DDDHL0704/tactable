@@ -209,7 +209,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             }
         }
 
-        RunActions(script.Setup?.Actions, null, logs);
+        RunActions(new(null, 0, null, false));
     }
 
     private HeroMods OpeningHeroMods(OwnedCard owned, CardDef card)
@@ -426,9 +426,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
             // 保留已有的持续匹配，让同批新满足的其他事件也能依次触发。
             state.Matched.IntersectWith(PersistentMatches());
-            RunEvent(match, timing: timing);
-            if (match.Choice is { } choice && !IsEnded)
-                OfferStoryChoice(match, choice, timing);
+            RunEvent(match, timing: timing, offerChoice: true);
         }
 
         if (batch?.IsPaused != true)
@@ -456,34 +454,47 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 || repeat == "perRound" && round != board.Round);
     }
 
-    private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null)
+    private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null, bool offerChoice = false)
     {
         state.Queued.Remove(item.Id);
         state.LastTriggered[item.Id] = board.Round;
         var details = new List<StoryLog>();
         state.Events.Add(new(item.Id, seq, details));
         logs.Add(new("event", $"触发剧情「{ContentName.Display(item.Name, item.NameZh)}」", item.Audience));
-        RunActions(item.Actions, item.Audience, details, mapMoves, timing);
-        if (batch is not null && !IsEnded)
-            EffectRuntime.Enqueue(batch, RuleTiming.MissionEvent, $"mission-event:{item.Id}",
-                new(Values: EffectRuntime.Fields(("mission.id", state.MissionId), ("mission.eventId", item.Id))));
+        RunActions(new(item.Id, 0, timing, offerChoice), mapMoves);
     }
 
-    private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details,
-        JsonElement mapMoves = default, string? timing = null)
+    private void RunActions(PlacementFrame frame, JsonElement mapMoves = default)
     {
-        foreach (var action in actions ?? [])
+        var item = frame.EventId is { } id ? script.Events.Single(item => item.Id == id) : null;
+        var actions = item is null ? script.Setup?.Actions ?? [] : item.Actions ?? [];
+        placementFrames.Add(frame);
+        try
         {
-            if (state.ResultId is not null)
-                break;
-            var entry = Apply(action, mapMoves, timing);
-            // 当前地图和换图日志同时公开。事件正文和其他动作仍按受众投影。
-            if (action.Type != "map.switch")
-                entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, audience) };
-            logs.Add(entry);
-            if (!ReferenceEquals(details, logs))
-                details.Add(entry);
-            CheckResult(timing);
+            for (var i = frame.NextAction; i < actions.Length && !IsEnded && batch?.IsPaused != true; i++)
+            {
+                var action = actions[i];
+                placementFrames[^1] = frame with { NextAction = i + 1 };
+                var entry = action.Placement is null
+                    ? Apply(action, mapMoves, frame.Timing)
+                    : StartPlacement(action, item?.Audience, frame.Timing);
+                if (entry is not null)
+                    RecordAction(frame, entry);
+                if (batch?.IsPaused != true)
+                    CheckResult(frame.Timing);
+            }
+            if (!IsEnded && batch?.IsPaused != true && item is not null)
+            {
+                if (batch is not null)
+                    EffectRuntime.Enqueue(batch, RuleTiming.MissionEvent, $"mission-event:{item.Id}",
+                        new(Values: EffectRuntime.Fields(("mission.id", state.MissionId), ("mission.eventId", item.Id))));
+                if (frame.OfferChoice && item.Choice is { } choice)
+                    OfferStoryChoice(item, choice, frame.Timing);
+            }
+        }
+        finally
+        {
+            placementFrames.RemoveAt(placementFrames.Count - 1);
         }
     }
 

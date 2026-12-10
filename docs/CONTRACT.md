@@ -158,6 +158,7 @@
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
+- 标记物定义可加 `tokens[].edgeDeploymentSeat: "p1" | "p2"`。公开、正面且摆在地图外缘上的标记物可作该座位的启用部署点。外缘格须与地图外或通向地图外的空白格共边。移走、移除、翻面或拿起时随桌面更新。剧情 `activeDeployment: true` 和省略位置的状态阶段部署、增援会读取这些部署点。
 - 可携带的任务标记定义填 `tokens[].kind: "objective"`。标记实例的携带关系保存在房间里。
 - `tiles`（可选，缺省为空列表）：板块贴图库。玩家导入自己的板块图，标好占几格（`w`、`h`），地图编辑器从这里拖到地图上，落成地图的 `images`。后端只负责原样保存和返回，zip 导入时把 `assetId` 处的 `assets/` 相对路径换成资源编号。
 - 骰面字段：`damage` `surge` `accuracy` `block` `evade` `dodge`，没写的算 0；可加 `label`。每颗骰 6 面。
@@ -379,6 +380,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `undo` | 无 | 任何一方都可以撤销最近一个未撤销的批次。撤销本身也记日志，最多保存 50 个撤销快照 |
 
 战役状态阶段的 `statusDeployment` 候选对应只带 `groupId` 的请求。服务端按提交时相同的费用窗口和自动落点规则检查，至少有一条待选路径可付清且能落位才列出该组。投影在桌面副本上计算。需要掷骰或随机目标的费用窗口，请明确提交部署或增援请求来实际结算。待选期间候选为空。明确提交 `cells`、`cell` 或 `regionId` 时，服务端校验请求指定的位置。
+
+剧本可设 `script.statusPlacementAnywhere: true`，让状态阶段的部署和增援在整张当前地图选空格。先结算费用窗口，再为 p1 逐枚发 `story.placeCell` 待选。选项编号为 `"x,y"`，单一候选自动选。选完才摆放和扣威胁。指定 `cells` 或 `cell` 时也检查底座、地形、占位和阻挡边。此配置下省略 `regionId`，通常只提交 `groupId` 即可。费用与落点待选同批恢复和撤销。
 
 同一房间内，已入座玩家用同一个 `requestId` 重试时直接拿到第一次的结果。房间持久化最近 256 条结果，按玩家 ID 和 `requestId` 查找。一次成功的 `Do` 和它触发的剧本连锁共用一个 `batchId` 和 `seq`。日志、状态变化和可撤销操作的快照属于同一批次。整批错误不写入桌面，`undo` 一次撤回整批。
 
@@ -793,10 +796,11 @@ type StoryResultDef = {
 
 | 动作 `type` | 字段与效果 |
 |---|---|
-| `deploy` | `groupRef, regionId?, cells?`。放入预备组或按配置部署已定义的组。 |
+| `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.openWindow` | 无字段。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
+| `hero.place` | `unitDefId?, placement`。用 `p2` 选位。省略单位编号时依次为在场或待摆放的英雄选位。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
-| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`。移除用 `ref, reason?`。翻面用 `ref`。 |
+| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref, reason?`。翻面用 `ref`。 |
 | `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
@@ -808,6 +812,12 @@ type StoryResultDef = {
 | `mission.end` | `resultId`。按指定结果结束任务。 |
 
 剧本部署窗口允许指挥官方分次为备战区的合法组选择部署区或逐枚指定落点，沿用 `status.deploy` 的落点、费用和威胁校验。可用 `group.create` 或 `plan.apply` 准备本方开放组。窗口期间暂停激活和换轮。开场窗口关闭后才触发首轮开始。轮末窗口关闭后才进入下一轮。关闭即恢复当前阶段的常规操作权限。窗口随房间保存，每次部署及关闭分别可撤销。
+
+`placement` 可填 `{seat, regionId?, activeDeployment?, origin?, within?, minDistance?, visibleFromSeat?, allowOccupied?}`。服务器在当前地图找合法格。格子须可站立且无其他棋子占用，多格棋子底座还须能跨过内部边。区域筛锚格。`activeDeployment: true` 只从该座位当前启用的部署区选锚格，可与 `regionId` 一起使用。省略区域和部署区限制时，在当前整张地图查找。标记物可和别的标记物共格。标记物使用 `allowOccupied: true` 时也可放在棋子占格。
+
+距离用数格规则。`origin` 与非负整数 `within` 成对填写。`minDistance` 默认 0，按最近起点的距离检查，可填 1 来排除起点。起点可以是 `{kind: "cell", cell: [x,y]}`、`{kind: "token", ref}`、`{kind: "openedDoor", ref?}` 或 `{kind: "defeatedGroup", ref}`。标记物须摆在桌面上并对选择方可见。开门起点取本批次刚打开的门两侧。击败组起点取本批次击败前的占格。`visibleFromSeat` 要求该座位至少一枚选择方可见的棋子对目标格有视线。
+
+一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
 事件自带 `story` 时一并揭示。持续规则可以写在剧情或目标里。如果达不到全自动条件，编为 `manual`，可先执行能固定表达的动作，再由玩家按提示处理。摆放和攻击等桌面操作继续使用第 7 节。增援、条件性强制行动和临时修改单位定义可写提示。事件需要解释后再选的选项，由指挥官方确认后只宣读实际选项。
 
