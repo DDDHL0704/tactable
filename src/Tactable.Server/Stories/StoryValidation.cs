@@ -258,7 +258,7 @@ internal static class StoryValidation
 
         private bool ValidInteractionCheck(StoryInteractionCheck check, bool token)
         {
-            if (check.Reveal is not (null or "before" or "passed") || check.Reveal is not null && !token
+            if (check.Reveal is not (null or "before" or "beforePublic" or "passed") || check.Reveal is not null && !token
                 || check.Penalty is { } penalty && (penalty.Distance < 0 || penalty.Successes <= 0
                     || penalty.Figure is null || !ValidInteractionFigure(penalty.Figure)))
                 return false;
