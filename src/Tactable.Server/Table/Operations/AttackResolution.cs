@@ -277,7 +277,7 @@ internal sealed partial class BoardActions
             return;
         }
 
-        var candidates = CleaveCandidates(resolution.Outcome.Accuracy).ToArray();
+        var candidates = CleaveCandidates().ToArray();
         if (candidates.Length == 0)
         {
             FinishAttack(rules, resolution, null);
@@ -290,7 +290,7 @@ internal sealed partial class BoardActions
             CleaveChoice);
     }
 
-    private IEnumerable<AttackCandidate> CleaveCandidates(int? accuracy = null)
+    private IEnumerable<AttackCandidate> CleaveCandidates()
     {
         var attacker = board.Figures.Find(figure => figure.Id == CurrentAttack.AttackerId);
         if (attacker is null || !IsAttackFigure(attacker))
@@ -298,8 +298,7 @@ internal sealed partial class BoardActions
         var attack = CurrentAttackDefinition(attacker);
         var geometry = TableGeometry.For(board, room.Package, attacker);
         return AvailableAttackTargets(geometry, attacker, attack, CurrentAttack.Position!.Target)
-            .Where(candidate => candidate.Positions.Any(position => attack.Type != "ranged"
-                || accuracy is null || position.Distance <= accuracy));
+            .Where(candidate => candidate.Positions.Length > 0);
     }
 
     private void ResolveCleave(RuleBatchContext rules, string option) =>
