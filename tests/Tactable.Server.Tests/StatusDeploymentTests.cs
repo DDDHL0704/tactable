@@ -46,6 +46,7 @@ public sealed class StatusDeploymentTests
 
         var status = await commander.Apply(new { type = "round.end" }, token);
         Assert.Empty(status.StatusDeployment!.DeployableGroupIds);
+        Assert.Contains(status.Log, entry => entry.Text.Contains("按威胁等级增加") && entry.Seq == status.Seq);
         var heroStatus = await hero.View(view => view.Seq == status.Seq, token);
         Assert.Null(heroStatus.StatusDeployment);
         Assert.DoesNotContain(heroStatus.Groups, group => group.Id == reserveId);
@@ -78,6 +79,7 @@ public sealed class StatusDeploymentTests
         var reinforce = new { type = "status.reinforce", groupId, cell = new { x = 5, y = 0 } };
         var reinforced = await commander.Apply(reinforce, token);
         Assert.Equal(1, Threat(reinforced));
+        Assert.Contains(reinforced.Log, entry => entry.Text.Contains("基础费用 2") && entry.Text.Contains("3 → 1"));
         Assert.Empty(reinforced.StatusDeployment!.ReinforceableGroupIds);
         var returned = Assert.Single(reinforced.Figures, figure => figure.Id == figureId);
         Assert.False(returned.Defeated);
