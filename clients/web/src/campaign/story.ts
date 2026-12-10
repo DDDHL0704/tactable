@@ -130,6 +130,8 @@ export type StoryDoor = {
   locked?: boolean;
   health?: number | null;
   damage?: number;
+  /** 哪几方能用互动开这扇门（#179），服务器给的是已经按门组和门边合并后的结果。 */
+  openSeats?: Seat[] | null;
 };
 
 /** 剧本里的区域：有 deployment 的是部署区，seat 是哪一方的，active 是开局时启不启用。 */

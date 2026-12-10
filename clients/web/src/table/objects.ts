@@ -1,6 +1,6 @@
 // 可攻击的标记物和门（CONTRACT 第 12 节）：桌面上怎么认门、怎么给攻击目标起名字。
 
-import type { AttackTarget, MapDef, MapEdge, Roll, TableView, TokenDef, UnitDef } from "../api/types";
+import type { AttackTarget, MapDef, MapEdge, Roll, Seat, TableView, TokenDef, UnitDef } from "../api/types";
 import type { StoryDoor } from "../campaign/story";
 import { figureName, tokenName } from "./labels";
 import { edgeSegment } from "./MapView";
@@ -18,6 +18,10 @@ export type DoorObject = {
   name: string | null;
   open: boolean;
   locked: boolean;
+  /** 能用互动开门的几方（#179）；null 是没限定，双方都能开（仍看 locked）。 */
+  openSeats: Seat[] | null;
+  /** 看的这一方开不了：锁着，或者限定了开门的几方而这一方不在里面。地图上画锁。 */
+  shut: boolean;
   health: number | null;
   damage: number;
   cx: number;
@@ -30,7 +34,8 @@ function center(edges: MapEdge[]) {
   return { cx: avg((s) => (s[0] + s[2]) / 2), cy: avg((s) => (s[1] + s[3]) / 2) };
 }
 
-export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefined): DoorObject[] {
+export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefined, you: Seat | null): DoorObject[] {
+  const shut = (locked: boolean, seats: Seat[] | null) => locked || (seats !== null && !(you && seats.includes(you)));
   const edges = new Map(map.edges.filter((e) => e.kind === "door").map((e) => [e.id, e]));
   const grouped = new Set<string>();
   const out: DoorObject[] = [];
@@ -46,6 +51,8 @@ export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefi
       // 门组全部边打开才算开着（第 11 节）。
       open: list.every((e) => e.open),
       locked: d.locked ?? list.some((e) => e.locked),
+      openSeats: d.openSeats ?? null,
+      shut: shut(d.locked ?? list.some((e) => e.locked), d.openSeats ?? null),
       health: d.health ?? null,
       damage: d.damage ?? 0,
       ...center(list),
@@ -53,7 +60,20 @@ export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefi
   }
   for (const e of edges.values()) {
     if (grouped.has(e.id)) continue;
-    out.push({ id: e.id, grouped: false, edgeIds: [e.id], name: null, open: Boolean(e.open), locked: Boolean(e.locked), health: e.health ?? null, damage: e.damage ?? 0, ...center([e]) });
+    const openSeats = e.openSeats ?? null;
+    out.push({
+      id: e.id,
+      grouped: false,
+      edgeIds: [e.id],
+      name: null,
+      open: Boolean(e.open),
+      locked: Boolean(e.locked),
+      openSeats,
+      shut: shut(Boolean(e.locked), openSeats),
+      health: e.health ?? null,
+      damage: e.damage ?? 0,
+      ...center([e]),
+    });
   }
   return out;
 }

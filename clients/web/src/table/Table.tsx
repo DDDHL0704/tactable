@@ -34,6 +34,7 @@ import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel } from "./DicePanel";
 import { ATTRIBUTE_NAMES, figureName, figureNo, isTokenBack, origName, TOKEN_BACK, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
+import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
 import { canAttackDoor, doorObjects, type DoorObject } from "./objects";
 import { PlanBuilder, rosterFor } from "./PlanBuilder";
@@ -158,7 +159,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   const selected = view.figures.find((f) => f.id === selectedId) ?? null;
   const selectedToken = view.tokens.find((t) => t.id === tokenId) ?? null;
-  const doors = useMemo(() => doorObjects(view.map, live.story?.doors), [view.map, live.story?.doors]);
+  const doors = useMemo(() => doorObjects(view.map, live.story?.doors, view.you), [view.map, live.story?.doors, view.you]);
+  const seatName = (s: Seat) => (storyBook ? sideName(storyBook, s) : view.seats[s].label);
+  const hints = useMemo(
+    () => mapHints(view.map, view.tokens, tokenDefs, { units, trackers: view.trackers, seatName }),
+    // seatName 每次渲染都是新函数，它只看战役书和座位名，按这两样算。
+    [view.map, view.tokens, tokenDefs, units, view.trackers, storyBook, view.seats],
+  );
   const selectedDoor = doors.find((d) => d.id === doorId) ?? null;
   const activated = useMemo(() => new Set(view.groups.filter((g) => g.activated).map((g) => g.id)), [view.groups]);
   // 自己一方在近侧（下方），对手在远侧（上方）；旁观者按指挥官方在下。
@@ -307,7 +314,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const cells = [...placing.cells, { x, y }];
     if (cells.length < placing.need) return setPlacing({ ...placing, cells });
     setPlacing(null);
-    void run(placing.kind === "deploy" ? { type: "status.deploy", groupId: placing.groupId, cells } : { type: "status.reinforce", groupId: placing.groupId, cell: cells[0] });
+    // 落点由服务器校验，错误原样显示；没成功就回到点格子，重点一遍，不用再选一次组。
+    void run(placing.kind === "deploy" ? { type: "status.deploy", groupId: placing.groupId, cells } : { type: "status.reinforce", groupId: placing.groupId, cell: cells[0] }).then(
+      (ok) => !ok && setPlacing({ ...placing, cells: [] }),
+    );
   };
 
   const attack = (attackerId: string, target: AttackTarget) => {
@@ -384,6 +394,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   };
   // 自己正在行动的棋子（服务器管行动时）：点关着的门就是用它互动开门。
   const myActor = view.action && view.you !== null && view.activation?.seat === view.you ? (view.action.figureId ?? null) : null;
+  // 它这会儿能互动的门和标记物，以服务器给的互动目标为准（门的锁、开门阵营、距离都算过了）。
+  const interactOption = myActor ? option(view, "interact") : undefined;
+  const interactIds = interactOption?.enabled ? (interactOption.targetIds ?? []) : [];
 
   // 待选的选项里带格子坐标的（攻击目标“步兵 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
   // 不按 kind 分别处理，以后别的待选带坐标也一样。
@@ -464,6 +477,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             losLines: measure?.result.losLines ?? null,
             pings,
             deployZones,
+            hints: hints.length ? hints : undefined,
+            routeFigureId: movingId,
             viewKey: live.roomId,
             zonesPinned: storyZones !== null,
             overlay,
@@ -487,10 +502,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               else if (movingId && moveCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
               else select(null);
             },
-            onFigureDrop: (figureId, x, y) => {
+            onFigureDrop: (figureId, x, y, route) => {
               if (!view.you) return;
               const f = view.figures.find((g) => g.id === figureId);
-              const op: Op = { type: "figure.move", figureId, x, y };
+              // 拖着正在行动的棋子走（#184）：按拖过的格子交路线，经过哪些剧本区域就按这条路算；
+              // 只走一步的和点格子一样，由服务器挑省点的路线。路线走不通服务器会说。
+              const path = figureId === movingId && route && route.length > 1 ? route.map(([px, py]) => ({ x: px, y: py })) : undefined;
+              const op: Op = { type: "figure.move", figureId, x, y, ...(path ? { path } : {}) };
               // 正在行动的棋子拖动是花移动点；两次激活之间从备战区摆上地图是部署；别的挪动都是手动修正，要写理由。
               const normal = !view.action || figureId === movingId || figureId === view.action.figureId || (f && f.x === null && !f.defeated && !view.activation);
               if (normal) void run(op);
@@ -499,6 +517,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             onTokenDrop: (tokenId, x, y) => view.you && void run({ type: "token.move", tokenId, x, y }),
             onSelectToken: (id, e) => {
               const t = view.tokens.find((x) => x.id === id);
+              // 点地图摆放时，部署点这类标记就在要放的格上：点它等于点它所在的格。
+              if (placing && t && !e.altKey && !e.shiftKey) return place(t.x, t.y);
               const picked = t && !e.altKey && !e.shiftKey ? choiceAt([{ x: t.x, y: t.y }]) : undefined;
               if (picked) return resolveChoice(picked);
               if (targeting) {
@@ -526,10 +546,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                     return;
                   }
                   if (interacting) return interactWith(interacting, { kind: "door", id: door.id });
-                  // 自己的棋子正在行动：开关着的门是一次互动，交给服务器按距离和门锁判断。
-                  if (myActor && !door.open && door.health === null) return interactWith(myActor, { kind: "door", id: door.id });
-                  // 关着的普通门点一下就开（最常用）；开着的门和能攻击的门点开详情，关门收在详情的“更多”里，免得误关又触发剧本。
-                  if (door.health !== null || door.open) {
+                  // 自己的棋子正在行动、服务器说它开得了这扇门：点一下就是一次互动。
+                  if (myActor && !door.open && door.health === null && interactIds.includes(door.id)) return interactWith(myActor, { kind: "door", id: door.id });
+                  // 关着的普通门点一下就开（最常用）。开着的、能攻击的、限定了开门阵营的门，以及正在行动却开不了的门，
+                  // 点开详情：那里说明谁能开、为什么开不了；关门收在“更多”里，免得误关又触发剧本。
+                  if (door.health !== null || door.open || door.openSeats !== null || myActor) {
                     setSelectedId(null);
                     setTokenId(null);
                     setDoorId(door.id);
@@ -674,7 +695,25 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               askReason={askReason}
             />
           )}
-          {selectedDoor && view.you && <DoorInspector key={selectedDoor.id} door={selectedDoor} onClose={() => setDoorId(null)} run={run} />}
+          {selectedDoor && view.you && (
+            <DoorInspector
+              key={selectedDoor.id}
+              door={selectedDoor}
+              actor={
+                myActor
+                  ? {
+                      id: myActor,
+                      canOpen: interactIds.includes(selectedDoor.id),
+                      // 互动整体不能用时照服务器原话说（行动用完了之类）；“没有合法目标”对这扇门来说就是够不着，交给详情里那句。
+                      reason: interactOption?.enabled || interactOption?.reason === "没有合法目标" ? null : (interactOption?.reason ?? null),
+                    }
+                  : null
+              }
+              seatName={seatName}
+              onClose={() => setDoorId(null)}
+              run={run}
+            />
+          )}
           {selectedToken && (
             <TokenInspector
               key={selectedToken.id}
@@ -1039,9 +1078,10 @@ function StatusHud({
 type Placing = { kind: "deploy" | "reinforce"; groupId: string; need: number; cells: { x: number; y: number }[] };
 
 /**
- * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment，按钮上是威胁费用，
- * 威胁不够的置灰（余额以服务器执行时为准）。选中一组后：自动摆放（省略落点，后端从第一个启用的部署区由近到远摆）、
- * 指定另一个启用的部署区，或者在地图上点落点。
+ * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment。服务器已经按减费后的费用和默认落点
+ * 筛过（#183），列出来的就是“自动摆放”付得起、放得下的，按钮上的数字只是基础费用。选中一组后：自动摆放
+ * （只提交组 ID，后端从第一个启用的部署区由近到远摆）、指定另一个启用的部署区，或者在地图上点落点；
+ * 后两种由服务器校验落点，放不下时把它的错误原样显示。
  */
 function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView; units: Map<string, UnitDef>; regions: StoryRegion[]; onPlace: (p: Placing) => void; run: Run }) {
   const [pick, setPick] = useState<{ kind: Placing["kind"]; groupId: string } | null>(null);
@@ -1054,9 +1094,11 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
     { kind: "reinforce" as const, title: "增援", ids: sd.reinforceableGroupIds },
   ].filter((l) => l.ids.length > 0);
   if (!lists.length) return null;
-  const chosen = pick ? view.groups.find((g) => g.id === pick.groupId) : undefined;
+  // 选中的组不在候选里了（威胁花掉了、撤销了），就当没选。
+  const picked = pick && lists.some((l) => l.kind === pick.kind && l.ids.includes(pick.groupId)) ? pick : null;
+  const chosen = picked ? view.groups.find((g) => g.id === picked.groupId) : undefined;
   const send = (extra: Record<string, unknown>) =>
-    pick && void run({ type: pick.kind === "deploy" ? "status.deploy" : "status.reinforce", groupId: pick.groupId, ...extra }).then((ok) => ok && setPick(null));
+    picked && void run({ type: picked.kind === "deploy" ? "status.deploy" : "status.reinforce", groupId: picked.groupId, ...extra }).then((ok) => ok && setPick(null));
   return (
     <div className="hud-deploy">
       {lists.map((l) => (
@@ -1066,18 +1108,15 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
             const g = view.groups.find((x) => x.id === id);
             if (!g) return null;
             const unit = units.get(g.unitDefId);
-            // 按钮上是基础费用。战役效果可能改费用（#158，减到最低 0），实际扣多少以服务器为准，
-            // 所以威胁看着不够也让点，真不够服务器会说；要选费用的会停在待选区。
+            // 按钮上是基础费用。战役效果可能减费（#158），实际扣多少以服务器为准；要选怎么减的会停在待选区。
             const cost = l.kind === "deploy" ? (unit?.cost ?? 0) : (unit?.reinforceCost ?? null);
-            const short = cost !== null && cost > threat;
-            const on = pick?.kind === l.kind && pick.groupId === id;
+            const on = picked?.kind === l.kind && picked.groupId === id;
             return (
               <button
                 key={id}
-                className={[on && "on", short && "short"].filter(Boolean).join(" ") || undefined}
+                className={on ? "on" : undefined}
                 aria-pressed={on}
-                disabled={cost === null}
-                title={cost === null ? "这个单位没有增援费用" : short ? `基础费用 ${cost}，威胁只剩 ${threat}` : `基础费用 ${cost}，剩 ${threat - cost}`}
+                title={cost === null ? undefined : cost > threat ? `基础费用 ${cost}，减费后付得起` : `基础费用 ${cost}，剩 ${threat - cost}`}
                 onClick={() => setPick(on ? null : { kind: l.kind, groupId: id })}
               >
                 {unit ? zhName(unit) : g.label}
@@ -1087,7 +1126,7 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
           })}
         </span>
       ))}
-      {pick && chosen && (
+      {picked && chosen && (
         <span className="deploy-where">
           <button className="primary" title="在第一个启用的部署区由近到远摆" onClick={() => send({})}>
             自动摆放
@@ -1101,7 +1140,7 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
           <button
             title="在地图上点落点"
             onClick={() => {
-              onPlace({ kind: pick.kind, groupId: chosen.id, need: pick.kind === "deploy" ? chosen.figureIds.length : 1, cells: [] });
+              onPlace({ kind: picked.kind, groupId: chosen.id, need: picked.kind === "deploy" ? chosen.figureIds.length : 1, cells: [] });
               setPick(null);
             }}
           >
@@ -2036,20 +2075,52 @@ const toggleDoor = (door: DoorObject): Op =>
   door.grouped ? { type: "door.toggle", doorId: door.id } : { type: "door.toggle", edgeId: door.edgeIds[0] };
 
 /**
- * 可攻击的门的详情：开关、伤害、摧毁。锁着的门开不了，由任务规则（剧本）解锁。
+ * 门的详情：开关、伤害、摧毁。锁着的门开不了，由任务规则（剧本）解锁。
  * 摧毁要玩家自己点，打到生命值时标亮；摧毁后门从地图上拿掉，算作打开过。
+ * 本方棋子正在行动时，开门是它的一次互动（花 1 个行动），能不能开看服务器给的互动目标（actor.canOpen）。
+ * 限定了开门阵营的门（openSeats）只能这样开，手动开关服务器不收；没限定的门不在行动中时照旧手动开。
  */
-function DoorInspector({ door, onClose, run }: { door: DoorObject; onClose: () => void; run: Run }) {
+function DoorInspector({
+  door,
+  actor,
+  seatName,
+  onClose,
+  run,
+}: {
+  door: DoorObject;
+  actor: { id: string; canOpen: boolean; reason: string | null } | null;
+  seatName: (s: Seat) => string;
+  onClose: () => void;
+  run: Run;
+}) {
   const target = { kind: "door", id: door.id };
   const broken = door.health !== null && door.damage >= door.health;
   const [more, setMore] = useState(false);
+  const seats = door.openSeats;
+  // 限定了开门阵营（不是双方都行）时说谁能开。
+  const who = seats === null || (seats.includes("p1") && seats.includes("p2")) ? null : seats.length ? `只有${seatName(seats[0])}能开` : "谁都不能开";
+  // 开门按钮不能点时的原因：锁着、这一方开不了、行动中的棋子开不了（不在门边、没行动了）、限定了阵营的门不在行动中。
+  const reason = door.locked
+    ? "门已锁"
+    : door.shut
+      ? who
+      : actor
+        ? actor.canOpen
+          ? null
+          : (actor.reason ?? "当前棋子不在这扇门旁边")
+        : seats !== null
+          ? "轮到本方棋子行动时，用它互动开门"
+          : null;
+  // 关着的门下面一句话：开不了就说为什么（锁着有锁标，改说谁能开），开得了只在限定了阵营时说谁能开。
+  const note = door.open ? null : door.locked ? who : (reason ?? who);
+  const open = () => void run(actor?.canOpen ? { type: "interact", figureId: actor.id, target } : toggleDoor(door));
   return (
     <section className="inspector door-inspector">
       <div className="inspector-body">
         <header>
           <strong>{door.name ?? "门"}</strong>
-          {door.locked && !door.open && (
-            <span className="door-lock" title="已锁">
+          {door.shut && !door.open && (
+            <span className="door-lock" title={door.locked ? "已锁" : (who ?? "")}>
               <IconLock size={14} />
             </span>
           )}
@@ -2058,10 +2129,16 @@ function DoorInspector({ door, onClose, run }: { door: DoorObject; onClose: () =
           </button>
         </header>
         {door.health !== null && <ObjectDamage health={door.health} damage={door.damage} onAdjust={(damage) => void run({ type: "object.adjust", target, damage })} />}
+        {note && <p className="door-note">{note}</p>}
         <div className="actions">
-          {/* 开门是常用操作；要检定的门由玩家先掷骰，通过了再点。关门只在规则或任务要求时用，收在“更多”里。 */}
+          {/* 开门是常用操作；行动中是一次互动，否则是手动开（要检定的门由玩家先掷骰，通过了再点）。关门只在规则或任务要求时用，收在“更多”里。 */}
           {!door.open && (
-            <button className={broken ? undefined : "primary"} disabled={door.locked} title={door.locked ? "门已锁" : "要检定的门先掷骰，通过了再开"} onClick={() => void run(toggleDoor(door))}>
+            <button
+              className={broken ? undefined : "primary"}
+              disabled={reason !== null}
+              title={actor?.canOpen ? "花 1 个行动互动开门" : (reason ?? "要检定的门先掷骰，通过了再开")}
+              onClick={open}
+            >
               开门
             </button>
           )}
