@@ -66,7 +66,9 @@ public sealed class EffectRuntimeTests
             Effect("remove-die", "unit", Unit, RuleTiming.AttackDicePool,
                 """{"type":"removeDie","pool":"defense","selector":"guard","count":1}""") with { LogZh = "移除一颗防御骰" },
             Effect("replace-die", "unit", Enemy, RuleTiming.AttackDicePool,
-                """{"type":"replaceDie","pool":"attack","from":"aim","to":"strike"}""") with { LogZh = "替换一颗攻击骰" }
+                """{"type":"replaceDie","pool":"attack","from":"aim","to":"strike"}""") with { LogZh = "替换一颗攻击骰" },
+            Effect("reroll-die", "unit", Enemy, RuleTiming.AttackRoll,
+                """{"type":"rerollDie","pool":"attack","selector":"strike","count":1}""") with { LogZh = "重掷一颗攻击骰" }
         ]);
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
@@ -86,6 +88,7 @@ public sealed class EffectRuntimeTests
         var roll = Assert.Single(view.Rolls);
         Assert.Equal(3, roll.Dice.Length);
         Assert.All(roll.Dice, die => Assert.Equal(("attack", "strike"), (die.Pool, die.DieId)));
+        Assert.True(Assert.Single(roll.Dice, die => die.Rerolled) == roll.Dice[0]);
         var log = view.Log.Where(entry => entry.Seq == view.Seq).Skip(1).Select(entry => entry.Text).ToArray();
         Assert.Equal(new[] { "攻击声明前效果", "任务效果", "攻击方效果", "防守方效果",
             "增加一颗攻击骰", "替换一颗攻击骰", "移除一颗防御骰" }, log.Take(7));

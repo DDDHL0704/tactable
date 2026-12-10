@@ -33,6 +33,7 @@ internal sealed partial class BoardActions
             }
         }
         board.Attack = CurrentAttack with { TargetStillLegal = legal };
+        ApplyAttackRerolls(rules);
         OfferReroll(rules);
     }
 
@@ -66,15 +67,20 @@ internal sealed partial class BoardActions
         if (die.Rerolled || die.Pool != "attack" || CurrentAttack.Rerolls <= 0)
             throw new OperationError("这颗骰不能再重掷");
 
-        var draw = roll.Dice.Length + roll.Dice.Count(candidate => candidate.Rerolled);
-        var rerolled = CastAttackDie(die.DieId, die.Pool, CurrentAttack.Seed, draw) with { Rerolled = true };
         var dice = roll.Dice.ToArray();
-        dice[index] = rerolled;
+        RerollAttackDie(rules, roll, dice, die, index);
         UpdateAttackRoll(roll with { Dice = dice });
         board.Attack = CurrentAttack with { Rerolls = CurrentAttack.Rerolls - 1 };
+        OfferReroll(rules);
+    }
+
+    private void RerollAttackDie(RuleBatchContext rules, RollView roll, RollDie[] dice, RollDie die, int index)
+    {
+        var draw = dice.Length + dice.Count(candidate => candidate.Rerolled);
+        var rerolled = CastAttackDie(die.DieId, die.Pool, CurrentAttack.Seed, draw) with { Rerolled = true };
+        dice[index] = rerolled;
         rules.Log(RerollChoice, $"重掷 {roll.Label} 的第 {index + 1} 颗骰，{DiceText([die])} → {DiceText([rerolled])}",
             roll.TargetAudience);
-        OfferReroll(rules);
     }
 
     private void OfferSurge(RuleBatchContext rules)

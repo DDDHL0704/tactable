@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -7,9 +8,7 @@ internal sealed partial class BoardActions
 {
     private void ApplyAttackDicePool(RuleBatchContext rules, List<string> attack, List<string> defense)
     {
-        // 骰池和后续窗口共用攻击编号，留住要等掷骰或结算才能消费的结果。
-        var outputs = rules.EffectOutputs.Where(output => output.TriggerKey == CurrentAttack.Id
-            && output.Type is "addDie" or "removeDie" or "replaceDie").ToArray();
+        var outputs = TakeAttackOutputs(rules, "addDie", "removeDie", "replaceDie");
         foreach (var output in outputs)
         {
             var args = output.Arguments;
@@ -56,7 +55,37 @@ internal sealed partial class BoardActions
                     break;
             }
         }
+    }
 
+    private void ApplyAttackRerolls(RuleBatchContext rules)
+    {
+        var outputs = TakeAttackOutputs(rules, "rerollDie");
+        if (outputs.Length == 0)
+            return;
+
+        var roll = CurrentAttackRoll;
+        var dice = roll.Dice.ToArray();
+        foreach (var output in outputs)
+        {
+            var args = output.Arguments;
+            var pool = args["pool"].GetString();
+            var selector = args.GetValueOrDefault("selector");
+            var candidates = dice.Select((die, index) => (Die: die, Index: index))
+                .Where(item => item.Die.Pool == pool && !item.Die.Rerolled
+                    && (selector.ValueKind != JsonValueKind.String || item.Die.DieId == selector.GetString()))
+                .Take(args["count"].GetInt32()).ToArray();
+            foreach (var (die, index) in candidates)
+                RerollAttackDie(rules, roll, dice, die, index);
+        }
+        UpdateAttackRoll(roll with { Dice = dice });
+    }
+
+    private EffectOutput[] TakeAttackOutputs(RuleBatchContext rules, params string[] types)
+    {
+        // 同次攻击的窗口共用编号。骰池、掷骰与结果各自取走对应的操作。
+        var outputs = rules.EffectOutputs.Where(output => output.TriggerKey == CurrentAttack.Id
+            && types.Contains(output.Type)).ToArray();
         rules.EffectOutputs.RemoveAll(outputs.Contains);
+        return outputs;
     }
 }
