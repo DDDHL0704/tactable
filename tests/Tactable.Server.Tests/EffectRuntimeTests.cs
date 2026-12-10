@@ -375,6 +375,116 @@ public sealed class EffectRuntimeTests
         Assert.Equal(before.Zones.Single(zone => zone.Id == "p1-deck").Count, undone.Zones.Single(zone => zone.Id == "p1-deck").Count);
     }
 
+    [Theory]
+    [InlineData(RuleTiming.AttackDeclare, false, "figure")]
+    [InlineData(RuleTiming.DefenseResolve, true, "figure")]
+    [InlineData(RuleTiming.AttackAfter, false, "token")]
+    public async Task ManualAttackNoticesMatchParticipantsAndCurrentFace(string timing, bool wounded, string targetKind)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        EffectDef Notice(string id, string unit, string label) =>
+            new(id, 1, new("unit", unit), "triggered", [timing], [])
+            { Fallback = "manual", TextZh = label };
+        var room = TestRoom(package with
+        {
+            Effects = [
+                Notice("draft-1-" + Unit, Unit, "健康面"),
+                Notice("draft-2-" + Unit + "-wounded", Unit, "负伤面"),
+                Notice("explicit", Unit, "指定负伤面") with { Source = new("unit", Unit) { Face = "wounded" } },
+                Notice("defender", Enemy, "防守效果") with { Mode = "activated" },
+                Notice("adjacent", "p1-unit-2", "相邻友军") with
+                {
+                    Source = new("unit", "p1-unit-2")
+                    {
+                        AttackScope = new("adjacent") { Relation = "ally", ObjectKind = "figure" }
+                    }
+                },
+                Notice("any", "p2-unit-2", "任意单位攻击") with
+                {
+                    Source = new("unit", "p2-unit-2") { AttackScope = new("attacker") }
+                }
+            ]
+        });
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "same-group", "p1", Unit, 1, 1) with { Flags = new() { ["wounded"] = wounded } },
+            NoticeFigure("group-mate", "same-group", "p1", Unit, 0, 1),
+            NoticeFigure("other-group", "other-group", "p1", Unit, 0, 2),
+            NoticeFigure("target", "defenders", "p2", Enemy, 2, 1),
+            NoticeFigure("other-hero", "other-hero", "p2", Enemy, 2, 2),
+            NoticeFigure("adjacent", "near", "p1", "p1-unit-2", 1, 0),
+            NoticeFigure("distant", "far", "p1", "p1-unit-2", 4, 0),
+            NoticeFigure("observer", "observer", "p2", "p2-unit-2", 4, 1)
+        ]);
+
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("attack"));
+        rules.Enqueue(timing, "attack", JsonSerializer.SerializeToElement(new
+        {
+            rollId = "attack", attackerFigureId = "actor", target = new { kind = targetKind, id = "target" }, seat = "p1"
+        }));
+        rules.Drain();
+
+        var expected = (wounded ? new[] { "负伤面", "指定负伤面" } : ["健康面"]).Append("相邻友军");
+        Assert.Equal(expected.Select(label => "需手动处理：" + label),
+            room.Board.Effects.Notices.Where(notice => notice.Seat == "p1").Select(notice => notice.Text));
+        Assert.Equal(targetKind == "figure" ? ["需手动处理：防守效果", "需手动处理：任意单位攻击"] : ["需手动处理：任意单位攻击"],
+            room.Board.Effects.Notices.Where(notice => notice.Seat == "p2").Select(notice => notice.Text));
+        Assert.Equal(room.Board.Effects.Notices.Select(notice => (notice.Text, (string?)notice.Seat)),
+            rules.Logs.Select(log => (log.Text, log.Audience)));
+        Assert.False(rules.IsPaused);
+    }
+
+    [Fact]
+    public async Task ManualCardNoticesRequireTheHoldersPlayZoneAndAReadyCard()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        const string cardDefId = "p1-card-01";
+        var effect = new EffectDef("card-notice", 1, new("card", cardDefId), "triggered", [RuleTiming.AttackRoll], [])
+        { Fallback = "manual", TextZh = "检查补给牌" };
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Groups.AddRange([
+            new("hero-group", "p2", Enemy, "演习员", false, ["actor"]) { HeroId = "hero" },
+            new("other-hero-group", "p2", Enemy, "观察员", false, ["other"]) { HeroId = "other" }
+        ]);
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "hero-group", "p2", Enemy, 2, 1),
+            NoticeFigure("other", "other-hero-group", "p2", Enemy, 2, 2),
+            NoticeFigure("target", "guards", "p1", Unit, 1, 1)
+        ]);
+        room.Board.Zones.AddRange([
+            new("p2-hero-hero", "p2", "play", "英雄牌区", "all", [
+                Card("ready"), Card("task"), Card("exhausted") with { Exhausted = true },
+                Card("disabled") with { Disabled = true }, Card("hidden") with { FaceUp = false },
+                Card("wrong-hero") with { HeroId = "other" }, Card("wrong-seat") with { SecretOwner = "p1" }
+            ]),
+            new("p2-hero-other", "p2", "play", "观察员牌区", "all", [Card("other-hero")]),
+            new("disabled", "p2", "play", "停用牌区", "all", [Card("in-disabled-zone")]) { Disabled = true },
+            new("p2-hand", "p2", "hand", "手牌", "owner", [Card("in-hand")]),
+            new("p2-discard", "p2", "discard", "弃牌堆", "all", [Card("discarded")])
+        ]);
+        room.Board.Interaction.ExhaustedCardIds.Add("task");
+
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), new("attack"));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackRoll, "attack", new(FigureId: "actor", AttackId: "attack",
+            Values: EffectRuntime.Fields(("attack.target", "target"), ("attack.targetKind", "figure"))));
+        rules.Drain();
+
+        var notice = Assert.Single(room.Board.Effects.Notices);
+        Assert.Equal(("p2", "需手动处理：检查补给牌"), (notice.Seat, notice.Text));
+        Assert.Single(rules.Logs);
+        Assert.False(rules.IsPaused);
+
+        static CardView Card(string id) => new(id, cardDefId, true, false);
+    }
+
+    private static FigureView NoticeFigure(string id, string groupId, string seat, string unit, int x, int y) =>
+        new(id, groupId, seat, unit, "演习棋子", x, y, 1, 1, 0, 0, [], [], false);
+
     private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
         { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
