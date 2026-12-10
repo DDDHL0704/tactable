@@ -23,32 +23,61 @@ internal sealed partial class BoardActions
         var conditions = state.AttackConditions ?? new(new(ConditionRollRole.Attack), []);
         FigureConditionHooks.ResolveRoll(rules, state.AttackerId, conditions, audience);
 
-        var attackerConditions = outcome.Conditions.Where(condition => condition.Target == AttackConditionTarget.Attacker)
-            .Select(condition => condition.Id).ToArray();
-        var defenderConditions = outcome.Conditions.Where(condition => condition.Target == AttackConditionTarget.Defender)
-            .Select(condition => condition.Id).ToArray();
         if (attacker is not null && IsAttackFigure(attacker))
-            RecoverFromAttack(rules, attacker.Id, outcome, attackerConditions, audience);
-        var damageSuffered = 0;
+            RecoverFromAttack(rules, attacker.Id, outcome, audience);
+        var damageSuffered = outcome.Damage > 0
+            ? ApplyAttackDamage(rules, target, outcome.Damage, "攻击", audience)
+            : 0;
         if (outcome.Damage > 0)
-        {
-            ApplyDeferredAttackConditions(rules, target, audience);
-            damageSuffered = ApplyAttackDamage(rules, target, outcome.Damage, defenderConditions, "攻击", audience);
             ApplyEffectAreaDamage(rules, audience);
-        }
         if (outcome.Blast is { } explosion)
             foreach (var adjacent in blast)
-                ApplyAttackDamage(rules, adjacent, explosion.DamagePerTarget, [], "爆破", audience);
+                ApplyAttackDamage(rules, adjacent, explosion.DamagePerTarget, "爆破", audience);
         if (outcome.Cleave is { } sweep && cleave is not null)
-            ApplyAttackDamage(rules, cleave, sweep.DamagePerTarget, [], "顺劈", audience);
+            ApplyAttackDamage(rules, cleave, sweep.DamagePerTarget, "顺劈", audience);
 
-        UpdateAttackRoll(roll with { Applied = true, Seed = Convert.ToHexStringLower(state.Seed) });
-        rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{resolution.SummaryZh}", audience);
+        // 击败替代可能暂停并在续跑时触发其他击败事件，先保存攻击的收尾数据。
         rules.Story?.AfterOperation(room.Board, seat);
         var window = AttackWindow();
         window.Values!.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
-        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, state.Id, window);
+        board.Attack = CurrentAttack with { Completion = new(damageSuffered, audience,
+            outcome.Conditions.ToArray(), window, resolution.SummaryZh) };
+    }
+
+    internal static bool CompleteAttack(RuleBatchContext rules)
+    {
+        if (rules.Board.Attack?.Completion is not { } completion)
+            return false;
+        ResumeAttack(rules).ApplyAttackCompletion(rules, completion);
+        return true;
+    }
+
+    private void ApplyAttackCompletion(RuleBatchContext rules, AttackCompletion completion)
+    {
+        var state = CurrentAttack;
+        var roll = CurrentAttackRoll;
+        var target = state.Position!.Target;
+        var audience = completion.Audience;
+        if (completion.DamageSuffered > 0)
+        {
+            if (target.Kind == "figure" && board.Figures.Find(figure => figure.Id == target.Id) is { } defender
+                && CanBeAttacked(defender))
+            {
+                ApplyDeferredAttackConditions(rules, defender, audience);
+                AddAttackConditions(FigureDamage.RequireFigure(board, defender.Id), AttackConditionTarget.Defender);
+            }
+            if (board.Figures.Find(figure => figure.Id == state.AttackerId) is { } attacker && CanBeAttacked(attacker))
+                AddAttackConditions(attacker, AttackConditionTarget.Attacker);
+        }
+
+        UpdateAttackRoll(roll with { Applied = true, Seed = Convert.ToHexStringLower(state.Seed) });
+        rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary}", audience);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, state.Id, completion.Window);
         board.Attack = null;
+
+        void AddAttackConditions(FigureView figure, AttackConditionTarget recipient) =>
+            AddConditionsFromAttack(rules, figure, completion.Conditions.Where(condition => condition.Target == recipient)
+                .Select(condition => condition.Id), audience);
     }
 
     private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius)
@@ -108,7 +137,7 @@ internal sealed partial class BoardActions
             {
                 var target = new AttackTarget("figure", id);
                 if (cleaveTargets.Contains(target))
-                    ApplyAttackDamage(rules, target, damage, [], "顺劈", audience);
+                    ApplyAttackDamage(rules, target, damage, "顺劈", audience);
                 continue;
             }
 
@@ -116,18 +145,16 @@ internal sealed partial class BoardActions
                 : board.Figures.Find(figure => figure.Id == id) is { X: { } x, Y: { } y } ? (new AttackTarget("figure", id), new Cell(x, y))
                 : (new AttackTarget("token", id), args.TryGetValue("targetCell", out var rawCell) ? rawCell.Deserialize<Cell>(Database.Json) : (Cell?)null);
             foreach (var target in BlastTargets(center, cell, args["radius"].GetInt32()).ToArray())
-                ApplyAttackDamage(rules, target, damage, [], "爆破", audience);
+                ApplyAttackDamage(rules, target, damage, "爆破", audience);
         }
     }
 
-    private void ApplyDeferredAttackConditions(RuleBatchContext rules, AttackTarget target, string? audience)
+    private void ApplyDeferredAttackConditions(RuleBatchContext rules, FigureView figure, string? audience)
     {
-        if (target.Kind != "figure" || board.Figures.Find(figure => figure.Id == target.Id) is not { } figure)
-            return;
         foreach (var output in TakeAttackOutputs(rules, "attackCondition"))
         {
             var args = output.Arguments;
-            if (args["targetId"].GetString() != target.Id)
+            if (args["targetId"].GetString() != figure.Id)
                 continue;
             var id = args["conditionId"].GetString()!;
             var before = FigureDamage.Conditions(board, figure);
@@ -145,8 +172,7 @@ internal sealed partial class BoardActions
         }
     }
 
-    private void RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome,
-        string[] added, string? audience)
+    private void RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome, string? audience)
     {
         var figure = FigureDamage.RequireFigure(board, attackerId);
         var next = FigureDamage.RecoverDamage(rules, attackerId, outcome.RecoverDamage);
@@ -154,10 +180,9 @@ internal sealed partial class BoardActions
             next = FigureDamage.ChangeStrain(rules, attackerId, StrainMode.Recover, outcome.RecoverStrain);
         if (next.Damage != figure.Damage || next.Strain != figure.Strain)
             rules.Log("attack.recover", $"{figure.Label} 恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience);
-        AddAttackConditions(rules, next, added, audience);
     }
 
-    private int ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage, string[] conditions,
+    private int ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
         string source, string? audience)
     {
         audience = StoryVisibility.Intersect(audience, AttackAudience(CurrentAttack.AttackerId, target));
@@ -179,15 +204,12 @@ internal sealed partial class BoardActions
             return 0;
 
         rules.Log("attack.damage", $"{figure.Label} 受到 {suffered} 点{source}伤害", audience);
-        AddAttackConditions(rules, figure, conditions, audience);
         FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience);
         return suffered;
     }
 
-    private void AddAttackConditions(RuleBatchContext rules, FigureView figure, string[] conditions, string? audience)
+    private void AddConditionsFromAttack(RuleBatchContext rules, FigureView figure, IEnumerable<string> conditions, string? audience)
     {
-        if (figure.IsIncapacitated)
-            return;
         foreach (var condition in conditions.Except(figure.Conditions))
             FigureDamage.AddCondition(rules, figure.Id, condition);
         var current = board.Figures.Find(item => item.Id == figure.Id)!;
