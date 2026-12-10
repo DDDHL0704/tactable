@@ -59,7 +59,14 @@ public sealed class EffectRuntimeTests
         var room = await Create(http, token, [
             Reward("defend", "unit", Unit, "p1", "防守方效果") with { Timing = [RuleTiming.AttackDeclare] },
             Reward("attack", "unit", Enemy, "p2", "攻击方效果") with { Timing = [RuleTiming.AttackDeclare] },
-            Reward("mission", "scenario", "supplies", "p1", "任务效果") with { Timing = [RuleTiming.AttackDeclare] }
+            Reward("mission", "scenario", "supplies", "p1", "任务效果") with { Timing = [RuleTiming.AttackDeclare] },
+            Reward("before", "scenario", "supplies", "p1", "攻击声明前效果") with { Timing = [RuleTiming.AttackBeforeDeclare] },
+            Effect("add-die", "unit", Enemy, RuleTiming.AttackDicePool,
+                """{"type":"addDie","pool":"attack","die":"strike","count":1}""") with { LogZh = "增加一颗攻击骰" },
+            Effect("remove-die", "unit", Unit, RuleTiming.AttackDicePool,
+                """{"type":"removeDie","pool":"defense","selector":"guard","count":1}""") with { LogZh = "移除一颗防御骰" },
+            Effect("replace-die", "unit", Enemy, RuleTiming.AttackDicePool,
+                """{"type":"replaceDie","pool":"attack","from":"aim","to":"strike"}""") with { LogZh = "替换一颗攻击骰" }
         ]);
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
@@ -76,10 +83,13 @@ public sealed class EffectRuntimeTests
             type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
             target = new { kind = "figure", id = defender.FigureIds[0] }
         }, token);
-        Assert.Single(view.Rolls);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(3, roll.Dice.Length);
+        Assert.All(roll.Dice, die => Assert.Equal(("attack", "strike"), (die.Pool, die.DieId)));
         var log = view.Log.Where(entry => entry.Seq == view.Seq).Skip(1).Select(entry => entry.Text).ToArray();
-        Assert.Equal(new[] { "任务效果", "攻击方效果", "防守方效果" }, log.Take(3));
-        Assert.Contains("攻击骰", log[3]);
+        Assert.Equal(new[] { "攻击声明前效果", "任务效果", "攻击方效果", "防守方效果",
+            "增加一颗攻击骰", "替换一颗攻击骰", "移除一颗防御骰" }, log.Take(7));
+        Assert.Contains("攻击骰", log[7]);
     }
 
     [Fact]
