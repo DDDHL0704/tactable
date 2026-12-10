@@ -414,6 +414,102 @@ public sealed class AttackPipelineTests
         Assert.DoesNotContain(projected.Log, item => item.Seq == view.Seq);
     }
 
+    [Theory]
+    [InlineData(0, false, 1)]
+    [InlineData(2, false, 2)]
+    [InlineData(2, true, 3)]
+    public async Task ObjectAttackUsesAllowedSeatsAndAutomaticDefense(int guards, bool useDefenseDie, int block)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var tokens = scenario["tokens"]!.AsArray();
+        var original = tokens[0]!;
+        original["faceUp"] = true;
+        original["x"] = 6;
+        original["y"] = 1;
+        original["defId"] = "console";
+        package["tokens"]!.AsArray().Add(JsonNode.Parse("""{"id":"console","name":"控制台"}"""));
+        original["attackable"] = JsonNode.Parse("""
+            {"health":4,"attackerSeats":["p2"],"defense":{"block":1,"adjacentBlock":{"seat":"p1","block":1}}}
+            """);
+        if (useDefenseDie)
+            original["attackable"]!["defense"]!["dice"] = new JsonArray("guard");
+        tokens[1]!["attackable"] = JsonNode.Parse("""{"health":4}""");
+        tokens[1]!["x"] = 3;
+        tokens[1]!["y"] = 2;
+
+        scenario["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"harden","name":"加固控制台","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"加固"},"actions":[{"type":"object.set","target":{"kind":"token","ref":"crate"},
+              "attackable":{"health":7}}]}]
+            """);
+        foreach (var unit in package["units"]!.AsArray().Where(unit => (string?)unit!["id"] is "p1-unit-1" or "p2-unit-1"))
+            unit!["attack"]!["dice"] = new JsonArray("strike");
+        var dice = package["dice"]!.AsArray();
+        SetFaces(dice.Single(die => (string?)die!["id"] == "strike")!, damage: 4, accuracy: 8);
+        SetFaces(dice.Single(die => (string?)die!["id"] == "guard")!, block: 1);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "运输队", token);
+        var view = await commander.Join(roomId, "巡逻队", "p1", token);
+        var console = Assert.Single(view.Tokens, item => item.Label == "控制台");
+        var target = new { kind = "token", id = console.Id };
+        Assert.Null(console.AttackRules);
+
+        view = await commander.Apply(new { type = "story.trigger", eventId = "harden" }, token);
+        Assert.Equal(7, view.Tokens.Single(item => item.Id == target.id).Health);
+        var stored = Assert.Single(app.Services.GetRequiredService<RoomStore>().LoadActive(), room => room.RoomId == roomId);
+        Assert.Equal(new[] { "p2" }, stored.Board.Tokens.Single(item => item.Id == target.id).AttackRules!.AttackerSeats);
+        var attacker = await Deploy(hero, "p2-unit-1", "p2", 6, 2, token);
+        var opponent = await Deploy(commander, "p1-unit-1", "p1", guards == 0 ? 3 : 5, 1, token);
+        if (guards > 1)
+            await Deploy(commander, "p1-unit-1", "p1", 7, 1, token);
+
+        view = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        Assert.Contains(target.id, view.Action.Available.Single(item => item.Type == "attack").TargetIds!);
+        var declared = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id }, token);
+        var choice = Assert.IsType<ChoiceView>(declared.Action.Choice);
+        var option = Assert.Single(choice.Options!, item => item.Label.StartsWith("控制台"));
+        await using var reconnected = new TableSession(app, hero.PlayerId);
+        var waiting = await reconnected.Connect(roomId, "运输队", token);
+        Assert.Equal(choice.Id, waiting.Action.Choice!.Id);
+        view = await reconnected.Apply(Choose(waiting, option.Id), token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(block, roll.Tally!.Block);
+        Assert.Equal(useDefenseDie ? 1 : 0, roll.Dice.Count(die => die.Pool == "defense"));
+        Assert.Equal(4 - block, roll.Tally.NetDamage);
+        Assert.Equal(4 - block, view.Tokens.Single(item => item.Id == target.id).Damage);
+
+        view = await reconnected.Apply(new { type = "undo" }, token);
+        Assert.Empty(view.Rolls);
+        Assert.Equal(0, view.Tokens.Single(item => item.Id == target.id).Damage);
+        await reconnected.Apply(new { type = "activation.end" }, token);
+
+        view = await commander.Apply(new { type = "activation.start", groupId = opponent.GroupId }, token);
+        Assert.DoesNotContain(target.id, view.Action.Available.Single(item => item.Type == "attack").TargetIds!);
+        Assert.Equal("该阵营不能攻击此物件", (await commander.Do(new
+        {
+            type = "attack.declare", attackerFigureId = opponent.Id, target
+        }, token)).Error);
+        Assert.Equal("该阵营不能攻击此物件", (await commander.Do(new
+        {
+            type = "attack.roll", attackerFigureId = opponent.Id, target,
+            attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>()
+        }, token)).Error);
+        view = await commander.Apply(new { type = "attack.declare", attackerFigureId = opponent.Id }, token);
+        var choices = Assert.IsType<ChoiceView>(view.Action.Choice);
+        Assert.DoesNotContain(choices.Options!, item => item.Label.StartsWith("控制台"));
+        Assert.Equal(0, view.Tokens.Single(item => item.Id == target.id).Damage);
+    }
+
     [Fact]
     public async Task LegacySnapshotWithoutAttackFieldsCanResumeAndRoll()
     {
