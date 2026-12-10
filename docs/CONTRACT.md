@@ -887,7 +887,7 @@ type StoryResultDef = {
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。 |
-| `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。让当前占格符合出口条件的在场棋子撤离。`movementCost` 省略时不扣移动点，配置时从实际撤离且当前激活的棋子扣除对应移动点，余额不足或实际撤离棋子不是当前激活棋子时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
+| `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。让当前占格符合出口条件的在场棋子撤离。`movementCost` 省略时不扣移动点，配置时从每枚实际撤离的棋子扣除对应移动点。当前激活的棋子用当前余额，其他棋子用各自已存的移动点。任一枚余额不足时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
 | `figure.replace` | `groupRef, sourceGroupRef?`。用目标单棋子部署组替换在场的单棋子剧情组。省略来源时取本次互动的发起者。已在场的目标留在原位，待部署的目标使用来源落点。来源组离场，携带的标记交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
 | `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
 | `group.setActivated` | `groupRef, activated`。 |
