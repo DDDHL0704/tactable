@@ -355,6 +355,7 @@ public sealed class AttackPipelineTests
             Assert.Equal(new[] { "strike", "green", "guard" }, roll.Dice.Select(die => die.DieId));
             Assert.All(roll.Dice, die => Assert.InRange(die.Face, 0, 5));
             Assert.Null(roll.Seed);
+            Assert.Contains(rolled.Log, entry => entry.Text.Contains("攻击骰") && entry.Text.Contains("伤害"));
             Assert.Contains("focus", rolled.Figures.Single(figure => figure.Id == attacker).Conditions);
             Assert.Equal(new[] { RuleTiming.AttackDeclare, RuleTiming.AttackRoll }, stages);
             Assert.Equal("attack.reroll", rolled.Action.Choice!.Kind);
@@ -397,6 +398,10 @@ public sealed class AttackPipelineTests
         Assert.True(completed.Tally!.Hit);
         Assert.Equal(3, completed.Tally.NetDamage);
         Assert.Equal(2, completed.Modifiers.SurgeSpent);
+        Assert.Contains(completed.AttackDetails!, line => line.Contains("花费 2，剩余 0"));
+        Assert.Equal(2, completed.AttackDetails!.Count(line => line.StartsWith("花费 1 点涌动")));
+        Assert.Contains(completed.AttackDetails!, line => line.Contains("格挡") && line.Contains("结算 3 点伤害"));
+        Assert.Contains(current.Log, entry => entry.Text.Contains(completed.AttackDetails![^1]));
         Assert.True(current.Figures.Single(figure => figure.Id == defender).Defeated);
         Assert.Equal(0, current.Figures.Single(figure => figure.Id == attacker).Damage);
         Assert.DoesNotContain("focus", current.Figures.Single(figure => figure.Id == attacker).Conditions);
@@ -406,6 +411,7 @@ public sealed class AttackPipelineTests
 
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);
+        Assert.DoesNotContain(undone.Log, entry => !entry.Undone && entry.Text.Contains("主目标实际受到"));
         Assert.Equal(before.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)),
             undone.Figures.Select(figure => (figure.Id, figure.Damage, figure.Defeated, figure.X, figure.Y)));
         Assert.Contains("focus", undone.Figures.Single(figure => figure.Id == attacker).Conditions);
@@ -482,6 +488,8 @@ public sealed class AttackPipelineTests
         Assert.True(roll.Applied);
         Assert.False(roll.Tally!.Hit);
         Assert.Equal(0, roll.Tally.NetDamage);
+        Assert.Contains(roll.AttackDetails!, line => line.Contains(dodge ? "未命中（闪避成功）" : "未命中（精度 0"));
+        Assert.Equal("主目标实际受到 0 点伤害。", roll.AttackDetails![^1]);
         Assert.Equal(0, current.Figures.Single(figure => figure.Id == defender).Damage);
         Assert.Empty(current.Figures.Single(figure => figure.Id == defender).Conditions);
         Assert.Contains(current.Log, entry => entry.Text.Contains(dodge ? "闪避成功" : "精度 0"));
@@ -659,7 +667,9 @@ public sealed class AttackPipelineTests
         Assert.Contains(target.id, view.Action.Available.Single(item => item.Type == "attack").TargetIds!);
         view = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
         Assert.Equal(2, view.Tokens.Single(item => item.Id == target.id).Damage);
-        Assert.Equal(target.id, Assert.Single(view.Rolls).Target!.Id);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(target.id, roll.Target!.Id);
+        Assert.Equal("主目标实际受到 2 点伤害。", roll.AttackDetails![^1]);
         var projected = await hero.View(update => update.Seq == view.Seq, token);
         Assert.Empty(projected.Rolls);
         Assert.DoesNotContain(projected.Tokens, item => item.Id == target.id);
