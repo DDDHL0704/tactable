@@ -108,7 +108,9 @@ internal static class PackageEndpoints
         {
             Script = null,
             Tokens = scenario.Tokens.Where(token => token.Audience is null or "all")
-                .Select(token => token.FaceUp == false ? token with { DefId = null!, Ref = null } : token with { Ref = null }).ToArray()
+                .Select(token => token.FaceUp == false
+                    ? token with { DefId = null!, Ref = null, Attackable = default }
+                    : token with { Ref = null }).ToArray()
         }).ToArray()
     };
 

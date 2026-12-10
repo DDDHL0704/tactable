@@ -31,6 +31,33 @@ internal sealed partial class BoardActions
         return (null, door, state);
     }
 
+    private const string ObjectAttackerBlocked = "该阵营不能攻击此物件";
+
+    private static bool CanAttackObject(ObjectAttackRules? rules, string attackerSeat) =>
+        rules?.AttackerSeats?.Contains(attackerSeat) != false;
+
+    private (int Block, string[] Dice) ObjectDefense(BoardGeometry geometry, AttackTarget target)
+    {
+        var (token, door, state) = RequireObject(target, closedDoor: true);
+        var defense = (token?.AttackRules ?? state?.AttackRules)?.Defense;
+        if (defense is null)
+            return (0, []);
+
+        var block = defense.Block;
+        if (defense.AdjacentBlock is { } bonus)
+        {
+            var doorCells = door is null ? [] : DoorCells(board, door);
+            var guarded = board.Figures.Any(figure => figure.Owner == bonus.Seat && IsAttackFigure(figure)
+                && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
+                && (token is not null
+                    ? geometry.IsAdjacent(MeasureTarget.At(new(token.X, token.Y)), MeasureTarget.ForFigure(figure.Id))
+                    : doorCells.Any(cell => Occupies(figure, cell))));
+            if (guarded)
+                block += bonus.Block;
+        }
+        return (block, defense.Dice ?? []);
+    }
+
     private string AdjustObject()
     {
         var (token, door, state) = RequireObject(AttackTarget.Read(input));
@@ -76,12 +103,12 @@ internal sealed partial class BoardActions
             return new[] { new Cell(x, y), id[0] == 'v' ? new Cell(x - 1, y) : new Cell(x, y - 1) };
         }).Distinct().Where(cell => PackageValidation.IsPlayableCell(board.Map, cell.X, cell.Y)).ToArray();
 
+    private static bool Occupies(FigureView figure, Cell cell) => !figure.Defeated && figure.X is { } x && figure.Y is { } y
+        && cell.X >= x && cell.X - x < figure.W && cell.Y >= y && cell.Y - y < figure.H;
+
     private AttackMeasure MeasureDoor(BoardGeometry geometry, FigureView attacker, StoryDoor door, bool ranged)
     {
         var adjacent = DoorCells(board, door);
-
-        static bool Occupies(FigureView figure, Cell cell) => !figure.Defeated && figure.X is { } x && figure.Y is { } y
-            && cell.X >= x && cell.X - x < figure.W && cell.Y >= y && cell.Y - y < figure.H;
 
         // 和门共边时直接测门，避免按同格目标测出距离 0 且无视线。
         if (adjacent.Any(cell => Occupies(attacker, cell)))

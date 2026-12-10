@@ -57,12 +57,13 @@ internal static class StoryValidation
             CheckSkipCycles(book, flow);
         }
 
+        var dice = package.Dice.Select(die => die.Id).ToHashSet();
         var units = package.Units.ToDictionary(unit => unit.Id);
         var tokens = package.Tokens.Select(token => token.Id).ToHashSet();
         var conditions = package.Conditions.Select(condition => condition.Id).ToHashSet();
         var cards = package.Cards.Select(card => card.Id).ToHashSet();
         var validators = scenarios.ToDictionary(pair => pair.Key, pair =>
-            new ScriptValidation(pair.Value, maps[pair.Value.MapId], units, tokens, conditions, cards, books));
+            new ScriptValidation(pair.Value, maps[pair.Value.MapId], units, tokens, conditions, cards, books, dice));
         foreach (var validator in validators.Values)
             validator.Validate();
         foreach (var book in package.Storybooks)
@@ -113,7 +114,7 @@ internal static class StoryValidation
     internal static bool ValidReason(string? reason) => reason is null or "removed" or "destroyed" or "disarmed" or "claimed";
 
     private sealed class ScriptValidation(ScenarioDef scenario, MapDef map, Dictionary<string, UnitDef> units,
-        HashSet<string> tokenDefs, HashSet<string> conditionDefs, HashSet<string> cards, HashSet<string> books)
+        HashSet<string> tokenDefs, HashSet<string> conditionDefs, HashSet<string> cards, HashSet<string> books, HashSet<string> dice)
     {
         private readonly MissionScript script = scenario.Script!;
         private readonly HashSet<string> tokenRefs = [];
@@ -140,7 +141,7 @@ internal static class StoryValidation
                 Require(stage is { Map: not null } && !string.IsNullOrWhiteSpace(stage.Id)
                     && stage.Map.Id == stage.Id && stages.TryAdd(stage.Id, stage),
                     $"场景 {scenario.Id} 的 mapStages 阶段编号缺失、重复或与地图编号不同");
-                ValidateMap(stage!.Map!, $"场景 {scenario.Id} 的阶段地图 {stage.Id}");
+                ValidateMap(stage!.Map!, $"场景 {scenario.Id} 的阶段地图 {stage.Id}", dice);
             }
             foreach (var stage in stages.Values)
                 ValidateStage(stage);
@@ -240,9 +241,9 @@ internal static class StoryValidation
             var usedEdges = new HashSet<string>();
             Require((stage.Doors ?? []).All(door => door.EdgeIds is { Length: > 0 }
                 && door.EdgeIds.All(id => edges.ContainsKey(id) && usedEdges.Add(id))
-                && AttackableOptions.Valid(door.Attackable)
+                && AttackableOptions.Valid(door.Attackable, dice)
                 && (door.Attackable.ValueKind != JsonValueKind.Undefined
-                    || door.EdgeIds.Select(id => edges[id].Attackable?.Health).Distinct().Count() == 1)
+                    || door.EdgeIds.All(id => AttackableOptions.Same(edges[door.EdgeIds[0]].Attackable, edges[id].Attackable)))
                 && (door.Locked is not null || door.EdgeIds.Select(id => edges[id].Locked == true).Distinct().Count() == 1)
                 && (!edges.ContainsKey(door.Id) || door.EdgeIds.Contains(door.Id))),
                 $"场景 {scenario.Id} 的地图阶段 {stage.Id} 门边或攻击初值无效");
@@ -327,8 +328,8 @@ internal static class StoryValidation
                 && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
             "token.place" => Has(tokenDefs, action.DefId) && action.X is { } x && action.Y is { } y
                 && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y)) && IsAudience(action.Audience)
-                && AttackableOptions.Valid(action.Attackable),
-            "object.set" => ValidObjectTarget(action.Target, allowedStages) && AttackableOptions.Valid(action.Attackable)
+                && AttackableOptions.Valid(action.Attackable, dice),
+            "object.set" => ValidObjectTarget(action.Target, allowedStages) && AttackableOptions.Valid(action.Attackable, dice)
                 && (action.Locked is null || action.Target!.Kind == "door")
                 && (action.Locked is not null || action.Attackable.ValueKind != JsonValueKind.Undefined),
             "token.remove" or "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),

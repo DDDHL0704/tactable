@@ -17,6 +17,9 @@ public sealed class StoryDataTests
         using var http = app.CreateClient();
         var package = await StoryPackage(http);
         package["storybooks"]![0]!["sides"]!["p1"]!["emblem"] = "assets/guard.png";
+        package["scenarios"]![0]!["tokens"]![0]!["attackable"] = JsonNode.Parse("""
+            {"health":4,"attackerSeats":["p2"],"defense":{"block":1}}
+            """);
         using var imported = await Import(http, package);
         imported.EnsureSuccessStatusCode();
 
@@ -29,6 +32,7 @@ public sealed class StoryDataTests
         Assert.Equal(2, scenario["tokens"]!.AsArray().Count);
         Assert.Null(scenario["tokens"]?[0]?["ref"]);
         Assert.Null(scenario["tokens"]?[0]?["defId"]);
+        Assert.Null(scenario["tokens"]?[0]?["attackable"]);
         Assert.False((bool)scenario["tokens"]![0]!["faceUp"]!);
         Assert.NotEmpty(visible["maps"]!.AsArray());
         Assert.EndsWith(".png", (string?)book["sides"]?["p1"]?["emblem"]);
@@ -47,6 +51,7 @@ public sealed class StoryDataTests
         Assert.Equal("choose", (string?)exportedPackage["storybooks"]?[0]?["flow"]?["start"]);
         Assert.Equal("密令：清点补给箱", (string?)exportedPackage["scenarios"]?[0]?["script"]?["events"]?[0]?["story"]?["text"]);
         Assert.Equal("crate", (string?)exportedPackage["scenarios"]?[0]?["tokens"]?[0]?["ref"]);
+        Assert.Equal(1, (int?)exportedPackage["scenarios"]?[0]?["tokens"]?[0]?["attackable"]?["defense"]?["block"]);
         Assert.NotNull(archive.GetEntry((string)exportedPackage["storybooks"]![0]!["sides"]!["p1"]!["emblem"]!));
 
         using var form = new MultipartFormDataContent();
