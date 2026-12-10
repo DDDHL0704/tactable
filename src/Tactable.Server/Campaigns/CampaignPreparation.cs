@@ -216,7 +216,7 @@ internal static class PreparationRules
 
     // 旧存档可能已经提前发牌。先暂停这轮，队列清空后继续用同一轮。
     public static PreparationRound? VisibleRound(Campaign campaign) =>
-        campaign.Story?.HasPriorityForcedMissions == true ? null : campaign.Preparation?.Round;
+        campaign.Story is { Forced.Length: > 0 } ? null : campaign.Preparation?.Round;
 
     public static Campaign StartRound(Campaign campaign, string[] tiers)
     {
@@ -304,7 +304,9 @@ internal static class PreparationRules
         round.Trades.Add(trade);
         Note(campaign, seat, $"购买「{ContentName.Display(definition.Name, definition.NameZh)}」", card,
             transaction: Ledger("buy", trade, charge));
-        return campaign with { Sides = sides, OwnedCards = [.. campaign.OwnedCards, card] };
+        var updated = campaign with { Sides = sides, OwnedCards = [.. campaign.OwnedCards, card] };
+        return definition.Preparation?.AgendaKind is "sideMission" or "forcedMission"
+            ? ResolveAgenda(updated, seat, new(request.Version, card.Id)) : updated;
     }
 
     public static Campaign Sell(Campaign campaign, string seat, SellPreparation request)
@@ -341,12 +343,19 @@ internal static class PreparationRules
     public static Campaign Undo(Campaign campaign, string seat)
     {
         var prep = campaign.Preparation!;
-        var round = ActiveRound(campaign, seat);
+        var round = prep.Round;
+        if (round?.CurrentSeat != seat)
+            throw Conflict("当前还未轮到本方整备，或本方已完成整备");
         var index = round.Trades.FindLastIndex(trade => trade.Card.Seat == seat);
         if (index < 0)
             throw Conflict("本方没有可撤销的买卖");
         var trade = round.Trades[index];
         var card = trade.Card;
+        // 强制任务可在开房前撤销购买。任务结算后保留交易记录，继续整备时不能退回已用掉的牌款。
+        if (campaign.Story!.Forced.FirstOrDefault() is { } forced && forced.AgendaCardId != card.Id)
+            throw Conflict("请先完成强制任务");
+        if (trade.Bought && trade.Resource == "influence" && !campaign.OwnedCards.Any(item => item.Id == card.Id))
+            throw Conflict("这张议程已处理，不能撤销购买");
         var sides = AddBalance(campaign, campaign.Sides, seat, trade.Resource, trade.PayingHero, -trade.Delta, checkFunds: !trade.Bought);
         round.Trades.RemoveAt(index);
         if (trade.RemovedFromShop)

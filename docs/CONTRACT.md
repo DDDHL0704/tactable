@@ -1154,7 +1154,7 @@ type OwnedCard = {
 - 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
 - 轮到 `p1` 时，议程候选进入该席的 `story.choice`，类别为 `campaign.agenda`。每个 `agenda:<cardDefId>` 选项买一张牌，同一候选只能买一次，按余额可买候选中的任意张。完成选项为 `finish`，未购牌洗回。英雄方只收到等待座位，议程候选、选项数和秘密牌流水仅向本人返回。双方都完成后照第 11 节开启下一任务。
 - `preparation.log` 保留交易流水。买、卖和撤销的 `transaction` 含 `kind, cardDefId, ownedCardId, resource, heroId, delta`。其中 `heroId` 是付款英雄，`delta` 是该笔记入余额的有符号增量。修正条目在本席日志中带 `reason`。
-- 任务型议程买下时公开，`p1` 可按牌面确认。支线进入可打候选，强制任务排入队列，成为必须先打的下一关，沿用上一场已结算任务的威胁等级。补入原节点的支线和强制任务都在结算后恢复原选关。已在原节点配置的支线按该节点的登记和结算规则处理。存档的 `story.agendaSideMissionIds?` 列出 `story.next` 中额外加入、由 `p2` 开房的支线。已确认且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。由玩家按牌面时机确认任务。开对应房间时服务器在开局批次发 `mission.start`，把 `mission.id`、`agenda.ownedCardId`、`agenda.cardDefId` 交给效果执行器。用任务或故事书来源的效果读取这些值。任务型议程无需确认也可完成整备。规则出处见《规则参考手册》第 4、17–18 页。
+- 任务型议程买下时公开并登记。议程支线留到支线选关节点，由 `p2` 和普通支线一起选择。选中便按该节点的结果推进，未选继续保留。强制任务成为必须先打的下一关，沿用上一场已结算任务的威胁等级。买入强制任务暂停当前整备，任务结算后用原候选和进度继续。存档的 `story.agendaSideMissionIds?` 列出本次可选的议程支线，已登记且对当前座位可见的持有实例列在 `story.resolvedAgendaCardIds?`。开对应房间时服务器在开局批次发 `mission.start`，把 `mission.id`、`agenda.ownedCardId`、`agenda.cardDefId` 交给效果执行器。用任务或故事书来源的效果读取这些值。依据《规则参考手册》第 4、17–19 页。
 
 #### 整备接口
 
@@ -1165,9 +1165,9 @@ type OwnedCard = {
 | `POST /setup` | `{version, commanderDeckId, agendaSetIds, choiceId?}` | `p1` 开第一关前一次性选组并发放。书未配置议程时用空数组。 `choiceId` 取自 `campaign.agendaSetup`。 |
 | `POST /buy` | `{version, cardDefId, heroId?}` | 核对可购候选或已选职业组中的未购卡、付费人和余额。英雄职业牌给对应英雄，商店物品由英雄方指定接收英雄。扣款并按牌种登记持有。 |
 | `POST /sell` | `{version, ownedCardId}` | 英雄方须在本轮首次购买物品前出售已有的可售物品。开始买物品后，出售返回 HTTP 409。撤销本轮全部物品购买可恢复出售。价值为原价一半向上取整至指定倍数。基础战役为 25 的倍数，可售无标价物品得 50。售出移出本战役并增加团队信用点。 |
-| `POST /undo` | `{version}` | 本方点完成前，依次撤销本方最后一笔买卖。以反向增量恢复本方余额、持有卡和候选。撤销议程购买时同时撤销该牌本轮加入的支线候选或强制任务。 |
+| `POST /undo` | `{version}` | 本方点完成前，依次撤销本方最后一笔买卖。以反向增量恢复本方余额、持有卡和候选。撤销议程购买时同时撤销该牌本轮加入的任务。强制任务仍未开房时可撤销其购买。结算后这笔交易不能撤销。 |
 | `POST /finish` | `{version}` | 当前座位确认本方完成，由服务器洗回本方未购牌。两方均完成后解除选关限制。 |
-| `POST /resolve-agenda` | `{version, ownedCardId}` | `p1` 按公开任务型议程的牌面确认任务，服务器把对应的任务加入流程。同一张牌只确认一次。 |
+| `POST /resolve-agenda` | `{version, ownedCardId}` | `p1` 可为旧存档或手动补登的任务型议程登记任务。购买时已经自动登记。同一张牌只确认一次。 |
 | `POST /adjust` | `{version, reason, values?: {resource, heroId?, value}[], addCards?: {cardDefId, heroId?}[], removeCardIds?: string[]}` | 两方可随时修正自己的余额和持有卡。添加时校验卡定义与归属，来源记为 `manual`。一笔事务写入及记日志。理由只向本席显示。 |
 
 议程整备待选使用 `POST /api/campaigns/{id}/story/choice`，提交 `{version, choiceId, optionId}`，返回本席的最新存档。买入和完成都复用整备接口的校验。任务选择仍按第 11 节返回房间。
@@ -1178,7 +1178,7 @@ type OwnedCard = {
 
 - 拥有的职业牌、装备、奖励、公开议程和已启用的任务公开。未翻牌库、议程候选、未打出的秘密议程按《规则参考手册》第 4、13–14 页过滤。对另一方和观战者省略秘密牌条目及其交易明细。保存的牌和历史按同一规则投影，包括存档详情、任务前后快照、奖励预填、冲突响应和日志。双方仍可看到公开的总余额。普通内容目录可以显示卡定义，抽取和持有状态由存档和房间按座位提供。
 - 每次开启任务用存档持有牌初始化桌面。英雄职业牌、装备和可摆放的奖励进该英雄的公开场上区（`id: "p2-hero-" + heroId`），团队牌进英雄方公开区。指挥官方职业牌、公开奖励及持续议程进己方公开区，秘密议程进 `visibility: "owner"` 的己方手牌。已启用的任务型议程随任务候选显示。与部署选择相关的奖励仅供选用。依据《入门规则书》第 10–11、13–14 页、《规则参考手册》第 4、13、18 页。
-- 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。桌面与跨关状态同批写入并按可见性记日志。普通卡区操作只改当局，持有的秘密议程要进公开区时使用上述揭示操作。公开议程时记「公开议程」和牌名，移出时记「移除议程」和牌名。撤销移出会恢复桌面和持有记录，已公开的议程保持公开。强制任务牌在对应任务结算后移出，持续和支线任务牌按牌面由玩家处理。已确认的任务随流程保留，撤销本轮购买时才一并撤销任务登记。其他卡的桌面操作沿用原接口和结算。
+- 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。桌面与跨关状态同批写入并按可见性记日志。普通卡区操作只改当局，持有的秘密议程要进公开区时使用上述揭示操作。公开议程时记「公开议程」和牌名，移出时记「移除议程」和牌名。撤销移出会恢复桌面和持有记录，已公开的议程保持公开。任务型议程在对应任务结算后移出，放弃房间时保留。持续议程按牌面由玩家处理。其他卡的桌面操作沿用原接口和结算。
 
 #### 补给箱和补给牌
 
@@ -1211,7 +1211,7 @@ type StorySideDeck = {
 - 开局设置完成后，`p2` 调用 `POST /api/campaigns/{id}/preparation/side-deck`，提交 `{version, chosenCardDefIds}`。服务器校验选了恰好 `chooseCount` 张不同的绿牌，不能重复同一个 `allyKey`。成功时一笔写入并返回按座位投影的存档。更新过的版本返回 409 和最新存档。已建堆时也返回 409。开局设置已完成且牌堆未建好时，开第一关返回 409「等英雄方挑支线」。
 - `preparation.sideDeck` 返回 `{built, revealed: {cardDefId, missionId}[], remaining, needsChoice, chooseOptions?}`。双方看到相同的翻开区和剩余张数。未翻牌的内容和顺序保存在服务器。需要手选且未建好时，`chooseOptions` 只给 `p2`，元素是 `{cardDefId, missionId, allyKey?}`。
 - 首次结算 `flow.start` 的任务时翻 `drawAfterFirst` 张。之后每结算一场已翻开牌对应的支线，无论胜负都移出该牌并翻 `drawAfterSide` 张。牌堆不足时翻完剩牌。更新和结算同一笔写入，放弃任务、奖励预填和重复结算都不会抽牌。双方的整备日志记「翻开支线」和牌名，优先使用中文名。
-- 在支线选关节点，取已翻开牌和已确认议程支线对应的任务，与本节点的 `missionIds` 取交集，再去掉已结算的任务。由 `p2` 开房或跳过。节点内符合条件的议程支线同时列入 `story.next` 和 `story.agendaSideMissionIds`，按节点推进流程。其他节点的议程追加规则沿用上节。启用牌堆的存档调用 `PUT /api/campaigns/{id}/story/side-choices` 会返回 409「支线候选由支线牌堆决定，无需登记」。
+- 在支线选关节点，先取已翻开牌与本节点 `missionIds` 的交集，再加已登记的议程支线，并去掉已结算的任务。由 `p2` 开房或跳过。议程支线同时列入 `story.next` 和 `story.agendaSideMissionIds`，按该节点推进流程。结算议程支线不补抽支线牌。启用牌堆的存档调用 `PUT /api/campaigns/{id}/story/side-choices` 会返回 409「支线候选由支线牌堆决定，无需登记」。
 
 依据《规则参考手册》第 17 页。基础书的 `chooseCount`、`randomCount`、`drawAfterFirst`、`drawAfterSide` 依次为 4、4、2、1。
 

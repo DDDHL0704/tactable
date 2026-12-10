@@ -168,7 +168,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw PreparationRules.Conflict("支线候选由支线牌堆决定，无需登记");
         if (campaign.Story is not { CanRegisterSideChoices: true } story)
             throw new CampaignException(StatusCodes.Status409Conflict, "当前没有可登记的支线任务");
-        var (eligible, _) = (story with { SideChoices = null }).FlowAvailable(campaign.Tasks);
+        var (eligible, _) = (story with { SideChoices = null, AgendaSides = [] }).FlowAvailable(campaign.Tasks);
         if (request.MissionIds is null || request.MissionIds.Any(string.IsNullOrWhiteSpace))
             throw new CampaignException(StatusCodes.Status400BadRequest, "含有当前不可选的支线任务");
         // 空请求清掉筛选。非空请求即使没有交集，也保留已登记的空候选。
@@ -221,7 +221,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw new CampaignException(StatusCodes.Status400BadRequest, "内容包与战役存档不一致");
         if (campaign.Story is { } story)
         {
-            var (next, chooseBy) = story.Available(campaign.Tasks, campaign.Preparation?.SideDeck);
+            var (next, chooseBy) = story.FlowAvailable(campaign.Tasks, campaign.Preparation?.SideDeck);
             if (!next.Contains(request.MissionId))
                 throw new CampaignException(StatusCodes.Status409Conflict, "当前流程不能开启这个任务");
             if (story.IsAgendaSide(request.MissionId))
@@ -240,7 +240,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         var story = campaign.Story is { } current ? current with
         {
             ActiveMissionId = room.MissionId,
-            ActiveAgendaSide = current.IsAgendaSide(room.MissionId)
+            ActiveAgendaSide = false
         } : null;
         return Save(transaction, campaign with { ActiveRoomId = room.RoomId, Story = story, UpdatedAt = room.UpdatedAt });
     }
@@ -334,10 +334,11 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             round = currentStory.DeferredPreparation;
             if (resolution.StepId is not null && resolution.NextStepId is not null && resolution.CampaignWinner is null)
                 round = currentStory.Step?.PreparationAfter;
-            if (round is null && currentStory.HasPriorityForcedMissions && preparation.Round is { } existingRound)
-                round = new(existingRound.ShopOffers.Select(offer => offer.Tier).ToArray());
-            if (currentStory.Forced.FirstOrDefault()?.AgendaCardId is { } used)
+            if (currentStory.AgendaCardForMission(room.MissionId!) is { } used)
+            {
+                preparation.ResolvedAgendaCards.Remove(used);
                 campaign = campaign with { OwnedCards = campaign.OwnedCards.Where(card => card.Id != used).ToArray() };
+            }
             campaign = campaign with
             {
                 Preparation = preparation with
