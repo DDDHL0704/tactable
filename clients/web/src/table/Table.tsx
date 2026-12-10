@@ -1472,8 +1472,16 @@ function ActivationStatus({
   onInteract: (f: Figure) => void;
 }) {
   const act = view.activation!;
-  const group = view.groups.find((g) => g.id === act.groupId);
+  // 替换激活（#199）：标记记在原组上，行动的是替代组；状态条写替代组，后面注明代谁。
+  const group = view.groups.find((g) => g.id === (act.actingGroupId ?? act.groupId));
   const unit = group && units.get(group.unitDefId);
+  const standIn = act.actingGroupId ? view.groups.find((g) => g.id === act.groupId) : undefined;
+  const standInName = standIn && `代${units.get(standIn.unitDefId) ? zhName(units.get(standIn.unitDefId)!) : standIn.label}`;
+  // 名字后面的补充（代谁、第几个）合在一对括号里。
+  const paren = (parts: (string | false | undefined | null)[]) => {
+    const text = parts.filter(Boolean).join("，");
+    return text && `（${text}）`;
+  };
   const mine = view.you === act.seat;
   const setActions = (n: number) => void run({ type: "activation.setActions", actionsLeft: n });
   // 按棋子记行动：写出正在行动的是组里第几个；组里还有没行动的就给“换下一个”。
@@ -1490,7 +1498,7 @@ function ActivationStatus({
       <span className={`hud-active ${act.seat}`}>
         {mine ? "" : "对方："}
         {groupName}
-        {done > 0 && `（${done}/${total} 已激活）`}
+        {paren([standInName, done > 0 && `${done}/${total} 已激活`])}
         {mine && nexts.length > 0 ? "，选下一枚" : !mine && "，正在选下一枚"}
         {mine &&
           nexts.map((f) => (
@@ -1560,7 +1568,8 @@ function ActivationStatus({
     <span className={`hud-active ${act.seat}`}>
       {mine ? "" : "对方："}
       {current ? figureName(current, units) : groupName}
-      {current && total > 1 && `（第 ${done + 1}/${total} 个）`}
+      {paren([standInName, current && total > 1 && `第 ${done + 1}/${total} 个`])}
+      {current?.flags.incapacitated && <span className="face-tag">失去行动能力</span>}
       <span className="act-left">剩 {actionsLeft} 行动</span>
       {/* 移动点和这次激活已用的疲劳换点（A 包）：有才显示。 */}
       {(view.action?.movementPoints ?? 0) > 0 && (
@@ -1749,6 +1758,20 @@ function UnitStats({ unit, pkg, health = true, hp }: { unit: UnitDef; pkg: Conte
  * 一条横排：座位名和费用，部署组卡，场上和英雄的公开牌，手牌（对手的只见牌背和张数），牌库和弃牌堆。
  * 放不下时横着滚，鼠标滚轮也能横滚。加部署组的单位列表浮在这一条上方。
  */
+/**
+ * 棋子身上要写出来的状态，按轻重排：退出任务、撤离（#217）就只写这一个；失去行动能力（#192）和负伤可以同时有。
+ * 组卡上地方窄，失去行动能力写成“失能”，悬停看全称。
+ */
+function stateTags(f: Figure | undefined, narrow = false): { text: string; title?: string }[] {
+  if (!f) return [];
+  if (f.flags.withdrawn) return [{ text: "已退出" }];
+  if (f.evacuated) return [{ text: f.evacuatedRound ? `第 ${f.evacuatedRound} 轮撤离` : "已撤离" }];
+  return [
+    f.flags.incapacitated && (narrow ? { text: "失能", title: "失去行动能力" } : { text: "失去行动能力" }),
+    f.flags.wounded && { text: "负伤" },
+  ].filter((t): t is { text: string; title?: string } => Boolean(t));
+}
+
 function SeatPanel(p: {
   side: "near" | "far";
   view: TableView;
@@ -1763,6 +1786,12 @@ function SeatPanel(p: {
   const { view, pkg, seat } = p;
   const info = view.seats[seat];
   const groups = view.groups.filter((g) => g.owner === seat);
+  // 已撤离（#217）：撤走的棋子不再留在组卡上（不能再拖上地图），列在这一方末尾的“已撤离”区；整组都撤走的组不再占组卡。
+  const figureOf = (id: string) => view.figures.find((f) => f.id === id);
+  const cards = groups.filter((g) => !g.figureIds.length || !g.figureIds.every((id) => figureOf(id)?.evacuated));
+  const escaped = groups
+    .map((g) => ({ g, figures: g.figureIds.map(figureOf).filter((f): f is Figure => Boolean(f?.evacuated)) }))
+    .filter((e) => e.figures.length > 0);
   const mine = view.you === seat;
   const [picking, setPicking] = useState(false);
   const [planning, setPlanning] = useState(false);
@@ -1806,12 +1835,30 @@ function SeatPanel(p: {
           )}
           {view.mode !== "campaign" && <SeatTrackers view={view} seat={seat} run={p.run} />}
         </div>
-        {groups.length > 0 && (
+        {cards.length > 0 && (
           <ul className="unit-cards">
-            {groups.map((g) => (
+            {cards.map((g) => (
               <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />
             ))}
           </ul>
+        )}
+        {escaped.length > 0 && (
+          <div className="escaped-area">
+            <span className="escaped-head">已撤离</span>
+            {escaped.map(({ g, figures }) => {
+              const unit = p.units.get(g.unitDefId);
+              const whole = figures.length === g.figureIds.length;
+              const rounds = [...new Set(figures.flatMap((f) => (f.evacuatedRound ? [f.evacuatedRound] : [])))];
+              return (
+                <span key={g.id} className={`escaped-item ${g.owner}`}>
+                  {unit ? zhName(unit) : g.label}
+                  {/* 只撤走了组里几枚时写编号，整组撤走时写枚数。 */}
+                  {whole ? figures.length > 1 && ` ×${figures.length}` : ` ${figures.map((f) => figureNo(f, unit)).join("、")}`}
+                  {rounds.length > 0 && <small>第 {rounds.join("、")} 轮</small>}
+                </span>
+              );
+            })}
+          </div>
         )}
         <CardArea view={view} pkg={pkg} seat={seat} run={p.run} onAgenda={p.onAgenda} />
       </div>
@@ -1865,13 +1912,13 @@ function UnitCard(p: {
   const { group: g, unit, view } = p;
   const tokens = tokensOf(g);
   const used = usedOf(g);
-  const activating = view.activation?.groupId === g.id;
+  // 替换激活（#199）：原组和替代组都亮；逐枚行动的标记画在替代组的棋子上。
+  const activating = view.activation?.groupId === g.id || view.activation?.actingGroupId === g.id;
   // 开始、结束激活都在状态条上（“现在”栏），组卡上不再放按钮。
   // 补偿后的生命上限按棋子发；一组的棋子上限相同，取第一个。
   const first = view.figures.find((f) => f.id === g.figureIds[0]);
   // 英雄一组只有一个棋子：负伤后卡上的数值换成负伤面，退出后整张卡变暗。
   const face = faceOf(unit, first);
-  const wounded = Boolean(first?.flags.wounded);
   const withdrawn = Boolean(first?.flags.withdrawn);
   // 按棋子记行动时：正在行动的、这次已行动完的棋子各有标记；还没轮到的，自己点一下就换它行动。
   const act = activating && perFigure(view.activation) ? view.activation! : null;
@@ -1883,7 +1930,13 @@ function UnitCard(p: {
       <div className="unit-body">
         <div className="unit-title">
           <strong title={origName(unit)}>{unit ? zhName(unit) : g.label}</strong>
-          {(wounded || withdrawn) && <span className="face-tag">{withdrawn ? "已退出" : "负伤"}</span>}
+          {/* 一组一枚（英雄）时状态写在名字旁边；多枚的组看各枚的编号。 */}
+          {g.figureIds.length === 1 &&
+            stateTags(first, true).map((t) => (
+              <span key={t.text} className="face-tag" title={t.title}>
+                {t.text}
+              </span>
+            ))}
           {unit && unit.cost > 0 && (
             <span className="unit-cost" title="部署费用">
               {unit.cost} 点
@@ -1914,7 +1967,7 @@ function UnitCard(p: {
         <div className="chips">
           {g.figureIds.map((id) => {
             const f = p.view.figures.find((x) => x.id === id);
-            if (!f) return null;
+            if (!f || f.evacuated) return null;
             const max = maxHealth(f, unit);
             const ratio = max > 0 ? Math.max(0, max - f.damage) / max : 1;
             const cls = [
@@ -1923,6 +1976,7 @@ function UnitCard(p: {
               f.x === null && !f.defeated && "reserve",
               f.flags.wounded && "wounded",
               f.flags.withdrawn && "withdrawn",
+              f.flags.incapacitated && "incapacitated",
               p.selectedId === id && "selected",
               act?.figureId === id && "acting",
               act?.doneFigureIds?.includes(id) && "acted",
@@ -1944,6 +1998,7 @@ function UnitCard(p: {
                   act?.doneFigureIds?.includes(id) && "这次已行动",
                   p.mine && waiting.has(id) && "点一下换它行动",
                   unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
+                  f.flags.incapacitated && "失去行动能力",
                   f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署",
                 ]
                   .filter(Boolean)
@@ -2309,7 +2364,11 @@ function Inspector(p: {
         <header>
           <strong title={origName(unit)}>
             {unit ? zhName(unit) : "?"} <span className="muted">{figureNo(figure, unit)}</span>
-            {(wounded || withdrawn) && <span className="face-tag">{withdrawn ? "已退出" : "负伤"}</span>}
+            {stateTags(figure).map((t) => (
+              <span key={t.text} className="face-tag">
+                {t.text}
+              </span>
+            ))}
           </strong>
           <button className="close" onClick={p.onClose} title="关闭">
             ×

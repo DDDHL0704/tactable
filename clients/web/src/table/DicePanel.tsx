@@ -422,6 +422,8 @@ function RollCard(p: {
       {r.kind === "attack" && !r.automatic && <RollHints roll={r} view={p.view} pkg={p.pkg} units={units} seated={p.seated} run={p.run} />}
       {pools.map((pool) => {
         const list = r.dice.map((d, i) => [d, i] as const).filter(([d]) => d.pool === pool);
+        // 固定检定不掷骰，没有骰子这一排。
+        if (pool === "test" && !list.length && r.test?.automaticSuccesses !== undefined) return null;
         return (
           <div key={pool} className={`roll-pool ${pool}`}>
             {(pool === "attack" || pool === "defense") && <span className="pool-name">{pool === "attack" ? "攻击骰" : "防御骰"}</span>}
@@ -594,15 +596,24 @@ function RollHints(p: { roll: Roll; view: TableView; pkg: ContentPackage; units:
  * 没过时服务器把这次的成功留给下次对同一目标的同一项检定。
  */
 function TestResult({ test: t }: { test: RollTest }) {
-  // 扣分只扣这次掷出的，最低到零；上次留下的照常加（服务器同样这么算）。
+  // 这次的有效成功 = 掷出的 + 固定的 - 扣分，最低到零；上次留下的另外加（契约第 8 节，服务器同样这么算）。
   const penalty = t.penalty ?? 0;
-  const carried = t.total - Math.max(0, t.rolled - penalty);
+  const fixed = t.automaticSuccesses;
+  const own = t.rolled + (fixed ?? 0);
+  const carried = t.total - Math.max(0, own - penalty);
   const notes = [penalty > 0 && `扣 ${penalty}`, carried > 0 && `加上次留下的 ${carried}`].filter(Boolean);
+  const why = [
+    fixed !== undefined && "没有这项属性的骰子，不掷骰，按固定成功数算",
+    penalty > 0 && "发起的棋子附近有剧本指定的棋子，这次的成功要扣掉一些",
+  ].filter(Boolean);
   return (
     <>
       <div className="tally">
-        <span className="stat s-surge" title={penalty > 0 ? "发起的棋子附近有剧本指定的棋子，这次掷出的成功要扣掉一些" : undefined}>
-          {sym.surge}成功<b>{t.rolled}</b>
+        <span className="stat s-surge" title={why.join("；") || undefined}>
+          {/* 固定检定（#213）：固定 0 个也照样写出来。 */}
+          {sym.surge}
+          {fixed !== undefined && t.rolled === 0 ? "固定成功" : "成功"}
+          <b>{own}</b>
           {notes.length > 0 && <small>（{notes.join("，")}，共 {t.total}）</small>}
         </span>
         <span className="stat">

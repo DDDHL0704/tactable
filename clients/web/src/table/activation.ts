@@ -57,7 +57,8 @@ export const perFigure = (a: Activation | null | undefined): a is Activation => 
 export function nextFigures(view: TableView): Figure[] {
   const a = view.activation;
   if (!perFigure(a)) return [];
-  const group = view.groups.find((g) => g.id === a.groupId);
+  // 替换激活（#199）：行动的棋子出自替代组。
+  const group = view.groups.find((g) => g.id === (a.actingGroupId ?? a.groupId));
   // 有待选时 available 是空的，这时照旧推算，免得“第几个”跳动。
   if (view.action && !view.action.choice) {
     const ids = new Set(option(view, "activation.figure")?.targetIds ?? []);
