@@ -297,7 +297,8 @@ internal sealed partial class BoardActions
             return [];
         var attack = CurrentAttackDefinition(attacker);
         var geometry = TableGeometry.For(board, room.Package, attacker);
-        return AvailableAttackTargets(geometry, attacker, attack, CurrentAttack.Position!.Target)
+        return AvailableAttackTargets(geometry, attacker, attack, CurrentAttack.Position!.Target,
+                figuresOnly: CurrentAttack.AttackOverride?.Unarmed == true)
             .Where(candidate => candidate.Positions.Length > 0);
     }
 

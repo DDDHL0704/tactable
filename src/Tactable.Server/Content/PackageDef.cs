@@ -258,6 +258,9 @@ public sealed record ScenarioDef(
 
 public sealed record ScenarioAttackOverride(string UnitDefId, AttackDef Attack)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Unarmed { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Seat { get; init; }
 

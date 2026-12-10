@@ -33,6 +33,7 @@ internal sealed partial class BoardActions
     private ScenarioAttackOverride? ScenarioAttack(FigureView attacker) =>
         AttackScenario?.AttackOverrides?
             .LastOrDefault(rule => rule.UnitDefId == attacker.UnitDefId
+                && (!rule.Unarmed || FigureDamage.IsHero(room, board, attacker))
                 && (rule.Seat is null || rule.Seat == attacker.Owner)
                 && (rule.Tracker is null || board.Trackers.Any(tracker => tracker.Id == rule.Tracker.Id
                     && tracker.Owner is null && tracker.Value == rule.Tracker.Value)));
@@ -40,19 +41,25 @@ internal sealed partial class BoardActions
     private AttackDef CurrentAttackDefinition(FigureView attacker) =>
         CurrentAttack.AttackOverride?.Attack ?? AttackFace(attacker).Attack;
 
+    internal string AttackLabel(FigureView attacker) => ScenarioAttack(attacker)?.Unarmed == true ? "徒手攻击" : "攻击";
+
     internal string[] AttackTargetIds(FigureView attacker, AttackTarget? required = null)
     {
         if (!IsAttackFigure(attacker))
             return [];
         var geometry = TableGeometry.For(board, room.Package, attacker);
-        var attack = ScenarioAttack(attacker)?.Attack ?? AttackFace(attacker).Attack;
-        return AvailableAttackTargets(geometry, attacker, attack)
+        var profile = ScenarioAttack(attacker);
+        var attack = profile?.Attack ?? AttackFace(attacker).Attack;
+        return AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true)
             .Where(candidate => candidate.Positions.Length > 0 && (required is null || candidate.Target == required))
             .Select(candidate => candidate.Target.Id).ToArray();
     }
 
-    private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target)
+    private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target,
+        bool figuresOnly = false)
     {
+        if (figuresOnly && target.Kind != "figure")
+            return new(target, string.Empty, [], "徒手攻击只能指定敌对棋子");
         var candidate = AssessGeometry(geometry, attacker, attack, target);
         return candidate.Positions.Length > 0 && EffectRuntime.BlocksAttackTarget(room, board, geometry, attacker, attack.Type, candidate)
             ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
@@ -109,12 +116,15 @@ internal sealed partial class BoardActions
     }
 
     private IEnumerable<AttackCandidate> AvailableAttackTargets(BoardGeometry geometry, FigureView attacker,
-        AttackDef attack, AttackTarget? excluded = null)
+        AttackDef attack, AttackTarget? excluded = null, bool figuresOnly = false)
     {
         foreach (var figure in board.Figures)
             if (figure.Owner != attacker.Owner && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
                 yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id));
+
+        if (figuresOnly)
+            yield break;
 
         foreach (var token in board.Tokens)
             if (token.Health.HasValue && (excluded?.Kind != "token" || token.Id != excluded.Id)

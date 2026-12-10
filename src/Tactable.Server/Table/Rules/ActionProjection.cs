@@ -86,7 +86,8 @@ internal static class ActionProjection
                 : cells.Length == 0 ? "没有可达格" : null), cells: cells),
             Option("action.strainMove", "支付疲劳换移动点",
                 actorReason ?? ActionEngine.StrainMoveReason(room, board, figure!)),
-            Option("attack", "攻击", attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks),
+            Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),
+                attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks),
             Option("interact", "互动", interactReason ?? (interactions.Length == 0 ? "没有合法目标" : null), interactions),
             Option("rest", "休息", ActionReason("rest") ??
                 (ActionEngine.Endurance(room, board, figure!) is null ? "只有英雄可以休息" : null)),
