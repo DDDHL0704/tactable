@@ -107,6 +107,16 @@ internal sealed partial class EffectValidation
             ValidateCondition(expression, $"{label}的 conditions", 0);
 
         var effectTimings = effect.Timing ?? [];
+        if (effectTimings.Contains(RuleTiming.AttackTargetCheck))
+        {
+            Require(OnlyAt(effectTimings, RuleTiming.AttackTargetCheck) && effect is
+                {
+                    Mode: "passive", Source.Kind: "unit" or "condition", Fallback: null,
+                    Cost: null, Limits: null, Duration: null, Choices: null, Target: null,
+                    Operations: [{ Type: "blockAttackTarget", Arguments: null or { Count: 0 } }]
+                }, $"{label}的 attack.targetCheck 只接受单位或状态的被动 blockAttackTarget");
+            return;
+        }
         var scope = new OperationScope(effect.Target, manual,
             effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
             OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle),
