@@ -17,6 +17,14 @@ internal static partial class EffectRuntime
         var package = rules.Room.Package;
         var window = ReadWindow(rules, trigger);
         var figures = board.Figures.Where(InPlay).ToLookup(figure => figure.UnitDefId);
+        var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
+            || trigger.Timing == RuleTiming.DefenseResolve;
+        var values = window.Values!;
+        var attackerId = Text(values.GetValueOrDefault("attack.attacker"));
+        var targetId = Text(values.GetValueOrDefault("attack.target"));
+        var targetKind = Text(values.GetValueOrDefault("attack.targetKind"));
+        var participants = attackWindow ? board.Figures.Where(figure => figure.Id == attackerId
+            || (targetKind is null or "figure" && figure.Id == targetId)).ToArray() : [];
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
                 trigger.Timing == RuleTiming.CardDraw && zone.Kind == "hand"))
             .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null &&
@@ -32,12 +40,34 @@ internal static partial class EffectRuntime
                 effect.Mode == "activated" && window.EffectId is null && !offerActivated && effect.Fallback != "manual")
                 continue;
 
+            var manual = effect.Fallback == "manual";
             foreach (var source in Sources(effect))
-                if ((window.EffectId is not { } id || id == effect.Id || id == source.Id)
-                    && (effect.Mode != "activated" || source.Seat == window.Seat)
-                    && (effect.Mode != "activated" || window.FigureId is null || source.FigureId is null
-                        || source.FigureId == window.FigureId))
-                    yield return source;
+            {
+                if (window.EffectId is { } id && id != effect.Id && id != source.Id)
+                    continue;
+                if (manual && attackWindow)
+                {
+                    if (!MatchesManualAttackSource(source))
+                        continue;
+                }
+                else if (effect.Mode == "activated" && (source.Seat != window.Seat
+                    || window.FigureId is not null && source.FigureId is not null && source.FigureId != window.FigureId))
+                    continue;
+                yield return source;
+            }
+
+            bool MatchesManualAttackSource(ActiveEffect source)
+            {
+                if (source.Scope == RuleHookScope.Mission)
+                    return true;
+                if (effect.Source.AttackScope is { } scope)
+                    return new EffectExecution(rules, new(source, trigger, window))
+                        .MatchesAttackScope(scope, participants);
+                // 单位来源按参战实例匹配。同一部署组的其他棋子不会各提示一次。
+                return source.FigureId is { } figureId
+                    ? participants.Any(figure => figure.Id == figureId)
+                    : participants.Any(figure => figure.Owner == source.Seat);
+            }
 
             IEnumerable<ActiveEffect> Sources(EffectDef definition)
             {
@@ -45,7 +75,9 @@ internal static partial class EffectRuntime
                 switch (source.Kind)
                 {
                     case "unit":
-                        foreach (var figure in figures[source.Ref])
+                        var face = source.Face ?? (manual ? LegacyUnitFace(definition) : null);
+                        foreach (var figure in figures[source.Ref].Where(figure => face is null
+                            || figure.IsWounded == (face == "wounded")))
                             yield return Entry(figure.Id, figure.Label, figure.Owner, figure.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
@@ -60,10 +92,24 @@ internal static partial class EffectRuntime
                             var seat = card.SecretOwner ?? zone.Owner;
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
-                            var hero = card.HeroId is { } heroId ? board.Groups.Find(group =>
-                                (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId) : null;
+                            var heroId = card.HeroId;
+                            if (manual)
+                            {
+                                if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
+                                    || CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
+                                    continue;
+
+                                // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
+                                const string heroZonePrefix = "p2-hero-";
+                                if (zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
+                                    heroId ??= zone.Id[heroZonePrefix.Length..];
+                                if (heroId is not null && zone.Id != heroZonePrefix + heroId)
+                                    continue;
+                            }
+                            var hero = heroId is null ? null : board.Groups.Find(group =>
+                                (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId);
                             var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && InPlay(item));
-                            if (hero is not null && figure is null)
+                            if (figure is null && (hero is not null || manual && heroId is not null))
                                 continue;
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
                             yield return Entry(card.Id, def is null ? "场上牌" : ContentName.Display(def.Name, def.NameZh),
@@ -84,6 +130,21 @@ internal static partial class EffectRuntime
                     mission ? RuleHookScope.Mission : seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
                     order, effect, label, seat, figureId, cardId, hidden);
         }
+    }
+
+    private static string? LegacyUnitFace(EffectDef effect)
+    {
+        // 旧内容导出用 draft-序号-单位编号，负伤面编号多一个 -wounded 后缀。
+        const string prefix = "draft-";
+        if (!effect.Id.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
+        var index = effect.Id.IndexOf('-', prefix.Length);
+        if (index < 0 || !int.TryParse(effect.Id.AsSpan(prefix.Length, index - prefix.Length), out _))
+            return null;
+        var suffix = effect.Id[(index + 1)..];
+        if (suffix == effect.Source.Ref + "-wounded")
+            return "wounded";
+        return suffix == effect.Source.Ref ? "healthy" : null;
     }
 
     internal static bool InPlay(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
