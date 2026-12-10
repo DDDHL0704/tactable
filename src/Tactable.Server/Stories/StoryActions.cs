@@ -22,6 +22,7 @@ internal sealed partial class StoryEngine
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
         "figure.adjust" => AdjustFigures(action),
+        "figure.evacuate" => EvacuateFigures(action),
         "heroCards.hold" => HoldHeroCards(action.Decks!),
         "heroCards.release" => ReleaseHeroCards(),
         "group.setActivated" => SetActivated(action.GroupRef!, action.Activated!.Value),
@@ -116,7 +117,8 @@ internal sealed partial class StoryEngine
 
     private StoryLog PlaceGroup(GroupView group, int[][] cells, string destination)
     {
-        var figures = board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated).ToArray();
+        var figures = board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated
+            && !state.EvacuatedFigures.Contains(figure.Id)).ToArray();
         var occupied = board.Figures.Where(figure => figure.GroupId != group.Id && IsDeployed(figure))
             .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
         var placements = new List<FigureView>();
@@ -268,6 +270,24 @@ internal sealed partial class StoryEngine
         var updated = ModePreset.WithTrackerValue(tracker, adjust ? tracker.Value + amount : amount);
         board.Trackers[board.Trackers.IndexOf(tracker)] = updated;
         return new(adjust ? "tracker.adjust" : "tracker.set", $"调整计数器 {tracker.Name}，{tracker.Value} → {updated.Value}");
+    }
+
+    private StoryLog EvacuateFigures(StoryAction action)
+    {
+        var cells = PositionCells(action.RegionId, action.Refs, action.Within ?? 0);
+        var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
+            && IsAtPosition(figure, cells)).ToArray();
+        foreach (var figure in figures)
+        {
+            state.EvacuatedFigures.Add(figure.Id);
+            board.Figures[board.Figures.IndexOf(figure)] = figure with { X = null, Y = null };
+
+            // 撤离棋子带走所携标记，按任务交付记账。
+            var carried = board.Tokens.Where(token => board.Interaction.Carriers.GetValueOrDefault(token.Id) == figure.Id);
+            foreach (var token in carried.ToArray())
+                RemoveStoryToken(token, "claimed", figure.Owner);
+        }
+        return new(action.Type, $"撤离 {figures.Length} 枚棋子");
     }
 
     private StoryLog AdjustFigures(StoryAction action)

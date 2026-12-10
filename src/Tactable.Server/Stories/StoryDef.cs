@@ -82,7 +82,11 @@ public sealed record StoryDoor(string Id, string[] EdgeIds,
     public int? Damage { get; init; }
 }
 public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, StoryInteractionFigure? Actor,
-    StoryInteractionNearby? NoNearby, StoryInteractionCheck? Check);
+    StoryInteractionNearby? NoNearby, StoryInteractionCheck? Check)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryCondition? When { get; init; }
+}
 public sealed record StoryInteractionTarget(string Kind, string Ref);
 public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, string? UnitDefId, bool? Hero, bool? Wounded)
 {
@@ -129,6 +133,8 @@ public sealed record StoryCondition(string Type)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ByActor { get; init; }
     public string? RegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Within { get; init; }
     public string? Id { get; init; }
     public string? Op { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -144,7 +150,17 @@ public sealed record StoryCondition(string Type)
     public string? StageId { get; init; }
 }
 
-public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDefId, string? Seat, bool? Heroes, string? Match);
+public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDefId, string? Seat, bool? Heroes, string? Match)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CarryingRef { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OnMap { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WasDeployed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Wounded { get; init; }
+}
 
 public sealed record StoryAction(string Type)
 {
@@ -177,6 +193,8 @@ public sealed record StoryAction(string Type)
     public string? GroupRef { get; init; }
     public string? RegionId { get; init; }
     public int[][]? Cells { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Within { get; init; }
     public bool? Active { get; init; }
     public string? Ref { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

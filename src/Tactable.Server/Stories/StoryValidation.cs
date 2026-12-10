@@ -229,6 +229,7 @@ internal static class StoryValidation
                     _ => false
                 };
                 Require(validTarget && ValidInteractionFigure(item.Actor)
+                    && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
                     && (item.NoNearby is null || item.NoNearby is { Distance: >= 0, Figure: not null } nearby
                         && ValidInteractionFigure(nearby.Figure))
                     && (item.Check is null || item.Check is { RequiredSuccesses: > 0, Attributes: { Length: > 0 } } check
@@ -237,6 +238,18 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的互动 {item.Id} 无效或引用不存在");
             }
         }
+
+        private static bool IsBoardCondition(StoryCondition condition) => condition.Type switch
+        {
+            "all" or "any" => condition.Conditions!.All(IsBoardCondition),
+            "not" => IsBoardCondition(condition.Condition!),
+            "round" or "timing" or "manual" => false,
+            "figure" => condition.State is not ("entered" or "interacted"),
+            "door" => condition.State != "opened",
+            "token" => condition.State is "present" or "faceUp" || condition.State == "carried" && condition.ByActor != true,
+            "event" => condition.Timing != "now",
+            _ => true
+        };
 
         private bool ValidInteractionFigure(StoryInteractionFigure? figure) => figure is null
             || (figure.Seat is null || IsSeat(figure.Seat))
@@ -359,10 +372,13 @@ internal static class StoryValidation
                     "interacted" or "flipped" or "removed" or "present" or "faceUp" => true,
                     _ => false
                 }),
-            "figure" => ValidSelector(condition.Selector) && (condition.State switch
+            "figure" => ValidSelector(condition.Selector)
+                && (condition.Op is null || condition.Op is "eq" or "gte" or "lte" && condition.Number is >= 0
+                    && condition.Selector!.Match is null)
+                && (condition.State switch
             {
-                "entered" or "inside" => Has(regions, condition.RegionId),
-                "deployed" or "defeated" or "wounded" or "withdrawn" => true,
+                "entered" or "inside" => ValidPosition(condition.RegionId, condition.Refs, condition.Within),
+                "deployed" or "defeated" or "wounded" or "withdrawn" or "evacuated" => true,
                 "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false
             }),
@@ -378,6 +394,9 @@ internal static class StoryValidation
             _ => false
         };
 
+        private bool ValidPosition(string? regionId, string[]? refs, int? within) =>
+            within is null or >= 0 && (refs is null ? Has(regions, regionId) : regionId is null && ValidTokenRefs(refs));
+
         private bool ValidTokenRefs(string[]? refs) => refs is { Length: > 0 } && refs.All(tokenRefs.Contains);
 
         private bool ValidCarrierSelector(FigureSelector? selector) =>
@@ -385,13 +404,15 @@ internal static class StoryValidation
 
         private bool ValidSelector(FigureSelector? selector)
         {
-            if (selector is null || selector.Match is not (null or "any" or "all"))
+            if (selector is null || selector.Match is not (null or "any" or "all")
+                || selector.CarryingRef is not null && !tokenRefs.Contains(selector.CarryingRef))
                 return false;
             if (selector.GroupRef is not null)
                 return selector.UnitDefId is null && selector.Heroes != true && ValidGroup(selector.GroupRef, selector.Index);
             if (selector.UnitDefId is not null)
                 return selector.Heroes != true && units.ContainsKey(selector.UnitDefId) && (selector.Seat is null || IsSeat(selector.Seat));
-            return selector.Heroes == true;
+            return selector.Heroes == true || selector.Index is null
+                && (IsSeat(selector.Seat) || selector.CarryingRef is not null);
         }
 
         private bool ValidGroup(string? groupRef, int? index) => groupRef is not null && groups.TryGetValue(groupRef, out var group)
@@ -405,6 +426,8 @@ internal static class StoryValidation
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)
                 && (action.RegionId is null || allowedStages.Any(stage => stage.Regions?.Any(region =>
                     region.Id == action.RegionId && region.Deployment?.Seat == "p1") == true)),
+            "figure.evacuate" => ValidSelector(action.Selector) && action.Selector!.Match is null
+                && ValidPosition(action.RegionId, action.Refs, action.Within),
             "region.setActive" => action.Active is not null
                 && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
             "token.place" => Has(tokenDefs, action.DefId) && IsAudience(action.Audience)
