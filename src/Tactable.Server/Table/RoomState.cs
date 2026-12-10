@@ -173,8 +173,12 @@ internal sealed record RoomState(
             {
                 var definition = definitions[token.DefId];
                 var label = ContentName.Display(definition.Name, definition.NameZh);
-                return AttackableOptions.Initialize(new(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null),
-                    AttackableOptions.Read(token.Attackable, definition.Attackable));
+                var instance = new TokenView(NewId(), definition.Id, label, definition.Color, token.X, token.Y, true, null)
+                {
+                    BackImage = definition.BackImage,
+                    BackColor = definition.BackColor
+                };
+                return AttackableOptions.Initialize(instance, AttackableOptions.Read(token.Attackable, definition.Attackable));
             }).ToList()
         };
 
