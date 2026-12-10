@@ -103,6 +103,7 @@ export type OwnedCard = {
  * 开局设置前只有 setupComplete=false，指挥官方另有可选的职业组和议程套组；
  * 整备进行中才有 status、shopOffers 和只给本人的 availableCardIds（职业牌、议程候选、商店里还能买的）。
  */
+export type PrepTransaction = { kind: "buy" | "sell" | "undo"; cardDefId: string; ownedCardId: string; resource: Resource; heroId?: string | null; delta: number };
 export type PreparationState = {
   setupComplete: boolean;
   commanderDeckIds?: string[] | null;
@@ -113,7 +114,8 @@ export type PreparationState = {
   status?: Record<Seat, "waiting" | "inProgress" | "finished"> | null;
   shopOffers?: { tier: string; cardDefIds: string[] }[] | null;
   availableCardIds?: string[] | null;
-  log?: { at: string; seat: Seat; text: string }[] | null;
+  /** 整备流水，不分轮。买、卖、撤销带 transaction：delta 是记入余额的增量（买为负、卖为正，撤销取反）。 */
+  log?: { at: string; seat: Seat; text: string; transaction?: PrepTransaction | null }[] | null;
   /** 书上配了支线牌堆才有。 */
   sideDeck?: SideDeckState | null;
 };

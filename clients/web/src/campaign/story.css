@@ -1317,20 +1317,6 @@
   box-shadow: inset 0 0 0 1px #e8edf2;
 }
 
-/* 议程加进来的支线：不在星图的路线上，列在下面，虚线框表示是额外的一站。 */
-.jr-agenda {
-  margin-top: 14px;
-}
-
-.jr-agenda .jr-choices {
-  margin-top: 8px;
-}
-
-.jr-agenda .jr-choice {
-  box-shadow: none;
-  border: 1px dashed var(--line-2);
-}
-
 /* 战役结束的一句放在星图下面，不和最后一站的标签挤在一起。 */
 .jr-end {
   margin-top: 14px;
