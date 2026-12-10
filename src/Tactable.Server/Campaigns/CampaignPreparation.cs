@@ -9,6 +9,9 @@ public sealed record OwnedCard(string Id, string CardDefId, string Seat,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HeroId,
     string Source, string Visibility)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AcquiredForHeroId { get; init; }
+
     public bool VisibleTo(string? seat) => Visibility == "all" || Seat == seat;
 }
 
@@ -67,6 +70,8 @@ internal sealed record PreparationView(bool SetupComplete)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SideDeckView? SideDeck { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MissionLoadoutView? Loadout { get; init; }
 
     public static PreparationView? Create(Campaign campaign, string? seat)
     {
@@ -86,6 +91,7 @@ internal sealed record PreparationView(bool SetupComplete)
         var view = new PreparationView(true)
         {
             SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
+            Loadout = seat == "p2" ? CampaignLoadout.View(campaign) : null,
             Log = prep.Log.Where(entry => entry.Audience is null || entry.Audience == seat)
                 .Select(entry => entry with { Audience = null, Reason = entry.Seat == seat ? entry.Reason : null }).ToArray()
         };
@@ -271,7 +277,10 @@ internal static class PreparationRules
     {
         var owned = campaign.OwnedCards.Where(card => card.Seat == seat && card.HeroId == heroId)
             .Select(card => card.CardDefId).ToHashSet();
-        foreach (var id in deck.CardIds.Except(deck.StartingCardIds!).Except(owned))
+        // 转交职业物品后，原英雄仍不能重复购买这份职业牌。
+        var acquired = campaign.OwnedCards.Where(card => card.Seat == seat && card.AcquiredForHeroId is not null
+            && card.AcquiredForHeroId == heroId).Select(card => card.CardDefId);
+        foreach (var id in deck.CardIds.Except(deck.StartingCardIds!).Except(owned).Except(acquired))
         {
             var missing = deck.Prerequisites?.GetValueOrDefault(id)?.Where(required => !owned.Contains(required)).ToArray();
             yield return new(id, "xp", heroId, missing is { Length: > 0 } ? missing : null);

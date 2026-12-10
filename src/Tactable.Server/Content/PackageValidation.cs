@@ -51,6 +51,8 @@ internal static partial class PackageValidation
         var attackDice = package.Dice.Where(die => die.Pool == "attack").Select(die => die.Id).ToHashSet();
         var units = Ids(package.Units, unit => unit.Id);
         Ids(package.Cards, card => card.Id);
+        Require(package.Cards.All(card => card.ItemCategory is null or "armor" or "weapon" or "equipment"),
+            "物品牌的 itemCategory 须为 armor、weapon 或 equipment");
         Require(package.Cards.All(card => card.Preparation?.HeroMods?.Activation is null or "extra" or "rotatingExtra"),
             "英雄激活标记补偿无效");
         var tokens = Ids(package.Tokens, token => token.Id);

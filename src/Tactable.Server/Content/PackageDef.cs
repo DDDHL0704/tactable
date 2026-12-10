@@ -144,6 +144,9 @@ public sealed record CardDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardPreparation? Preparation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ItemCategory { get; init; }
 }
 
 public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string? AgendaKind, string? MissionId)

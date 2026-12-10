@@ -226,7 +226,7 @@ public sealed class CampaignAgendaTests
     private static string OwnedId(JsonObject campaign, string definitionId) =>
         (string)campaign["ownedCards"]!.AsArray().Single(card => (string?)card!["cardDefId"] == definitionId)!["id"]!;
 
-    private sealed class PreparationGame(TactableApp app) : IDisposable
+    internal sealed class PreparationGame(TactableApp app) : IDisposable
     {
         private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
         private string id = "";
@@ -236,9 +236,9 @@ public sealed class CampaignAgendaTests
         public HttpClient OfficerHttp { get; } = app.CreateClient();
         public HttpClient HeroHttp { get; } = app.CreateClient();
         public int Version { get; set; }
-        private string Path => $"/api/campaigns/{id}";
+        public string Path => $"/api/campaigns/{id}";
 
-        public async Task Setup(bool agendaMissions = false)
+        public async Task Setup(bool agendaMissions = false, Action<JsonObject>? configure = null)
         {
             OfficerHttp.DefaultRequestHeaders.Add("X-Player-Id", OfficerId);
             HeroHttp.DefaultRequestHeaders.Add("X-Player-Id", HeroId);
@@ -287,6 +287,7 @@ public sealed class CampaignAgendaTests
                   "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}],"logZh":"紧急调度生效"}]
                 """);
             package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = new JsonArray();
+            configure?.Invoke(package);
             using var imported = await StoryDataTests.Import(OfficerHttp, package);
             Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(Token));
 

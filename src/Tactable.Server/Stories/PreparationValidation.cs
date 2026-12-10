@@ -85,12 +85,7 @@ internal static class PreparationValidation
             && awards.Select(award => award.HeroCount).Distinct().Count() == awards.Length,
             $"{label}.startingAwards 的人数或奖励卡无效");
 
-        var scenarios = package.Scenarios.Where(scenario => book.Missions.Any(mission => mission.ScenarioId == scenario.Id));
-        var rewards = (book.Opening?.Rewards ?? [])
-            .Concat(book.Flow.Steps.SelectMany(step => (step.ByResult?.Values.SelectMany(route => route.Rewards ?? [])) ?? []))
-            .Concat(scenarios.SelectMany(scenario => (scenario.Script!.Rewards ?? [])
-                .Concat(scenario.Script.Results.SelectMany(result => result.Rewards ?? []))));
-        foreach (var reward in rewards)
+        foreach (var reward in book.ConfiguredRewards(package))
         {
             Require(reward.CardDefId is null || (reward.Kind == "item" && reward.Amount >= 0
                 && cards.TryGetValue(reward.CardDefId, out var card)
