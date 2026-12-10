@@ -119,17 +119,27 @@ internal sealed partial class StoryEngine
     private bool MatchFigures(StoryCondition condition, bool includeSignals)
     {
         var selector = condition.Selector!;
-        var figures = board.Figures.Where(figure => SelectsFigure(selector, figure));
-        var region = Regions.FirstOrDefault(item => item.Id == condition.RegionId);
+        if (!includeSignals && condition.State is "entered" or "interacted")
+            return false;
+        var figures = board.Figures.Where(figure => SelectsFigure(selector, figure)).ToArray();
+        var cells = condition.State is "inside" or "entered" ? PositionCells(condition) : [];
+        var within = condition.Within ?? 0;
+        if (condition.State is "inside" or "entered" && cells.Count == 0)
+            return false;
+        if (within > 0 && cells.Count > 0)
+            cells = TableGeometry.For(board, room.Package).CellsByDistance(cells)
+                .TakeWhile(item => item.Distance <= within).Select(item => item.Cell).ToHashSet();
+        bool AtPosition(FigureView? figure) => figure is not null && IsDeployed(figure)
+            && BoardActions.OccupiedCells(board, figure).Any(cells.Contains);
         bool Match(FigureView figure) => condition.State switch
         {
             "deployed" => IsDeployed(figure),
             "defeated" => figure.Defeated,
             "wounded" => figure.IsWounded || figure.IsWithdrawn,
             "withdrawn" => figure.IsWithdrawn,
-            "inside" => region is not null && InRegion(figure, region),
-            "entered" => region is not null && includeSignals && EnteredRegion(figure, region),
-            "interacted" => includeSignals && interacted == figure.Id
+            "inside" => AtPosition(figure),
+            "entered" => EnteredPosition(figure, AtPosition),
+            "interacted" => interacted == figure.Id
                 && (condition.Seat is null || condition.Seat == interactionSeat),
             _ => false
         };
@@ -139,7 +149,9 @@ internal sealed partial class StoryEngine
             return state.HeroGroups.Count > 0
                 && state.HeroGroups.IsSubsetOf(figures.Where(Match).Select(figure => figure.GroupId));
         }
-        return selector.Match == "all" ? figures.Any() && figures.All(Match) : figures.Any(Match);
+        if (condition.Op is not null)
+            return Compare(figures.Count(Match), condition.Op, condition.Number);
+        return selector.Match == "all" ? figures.Length > 0 && figures.All(Match) : figures.Any(Match);
     }
 
     private bool MatchesCarrier(string reference, StoryCondition condition)
@@ -154,7 +166,8 @@ internal sealed partial class StoryEngine
             || condition.Selector is { } selector && !SelectsFigure(selector, carrier))
             return false;
         if (condition.RegionId is { } regionId
-            && (Regions.FirstOrDefault(region => region.Id == regionId) is not { } region || !InRegion(carrier, region)))
+            && (Regions.FirstOrDefault(region => region.Id == regionId) is not { } region || !BoardActions.OccupiedCells(board, carrier).Any(cell =>
+                region.Cells.Any(position => cell.X == position[0] && cell.Y == position[1]))))
             return false;
         if (condition.Nearby is not { } nearby)
             return true;
@@ -166,22 +179,42 @@ internal sealed partial class StoryEngine
                 is { } distance && distance <= nearby.Distance);
     }
 
-    private bool SelectsFigure(FigureSelector selector, FigureView figure) => selector switch
+    private bool SelectsFigure(FigureSelector selector, FigureView figure)
     {
-        { GroupRef: { } groupRef } => state.Groups.GetValueOrDefault(groupRef) == figure.GroupId
-            && (selector.Index is null || board.Groups.Find(group => group.Id == figure.GroupId)
-                ?.FigureIds.ElementAtOrDefault(selector.Index.Value - 1) == figure.Id),
-        { Heroes: true } => state.HeroGroups.Contains(figure.GroupId),
-        _ => selector.UnitDefId == figure.UnitDefId && (selector.Seat is null || selector.Seat == figure.Owner)
-    };
+        if (selector.OnMap && !IsDeployed(figure)
+            || selector.Wounded is { } wounded && figure.IsWounded != wounded
+            || selector.CarryingRef is { } reference && !board.Tokens.Any(token =>
+                state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference
+                && board.Interaction.Carriers.GetValueOrDefault(token.Id) == figure.Id))
+            return false;
 
-    private bool EnteredRegion(FigureView figure, StoryRegion region)
+        return selector switch
+        {
+            { GroupRef: { } groupRef } => state.Groups.GetValueOrDefault(groupRef) == figure.GroupId
+                && (selector.Index is null || board.Groups.Find(group => group.Id == figure.GroupId)
+                    ?.FigureIds.ElementAtOrDefault(selector.Index.Value - 1) == figure.Id),
+            { Heroes: true } => state.HeroGroups.Contains(figure.GroupId),
+            _ => (selector.UnitDefId is null || selector.UnitDefId == figure.UnitDefId)
+                && (selector.Seat is null || selector.Seat == figure.Owner)
+        };
+    }
+
+    private HashSet<Cell> PositionCells(StoryCondition condition)
+    {
+        if (condition.Refs is { } refs)
+            return board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
+                    && state.Tokens.GetValueOrDefault(token.Id)?.Ref is { } reference && refs.Contains(reference))
+                .Select(token => new Cell(token.X, token.Y)).ToHashSet();
+
+        return (Regions.FirstOrDefault(item => item.Id == condition.RegionId)?.Cells ?? [])
+            .Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+    }
+
+    private bool EnteredPosition(FigureView figure, Func<FigureView?, bool> atPosition)
     {
         if (batch?.RegionMovement is { } movement && movement.MapId == board.Map.Id && movement.FigureId == figure.Id)
         {
-            bool Contains(Cell anchor) => region.Cells.Any(cell =>
-                cell[0] >= anchor.X && cell[0] < anchor.X + figure.W
-                && cell[1] >= anchor.Y && cell[1] < anchor.Y + figure.H);
+            bool Contains(Cell anchor) => atPosition(figure with { X = anchor.X, Y = anchor.Y });
 
             var inside = Contains(movement.Start);
             foreach (var step in movement.Steps)
@@ -192,15 +225,11 @@ internal sealed partial class StoryEngine
                 inside = next;
             }
         }
-        return previousFigures is not null && InRegion(figure, region)
-            && !InRegion(previousFigures.FirstOrDefault(item => item.Id == figure.Id), region);
+        return previousFigures is not null && atPosition(figure)
+            && !atPosition(previousFigures.FirstOrDefault(item => item.Id == figure.Id));
     }
 
     private static bool IsDeployed(FigureView figure) => figure.X is not null && figure.Y is not null
         && !figure.Defeated && !figure.IsWithdrawn;
 
-    private static bool InRegion(FigureView? figure, StoryRegion region) =>
-        figure is not null && IsDeployed(figure) && region.Cells.Any(cell =>
-            cell[0] >= figure.X && cell[0] < (long)figure.X!.Value + figure.W
-            && cell[1] >= figure.Y && cell[1] < (long)figure.Y!.Value + figure.H);
 }

@@ -129,6 +129,8 @@ public sealed record StoryCondition(string Type)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ByActor { get; init; }
     public string? RegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Within { get; init; }
     public string? Id { get; init; }
     public string? Op { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -144,7 +146,15 @@ public sealed record StoryCondition(string Type)
     public string? StageId { get; init; }
 }
 
-public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDefId, string? Seat, bool? Heroes, string? Match);
+public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDefId, string? Seat, bool? Heroes, string? Match)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CarryingRef { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OnMap { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Wounded { get; init; }
+}
 
 public sealed record StoryAction(string Type)
 {

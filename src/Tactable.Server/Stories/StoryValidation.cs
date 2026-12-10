@@ -359,9 +359,15 @@ internal static class StoryValidation
                     "interacted" or "flipped" or "removed" or "present" or "faceUp" => true,
                     _ => false
                 }),
-            "figure" => ValidSelector(condition.Selector) && (condition.State switch
+            "figure" => ValidSelector(condition.Selector)
+                && (condition.Op is null || condition.Op is "eq" or "gte" or "lte" && condition.Number is >= 0
+                    && condition.Selector!.Match is null)
+                && (condition.State switch
             {
-                "entered" or "inside" => Has(regions, condition.RegionId),
+                "entered" or "inside" => condition.Within is null or >= 0
+                    && (condition.Refs is null ? Has(regions, condition.RegionId)
+                        : condition.RegionId is null && condition.Refs is { Length: > 0 }
+                            && condition.Refs.All(tokenRefs.Contains)),
                 "deployed" or "defeated" or "wounded" or "withdrawn" => true,
                 "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false
@@ -385,13 +391,15 @@ internal static class StoryValidation
 
         private bool ValidSelector(FigureSelector? selector)
         {
-            if (selector is null || selector.Match is not (null or "any" or "all"))
+            if (selector is null || selector.Match is not (null or "any" or "all")
+                || selector.CarryingRef is not null && !tokenRefs.Contains(selector.CarryingRef))
                 return false;
             if (selector.GroupRef is not null)
                 return selector.UnitDefId is null && selector.Heroes != true && ValidGroup(selector.GroupRef, selector.Index);
             if (selector.UnitDefId is not null)
                 return selector.Heroes != true && units.ContainsKey(selector.UnitDefId) && (selector.Seat is null || IsSeat(selector.Seat));
-            return selector.Heroes == true;
+            return selector.Heroes == true || selector.Index is null
+                && (IsSeat(selector.Seat) || selector.CarryingRef is not null);
         }
 
         private bool ValidGroup(string? groupRef, int? index) => groupRef is not null && groups.TryGetValue(groupRef, out var group)
