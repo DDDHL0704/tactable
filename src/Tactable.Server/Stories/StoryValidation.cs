@@ -400,7 +400,11 @@ internal static class StoryValidation
         private bool ValidAction(StoryAction action, IEnumerable<StoryMapStage> allowedStages) => action.Type switch
         {
             "deploy" => ValidDeploy(action, allowedStages),
-            "deploy.openWindow" => true,
+            "deploy.openWindow" => action.MaxGroups is null or > 0
+                && (action.UnitDefIds is null || action.UnitDefIds is { Length: > 0 } && action.UnitDefIds.All(units.ContainsKey))
+                && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)
+                && (action.RegionId is null || allowedStages.Any(stage => stage.Regions?.Any(region =>
+                    region.Id == action.RegionId && region.Deployment?.Seat == "p1") == true)),
             "region.setActive" => action.Active is not null
                 && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
             "token.place" => Has(tokenDefs, action.DefId) && IsAudience(action.Audience)

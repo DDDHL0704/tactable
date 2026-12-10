@@ -47,6 +47,10 @@ internal sealed partial class BoardActions
         var group = board.Groups[GroupIndex(order.GroupId)];
         var unit = Find(room.Package.Units, group.UnitDefId, definition => definition.Id, "单位");
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
+        var window = storyWindow ? board.Story!.DeploymentWindow : null;
+        var requiredRegion = window?.RegionId;
+        if (requiredRegion is not null && order.RegionId is not null && order.RegionId != requiredRegion)
+            throw new OperationError("本次只能在剧本指定的部署区部署");
         var (canDeploy, canReinforce) = StatusDeployment.Options(board, room.Package, group, unit, figures);
         if (reinforce && !canReinforce)
             throw new OperationError("这个部署组当前不能增援");
@@ -80,14 +84,14 @@ internal sealed partial class BoardActions
         var requested = order.Cells;
         var regionId = order.RegionId;
         var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
-        if (board.Story is not null && script?.StatusPlacementAnywhere == true)
+        if (requiredRegion is null && board.Story is not null && script?.StatusPlacementAnywhere == true)
         {
             if (regionId is not null)
                 throw new OperationError("此任务的状态阶段部署请选择空格");
             return PlaceAnywhere(new(group.Id, placing, reinforce, cost, []), requested);
         }
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            PlaceStatusFigures(placing, DeploymentCells(regionId), automatic: true);
+            PlaceStatusFigures(placing, DeploymentCells(requiredRegion ?? regionId).Select(item => item.Cell), automatic: true);
         else
         {
             if (regionId is not null)
@@ -96,7 +100,8 @@ internal sealed partial class BoardActions
                 : OperationInput.Elements(requested, "cells").Select(ReadCell).ToArray();
             if (cells.Length != placing.Length)
                 throw new OperationError("请给每枚部署棋子指定一个格子");
-            PlaceStatusFigures(placing, cells, automatic: false);
+            var regionCells = requiredRegion is null ? null : DeploymentCells(requiredRegion).ToArray();
+            PlaceStatusFigures(placing, cells, automatic: false, regionCells);
         }
 
         return PayForStatusPlacement(group, placing.Length, reinforce, cost, index);
@@ -108,10 +113,12 @@ internal sealed partial class BoardActions
         if (!reinforce)
             UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, 0);
         board.Trackers[index] = ModePreset.WithTrackerValue(threat, threat.Value - cost);
+        if (board.Story?.DeploymentWindow is { MaxGroups: not null } window)
+            window.DeployedGroups++;
         return $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，花费 {cost} 威胁，剩余 {board.Trackers[index].Value}";
     }
 
-    private IEnumerable<Cell> DeploymentCells(string? regionId)
+    private IEnumerable<(Cell Cell, int Distance)> DeploymentCells(string? regionId)
     {
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
         var story = board.Story;
@@ -131,7 +138,7 @@ internal sealed partial class BoardActions
 
         // 按数格规则从启用区向外找可落脚的位置。棋子占位只影响落点。
         var geometry = TableGeometry.For(board, room.Package);
-        return geometry.CellsByDistance(origins).Select(item => item.Cell);
+        return geometry.CellsByDistance(origins);
     }
 
     private static Cell ReadCell(JsonElement value)
@@ -140,7 +147,8 @@ internal sealed partial class BoardActions
         return new(cell.Int("x"), cell.Int("y"));
     }
 
-    private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, bool automatic)
+    private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, bool automatic,
+        (Cell Cell, int Distance)[]? regionCells = null)
     {
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
             .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
@@ -162,6 +170,14 @@ internal sealed partial class BoardActions
 
             if (selected is not { } target)
                 throw new OperationError("部署区附近放不下全部棋子，请指定落点");
+            if (regionCells is not null)
+            {
+                // 手选可在同距离的合法格之间挑选。已放下的同组棋子也占位。
+                var nearestDistance = regionCells.Where(item => CanPlace(figure, item.Cell, occupied, automatic: false))
+                    .Select(item => (int?)item.Distance).FirstOrDefault();
+                if (!regionCells.Any(item => item.Cell == target && item.Distance == nearestDistance))
+                    throw new OperationError("指定的部署格必须在剧本部署区最近的可用格内");
+            }
             occupied.UnionWith(Footprint(figure, target));
             WriteStatusPlacement(board, figure, target);
         }
@@ -233,7 +249,12 @@ internal static class StatusDeployment
 
         var onMap = figures.Count(IsOnMap);
         var defeated = figures.Count(figure => figure.Defeated);
-        if (onMap > 0)
+        if (board.Story?.DeploymentWindowOpen == true)
+        {
+            if (onMap > 0 || board.Story.DeploymentWindow?.Allows(unit.Id) == false)
+                return (false, false);
+        }
+        else if (onMap > 0)
             return (false, unit.ReinforceCost is not null && defeated > 0);
 
         var anotherUniqueInPlay = unit.Unique && board.Groups.Any(other => other.Id != group.Id && other.Owner == "p1"

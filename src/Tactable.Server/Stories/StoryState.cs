@@ -25,11 +25,21 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public List<string> SetupNotes { get; init; } = [];
     public bool OpeningRulesPending { get; set; }
     public bool DeploymentWindowOpen { get; set; }
+    public StoryDeploymentWindow? DeploymentWindow { get; set; }
     public bool AdvanceAfterRoundEnd { get; set; }
     public bool UsesRewardChoices { get; set; }
     public string? ResultId { get; set; }
     public StoryText? Opening { get; set; }
     public CampaignResolution? Resolution { get; set; }
+}
+
+internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDefIds, string[]? ExcludeUnitDefIds, int? MaxGroups)
+{
+    public int DeployedGroups { get; set; }
+
+    public bool Allows(string unitDefId) => (MaxGroups is null || DeployedGroups < MaxGroups)
+        && (UnitDefIds is null || UnitDefIds.Contains(unitDefId))
+        && ExcludeUnitDefIds?.Contains(unitDefId) != true;
 }
 
 internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null);

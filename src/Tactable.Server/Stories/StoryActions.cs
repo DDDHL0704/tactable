@@ -10,7 +10,7 @@ internal sealed partial class StoryEngine
     {
         "map.switch" => SwitchMap(action, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
-        "deploy.openWindow" => OpenDeploymentWindow(),
+        "deploy.openWindow" => OpenDeploymentWindow(action),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
         "object.set" => SetObject(action),
@@ -64,8 +64,13 @@ internal sealed partial class StoryEngine
         return new("heroCards.release", $"取回{zone.Name}的暂扣卡牌");
     }
 
-    private StoryLog OpenDeploymentWindow()
+    private StoryLog OpenDeploymentWindow(StoryAction action)
     {
+        if (action.RegionId is { } id && !Regions.Any(region => region.Id == id
+                && region.Deployment?.Seat == "p1" && state.ActiveRegions.Contains(id)))
+            throw new OperationError("当前地图没有启用该部署区");
+
+        state.DeploymentWindow = new(action.RegionId, action.UnitDefIds, action.ExcludeUnitDefIds, action.MaxGroups);
         state.DeploymentWindowOpen = true;
         return new("deploy.openWindow", "指挥官方可以花费威胁部署");
     }
@@ -75,6 +80,7 @@ internal sealed partial class StoryEngine
         if (!state.DeploymentWindowOpen)
             throw new OperationError("当前没有剧本部署窗口");
         state.DeploymentWindowOpen = false;
+        state.DeploymentWindow = null;
         return "完成剧本部署";
     }
 
