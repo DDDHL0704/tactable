@@ -2,6 +2,7 @@ using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -51,6 +52,14 @@ internal sealed partial class BoardActions
     }
 
     private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target)
+    {
+        var candidate = AssessGeometry(geometry, attacker, attack, target);
+        return candidate.Positions.Length > 0 && EffectRuntime.BlocksAttackTarget(room, board, geometry, attacker, attack.Type, candidate)
+            ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
+            : candidate;
+    }
+
+    private AttackCandidate AssessGeometry(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target)
     {
         var from = new Figure(attacker.Id, attacker.Owner, []);
         var ranged = attack.Type == "ranged";

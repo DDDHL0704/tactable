@@ -120,6 +120,31 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task TargetRestrictionUsesTheWholeFigureAndFiltersBothAttackEntries()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, blockAdjacent: true);
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(roomId, "巡逻队", "p1", token);
+        await enemy.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(player, "p1-unit-1", "p1", 2, 2, token);
+        var near = await Deploy(enemy, "p2-unit-1", "p2", 0, 3, token);
+        var east = await Deploy(enemy, "p2-unit-1", "p2", 4, 1, token);
+        var south = await Deploy(enemy, "p2-unit-1", "p2", 2, 4, token);
+        var active = await player.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+        Assert.Equal(new[] { east.Id, south.Id }, active.Action.Available.Single(item => item.Type == "attack").TargetIds);
+        Assert.Equal("攻击者的效果禁止选择该目标", (await player.Do(Attack(patrol.Id, near.Id), token)).Error);
+        var choosing = await player.Apply(new { type = "attack.declare", attackerFigureId = patrol.Id }, token);
+        Assert.Equal("attack.target", choosing.Action.Choice!.Kind);
+        Assert.Equal(2, choosing.Action.Choice.OptionCount);
+        var position = await player.Apply(Choose(choosing, "0"), token);
+        Assert.Equal("attack.cell", position.Action.Choice!.Kind);
+    }
+
+    [Fact]
     public async Task ChosenAttackPoolEnforcesDieLimitsAndSurvivesRestart()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -829,7 +854,8 @@ public sealed class AttackPipelineTests
     }
 
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
-        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null, bool chooseDice = false, bool scenarioAttack = false, int? testSurge = null)
+        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null, bool chooseDice = false,
+        bool scenarioAttack = false, int? testSurge = null, bool blockAdjacent = false)
     {
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
@@ -883,6 +909,14 @@ public sealed class AttackPipelineTests
                       {"type":"addSurge","ability":{"cost":1,"damage":2,"textZh":"重击"} }]}]}]
                 """);
         }
+        if (blockAdjacent)
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"short-range-blind-spot","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"passive","timing":["attack.targetCheck"],"conditions":{"type":"all","all":[
+                    {"type":"compare","ref":"attack.targetKind","operator":"eq","value":"figure"},
+                    {"type":"compare","ref":"attack.distance","operator":"eq","value":1}]},
+                  "operations":[{"type":"blockAttackTarget"}]}]
+                """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         return await TableSession.Create(http, token, packageId: "attack-test");
