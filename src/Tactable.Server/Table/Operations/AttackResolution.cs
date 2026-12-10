@@ -85,13 +85,20 @@ internal sealed partial class BoardActions
 
     private void OfferSurge(RuleBatchContext rules)
     {
+        ApplyAttackResultModifiers(rules);
         var roll = CurrentAttackRoll;
         // 重掷结束后按当前状态汇总，掷骰时已经确定的骰池照常保留。
         var offense = AttackResultModifier(rules, roll.AttackerFigureId, ConditionRollRole.Attack);
         var defense = AttackResultModifier(rules, roll.TargetFigureId, ConditionRollRole.Defense);
+        var effects = CurrentAttack.EffectModifiers;
         roll = roll with
         {
-            Modifiers = roll.Modifiers with { Surge = offense.Surge, Accuracy = defense.Accuracy, Evade = defense.Evade }
+            Modifiers = roll.Modifiers with
+            {
+                Surge = checked(offense.Surge + (effects?.Surge ?? 0)),
+                Accuracy = checked(defense.Accuracy + (effects?.Accuracy ?? 0)),
+                Evade = checked(defense.Evade + (effects?.Evade ?? 0))
+            }
         };
         var definitions = CurrentAttack.Surges;
         var abilities = SurgeAbilities(definitions, roll.Target!.Kind == "figure");
@@ -100,7 +107,7 @@ internal sealed partial class BoardActions
         var options = resolution.Options.Where(option => option.CanSelect).ToArray();
         if (options.Length == 0)
         {
-            OfferCleave(rules, resolution);
+            CloseSurges(rules, resolution.Surges);
             return;
         }
 
@@ -124,12 +131,37 @@ internal sealed partial class BoardActions
     {
         if (option == Pass)
         {
-            OfferCleave(rules, FinalAttackResolution());
+            CloseSurges(rules, FinalAttackResolution().Surges);
             return;
         }
 
         board.Attack = CurrentAttack with { Purchases = [.. CurrentAttack.Purchases, option] };
         OfferSurge(rules);
+    }
+
+    private void CloseSurges(RuleBatchContext rules, SurgeTally surges)
+    {
+        // 后续攻防窗口还能改骰面或结果，已支付的涌动仍按支付时的结果结算。
+        board.Attack = CurrentAttack with { ClosedSurges = surges with { Spent = 0 } };
+        EnqueueAttackWindow(rules, RuleTiming.DefenseResolve);
+    }
+
+    private void ContinueAfterDefense(RuleBatchContext rules)
+    {
+        ApplyAttackRerolls(rules);
+        ApplyAttackResultModifiers(rules);
+        EnqueueAttackWindow(rules, RuleTiming.AttackResolve);
+    }
+
+    private void ContinueAfterAttackResolve(RuleBatchContext rules)
+    {
+        ApplyAttackRerolls(rules);
+        ApplyAttackResultModifiers(rules);
+        var roll = CurrentAttackRoll;
+        var abilities = SurgeAbilities(CurrentAttack.Surges, roll.Target!.Kind == "figure");
+        var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
+        UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
+        OfferCleave(rules, resolution);
     }
 
     private AttackResolution FinalAttackResolution()
@@ -154,7 +186,7 @@ internal sealed partial class BoardActions
         var result = AttackResolver.Resolve(roll.Dice.Where(die => die.Pool == "attack").Select(Face).ToArray(),
             roll.Dice.Where(die => die.Pool == "defense").Select(Face).ToArray(),
             new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade, modifiers.Pierce),
-            abilities, purchases, measure.Distance!.Value, measure.Ranged);
+            abilities, purchases, measure.Distance!.Value, measure.Ranged, closedSurges: CurrentAttack.ClosedSurges);
         if (result.Rejection is { } rejection)
             throw new OperationError(rejection.Reason);
         if (CurrentAttack.TargetStillLegal)

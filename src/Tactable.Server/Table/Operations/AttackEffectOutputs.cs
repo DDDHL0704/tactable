@@ -80,6 +80,41 @@ internal sealed partial class BoardActions
         UpdateAttackRoll(roll with { Dice = dice });
     }
 
+    private void ApplyAttackResultModifiers(RuleBatchContext rules)
+    {
+        var outputs = TakeAttackOutputs(rules, "modifyRoll", "pierce");
+        if (outputs.Length == 0)
+            return;
+
+        var roll = CurrentAttackRoll;
+        var modifiers = roll.Modifiers;
+        var effects = CurrentAttack.EffectModifiers ?? new RollModifiers(0, 0, 0, 0, 0, 0, 0, []);
+        foreach (var output in outputs)
+        {
+            var args = output.Arguments;
+            if (args["roll"].GetString() is not "current" && args["roll"].GetString() != roll.Id)
+                continue;
+
+            var field = output.Type == "pierce" ? "pierce" : args["field"].GetString()!;
+            var delta = args[output.Type == "pierce" ? "amount" : "delta"].GetInt32();
+            modifiers = ModifyRollField(modifiers, field, delta);
+            effects = ModifyRollField(effects, field, delta);
+        }
+        board.Attack = CurrentAttack with { EffectModifiers = effects };
+        UpdateAttackRoll(roll with { Modifiers = modifiers });
+    }
+
+    private static RollModifiers ModifyRollField(RollModifiers modifiers, string field, int delta) => field switch
+    {
+        "damage" => modifiers with { Damage = checked(modifiers.Damage + delta) },
+        "surge" => modifiers with { Surge = checked(modifiers.Surge + delta) },
+        "accuracy" => modifiers with { Accuracy = checked(modifiers.Accuracy + delta) },
+        "block" => modifiers with { Block = checked(modifiers.Block + delta) },
+        "evade" => modifiers with { Evade = checked(modifiers.Evade + delta) },
+        "pierce" => modifiers with { Pierce = checked(modifiers.Pierce + delta) },
+        _ => modifiers
+    };
+
     private EffectOutput[] TakeAttackOutputs(RuleBatchContext rules, params string[] types)
     {
         // 同次攻击的窗口共用编号。骰池、掷骰与结果各自取走对应的操作。

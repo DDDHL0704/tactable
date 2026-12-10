@@ -44,7 +44,7 @@ internal static class AttackResolver
 {
     public static AttackResolution Resolve(IReadOnlyList<DieFace> attackFaces, IReadOnlyList<DieFace> defenseFaces,
         AttackModifiers modifiers, IReadOnlyList<SurgeAbility> abilities, IReadOnlyList<string> selectedAbilityIds,
-        int distance, bool ranged, int? blastTargetCount = null)
+        int distance, bool ranged, int? blastTargetCount = null, SurgeTally? closedSurges = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(distance);
         if (blastTargetCount is { } count)
@@ -53,7 +53,7 @@ internal static class AttackResolver
         // 参考手册第 5 页。先应用数值修正和闪避，再用剩下的涌动购买能力。
         var totalSurges = Math.Max(0, checked(attackFaces.Sum(face => face.Surge) + modifiers.Surge));
         var evade = Math.Max(0, checked(defenseFaces.Sum(face => face.Evade) + modifiers.Evade));
-        var surges = new SurgeTally(totalSurges, Math.Min(totalSurges, evade), 0);
+        var surges = closedSurges ?? new SurgeTally(totalSurges, Math.Min(totalSurges, evade), 0);
         var byId = abilities.ToDictionary(ability => ability.Id, StringComparer.Ordinal);
         var used = new HashSet<string>(StringComparer.Ordinal);
         var purchased = new List<SurgeEffects>();

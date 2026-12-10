@@ -68,7 +68,11 @@ public sealed class EffectRuntimeTests
             Effect("replace-die", "unit", Enemy, RuleTiming.AttackDicePool,
                 """{"type":"replaceDie","pool":"attack","from":"aim","to":"strike"}""") with { LogZh = "替换一颗攻击骰" },
             Effect("reroll-die", "unit", Enemy, RuleTiming.AttackRoll,
-                """{"type":"rerollDie","pool":"attack","selector":"strike","count":1}""") with { LogZh = "重掷一颗攻击骰" }
+                """{"type":"rerollDie","pool":"attack","selector":"strike","count":1}""") with { LogZh = "重掷一颗攻击骰" },
+            Effect("block", "unit", Unit, RuleTiming.DefenseResolve,
+                """{"type":"modifyRoll","roll":"current","field":"block","delta":3}""") with { LogZh = "增加格挡" },
+            Effect("pierce", "unit", Enemy, RuleTiming.AttackResolve,
+                """{"type":"pierce","roll":"current","amount":2}""") with { LogZh = "增加穿透" }
         ]);
         await using var red = new TableSession(app);
         await using var blue = new TableSession(app);
@@ -85,14 +89,21 @@ public sealed class EffectRuntimeTests
             type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
             target = new { kind = "figure", id = defender.FigureIds[0] }
         }, token);
+        if (view.Action.Choice is { Kind: "surge" } choice)
+            view = await blue.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "finish",
+                seq = view.Seq, requestId = "finish-surges" }, token);
         var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(3, roll.Modifiers.Block);
+        Assert.Equal(2, roll.Modifiers.Pierce);
         Assert.Equal(3, roll.Dice.Length);
         Assert.All(roll.Dice, die => Assert.Equal(("attack", "strike"), (die.Pool, die.DieId)));
-        Assert.True(Assert.Single(roll.Dice, die => die.Rerolled) == roll.Dice[0]);
+        Assert.Equal(roll.Dice[0], Assert.Single(roll.Dice, die => die.Rerolled));
         var log = view.Log.Where(entry => entry.Seq == view.Seq).Skip(1).Select(entry => entry.Text).ToArray();
         Assert.Equal(new[] { "攻击声明前效果", "任务效果", "攻击方效果", "防守方效果",
             "增加一颗攻击骰", "替换一颗攻击骰", "移除一颗防御骰" }, log.Take(7));
         Assert.Contains("攻击骰", log[7]);
+        Assert.Equal(new[] { "增加格挡", "增加穿透" }, log.Where(item => item is "增加格挡" or "增加穿透"));
     }
 
     [Fact]

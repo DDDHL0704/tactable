@@ -20,6 +20,8 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public int Rerolls { get; init; }
     public SurgeDef[] Surges { get; init; } = [];
     public string[] Purchases { get; init; } = [];
+    public RollModifiers? EffectModifiers { get; init; }
+    public SurgeTally? ClosedSurges { get; init; }
     public ConditionRollSnapshot? AttackConditions { get; init; }
 }
 
@@ -48,6 +50,10 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
+        hooks.Register(RuleTiming.DefenseResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.defense",
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterDefense(rules));
+        hooks.Register(RuleTiming.AttackResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.damage",
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterAttackResolve(rules));
         hooks.RegisterChoice(AttackTargetChoice, (rules, option, _) =>
         {
             var actions = ResumeAttack(rules);
