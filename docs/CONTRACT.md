@@ -856,7 +856,7 @@ type StoryResultDef = {
 | 条件 `type` | 字段与判定 |
 |---|---|
 | `all`、`any`、`not` | `conditions` 或 `condition`。组合触发和当前状态。 |
-| `round` | `timing: "start" \| "end" \| "statusStart"`，可加 `rounds: number[]`。省略轮次表示每轮。 |
+| `round` | `timing: "start" \| "end" \| "statusStart"`。可用 `rounds: number[]` 指定轮号，或用 `eventId, roundOffset` 指定距事件上次触发的轮数。两种都省略表示每轮。 |
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
@@ -877,6 +877,8 @@ type StoryResultDef = {
 
 `interacted`、`flipped` 和 `faceUp` 可加 `defId`，按标记物的实际定义分支。`flipped` 带 `defId` 时只匹配翻到公开正面的标记。`faceUp` 可配合 `minCount` 按已公开翻面数量继续剧情。
 `interacted` 可加 `nearby: {distance, figure}`，检查实际发起棋子与符合筛选的在场棋子的距离。发起者自身满足筛选时距离按零格算。
+
+`roundOffset` 为非负整数，`eventId` 须引用本任务事件。事件触发前条件不成立。若事件在第 2 轮触发，`{type: "round", timing: "end", eventId: "signal", roundOffset: 3}` 在第 5 轮结束时匹配。填 0 匹配事件触发当轮尚未经过的时点。
 
 `attached` 用 `groupRef` 限定剧本部署组，用 `refs, minCount?` 检查挂标数量。
 

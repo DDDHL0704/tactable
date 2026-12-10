@@ -15,7 +15,7 @@ internal sealed partial class StoryEngine
         "any" => condition.Conditions!.Any(item => Matches(item, timing, manual, includeSignals)),
         "not" => !Matches(condition.Condition!, timing, manual, includeSignals),
         "round" => includeSignals && timing == RoundTiming(condition.Timing)
-            && (condition.Rounds?.Contains(board.Round) ?? true),
+            && MatchRound(condition),
         "timing" => includeSignals && timing == condition.Timing,
         "door" => MatchDoor(condition, includeSignals),
         "token" => MatchToken(condition, includeSignals),
@@ -31,6 +31,15 @@ internal sealed partial class StoryEngine
         "manual" => manual,
         _ => false
     };
+
+    private bool MatchRound(StoryCondition condition)
+    {
+        if (condition.RoundOffset is not { } offset)
+            return condition.Rounds?.Contains(board.Round) ?? true;
+
+        return state.LastTriggered.TryGetValue(condition.EventId!, out var eventRound)
+            && board.Round - (long)eventRound == offset;
+    }
 
     private static string RoundTiming(string? timing) => timing switch
     {
