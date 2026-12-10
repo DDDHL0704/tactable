@@ -81,6 +81,9 @@ internal sealed partial class StoryEngine
         FigureView[] figures = action.Type switch
         {
             "deploy" => PlacementFigures(action.GroupRef!),
+            "figure.place" => board.Figures.Where(figure => IsDeployed(figure)
+                && (action.Selector is { } selector ? SelectsFigure(selector, figure)
+                    : figure.Id == interactingFigureId)).ToArray(),
             "hero.place" => board.Figures.Where(figure => !figure.Defeated && !figure.IsWithdrawn
                 && !state.EvacuatedFigures.Contains(figure.Id)
                 && state.HeroGroups.Contains(figure.GroupId)
