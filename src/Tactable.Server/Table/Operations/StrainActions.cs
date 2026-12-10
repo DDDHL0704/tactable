@@ -47,7 +47,7 @@ internal sealed partial class BoardActions
         var figure = VisibleRuleFigure();
         var activation = CurrentActivation();
         if (figure.Owner != seat || activation.FigureId != figure.Id || activation.ActionsLeft <= 0
-            || !DeployedActivationFigures(board, activation.GroupId).Any(item => item.Id == figure.Id))
+            || !ActiveGroupFigures(board, activation).Any(item => item.Id == figure.Id))
             throw new OperationError(error);
         return figure;
     }

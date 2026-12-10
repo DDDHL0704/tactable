@@ -56,6 +56,14 @@ internal sealed partial class EffectValidation
                 args.String("groupRef");
                 args.Check("enabled", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
                 break;
+            case "setGroupController":
+                args.String("groupRef");
+                args.Check("seat", value => String(value) is "p1" or "p2");
+                break;
+            case "replaceActivation":
+                args.String("from");
+                args.String("groupRef", optional: true);
+                break;
             case "returnGroup":
                 args.String("groupRef");
                 break;

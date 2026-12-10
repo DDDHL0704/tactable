@@ -68,6 +68,8 @@ internal sealed partial class BoardActions
         {
             if (board.Story?.InsertOnlyGroups.Contains(group.Id) == true)
                 throw new OperationError("这个部署组只能按任务规则行动");
+            if (UsesAnotherGroupsActivation(board, group.Id))
+                throw new OperationError("这个部署组从另一组的激活中行动");
             if (PriorityGroup(board, available) is not null)
                 throw new OperationError("请先激活任务指定的部署组");
             throw new OperationError("请先让其他在场英雄完成第一次激活");
@@ -78,11 +80,28 @@ internal sealed partial class BoardActions
         if (board.Story is { PriorityActivation: { } priority } story && priority.Round <= board.Round)
             story.PriorityActivation = null;
         board.NextActivationSeat = seat;
-        ActionEngine.StartFigure(board, new(group.Id, seat, null, 0, []), figure);
+        ActionEngine.StartFigure(board, new(group.Id, seat, null, 0, [])
+        {
+            ActingGroupId = figure.GroupId == group.Id ? null : figure.GroupId
+        }, figure);
         return StartFigureLog(figure, 1, figures.Length);
     }
 
-    internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId) =>
+    internal static string ActingGroupId(BoardState board, string groupId) =>
+        board.Story?.ActivationReplacements.GetValueOrDefault(groupId) ?? groupId;
+
+    private static bool UsesAnotherGroupsActivation(BoardState board, string groupId) =>
+        board.Story?.ActivationReplacements.ContainsValue(groupId) == true;
+
+    internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId)
+    {
+        return ActivationFigures(board, ActingGroupId(board, groupId));
+    }
+
+    internal static IEnumerable<FigureView> ActiveGroupFigures(BoardState board, ActivationView active) =>
+        ActivationFigures(board, active.ActingGroupId ?? active.GroupId);
+
+    private static IEnumerable<FigureView> ActivationFigures(BoardState board, string groupId) =>
         board.Figures.Where(figure => figure.GroupId == groupId && CanAct(figure));
 
     private static bool CanAct(FigureView figure) =>
@@ -91,7 +110,8 @@ internal sealed partial class BoardActions
     internal static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
-        var ready = board.Groups.Where(group => !group.Activated && deployedGroups.Contains(group.Id)
+        var ready = board.Groups.Where(group => !group.Activated && !UsesAnotherGroupsActivation(board, group.Id)
+            && deployedGroups.Contains(ActingGroupId(board, group.Id))
             && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
             && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();
         if (PriorityGroup(board, ready) is { } priority)
@@ -140,7 +160,7 @@ internal sealed partial class BoardActions
     private string ChangeActivationFigure()
     {
         var activation = CurrentActivation();
-        var figures = DeployedActivationFigures(board, activation.GroupId).ToArray();
+        var figures = ActiveGroupFigures(board, activation).ToArray();
         var figureId = input.Text("figureId");
         if (figureId == activation.FigureId || activation.DoneFigureIds.Contains(figureId))
             throw new OperationError("这个棋子已在本次激活中行动");
@@ -150,7 +170,7 @@ internal sealed partial class BoardActions
     }
 
     internal static IEnumerable<FigureView> RemainingActivationFigures(BoardState board, ActivationView active) =>
-        DeployedActivationFigures(board, active.GroupId)
+        ActiveGroupFigures(board, active)
             .Where(figure => figure.Id != active.FigureId && !active.DoneFigureIds.Contains(figure.Id));
 
     internal static string StartFigureLog(FigureView figure, int index, int total) =>
@@ -167,7 +187,7 @@ internal sealed partial class BoardActions
     private string SetActions()
     {
         var activation = CurrentActivation();
-        var figure = DeployedActivationFigures(board, activation.GroupId).FirstOrDefault(item => item.Id == activation.FigureId)
+        var figure = ActiveGroupFigures(board, activation).FirstOrDefault(item => item.Id == activation.FigureId)
             ?? throw new OperationError("当前没有可行动的棋子");
         var actionsLeft = input.Int("actionsLeft");
         if (actionsLeft is < 0 or > 2)
