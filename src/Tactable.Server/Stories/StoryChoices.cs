@@ -7,27 +7,32 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
+    internal const string SkipChoiceOption = "$skip";
     internal const string ChoiceKind = "story.event";
 
     private sealed record ChoiceContinuation(string? Timing, HashSet<string> Opened,
         Dictionary<string, int> FirstOpenCounts, Dictionary<string, string?> Flipped,
         IReadOnlyList<FigureView>? PreviousFigures, string? Interacted, string? InteractionSeat,
-        string? InteractingFigureId, string? PickedUp);
+        string? InteractingFigureId, string? PickedUp, string? ParentId = null, bool Extra = false);
 
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
 
-    private void OfferStoryChoice(StoryEventDef parent, StoryChoiceDef choice, string? timing)
+    private void OfferStoryChoice(StoryEventDef parent, StoryChoiceDef choice, string? timing, bool extra = false)
     {
+        var surcharge = extra ? choice.ExtraThreatCost!.Value : 0;
         var options = choice.Options.Select(id => script.Events.Single(item => item.Id == id))
-            .Where(item => CanUseChoiceOption(item) && Matches(item.When, timing, manual: true))
-            .Select(item => new ChoiceOptionView(item.Id, ContentName.Display(item.Name, item.NameZh))).ToArray();
-        if (options.Length == 0)
+            .Where(item => CanUseChoiceOption(item) && Matches(item.When, timing, manual: true)
+                && CanPayChoiceCost(ChoiceCost(item, surcharge)))
+            .Select(item => new ChoiceOptionView(item.Id, ChoiceLabel(item, ChoiceCost(item, surcharge)))).ToList();
+        if (options.Count == 0)
             return;
+        if (choice.Optional || extra)
+            options.Add(new(SkipChoiceOption, "跳过"));
 
         // 同一时点的其余剧情还会用到开门、互动和进区域等本批次信号。
         var continuation = new ChoiceContinuation(timing, opened, firstOpenCounts, flipped,
-            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp);
-        batch!.Ask(choice.Seat, ChoiceKind, ContentName.Display(parent.Name, parent.NameZh), options, ChoiceKind,
+            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp, parent.Id, extra);
+        batch!.Ask(choice.Seat, ChoiceKind, ContentName.Display(parent.Name, parent.NameZh), options.ToArray(), ChoiceKind,
             JsonSerializer.SerializeToElement(continuation, Database.Json));
     }
 
@@ -35,18 +40,40 @@ internal sealed partial class StoryEngine
     {
         var continuation = data.Deserialize<ChoiceContinuation>(Database.Json)!;
         RestoreChoiceSignals(continuation);
-
-        // 批次已校验选择者、版本和可用选项。按提出待选时的时点继续检查剧情。
-        var item = script.Events.Single(item => item.Id == option);
-        if (!CanUseChoiceOption(item))
-            throw new OperationError("该剧情选项已不可用");
-        if (item.MaxUses.HasValue)
-            state.ChoiceUses[option] = state.ChoiceUses.GetValueOrDefault(option) + 1;
-        RunEvent(item, timing: continuation.Timing);
+        if (option != SkipChoiceOption)
+            RunStoryChoiceOption(option, continuation);
+        if (batch!.IsPaused)
+            return;
         if (continuation.Timing is { } timing)
             RunStoryTiming(timing);
         else
             Check();
+    }
+
+    private void RunStoryChoiceOption(string option, ChoiceContinuation continuation)
+    {
+        var choice = script.Events.SingleOrDefault(item => item.Id == continuation.ParentId)?.Choice;
+        var item = script.Events.Single(item => item.Id == option);
+        var cost = ChoiceCost(item, continuation.Extra ? choice!.ExtraThreatCost!.Value : 0);
+        if (!CanUseChoiceOption(item) || !Matches(item.When, continuation.Timing, manual: true) || !CanPayChoiceCost(cost))
+            throw new OperationError("该剧情选项已不可用");
+        if (cost > 0)
+            logs.Add(SetTracker(ModePreset.Threat, -cost, true));
+        if (item.MaxUses.HasValue)
+            state.ChoiceUses[option] = state.ChoiceUses.GetValueOrDefault(option) + 1;
+        var followUp = !continuation.Extra && choice?.ExtraThreatCost is not null ? continuation.ParentId : null;
+        RunEvent(item, timing: continuation.Timing, followUpChoiceId: followUp);
+    }
+
+    private static long ChoiceCost(StoryEventDef item, int surcharge) => (long)(item.ThreatCost ?? 0) + surcharge;
+
+    private bool CanPayChoiceCost(long cost) => cost == 0
+        || board.Trackers.Any(tracker => tracker.Id == ModePreset.Threat && tracker.Value >= cost);
+
+    private static string ChoiceLabel(StoryEventDef item, long cost)
+    {
+        var name = ContentName.Display(item.Name, item.NameZh);
+        return cost == 0 ? name : $"{name}（花费 {cost} 威胁）";
     }
 
     private bool CanUseChoiceOption(StoryEventDef item) =>

@@ -525,7 +525,9 @@ internal static class StoryValidation
 
                 Require(item.Mode != "manual" && IsSeat(choice.Seat) && choice.Options is { Length: > 0 }
                     && choice.Options.Distinct().Count() == choice.Options.Length
-                    && choice.Options.All(id => id is not null && definitions.TryGetValue(id, out var option)
+                    && (choice.ExtraThreatCost is null || choice.ExtraThreatCost > 0 && choice.Options.Length > 1)
+                    && choice.Options.All(id => id is not null && id != StoryEngine.SkipChoiceOption
+                        && definitions.TryGetValue(id, out var option)
                         && option.Mode == "manual" && option.Actions is not [{ Type: "map.switch" }, ..]),
                     $"场景 {scenario.Id} 的事件 {item.Id} 的待选须指定座位和有效的手动事件，且不能要求换图落点");
                 choiceEvents.Add(item.Id);
@@ -535,6 +537,9 @@ internal static class StoryValidation
             foreach (var item in script.Events.Where(item => item.MaxUses.HasValue))
                 Require(item.MaxUses > 0 && options.Contains(item.Id),
                     $"场景 {scenario.Id} 的事件 {item.Id} 的 maxUses 只能用于待选项，且必须是正整数");
+            foreach (var item in script.Events.Where(item => item.ThreatCost.HasValue))
+                Require(item.ThreatCost > 0 && options.Contains(item.Id),
+                    $"场景 {scenario.Id} 的事件 {item.Id} 的 threatCost 只能用于待选项，且必须是正整数");
         }
 
         private void CheckEventCycles()
