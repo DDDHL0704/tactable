@@ -248,6 +248,8 @@ public sealed record StoryAction(string Type)
     public string? RegionId { get; init; }
     public int[][]? Cells { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MovementCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Within { get; init; }
     public bool? Active { get; init; }
     public string? Ref { get; init; }

@@ -500,6 +500,39 @@ public sealed class StoryEngineTests
     }
 
     [Fact]
+    public async Task EvacuationCostRequiresMovementFromTheFigureThatActuallyLeaves()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"exit","name":"撤离","when":{"type":"figure","selector":{"heroes":true},"state":"entered","regionId":"depot"},
+              "actions":[{"type":"figure.evacuate","selector":{"heroes":true},"regionId":"depot","movementCost":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        await officer.Join(roomId, "守卫", "p1", token);
+        var figure = initial.Figures.First(item => item.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = figure.Id, x = 1, y = 2, reason = "布置运输队" }, token);
+        await officer.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队开始行动" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
+
+        var rejected = await hero.Do(new
+            { type = "figure.move", figureId = figure.Id, x = 1, y = 1, reason = "测试撤离" }, token);
+        Assert.Equal("移动点不足，不能撤离", rejected.Error);
+        var unchanged = await hero.Apply(new
+            { type = "figure.move", figureId = figure.Id, x = 2, y = 2, reason = "确认撤离未生效" }, token);
+        Assert.False(unchanged.Figures.Single(item => item.Id == figure.Id).Evacuated);
+    }
+
+    [Fact]
     public async Task DefeatingEveryDeployedGuardDoesNotWaitForAnUnusedReserve()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

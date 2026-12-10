@@ -466,6 +466,7 @@ internal static class StoryValidation
                 && (action.SourceGroupRef is null || ValidSingleFigureGroup(action.SourceGroupRef)),
             "group.setOwner" => ValidGroup(action.GroupRef, null) && IsGroupOwner(action.Owner),
             "figure.evacuate" => ValidSelector(action.Selector) && action.Selector!.Match is null
+                && (action.MovementCost is null or > 0)
                 && ValidPosition(action.RegionId, action.Refs, action.Within),
             "region.setActive" => action.Active is not null
                 && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
