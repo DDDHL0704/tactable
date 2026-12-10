@@ -39,17 +39,17 @@ internal sealed partial class BoardActions
                     && tracker.Owner is null && tracker.Value == rule.Tracker.Value)));
 
     private AttackDef CurrentAttackDefinition(FigureView attacker) =>
-        CurrentAttack.AttackOverride?.Attack ?? AttackFace(attacker).Attack;
+        CurrentAttack.EffectAttack ?? CurrentAttack.AttackOverride?.Attack ?? AttackFace(attacker).Attack;
 
     internal string AttackLabel(FigureView attacker) => ScenarioAttack(attacker)?.Unarmed == true ? "徒手攻击" : "攻击";
 
-    internal string[] AttackTargetIds(FigureView attacker, AttackTarget? required = null)
+    internal string[] AttackTargetIds(FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null)
     {
         if (!IsAttackFigure(attacker))
             return [];
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var profile = ScenarioAttack(attacker);
-        var attack = profile?.Attack ?? AttackFace(attacker).Attack;
+        var attack = effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack;
         return AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true)
             .Where(candidate => candidate.Positions.Length > 0 && (required is null || candidate.Target == required))
             .Select(candidate => candidate.Target.Id).ToArray();

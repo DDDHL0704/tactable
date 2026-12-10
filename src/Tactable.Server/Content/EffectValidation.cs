@@ -13,17 +13,19 @@ internal sealed partial class EffectValidation
     private static readonly HashSet<string> Relations = ["self", "ally", "enemy", "any"];
 
     private readonly HashSet<string> dice;
+    private readonly HashSet<string> attackDice;
     private readonly HashSet<string> conditions;
     private readonly Dictionary<string, Storybook> storybooks;
 
-    private EffectValidation(PackageDef package, HashSet<string> dice)
+    private EffectValidation(PackageDef package, HashSet<string> dice, HashSet<string> attackDice)
     {
         this.dice = dice;
+        this.attackDice = attackDice;
         storybooks = package.Storybooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
         conditions = package.Conditions.Select(condition => condition.Id).ToHashSet(StringComparer.Ordinal);
     }
 
-    internal static void Validate(PackageDef package, HashSet<string> dice)
+    internal static void Validate(PackageDef package, HashSet<string> dice, HashSet<string> attackDice)
     {
         if (package.Effects is null)
             return;
@@ -44,7 +46,7 @@ internal sealed partial class EffectValidation
                 sources.TryAdd(("mission", mission.Id), null);
         }
 
-        var validator = new EffectValidation(package, dice);
+        var validator = new EffectValidation(package, dice, attackDice);
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var positions = new EffectPositions();
         foreach (var effect in package.Effects)
@@ -73,8 +75,8 @@ internal sealed partial class EffectValidation
             $"{label}的 source.face 只用于单位来源，可填 healthy 或 wounded");
         if (effect.Source.AttackScope is { } attackScope)
         {
-            Require(manual && effect.Source.Kind is "unit" or "condition" or "card",
-                $"{label}的 source.attackScope 只用于单位、状态或卡牌的人工效果");
+            Require(effect.Source.Kind is "unit" or "condition" or "card",
+                $"{label}的 source.attackScope 只用于单位、状态或卡牌来源");
             ValidateTarget(attackScope, $"{label}的 source.attackScope");
         }
         Require(effect.FallbackReason is null || manual && Text(effect.FallbackReason),
@@ -242,5 +244,19 @@ internal sealed partial class EffectValidation
             throw new InvalidDataException($"{label}的字段「{exception.Path}」类型无效", exception);
         }
         throw new InvalidDataException($"{label}必须是对象");
+    }
+
+    private static T[] ReadArray<T>(JsonElement value, string label)
+    {
+        try
+        {
+            if (value.ValueKind == JsonValueKind.Array && value.Deserialize<T[]>(Database.Json) is { } result)
+                return result;
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidDataException($"{label}的字段「{exception.Path}」类型无效", exception);
+        }
+        throw new InvalidDataException($"{label}必须是数组");
     }
 }

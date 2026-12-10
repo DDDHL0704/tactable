@@ -24,7 +24,7 @@ internal static partial class PackageValidation
         attributes is null || attributes.All(item => !string.IsNullOrWhiteSpace(item.Key)
             && item.Value is not null && item.Value.All(dice.Contains));
 
-    private static bool ValidAttack(AttackDef? attack, HashSet<string> dice, HashSet<string> attackDice) =>
+    internal static bool ValidAttack(AttackDef? attack, HashSet<string> dice, HashSet<string> attackDice) =>
         attack is { Type: "melee" or "ranged", Dice: { }, Reach: null or > 0, Rerolls: >= 0 and <= 100 }
         && attack.Dice.All(dice.Contains) && (attack.FocusDie is null || attackDice.Contains(attack.FocusDie))
         && (attack.DiceChoice is null || ValidAttackDiceChoice(attack.DiceChoice, attackDice));
@@ -138,7 +138,7 @@ internal static partial class PackageValidation
         foreach (var scenario in package.Scenarios)
             foreach (var stage in scenario.Script?.MapStages ?? [])
                 ValidateGeometryUnits(stage.Map, units);
-        EffectValidation.Validate(package, dice);
+        EffectValidation.Validate(package, dice, attackDice);
     }
 
     internal static void ValidateMap(MapDef map, string label, HashSet<string> dice)
