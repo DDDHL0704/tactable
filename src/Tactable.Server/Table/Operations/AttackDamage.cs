@@ -60,7 +60,7 @@ internal sealed partial class BoardActions
             ignoredTokenId: center.Kind == "token" ? center.Id : null);
         var origin = MeasureTarget.At(cell.Value);
         foreach (var figure in board.Figures)
-            if ((center.Kind != "figure" || figure.Id != center.Id) && IsAttackFigure(figure)
+            if ((center.Kind != "figure" || figure.Id != center.Id) && CanBeAttacked(figure)
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
                 && InRange(MeasureTarget.ForFigure(figure.Id)))
                 yield return new("figure", figure.Id);
@@ -153,7 +153,7 @@ internal sealed partial class BoardActions
             return damage;
         }
 
-        if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !IsAttackFigure(figure))
+        if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
             return 0;
 
         rules.Log("attack.damage", $"{figure.Label} 受到 {damage} 点{source}伤害", audience);

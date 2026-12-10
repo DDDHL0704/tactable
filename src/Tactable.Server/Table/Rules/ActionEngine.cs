@@ -352,7 +352,8 @@ internal static class ActionEngine
 
     internal static string? StrainMoveReason(RoomState room, BoardState board, FigureView figure) =>
         FigureConditionHooks.MoveBlocked(room.Package, figure, voluntary: true)
-        ?? (Endurance(room, board, figure) is not { } limit ? "只有英雄可以用疲劳换移动点"
+        ?? (figure.IsIncapacitated ? "失去行动能力时不能用疲劳换移动点"
+        : Endurance(room, board, figure) is not { } limit ? "只有英雄可以用疲劳换移动点"
         : board.ActionState.StrainMoveUses >= 2 ? "本次激活已用过两次疲劳换移动点"
         : figure.Strain >= limit ? "疲劳已达上限"
         : null);
@@ -400,7 +401,8 @@ internal static class ActionEngine
             .Select(other => new Figure(other.Id, other.Owner,
                 [.. from dy in Enumerable.Range(0, other.H)
                     from dx in Enumerable.Range(0, other.W)
-                    select new Cell(other.X!.Value + dx, other.Y!.Value + dy)])).ToArray();
+                    select new Cell(other.X!.Value + dx, other.Y!.Value + dy)])
+            { Incapacitated = other.IsIncapacitated }).ToArray();
         var settings = room.Package.Settings?.Geometry;
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),

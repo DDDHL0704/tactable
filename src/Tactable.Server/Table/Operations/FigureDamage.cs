@@ -96,7 +96,7 @@ internal static class FigureDamage
     }
 
     internal static bool CanConfirmDefeat(FigureView figure, PackageDef package) =>
-        package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId) is { } unit
+        !figure.IsIncapacitated && package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId) is { } unit
         && DamageEngine.IsDefeatPending(figure, unit);
 
     internal static bool IsHero(RoomState room, BoardState board, FigureView figure) =>
