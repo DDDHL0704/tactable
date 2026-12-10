@@ -231,6 +231,13 @@ internal sealed partial class EffectExecution
 
     private IEnumerable<EffectTarget> BoardTargets(string? kind)
     {
+        if (kind == "deploymentGroup")
+        {
+            foreach (var group in ReadyDeploymentGroups())
+                yield return new(group.Id, group.Label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId));
+            yield break;
+        }
+
         if (kind == "space")
         {
             for (var y = 0; y < Board.Map.Height; y++)
@@ -252,16 +259,18 @@ internal sealed partial class EffectExecution
         {
             var hero = Board.Story?.HeroGroups.Contains(figure.GroupId) == true ||
                 rules.Room.Mode == "campaign" && Board.Story is null && figure.Owner == "p2";
-            var tags = (rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId)?.Notes ?? "")
-                .Split([',', '，', ';', '；'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             yield return new(figure.Id, figure.Label, hero ? "hero" : "figure", figure.Owner,
-                MeasureTarget.ForFigure(figure.Id), tags, figure);
+                MeasureTarget.ForFigure(figure.Id), UnitTags(figure.UnitDefId), figure);
         }
         if (kind == "damageable")
             foreach (var token in Board.Tokens.Where(item => item.Health.HasValue && item.FaceUp &&
                 (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat))))
                 yield return new(token.Id, token.Label, "damageable", token.Owner, MeasureTarget.At(new(token.X, token.Y)), []);
     }
+
+    private string[] UnitTags(string unitDefId) =>
+        (rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == unitDefId)?.Notes ?? "")
+            .Split([',', '，', ';', '；'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     private static EffectTarget Space(int x, int y) => new($"cell:{x}:{y}", CellLabel.For(x, y), "space", null,
         MeasureTarget.At(new(x, y)), []);

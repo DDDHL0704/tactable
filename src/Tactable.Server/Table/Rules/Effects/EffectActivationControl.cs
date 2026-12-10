@@ -4,6 +4,24 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private IEnumerable<GroupView> ReadyDeploymentGroups()
+    {
+        var deployed = Board.Figures.Where(figure => EffectRuntime.InPlay(figure) && !FigureDamage.IsHero(rules.Room, Board, figure))
+            .Select(figure => figure.GroupId).ToHashSet();
+        return Board.Groups.Where(group => group.Owner is "p1" or "p2" && !group.Activated
+            && Board.Activation?.GroupId != group.Id && Board.Activation?.ActingGroupId != group.Id
+            && deployed.Contains(group.Id) && StoryVisibility.CanSeeGroup(Board, group.Id, null));
+    }
+
+    private void ExhaustGroup()
+    {
+        var id = Reference(ArgText("groupRef"));
+        if (ReadyDeploymentGroups().FirstOrDefault(group => group.Id == id) is not { } group)
+            return;
+        BoardActions.UpdateActivations(Board, Board.Groups.IndexOf(group), group.ActivationTokens, group.ActivationTokens);
+        state.Changed = true;
+    }
+
     private void SetGroupController()
     {
         var story = Board.Story ?? throw new OperationError("当前房间没有剧本部署组");

@@ -555,6 +555,78 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task RoundStartEffectExhaustsOnlyTheSelectedDeploymentGroupAndDiscardsItsSource()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var groupTarget = new TargetSpec("playerChoice") { ObjectKind = "deploymentGroup", Tags = ["巡逻"] };
+        var effect = Effect("reserve-signal", "card", card, RuleTiming.RoundStart, """
+            {"type":"choose","choiceId":"group","source":{"kind":"playerChoice","objectKind":"deploymentGroup",
+              "tags":["巡逻"]},"required":false,"prompt":"选择部署组"}
+            """);
+        var resolveGroup = JsonSerializer.Deserialize<EffectOp>("""
+            {"type":"if","condition":{"type":"compare","ref":"choice.group","operator":"eq","value":{"ref":"choice.group"}},
+             "then":[{"type":"exhaustGroup","groupRef":"choice.group"},{"type":"discard","card":"source.card"}]}
+            """, Database.Json)!;
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        using var saved = await http.PutAsJsonAsync("/api/packages/effect-test", package with
+        {
+            Id = "effect-test",
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Notes = "巡逻" } : unit).ToArray(),
+            Effects = [effect with
+            {
+                Conditions = new("hasTargets") { Target = groupTarget },
+                Operations = [.. effect.Operations, resolveGroup]
+            }]
+        }, token);
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(token));
+
+        var room = await TableSession.Create(http, token, packageId: "effect-test");
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var own = await Place(red, "p1", 1, 1, token);
+        var first = await Place(blue, "p2", 3, 1, token);
+        var second = await Place(blue, "p2", 3, 2, token);
+        await blue.Apply(new { type = "group.create", unitDefId = Enemy, owner = "p2" }, token);
+        var withCard = await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = card }, token);
+        var cardId = Assert.Single(withCard.Zones.Single(zone => zone.Id == "p1-play").Cards).Id;
+
+        var offer = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(new[] { first.Id, second.Id, "@skip" }.Order(),
+            offer.Action.Choice!.Options!.Select(option => option.Id).Order());
+        var skipped = await Resolve(offer, "@skip");
+        Assert.DoesNotContain(skipped.Groups, group => group.Activated);
+        Assert.Contains(skipped.Zones.Single(zone => zone.Id == "p1-play").Cards, instance => instance.Id == cardId);
+
+        var choose = await red.Apply(new { type = "round.end" }, token);
+        var finished = await Resolve(choose, second.Id);
+        Assert.Equal(3, finished.Round);
+        Assert.Equal(second.Id, Assert.Single(finished.Groups, group => group.Activated).Id);
+        Assert.Contains(finished.Zones.Single(zone => zone.Id == "p1-discard").Cards, instance => instance.Id == cardId);
+        await red.Apply(new { type = "activation.start", groupId = own.Id }, token);
+        var handedOff = await red.Apply(new { type = "activation.end" }, token);
+        var blueView = await blue.View(view => view.Seq == handedOff.Seq, token);
+        var activation = Assert.Single(blueView.Action.Available, option => option.Type == "activation.start");
+        Assert.Equal(new[] { first.Id }, activation.TargetIds);
+        var denied = await blue.Do(new { type = "activation.start", groupId = second.Id }, token);
+        Assert.False(denied.Ok);
+        var readied = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(4, readied.Round);
+        Assert.False(readied.Groups.Single(group => group.Id == second.Id).Activated);
+
+        Task<TableView> Resolve(TableView view, string optionId) => red.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id,
+            optionId, seq = view.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+    }
+
+    [Fact]
     public async Task ExtraActionCountsTowardRemainingActionsAndKeepsItsRestriction()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

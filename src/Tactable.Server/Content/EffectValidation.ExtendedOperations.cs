@@ -64,6 +64,7 @@ internal sealed partial class EffectValidation
                 args.String("from");
                 args.String("groupRef", optional: true);
                 break;
+            case "exhaustGroup":
             case "returnGroup":
                 args.String("groupRef");
                 break;
