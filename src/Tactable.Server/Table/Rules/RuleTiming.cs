@@ -16,6 +16,7 @@ internal static class RuleTiming
     public const string MissionEnd = "mission.end";
     public const string CampaignSettle = "campaign.settle";
 
+    public const string AttackTargetCheck = "attack.targetCheck";
     public const string AttackBeforeDeclare = "attack.beforeDeclare";
     public const string AttackDicePool = "attack.dicePool";
     public const string AttackSurgeSpend = "attack.surgeSpend";
@@ -35,7 +36,7 @@ internal static class RuleTiming
     private static readonly HashSet<string> Names = [
         RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
-        AttackBeforeDeclare, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve,
+        AttackTargetCheck, AttackBeforeDeclare, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve,
         DefenseResolve, FigureBeforeDefeat, InteractAfter, RestAfter, MissionStart, MissionEvent, EffectActivate,
         DeployCost, DeployWindowClosed, CardDraw];
 

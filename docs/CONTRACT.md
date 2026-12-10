@@ -181,7 +181,7 @@ type EffectDef = {
   timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.status" | "round.end" | "mission.end" | "campaign.settle" |
-    "attack.beforeDeclare" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
+    "attack.targetCheck" | "attack.beforeDeclare" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" | "deploy.windowClosed" | "card.draw")[];
   operations: EffectOp[];
@@ -219,6 +219,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 **第二批时点**
 
+- `attack.targetCheck` 用于列出和校验自动攻击候选。来源是攻击者自身的单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个无参数的 `blockAttackTarget`。条件成立时排除该候选。可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.seat` 和 `attack.weaponType`。棋子距离取双方占格间的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循该限制。手动掷骰由玩家判断目标。
 - `attack.beforeDeclare` 在确认攻击声明前。 `attack.dicePool` 在掷攻击和防御骰前。 `attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。每项涌动能力用独立效果编号和 `cost.type: "surge"`，同次攻击默认每项只能选一次。花费属于同一次选择，结算时不再扣一次。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
@@ -259,6 +260,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
+| `blockAttackTarget` | 无参数。单位或状态的被动目标限制 |
 | `rerollDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
