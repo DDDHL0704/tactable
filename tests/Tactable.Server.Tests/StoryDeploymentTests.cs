@@ -63,6 +63,54 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task RestrictedWindowFiltersGroupsAndChecksNearestCells()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = true;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"landing","name":"卸货点","cells":[[0,0],[1,0],[2,0]],
+              "deployment":{"seat":"p1","active":true}},
+             {"id":"gate","name":"大门","cells":[[0,4]],
+              "deployment":{"seat":"p1","active":true}}]
+            """);
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"tracker.set","id":"threat","value":20},
+             {"type":"deploy.openWindow","regionId":"landing","unitDefIds":["p1-unit-1","p1-unit-2"],
+              "excludeUnitDefIds":["p1-unit-2"]},
+             {"type":"deploy.openWindow"}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        Assert.Equal("landing", Assert.Single(initial.Story!.DeployRegions!).Id);
+        await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token);
+        var groupId = staging.Groups.Single(group => group.UnitDefId == "p1-unit-1").Id;
+        Assert.Equal(groupId, Assert.Single(staging.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!));
+        foreach (var group in staging.Groups.Where(group => group.Owner == "p1" && group.Id != groupId))
+            Assert.False((await officer.Do(new { type = "status.deploy", groupId = group.Id }, token)).Ok);
+        Assert.False((await officer.Do(new { type = "status.deploy", groupId, regionId = "gate" }, token)).Ok);
+        var tooFar = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 0, y = 4 } };
+        Assert.Contains("指定的部署格必须在剧本部署区最近的可用格内",
+            (await officer.Do(new { type = "status.deploy", groupId, cells = tooFar }, token)).Error);
+
+        var cells = new[] { new { x = 2, y = 0 }, new { x = 1, y = 0 }, new { x = 0, y = 0 } };
+        var deployed = await officer.Apply(new { type = "status.deploy", groupId, cells }, token);
+        Assert.Equal(15, Threat(deployed));
+        Assert.Equal(cells.Select(cell => ((int?)cell.x, (int?)cell.y)),
+            deployed.Figures.Where(figure => figure.GroupId == groupId).Select(figure => (figure.X, figure.Y)));
+    }
+
+    [Fact]
     public async Task RoundEndWindowSurvivesRestartDuringCostChoice()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -71,6 +119,7 @@ public sealed class StoryDeploymentTests
         var officerId = Guid.NewGuid().ToString();
         string room;
         string groupId;
+        string nextGroupId;
         string targetId;
         string choiceId;
         await using (var app = new TactableApp(storage.DataPath))
@@ -81,7 +130,11 @@ public sealed class StoryDeploymentTests
             script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":3}]""");
             script["events"] = JsonNode.Parse("""
                 [{"id":"reserve-patrol","name":"补充巡逻队","when":{"type":"round","timing":"end","rounds":[1]},
-                  "actions":[{"type":"deploy.openWindow"}]}]
+                  "actions":[{"type":"deploy.openWindow","maxGroups":1}]},
+                 {"id":"dispatch-check","name":"确认巡逻","when":{"type":"timing","timing":"deploy.windowClosed"},
+                  "choice":{"seat":"p1","options":["dispatch-ready"]}},
+                 {"id":"dispatch-ready","name":"确认","mode":"manual","when":{"type":"manual"},
+                  "hint":{"text":"确认部署完成"}}]
                 """);
             package["effects"] = JsonNode.Parse("""
                 [{"id":"dispatch","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
@@ -99,6 +152,8 @@ public sealed class StoryDeploymentTests
             var group = Assert.Single(staging.Groups, item => item.Owner == "p1");
             groupId = group.Id;
             targetId = group.FigureIds[0];
+            var second = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+            nextGroupId = second.Groups.Single(item => item.UnitDefId == "p1-unit-2").Id;
             await officer.Apply(new { type = "round.end" }, token);
             var end = await officer.Apply(new { type = "round.statusDone" }, token);
             Assert.Equal(1, end.Round);
@@ -120,9 +175,19 @@ public sealed class StoryDeploymentTests
         Assert.All(deployed.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.NotNull(figure.X));
         Assert.Equal(pending.Seq, deployed.Seq);
         Assert.Equal(1, deployed.Round);
+        Assert.False((await restored.Do(new { type = "status.deploy", groupId = nextGroupId }, token)).Ok);
+        Assert.Empty(deployed.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!);
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(4, Threat(undone));
+        Assert.Contains(nextGroupId, undone.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!);
         Assert.Contains(deployed.Action.Available, option => option.Type == "status.deployDone");
-        var next = await restored.Apply(new { type = "status.deployDone" }, token);
+        var closed = await restored.Apply(new { type = "status.deployDone" }, token);
+        Assert.Equal(1, closed.Round);
+        Assert.Equal("story.event", closed.Action.Choice!.Kind);
+        var next = await restored.Apply(new { type = "choice.resolve", choiceId = closed.Action.Choice.Id,
+            optionId = "dispatch-ready", seq = closed.Seq, requestId = "confirm-dispatch" }, token);
         Assert.Equal(2, next.Round);
+        Assert.Equal(closed.Seq, next.Seq);
         Assert.DoesNotContain(next.Action.Available, option => option.Type == "status.deployDone");
     }
 

@@ -28,6 +28,7 @@ internal static class RuleTiming
     public const string MissionEvent = "mission.event";
     public const string EffectActivate = "effect.activate";
     public const string DeployCost = "deploy.cost";
+    public const string DeployWindowClosed = "deploy.windowClosed";
     public const string CardDraw = "card.draw";
 
     private static readonly HashSet<string> Names = [
@@ -35,7 +36,7 @@ internal static class RuleTiming
         FigureDefeated, ActivationEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackBeforeDeclare, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve,
         DefenseResolve, FigureBeforeDefeat, InteractAfter, RestAfter, MissionStart, MissionEvent, EffectActivate,
-        DeployCost, CardDraw];
+        DeployCost, DeployWindowClosed, CardDraw];
 
     public static bool IsKnown(string timing) => Names.Contains(timing);
 }

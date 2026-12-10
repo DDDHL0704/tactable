@@ -74,7 +74,9 @@ internal static class StoryVisibility
             SetupNotes = seat == "p1" ? story.SetupNotes.ToArray() : null,
             ActiveRegions = seat == "p1" ? story.ActiveRegions.ToArray() : null,
             DeployRegions = (stage.Regions ?? [])
-                .Where(region => region.Deployment is not null && story.ActiveRegions.Contains(region.Id)).ToArray()
+                .Where(region => region.Deployment is not null && story.ActiveRegions.Contains(region.Id)
+                    && (seat != "p1" || region.Deployment.Seat != "p1"
+                        || story.DeploymentWindow?.RegionId is not { } required || region.Id == required)).ToArray()
         };
     }
 
