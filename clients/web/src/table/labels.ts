@@ -1,4 +1,4 @@
-import type { Figure, Token, TokenDef, UnitDef } from "../api/types";
+import type { Figure, Group, Token, TokenDef, UnitDef } from "../api/types";
 
 /**
  * 棋子编号：后端的标签带单位名（如“步兵 2”），地图和侧栏只要后面的编号。
@@ -12,11 +12,30 @@ export function figureNo(f: Figure, unit: UnitDef | undefined) {
   return label;
 }
 
-/** 完整称呼：单位名加编号。 */
-export const figureName = (f: Figure | undefined, units: Map<string, UnitDef>) => {
+/**
+ * 同名组的组号（#267）：服务器的 displayLabel 是 label 后面接“（第 N 组）”。只取这段后缀，
+ * 接在中文名后面，老房间里 label 还是原名时也显示中文名。不需要组号时是空串。
+ */
+export const groupSuffix = (x: { label: string; displayLabel?: string }) =>
+  x.displayLabel?.startsWith(x.label) ? x.displayLabel.slice(x.label.length) : "";
+
+/** 组号本身（如“第 2 组”），要和别的说明并进同一对括号时用。 */
+export const groupNumber = (x: { label: string; displayLabel?: string }) => {
+  const tail = groupSuffix(x).trim();
+  return /^（(.+)）$/.exec(tail)?.[1] ?? tail;
+};
+
+/** 组名：单位中文名，同一方有同名组时带组号。displayLabel 不是 label 加后缀的（不该出现）就原样用。 */
+export function groupName(g: Group, unit: UnitDef | undefined) {
+  if (g.displayLabel && !g.displayLabel.startsWith(g.label)) return g.displayLabel;
+  return (unit ? zhName(unit) : g.label) + groupSuffix(g);
+}
+
+/** 完整称呼：单位名加编号，同名组再带组号；withGroup 为 false 时不带，组号由调用方并进自己的括号。 */
+export const figureName = (f: Figure | undefined, units: Map<string, UnitDef>, withGroup = true) => {
   if (!f) return "?";
   const unit = units.get(f.unitDefId);
-  return `${unit ? zhName(unit) : "?"} ${figureNo(f, unit)}`;
+  return `${unit ? zhName(unit) : "?"} ${figureNo(f, unit)}${withGroup ? groupSuffix(f) : ""}`;
 };
 
 type Named = { name: string; nameZh?: string | null };
