@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Storage;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
@@ -6,6 +7,9 @@ namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions
 {
+    private const string EffectRerollChoice = "attack.effectReroll";
+    private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing);
+
     private void ApplyAttackDicePool(RuleBatchContext rules, List<string> attack, List<string> defense)
     {
         var outputs = TakeAttackOutputs(rules, "addDie", "removeDie", "replaceDie");
@@ -57,27 +61,78 @@ internal sealed partial class BoardActions
         }
     }
 
-    private void ApplyAttackRerolls(RuleBatchContext rules)
+    private bool PauseForAttackRerolls(RuleBatchContext rules, string timing)
     {
-        var outputs = TakeAttackOutputs(rules, "rerollDie");
-        if (outputs.Length == 0)
-            return;
-
-        var roll = CurrentAttackRoll;
-        var dice = roll.Dice.ToArray();
-        foreach (var output in outputs)
+        var pending = rules.EffectOutputs;
+        while (pending.FindIndex(output => MatchesAttackOutput(output, "rerollDie")) is var index && index >= 0)
         {
-            var args = output.Arguments;
-            var pool = args["pool"].GetString();
-            var selector = args.GetValueOrDefault("selector");
-            var candidates = dice.Select((die, index) => (Die: die, Index: index))
-                .Where(item => item.Die.Pool == pool && !item.Die.Rerolled
-                    && (selector.ValueKind != JsonValueKind.String || item.Die.DieId == selector.GetString()))
-                .Take(args["count"].GetInt32()).ToArray();
-            foreach (var (die, index) in candidates)
-                RerollAttackDie(rules, roll, dice, die, index);
+            var output = pending[index];
+            pending.RemoveAt(index);
+            if (OfferEffectReroll(rules, new(output, output.Arguments["count"].GetInt32(), timing)))
+                return true;
         }
+        return false;
+    }
+
+    private bool OfferEffectReroll(RuleBatchContext rules, EffectReroll choice)
+    {
+        if (choice.Remaining == 0)
+            return false;
+        var roll = CurrentAttackRoll;
+        var args = choice.Output.Arguments;
+        var pool = args["pool"].GetString();
+        var selector = args.GetValueOrDefault("selector");
+        var candidates = roll.Dice.Select((die, index) => (Die: die, Index: index))
+            .Where(item => item.Die.Pool == pool && !item.Die.Rerolled
+                && (selector.ValueKind != JsonValueKind.String || item.Die.DieId == selector.GetString())).ToArray();
+        if (candidates.Length == 0)
+            return false;
+        if (args.TryGetValue("choose", out var mode))
+        {
+            var options = candidates.Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die])}")).ToArray();
+            if (mode.GetString() == "optional")
+                options = [.. options, new(Pass, "结束重掷")];
+            var poolName = pool == "attack" ? "攻击" : "防御";
+            rules.Ask(choice.Output.Seat ?? seat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
+                JsonSerializer.SerializeToElement(choice, Database.Json));
+            return true;
+        }
+
+        var dice = roll.Dice.ToArray();
+        foreach (var (die, index) in candidates.Take(choice.Remaining))
+            RerollAttackDie(rules, roll, dice, die, index);
         UpdateAttackRoll(roll with { Dice = dice });
+        return false;
+    }
+
+    private void ResolveEffectReroll(RuleBatchContext rules, string option, EffectReroll choice)
+    {
+        if (option != Pass)
+        {
+            var roll = CurrentAttackRoll;
+            var index = ChoiceIndex(option);
+            var dice = roll.Dice.ToArray();
+            RerollAttackDie(rules, roll, dice, dice[index], index);
+            UpdateAttackRoll(roll with { Dice = dice });
+            if (OfferEffectReroll(rules, choice with { Remaining = choice.Remaining - 1 }))
+                return;
+        }
+        // 待选可能出现在多个攻击窗口，按暂停时的窗口回到原结算入口。
+        switch (choice.Timing)
+        {
+            case RuleTiming.AttackRoll:
+                ContinueAfterRoll(rules);
+                break;
+            case RuleTiming.AttackSurgeResolve:
+                ContinueAfterSurge(rules);
+                break;
+            case RuleTiming.DefenseResolve:
+                ContinueAfterDefense(rules);
+                break;
+            case RuleTiming.AttackResolve:
+                ContinueAfterAttackResolve(rules);
+                break;
+        }
     }
 
     private void ApplyAttackResultModifiers(RuleBatchContext rules)
@@ -118,9 +173,11 @@ internal sealed partial class BoardActions
     private EffectOutput[] TakeAttackOutputs(RuleBatchContext rules, params string[] types)
     {
         // 同次攻击的窗口共用编号。骰池、掷骰与结果各自取走对应的操作。
-        var outputs = rules.EffectOutputs.Where(output => (output.TriggerKey == CurrentAttack.Id || output.AttackId == CurrentAttack.Id)
-            && types.Contains(output.Type)).ToArray();
+        var outputs = rules.EffectOutputs.Where(output => MatchesAttackOutput(output, types)).ToArray();
         rules.EffectOutputs.RemoveAll(outputs.Contains);
         return outputs;
     }
+
+    private bool MatchesAttackOutput(EffectOutput output, params string[] types) =>
+        (output.TriggerKey == CurrentAttack.Id || output.AttackId == CurrentAttack.Id) && types.Contains(output.Type);
 }

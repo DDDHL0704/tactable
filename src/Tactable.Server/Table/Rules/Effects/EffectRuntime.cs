@@ -36,7 +36,8 @@ internal sealed record EffectStat(string FigureId, string Stat, int Delta, strin
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
 internal sealed record EffectChoiceMemory(string EffectId, string Seat, string Key, string Value,
     string Timing, int Round, string? ActivationId, string? AttackId);
-internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments, string? AttackId = null);
+internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments,
+    string? AttackId = null, string? Seat = null);
 
 internal sealed record EffectRoomState
 {

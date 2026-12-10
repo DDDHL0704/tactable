@@ -77,6 +77,8 @@ internal sealed partial class BoardActions
         hooks.RegisterChoice(AttackDiceChoiceKind, (rules, option, _) =>
             ResumeAttack(rules).ChooseAttackDie(rules, option));
         hooks.RegisterChoice(RerollChoice, (rules, option, _) => ResumeAttack(rules).ResolveReroll(rules, option));
+        hooks.RegisterChoice(EffectRerollChoice, (rules, option, data) => ResumeAttack(rules).ResolveEffectReroll(rules,
+            option, data!.Value.Deserialize<EffectReroll>(Database.Json)!));
         hooks.RegisterChoice(SurgeChoice, (rules, option, _) => ResumeAttack(rules).ResolveSurge(rules, option));
         hooks.RegisterChoice(CleaveChoice, (rules, option, _) => ResumeAttack(rules).ResolveCleave(rules, option));
     }
