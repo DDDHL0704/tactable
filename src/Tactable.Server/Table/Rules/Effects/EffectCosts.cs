@@ -8,7 +8,7 @@ internal sealed partial class EffectExecution
         if (state.CostPaid || cost is null)
             return true;
         // 涨落与每次选购次数由攻击流水线核算。只接收已购买的涌动效果。
-        if (cost.Type == "surge" && state.Window.EffectId is null)
+        if (cost.Type == "surge" && state.Window.PurchasedEffectId != Source.Id)
             return false;
         var actions = checked((cost.Actions ?? 0) + (cost.Type == "action" ? cost.Amount : 0));
         var active = Board.Activation;

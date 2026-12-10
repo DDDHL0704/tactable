@@ -182,6 +182,8 @@ internal sealed partial class EffectExecution
         var operation = Step.Operation;
         var arguments = new Dictionary<string, JsonElement>(operation.Arguments ?? []);
         arguments["targetId"] = JsonSerializer.SerializeToElement(target.Id);
+        if (target.Point.Cell is { } cell)
+            arguments["targetCell"] = JsonSerializer.SerializeToElement(cell, Database.Json);
         if (arguments.ContainsKey("amount"))
             arguments["amount"] = JsonSerializer.SerializeToElement(Number("amount"));
         if (arguments.ContainsKey("radius"))
@@ -194,7 +196,7 @@ internal sealed partial class EffectExecution
 
     private void RecordOutput(string type, Dictionary<string, JsonElement> arguments)
     {
-        rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments));
+        rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId));
         state.Changed = true;
     }
 

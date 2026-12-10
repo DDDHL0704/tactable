@@ -37,7 +37,7 @@ internal static partial class EffectRuntime
         var figure = raw.FigureId ?? Text(Field(data, "attackerFigureId"));
         var attackId = raw.AttackId ?? Text(Field(data, "rollId"));
         var values = raw.Values is null ? new Dictionary<string, JsonElement>() : new(raw.Values);
-        values.TryAdd("window.timing", JsonSerializer.SerializeToElement(trigger.Timing));
+        values["window.timing"] = JsonSerializer.SerializeToElement(trigger.Timing);
         if (attackId is not null)
         {
             if (figure is not null)
@@ -57,8 +57,13 @@ internal static partial class EffectRuntime
                 values.TryAdd("attack.target", JsonSerializer.SerializeToElement(targetId, Database.Json));
             var targetKind = Text(Field(target, "kind")) ?? roll?.Target?.Kind
                 ?? (rules.Board.Attack is { } attack && attack.Id == attackId ? attack.Position?.Target.Kind : null);
+            targetKind ??= Text(values.GetValueOrDefault("attack.targetKind"));
             if (targetKind is not null)
                 values.TryAdd("attack.targetKind", JsonSerializer.SerializeToElement(targetKind));
+            if (trigger.Timing == RuleTiming.AttackAfter && targetKind == "figure"
+                && Text(values.GetValueOrDefault("attack.target")) is { } defender)
+                values.TryAdd("attack.defeated", JsonSerializer.SerializeToElement(
+                    !rules.Board.Figures.Any(item => item.Id == defender && InPlay(item))));
         }
         if (figure is not null && trigger.Timing is RuleTiming.FigureBeforeDefeat or RuleTiming.FigureDefeated)
             values.TryAdd("defeat.figure", JsonSerializer.SerializeToElement(figure, Database.Json));
@@ -107,6 +112,16 @@ internal static partial class EffectRuntime
         state.Selections[state.Awaiting!] = option;
         state.Awaiting = null;
         new EffectExecution(rules, state).Continue();
+    }
+
+    internal static IEnumerable<ActiveEffect> AttackSurgeOptions(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var window = ReadWindow(rules, trigger);
+        return Discover(rules, trigger, offerActivated: true).Where(source =>
+            source.Definition.Cost is { Type: "surge", Amount: > 0 } && source.Definition.Fallback != "manual"
+            && source.Seat == window.Seat && (source.FigureId is null || source.FigureId == window.FigureId)
+            && !LimitReached(rules.Board, source)
+            && new EffectExecution(rules, new(source, trigger, window)).Matches(source.Definition.Conditions));
     }
 
     private static bool LimitReached(BoardState board, ActiveEffect source)
