@@ -62,7 +62,7 @@ public sealed class StoryPlacementTests
     {
         var map = new MapDef("warehouse", "仓库", 5, 5,
             ["_....", ".....", ".._..", ".....", "....."], [], null);
-        var definition = new TokenDef("beacon", "信标", null, null) { EdgeDeploymentSeat = "p1" };
+        var definition = new TokenDef("beacon", "信标", null, null) { EdgeDeploymentSeat = "p1", Terrain = "~" };
         var package = new PackageDef("workshop", "工坊", 1, null, [], [], [], [], [definition], [map], []);
         var story = new StoryState("book", "mission", 1) { Tokens = { ["hidden"] = new(null, "p1") } };
         var board = new BoardState(map, 1, "p1")
@@ -78,6 +78,13 @@ public sealed class StoryPlacementTests
                 new TokenView("carried", "beacon", "信标", null, 4, 3, true, null) { CarrierFigureId = "figure" }
             ]
         };
+
+        var stage = new StoryMapStage("initial", map,
+            [new("landing", "落点", null, [], new("p1", true)) { TokenDefId = "beacon" }], null);
+        var landing = Assert.Single(StoryDeploymentCells.ResolveRegions(stage, board));
+        Assert.Contains(landing.Cells, cell => cell.SequenceEqual(new[] { 2, 1 }));
+        Assert.DoesNotContain(landing.Cells, cell => cell[0] == 4);
+        Assert.Equal('~', TableGeometry.Terrain(board, package, null, moving: true)[0][1]);
 
         var cells = StoryDeploymentCells.FromTokens(board, package, "p1");
         Assert.Equal(new[] { new Cell(1, 0), new Cell(0, 1) }, cells.OrderBy(cell => cell.Y));
@@ -95,19 +102,25 @@ public sealed class StoryPlacementTests
             {"id":"signal","name":"放信标","when":{"type":"round","timing":"start"},"repeat":"perRound",
              "actions":[{"type":"token.place","defId":"beacon","placement":{"seat":"p1","regionId":"depot",
               "origin":{"kind":"cell","cell":[9,4]},"minDistance":1,"within":1,"allowOccupied":true}}]}
-            """);
+            """, dynamicDeployment: true);
         await using var hero = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
         await using var guard = new TableSession(app);
         var initial = await guard.Join(room, "守卫", "p1", token);
         var marker = Assert.Single(initial.Tokens, item => item.DefId == "beacon");
         Assert.Equal((8, 4), (marker.X, marker.Y));
+        Assert.Equal(new[] { 8, 4 }, Assert.Single(Assert.Single(initial.Story!.DeployRegions!).Cells));
+        var heroView = await hero.Connect(room, "运输队", token);
+        Assert.Equal(new[] { 8, 4 }, Assert.Single(Assert.Single(heroView.Story!.DeployRegions!).Cells));
         await guard.Apply(new { type = "round.end" }, token);
         var next = await guard.Apply(new { type = "round.statusDone" }, token);
         Assert.Equal(2, next.Round);
         var markers = next.Tokens.Where(item => item.DefId == "beacon").ToArray();
         Assert.Equal(2, markers.Length);
         Assert.All(markers, item => Assert.Equal((8, 4), (item.X, item.Y)));
+        Assert.Equal(new[] { 8, 4 }, Assert.Single(Assert.Single(next.Story!.DeployRegions!).Cells));
+        var undone = await guard.Apply(new { type = "undo" }, token);
+        Assert.Single(undone.Tokens, item => item.DefId == "beacon");
     }
 
     [Fact]
@@ -204,12 +217,17 @@ public sealed class StoryPlacementTests
         seq = view.Seq, optionId = option, requestId = $"place-{option}"
     };
 
-    private static async Task Import(HttpClient http, string? storyEvent, string? setupAction = null)
+    private static async Task Import(HttpClient http, string? storyEvent, string? setupAction = null,
+        bool dynamicDeployment = false)
     {
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
         script["regions"] = JsonNode.Parse("""[{"id":"depot","name":"仓库","cells":[[5,4],[6,4],[8,4]]}]""");
         script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
+        if (dynamicDeployment)
+            script["regions"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"landing","name":"落点","cells":[],"tokenDefId":"beacon","deployment":{"seat":"p1","active":true}}
+                """));
         if (storyEvent is not null)
             script["events"] = JsonNode.Parse($"[{storyEvent}]");
         if (setupAction is not null)

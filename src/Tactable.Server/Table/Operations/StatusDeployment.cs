@@ -124,7 +124,8 @@ internal sealed partial class BoardActions
         var story = board.Story;
         var stageId = story?.MapStageId ?? StoryMapStage.Initial;
         var stage = story is null ? null : scenario.Script?.FindMapStage(stageId, board.Map);
-        var regions = (stage?.Regions ?? []).Where(region => region.Deployment?.Seat == "p1").ToArray();
+        var regions = StoryDeploymentCells.ResolveRegions(stage, board)
+            .Where(region => region.Deployment?.Seat == "p1").ToArray();
         var region = regions.FirstOrDefault(region => story?.ActiveRegions.Contains(region.Id) == true
             && (regionId is null || region.Id == regionId));
         var cells = region?.Cells ?? [];

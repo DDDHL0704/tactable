@@ -13,7 +13,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private readonly StoryState state = board.Story!;
     private StoryMapStage CurrentStage => script.FindMapStage(state.MapStageId, room.Package.Maps.Single(map =>
         map.Id == room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).MapId))!;
-    private StoryRegion[] Regions => CurrentStage.Regions ?? [];
+    private StoryRegion[] Regions => StoryDeploymentCells.ResolveRegions(CurrentStage, board);
     private StoryDoor[] Doors => CurrentStage.Doors ?? [];
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> opened = [];

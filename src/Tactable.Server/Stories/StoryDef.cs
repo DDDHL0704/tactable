@@ -79,7 +79,11 @@ public sealed record StoryMapStage(string Id, MapDef Map, StoryRegion[]? Regions
 {
     internal const string Initial = "initial";
 }
-public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][] Cells, StoryDeployment? Deployment);
+public sealed record StoryRegion(string Id, string Name, string? NameZh, int[][] Cells, StoryDeployment? Deployment)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TokenDefId { get; init; }
+}
 public sealed record StoryDeployment(string Seat, bool Active);
 public sealed record StoryDoor(string Id, string[] EdgeIds,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
