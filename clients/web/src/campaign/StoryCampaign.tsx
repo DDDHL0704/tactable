@@ -230,8 +230,8 @@ function CopyLink({ href }: { href?: string }) {
  * 登记过以后双方都能放宽回全部（提交空列表）。主线选关（候选全是主线）不登记，直接在候选里选。
  * 可选任务能跳过时，只有有权跳过的那一方看到“跳过这个可选任务”，点两下确认。
  * hold 是暂时不能开任务的原因（整备书没做开局设置、整备没做完）：这时不给开任务和跳过，在下一站写这句话。
- * 指挥官议程加进来的支线（agendaSideMissionIds）也在 next 里，但不是选关的候选：从星图里拿出来单独列在下面，
- * 由英雄方开房；强制任务确认后就是 next 里唯一的一关，照常显示。
+ * 指挥官议程加进来的支线（agendaSideMissionIds，#238）到支线选关这一步才出现，和普通支线一起当候选，只有英雄方能开；
+ * 它们不是翻出来的牌，不参与登记。强制任务议程买下后就是 next 里唯一的一关，照常显示。
  * 配了支线牌堆的存档（sideDeck）：后端给的候选已经只有翻开的支线，不再登记；牌堆（deck）摆在星图下面。
  * 第一关前就要对方入席时（要英雄方手选支线的书；英雄方建的整备书要指挥官方做开局设置），invite 是发给对方的入席链接，
  * 代替“开了任务对方就能进”的说法。
@@ -253,9 +253,8 @@ export function Journey(props: {
   /** 现在要做的那一步（开局设置、挑支线、整备），放在书名下面、星图上面。 */
   current?: ReactNode;
 }) {
-  const { book, progress: full, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold, sideDeck, deck, invite } = props;
-  const agendaSides = full.agendaSideMissionIds ?? [];
-  const progress = agendaSides.length ? { ...full, next: full.next.filter((id) => !agendaSides.includes(id)) } : full;
+  const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold, sideDeck, deck, invite } = props;
+  const agendaSides = new Set(progress.agendaSideMissionIds ?? []);
   const { armed, press } = useArm();
   // 登记翻开的支线：null 是没在登记，否则是勾上的任务。
   const [picking, setPicking] = useState<Set<string> | null>(null);
@@ -269,7 +268,7 @@ export function Journey(props: {
   const registered = progress.sideChoices ?? null;
   const chooser = progress.choicesBy ?? null;
   // 选关这一步可打的都没了（登记的打不了、或者能跳过的可选任务没有候选）也还没打完：还有人要选或跳过。
-  const finished = !activeRoomId && !chooser && progress.next.length === 0 && agendaSides.length === 0 && progress.played.some((p) => p.status === "settled");
+  const finished = !activeRoomId && !chooser && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
   const firstNext = stops.find((st) => !st.done);
   const mayStart = (!chooser || chooser === progress.you) && !hold;
   // 不能开任务时下一站写的话：整备没做完优先，其次是等对方选关。
@@ -278,7 +277,7 @@ export function Journey(props: {
   const choosing = Boolean(onChoices) && !activeRoomId && Boolean(chooser);
   // 登记只用于支线选关；主线选关的候选全是主线，书上没有翻牌这一步。
   const sideChoice = progress.next.every((id) => book.missions.find((m) => m.id === id)?.kind === "side");
-  const canRegister = choosing && !sideDeck && !registered && sideChoice && progress.next.length > 1;
+  const canRegister = choosing && !sideDeck && !registered && sideChoice && progress.next.filter((id) => !agendaSides.has(id)).length > 1;
   const skipId = onSkip && !activeRoomId && !picking && !hold ? (progress.skippableStepId ?? null) : null;
   // 选关这一步一个能打的都没有（也没登记过）：轮到谁处理就提示谁。
   const waiting = Boolean(chooser) && !activeRoomId && progress.next.length === 0 && !registered;
@@ -295,27 +294,34 @@ export function Journey(props: {
    * 战役现在走到哪、接下来是什么、轮到谁选（E2 的 nextKind、choice、waitingFor、forcedQueue）：星图上面一行说清。
    * 真正的按钮还在星图的站点上（开始任务、跳过），这里只说一句话。任务进行中、整备没做完时不说（站点上已经写了）。
    */
-  const forced = full.forcedQueue ?? [];
+  const forced = progress.forcedQueue ?? [];
   const nowText =
     activeRoomId || hold
       ? null
-      : full.choice?.id && full.choice.prompt
-        ? full.choice.prompt
-        : full.waitingFor
-          ? `等${sideName(book, full.waitingFor)}选择下一个任务`
-          : full.nextKind === "forced" && progress.next[0]
+      : progress.choice?.id && progress.choice.prompt
+        ? progress.choice.prompt
+        : progress.waitingFor
+          ? `等${sideName(book, progress.waitingFor)}选择下一个任务`
+          : progress.nextKind === "forced" && progress.next[0]
             ? `强制任务：${title(progress.next[0])}${forced.length > 1 ? `，之后还有 ${forced.length - 1} 个` : ""}`
-            : full.nextKind === "mission" && progress.next[0]
+            : progress.nextKind === "mission" && progress.next[0]
               ? `下一关：${title(progress.next[0])}`
               : null;
-  const now = nowText && <p className={full.choice?.id ? "jr-now mine" : full.waitingFor ? "jr-now wait" : "jr-now"}>{nowText}</p>;
+  const now = nowText && <p className={progress.choice?.id ? "jr-now mine" : progress.waitingFor ? "jr-now wait" : "jr-now"}>{nowText}</p>;
 
   // 候选太多时排在星图下面（见 layout）；任务进行中只有一站，不会走到这里。
   const missionKind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
   const crowd = stops.some((st) => st.fork) ? [...progress.next].sort((a, b) => Number(missionKind(a) === "side") - Number(missionKind(b) === "side")) : null;
   /** 一个候选下面的按钮：登记时是翻开，能开任务的一方是开始任务，否则不放。 */
   const choiceAct = (id: string, kind: StoryMissionKind) =>
-    picking ? (
+    agendaSides.has(id) ? (
+      // 议程支线不翻牌，只有英雄方开房。
+      progress.you === "p2" && !hold && !picking ? (
+        <button className="story-quiet" disabled={busy || !scenario(id)} onClick={() => onStart(id)}>
+          开始任务
+        </button>
+      ) : null
+    ) : picking ? (
       <button className={picking.has(id) ? "story-go" : "story-quiet"} aria-pressed={picking.has(id)} onClick={() => toggle(id)}>
         {picking.has(id) ? "已翻开" : "翻开"}
       </button>
@@ -443,33 +449,10 @@ export function Journey(props: {
           })}
         </ul>
       )}
-      {agendaSides.length > 0 && !activeRoomId && (
-        <section className="jr-agenda">
-          <p className="jr-note">
-            {sideName(book, "p1")}议程加进来的支线，由{sideName(book, "p2")}开房
-          </p>
-          <ul className="jr-choices">
-            {agendaSides.map((id) => (
-              <li key={id} className="jr-choice side">
-                <span className="jr-name" title={origName(scenario(id))}>
-                  {title(id)}
-                </span>
-                {progress.you === "p2" && !hold && !picking && (
-                  <span className="jr-act">
-                    <button className="story-quiet" disabled={busy || !scenario(id)} onClick={() => onStart(id)}>
-                      开始任务
-                    </button>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {(finished || full.nextKind === "epilogue") && (
+      {(finished || progress.nextKind === "epilogue") && (
         <section className="jr-end">
           <p>{progress.campaignWinner ? `战役结束，${sideName(book, progress.campaignWinner)}胜利` : "战役完成"}</p>
-          {full.epilogue && <Paras className="jr-epilogue" text={storyZh(full.epilogue)} />}
+          {progress.epilogue && <Paras className="jr-epilogue" text={storyZh(progress.epilogue)} />}
         </section>
       )}
     </section>

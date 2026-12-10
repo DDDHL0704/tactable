@@ -3,7 +3,7 @@ import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
-import { cardIndex, Holdings, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
+import { boughtItemsThisRound, cardIndex, Holdings, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
@@ -186,6 +186,15 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
               ? `等${seatName(foe)}先整备`
               : "整备完再开下一个任务"
           : null;
+  // 先卖后买（#237）：英雄方本轮买了物品就不能再卖，撤销完本轮买的物品才恢复。一轮从最近一次任务结束后算起。
+  const lastEnded = campaign.tasks.reduce<string | null>((m, t) => (!m || Date.parse(t.endedAt) > Date.parse(m) ? t.endedAt : m), null);
+  const sellBlock = you === "p2" && prep?.status?.p2 === "inProgress" && boughtItemsThisRound(prep.log, lastEnded) ? "本轮已开始买物品，撤销买的物品后才能卖" : null;
+  // 指挥官方整备时买了强制任务议程（#238）：整备暂停（服务器不再发整备轮次），先打这关，结算后回到原来的整备。
+  // 打之前指挥官方还能撤销这笔购买，开房以后就不行了。
+  const forcedNext = campaign.story?.forcedQueue?.[0];
+  const paused =
+    Boolean(config && prep?.setupComplete && !prep.status && !active && forcedNext) &&
+    owned.some((o) => o.seat === "p1" && cards.get(o.cardDefId)?.preparation?.agendaKind === "forcedMission" && cards.get(o.cardDefId)?.preparation?.missionId === forcedNext);
   // 任务记录：最新的在上面。跳过的可选任务按 afterTasks（跳过时已有几条记录）插到对应位置。
   type HistoryItem = { kind: "task"; task: CampaignTask } | { kind: "skip"; stepId: string; by: Seat };
   const history: HistoryItem[] = [];
@@ -358,6 +367,16 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you && (
         <SideDeckChoice book={book} deck={deck} config={config?.sideDeck ?? null} cards={cards} you={you} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
       )}
+      {paused && (
+        <section className="prep-panel prep-paused">
+          <p className="prep-wait">整备暂停，打完强制任务接着整备</p>
+          {you === "p1" && (
+            <button className="ghost" disabled={busy} title="开房前可以退回这张议程，回到整备" onClick={() => void prepare("undo")}>
+              撤销购买
+            </button>
+          )}
+        </section>
+      )}
       {book && config && prep?.status && you && (
         <PrepRound
           book={book}
@@ -480,6 +499,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                   cards={cards}
                   editable={seat === you}
                   selling={seat === you && seat === "p2" && prep.status?.[seat] === "inProgress"}
+                  sellBlock={seat === you ? sellBlock : null}
                   busy={busy}
                   onSell={(ownedCardId) => void prepare("sell", { ownedCardId })}
                   onAdjust={(body: AdjustBody) => prepare("adjust", body)}

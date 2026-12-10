@@ -46,6 +46,23 @@ function deckTitle(deck: PreparationDeck, decks: PreparationDeck[], cards: CardI
   return common && !shared ? common : null;
 }
 
+/**
+ * 英雄方本轮买过、还没撤销的商店物品（#237）：有就不能再卖，规则是先卖后买；撤销完本轮买的物品又能卖。
+ * 整备流水不分轮：一轮从最近一次任务结束后开始，所以只看 since 之后的记录。
+ * 撤销按持有实例对回买入，撤销出售的那条对不上本轮的买入，不影响。
+ */
+export function boughtItemsThisRound(log: PreparationState["log"], since: string | null): boolean {
+  const from = since ? Date.parse(since) : -Infinity;
+  const open = new Set<string>();
+  for (const e of log ?? []) {
+    const t = e.transaction;
+    if (e.seat !== "p2" || !t || t.resource !== "credits" || Date.parse(e.at) <= from) continue;
+    if (t.kind === "buy") open.add(t.ownedCardId);
+    else if (t.kind === "undo") open.delete(t.ownedCardId);
+  }
+  return open.size > 0;
+}
+
 /** 英雄方卖牌得多少信用点，和后端同一口径：半价向上取整到倍数，无标价可卖的给固定数；不能卖返回 null。 */
 export function sellPrice(card: CardDef | undefined, config: StoryPreparation): number | null {
   if (!card || !config.shop || card.preparation?.agendaKind) return null;
@@ -348,6 +365,8 @@ export function Holdings(props: {
   cards: CardIndex;
   editable: boolean;
   selling: boolean;
+  /** 能卖但这会儿不让卖的原因（本轮已开始买物品）：卖的按钮变灰，悬停写这句。 */
+  sellBlock?: string | null;
   busy: boolean;
   onSell: (ownedCardId: string) => void;
   onAdjust: (body: AdjustBody) => Promise<boolean>;
@@ -356,7 +375,7 @@ export function Holdings(props: {
   /** 给任务型议程“加入任务”：只有指挥官方、没有进行中的任务时给。 */
   onResolve?: (ownedCardId: string) => void;
 }) {
-  const { seat, side, owned, heroes, config, cards, editable, selling, busy, onSell, onAdjust, resolved, onResolve } = props;
+  const { seat, side, owned, heroes, config, cards, editable, selling, sellBlock, busy, onSell, onAdjust, resolved, onResolve } = props;
   const [fix, setFix] = useState<Fix | null>(null);
   const [adding, setAdding] = useState<{ cardDefId: string; heroId: string | null }>({ cardDefId: "", heroId: null });
 
@@ -453,12 +472,12 @@ export function Holdings(props: {
                     <span title={[cardTip(cards, o.cardDefId), o.visibility === "owner" ? "对方看不到" : ""].filter(Boolean).join("\n") || undefined}>{cardName(cards, o.cardDefId)}</span>
                     {joined && !fix && <small className="prep-joined">已加入</small>}
                     {mission && !joined && onResolve && !fix && price === null && (
-                      <button className="prep-sell" disabled={busy} title="放进接下来可选的任务" onClick={() => onResolve(o.id)}>
-                        加入任务
+                      <button className="prep-sell" disabled={busy} title="旧存档里没登记的任务型议程，补登记进任务流程" onClick={() => onResolve(o.id)}>
+                        补登记
                       </button>
                     )}
                     {price !== null && (
-                      <button className="prep-sell" disabled={busy} title={`卖掉，拿回 ${price} 信用点`} onClick={() => onSell(o.id)}>
+                      <button className="prep-sell" disabled={busy || Boolean(sellBlock)} title={sellBlock ?? `卖掉，拿回 ${price} 信用点`} onClick={() => onSell(o.id)}>
                         卖 +{price}
                       </button>
                     )}
