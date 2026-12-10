@@ -4382,3 +4382,92 @@ button:disabled .deploy-cost {
 .prep-paused .prep-wait {
   flex: 1;
 }
+
+/* 关前整理物品（#245）：可折叠；一名英雄一列，列头各类已带/上限，超了标红；不带的物品变淡。 */
+.prep-loadout > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.prep-loadout > summary::-webkit-details-marker {
+  display: none;
+}
+.prep-loadout > summary::before {
+  content: "▸";
+  color: var(--text-2);
+}
+.prep-loadout[open] > summary::before {
+  content: "▾";
+}
+.prep-loadout > summary small {
+  color: var(--text-2);
+}
+.ld-heroes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.ld-hero {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 8px 10px;
+  border-radius: var(--radius-l);
+  background: var(--panel-2);
+}
+.ld-hero header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.ld-hero h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.ld-limits {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  font: 600 12px/18px var(--font-num);
+  color: var(--text-2);
+}
+.ld-limits .over {
+  color: var(--danger);
+}
+.ld-hero ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ld-hero li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  font-size: 13px;
+}
+.ld-hero li.left > label {
+  opacity: 0.45;
+}
+.ld-hero li label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.ld-hero li small {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.ld-hero li .ld-from {
+  color: var(--accent);
+}
+.ld-hero li button,
+.ld-hero li select {
+  padding: 1px 8px;
+  font-size: 12px;
+}
