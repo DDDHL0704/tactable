@@ -11,6 +11,9 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
+internal sealed record AttackCompletion(int DamageSuffered, string? Audience,
+    AttackCondition[] Conditions, EffectWindow Window, string Summary);
+
 internal sealed record AttackState(string Id, long Seq, string Seat, string AttackerId)
 {
     public AttackPosition? Position { get; init; }
@@ -27,6 +30,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public Dictionary<string, string>? ContentSurges { get; init; }
     public SurgeTally? ClosedSurges { get; init; }
     public ConditionRollSnapshot? AttackConditions { get; init; }
+    public AttackCompletion? Completion { get; init; }
 }
 
 internal sealed partial class BoardActions

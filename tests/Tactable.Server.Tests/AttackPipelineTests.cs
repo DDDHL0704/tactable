@@ -7,6 +7,7 @@ using Tactable.Geometry;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
@@ -324,7 +325,7 @@ public sealed class AttackPipelineTests
         Assert.True(current.Figures.Single(figure => figure.Id == defender).Defeated);
         Assert.Equal(0, current.Figures.Single(figure => figure.Id == attacker).Damage);
         Assert.DoesNotContain("focus", current.Figures.Single(figure => figure.Id == attacker).Conditions);
-        Assert.Contains(current.Log, entry => entry.Text.Contains("获得 眩晕"));
+        Assert.DoesNotContain(current.Log, entry => entry.Text.Contains("获得 眩晕"));
         Assert.Equal("自动攻击由规则批次结算",
             (await restored.Do(new { type = "attack.apply", rollId = completed.Id }, token)).Error);
 
@@ -872,6 +873,73 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, settled.Map.Edges.Single(edge => edge.Id == "v:6,4").Damage);
         Assert.Equal(2, settled.Figures.Single(item => item.Id == attacker.Id).Damage);
         Assert.Equal(0, settled.Figures.Single(item => item.Id == behindDoor.Id).Damage);
+    }
+
+    [Fact]
+    public async Task SurgeConditionWaitsForDefeatChoiceAndSurvivesRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        string defenderId;
+        TableView paused;
+        const string choiceKind = "test.spare-guard";
+
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            roomId = await CreateRoom(app, token, rerolls: 0);
+            await using var player = new TableSession(app, playerId);
+            await using var opponent = new TableSession(app);
+            await player.Join(roomId, "巡逻队", "p1", token);
+            await opponent.Join(roomId, "运输队", "p2", token);
+            var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+            var defender = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+            defenderId = defender.Id;
+            var hooks = app.Services.GetRequiredService<RuleHooks>();
+            RegisterRecovery(hooks);
+            hooks.Register(RuleTiming.FigureBeforeDefeat, RuleHookScope.Mission, 0, choiceKind, (rules, _) =>
+            {
+                var target = FigureDamage.RequireFigure(rules.Board, defenderId);
+                Assert.Equal(3, target.Damage);
+                Assert.DoesNotContain("stun", target.Conditions);
+                rules.Ask("p1", choiceKind, "急救受伤棋子", [new("recover", "急救")], choiceKind);
+            });
+            await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+            var selecting = await player.Apply(Attack(attacker.Id, defenderId), token);
+            Assert.Equal("attack.cell", selecting.Action.Choice!.Kind);
+            var surge = await player.Apply(Choose(selecting, "1"), token);
+            Assert.Equal("surge", surge.Action.Choice!.Kind);
+            surge = await player.Apply(Choose(surge, "0"), token);
+            Assert.Equal("surge", surge.Action.Choice!.Kind);
+            paused = await player.Apply(Choose(surge, "finish"), token);
+            Assert.Equal(choiceKind, paused.Action.Choice!.Kind);
+            Assert.DoesNotContain("stun", paused.Figures.Single(figure => figure.Id == defenderId).Conditions);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        var restartedHooks = restarted.Services.GetRequiredService<RuleHooks>();
+        RegisterRecovery(restartedHooks);
+        var observed = false;
+        restartedHooks.Register(RuleTiming.AttackAfter, RuleHookScope.Mission, 0, "test.observe-condition", (rules, trigger) =>
+        {
+            var target = FigureDamage.RequireFigure(rules.Board, defenderId);
+            Assert.Equal(2, target.Damage);
+            Assert.Contains("stun", target.Conditions);
+            Assert.Equal(3, EffectRuntime.ReadWindow(rules, trigger).Values!["attack.damageSuffered"].GetInt32());
+            observed = true;
+        });
+        await using var restored = new TableSession(restarted, playerId);
+        var resumed = await restored.Connect(roomId, "巡逻队", token);
+        Assert.Equal(paused.Action.Choice!.Id, resumed.Action.Choice!.Id);
+        var settled = await restored.Apply(Choose(resumed, "recover"), token);
+        Assert.True(observed);
+        Assert.True(Assert.Single(settled.Rolls).Applied);
+        Assert.Null(settled.Action.Choice);
+
+        void RegisterRecovery(RuleHooks hooks) => hooks.RegisterChoice(choiceKind, (rules, _, _) =>
+            FigureDamage.RecoverDamage(rules, defenderId, 1));
     }
 
     private static object Attack(string attacker, string defender) =>
