@@ -155,6 +155,7 @@
 - 单位的 `side` 可省略或填空值，表示两边都可用。
 - 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
+- 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
@@ -526,12 +527,14 @@ type Roll = {
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[] };
   tally: { damage: number; surge: number; accuracy: number; block: number; evade: number; dodge: number;
            netSurge: number; netDamage: number; hit: boolean | null } | null;
-  test?: { ruleId: string; required: number; rolled: number; penalty?: number; total: number; retained: number; passed: boolean };
+  test?: { ruleId: string; required: number; rolled: number; penalty?: number; automaticSuccesses?: 0 | 1; total: number; retained: number; passed: boolean };
   applied: boolean;
 };
 ```
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
+
+检定记录的 `test.rolled` 是骰面取得的成功数。固定检定的 `dice` 为空，`test.rolled` 为 0，固定成功数放在 `test.automaticSuccesses`，包括 0。本次有效成功数为 `max(0, rolled + (automaticSuccesses ?? 0) - (penalty ?? 0))`。互动规则允许保留时，`total` 再加上次保留的成功数。
 
 `action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门和标记物。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
 

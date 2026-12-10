@@ -26,6 +26,9 @@ internal static class FigureRules
         };
     }
 
+    internal static bool CanTestAttribute(UnitDef face, string attribute) =>
+        face.FixedAttributeSuccesses is not null || face.Attributes?.ContainsKey(attribute) == true;
+
     internal static int CurrentHealth(FigureView figure, UnitDef unit) =>
         figure.Health ?? CurrentFace(unit, figure.IsWounded).Health;
 
