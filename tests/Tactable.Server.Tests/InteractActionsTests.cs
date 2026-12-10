@@ -28,10 +28,16 @@ public sealed class InteractActionsTests
 
         Assert.Equal("请先开始激活", (await session.Do(interact, token)).Error);
         await session.Apply(new { type = "figure.move", figureId, x = 4, y = 4 }, token);
-        await session.Apply(new { type = "activation.start", groupId = group.Figures[0].GroupId, figureId }, token);
+        var distant = await session.Apply(new { type = "activation.start", groupId = group.Figures[0].GroupId, figureId }, token);
+        var unavailable = Assert.Single(distant.Action.Available, option => option.Type == "interact");
+        Assert.False(unavailable.Enabled);
+        Assert.Empty(unavailable.TargetIds!);
         Assert.Equal("目标不在互动范围内或当前不能互动", (await session.Do(interact, token)).Error);
         await session.Apply(new { type = "action.move" }, token);
-        await session.Apply(new { type = "figure.move", figureId, x = 5, y = 4 }, token);
+        var adjacent = await session.Apply(new { type = "figure.move", figureId, x = 5, y = 4 }, token);
+        var available = Assert.Single(adjacent.Action.Available, option => option.Type == "interact");
+        Assert.True(available.Enabled);
+        Assert.Equal(door.Id, Assert.Single(available.TargetIds!));
         var opened = await session.Apply(interact, token);
         Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == door.Id).Open);
         Assert.Equal(0, opened.Action.ActionsLeft);
@@ -77,8 +83,13 @@ public sealed class InteractActionsTests
             var figure = group.Figures[0];
             doorId = Assert.Single(group.Map.Edges, edge => edge.Kind == "door").Id;
             await player.Apply(new { type = "figure.move", figureId = figure.Id, x = 5, y = 4 }, token);
-            await player.Apply(new { type = "token.place", label = "终端", x = 5, y = 4 }, token);
-            await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId = figure.Id }, token);
+            var placed = await player.Apply(new { type = "token.place", label = "终端", x = 5, y = 4 }, token);
+            var terminal = Assert.Single(placed.Tokens, item => item.Label == "终端");
+            var active = await player.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId = figure.Id }, token);
+            var available = Assert.Single(active.Action.Available, option => option.Type == "interact");
+            Assert.Equal(new[] { doorId, terminal.Id }, available.TargetIds);
+            var otherView = await other.View(view => view.Seq == active.Seq, token);
+            Assert.Empty(Assert.Single(otherView.Action.Available, option => option.Type == "interact").TargetIds!);
 
             var paused = await player.Apply(new { type = "interact", figureId = figure.Id }, token);
             Assert.Equal(1, paused.Action.ActionsLeft);
