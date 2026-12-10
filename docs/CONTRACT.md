@@ -865,6 +865,7 @@ type StoryResultDef = {
 | `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.openWindow` | `regionId?, unitDefIds?, excludeUnitDefIds?, maxGroups?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
 | `hero.place` | `unitDefId?, placement`。用 `p2` 选位。省略单位编号时依次为在场或待摆放的英雄选位。 |
+| `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref, reason?`。翻面用 `ref`。 |
 | `token.assign` | `refs, defIds, shuffle?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。 |

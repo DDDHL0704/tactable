@@ -329,7 +329,7 @@ internal static class StoryValidation
         private void ValidateActions(StoryAction[]? actions, IEnumerable<StoryMapStage> allowedStages, string label)
         {
             foreach (var action in actions ?? [])
-                Require((action.Placement is null || action.Type is "deploy" or "hero.place" or "token.place")
+                Require((action.Placement is null || action.Type is "deploy" or "hero.place" or "figure.place" or "token.place")
                     && ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
         }
 
@@ -484,6 +484,9 @@ internal static class StoryValidation
             "hero.place" => action.Placement is { Seat: "p2", AllowOccupied: false } heroPlacement
                 && (action.UnitDefId is null || units.ContainsKey(action.UnitDefId))
                 && ValidDynamicPlacement(heroPlacement, allowedStages),
+            "figure.place" => action.Placement is { AllowOccupied: false } figurePlacement
+                && (action.Selector is null || ValidSelector(action.Selector) && action.Selector.Match is null)
+                && ValidDynamicPlacement(figurePlacement, allowedStages),
             "object.set" => ValidObjectTarget(action.Target, allowedStages) && AttackableOptions.Valid(action.Attackable, dice)
                 && (action.Locked is null || action.Target!.Kind == "door")
                 && (action.HealthDelta.ValueKind == JsonValueKind.Undefined

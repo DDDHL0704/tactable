@@ -9,6 +9,55 @@ namespace Tactable.Server.Tests;
 public sealed class StoryPlacementTests
 {
     [Fact]
+    public async Task InteractionTeleportsOnlyTheActorAndPreservesActivationAcrossRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string room;
+        string actorId;
+        TableView before;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            await Import(http, """
+                {"id":"passage","name":"通道","when":{"type":"token","refs":["crate"],"state":"interacted"},
+                 "actions":[{"type":"figure.place","placement":{"seat":"p2","regionId":"depot"}}]}
+                """);
+            await using var hero = new TableSession(app, playerId);
+            room = await StoryEngineTests.Start(http, playerId, token);
+            var initial = await hero.Connect(room, "运输队", token);
+            var actor = initial.Figures.First(item => item.Owner == "p2");
+            actorId = actor.Id;
+            var marker = initial.Tokens.First();
+            await hero.Apply(new { type = "figure.move", figureId = actorId, x = marker.X, y = marker.Y, reason = "抵达通道" }, token);
+            before = await hero.Apply(new { type = "activation.start", groupId = actor.GroupId, figureId = actorId }, token);
+            var paused = await hero.Apply(new { type = "interact", figureId = actorId, target = new { kind = "token", id = marker.Id } }, token);
+            Assert.Equal("story.placeCell", paused.Action.Choice!.Kind);
+            Assert.Equal(before.Action.ActionsLeft - 1, paused.Action.ActionsLeft);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var rejoined = new TableSession(restarted, playerId);
+        var restored = await rejoined.Connect(room, "运输队", token);
+        var finished = await rejoined.Apply(Resolve(restored, "5,4"), token);
+        var placed = finished.Figures.Single(item => item.Id == actorId);
+        Assert.Equal((5, 4), (placed.X, placed.Y));
+        Assert.Equal(before.Activation!.Id, finished.Activation!.Id);
+        Assert.Equal(actorId, finished.Activation.FigureId);
+        Assert.Equal(before.Activation.GroupId, finished.Activation.GroupId);
+        Assert.Equal(before.Action.ActionsLeft - 1, finished.Action.ActionsLeft);
+        Assert.Equal(before.Action.MovementPoints, finished.Action.MovementPoints);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(before.Figures.Where(item => item.Id != actorId)),
+            System.Text.Json.JsonSerializer.Serialize(finished.Figures.Where(item => item.Id != actorId)));
+        var undone = await rejoined.Apply(new { type = "undo" }, token);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(before.Figures),
+            System.Text.Json.JsonSerializer.Serialize(undone.Figures));
+        Assert.Equal(before.Action.ActionsLeft, undone.Action.ActionsLeft);
+    }
+
+    [Fact]
     public void DeploymentTokensFollowTheOuterBoundaryAndPublicFace()
     {
         var map = new MapDef("warehouse", "仓库", 5, 5,
