@@ -78,7 +78,7 @@ public sealed class AttackPipelineTests
             attack => Assert.Equal(new[] { "green", "yellow" }, attack.Dice.Select(die => die.DieId)));
         Assert.Equal("surge", rolled.Action.Choice!.Kind);
         Assert.Equal(passes ? 3 : 2, rolled.Action.Choice.OptionCount);
-        var resolved = await heroes.Apply(Choose(rolled, passes ? "0" : "pass"), token);
+        var resolved = await heroes.Apply(Choose(rolled, passes ? "0" : "finish"), token);
         Assert.Null(resolved.Action.Choice);
         Assert.Equal(passes ? 4 : 2, resolved.Figures.Single(figure => figure.Id == adjacent.Id).Damage);
         Assert.Equal(1, resolved.Action.ActionsLeft);
