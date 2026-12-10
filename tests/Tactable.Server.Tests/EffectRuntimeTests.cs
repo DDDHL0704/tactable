@@ -106,6 +106,89 @@ public sealed class EffectRuntimeTests
         Assert.Equal(new[] { "增加格挡", "增加穿透" }, log.Where(item => item is "增加格挡" or "增加穿透"));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    public async Task PurchasedSurgeRunsBothWindowsAndAppliesSecondaryEffectsOnlyOnDamage(int block)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var surge = Effect("training-blast", "unit", Enemy, RuleTiming.AttackSurgeResolve,
+            """{"type":"blast","target":{"kind":"target"},"radius":1,"amount":1}""") with
+        {
+            Mode = "activated", Cost = new("surge", 1), TextZh = "演习爆破。",
+            LogZh = "结算演习爆破"
+        };
+        var applyCondition = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"applyCondition","conditionId":"stalled","target":{"kind":"target"}}""", Database.Json)!;
+        var spend = Reward("spend", "scenario", "supplies", "p1", "确认涌动花费") with
+        {
+            Timing = [RuleTiming.AttackSurgeSpend]
+        };
+        var after = Reward("after", "scenario", "supplies", "p2", "主目标实际受伤") with
+        {
+            Timing = [RuleTiming.AttackAfter],
+            Conditions = new("compare") { Ref = "attack.damageSuffered", Operator = "gte", Value = JsonSerializer.SerializeToElement(1) }
+        };
+        var package = demo with
+        {
+            Id = "attack-surge-test",
+            Dice = demo.Dice.Select(die => die with
+            {
+                Faces = Enumerable.Repeat(die.Pool == "defense"
+                    ? new DieFace(0, 0, 0, block, 0, 0, null)
+                    : new DieFace(1, 2, 6, 0, 0, 0, null), 6).ToArray()
+            }).ToArray(),
+            Effects = [surge with { Operations = [.. surge.Operations, applyCondition] }, spend, after]
+        };
+        using var result = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
+        Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: package.Id);
+
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var defender = await Place(red, "p1", 1, 1, token);
+        var nearby = await Place(red, "p1", 1, 2, token);
+        var attacker = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var offered = await blue.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        var first = Assert.IsType<ChoiceView>(offered.Action.Choice);
+        var option = Assert.Single(first.Options!, item => item.Label.Contains("演习爆破，"));
+        var purchased = await blue.Apply(new { type = "choice.resolve", choiceId = first.Id,
+            optionId = option.Id, seq = offered.Seq, requestId = "purchase-blast" }, token);
+        var next = Assert.IsType<ChoiceView>(purchased.Action.Choice);
+        Assert.DoesNotContain(next.Options!, item => item.Id == option.Id);
+        var texts = purchased.Log.Where(entry => entry.Seq == purchased.Seq).Select(entry => entry.Text).ToList();
+        Assert.Contains("确认涌动花费", texts);
+        Assert.True(texts.IndexOf("确认涌动花费") < texts.IndexOf("结算演习爆破"));
+        Assert.False(Assert.Single(purchased.Rolls).Applied);
+        Assert.Empty(purchased.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions);
+
+        var finished = await blue.Apply(new { type = "choice.resolve", choiceId = next.Id,
+            optionId = "finish", seq = purchased.Seq, requestId = "finish-surge" }, token);
+        Assert.True(Assert.Single(finished.Rolls).Applied);
+        Assert.Equal(1, Assert.Single(finished.Rolls).Modifiers.SurgeSpent);
+        Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
+        Assert.Equal(block == 0, finished.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions.Contains("stalled"));
+        Assert.Equal(block == 0, finished.Log.Any(entry => entry.Text == "主目标实际受伤"));
+        var undone = await blue.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.All(undone.Figures, item => Assert.Equal(0, item.Damage));
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
     [Fact]
     public async Task ManualNoticeIsPrivateAndHealthExpiresWhenActivationEnds()
     {
