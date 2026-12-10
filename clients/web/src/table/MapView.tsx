@@ -23,6 +23,10 @@ export type MapViewProps = {
   reach: ReachCell[] | null;
   /** 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。 */
   marks?: { x: number; y: number; key: string; hot?: boolean }[];
+  /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
+  focus?: { x: number; y: number }[];
+  /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
+  topInset?: number;
   /** 逐枚放置时已经选好的格子（#251），按选取顺序写序号。只画不接点击。 */
   picked?: { x: number; y: number; n: number }[];
   /**
@@ -125,6 +129,14 @@ export function extendRoute(
   return out;
 }
 
+/** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。 */
+function nudge(lo: number, hi: number, min: number, max: number) {
+  if (hi - lo > max - min) return 0;
+  if (lo < min) return min - lo;
+  if (hi > max) return max - hi;
+  return 0;
+}
+
 /** 桌面在地图顶上放的状态条大约占的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
 
@@ -177,6 +189,25 @@ export function MapView(props: MapViewProps) {
     return () => ro.disconnect();
   }, [map.id, map.width, map.height, saveKey]);
 
+
+  // 待选要点的格子被状态条盖住或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
+  // 一批格子大到放不下时不挪，免得顾此失彼；玩家自己拖开以后，下一批待选再来时才会再挪。
+  const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  const topInset = props.topInset ?? 0;
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || !focusKey) return;
+    const { width, height } = box.getBoundingClientRect();
+    const { k, tx, ty } = viewRef.current;
+    const size = CELL * k;
+    const cells = focusKey.split(" ").map((c) => c.split(",").map(Number));
+    const xs = cells.map(([x]) => tx + x * size);
+    const ys = cells.map(([, y]) => ty + y * size);
+    const pad = 8;
+    const dx = nudge(Math.min(...xs), Math.max(...xs) + size, pad, width - pad);
+    const dy = nudge(Math.min(...ys), Math.max(...ys) + size, topInset + pad, height - pad);
+    if (dx || dy) setView({ k, tx: tx + dx, ty: ty + dy });
+  }, [focusKey, topInset]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {
