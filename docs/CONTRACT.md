@@ -488,7 +488,7 @@ type TableView = {
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
              x: number | null; y: number | null; w: number; h: number;
              health?: number; damage: number; strain: number; conditions: string[];
-             flags: Record<string, boolean>; defeated: boolean }[];
+             flags: Record<string, boolean>; defeated: boolean; evacuated?: true; evacuatedRound?: number }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
             x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" | "objective";
             carrierFigureId?: string }[];
@@ -859,7 +859,7 @@ type StoryResultDef = {
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。 |
-| `figure.evacuate` | `selector, regionId?, refs?, within?`。让当前占格符合出口条件的在场棋子撤离。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。 |
+| `figure.evacuate` | `selector, regionId?, refs?, within?`。让当前占格符合出口条件的在场棋子撤离。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
 | `figure.replace` | `groupRef, sourceGroupRef?`。用目标单棋子部署组替换在场的单棋子剧情组。省略来源时取本次互动的发起者。已在场的目标留在原位，待部署的目标使用来源落点。来源组离场，携带的标记交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
 | `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
 | `group.setActivated` | `groupRef, activated`。 |
