@@ -88,10 +88,22 @@ internal sealed partial class StoryEngine
         state.ActiveRegions.UnionWith(activeRegions);
 
         var previousDoors = Doors;
-        var keptDoors = reset ? [] : (target.Doors ?? []).Where(door => previousDoors.Any(previous => previous.Id == door.Id
-            && previous.EdgeIds.ToHashSet().SetEquals(door.EdgeIds))).ToArray();
+        var keptDoors = reset || action.RestoreDoors ? [] : (target.Doors ?? []).Where(door =>
+            previousDoors.Any(previous => previous.Id == door.Id && previous.EdgeIds.ToHashSet().SetEquals(door.EdgeIds))).ToArray();
+        var previousDamage = action.RestoreDoors
+            ? board.DoorObjects.ToDictionary(pair => pair.Key, pair => pair.Value.Damage)
+            : null;
         board.Map = target.Map with { Edges = SwitchEdges(target, keptDoors) };
         DoorObjects.Initialize(board, target.Doors ?? [], keptDoors.Select(door => door.Id));
+        if (previousDamage is not null)
+        {
+            // 换图使用新阶段的门属性和位置，搬过仍在场的同编号门的伤害。
+            foreach (var (doorId, damage) in previousDamage)
+            {
+                if (board.DoorObjects.TryGetValue(doorId, out var door) && door.Health.HasValue)
+                    board.DoorObjects[doorId] = door with { Damage = damage };
+            }
+        }
         state.MapStageId = id;
         ClearSignals();
         return new("map.switch", $"切换到地图「{ContentName.Display(target.Map.Name, target.Map.NameZh)}」");

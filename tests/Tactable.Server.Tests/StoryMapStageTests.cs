@@ -338,6 +338,64 @@ public sealed class StoryMapStageTests
         Assert.Equal(before.Log, after.Log);
     }
 
+    [Fact]
+    public async Task RestoresDoorsInPlaceAndOnStageSwitchWithoutLosingSurvivingDamage()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        var stage = script["mapStages"]![0]!;
+        foreach (var doors in new[] { script["doors"]!, stage["doors"]! })
+            foreach (var door in doors.AsArray().Take(2))
+                door!["attackable"] = JsonNode.Parse("""{"health":8}""");
+        stage["doors"]![0]!["attackable"]!["health"] = 10;
+        stage["doors"]![0]!["locked"] = true;
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"restore","name":"恢复东门","mode":"manual","when":{"type":"manual"},"hint":{"text":"恢复东门"},
+                "actions":[{"type":"door.restore","doorId":"removed-door"}]},
+              {"id":"close","name":"关门","mode":"manual","when":{"type":"manual"},"hint":{"text":"关闭全部门"},
+                "actions":[{"type":"door.restore","state":"closed"}]},
+              {"id":"switch","name":"移到东侧","mode":"manual","when":{"type":"manual"},"hint":{"text":"移到东侧"},
+                "actions":[{"type":"map.switch","stageId":"east-storage","restoreDoors":true}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+        var room = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), token);
+        await using var officer = new TableSession(app);
+        await officer.Join(room, "守卫", "p1", token);
+
+        await officer.Apply(new { type = "object.adjust", target = new { kind = "door", id = "hinge" }, damage = 3 }, token);
+        await officer.Apply(new { type = "door.toggle", doorId = "hinge" }, token);
+        var destroy = new { type = "door.destroy", target = new { kind = "door", id = "removed-door" } };
+        await officer.Apply(destroy, token);
+        var restored = await officer.Apply(new { type = "story.trigger", eventId = "restore" }, token);
+        Assert.True(restored.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(3, restored.Story!.Doors.Single(door => door.Id == "hinge").Damage);
+        Assert.Equal(0, restored.Story.Doors.Single(door => door.Id == "removed-door").Damage);
+        Assert.Equal(2, restored.Map.Edges.Count(edge => edge.Id is "v:5,4" or "v:5,5"));
+
+        var closed = await officer.Apply(new { type = "story.trigger", eventId = "close" }, token);
+        Assert.False(closed.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(3, closed.Story!.Doors.Single(door => door.Id == "hinge").Damage);
+        await officer.Apply(destroy, token);
+        var switched = await officer.Apply(new { type = "story.trigger", eventId = "switch" }, token);
+        var hinge = switched.Story!.Doors.Single(door => door.Id == "hinge");
+        Assert.Equal(3, hinge.Damage);
+        Assert.Equal(10, hinge.Health);
+        Assert.True(hinge.Locked);
+        Assert.Equal(0, switched.Story.Doors.Single(door => door.Id == "removed-door").Damage);
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal("initial", undone.Story!.MapStageId);
+        Assert.DoesNotContain(undone.Map.Edges, edge => edge.Id is "v:5,4" or "v:5,5");
+        Assert.Equal(3, undone.Story.Doors.Single(door => door.Id == "hinge").Damage);
+    }
+
     private static void SetOffset(JsonObject package, string offset) =>
         package["scenarios"]![0]!["script"]!["events"]![2]!["actions"]![0]!["offset"] = JsonNode.Parse(offset);
 
