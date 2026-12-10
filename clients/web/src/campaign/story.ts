@@ -199,10 +199,13 @@ export type PendingEvent = { id: string; title: StoryText; hint: StoryText };
 export type RewardPreview = {
   sides: Record<Seat, CampaignSide>;
   notes?: string[] | null;
+  /** 奖励从哪来、怎么算的（#263），比如每名英雄多少、几个人；私有的已按座位过滤。 */
+  calculations?: RewardCalculation[] | null;
   campaignVersion?: number;
   cardGrants?: CardGrant[] | null;
   resourceGrants?: ResourceGrant[] | null;
 };
+export type RewardCalculation = { text: string };
 /** deferred：选了延后，这次不入账，下一场任务结算时再出现；mayDefer：可以延后（服务器在奖励待选里给“延后”）。 */
 export type CardGrant = { id: string; cardDefId: string; count: number; seat: Seat; heroId?: string | null; chooseHero?: boolean | null; deferred?: boolean | null; mayDefer?: boolean | null };
 /** label 是这项奖励的叫法（如“补给箱”）；editable 的金额结算时可以改，用 resourceAmounts 提交。 */

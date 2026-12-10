@@ -3,6 +3,7 @@ import { api } from "../api/rest";
 import type { Campaign, CampaignSide, CampaignSides, CardDef, Seat } from "../api/types";
 import { cardIndex, GrantList, ledgerSide, plainSide, withLedger } from "./Preparation";
 import { campaignSeatLabel, cleanSides, SideEditor } from "./SideEditor";
+import { RewardMath } from "./StoryParts";
 import type { CampaignHero, ResourceAmount, ResourceGrant, RewardPreview, RewardRecipient } from "./story";
 
 /** 结算时一起提交的奖励去向和改过的金额（契约第 12 节），没有这些项时为空。 */
@@ -151,6 +152,7 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
             perCrate={perCrate}
           />
         )}
+        <RewardMath items={preview?.calculations} />
         {preview?.notes && preview.notes.length > 0 && (
           <ul className="settle-notes">
             {preview.notes.map((n, i) => (

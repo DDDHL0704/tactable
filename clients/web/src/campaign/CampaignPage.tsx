@@ -560,6 +560,20 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                         </p>
                       ) : null;
                     })}
+                  {/* 结算时的奖励计算和说明（#263），默认收着。 */}
+                  {h.task.status === "settled" && ((h.task.rewardPreview?.calculations?.length ?? 0) > 0 || (h.task.rewardPreview?.notes?.length ?? 0) > 0) && (
+                    <details className="reward-math">
+                      <summary>奖励怎么算的</summary>
+                      <ul>
+                        {h.task.rewardPreview!.calculations?.map((c, i) => <li key={`c${i}`}>{c.text}</li>)}
+                        {h.task.rewardPreview!.notes?.map((n, i) => (
+                          <li key={`n${i}`} className="muted">
+                            {n}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </li>
               ),
             )}
