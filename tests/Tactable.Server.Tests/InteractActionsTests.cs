@@ -445,6 +445,36 @@ public sealed class InteractActionsTests
         Assert.Equal(successes == 0, targets.Contains(tokenId));
     }
 
+    [Fact]
+    public void DifferentEligibleActorsShareTheSameTargetCheck()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 2) { OncePassed = true })
+            {
+                Actors = [new("p2", null, null, true, false), new("p2", null, "helper", false, null)]
+            });
+        var board = room.Board;
+        var hero = board.Figures[0];
+        board.Story!.HeroGroups.Add(hero.GroupId);
+        var helperUnit = room.Package.Units[0] with { Id = "helper", Attributes = null, FixedAttributeSuccesses = 1 };
+        room = room with { Package = room.Package with { Units = [.. room.Package.Units, helperUnit] } };
+        BoardActions.AddGroup(board, helperUnit, "p2", "助手");
+        var helper = board.Figures[1] = board.Figures[1] with { X = 1, Y = 1 };
+        var tokenId = Assert.Single(board.Tokens).Id;
+        var target = new { kind = "token", id = tokenId };
+        var actions = new BoardActions(room, board, "p2", default);
+        Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(hero with { Flags = new() { ["wounded"] = true } }));
+
+        InteractInStory(room, new { figureId = hero.Id, target });
+        Assert.Equal(1, Assert.Single(board.Rolls).Test!.Retained);
+        InteractInStory(room, new { figureId = helper.Id, target });
+
+        Assert.True(board.Rolls[^1].Test!.Passed);
+        Assert.Empty(board.Interaction.RetainedSuccesses);
+        Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(hero));
+        Assert.DoesNotContain(tokenId, actions.InteractionTargetIds(helper));
+    }
+
     private static void InteractInStory(RoomState room, object payload)
     {
         var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, 1), new(), new("互动批次"));
