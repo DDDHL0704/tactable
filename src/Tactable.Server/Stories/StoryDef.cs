@@ -53,6 +53,9 @@ public sealed record MissionScript(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryInteraction[]? Interactions { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StatusPlacementAnywhere { get; init; }
+
     internal StoryMapStage? FindMapStage(string id, MapDef initialMap) => id == StoryMapStage.Initial
         ? new(id, initialMap, Regions, Doors)
         : MapStages?.FirstOrDefault(stage => stage.Id == id);

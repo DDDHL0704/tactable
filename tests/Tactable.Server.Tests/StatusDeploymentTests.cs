@@ -122,6 +122,71 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task AnywherePlacementOffersEmptyCellsAndChargesAfterSelection()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["reinforceCost"] = 2;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = true;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"yard","name":"货场","cells":[[0,0]],"deployment":{"seat":"p1","active":false}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = Assert.Single(staging.Groups, group => group.Owner == "p1");
+        await commander.Apply(new { type = "round.end" }, token);
+        var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
+        Assert.Contains(group.Id, funded.StatusDeployment!.DeployableGroupIds);
+        var occupied = funded.Figures.First(figure => figure.X.HasValue);
+        var occupiedId = $"{occupied.X},{occupied.Y}";
+
+        var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        Assert.DoesNotContain(waiting.Action.Choice!.Options!, option => option.Id == occupiedId);
+        Assert.Equal("story.placeCell", waiting.Action.Choice.Kind);
+        Assert.Equal(8, Threat(waiting));
+        var chosen = new[] { "0,0", "1,0", "2,0" };
+        foreach (var cell in chosen)
+        {
+            var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+            Assert.Contains(choice.Options!, option => option.Id == cell);
+            Assert.All(waiting.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.Null(figure.X));
+            Assert.True((await commander.Do(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, seq = waiting.Seq, optionId = cell, requestId = $"deploy-{cell}"
+            }, token)).Ok);
+            waiting = await commander.View(view => view.Seq == waiting.Seq && view.Action.Choice?.Id != choice.Id, token);
+        }
+        Assert.Null(waiting.Action.Choice);
+        Assert.Equal(3, Threat(waiting));
+        Assert.Equal(chosen, waiting.Figures.Where(figure => figure.GroupId == group.Id)
+            .OrderBy(figure => figure.X).Select(figure => $"{figure.X},{figure.Y}"));
+
+        await commander.Apply(new { type = "figure.defeat", figureId = group.FigureIds[0] }, token);
+        waiting = await commander.Apply(new { type = "status.reinforce", groupId = group.Id }, token);
+        var reinforce = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+        Assert.DoesNotContain(reinforce.Options!, option => option.Id == "1,0");
+        Assert.True((await commander.Do(new
+        {
+            type = "choice.resolve", choiceId = reinforce.Id, seq = waiting.Seq, optionId = "0,0", requestId = "reinforce"
+        }, token)).Ok);
+        var restored = await commander.View(view => view.Seq == waiting.Seq && view.Action.Choice is null, token);
+        Assert.Equal(1, Threat(restored));
+        var undone = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(3, Threat(undone));
+        Assert.True(undone.Figures.Single(figure => figure.Id == group.FigureIds[0]).Defeated);
+    }
+
+    [Fact]
     public async Task CostChoiceSurvivesRestartAndUndoRestoresPlacementAndThreat()
     {
         await using var app = new TactableApp();
