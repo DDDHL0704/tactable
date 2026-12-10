@@ -16,6 +16,7 @@ internal sealed record CampaignStory(
     public string[]? SideChoices { get; init; }
     public CampaignSkippedStep[] Skipped { get; init; } = [];
     public ForcedMission[] Forced { get; init; } = [];
+    public PreparationAfter? DeferredPreparation { get; init; }
     public AgendaSideMission[] AgendaSides { get; init; } = [];
     public bool ActiveAgendaSide { get; init; }
     public string? ActiveMissionId { get; init; }
@@ -30,6 +31,9 @@ internal sealed record CampaignStory(
     public Storybook Book => Package.Storybooks.Single(book => book.Id == StorybookId);
     [JsonIgnore]
     public StoryStep? Step => Book.Flow!.Steps.FirstOrDefault(step => step.Id == StepId);
+    [JsonIgnore]
+    public bool HasPriorityForcedMissions => Forced.Length > 0
+        && (DeferredPreparation is not null || Forced.Any(mission => mission.AgendaCardId is null));
     [JsonIgnore]
     public bool Finished => StepId is null && Forced.Length == 0;
     [JsonIgnore]
@@ -204,7 +208,7 @@ internal sealed record CampaignStoryView(
         {
             SideChoices = story.SideChoices,
             Choice = PreparationRules.AgendaChoice(campaign, seat) ?? branch?.View(seat),
-            WaitingFor = campaign.Preparation?.Round?.CurrentSeat ?? (branch?.Seat != seat ? branch?.Seat : null),
+            WaitingFor = PreparationRules.VisibleRound(campaign)?.CurrentSeat ?? (branch?.Seat != seat ? branch?.Seat : null),
             ForcedQueue = story.Forced.Length > 0 ? story.Forced.Select(mission => mission.MissionId).ToArray() : null,
             Epilogue = story.Epilogue ?? lastRoute?.Route?.Epilogue,
             NextKind = campaign.ActiveRoomId is not null ? null : story.Finished ? "epilogue"
