@@ -865,7 +865,7 @@ type StoryResultDef = {
 | `token.assign` | `refs, defIds, shuffle?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。 |
 | `token.reveal` | `ref?`。翻开指定标记，省略时用当前互动目标。已翻开的标记保持正面。结果沿用标记的可见范围。 |
 | `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |
-| `token.consume` | `refs, selector?, reason?`。按 `refs` 顺序移除符合携带者条件的第一枚。默认用互动发起者，也可用 `selector` 选择在场携带者。默认以 `claimed` 记录移除原因和携带者座位。 |
+| `token.consume` | `refs, selector?, reason?, chooseSeat?, damage?`。按 `refs` 顺序移除符合携带者条件的第一枚。默认用互动发起者，也可用 `selector` 选择在场携带者。默认以 `claimed` 记录移除原因和携带者座位。提供 `chooseSeat` 时，从该席可见且携带该席可见标记的符合条件棋子中选一枚棋子。多枚棋子时发出 `story.chooseCarrier` 待选，选项 ID 是棋子 ID。只有一枚时自动选择。零枚时跳过。若填非负整数 `damage`，消费后让同一棋子承受这笔伤害，沿用正常负伤与击败流程。 |
 | `object.set` | `target, attackable?, locked?, healthDelta?`。对可攻击物件累加生命时，`healthDelta` 可用整数或 `{trackerId, multiplier}`。生命最低为 1，保留已有伤害、阵营限制和防御。 |
 | `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
 | `door.restore` | `doorId?` 指定一扇门，省略时处理当前地图的全部门。补回已拆除门的地图边及初始属性，伤害从 0 开始。在场门保留已有伤害、锁定和攻防属性。可用 `state: "open" \| "closed"` 同时设置目标门的开关。省略时在场门保留当前开关，补回的门使用地图初值。补回的门沿用本场首开记录。 |
