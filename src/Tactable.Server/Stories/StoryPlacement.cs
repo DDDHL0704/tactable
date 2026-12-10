@@ -1,0 +1,92 @@
+using System.Text.Json.Serialization;
+using Tactable.Geometry;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+public sealed record StoryPlacementDef(string Seat)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ActiveDeployment { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryPlacementOrigin? Origin { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Within { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VisibleFromSeat { get; init; }
+}
+
+public sealed record StoryPlacementOrigin(string Kind)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ref { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? Cell { get; init; }
+}
+
+internal static class StoryPlacement
+{
+    public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
+        HashSet<Cell>? area, Cell[] origins, FigureView? figure)
+    {
+        var map = board.Map;
+        var occupied = board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
+            .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
+        var terrain = TableGeometry.Terrain(board, room.Package, figure, moving: true);
+        var geometry = TableGeometry.For(board, room.Package, figure);
+        var distances = placement.Within is { } within
+            ? geometry.CellsByDistance(origins).TakeWhile(item => item.Distance <= within)
+                .Select(item => item.Cell).ToHashSet()
+            : null;
+        var observers = board.Figures.Where(other => other.Owner == placement.VisibleFromSeat
+                && StatusDeployment.IsOnMap(other) && StoryVisibility.CanSeeGroup(board, other.GroupId, placement.Seat))
+            .Select(other => (Target: MeasureTarget.ForFigure(other.Id), Geometry: TableGeometry.For(board, room.Package, other)))
+            .ToArray();
+        var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
+        var candidates = new List<Cell>();
+        for (var y = 0; y < map.Height; y++)
+        for (var x = 0; x < map.Width; x++)
+        {
+            var cell = new Cell(x, y);
+            if ((area is not null && !area.Contains(cell)) || (distances is not null && !distances.Contains(cell)))
+                continue;
+            var footprint = Footprint(figure, cell).ToHashSet();
+            if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
+                    || terrain[point.Y][point.X] is not ('.' or '~') || occupied.Contains(point)))
+                continue;
+            if (placement.VisibleFromSeat is not null && !observers.Any(observer =>
+                    observer.Geometry.Measure(observer.Target, MeasureTarget.At(cell), ignoreTargetCellOccupants: true).Los))
+                continue;
+            if (!FitsAcrossEdges(geometry, ignoreEdge, footprint))
+                continue;
+            candidates.Add(cell);
+        }
+        return [.. candidates];
+    }
+
+    private static bool FitsAcrossEdges(BoardGeometry geometry, Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge,
+        HashSet<Cell> footprint)
+    {
+        if (footprint.Count == 1)
+            return true;
+        var cells = footprint.ToArray();
+        foreach (var point in cells)
+        {
+            var neighbors = geometry.StepNeighbors(point, edge => ignoreEdge?.Invoke(edge, cells) == true).ToHashSet();
+            var right = new Cell(point.X + 1, point.Y);
+            var down = new Cell(point.X, point.Y + 1);
+            if (footprint.Contains(right) && !neighbors.Contains(right) || footprint.Contains(down) && !neighbors.Contains(down))
+                return false;
+        }
+        return true;
+    }
+
+    internal static IEnumerable<Cell> Footprint(FigureView? figure, Cell anchor)
+    {
+        for (var y = 0; y < (figure?.H ?? 1); y++)
+        for (var x = 0; x < (figure?.W ?? 1); x++)
+            yield return new(anchor.X + x, anchor.Y + y);
+    }
+}
