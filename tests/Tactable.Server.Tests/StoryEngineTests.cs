@@ -5,6 +5,62 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryEngineTests
 {
+    [Theory]
+    [InlineData("p1", "p2")]
+    [InlineData("p2", "p1")]
+    public async Task OnlyConfiguredSeatCanOpenStoryDoorAndTriggerItsEvent(string allowedSeat, string deniedSeat)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["doors"] = JsonNode.Parse($$"""
+            [{"id":"north","edgeIds":["v:6,4"],"locked":true,"openSeats":["{{allowedSeat}}"]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"open","name":"北门开启","when":{"type":"door","state":"opened","doorId":"north","count":1},
+              "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var roomId = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        await guard.Join(roomId, "守卫", "p1", token);
+        var heroFigure = initial.Figures.First(figure => figure.Owner == "p2");
+        var created = await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var guardFigure = created.Figures.First(figure => figure.Owner == "p1");
+        await hero.Apply(new { type = "figure.move", figureId = heroFigure.Id, x = 5, y = 4, reason = "布置棋子" }, token);
+        await guard.Apply(new { type = "figure.move", figureId = guardFigure.Id, x = 6, y = 4, reason = "布置棋子" }, token);
+
+        var (allowed, denied, opener, observer) = allowedSeat == "p1"
+            ? (guard, hero, guardFigure, heroFigure) : (hero, guard, heroFigure, guardFigure);
+        await denied.Apply(new { type = "activation.passTurn", seat = deniedSeat, reason = "验证双方开门权限" }, token);
+        var deniedView = await denied.Apply(new { type = "activation.start", groupId = observer.GroupId }, token);
+        Assert.Equal(allowedSeat, Assert.Single(Assert.Single(deniedView.Story!.Doors).OpenSeats!));
+        Assert.DoesNotContain("north", Assert.Single(deniedView.Action.Available, option => option.Type == "interact").TargetIds!);
+        var target = new { kind = "door", id = "north" };
+        Assert.Equal("本方不能打开这扇门", (await denied.Do(new { type = "interact", figureId = observer.Id, target }, token)).Error);
+        await denied.Apply(new { type = "activation.end" }, token);
+
+        var active = await allowed.Apply(new { type = "activation.start", groupId = opener.GroupId }, token);
+        Assert.Contains("north", Assert.Single(active.Action.Available, option => option.Type == "interact").TargetIds!);
+        Assert.Equal("请用互动行动开门", (await allowed.Do(new { type = "door.toggle", doorId = "north" }, token)).Error);
+        var opened = await allowed.Apply(new { type = "interact", figureId = opener.Id, target }, token);
+        Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(1, opened.Action.ActionsLeft);
+        Assert.Contains(opened.Story!.Events, entry => entry.Id == "open");
+
+        var restored = await allowed.Apply(new { type = "undo" }, token);
+        Assert.False(Assert.Single(restored.Map.Edges, edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(2, restored.Action.ActionsLeft);
+        Assert.DoesNotContain(restored.Story!.Events, entry => entry.Id == "open");
+    }
+
     [Fact]
     public async Task OpeningRoundCascadeAndUndoKeepStoryAndBoardInOneBatch()
     {

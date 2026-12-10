@@ -31,6 +31,29 @@ internal static class DoorObjects
     public static bool IsOpen(BoardState board, StoryDoor door) =>
         board.Map.Edges.Where(edge => door.EdgeIds.Contains(edge.Id)).All(edge => edge.Open);
 
+    public static string[]? OpeningSeats(BoardState board, StoryDoor door) =>
+        door.OpenSeats ?? board.Map.Edges.FirstOrDefault(edge => edge.Id == door.EdgeIds[0])?.OpenSeats;
+
+    public static string? OpeningBlockReason(BoardState board, StoryDoor door, string seat)
+    {
+        // 逐座位的开门规则优先。旧门继续沿用全局锁定状态。
+        if (OpeningSeats(board, door) is { } seats)
+            return seats.Contains(seat) ? null : "本方不能打开这扇门";
+        return board.DoorObjects.GetValueOrDefault(door.Id)?.Locked == true
+            ? "门已锁，须按剧本效果解锁" : null;
+    }
+
+    public static void RequireManualOpening(BoardState board, StoryDoor door, string seat)
+    {
+        if (OpeningSeats(board, door) is not null)
+            throw new OperationError(OpeningBlockReason(board, door, seat) ?? "请用互动行动开门");
+        if (board.DoorObjects.GetValueOrDefault(door.Id)?.Locked == true)
+            throw new OperationError("门已锁");
+    }
+
+    public static bool SameOpeningSeats(string[]? first, string[]? second) => first is null ? second is null
+        : second is not null && first.ToHashSet().SetEquals(second);
+
     public static void Initialize(BoardState board, StoryDoor[] groups, IEnumerable<string>? keptIds = null)
     {
         var kept = keptIds?.ToHashSet() ?? [];
@@ -66,6 +89,7 @@ internal static class DoorObjects
             return edge with
             {
                 Attackable = null, Locked = state?.Locked == true ? true : null,
+                OpenSeats = group is null ? edge.OpenSeats : null,
                 Health = state?.Health, Damage = state?.Health is not null ? state.Damage : null
             };
         }).ToArray()

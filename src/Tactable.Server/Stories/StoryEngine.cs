@@ -358,13 +358,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         return $"{group.Label} 领取补给箱，抽到「{ContentName.Display(definition.Name, definition.NameZh)}」";
     }
 
-    public string ToggleDoor(string id)
+    public string ToggleDoor(string id, string seat)
     {
         var door = Doors.FirstOrDefault(item => item.Id == id && DoorExists(item, board))
             ?? throw new OperationError("找不到门");
         var open = DoorOpen(door, board);
-        if (!open && board.DoorObjects.GetValueOrDefault(id)?.Locked == true)
-            throw new OperationError("门已锁");
+        if (!open)
+            DoorObjects.RequireManualOpening(board, door, seat);
         var entry = SetDoor(id, open ? "closed" : "open");
         CheckOutsideBatch();
         return entry.Text;
