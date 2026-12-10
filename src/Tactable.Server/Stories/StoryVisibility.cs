@@ -74,6 +74,7 @@ internal static class StoryVisibility
             Script = seat == "p1" ? script : null,
             Pending = seat == "p1" ? StoryEngine.Pending(room)
                 .Select(item => new StoryPending(item.Id, new(item.Name, item.NameZh), item.Hint!)).ToArray() : null,
+            RosterExclusions = seat is null ? null : script.RosterExclusions?.GetValueOrDefault(seat),
             SetupNotes = seat == "p1" ? story.SetupNotes.ToArray() : null,
             ActiveRegions = seat == "p1" ? story.ActiveRegions.ToArray() : null,
             DeployRegions = (stage.Regions ?? [])

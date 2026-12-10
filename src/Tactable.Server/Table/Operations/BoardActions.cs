@@ -77,8 +77,18 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var def = Find(room.Package.Units, input.Text("unitDefId"), unit => unit.Id, "单位");
         var owner = Seat(input.Text("owner"));
         var label = input.OptionalText("label") ?? ContentName.Display(def.Name, def.NameZh);
+        RequireRosterUnit(def, owner!);
         AddGroup(board, def, owner!, label);
         return $"建立部署组 {label}，共 {def.Figures} 个棋子";
+    }
+
+    private void RequireRosterUnit(UnitDef unit, string owner)
+    {
+        if (board.Story is null)
+            return;
+        var script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script;
+        if (script?.RosterExclusions?.GetValueOrDefault(owner)?.Contains(unit.Id) == true)
+            throw new OperationError($"本任务的阵容不能加入 {ContentName.Display(unit.Name, unit.NameZh)}");
     }
 
     internal static GroupView AddGroup(BoardState board, UnitDef def, string owner, string label,
