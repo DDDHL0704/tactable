@@ -22,6 +22,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private IReadOnlyList<FigureView>? previousFigures;
     private string? interacted;
     private string? interactionSeat;
+    private string? interactingGroupId;
 
     public IReadOnlyList<StoryLog> Logs => logs;
     public void RecordLog(StoryLog entry) => logs.Add(entry);
@@ -285,6 +286,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         previousFigures = null;
         interacted = null;
         interactionSeat = null;
+        interactingGroupId = null;
     }
 
     public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
@@ -329,9 +331,18 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             ?? throw new OperationError("找不到本座位的棋子");
         interacted = tokenId;
         interactionSeat = seat;
+        interactingGroupId = figure.GroupId;
         var label = token.FaceUp ? token.Label : "暗面标记";
         CheckOutsideBatch();
         return $"{figure.Label} 与 {label} 互动";
+    }
+
+    public void InteractWithFigure(string targetId, FigureView actor, string seat)
+    {
+        interacted = targetId;
+        interactionSeat = seat;
+        interactingGroupId = actor.GroupId;
+        CheckOutsideBatch();
     }
 
     public string ClaimSupplyCrate(string tokenId, string figureId, string seat)
@@ -353,6 +364,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         board.ClaimedSupplyCrates++;
         interacted = tokenId;
         interactionSeat = seat;
+        interactingGroupId = figure!.GroupId;
         AfterOperation(room.Board, seat, tokenId, "claimed");
         var definition = room.Package.Cards.Single(item => item.Id == card.DefId);
         return $"{group.Label} 领取补给箱，抽到「{ContentName.Display(definition.Name, definition.NameZh)}」";
@@ -364,7 +376,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             ?? throw new OperationError("找不到门");
         var open = DoorOpen(door, board);
         if (!open)
-            DoorObjects.RequireManualOpening(board, door, seat);
+            DoorObjects.RequireManualOpening(room, board, door, seat);
         var entry = SetDoor(id, open ? "closed" : "open");
         CheckOutsideBatch();
         return entry.Text;

@@ -185,6 +185,7 @@ internal static class StoryValidation
                     objectives.Add(action.Objective!.Id);
             }
 
+            ValidateInteractions();
             ValidateActions(script.Setup?.Actions, [initial], "开局设置");
             foreach (var item in script.Events)
             {
@@ -213,6 +214,34 @@ internal static class StoryValidation
             ValidateRewards(script.Rewards);
             CheckEventCycles();
         }
+
+        private void ValidateInteractions()
+        {
+            var interactions = script.Interactions ?? [];
+            Ids(interactions, item => item.Id);
+            foreach (var item in interactions)
+            {
+                var validTarget = item.Target switch
+                {
+                    { Kind: "door" } target => stages.Values.Any(stage => HasDoor(stage, target.Ref)),
+                    { Kind: "token" } target => Has(tokenRefs, target.Ref),
+                    { Kind: "figure" } target => ValidGroup(target.Ref, null),
+                    _ => false
+                };
+                Require(validTarget && ValidInteractionFigure(item.Actor)
+                    && (item.NoNearby is null || item.NoNearby is { Distance: >= 0, Figure: not null } nearby
+                        && ValidInteractionFigure(nearby.Figure))
+                    && (item.Check is null || item.Check is { RequiredSuccesses: > 0, Attributes: { Length: > 0 } } check
+                        && check.Attributes.All(attribute => !string.IsNullOrWhiteSpace(attribute))
+                        && check.Attributes.Distinct().Count() == check.Attributes.Length),
+                    $"场景 {scenario.Id} 的互动 {item.Id} 无效或引用不存在");
+            }
+        }
+
+        private bool ValidInteractionFigure(StoryInteractionFigure? figure) => figure is null
+            || (figure.Seat is null || IsSeat(figure.Seat))
+                && (figure.GroupRef is null || ValidGroup(figure.GroupRef, null))
+                && (figure.UnitDefId is null || units.ContainsKey(figure.UnitDefId));
 
         public void ValidateRewards(Reward[]? rewards) =>
             Require((rewards ?? []).All(reward => reward is not null && IsSeat(reward.Seat)
@@ -297,6 +326,7 @@ internal static class StoryValidation
             {
                 "entered" or "inside" => Has(regions, condition.RegionId),
                 "deployed" or "defeated" or "wounded" or "withdrawn" => true,
+                "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false
             }),
             "tracker" => Has(trackers, condition.Id) && condition.Op is "eq" or "gte" or "lte" && condition.Number is not null,
@@ -343,6 +373,8 @@ internal static class StoryValidation
             "tracker.adjust" => Has(trackers, action.Id) && ValidAmount(action.Delta),
             "figure.adjust" => ValidGroup(action.GroupRef, action.Index)
                 && (action.ConditionsAdd ?? []).All(conditionDefs.Contains) && (action.ConditionsRemove ?? []).All(conditionDefs.Contains),
+            "heroCards.hold" => action.Decks is { Length: > 0 } && action.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)),
+            "heroCards.release" => true,
             "group.setActivated" => ValidGroup(action.GroupRef, null) && action.Activated is not null,
             "objective.set" => ValidObjective(action.Objective),
             "objective.remove" => Has(objectives, action.ObjectiveId),

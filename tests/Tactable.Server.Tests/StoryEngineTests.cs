@@ -6,9 +6,11 @@ namespace Tactable.Server.Tests;
 public sealed class StoryEngineTests
 {
     [Theory]
-    [InlineData("p1", "p2")]
-    [InlineData("p2", "p1")]
-    public async Task OnlyConfiguredSeatCanOpenStoryDoorAndTriggerItsEvent(string allowedSeat, string deniedSeat)
+    [InlineData("p1", "p2", false)]
+    [InlineData("p2", "p1", false)]
+    [InlineData("p1", "p2", true)]
+    [InlineData("p2", "p1", true)]
+    public async Task OnlyConfiguredSeatCanOpenStoryDoorAndTriggerItsEvent(string allowedSeat, string deniedSeat, bool missionRule)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -19,6 +21,18 @@ public sealed class StoryEngineTests
         script["doors"] = JsonNode.Parse($$"""
             [{"id":"north","edgeIds":["v:6,4"],"locked":true,"openSeats":["{{allowedSeat}}"]}]
             """);
+        if (missionRule)
+        {
+            // The mission rule takes precedence over the door's older seat list.
+            script["doors"]![0]!["openSeats"]![0] = JsonValue.Create(deniedSeat);
+            var actor = allowedSeat == "p1"
+                ? """{"seat":"p1","unitDefId":"p1-unit-1"}"""
+                : """{"seat":"p2","hero":true}""";
+            script["interactions"] = JsonNode.Parse($$"""
+                [{"id":"open-north","target":{"kind":"door","ref":"north"},
+                  "actor":{{actor}} }]
+                """);
+        }
         script["events"] = JsonNode.Parse("""
             [{"id":"open","name":"北门开启","when":{"type":"door","state":"opened","doorId":"north","count":1},
               "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]}]
@@ -41,10 +55,11 @@ public sealed class StoryEngineTests
             ? (guard, hero, guardFigure, heroFigure) : (hero, guard, heroFigure, guardFigure);
         await denied.Apply(new { type = "activation.passTurn", seat = deniedSeat, reason = "验证双方开门权限" }, token);
         var deniedView = await denied.Apply(new { type = "activation.start", groupId = observer.GroupId }, token);
-        Assert.Equal(allowedSeat, Assert.Single(Assert.Single(deniedView.Story!.Doors).OpenSeats!));
+        Assert.Equal(missionRule ? deniedSeat : allowedSeat, Assert.Single(Assert.Single(deniedView.Story!.Doors).OpenSeats!));
         Assert.DoesNotContain("north", Assert.Single(deniedView.Action.Available, option => option.Type == "interact").TargetIds!);
         var target = new { kind = "door", id = "north" };
-        Assert.Equal("本方不能打开这扇门", (await denied.Do(new { type = "interact", figureId = observer.Id, target }, token)).Error);
+        Assert.Equal(missionRule ? "当前棋子不符合互动条件" : "本方不能打开这扇门",
+            (await denied.Do(new { type = "interact", figureId = observer.Id, target }, token)).Error);
         await denied.Apply(new { type = "activation.end" }, token);
 
         var active = await allowed.Apply(new { type = "activation.start", groupId = opener.GroupId }, token);

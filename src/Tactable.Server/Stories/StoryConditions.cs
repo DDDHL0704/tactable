@@ -130,6 +130,8 @@ internal sealed partial class StoryEngine
             "withdrawn" => figure.IsWithdrawn,
             "inside" => region is not null && InRegion(figure, region),
             "entered" => region is not null && includeSignals && EnteredRegion(figure, region),
+            "interacted" => includeSignals && interacted == figure.Id
+                && (condition.Seat is null || condition.Seat == interactionSeat),
             _ => false
         };
         if (selector is { Heroes: true, Match: "all" } && condition.State == "wounded")

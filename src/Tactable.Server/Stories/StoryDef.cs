@@ -50,6 +50,9 @@ public sealed record MissionScript(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryMapStage[]? MapStages { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryInteraction[]? Interactions { get; init; }
+
     internal StoryMapStage? FindMapStage(string id, MapDef initialMap) => id == StoryMapStage.Initial
         ? new(id, initialMap, Regions, Doors)
         : MapStages?.FirstOrDefault(stage => stage.Id == id);
@@ -75,6 +78,13 @@ public sealed record StoryDoor(string Id, string[] EdgeIds,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Damage { get; init; }
 }
+public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, StoryInteractionFigure? Actor,
+    StoryInteractionNearby? NoNearby, StoryInteractionCheck? Check);
+public sealed record StoryInteractionTarget(string Kind, string Ref);
+public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, string? UnitDefId, bool? Hero, bool? Wounded);
+public sealed record StoryInteractionNearby(int Distance, StoryInteractionFigure Figure);
+public sealed record StoryInteractionCheck(string[] Attributes, int RequiredSuccesses);
+
 public sealed record StoryObjectTarget(string Kind, string? Ref, string? DoorId);
 public sealed record StorySetup(
     StoryGroup[] Groups, int? OpenGroupCount, int? Round, StoryTracker[]? Trackers,
@@ -125,6 +135,8 @@ public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDe
 
 public sealed record StoryAction(string Type)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Decks { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryObjectTarget? Target { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
