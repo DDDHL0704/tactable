@@ -50,7 +50,13 @@ internal static partial class EffectRuntime
                 if (effect.Cost?.Type == "surge" && !offerActivated && effect.Fallback != "manual"
                     && window.PurchasedEffectId != source.Id)
                     continue;
-                if (manual && attackWindow)
+                if (attackWindow && effect.Source.AttackScope is { } attackScope)
+                {
+                    if (!new EffectExecution(rules, new(source, trigger, window))
+                        .MatchesAttackScope(attackScope, participants))
+                        continue;
+                }
+                else if (manual && attackWindow)
                 {
                     if (!MatchesManualAttackSource(source))
                         continue;
@@ -68,9 +74,6 @@ internal static partial class EffectRuntime
             {
                 if (source.Scope == RuleHookScope.Mission)
                     return true;
-                if (effect.Source.AttackScope is { } scope)
-                    return new EffectExecution(rules, new(source, trigger, window))
-                        .MatchesAttackScope(scope, participants);
                 // 单位来源按参战实例匹配。同一部署组的其他棋子不会各提示一次。
                 return source.FigureId is { } figureId
                     ? participants.Any(figure => figure.Id == figureId)

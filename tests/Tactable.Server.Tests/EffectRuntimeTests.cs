@@ -667,7 +667,7 @@ public sealed class EffectRuntimeTests
                     {"type":"sequence","operations":[
                         {"type":"insertAction","target":{"kind":"enemy","objectKind":"figure"},"actionKind":"move","points":1},
                         {"type":"insertAction","target":{"kind":"enemy","objectKind":"figure"},"actionKind":"attack",
-                            "attackTarget":{"kind":"self"}}
+                            "attackTarget":{"kind":"self"},"attack":{"type":"ranged","dice":["aim"],"rerolls":0},"surges":[]}
                     ]}
                     """),
                 // 此用例检查原激活的恢复，固定格挡以免随机伤害击败原激活者。
@@ -703,6 +703,9 @@ public sealed class EffectRuntimeTests
         Assert.Null(finished.Action.Choice);
         Assert.Equal(restored.Seq, finished.Seq);
         Assert.Contains(finished.Rolls, roll => roll.Applied && roll.AttackerFigureId == attacker && roll.Target?.Id == defender);
+        var insertedAttack = Assert.Single(finished.Rolls, roll => roll.AttackerFigureId == attacker);
+        Assert.True(insertedAttack.Measure!.Ranged);
+        Assert.Equal("aim", Assert.Single(insertedAttack.Dice, die => die.Pool == "attack").DieId);
         Assert.Equal(defender, finished.Activation!.FigureId);
         Assert.Equal(2, finished.Activation.ActionsLeft);
         Assert.All(finished.Groups, group => Assert.Equal(0, group.ActivationsUsed));
