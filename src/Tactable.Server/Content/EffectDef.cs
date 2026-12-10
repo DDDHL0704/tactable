@@ -77,10 +77,14 @@ public sealed record TargetSpec(string Kind)
 }
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]
-public sealed record CostSpec(string Type, int Amount)
+public sealed record CostSpec(string? Type = null, int Amount = 0)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Actions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Strain { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Optional { get; init; }
 }
 public sealed record ChoiceSpec(string Id, string Prompt, string[] OptionIds);
 [JsonNumberHandling(JsonNumberHandling.Strict)]

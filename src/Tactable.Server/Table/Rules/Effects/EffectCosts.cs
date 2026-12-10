@@ -14,15 +14,31 @@ internal sealed partial class EffectExecution
         var active = Board.Activation;
         if (actions > 0 && (active is null || active.Seat != Seat || ActionEngine.UnrestrictedActions(Board, active) < actions))
             return false;
-        var resource = cost.Type is "action" or "surge" ? null
-            : Board.Trackers.Find(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat));
-        if (cost.Type is not ("action" or "surge") && cost.Amount > 0 && (resource is null || resource.Value < cost.Amount))
+        var resource = cost.Type is { } resourceId and not ("action" or "surge")
+            ? Board.Trackers.Find(item => item.Id == resourceId && (item.Owner is null || item.Owner == Seat)) : null;
+        if (cost.Type is not (null or "action" or "surge") && cost.Amount > 0
+            && (resource is null || resource.Value < cost.Amount))
+            return false;
+        var payer = cost.Strain is { } strain ? StrainPayer(strain) : null;
+        if (cost.Strain is not null && payer is null)
             return false;
 
-        if (Definition.Mode == "replacement" && (actions > 0 || cost.Amount > 0) &&
-            Pick("pay", [new("pay", "支付并替代")], "是否支付效果费用？", optional: true) is null)
+        if (cost.Optional == true)
+        {
+            var label = cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用" : "支付并使用";
+            var prompt = Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用 {Source.Label} 的效果？";
+            if (Pick("pay", [new("pay", label)], prompt, optional: true) is null)
+                return false;
+        }
+        else if (Definition.Mode == "replacement" && (actions > 0 || cost.Amount > 0 || payer is not null)
+            && Pick("pay", [new("pay", "支付并替代")], "是否支付效果费用？", optional: true) is null)
             return false;
 
+        if (payer is not null && cost.Strain is { } paidStrain)
+        {
+            FigureDamage.ChangeStrain(rules, payer.Id, StrainMode.Pay, paidStrain);
+            rules.Log("effect.cost", $"{payer.Label} 支付 {paidStrain} 点疲劳", Audience);
+        }
         if (resource is not null)
             Board.Trackers[Board.Trackers.IndexOf(resource)] = ModePreset.WithTrackerValue(resource, resource.Value - cost.Amount);
         if (actions > 0)
@@ -36,5 +52,15 @@ internal sealed partial class EffectExecution
         state.CostPaid = true;
         state.Changed = true;
         return true;
+    }
+
+    internal bool CanPayStrainCost() => Definition.Cost?.Strain is not { } amount || StrainPayer(amount) is not null;
+
+    private FigureView? StrainPayer(int amount)
+    {
+        // 费用由效果所属英雄支付。强制承受的疲劳走 strain 操作，可溢出为伤害（规则参考第 23 页）。
+        var figure = Board.Figures.Find(item => item.Id == Source.FigureId && item.Owner == Seat && EffectRuntime.InPlay(item));
+        return figure is not null && FigureDamage.Endurance(rules.Room, Board, figure) is { } endurance
+            && amount <= endurance - figure.Strain ? figure : null;
     }
 }
