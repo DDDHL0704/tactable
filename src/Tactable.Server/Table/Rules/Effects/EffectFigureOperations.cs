@@ -44,6 +44,14 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void SetConditionImmunity()
+    {
+        if (FigureTarget() is not { } figure)
+            return;
+        var immune = Board.FigureConditions.ImmuneFigureIds;
+        state.Changed |= Read<bool>("enabled") ? immune.Add(figure.Id) : immune.Remove(figure.Id);
+    }
+
     private void ApplyCondition()
     {
         if (FigureTarget() is not { IsIncapacitated: false } figure)
@@ -59,6 +67,8 @@ internal sealed partial class EffectExecution
         }
         var previous = FigureDamage.Conditions(Board, figure);
         var changed = FigureDamage.AddCondition(rules, figure.Id, id);
+        if (ReferenceEquals(changed, figure))
+            return;
         if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))
         {
             if (duration.Amount is > 1)

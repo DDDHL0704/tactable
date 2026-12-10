@@ -114,7 +114,7 @@ internal sealed partial class BoardActions
             var id = args["conditionId"].GetString()!;
             var before = FigureDamage.Conditions(board, figure);
             var after = FigureDamage.AddCondition(rules, figure.Id, id);
-            if (before.All(item => item.Id != id))
+            if (after.Conditions.Contains(id) && before.All(item => item.Id != id))
             {
                 if (args["scope"].GetString() is { } scope && args["period"].GetString() is { } period)
                 {
@@ -166,9 +166,10 @@ internal sealed partial class BoardActions
     {
         if (figure.IsIncapacitated)
             return;
-        var added = conditions.Except(figure.Conditions).ToArray();
-        foreach (var condition in added)
+        foreach (var condition in conditions.Except(figure.Conditions))
             FigureDamage.AddCondition(rules, figure.Id, condition);
+        var current = board.Figures.Find(item => item.Id == figure.Id)!;
+        var added = current.Conditions.Except(figure.Conditions).ToArray();
         if (added.Length > 0)
             rules.Log("attack.condition", $"{figure.Label} 获得 {ConditionNames(added)}", audience);
     }
