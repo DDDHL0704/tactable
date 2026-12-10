@@ -513,7 +513,7 @@ type Roll = {
   modifiers: { damage: number; surge: number; accuracy: number; block: number; evade: number; pierce: number; surgeSpent: number; notes: string[] };
   tally: { damage: number; surge: number; accuracy: number; block: number; evade: number; dodge: number;
            netSurge: number; netDamage: number; hit: boolean | null } | null;
-  test?: { ruleId: string; required: number; rolled: number; total: number; retained: number; passed: boolean };
+  test?: { ruleId: string; required: number; rolled: number; penalty?: number; total: number; retained: number; passed: boolean };
   applied: boolean;
 };
 ```
@@ -739,6 +739,9 @@ type StoryRoute = {
 - `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?, carries?}`，须同时满足已填条件。`carries` 是任务标记 `ref` 的列表。棋子携带其中任一枚即满足。多条规则可放行不同棋子。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。
 - `when` 可加当前桌面的剧本条件，例如区域内某阵营的棋子不超过两枚。服务器在投影互动候选和提交时都检查。轮次时点、进入区域等瞬时条件用于剧本事件。
 - 目标配置了规则后，互动候选与提交都按这些规则检查，门的 `locked` 和 `openSeats` 在未配置规则的门上继续生效。标记物的旧互动和拾取操作也检查资格。互动扣一个行动，检定失败也扣。可加 `check: {attributes, requiredSuccesses}`。当前棋子有多项可用属性时，由座位选择。未达标的成功数按目标实例和规则保留，同一规则列出的属性共用累计数。通过后执行目标的常规互动，开门仍触发开门事件。
+- 标记物的检定可用 `byTokenDef: { [defId]: {attribute, requiredSuccesses} }` 代替 `attributes, requiredSuccesses`。须列出该标记可能使用的定义。服务器用实际定义选骰池。暗面未揭示时，棋子须具备各候选属性，待选只显示暗面标记。
+- 标记物检定可写 `reveal: "before"`，发起座位开始检定时可见正面。双方共用的翻面信号仍由公开翻面产生。`reveal: "passed"` 会在通过时公开翻面并产生 `flipped` 信号，标记物原有可见范围仍生效。通过后仍产生常规互动信号。
+- `oncePassed: true` 在同一目标实例通过后停用该规则。`retainSuccesses: false` 每次从零计数。可加 `penalty: {distance, figure, successes}`。发起棋子距任一符合 `figure` 筛选的其他在场棋子不超过 `distance` 时，本次掷出的成功数扣 `successes`，最低为零，已保留的成功数照常加入。`RollView.test.rolled` 为原始点数，`penalty` 为本次扣分值，`total` 为用于判定的累计值。
 - `script.setup` 写 `{groups, openGroupCount?, round?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 初始布置在第一个房间快照提交前完成。正文指定选兵、随机藏标记、付费部署、特殊初始位置时，可在 `instructions` 给指挥官方操作提示。若全组放不下，留下待处理说明及所在区域，由指挥官方摆放。已有场景的地图、门和标记物仍可作为默认布置。
 
@@ -805,6 +808,8 @@ type StoryResultDef = {
 `inside` 检查棋子当前占格。`entered` 检查从外到内的变化，普通移动逐步检查，手动摆放或修正只检查起点和终点。使用 `refs` 时，目标是这些引用对应的未被携带标记的格子。各棋子可以抵达不同格子。`within` 默认 0，大于 0 时按数格规则扩展目标。区域不在当前地图或标记都已离场时，空间条件不成立。
 
 `pickedUp` 只在玩家成功拾取时成立。`seat` 和 `selector` 筛选实际拾取者。首次拾取用默认的一次性事件，可用 `token.flip` 翻开标记。暗面任务标记可通过 `script.interactions` 配置拾取资格，翻面前仍只显示暗面。
+
+`interacted`、`flipped` 和 `faceUp` 可加 `defId`，按标记物的实际定义分支。`flipped` 带 `defId` 时只匹配翻到公开正面的标记。`faceUp` 可配合 `minCount` 按已公开翻面数量继续剧情。
 
 `carried` 用 `seat, selector` 筛选在场的携带者。`byActor: true` 要求携带者就是本批次发起互动的棋子。`regionId` 检查携带者的占格是否落在当前地图的区域内。`nearby: {distance, figure}` 检查携带者到另一枚符合条件的在场棋子的距离，`figure` 使用互动资格的筛选写法。区域和距离条件可以同时用。`minCount` 按符合条件的不同 `ref` 数量计。
 

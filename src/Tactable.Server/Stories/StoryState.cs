@@ -44,7 +44,7 @@ internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDef
         && ExcludeUnitDefIds?.Contains(unitDefId) != true;
 }
 
-internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null);
+internal sealed record StoryToken(string? Ref, string? Audience, string? DropAudience = null, bool FaceKnownToHeroes = false);
 internal sealed record StoryTokenRemoval(string Reason, string? Seat);
 internal sealed record StoryReveal(string Id, long Seq, List<StoryLog> Actions);
 internal sealed record StoryLog(string Type, string Text, string? Audience = null);

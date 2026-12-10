@@ -330,7 +330,11 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             if (current is null)
                 RecordRemoval(token.Id, token.Id == tokenId ? reason ?? "removed" : "removed", seat);
             else if (current.FaceUp != token.FaceUp)
+            {
                 flipped[token.Id] = seat;
+                if (!current.FaceUp && state.Tokens.TryGetValue(token.Id, out var metadata))
+                    state.Tokens[token.Id] = metadata with { FaceKnownToHeroes = false };
+            }
         }
     }
 

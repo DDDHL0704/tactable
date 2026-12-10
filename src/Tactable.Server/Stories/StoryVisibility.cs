@@ -19,6 +19,9 @@ internal static class StoryVisibility
     public static bool CanSeeToken(StoryState story, string tokenId, string? seat) =>
         Allows(story.Tokens.GetValueOrDefault(tokenId)?.Audience, seat);
 
+    public static bool CanSeeTokenFace(StoryState story, TokenView token, string? seat) =>
+        token.FaceUp || seat == "p1" || seat == "p2" && story.Tokens.GetValueOrDefault(token.Id)?.FaceKnownToHeroes == true;
+
     public static bool CanSeeGroup(BoardState board, string groupId, string? seat) =>
         seat == "p1" || board.Story?.UnrevealedReserveGroups.ContainsKey(groupId) != true;
 
@@ -82,13 +85,18 @@ internal static class StoryVisibility
 
     public static TokenView[] Tokens(RoomState room, string? seat) => room.Board.Tokens
         .Where(token => CanSeeToken(room.Board.Story!, token.Id, seat))
-        .Select(token => token with
+        .Select(token =>
         {
-            Kind = CampaignSupply.IsCrate(room.Package, token) ? "crate" : null,
-            Damage = token.Health is null ? null : token.Damage,
-            DefId = token.FaceUp || seat == "p1" ? token.DefId : null,
-            Label = token.FaceUp || seat == "p1" ? token.Label : "暗面标记",
-            Color = token.FaceUp || seat == "p1" ? token.Color : null
+            var canSeeFace = CanSeeTokenFace(room.Board.Story!, token, seat);
+            return token with
+            {
+                FaceUp = token.FaceUp || seat == "p2" && canSeeFace,
+                Kind = CampaignSupply.IsCrate(room.Package, token) ? "crate" : null,
+                Damage = token.Health is null ? null : token.Damage,
+                DefId = canSeeFace ? token.DefId : null,
+                Label = canSeeFace ? token.Label : "暗面标记",
+                Color = canSeeFace ? token.Color : null
+            };
         })
         .ToArray();
 }
