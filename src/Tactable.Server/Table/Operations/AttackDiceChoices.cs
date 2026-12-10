@@ -20,7 +20,7 @@ internal sealed partial class BoardActions
             {
                 ChosenDice = [.. CurrentAttack.ChosenDice, .. Enumerable.Repeat(choices[0].Id, remaining)]
             };
-            RollAttack(rules);
+            PrepareAttackDice(rules);
             return;
         }
 
@@ -31,6 +31,6 @@ internal sealed partial class BoardActions
     private void ChooseAttackDie(RuleBatchContext rules, string die)
     {
         board.Attack = CurrentAttack with { ChosenDice = [.. CurrentAttack.ChosenDice, die] };
-        RollAttack(rules);
+        PrepareAttackDice(rules);
     }
 }

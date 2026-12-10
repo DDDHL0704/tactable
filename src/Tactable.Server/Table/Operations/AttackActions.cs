@@ -49,7 +49,7 @@ internal sealed partial class BoardActions
         hooks.Register(RuleTiming.AttackBeforeDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.declare",
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackDeclaration(rules));
         hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.prepare",
-            (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackWindow(rules, RuleTiming.AttackDicePool));
+            (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareAttackDice(rules));
         hooks.Register(RuleTiming.AttackDicePool, RuleHookScope.AfterSides, 0, "attack.pipeline.roll",
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
@@ -176,23 +176,30 @@ internal sealed partial class BoardActions
             ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type)));
     }
 
+    private void PrepareAttackDice(RuleBatchContext rules)
+    {
+        var state = CurrentAttack;
+        var attacker = RequireAttacker(state.AttackerId);
+        if (CurrentAttackDefinition(attacker).DiceChoice is { } choice && state.ChosenDice.Length < choice.Count)
+        {
+            OfferAttackDie(rules, choice);
+            return;
+        }
+        EnqueueAttackWindow(rules, RuleTiming.AttackDicePool);
+    }
+
     private void RollAttack(RuleBatchContext rules)
     {
         var state = CurrentAttack;
         var attacker = RequireAttacker(state.AttackerId);
         var attackFace = AttackFace(attacker);
-        var attack = state.AttackOverride?.Attack ?? attackFace.Attack;
-        if (attack.DiceChoice is { } choice && state.ChosenDice.Length < choice.Count)
-        {
-            OfferAttackDie(rules, choice);
-            return;
-        }
+        var attack = CurrentAttackDefinition(attacker);
         var position = state.Position!;
         var target = position.Target;
         if (state.Redirected && !board.Figures.Any(figure => figure.Id == target.Id && IsAttackFigure(figure)))
         {
             rules.Log(RuleTiming.AttackAfter, "替代目标已离场，攻击结束", AttackAudience(attacker.Id, target));
-            rules.Enqueue(RuleTiming.AttackAfter, state.Id, AttackTrigger());
+            EnqueueAttackWindow(rules, RuleTiming.AttackAfter);
             board.Attack = null;
             return;
         }
