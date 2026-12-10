@@ -409,12 +409,27 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       }),
     [myChoice],
   );
-  const choiceAt = (cells: { x: number; y: number }[]) => choiceMarks.find((m) => cells.some((c) => c.x === m.x && c.y === m.y))?.key;
+  // 待选项里的落点（插入行动的 cell:x:y，#188）：画成可落格，点格子就选它，不在待选区逐个列按钮。
+  const choiceCells = useMemo(
+    () =>
+      (myChoice?.options ?? []).flatMap((o) => {
+        const m = /^cell:(\d+):(\d+)$/.exec(o.id);
+        return m ? [{ x: Number(m[1]), y: Number(m[2]), key: o.id }] : [];
+      }),
+    [myChoice],
+  );
+  const choiceAt = (cells: { x: number; y: number }[]) =>
+    [...choiceMarks, ...choiceCells].find((m) => cells.some((c) => c.x === m.x && c.y === m.y))?.key;
   const figureCells = (f: Figure) =>
     f.x === null || f.y === null ? [] : Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
   // 选攻击目标时：服务器给的合法目标（攻击选项的 targetIds）画准星，点别的就当取消。
-  const attackTargets = targeting && view.action ? (option(view, "attack")?.targetIds ?? []) : [];
-  const targetMarks = attackTargets.flatMap((id) => {
+  // 选互动目标时同样标出服务器给的棋子和标记物（门有自己的门标，不再画准星）；只有正在行动的棋子才有这份目标。
+  const pickTargets = targeting && view.action
+    ? (option(view, "attack")?.targetIds ?? [])
+    : interacting && interacting === view.action?.figureId
+      ? (option(view, "interact")?.targetIds ?? [])
+      : [];
+  const targetMarks = pickTargets.flatMap((id) => {
     const f = view.figures.find((x) => x.id === id);
     if (f) return figureCells(f).map((c, i) => ({ ...c, key: `${id}:${i}` }));
     const t = view.tokens.find((x) => x.id === id);
@@ -471,7 +486,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             conditions,
             groupsActivated: activated,
             selectedId,
-            reach: moveCells ?? reach,
+            reach: choiceCells.length ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true })) : (moveCells ?? reach),
             marks,
             fallen,
             losLines: measure?.result.losLines ?? null,
@@ -486,6 +501,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               const f = id ? view.figures.find((x) => x.id === id) : undefined;
               const picked = f && !e.altKey && !e.shiftKey ? choiceAt(figureCells(f)) : undefined;
               if (picked) resolveChoice(picked);
+              // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
+              else if (interacting && id && id !== interacting) interactWith(interacting, { kind: "figure", id });
               else if (targeting) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id });
                 else setTargeting(null);
@@ -654,7 +671,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         )}
         {interacting && !targeting && !placing && (
           <div className="targeting" onClick={() => setInteracting(null)}>
-            点要互动的门或标记物
+            点要互动的门、标记物或棋子
             <button
               className="hud-end"
               title="服务器列出附近能做的互动"
@@ -1191,11 +1208,14 @@ function ChoicePanel({
   const choice = view.action?.choice;
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
+    // 落点选项（cell:x:y）画在地图上点，这里只留一句提示和其余按钮。
+    const cells = choice.options.filter((o) => o.id.startsWith("cell:")).length;
     return (
       <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
         <p className="choice-prompt">{choice.prompt}</p>
         <div className="choice-options" onMouseLeave={() => onHover(null)}>
-          {choice.options.map((o) => (
+          {cells > 0 && <span className="choice-map">在地图上点落点</span>}
+          {choice.options.filter((o) => !o.id.startsWith("cell:")).map((o) => (
             <button key={o.id} disabled={sending} onMouseEnter={() => onHover(o.id)} onFocus={() => onHover(o.id)} onClick={() => onResolve(o.id)}>
               {o.label}
             </button>
@@ -1464,7 +1484,7 @@ function ActivationStatus({
     move: "花 1 个行动拿到移动点，再点地图上标出的格子走过去",
     "action.strainMove": "英雄受 1 点疲劳，多 1 点移动（一次激活最多两次）",
     attack: "再到地图上点要攻击的目标",
-    interact: "再到地图上点要互动的门或标记物，或者让服务器列出附近能做的",
+    interact: "再到地图上点要互动的门、标记物或棋子，或者让服务器列出附近能做的",
     rest: "花 1 个行动休息：按耐力恢复疲劳，多出来的治伤",
     // 组内逐枚激活：结束的只是这一枚，组里还有没激活的就接着选下一枚。
     endActivation: nexts.length > 0 ? "这一枚到此为止（剩下的行动和移动点作废），再选组里下一枚" : "这一组激活完，轮到下一组",
@@ -2099,8 +2119,10 @@ function DoorInspector({
   const seats = door.openSeats;
   // 限定了开门阵营（不是双方都行）时说谁能开。
   const who = seats === null || (seats.includes("p1") && seats.includes("p2")) ? null : seats.length ? `只有${seatName(seats[0])}能开` : "谁都不能开";
+  // 限定了开门阵营时以它为准，锁只挡别的几方；没限定时才看锁（和服务器一致）。
+  const lockBlocks = seats === null && door.locked;
   // 开门按钮不能点时的原因：锁着、这一方开不了、行动中的棋子开不了（不在门边、没行动了）、限定了阵营的门不在行动中。
-  const reason = door.locked
+  const reason = lockBlocks
     ? "门已锁"
     : door.shut
       ? who
@@ -2111,8 +2133,8 @@ function DoorInspector({
         : seats !== null
           ? "轮到本方棋子行动时，用它互动开门"
           : null;
-  // 关着的门下面一句话：开不了就说为什么（锁着有锁标，改说谁能开），开得了只在限定了阵营时说谁能开。
-  const note = door.open ? null : door.locked ? who : (reason ?? who);
+  // 关着的门下面一句话：开不了就说为什么（单纯锁着的有锁标，不再重复），开得了只在限定了阵营时说谁能开。
+  const note = door.open || lockBlocks ? null : (reason ?? who);
   const open = () => void run(actor?.canOpen ? { type: "interact", figureId: actor.id, target } : toggleDoor(door));
   return (
     <section className="inspector door-inspector">
@@ -2120,7 +2142,7 @@ function DoorInspector({
         <header>
           <strong>{door.name ?? "门"}</strong>
           {door.shut && !door.open && (
-            <span className="door-lock" title={door.locked ? "已锁" : (who ?? "")}>
+            <span className="door-lock" title={lockBlocks ? "已锁" : (who ?? "")}>
               <IconLock size={14} />
             </span>
           )}
