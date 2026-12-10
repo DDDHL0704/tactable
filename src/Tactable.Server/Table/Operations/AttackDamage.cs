@@ -56,23 +56,41 @@ internal sealed partial class BoardActions
         if (cell is null)
             yield break;
 
-        var geometry = TableGeometry.For(board, room.Package,
-            ignoredTokenId: center.Kind == "token" ? center.Id : null);
+        var centerTokenId = center.Kind == "token" ? center.Id : null;
+        var geometry = TableGeometry.For(board, room.Package, ignoredTokenId: centerTokenId);
         var origin = MeasureTarget.At(cell.Value);
         foreach (var figure in board.Figures)
             if ((center.Kind != "figure" || figure.Id != center.Id) && CanBeAttacked(figure)
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
-                && InRange(MeasureTarget.ForFigure(figure.Id)))
+                && (centerTokenId is not null && Occupies(figure, cell.Value)
+                    || InRange(geometry, MeasureTarget.ForFigure(figure.Id))))
                 yield return new("figure", figure.Id);
 
         foreach (var token in board.Tokens)
-            if ((center.Kind != "token" || token.Id != center.Id) && token.Health.HasValue
-                && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, seat))
-                && InRange(MeasureTarget.At(new(token.X, token.Y))))
+        {
+            if (token.Id == centerTokenId || !token.Health.HasValue
+                || board.Story is not null && !StoryVisibility.CanSeeToken(board.Story, token.Id, seat))
+                continue;
+            var tokenCell = new Cell(token.X, token.Y);
+            var targetGeometry = TableGeometry.TokenTerrain(board, room.Package, token) == "#"
+                ? TableGeometry.For(board, room.Package, ignoredTokenId: centerTokenId, ignoredTargetTokenId: token.Id)
+                : geometry;
+            if (center.Kind == "figure" && tokenCell == cell.Value || InRange(targetGeometry, MeasureTarget.At(tokenCell)))
                 yield return new("token", token.Id);
+        }
 
-        bool InRange(MeasureTarget target) => radius == 1 ? geometry.IsAdjacent(origin, target)
-            : geometry.Distance(origin, target) is { } distance && distance <= radius;
+        var doors = DoorObjects.Groups(room, board);
+        foreach (var (id, state) in board.DoorObjects)
+            if (state.Health.HasValue && DoorObjects.Find(board, doors, id) is { } door
+                && !DoorObjects.IsOpen(board, door) && DoorObjects.Cells(board, door).Any(InDoorRange))
+                yield return new("door", id);
+
+        bool InRange(BoardGeometry targetGeometry, MeasureTarget target) =>
+            targetGeometry.Distance(origin, target) is { } distance && distance <= radius && (radius > 1 || distance > 0);
+
+        // 门在边上。数到与门共边的格后，再数一步到门。
+        bool InDoorRange(Cell doorCell) => doorCell == cell.Value || radius > 1
+            && geometry.Distance(origin, MeasureTarget.At(doorCell)) is { } distance && distance < radius;
     }
 
     private void ApplyEffectAreaDamage(RuleBatchContext rules, int accuracy, string? audience)

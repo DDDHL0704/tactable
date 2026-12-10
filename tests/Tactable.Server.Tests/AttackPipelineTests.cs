@@ -835,6 +835,45 @@ public sealed class AttackPipelineTests
         int Damage(string id) => current.Figures.Single(figure => figure.Id == id).Damage;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BlastDamagesObjectsAndFiguresSharingACellAndTheDoorOnItsEdge(bool attackToken)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, blastObjects: true);
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(roomId, "巡逻队", "p1", token);
+        await enemy.Join(roomId, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 4, 4, token);
+        var defender = await Deploy(enemy, "p2-unit-1", "p2", 5, 4, token);
+        var behindDoor = await Deploy(enemy, "p2-unit-1", "p2", 6, 4, token);
+        var placed = await player.Apply(new { type = "token.place", defId = "beacon", x = 5, y = 4 }, token);
+        var beacon = placed.Tokens.Single(item => item.DefId == "beacon");
+        var barrierView = await player.Apply(new { type = "token.place", defId = "crate", x = 5, y = 5 }, token);
+        var barrier = barrierView.Tokens.Single(item => item.X == 5 && item.Y == 5);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var spending = await player.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.Id,
+            target = new { kind = attackToken ? "token" : "figure", id = attackToken ? beacon.Id : defender.Id }
+        }, token);
+        Assert.Equal("surge", spending.Action.Choice!.Kind);
+        var settled = await player.Apply(Choose(spending, "0"), token);
+
+        Assert.Null(settled.Action.Choice);
+        Assert.Equal(attackToken ? 2 : 1, settled.Figures.Single(item => item.Id == defender.Id).Damage);
+        Assert.Equal(attackToken ? 3 : 2, settled.Tokens.Single(item => item.Id == beacon.Id).Damage);
+        Assert.Equal(2, settled.Tokens.Single(item => item.Id == barrier.Id).Damage);
+        Assert.Equal(2, settled.Map.Edges.Single(edge => edge.Id == "v:6,4").Damage);
+        Assert.Equal(2, settled.Figures.Single(item => item.Id == attacker.Id).Damage);
+        Assert.Equal(0, settled.Figures.Single(item => item.Id == behindDoor.Id).Damage);
+    }
+
     private static object Attack(string attacker, string defender) =>
         new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender } };
 
@@ -854,8 +893,9 @@ public sealed class AttackPipelineTests
     }
 
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
-        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null, bool chooseDice = false,
-        bool scenarioAttack = false, int? testSurge = null, bool blockAdjacent = false)
+        int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null,
+        bool chooseDice = false, bool scenarioAttack = false, int? testSurge = null, bool blockAdjacent = false,
+        bool blastObjects = false)
     {
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
@@ -880,6 +920,19 @@ public sealed class AttackPipelineTests
         defender["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
         defender["health"] = area || testSurge is not null ? 10 : 3;
         defender["defense"] = JsonNode.Parse("""["guard"]""");
+        if (blastObjects)
+        {
+            attacker["surges"] = JsonNode.Parse("""[{"cost":1,"blast":2}]""");
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["health"] = 10;
+            var tokens = package["tokens"]!.AsArray();
+            tokens.Single(item => (string?)item!["id"] == "beacon")!["attackable"] = JsonNode.Parse("""{"health":8}""");
+            var crate = tokens.Single(item => (string?)item!["id"] == "crate")!;
+            crate["terrain"] = "#";
+            crate["attackable"] = JsonNode.Parse("""{"health":8,"attackerSeats":[]}""");
+            var door = package["maps"]![0]!["edges"]!.AsArray().Single(edge => (string?)edge!["id"] == "v:6,4")!;
+            door["attackable"] = JsonNode.Parse("""{"health":8,"attackerSeats":[]}""");
+        }
         var dice = package["dice"]!.AsArray();
         SetFaces(dice.Single(die => (string?)die!["id"] == "strike")!, damage: 3, surge: 2, accuracy);
         SetFaces(dice.Single(die => (string?)die!["id"] == "guard")!, block: 2, dodge: dodge);

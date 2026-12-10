@@ -7,7 +7,8 @@ namespace Tactable.Server.Table;
 
 internal static partial class TableGeometry
 {
-    public static BoardGeometry For(BoardState board, PackageDef package, FigureView? actor = null, string? ignoredTokenId = null)
+    public static BoardGeometry For(BoardState board, PackageDef package, FigureView? actor = null,
+        string? ignoredTokenId = null, string? ignoredTargetTokenId = null)
     {
         var map = board.Map;
         var settings = package.Settings?.Geometry;
@@ -20,7 +21,8 @@ internal static partial class TableGeometry
         var ignoresEdge = TraversalOverride(board, actor);
         var footprint = actor is { X: not null, Y: not null } && ignoresEdge is not null
             ? Cells(actor, map.Width, map.Height) : [];
-        return new(map.Width, map.Height, Terrain(board, package, actor, ignoredTokenId: ignoredTokenId),
+        return new(map.Width, map.Height, Terrain(board, package, actor, ignoredTokenId: ignoredTokenId,
+                ignoredTargetTokenId: ignoredTargetTokenId),
             map.Edges.Where(edge => ignoresEdge?.Invoke(edge.Id, footprint) != true)
                 .Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), figures,
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
