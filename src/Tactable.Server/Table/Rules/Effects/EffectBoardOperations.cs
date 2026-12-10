@@ -134,6 +134,41 @@ internal sealed partial class EffectExecution
         return index >= 0 ? index : throw new OperationError("效果目标无法激活");
     }
 
+    private void SetRoundInitiative()
+    {
+        var story = Board.Story ?? throw new OperationError("当前房间没有任务先手规则");
+        var seat = ArgText("seat")!;
+        story.RoundInitiative = seat;
+        Board.Initiative = seat;
+        state.Changed = true;
+    }
+
+    private void PrioritizeNextActivation()
+    {
+        var (story, groupId) = ActivationStoryGroup();
+        story.PriorityActivation = new(groupId, checked(Board.Round + 1));
+        state.Changed = true;
+    }
+
+    private void SetRegularActivation()
+    {
+        var (story, groupId) = ActivationStoryGroup();
+        if (Read<bool>("enabled"))
+            state.Changed |= story.InsertOnlyGroups.Remove(groupId);
+        else
+            state.Changed |= story.InsertOnlyGroups.Add(groupId);
+    }
+
+    private (StoryState Story, string GroupId) ActivationStoryGroup()
+    {
+        var story = Board.Story ?? throw new OperationError("当前房间没有剧本部署组");
+        var reference = Reference(ArgText("groupRef"))!;
+        var id = story.Groups.GetValueOrDefault(reference) ?? reference;
+        if (!Board.Groups.Any(group => group.Id == id))
+            throw new OperationError($"找不到剧本部署组「{reference}」");
+        return (story, id);
+    }
+
     private void Deploy()
     {
         if (rules.Story is null)

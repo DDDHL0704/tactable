@@ -65,9 +65,18 @@ internal sealed partial class BoardActions
         if (turn != seat)
             throw new OperationError(turn is null ? "本轮没有可激活的部署组" : $"现在轮到{room.Seats[turn].Label}激活");
         if (!available.Contains(group))
+        {
+            if (board.Story?.InsertOnlyGroups.Contains(group.Id) == true)
+                throw new OperationError("这个部署组只能按任务规则行动");
+            if (PriorityGroup(board, available) is not null)
+                throw new OperationError("请先激活任务指定的部署组");
             throw new OperationError("请先让其他在场英雄完成第一次激活");
+        }
         var figureId = input.OptionalText("figureId");
         var figure = figureId is null ? figures[0] : Find(figures, figureId, item => item.Id, "组内可激活棋子");
+        // 先手例外只用于这一轮的第一次常规激活。
+        if (board.Story is { PriorityActivation: { } priority } story && priority.Round <= board.Round)
+            story.PriorityActivation = null;
         board.NextActivationSeat = seat;
         ActionEngine.StartFigure(board, new(group.Id, seat, null, 0, []), figure);
         return StartFigureLog(figure, 1, figures.Length);
@@ -83,11 +92,19 @@ internal sealed partial class BoardActions
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
         var ready = board.Groups.Where(group => !group.Activated && deployedGroups.Contains(group.Id)
+            && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
             && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();
+        if (PriorityGroup(board, ready) is { } priority)
+            return [priority];
         if (board.Story is { } story && ready.Any(group => group.ActivationsUsed == 0 && story.HeroGroups.Contains(group.Id)))
             return ready.Where(group => group.ActivationsUsed == 0 || !story.HeroGroups.Contains(group.Id));
         return ready;
     }
+
+    private static GroupView? PriorityGroup(BoardState board, IEnumerable<GroupView> ready) =>
+        board.Story?.PriorityActivation is { } priority && priority.Round == board.Round
+            ? ready.FirstOrDefault(group => group.Id == priority.GroupId)
+            : null;
 
     internal static string? ActivationTurn(BoardState board, IReadOnlyList<GroupView>? available = null)
     {
