@@ -136,7 +136,7 @@ internal sealed partial class EffectExecution
         if (index == -1)
             throw new OperationError($"找不到效果使用的资源「{id}」");
         var tracker = Board.Trackers[index];
-        Board.Trackers[index] = ModePreset.WithTrackerValue(tracker, (long)tracker.Value + Number("delta", int.MinValue));
+        ModePreset.SetTracker(rules.Room, Board, index, (long)tracker.Value + Number("delta", int.MinValue));
         state.Changed = true;
     }
 

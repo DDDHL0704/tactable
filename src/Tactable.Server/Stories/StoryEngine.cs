@@ -38,7 +38,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     {
         Check(timing);
         if (timing == RuleTiming.RoundStatus && !IsEnded && !batch!.IsPaused)
-            batch.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(board));
+            batch.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(room, board));
     }
 
     // 棋子、标记和地图是触发信号的来源。集合可变，保存本钩子之前的引用列表。
@@ -150,6 +150,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     {
         var story = campaign.Story!;
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
+        foreach (var (reference, stats) in script.CarrierStats ?? [])
+            state.CarrierStats.Add(reference, stats);
         DoorObjects.Initialize(board, Doors);
         board.Tokens.Clear();
         foreach (var token in scenario.Tokens)
@@ -264,7 +266,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
 
         Check(RuleTiming.RoundStatus);
-        return IsEnded ? $"结束第 {board.Round} 回合" : ModePreset.StartStatus(board);
+        return IsEnded ? $"结束第 {board.Round} 回合" : ModePreset.StartStatus(room, board);
     }
 
     public string FinishStatus()

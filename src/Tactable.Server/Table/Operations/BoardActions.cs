@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Table.Rules;
 using Tactable.Geometry;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table;
 
@@ -313,12 +314,12 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             if (ModePreset.IsPresetTracker(tracker.Id))
                 throw new OperationError("预设计数器只能调整数值");
             board.Trackers.RemoveAt(index);
+            MissionValues.RefreshHealth(room, board, tracker.Id);
             return $"移除计数器 {tracker.Name}";
         }
 
         var value = verb == "设置" ? input.Int("value") : (long)tracker.Value + input.Int("delta");
-        var updated = ModePreset.WithTrackerValue(tracker, value);
-        board.Trackers[index] = updated;
+        var updated = ModePreset.SetTracker(room, board, index, value);
         return $"{verb}计数器 {tracker.Name}，{tracker.Value} → {updated.Value}";
     }
 

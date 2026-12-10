@@ -112,7 +112,7 @@ internal sealed partial class BoardActions
         var threat = board.Trackers[index];
         if (!reinforce)
             UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, 0);
-        board.Trackers[index] = ModePreset.WithTrackerValue(threat, threat.Value - cost);
+        ModePreset.SetTracker(room, board, index, threat.Value - cost);
         if (board.Story?.DeploymentWindow is { MaxGroups: not null } window)
             window.DeployedGroups++;
         return $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，花费 {cost} 威胁，剩余 {board.Trackers[index].Value}";
