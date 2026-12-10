@@ -2,8 +2,8 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Tactable.Geometry;
 using Tactable.Server.Content;
+using Tactable.Geometry;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
@@ -19,6 +19,8 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackPosition? Position { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
     public ScenarioAttackOverride? AttackOverride { get; init; }
+    public AttackDef? EffectAttack { get; init; }
+    public SurgeDef[]? EffectSurges { get; init; }
     public bool Redirected { get; init; }
     public string[] ChosenDice { get; init; } = [];
     public byte[] Seed { get; init; } = [];
@@ -97,8 +99,9 @@ internal sealed partial class BoardActions
 
     private AttackState CurrentAttack => board.Attack!;
 
-    internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target) =>
-        new BoardActions(rules.Room, rules.Board, figure.Owner, default).DeclareAttack(rules, figure, target);
+    internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
+        AttackDef? attack = null, SurgeDef[]? surges = null) =>
+        new BoardActions(rules.Room, rules.Board, figure.Owner, default).DeclareAttack(rules, figure, target, attack, surges);
 
     private string DeclareAttack(RuleBatchContext rules)
     {
@@ -109,10 +112,11 @@ internal sealed partial class BoardActions
         return DeclareAttack(rules, attacker, target);
     }
 
-    private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target)
+    private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
+        AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null)
     {
         var profile = ScenarioAttack(attacker);
-        var attack = profile?.Attack ?? AttackFace(attacker).Attack;
+        var attack = effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack;
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var unarmed = profile?.Unarmed == true;
         var candidates = target is null
@@ -122,7 +126,13 @@ internal sealed partial class BoardActions
         if (candidates.Length == 0)
             throw new OperationError("没有合法的攻击目标");
 
-        board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id) { Candidates = candidates, AttackOverride = profile };
+        board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id)
+        {
+            Candidates = candidates,
+            AttackOverride = profile,
+            EffectAttack = effectAttack,
+            EffectSurges = effectSurges
+        };
         if (candidates.Length == 1)
         {
             CardAudience = AttackAudience(attacker.Id, candidates[0].Target);
@@ -223,7 +233,8 @@ internal sealed partial class BoardActions
         ApplyAttackDicePool(attackDice, defenseDice, TakeAttackOutputs(rules, DicePoolOutputs));
         CheckDiceCount(attackDice.Count + defenseDice.Count);
         var extraSurges = TakeAttackOutputs(rules, "addSurge");
-        var baseSurges = state.AttackOverride?.Surges ?? (state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
+        var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
+            ?? (state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
         SurgeDef[] surges = [.. baseSurges,
             .. extraSurges.Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!)];
         var seed = RandomNumberGenerator.GetBytes(32);

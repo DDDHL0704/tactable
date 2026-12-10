@@ -238,7 +238,9 @@ internal sealed partial class EffectExecution
         if (target is not null && attackTarget is null)
             throw new OperationError("插入攻击的目标须为棋子或可攻击标记");
         var points = Arg("points").ValueKind == JsonValueKind.Undefined ? (int?)null : Number("points", 1);
-        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget));
+        var attack = Read<AttackDef>("attack");
+        var surges = Read<SurgeDef[]>("surges");
+        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges));
         state.Changed = true;
     }
 

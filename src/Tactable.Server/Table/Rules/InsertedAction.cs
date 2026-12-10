@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Content;
 using Tactable.Geometry;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
@@ -6,7 +7,8 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
-internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target)
+internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
+    AttackDef? Attack = null, SurgeDef[]? Surges = null)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -20,7 +22,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return;
         var options = new List<ChoiceOptionView>();
         if (ActionKind != "move" && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
-            && new BoardActions(rules.Room, rules.Board, figure.Owner, default).AttackTargetIds(figure, Target).Length > 0)
+            && new BoardActions(rules.Room, rules.Board, figure.Owner, default)
+                .AttackTargetIds(figure, Target, Attack).Length > 0)
             options.Add(new("attack", "攻击"));
         options.AddRange(Reach(rules, figure).Select(move =>
             new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}")));
@@ -46,7 +49,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         }, Database.Json);
         if (kind == "attack")
         {
-            BoardActions.DeclareInsertedAttack(rules, figure, order.Target);
+            BoardActions.DeclareInsertedAttack(rules, figure, order.Target, order.Attack, order.Surges);
             rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);
             return;
         }

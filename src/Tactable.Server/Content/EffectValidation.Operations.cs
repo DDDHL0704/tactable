@@ -114,6 +114,18 @@ internal sealed partial class EffectValidation
                     args.Check("actionKind", value => String(value) is "move" or "attack", optional: true);
                     args.Value("points", 1, optional: true);
                     args.Target("attackTarget", optional: true);
+                    if (args.Has("attack"))
+                    {
+                        var attack = ReadObject<AttackDef>(args["attack"], args.Label + "的 attack");
+                        Require(PackageValidation.ValidAttack(attack, dice, attackDice), args.Label + "的临时攻击定义无效");
+                        Require(!args.Has("actionKind") || String(args["actionKind"]) == "attack",
+                            args.Label + "配置临时攻击时 actionKind 必须是 attack");
+                    }
+                    if (args.Has("surges"))
+                    {
+                        var surges = ReadArray<SurgeDef>(args["surges"], args.Label + "的 surges");
+                        Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击涌动能力无效");
+                    }
                     break;
                 case "extraAction":
                     args.Target("target", scope.Target);
