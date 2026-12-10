@@ -21,6 +21,7 @@ internal sealed partial class EffectExecution
             "all" => expression.All!.All(Matches),
             "any" => expression.Any!.Any(Matches),
             "not" => !Matches(expression.Not),
+            "hasTargets" => Candidates(expression.Target!, limit: false).Length > 0,
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
             "tag" => FindTarget(Reference(expression.Ref) ?? Source.FigureId)?.Tags.Contains(expression.Tag!) == true,
