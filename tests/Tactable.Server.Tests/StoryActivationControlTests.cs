@@ -25,12 +25,19 @@ public sealed class StoryActivationControlTests
             script["setup"]!["groups"]![0]!["reserve"] = false;
             script["setup"]!["groups"]![0]!["regionId"] = "depot";
             ((JsonArray)package["units"]!).Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+            script["events"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"return-driver","name":"驾驶员归队","when":{"type":"all","conditions":[
+                  {"type":"timing","timing":"figure.defeated"},{"type":"figure","selector":{"groupRef":"guard"},"state":"defeated"}]},
+                 "actions":[{"type":"hero.place","heroId":"scout","offMapOnly":true,"damage":1,
+                   "placement":{"seat":"p2","origin":{"kind":"defeatedGroup","ref":"guard"},"within":0}}]}
+                """));
             package["effects"] = JsonNode.Parse("""
                 [
                   {"id":"take-over","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
                     "mode":"script","timing":["mission.start"],"operations":[
                       {"type":"setGroupController","groupRef":"guard","seat":"p2"},
-                      {"type":"replaceActivation","from":"scout","groupRef":"guard"}]},
+                      {"type":"replaceActivation","from":"scout","groupRef":"guard"},
+                      {"type":"returnGroup","groupRef":"scout"}]},
                   {"id":"break-down","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
                     "mode":"triggered","timing":["mission.event"],
                     "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"check"},
@@ -56,8 +63,10 @@ public sealed class StoryActivationControlTests
             Assert.Equal("p2", acting.Owner);
             Assert.Equal("p2", first.Figures.Single(figure => figure.Id == actingFigureId).Owner);
 
-            var ready = await hero.Apply(new { type = "figure.move", figureId = Assert.Single(source.FigureIds),
-                x = (int?)null, y = (int?)null, reason = "由维修车代为行动" }, token);
+            var driver = first.Figures.Single(figure => figure.Id == Assert.Single(source.FigureIds));
+            Assert.Null(driver.X);
+            Assert.Null(driver.Y);
+            var ready = await hero.Apply(new { type = "figure.adjust", figureId = driver.Id, damage = 1, strain = 1 }, token);
             var candidates = Assert.Single(ready.Action.Available, option => option.Type == "activation.start").TargetIds!;
             Assert.Contains(sourceId, candidates);
             Assert.DoesNotContain(actingId, candidates);
@@ -77,11 +86,20 @@ public sealed class StoryActivationControlTests
         Assert.Equal(actingId, resumed.Activation?.ActingGroupId);
         var finished = await reconnected.Apply(new { type = "story.trigger", eventId = "check" }, token);
         Assert.Null(finished.Activation);
+        var driverId = Assert.Single(finished.Groups.Single(group => group.Id == sourceId).FigureIds);
+        var returned = finished.Figures.Single(figure => figure.Id == driverId);
+        var formerPosition = resumed.Figures.Single(figure => figure.Id == actingFigureId);
+        Assert.Equal((formerPosition.X, formerPosition.Y), (returned.X, returned.Y));
+        Assert.Equal(2, returned.Damage);
+        Assert.Equal(1, returned.Strain);
         Assert.True(finished.Figures.Single(figure => figure.Id == actingFigureId).Defeated);
         Assert.Equal(1, finished.Groups.Single(group => group.Id == sourceId).ActivationsUsed);
         Assert.Equal(0, finished.Groups.Single(group => group.Id == actingId).ActivationsUsed);
 
         var undone = await reconnected.Apply(new { type = "undo" }, token);
+        var restoredDriver = undone.Figures.Single(figure => figure.Id == driverId);
+        Assert.Null(restoredDriver.X);
+        Assert.Equal(1, restoredDriver.Damage);
         Assert.Equal(actingFigureId, undone.Activation?.FigureId);
         Assert.Equal(actingId, undone.Activation?.ActingGroupId);
         Assert.False(undone.Figures.Single(figure => figure.Id == actingFigureId).Defeated);
