@@ -441,6 +441,10 @@ internal static class StoryValidation
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)
                 && (action.RegionId is null || allowedStages.Any(stage => stage.Regions?.Any(region =>
                     region.Id == action.RegionId && region.Deployment?.Seat == "p1") == true)),
+            "figure.test" => ValidSelector(action.Selector) && action.Selector!.Match is null
+                && action.Test is { RequiredSuccesses: > 0 } test && !string.IsNullOrWhiteSpace(test.Attribute)
+                && (test.OnSuccessEventId is not null || test.OnFailureEventId is not null)
+                && ValidFollowEvent(test.OnSuccessEventId) && ValidFollowEvent(test.OnFailureEventId),
             "figure.evacuate" => ValidSelector(action.Selector) && action.Selector!.Match is null
                 && ValidPosition(action.RegionId, action.Refs, action.Within),
             "region.setActive" => action.Active is not null
@@ -475,11 +479,13 @@ internal static class StoryValidation
             "group.setActivated" => ValidGroup(action.GroupRef, null) && action.Activated is not null,
             "objective.set" => ValidObjective(action.Objective),
             "objective.remove" => Has(objectives, action.ObjectiveId),
-            "event.run" => Has(events, action.EventId) && !choiceEvents.Contains(action.EventId!),
+            "event.run" => action.EventId is not null && ValidFollowEvent(action.EventId),
             "event.skip" => Has(events, action.EventId),
             "mission.end" => Has(results, action.ResultId),
             _ => false
         };
+
+        private bool ValidFollowEvent(string? id) => id is null || events.Contains(id) && !choiceEvents.Contains(id);
 
         private bool ValidObjectTarget(StoryObjectTarget? target, IEnumerable<StoryMapStage> allowedStages) => target switch
         {
@@ -534,7 +540,12 @@ internal static class StoryValidation
         private void CheckEventCycles()
         {
             var calls = script.Events.ToDictionary(item => item.Id, item =>
-                (item.Actions ?? []).Where(action => action.Type == "event.run").Select(action => action.EventId!).ToArray());
+                (item.Actions ?? []).SelectMany(action => action.Type switch
+                {
+                    "event.run" => new[] { action.EventId },
+                    "figure.test" => [action.Test!.OnSuccessEventId, action.Test.OnFailureEventId],
+                    _ => []
+                }).OfType<string>().ToArray());
             var stack = new HashSet<string>();
             var done = new HashSet<string>();
             void Visit(string id)
