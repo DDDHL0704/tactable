@@ -126,6 +126,17 @@ internal sealed partial class EffectExecution
 
     private EffectTarget[] Candidates(TargetSpec spec, bool limit)
     {
+        string? groupId = null;
+        if (spec.SameGroupAs is { } groupReference)
+        {
+            // 击败事件仍需要读取已离场棋子的组编号。
+            var figureId = Reference(groupReference);
+            var figure = Board.Figures.Find(item => item.Id == figureId);
+            if (figure is null || !StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat))
+                return [];
+            groupId = figure.GroupId;
+        }
+
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue;
         var anchor = needsGeometry ? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
@@ -145,6 +156,7 @@ internal sealed partial class EffectExecution
         var result = pool.Where(item =>
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
                 (spec.Seat is null || spec.Seat == item.Owner) &&
+                (groupId is null || item.Figure is { } figure && figure.GroupId == groupId && EffectRuntime.InPlay(figure)) &&
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
                     spec.ObjectKind == "figure" && item.Figure is not null ||
                     spec.ObjectKind == "token" && item.Kind == "damageable" ||

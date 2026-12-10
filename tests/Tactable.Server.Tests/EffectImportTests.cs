@@ -154,6 +154,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     [InlineData("target", """{"kind":"range","range":-1}""", "range")]
     [InlineData("target", """{"kind":"range","range":1,"objectKind":"unknown"}""", "objectKind")]
     [InlineData("target", """{"kind":"range","range":1,"includeSelf":1}""", "target")]
+    [InlineData("target", """{"kind":"ally","sameGroupAs":" "}""", "sameGroupAs")]
     [InlineData("cost", """{"type":"strain","amount":2,"actions":0}""", "cost")]
     [InlineData("target", """{"kind":"range","range":"1"}""", "range")]
     [InlineData("target", """{"kind":"self","tags":[null]}""", "tags")]

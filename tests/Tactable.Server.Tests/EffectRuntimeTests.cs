@@ -625,6 +625,78 @@ public sealed class EffectRuntimeTests
         requestId = Guid.NewGuid().ToString()
     };
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DefeatChoiceOnlyOffersSurvivingFiguresFromTheSameGroup(int survivors)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var target = new TargetSpec("playerChoice") { Relation = "ally", SameGroupAs = "defeat.figure" };
+        var room = await Create(http, token,
+        [
+            Effect("practice", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"defeat","target":{"kind":"self"}}""") with
+            {
+                Conditions = new("compare")
+                {
+                    Ref = "source.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+                }
+            },
+            Effect("rally", "unit", Unit, RuleTiming.FigureDefeated,
+                """{"type":"applyCondition","conditionId":"stalled"}""") with
+            {
+                Target = target,
+                Conditions = new("all")
+                {
+                    All =
+                    [
+                        new("compare")
+                        {
+                            Ref = "source.figure", Operator = "eq",
+                            Value = JsonSerializer.SerializeToElement(new { @ref = "defeat.figure" })
+                        },
+                        new("hasTargets") { Target = target }
+                    ]
+                }
+            }
+        ]);
+
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var otherGroup = await Place(player, "p1", 5, 1, token);
+        var candidates = group.FigureIds.Skip(1).Take(survivors).ToArray();
+        for (var index = 1; index < group.FigureIds.Length; index++)
+        {
+            var figureId = group.FigureIds[index];
+            await player.Apply(new { type = "figure.move", figureId, x = 1 + index, y = 1 }, token);
+            if (index > survivors)
+                await player.Apply(new { type = "figure.defeat", figureId }, token);
+        }
+
+        var defeatedId = group.FigureIds[0];
+        var view = await player.Apply(new { type = "activation.start", groupId = group.Id, figureId = defeatedId }, token);
+        Assert.True(view.Figures.Single(figure => figure.Id == defeatedId).Defeated);
+        if (survivors > 0)
+        {
+            var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
+            Assert.Equal(candidates.Order(StringComparer.Ordinal), choice.Options!.Select(option => option.Id));
+            view = await player.Apply(Choose(view, candidates[0]), token);
+            Assert.Equal(candidates[0], Assert.Single(view.Figures, figure => figure.Conditions.Contains("stalled")).Id);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Empty(view.Figures.Single(figure => figure.Id == otherGroup.FigureIds[0]).Conditions);
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.False(undone.Figures.Single(figure => figure.Id == defeatedId).Defeated);
+        Assert.All(undone.Figures, figure => Assert.Empty(figure.Conditions));
+    }
+
     [Fact]
     public async Task IncapacitatedFigureStaysOnMapAndItsNextActivationOnlyAllowsOneMove()
     {
