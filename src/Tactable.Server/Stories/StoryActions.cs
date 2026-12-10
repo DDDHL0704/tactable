@@ -17,6 +17,8 @@ internal sealed partial class StoryEngine
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
         "object.set" => SetObject(action),
         "token.remove" or "token.flip" => ChangeToken(action.Ref!, action.Type, action.Reason),
+        "token.assign" => AssignTokenFaces(action),
+        "token.reveal" => RevealTokenFace(action.Ref),
         "token.carry" => CarryToken(action),
         "token.consume" => ConsumeToken(action),
         "door.set" => SetDoor(action.DoorId!, action.State!),
