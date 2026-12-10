@@ -478,7 +478,7 @@ type Roll = {
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 
-`action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
+`action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门和标记物。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
 
 `actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
 
@@ -492,7 +492,7 @@ type Roll = {
 - `visibility: "owner"`（手牌）：自己看得到 `defId`，对方看到的是 null。
 - `visibility: "all"`：都看得到。
 
-任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask` 与 `fallback` 只随该座位可见的牌返回。检定的骰面和结果日志只发给操作方。
+任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask: true` 表示本任务已耗用。补给牌和内容包标为人工处理的效果牌带 `fallback: "manual"`。这两个字段只随该座位可见的牌返回。检定的骰面和结果日志只发给操作方。
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
 
@@ -1036,7 +1036,7 @@ type OwnedCard = {
 - 开任务时洗好整副补给牌。桌面用 `id: "supply-deck"`、`kind: "deck"`、`owner: null`、`visibility: "none"` 表示公开的牌堆位置和张数。抽牌前对所有人隐藏牌的身份与顺序，普通加牌、抽牌和移动操作不能操作此区。已登记的英雄组带 `heroId`。可见的补给箱带 `kind: "crate"`，暗面箱子的颜色和定义仍按剧情可见性返回。
 - `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。领取日志只写领取者，牌名在 `p2` 看到的英雄牌区显示。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
 - 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。补给牌不能转交，且只在本任务使用。确认结算时用原配置收回并洗匀整副牌，含本局已经用掉的牌。
-- 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。默认金额为领取数乘每箱金额，包含零箱的情况。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
+- 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。该行的 `crateCount` 是领取箱数，零箱时也返回。默认金额为箱数乘每箱金额。编辑金额时箱数沿用原值。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
 - 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。
 
 #### 支线牌堆

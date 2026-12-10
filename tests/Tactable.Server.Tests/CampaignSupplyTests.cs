@@ -35,6 +35,7 @@ public sealed class CampaignSupplyTests
         AssertHiddenDeck(claimed, 0);
         var drawn = Assert.Single(HeroZone(claimed).Cards, card => card.Supply == true);
         Assert.Equal("field-kit", drawn.DefId);
+        Assert.Equal("manual", drawn.Fallback);
         Assert.True(drawn.FaceUp);
         Assert.DoesNotContain(HeroZone(publicView).Cards, card => card.Supply == true);
         Assert.DoesNotContain(publicView.Log, entry => entry.Text.Contains("急修包"));
@@ -132,9 +133,11 @@ public sealed class CampaignSupplyTests
 
         Assert.False((await game.Officer.Do(exhaust, token)).Ok);
         var used = await game.Hero.Apply(exhaust, token);
+        Assert.True(Assert.Single(HeroZone(used).Cards, item => item.Id == card.Id).ExhaustedForTask);
         Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
         var restarted = await game.ReconnectHero();
         Assert.Equal(used.Seq, restarted.Seq);
+        Assert.True(Assert.Single(HeroZone(restarted).Cards, item => item.Id == card.Id).ExhaustedForTask);
         Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(exhaust, token)).Error);
         Assert.Equal("这张牌本任务已耗用", (await game.Hero.Do(new
         {
@@ -143,6 +146,7 @@ public sealed class CampaignSupplyTests
 
         var restored = await game.Hero.Apply(new { type = "undo" }, token);
         Assert.Equal(restarted.Seq + 1, restored.Seq);
+        Assert.False(Assert.Single(HeroZone(restored).Cards, item => item.Id == card.Id).ExhaustedForTask);
         Assert.True((await game.Hero.Do(exhaust, token)).Ok);
     }
 
@@ -215,6 +219,7 @@ public sealed class CampaignSupplyTests
         var preview = ended.Story!.Result!.RewardPreview!;
         var grant = Assert.Single(preview.ResourceGrants!, row => row.Editable);
         Assert.Equal(("supply-crates", "credits", "p2", 50, "补给箱"), (grant.Id, grant.Resource, grant.Seat, grant.Amount, grant.Label));
+        Assert.Equal(1, grant.CrateCount);
         Assert.Equal(325, Credits(preview.Sides));
         var version = ended.CampaignVersion!.Value;
         var invalid = await game.Hero.Do(new
@@ -240,6 +245,7 @@ public sealed class CampaignSupplyTests
         var task = Assert.Single(saved["tasks"]!.AsArray())!;
         var savedGrant = Assert.Single(task["rewardPreview"]!["resourceGrants"]!.AsArray(), row => (string?)row!["id"] == grant.Id);
         Assert.Equal(finalAmount, (int)savedGrant!["amount"]!);
+        Assert.Equal(1, (int)savedGrant!["crateCount"]!);
     }
 
     [Fact]
@@ -277,7 +283,9 @@ public sealed class CampaignSupplyTests
         await game.Hero.Apply(new { type = "undo" }, token);
         var ended = await game.Officer.Apply(new { type = "story.end", resultId = "done" }, token);
         var preview = ended.Story!.Result!.RewardPreview!;
-        Assert.Equal(0, Assert.Single(preview.ResourceGrants!, row => row.Editable).Amount);
+        var grant = Assert.Single(preview.ResourceGrants!, row => row.Editable);
+        Assert.Equal(0, grant.Amount);
+        Assert.Equal(0, grant.CrateCount);
         Assert.Equal(275, Credits(preview.Sides));
     }
 
@@ -297,6 +305,8 @@ public sealed class CampaignSupplyTests
         {
             Assert.Null(card.DefId);
             Assert.False(card.FaceUp);
+            Assert.False(card.ExhaustedForTask);
+            Assert.Null(card.Fallback);
         });
     }
 

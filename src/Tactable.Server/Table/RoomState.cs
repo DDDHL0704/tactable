@@ -14,11 +14,18 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Disabled { get; init; }
 
-    public ZoneView View(string? seat)
+    public ZoneView View(string? seat, IReadOnlySet<string> exhaustedCardIds, IReadOnlySet<string> manualCardDefIds)
     {
         var visible = Visibility == "all" || (Visibility == "owner" && seat is not null && seat == Owner);
         var cards = Cards.Where(card => card.SecretOwner is null || card.SecretOwner == seat)
-            .Select((card, index) => visible ? card with { SecretOwner = null, HeroId = null } : new CardView(index.ToString(), null, false, false))
+            .Select((card, index) => visible ? card with
+            {
+                SecretOwner = null,
+                HeroId = null,
+                ExhaustedForTask = exhaustedCardIds.Contains(card.Id),
+                Fallback = card.Supply == true || card.DefId is { } defId && manualCardDefIds.Contains(defId)
+                    ? "manual" : null
+            } : new CardView(index.ToString(), null, false, false))
             .ToArray();
         return new(Id, Owner, Kind, Name, Visibility, cards.Length, cards) { Disabled = Disabled };
     }
@@ -87,14 +94,24 @@ internal sealed record RoomState(
             ? Board.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : Board.Groups;
         IReadOnlyList<FigureView> figures = hasUnrevealedReserves
             ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
+        var visibleFigureIds = figures.Select(figure => figure.Id).ToHashSet();
+        var projectedTokens = tokens.Select(token => token with
+        {
+            CarrierFigureId = Board.Interaction.Carriers.TryGetValue(token.Id, out var carrierId)
+                && visibleFigureIds.Contains(carrierId) ? carrierId : null
+        }).ToArray();
+        var manualCardDefIds = (Package.Effects ?? [])
+            .Where(effect => effect.Fallback == "manual" && effect.Source.Kind == "card")
+            .Select(effect => effect.Source.Ref).ToHashSet();
+        var zones = Board.Zones.Select(zone => zone.View(seat, Board.Interaction.ExhaustedCardIds, manualCardDefIds)).ToArray();
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
         var action = ActionProjection.Create(this, seat);
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && BoardActions.CanConfirmDefeat(figure, Package));
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
-            seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures.Select(figure => figure with { EffectHealthDelta = 0, EffectHealthInherited = false }).ToArray(), tokens,
-            Board.Zones.Select(zone => zone.View(seat)).ToArray(), Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
+            seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, figures.Select(figure => figure with { EffectHealthDelta = 0, EffectHealthInherited = false }).ToArray(), projectedTokens,
+            zones, Board.Trackers, rolls, log, Chat, CampaignId, CampaignTaskStatus, StoryVisibility.View(this, seat),
             CampaignVersion ?? (CampaignId is null ? null : 0), Board.Activation, pending is null ? null : new(pending.Id))
         {
             Phase = Board.Phase,
