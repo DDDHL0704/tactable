@@ -56,7 +56,7 @@ internal static class ModePreset
         foreach (var zone in board.Zones.Where(zone => zone.Owner == "p1"))
             ReadyCards(zone);
         board.Phase = BoardState.StatusPhase;
-        return $"第 {board.Round} 回合进入部署和增援，复位指挥官方卡牌和激活标记，威胁值 {threat.Value} → {updated.Value}";
+        return $"第 {board.Round} 回合进入部署和增援，复位指挥官方卡牌和激活标记，按威胁等级增加 {level} 点威胁，{threat.Value} → {updated.Value}。";
     }
 
     public static string AdvanceCampaignRound(BoardState board)

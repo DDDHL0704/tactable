@@ -74,7 +74,13 @@ public sealed class StoryEngineTests
         var opened = await allowed.Apply(new { type = "interact", figureId = opener.Id, target }, token);
         Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
         Assert.Equal(1, opened.Action.ActionsLeft);
-        Assert.Contains(opened.Story!.Events, entry => entry.Id == "open");
+        var storyEvent = Assert.Single(opened.Story!.Events, entry => entry.Id == "open");
+        Assert.Contains(opened.Log, entry => entry.Text.Contains("门的状态满足条件") && entry.Text.Contains("北门开启"));
+        if (allowedSeat == "p2")
+            Assert.DoesNotContain(storyEvent.Actions, text => text.Contains("计划调整 +1"));
+        var guardView = allowedSeat == "p1" ? opened : await guard.View(view => view.Seq == opened.Seq, token);
+        var guardEvent = Assert.Single(guardView.Story!.Events, entry => entry.Id == "open");
+        Assert.Contains(guardEvent.Actions, text => text.Contains("计划调整 +1"));
 
         var restored = await allowed.Apply(new { type = "undo" }, token);
         Assert.False(Assert.Single(restored.Map.Edges, edge => edge.Id == "v:6,4").Open);

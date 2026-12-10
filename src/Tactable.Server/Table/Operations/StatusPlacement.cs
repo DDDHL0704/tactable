@@ -11,7 +11,7 @@ internal sealed partial class BoardActions
     private const string StatusPlacementHandler = "status.placeCell";
 
     private sealed record StatusPlacementOrder(string GroupId, FigureView[] Figures, bool Reinforce, long Cost,
-        Cell[] Selected);
+        Cell[] Selected, long? BaseCost = null, long CostDelta = 0);
 
     internal static void RegisterStatusPlacement(RuleHooks hooks) =>
         hooks.RegisterChoice(StatusPlacementHandler, (context, option, data) =>
@@ -76,7 +76,8 @@ internal sealed partial class BoardActions
             WriteStatusPlacement(board, placing[i], selected[i]);
         var group = board.Groups[GroupIndex(pending.GroupId)];
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
-        return PayForStatusPlacement(group, placing.Length, pending.Reinforce, pending.Cost, index);
+        return PayForStatusPlacement(group, placing.Length, pending.Reinforce, pending.Cost, index,
+            pending.BaseCost ?? pending.Cost, pending.CostDelta);
     }
 
     private static bool CanFitRemaining(Cell[] candidates, Cell placed, FigureView figure, int remaining)
