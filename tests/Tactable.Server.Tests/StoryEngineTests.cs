@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 
 namespace Tactable.Server.Tests;
 
@@ -411,8 +412,10 @@ public sealed class StoryEngineTests
         Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
     }
 
-    [Fact]
-    public async Task EvacuatedHeroesStayOffMapAndCountAfterRestart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EvacuatedHeroesStayOffMapAndCountAfterRestart(bool legacySnapshot)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -445,8 +448,32 @@ public sealed class StoryEngineTests
             firstHeroId = heroes[0].Id;
             secondHeroId = heroes[1].Id;
             var first = await hero.Apply(new { type = "figure.move", figureId = firstHeroId, x = 1, y = 1, reason = "抵达出口" }, token);
-            Assert.Null(first.Figures.Single(figure => figure.Id == firstHeroId).X);
+            var evacuated = first.Figures.Single(figure => figure.Id == firstHeroId);
+            Assert.Null(evacuated.X);
+            Assert.Null(evacuated.Y);
+            Assert.True(evacuated.Evacuated);
+            Assert.Equal(first.Round, evacuated.EvacuatedRound);
             Assert.Null(first.Story!.Result);
+        }
+
+        if (legacySnapshot)
+        {
+            await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(storage.DataPath, "tactable.db")
+            }.ToString());
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE rooms SET snapshot = json_remove(snapshot, (
+                    SELECT '$.board.figures[' || figure.key || '].evacuatedRound'
+                    FROM json_each(snapshot, '$.board.figures') AS figure
+                    WHERE json_extract(figure.value, '$.id') = $figure
+                )) WHERE id = $room
+                """;
+            command.Parameters.AddWithValue("$figure", firstHeroId);
+            command.Parameters.AddWithValue("$room", roomId);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
         }
 
         await using var restarted = new TactableApp(storage.DataPath);
@@ -455,6 +482,8 @@ public sealed class StoryEngineTests
         var retired = reconnected.Figures.Single(figure => figure.Id == firstHeroId);
         Assert.Null(retired.X);
         Assert.False(retired.Defeated);
+        Assert.True(retired.Evacuated);
+        Assert.Equal(legacySnapshot ? (int?)null : reconnected.Round, retired.EvacuatedRound);
         Assert.Equal("棋子已撤离任务", (await restored.Do(new
             { type = "figure.move", figureId = firstHeroId, x = 2, y = 2, reason = "校验撤离" }, token)).Error);
 
@@ -462,9 +491,12 @@ public sealed class StoryEngineTests
         Assert.Equal("done", finished.Story!.Result?.Id);
         var undone = await restored.Apply(new { type = "undo" }, token);
         Assert.Null(undone.Story!.Result);
-        Assert.Null(undone.Figures.Single(figure => figure.Id == firstHeroId).X);
-        Assert.Equal(reconnected.Figures.Single(figure => figure.Id == secondHeroId).X,
-            undone.Figures.Single(figure => figure.Id == secondHeroId).X);
+        Assert.True(finished.Figures.Single(figure => figure.Id == secondHeroId).Evacuated);
+        Assert.True(undone.Figures.Single(figure => figure.Id == firstHeroId).Evacuated);
+        var backOnMap = undone.Figures.Single(figure => figure.Id == secondHeroId);
+        Assert.Equal(reconnected.Figures.Single(figure => figure.Id == secondHeroId).X, backOnMap.X);
+        Assert.False(backOnMap.Evacuated);
+        Assert.Null(backOnMap.EvacuatedRound);
     }
 
     [Fact]

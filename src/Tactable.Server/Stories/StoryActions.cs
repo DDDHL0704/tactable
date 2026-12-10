@@ -301,7 +301,7 @@ internal sealed partial class StoryEngine
         foreach (var figure in figures)
         {
             state.EvacuatedFigures.Add(figure.Id);
-            board.Figures[board.Figures.IndexOf(figure)] = figure with { X = null, Y = null };
+            board.Figures[board.Figures.IndexOf(figure)] = figure with { X = null, Y = null, EvacuatedRound = board.Round };
 
             // 撤离棋子带走所携标记，按任务交付记账。
             var carried = board.Tokens.Where(token => board.Interaction.Carriers.GetValueOrDefault(token.Id) == figure.Id);
