@@ -1050,7 +1050,8 @@ function StatusHud({
             )}
           </span>
         ) : (
-          <span className="hud-phase status p1">状态阶段{ended ? "" : `：等${name("p1")}部署和增援`}</span>
+          // 等对方做剧情待选（比如轮末二选一）时，部署和增援其实已经做完，“等谁选”由下面的待选区说，这里只留阶段名。
+          <span className="hud-phase status p1">状态阶段{ended || choosing ? "" : `：等${name("p1")}部署和增援`}</span>
         ))}
       {skirmishStatus && !ended && (
         <span className="hud-phase status">
