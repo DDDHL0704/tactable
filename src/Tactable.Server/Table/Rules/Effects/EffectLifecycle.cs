@@ -70,10 +70,14 @@ internal static partial class EffectRuntime
             JsonSerializer.SerializeToElement(window, Database.Json), rules.Seat);
     }
 
-    private static bool CanActivate(RuleBatchContext rules, ActiveEffect effect, RuleTrigger trigger) =>
-        effect.Scope != RuleHookScope.Mission && effect.Definition.Mode == "activated" && effect.Seat == rules.Seat
-        && !LimitReached(rules.Board, effect) &&
-        new EffectExecution(rules, new(effect, trigger, ReadWindow(rules, trigger))).Matches(effect.Definition.Conditions);
+    private static bool CanActivate(RuleBatchContext rules, ActiveEffect effect, RuleTrigger trigger)
+    {
+        if (effect.Scope == RuleHookScope.Mission || effect.Definition.Mode != "activated" || effect.Seat != rules.Seat
+            || LimitReached(rules.Board, effect))
+            return false;
+        var execution = new EffectExecution(rules, new(effect, trigger, ReadWindow(rules, trigger)));
+        return execution.CanPayStrainCost() && execution.Matches(effect.Definition.Conditions);
+    }
 
     internal static string Activate(RuleBatchContext rules, string id)
     {

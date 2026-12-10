@@ -87,8 +87,13 @@ internal sealed partial class EffectValidation
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
             $"{label}的 limits 次数必须大于 0");
         if (effect.Cost is { } cost)
-            Require(Text(cost.Type) && cost.Amount >= 0 && cost.Actions is null or > 0,
-                $"{label}的 cost 需要费用类型和非负整数，附加行动数必须大于 0");
+        {
+            Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && cost.Strain > 0)
+                && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0,
+                $"{label}的 cost 需要费用类型和非负整数，或只填疲劳费用。附加行动数和疲劳费用必须大于 0");
+            Require(cost.Type != "surge" || cost.Strain is null && cost.Optional != true,
+                $"{label}的涌动费用由购买窗口一次确认，不可再附加疲劳或另行确认");
+        }
         if (effect.Duration is { } duration)
             ValidateDuration(duration, $"{label}的 duration");
         if (effect.Choices is { } choices)
