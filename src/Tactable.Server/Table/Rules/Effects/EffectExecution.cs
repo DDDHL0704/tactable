@@ -87,7 +87,8 @@ internal static partial class EffectRuntime
         var state = new EffectContinuation(source, hook.Trigger, ReadWindow(rules, hook.Trigger));
         var execution = new EffectExecution(rules, state);
         var effect = source.Definition;
-        if (EventAudience(state.Window) is { } audience && audience != source.Seat
+        var audience = EventAudience(state.Window);
+        if (audience is "p1" or "p2" && audience != source.Seat
             || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat && effect.Mode == "replacement"
                 && rules.EffectOutputs.Any(output => output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat"))
             return;
@@ -115,8 +116,8 @@ internal static partial class EffectRuntime
 
     internal static string? EventAudience(EffectWindow window) =>
         Text(window.Values!.GetValueOrDefault("defeat.audience"))
-        ?? Text(window.Values.GetValueOrDefault("interact.audience"))
-        ?? Text(window.Values.GetValueOrDefault("mission.eventAudience"));
+        ?? Text(window.Values!.GetValueOrDefault("interact.audience"))
+        ?? Text(window.Values!.GetValueOrDefault("mission.eventAudience"));
 
     internal static void Resume(RuleBatchContext rules, string option, JsonElement? data)
     {
@@ -213,6 +214,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return default;
         if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
             return local;
+        if (key == "source.figure" && Source.FigureId is { } figureId)
+            return JsonSerializer.SerializeToElement(figureId);
         if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)
             return JsonSerializer.SerializeToElement(choice);
         var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));

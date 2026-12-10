@@ -89,7 +89,9 @@ internal sealed partial class EffectExecution
 
     private void ForEach()
     {
-        var targets = Candidates(Read<TargetSpec>("target") ?? Definition.Target!, limit: true);
+        var spec = Read<TargetSpec>("target") ?? (DefaultTarget is null
+            ? Definition.Target! : new("context") { Selector = "iteration.target" });
+        var targets = Candidates(spec, limit: true);
         if (targets.Length > Number("limit", 1))
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;

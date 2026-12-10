@@ -16,7 +16,9 @@ internal static partial class EffectRuntime
         var board = rules.Board;
         var package = rules.Room.Package;
         var window = ReadWindow(rules, trigger);
-        var figures = board.Figures.Where(InPlay).ToLookup(figure => figure.UnitDefId);
+        var departingFigure = trigger.Timing == RuleTiming.FigureDefeated ? window.FigureId : null;
+        var figures = board.Figures.Where(figure => InPlay(figure) || figure.Id == departingFigure)
+            .ToLookup(figure => figure.UnitDefId);
         var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || trigger.Timing == RuleTiming.DefenseResolve;
         var values = window.Values!;

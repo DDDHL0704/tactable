@@ -21,7 +21,8 @@ internal sealed partial class EffectExecution
             "all" => expression.All!.All(Matches),
             "any" => expression.Any!.Any(Matches),
             "not" => !Matches(expression.Not),
-            "compare" or "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
+            "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
+            "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
             "tag" => FindTarget(Reference(expression.Ref) ?? Source.FigureId)?.Tags.Contains(expression.Tag!) == true,
             "phase" => expression.Phase == (Board.Story?.ResultId is not null ? "ended" : Board.Phase),
             "round" => Board.Round == expression.Round,
@@ -34,9 +35,12 @@ internal sealed partial class EffectExecution
         };
     }
 
+    private JsonElement ComparisonValue(JsonElement value) => value.ValueKind == JsonValueKind.Object
+        ? Value(EffectRuntime.Text(EffectRuntime.Field(value, "ref"))) : value;
+
     private static bool Compare(JsonElement actual, string comparison, JsonElement expected)
     {
-        if (actual.ValueKind == JsonValueKind.Undefined)
+        if (actual.ValueKind == JsonValueKind.Undefined || expected.ValueKind == JsonValueKind.Undefined)
             return false;
         if (comparison == "in")
             return expected.EnumerateArray().Any(item => Compare(actual, "eq", item));

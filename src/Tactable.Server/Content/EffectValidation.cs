@@ -153,7 +153,10 @@ internal sealed partial class EffectValidation
             "all" => expression.All is { Length: > 0 },
             "any" => expression.Any is { Length: > 0 },
             "not" => expression.Not is not null,
-            "compare" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
+            "compare" => Text(expression.Ref) && (ValidComparison(expression.Operator, expression.Value)
+                || expression.Operator is "eq" or "neq" && expression.Value is { ValueKind: JsonValueKind.Object } reference
+                    && reference.EnumerateObject().Count() == 1 && reference.TryGetProperty("ref", out var key)
+                    && Text(String(key))),
             "tag" => Text(expression.Tag),
             "phase" => expression.Phase is "setup" or "activation" or "resolution" or "status" or "ended",
             "round" => expression.Round.HasValue,
