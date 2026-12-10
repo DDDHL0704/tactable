@@ -277,6 +277,24 @@ public sealed class InteractActionsTests
         Assert.Empty(actions.InteractionTargetIds(figure));
     }
 
+    [Theory]
+    [InlineData("entrance")]
+    [InlineData("deployment-green")]
+    public void PlacementMarkersAreExcludedFromInteraction(string definitionId)
+    {
+        var room = NewRoom(surge: 1);
+        var figure = room.Board.Figures[0];
+        var terminal = room.Board.Tokens[0];
+        var marker = terminal with { Id = "布点标记", DefId = definitionId };
+        room.Board.Tokens.Add(marker);
+
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        Assert.Equal(new[] { "v:1,0", terminal.Id }, actions.InteractionTargetIds(figure));
+        var request = new { figureId = figure.Id, target = new { kind = "token", id = marker.Id } };
+        Assert.Equal("目标不在互动范围内或当前不能互动",
+            Assert.Throws<OperationError>(() => Apply(room, "interact", request)).Message);
+    }
+
     [Fact]
     public void CarriedTokenFollowsAndDefeatedLargeFigureOffersItsOldCells()
     {
