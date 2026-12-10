@@ -63,6 +63,21 @@ function FaceView({ face }: { face: DieFace | undefined }) {
   return parts.length ? <>{parts}</> : <span className="face-blank">·</span>;
 }
 
+/** 待选按钮里的小骰子（#200 重掷）：颜色加现在的骰面，和骰卡上那颗一个样子，不用去对“第几面”。 */
+export function DieChip({ die, def }: { die: RollDie; def: DieDef | undefined }) {
+  return (
+    <span
+      className={["die-face", "die-chip", isLight(def?.color) && "light"].filter(Boolean).join(" ")}
+      style={{ ["--die" as string]: def?.color ?? "#777" }}
+      title={def ? `${zhName(def)}：${faceText(def.faces[die.face])}` : undefined}
+    >
+      <span className="die-symbols">
+        <FaceView face={def?.faces[die.face]} />
+      </span>
+    </span>
+  );
+}
+
 // ---------- 掷骰动画 ----------
 
 /** 单颗骰子从开滚到落定的时长（毫秒）。几颗一起掷时依次晚一点落定，最后一颗不晚于 ROLL_LAST。 */
@@ -579,13 +594,16 @@ function RollHints(p: { roll: Roll; view: TableView; pkg: ContentPackage; units:
  * 没过时服务器把这次的成功留给下次对同一目标的同一项检定。
  */
 function TestResult({ test: t }: { test: RollTest }) {
-  const carried = t.total - t.rolled;
+  // 扣分只扣这次掷出的，最低到零；上次留下的照常加（服务器同样这么算）。
+  const penalty = t.penalty ?? 0;
+  const carried = t.total - Math.max(0, t.rolled - penalty);
+  const notes = [penalty > 0 && `扣 ${penalty}`, carried > 0 && `加上次留下的 ${carried}`].filter(Boolean);
   return (
     <>
       <div className="tally">
-        <span className="stat s-surge">
+        <span className="stat s-surge" title={penalty > 0 ? "发起的棋子附近有剧本指定的棋子，这次掷出的成功要扣掉一些" : undefined}>
           {sym.surge}成功<b>{t.rolled}</b>
-          {carried > 0 && <small>（加上次留下的 {carried}，共 {t.total}）</small>}
+          {notes.length > 0 && <small>（{notes.join("，")}，共 {t.total}）</small>}
         </span>
         <span className="stat">
           需要<b>{t.required}</b>
