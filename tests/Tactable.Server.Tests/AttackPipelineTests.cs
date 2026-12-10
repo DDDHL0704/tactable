@@ -14,6 +14,77 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnarmedHeroTargetsAdjacentHostilesAndTestsBeforeRolling(bool passes)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]!.AsArray().First()!;
+        var scenarioId = (string)scenario["id"]!;
+        scenario["attackOverrides"] = JsonNode.Parse("""
+            [{"unitDefId":"p2-unit-3","unarmed":true,"attack":{"type":"melee","dice":["green","yellow"]}}]
+            """);
+        var units = package["units"]!.AsArray();
+        var heroDef = units.Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        heroDef["attributes"] = JsonNode.Parse("""{"strength":["strike"]}""");
+        heroDef["surges"] = JsonNode.Parse("""[{"cost":1,"damage":10}]""");
+        var patrolDef = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        patrolDef["defense"] = new JsonArray();
+        patrolDef["health"] = 8;
+        var dice = package["dice"]!.AsArray();
+        SetFaces(dice.Single(die => (string?)die!["id"] == "strike")!, surge: passes ? 1 : 0);
+        foreach (var id in new[] { "green", "yellow" })
+        {
+            var die = new JsonObject { ["id"] = id, ["name"] = id, ["color"] = id, ["pool"] = "attack" };
+            SetFaces(die, damage: 1, surge: id == "yellow" ? 1 : 0);
+            dice.Add(die);
+        }
+        package["effects"] = JsonNode.Parse($$$"""
+            [{"id":"unarmed-strength","schemaVersion":1,"source":{"kind":"scenario","ref":"{{{scenarioId}}}"},
+              "mode":"triggered","timing":["attack.beforeDeclare"],
+              "conditions":{"type":"compare","ref":"attack.unarmed","operator":"eq","value":true},
+              "operations":[{"type":"test","target":{"kind":"attacker"},"attribute":"strength","difficulty":1,
+                "onSuccess":[{"type":"addSurge","ability":{"cost":1,"damage":2}}]}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var heroes = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, heroes.PlayerId, token);
+        var initial = await heroes.Connect(roomId, "运输队", token);
+        await commander.Join(roomId, "巡逻队", "p1", token);
+        var hero = initial.Figures.First(figure => figure.Owner == "p2");
+        await heroes.Apply(new { type = "figure.move", figureId = hero.Id, x = 3, y = 2, reason = "布置测试棋子" }, token);
+        var adjacent = await Deploy(commander, "p1-unit-1", "p1", 2, 1, token);
+        var distant = await Deploy(commander, "p1-unit-1", "p1", 1, 1, token);
+        var active = await heroes.Apply(new { type = "activation.start", groupId = hero.GroupId }, token);
+        var option = Assert.Single(active.Action.Available, item => item.Type == "attack");
+        Assert.Equal("徒手攻击", option.Label);
+        Assert.Equal(adjacent.Id, Assert.Single(option.TargetIds!));
+        Assert.Equal("目标不相邻", (await heroes.Do(Attack(hero.Id, distant.Id), token)).Error);
+        Assert.Equal("徒手攻击只能指定敌对棋子", (await heroes.Do(new
+        {
+            type = "attack.declare", attackerFigureId = hero.Id, target = new { kind = "door", id = "not-a-figure" }
+        }, token)).Error);
+
+        var rolled = await heroes.Apply(Attack(hero.Id, adjacent.Id), token);
+        Assert.Collection(rolled.Rolls,
+            test => Assert.Equal("strike", Assert.Single(test.Dice).DieId),
+            attack => Assert.Equal(new[] { "green", "yellow" }, attack.Dice.Select(die => die.DieId)));
+        Assert.Equal("surge", rolled.Action.Choice!.Kind);
+        Assert.Equal(passes ? 3 : 2, rolled.Action.Choice.OptionCount);
+        var resolved = await heroes.Apply(Choose(rolled, passes ? "0" : "finish"), token);
+        Assert.Null(resolved.Action.Choice);
+        Assert.Equal(passes ? 4 : 2, resolved.Figures.Single(figure => figure.Id == adjacent.Id).Damage);
+        Assert.Equal(1, resolved.Action.ActionsLeft);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     public async Task AttributeTestGrantsSurgeOnlyOnSuccess(int testSurge)
