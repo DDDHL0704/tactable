@@ -486,7 +486,7 @@ type TableView = {
   statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1，按默认落点列可提交的组
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
   groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
-            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string }[];
+            activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
              x: number | null; y: number | null; w: number; h: number;
              health?: number; damage: number; strain: number; conditions: string[];
@@ -563,6 +563,8 @@ type Roll = {
 任务标记只在携带棋子可见时返回 `carrierFigureId`。牌的 `exhaustedForTask: true` 表示本任务已耗用。补给牌和内容包标为人工处理的效果牌带 `fallback: "manual"`。这两个字段只随该座位可见的牌返回。互动检定的骰面和结果日志只发给操作方。
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
+
+剧本部署组投影的 `attachedTokenCount` 是本席能看见的挂标数量。零枚时省略。挂标离开地图，继续随房间快照保存。
 
 剧本设置激活替换后，行动候选列出原组，原组即使暂未上场也可激活。替代组必须有可行动棋子，并从常规激活候选中移除。一次替代激活只消耗原组的标记。`activation.groupId` 是原组，存在 `activation.actingGroupId` 时由该组的棋子实际行动。激活中解除替换只影响后续的激活。本次激活仍使用记下的行动组，并按正常规则结束。替换不可串联，同一个组不能代替多个组。正在激活、参与攻击或处于激活替换关系的部署组须先结束相关流程或解除替换，再改变控制方。
 
@@ -831,7 +833,7 @@ type StoryResultDef = {
 | `round` | `timing: "start" \| "end" \| "statusStart"`，可加 `rounds: number[]`。省略轮次表示每轮。 |
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
-| `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
+| `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
@@ -846,6 +848,9 @@ type StoryResultDef = {
 `pickedUp` 只在玩家成功拾取时成立。`seat` 和 `selector` 筛选实际拾取者。首次拾取用默认的一次性事件，可用 `token.flip` 翻开标记。暗面任务标记可通过 `script.interactions` 配置拾取资格，翻面前仍只显示暗面。
 
 `interacted`、`flipped` 和 `faceUp` 可加 `defId`，按标记物的实际定义分支。`flipped` 带 `defId` 时只匹配翻到公开正面的标记。`faceUp` 可配合 `minCount` 按已公开翻面数量继续剧情。
+`interacted` 可加 `nearby: {distance, figure}`，检查实际发起棋子与符合筛选的在场棋子的距离。发起者自身满足筛选时距离按零格算。
+
+`attached` 用 `groupRef` 限定剧本部署组，用 `refs, minCount?` 检查挂标数量。
 
 `carried` 用 `seat, selector` 筛选在场的携带者。`byActor: true` 要求携带者就是本批次发起互动的棋子。`regionId` 检查携带者的占格是否落在当前地图的区域内。`nearby: {distance, figure}` 检查携带者到另一枚符合条件的在场棋子的距离，`figure` 使用互动资格的筛选写法。区域和距离条件可以同时用。`minCount` 按符合条件的不同 `ref` 数量计。
 
@@ -866,6 +871,8 @@ type StoryResultDef = {
 | `token.reveal` | `ref?`。翻开指定标记，省略时用当前互动目标。已翻开的标记保持正面。结果沿用标记的可见范围。 |
 | `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |
 | `token.consume` | `refs, selector?, reason?, chooseSeat?, damage?`。按 `refs` 顺序移除符合携带者条件的第一枚。默认用互动发起者，也可用 `selector` 选择在场携带者。默认以 `claimed` 记录移除原因和携带者座位。提供 `chooseSeat` 时，从该席可见且携带该席可见标记的符合条件棋子中选一枚棋子。多枚棋子时发出 `story.chooseCarrier` 待选，选项 ID 是棋子 ID。只有一枚时自动选择。零枚时跳过。若填非负整数 `damage`，消费后让同一棋子承受这笔伤害，沿用正常负伤与击败流程。 |
+| `token.attachToGroup` | `groupRef, refs`。发起者与指定组的在场棋子互动后，从发起者携带的标记中，按 `refs` 顺序取第一枚并挂到组上。交付时保留标记的可见范围，弃置留待结算。 |
+| `token.settleGroup` | `groupRef, index?, refs, damage, reason?`。移除该组上匹配的全部挂标，默认记录 `removed`。用枚数乘以非负整数 `damage`，给指定在场棋子一次伤害。单棋子组可省略 `index`，如棋子已离场则只移除挂标。 |
 | `object.set` | `target, attackable?, locked?, healthDelta?`。对可攻击物件累加生命时，`healthDelta` 可用整数或 `{trackerId, multiplier}`。生命最低为 1，保留已有伤害、阵营限制和防御。 |
 | `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
 | `door.restore` | `doorId?` 指定一扇门，省略时处理当前地图的全部门。补回已拆除门的地图边及初始属性，伤害从 0 开始。在场门保留已有伤害、锁定和攻防属性。可用 `state: "open" \| "closed"` 同时设置目标门的开关。省略时在场门保留当前开关，补回的门使用地图初值。补回的门沿用本场首开记录。 |

@@ -398,7 +398,10 @@ internal static class StoryValidation
                             && ValidInteractionFigure(nearby.Figure)),
                     "pickedUp" => ValidCarrierSelector(condition.Selector)
                         && condition.RegionId is null && condition.Nearby is null && condition.ByActor is null,
-                    "interacted" or "flipped" or "removed" or "present" or "faceUp" => true,
+                    "interacted" => condition.Nearby is null || condition.Nearby is { Distance: >= 0, Figure: not null } interactionNearby
+                        && ValidInteractionFigure(interactionNearby.Figure),
+                    "attached" => ValidGroup(condition.GroupRef, null),
+                    "flipped" or "removed" or "present" or "faceUp" => true,
                     _ => false
                 }),
             "figure" => ValidSelector(condition.Selector)
@@ -499,6 +502,11 @@ internal static class StoryValidation
             "token.consume" => ValidTokenRefs(action.Refs)
                 && ValidCarrierSelector(action.Selector) && ValidReason(action.Reason)
                 && (action.ChooseSeat is null || IsSeat(action.ChooseSeat)) && action.Damage is null or >= 0,
+            "token.attachToGroup" => ValidTokenRefs(action.Refs) && ValidGroup(action.GroupRef, null),
+            "token.settleGroup" => ValidGroup(action.GroupRef, action.Index)
+                && (action.Index is not null || ValidSingleFigureGroup(action.GroupRef))
+                && ValidTokenRefs(action.Refs) && ValidReason(action.Reason) && action.Damage is >= 0
+                && (long)action.Damage.Value * action.Refs!.Length <= int.MaxValue,
             "door.set" => action.State is "open" or "closed" or "removed"
                 && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
             "door.restore" => action.State is null or "open" or "closed"

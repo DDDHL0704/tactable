@@ -734,6 +734,93 @@ public sealed class InteractActionsTests
         Assert.Equal(hideAll ? 0 : 2, board.Figures[1].Damage);
     }
 
+    [Fact]
+    public void DeliveredMarkersStayOnTheGroupUntilRoundEndAndDealOneCombinedDamage()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("deliver", new("figure", "worker"), new("p2", null, null, null, null) { Carries = ["controls", "spare"] }, null, null));
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var unit = room.Package.Units[0] with { Health = 12 };
+        room = room with { Package = room.Package with { Units = [unit] } };
+        BoardActions.AddGroup(board, unit, "p1", "工人");
+        var worker = board.Figures[1] = board.Figures[1] with { X = 0, Y = 1 };
+        var state = board.Story!;
+        state.Groups["worker"] = worker.GroupId;
+        var first = Assert.Single(board.Tokens);
+        var second = first with { Id = "备用标记" };
+        board.Tokens.Add(second);
+        state.Tokens.Add(second.Id, new("spare", null));
+        board.Interaction.Carriers[first.Id] = actor.Id;
+        board.Interaction.Carriers[second.Id] = actor.Id;
+        string[] refs = ["controls", "spare"];
+        var attach = new StoryEventDef("deliver", "交付标记", null,
+            new("figure") { State = "interacted", Selector = new("worker", null, null, null, null, null) },
+            "eachMatch", null, null, null, null, [new("token.attachToGroup") { Refs = refs, GroupRef = "worker" }]);
+        var settle = new StoryEventDef("settle", "结算标记", null, new("all")
+        {
+            Conditions = [new("round") { Timing = "end" }, new("token") { Refs = refs, GroupRef = "worker", State = "attached" }]
+        }, "perRound", null, null, null, null,
+            [new("token.settleGroup") { Refs = refs, GroupRef = "worker", Damage = 5 }]);
+        var scene = Assert.Single(room.Package.Scenarios);
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [attach, settle] } }] } };
+        for (var seq = 1; seq <= 2; seq++)
+        {
+            var engine = new StoryEngine(room, board, seq);
+            _ = new RuleBatchContext(room, board, "p2", engine, new(), new("交付批次"));
+            engine.InteractWithFigure(worker.Id, actor, "p2");
+            engine.CheckState(canRunEvents: true);
+            Assert.Equal(seq, state.TokenGroupAttachments.Count);
+        }
+        Assert.Empty(board.Tokens);
+        Assert.Empty(board.Interaction.Carriers);
+        Assert.Empty(state.RemovedTokens);
+        Assert.Equal(2, room.View(Guid.NewGuid(), []).Groups.Single(group => group.Id == worker.GroupId).AttachedTokenCount);
+
+        room = Restore(room);
+        board = room.Board;
+        var roundEnd = new StoryEngine(room, board, 3);
+        _ = new RuleBatchContext(room, board, "p1", roundEnd, new(), new("轮末批次"));
+        roundEnd.RunStoryTiming(RuleTiming.RoundEnd);
+
+        Assert.Empty(board.Story!.TokenGroupAttachments);
+        Assert.Equal(2, board.Story.RemovedTokens.Count);
+        Assert.Equal(10, board.Figures.Single(figure => figure.Id == worker.Id).Damage);
+        Assert.Equal("settle", board.Story.Events[^1].Id);
+    }
+
+    [Fact]
+    public void TokenInteractionConditionChecksTheInteractingFigureAgainstNearbyHeroes()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, null));
+        var actor = room.Board.Figures[0];
+        BoardActions.AddGroup(room.Board, room.Package.Units[0], "p1", "英雄");
+        var hero = room.Board.Figures[1] = room.Board.Figures[1] with { X = 3, Y = 1 };
+        room.Board.Story!.HeroGroups.Add(hero.GroupId);
+        var scene = Assert.Single(room.Package.Scenarios);
+        var evt = new StoryEventDef("notice", "发现目标", null,
+            new("token")
+            {
+                Refs = ["controls"], State = "interacted",
+                Nearby = new(1, new(null, null, null, true, null))
+            }, null, null, null, null, null, []);
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = scene.Script! with { Events = [evt] } }] } };
+
+        var farEngine = new StoryEngine(room, room.Board, 1);
+        _ = new RuleBatchContext(room, room.Board, "p2", farEngine, new(), new("远处互动"));
+        farEngine.Interact(room.Board.Tokens[0].Id, actor.Id, "p2");
+        farEngine.CheckState(canRunEvents: true);
+        Assert.Empty(room.Board.Story.Events);
+
+        room.Board.Figures[1] = hero with { X = 0, Y = 1 };
+        var nearEngine = new StoryEngine(room, room.Board, 2);
+        _ = new RuleBatchContext(room, room.Board, "p2", nearEngine, new(), new("近处互动"));
+        nearEngine.Interact(room.Board.Tokens[0].Id, actor.Id, "p2");
+        nearEngine.CheckState(canRunEvents: true);
+        Assert.Equal("notice", Assert.Single(room.Board.Story.Events).Id);
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with
