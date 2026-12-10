@@ -30,6 +30,15 @@ public sealed record Storybook(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryPreparation? Preparation { get; init; }
+
+    internal IEnumerable<Reward> ConfiguredRewards(PackageDef package)
+    {
+        var scenarios = package.Scenarios.Where(scenario => Missions.Any(mission => mission.ScenarioId == scenario.Id));
+        return (Opening?.Rewards ?? [])
+            .Concat(Flow!.Steps.SelectMany(step => step.ByResult?.Values.SelectMany(route => route.Rewards ?? []) ?? []))
+            .Concat(scenarios.SelectMany(scenario => (scenario.Script!.Rewards ?? [])
+                .Concat(scenario.Script.Results.SelectMany(result => result.Rewards ?? []))));
+    }
 }
 public sealed record StoryFlow(string Start, StoryStep[] Steps);
 public sealed record StoryStep(

@@ -10,6 +10,7 @@ internal sealed record Campaign(
     public int Version { get; init; }
     public CampaignStory? Story { get; init; }
     public CampaignPreparation? Preparation { get; init; }
+    public MissionLoadout? Loadout { get; init; }
     public OwnedCard[] OwnedCards { get; init; } = [];
 }
 
