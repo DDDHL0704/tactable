@@ -22,12 +22,22 @@ public sealed class ActivationTests
         var redGroup = await Place(red, "p1", 1, 1, token);
         var redNext = await Place(red, "p1", 1, 2, token);
         var blueGroup = await Place(blue, "p2", 3, 1, token);
-        var redLast = await Place(red, "p1", 1, 3, token);
+        var created = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var redLast = created.Groups[^1];
+        var before = await red.Apply(new { type = "figure.move", figureId = redLast.FigureIds[0], x = 1, y = 3 }, token);
+        var names = Option(before, "activation.start").TargetLabels!;
+        Assert.Equal($"{redGroup.Label}（第 1 组）", names[redGroup.Id]);
+        Assert.Equal($"{redNext.Label}（第 2 组）", names[redNext.Id]);
+        Assert.Equal($"{redLast.Label}（第 3 组）", names[redLast.Id]);
+        Assert.DoesNotContain(blueGroup.Id, names.Keys);
+        Assert.Equal(0, before.Action.BaseActions);
 
         Assert.False((await blue.Do(new { type = "activation.start", groupId = blueGroup.Id }, token)).Ok);
         var started = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
         Assert.Equal("p1", started.Action.ActiveSeat);
+        Assert.Equal(2, started.Action.BaseActions);
         Assert.Equal(2, started.Action.ActionsLeft);
+        Assert.DoesNotContain(started.Action.Available, option => option.Type == "rest");
         var first = await red.Apply(new { type = "action.move" }, token);
         Assert.Equal(1, first.Action.ActionsLeft);
         Assert.Equal(4, first.Action.MovementPoints);
@@ -40,7 +50,9 @@ public sealed class ActivationTests
         Assert.Equal("p2", passed.Action.ActiveSeat);
 
         await blue.Apply(new { type = "activation.start", groupId = blueGroup.Id }, token);
-        Assert.Equal("p1", (await blue.Apply(new { type = "activation.end" }, token)).Action.ActiveSeat);
+        var passedBack = await blue.Apply(new { type = "activation.end" }, token);
+        Assert.Equal("p1", passedBack.Action.ActiveSeat);
+        Assert.Equal(names[redNext.Id], Option(passedBack, "activation.start").TargetLabels![redNext.Id]);
         await red.Apply(new { type = "activation.start", groupId = redNext.Id }, token);
         Assert.Equal("p1", (await red.Apply(new { type = "activation.end" }, token)).Action.ActiveSeat);
         await red.Apply(new { type = "activation.start", groupId = redLast.Id }, token);

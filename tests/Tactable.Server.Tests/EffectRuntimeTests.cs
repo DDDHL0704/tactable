@@ -846,6 +846,7 @@ public sealed class EffectRuntimeTests
         await restored.Connect(room, "蓝方", token);
         var limited = await restored.Apply(new { type = "activation.start", groupId }, token);
         Assert.Equal((0, 1), (limited.Action.ActionIndex, limited.Action.ActionsLeft));
+        Assert.Equal(1, limited.Action.BaseActions);
         const string reason = "任务规则限制了这枚棋子可用的行动类型";
         Assert.Equal(reason, limited.Action.Available.Single(option => option.Type == "attack").Reason);
         Assert.Equal(reason, (await restored.Do(new { type = "attack.declare", attackerFigureId = figureId }, token)).Error);

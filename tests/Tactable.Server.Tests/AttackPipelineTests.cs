@@ -516,6 +516,13 @@ public sealed class AttackPipelineTests
         Assert.Equal("眩晕不能主动离格", move.Reason);
         Assert.Equal("眩晕不能攻击", (await player.Do(Attack(attacker, defender), token)).Error);
         Assert.Equal(2, stunned.Action.ActionsLeft);
+        var discard = stunned.Action.Available.Single(item => item.Type == "figure.conditionDiscard");
+        Assert.True(discard.Enabled);
+        Assert.Equal(conditionId, Assert.Single(discard.TargetIds!));
+        var cleared = await player.Apply(new { type = "figure.conditionDiscard", figureId = attacker, conditionId }, token);
+        Assert.Equal(1, cleared.Action.ActionsLeft);
+        Assert.Contains(cleared.Action.Available, item => item.Type == "move" && item.Enabled);
+        Assert.DoesNotContain(cleared.Action.Available, item => item.Type == "figure.conditionDiscard");
 
         var legacy = await player.Apply(new { type = "dice.roll", dice = new[] { "strike" } }, token);
         Assert.False(Assert.Single(legacy.Rolls).Automatic);

@@ -41,15 +41,24 @@ internal static class ActionProjection
                     .Where(group => group.Owner == activeSeat && StoryVisibility.CanSeeGroup(board, group.Id, seat))
                     .Select(group => group.Id).ToArray();
                 var startReason = reason ?? (groups.Length == 0 ? "本轮没有可激活的部署组" : null);
-                available = [new("activationStart", "activation.start", "开始激活", startReason is null, startReason, groups)];
+                var labels = board.Groups
+                    .Where(group => group.Owner == activeSeat && StoryVisibility.CanSeeGroup(board, group.Id, seat))
+                    .GroupBy(group => group.Label)
+                    .SelectMany(sameLabel => sameLabel.Select((group, index) => (group.Id,
+                        Label: sameLabel.Count() == 1 ? group.Label : $"{group.Label}（第 {index + 1} 组）")))
+                    .Where(group => groups.Contains(group.Id))
+                    .ToDictionary(group => group.Id, group => group.Label);
+                available = [new("activationStart", "activation.start", "开始激活", startReason is null, startReason, groups)
+                    { TargetLabels = labels }];
             }
         }
 
+        var baseActions = activation?.FigureId is null ? 0 : board.ActionState.BaseActions;
         return new(phase, activeSeat, activation?.Id, activation?.GroupId, activation?.FigureId,
-            activation?.FigureId is null ? 0 : board.ActionState.BaseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
+            activation?.FigureId is null ? 0 : baseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
             activation is null ? 0 : board.ActionState.MovementPoints,
             activation is null ? 0 : board.ActionState.StrainMoveUses,
-            available, seat == activeSeat ? null : activeSeat, choice?.View(seat));
+            available, seat == activeSeat ? null : activeSeat, choice?.View(seat)) { BaseActions = baseActions };
     }
 
     private static ActionOptionView[] ActivationOptions(RoomState room, string? seat, string? turnReason)
@@ -78,6 +87,11 @@ internal static class ActionProjection
         var attacks = attackReason is null ? actions.AttackTargetIds(figure!) : [];
         var interactReason = ActionReason("interact");
         var interactions = interactReason is null ? actions.InteractionTargetIds(figure!) : [];
+        var visible = figure is not null && StoryVisibility.CanSeeFigure(board, figure.Id, seat);
+        var rest = visible && FigureDamage.IsHero(room, board, figure!)
+            ? new[] { Option("rest", "休息", ActionReason("rest") ??
+                (ActionEngine.Endurance(room, board, figure!) is null ? "只有战役英雄可以休息" : null)) } : [];
+        var discardable = visible ? FigureConditionHooks.Discardable(room.Package, figure!) : [];
 
         return
         [
@@ -89,8 +103,9 @@ internal static class ActionProjection
             Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),
                 attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks),
             Option("interact", "互动", interactReason ?? (interactions.Length == 0 ? "没有合法目标" : null), interactions),
-            Option("rest", "休息", ActionReason("rest") ??
-                (ActionEngine.Endurance(room, board, figure!) is null ? "只有英雄可以休息" : null)),
+            .. rest,
+            .. discardable.Length > 0
+                ? new[] { Option("figure.conditionDiscard", "解除状态", ActionReason("special"), discardable) } : [],
             Option("endActivation", "结束激活", turnReason),
             .. nextFigures.Length > 0 ? new[] { select } : []
         ];
