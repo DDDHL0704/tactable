@@ -153,6 +153,7 @@
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
+- 单位可填 `mode: "skirmish" | "campaign"`，限制玩家在哪种房间通过 `group.create` 或 `plan.apply` 加入该单位。缺省或填 `null` 时两种房间均可使用。剧本按自己的开局与部署规则布置棋子。
 - 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。
 - `massive?: boolean` 标记可在移动时推离失去行动能力棋子的巨型单位，省略时视为 false。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
