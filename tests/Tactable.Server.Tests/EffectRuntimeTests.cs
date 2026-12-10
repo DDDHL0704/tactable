@@ -107,6 +107,56 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(2, "pay", true)]
+    [InlineData(2, "@skip", false)]
+    [InlineData(1, null, false)]
+    public async Task DefenderMayPayForBlockOnDeclaration(int balance, string? option, bool paid)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("guard", "unit", Unit, RuleTiming.AttackDeclare,
+                """{"type":"modifyRoll","roll":"current","field":"block","delta":3}""") with
+                { Mode = "replacement", Cost = new("vp-p1", 2) }
+        ]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        await red.Apply(new { type = "tracker.set", trackerId = "vp-p1", value = balance }, token);
+        var defender = await Place(red, "p1", 1, 1, token);
+        var attacker = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var view = await blue.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        if (option is not null)
+        {
+            Assert.Equal("p1", view.Action.WaitingFor);
+            Assert.Empty(view.Rolls);
+            var pending = await red.View(item => item.Seq == view.Seq, token);
+            Assert.Equal(new[] { "pay", "@skip" }, pending.Action.Choice!.Options!.Select(item => item.Id));
+            view = await red.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id, optionId = option,
+                seq = pending.Seq, requestId = "guard-decision" }, token);
+            view = await blue.View(item => item.Seq == view.Seq, token);
+        }
+
+        if (view.Action.Choice is { Kind: "surge" } choice)
+            view = await blue.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "finish",
+                seq = view.Seq, requestId = "finish-surges" }, token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(paid ? 3 : 0, roll.Modifiers.Block);
+        Assert.Equal(paid ? balance - 2 : balance, view.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(20)]
     public async Task PurchasedSurgeRunsBothWindowsAndAppliesSecondaryEffectsOnlyOnDamage(int block)
