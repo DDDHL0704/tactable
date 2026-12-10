@@ -12,7 +12,7 @@ internal sealed partial class StoryEngine
         if (token is null)
             return new(action.Type, "当前没有符合条件的标记", "p1");
 
-        var recipientId = interacted;
+        var recipientId = action.ByActor ? interactingFigureId : interacted;
         if (action.GroupRef is { } groupRef)
         {
             var groupId = state.Groups.GetValueOrDefault(groupRef);

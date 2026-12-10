@@ -5,6 +5,48 @@ namespace Tactable.Server.Tests;
 public sealed class StoryTokenCarryingTests
 {
     [Fact]
+    public async Task InteractingFigureCarriesTheMarkerInTheSameBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["defId"] = "beacon";
+        scenario["tokens"]![0]!["faceUp"] = true;
+        var script = scenario["script"]!;
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"open","target":{"kind":"token","ref":"crate"},"actor":{"seat":"p2"}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"claim","name":"取得货物","when":{"type":"token","refs":["crate"],"state":"interacted"},
+              "actions":[{"type":"token.carry","ref":"crate","byActor":true}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var marker = initial.Tokens[0];
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = marker.X, y = marker.Y, reason = "抵达货物" }, token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队开始任务" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+
+        var interacted = await hero.Apply(new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = marker.Id } }, token);
+        Assert.Equal(actor.Id, Assert.Single(interacted.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+        Assert.Equal("claim", Assert.Single(interacted.Story!.Events).Id);
+        Assert.Equal(1, interacted.Action.ActionsLeft);
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Null(Assert.Single(undone.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+        Assert.Empty(undone.Story!.Events);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Fact]
     public async Task HiddenMarkerDropsThenItsCarrierCanUnlockAndDeliverIt()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
