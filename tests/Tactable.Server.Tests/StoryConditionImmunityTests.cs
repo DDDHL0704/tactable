@@ -20,9 +20,12 @@ public sealed class StoryConditionImmunityTests
             var package = await StoryDataTests.StoryPackage(http);
             ((JsonArray)package["conditions"]!).Add(new JsonObject { ["id"] = "stun", ["name"] = "眩晕", ["color"] = "purple" });
             var script = package["scenarios"]![0]!["script"]!;
+            ((JsonArray)script["regions"]!).Add(JsonNode.Parse("""
+                {"id":"yard","name":"院子","cells":[[2,1]]}
+                """));
             script["setup"]!["groups"] = JsonNode.Parse("""
                 [{"ref":"shielded","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
-                 {"ref":"other","unitDefId":"p1-unit-1","seat":"p1","reserve":true}]
+                 {"ref":"other","unitDefId":"p1-unit-1","seat":"p1","regionId":"yard"}]
                 """);
             ((JsonArray)package["units"]!).Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
             package["effects"] = JsonNode.Parse("""
@@ -51,8 +54,8 @@ public sealed class StoryConditionImmunityTests
             await hero.Connect(room, "运输队", token);
             var first = await officer.Join(room, "守卫", "p1", token);
             var guards = first.Figures.Where(figure => figure.UnitDefId == "p1-unit-1").ToArray();
-            protectedId = Assert.Single(guards, figure => figure.X is not null).Id;
-            otherId = Assert.Single(guards, figure => figure.X is null).Id;
+            protectedId = Assert.Single(guards, figure => figure.X == 1).Id;
+            otherId = Assert.Single(guards, figure => figure.X == 2).Id;
             Assert.Empty(guards.Single(figure => figure.Id == protectedId).Conditions);
         }
 
