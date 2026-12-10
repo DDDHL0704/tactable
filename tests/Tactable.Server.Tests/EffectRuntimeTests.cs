@@ -14,6 +14,30 @@ public sealed class EffectRuntimeTests
     private const string Enemy = "p2-unit-1";
 
     [Fact]
+    public async Task ExtraMovementCanBeStoredForAnotherFigureAndLoadedAtItsActivation()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("stored-movement", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"extraMovement","target":{"kind":"ally","objectKind":"figure"},"points":3}""");
+        var room = TestRoom(package with { Effects = [effect] });
+        var recipient = NoticeFigure("recipient", "recipient-group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(recipient);
+
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("movement"));
+        rules.Enqueue(RuleTiming.ActivationStart, "movement");
+        rules.Drain();
+
+        Assert.Equal(3, room.Board.StoredMovementPoints[recipient.Id]);
+        var activation = ActionEngine.StartFigure(room.Board,
+            new("recipient-group", "p1", recipient.Id, 2, []), recipient);
+        Assert.Equal(recipient.Id, activation.FigureId);
+        Assert.Equal(3, room.Board.ActionState.MovementPoints);
+        Assert.DoesNotContain(recipient.Id, room.Board.StoredMovementPoints.Keys);
+    }
+
+    [Fact]
     public async Task WindowRunsMissionThenSeatsAndSkipsFalseConditionsAndRemovedCards()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

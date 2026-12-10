@@ -42,6 +42,7 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public StoryState? Story { get; init; }
     public ActivationView? Activation { get; set; }
     public ActivationState ActionState { get; set; } = new();
+    public Dictionary<string, int> StoredMovementPoints { get; init; } = [];
     public string? NextActivationSeat { get; set; }
     public int Round { get; set; } = Round;
     public string Initiative { get; set; } = Initiative;

@@ -25,7 +25,9 @@ internal static class ActionEngine
     internal static ActivationView StartFigure(BoardState board, ActivationView activation, FigureView figure)
     {
         var actions = board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.Actions ?? 2;
-        board.ActionState = new() { BaseActions = actions };
+        var movementPoints = board.StoredMovementPoints.GetValueOrDefault(figure.Id);
+        board.StoredMovementPoints.Remove(figure.Id);
+        board.ActionState = new() { BaseActions = actions, MovementPoints = movementPoints };
         return board.Activation = activation with
         {
             Id = RoomState.NewId(),
