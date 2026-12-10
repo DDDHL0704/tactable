@@ -153,6 +153,52 @@ public sealed class StoryEngineTests
     }
 
     [Fact]
+    public async Task RoundEndStoryEventOffersInsertedMovementBeforeAdvancing()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"patrol","name":"夜巡","when":{"type":"round","timing":"end","rounds":[1]}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"patrol","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"patrol"},
+              "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var created = await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figureId = created.Groups[^1].FigureIds[0];
+        await guard.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置棋子" }, token);
+        await hero.Apply(new { type = "round.end" }, token);
+        var pending = await guard.Apply(new { type = "round.statusDone" }, token);
+
+        Assert.Equal(1, pending.Round);
+        Assert.Equal("action.inserted", pending.Action.Choice!.Kind);
+        var finished = await guard.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id,
+            optionId = "cell:2:1", seq = pending.Seq, requestId = "patrol" }, token);
+
+        Assert.Equal(pending.Seq, finished.Seq);
+        Assert.Equal(2, finished.Round);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(2, finished.Figures.Single(figure => figure.Id == figureId).X);
+        var undone = await guard.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, undone.Round);
+        Assert.Equal("status", undone.Phase);
+        Assert.Equal(1, undone.Figures.Single(figure => figure.Id == figureId).X);
+    }
+
+    [Fact]
     public async Task FailedStoryActionRollsBackUserChangeAndDoesNotAdvanceSeq()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));

@@ -454,6 +454,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         state.Events.Add(new(item.Id, seq, details));
         logs.Add(new("event", $"触发剧情「{ContentName.Display(item.Name, item.NameZh)}」", item.Audience));
         RunActions(item.Actions, item.Audience, details, mapMoves, timing);
+        if (batch is not null && !IsEnded)
+            EffectRuntime.Enqueue(batch, RuleTiming.MissionEvent, $"mission-event:{item.Id}",
+                new(Values: EffectRuntime.Fields(("mission.id", state.MissionId), ("mission.eventId", item.Id))));
     }
 
     private void RunActions(StoryAction[]? actions, string? audience, List<StoryLog> details,

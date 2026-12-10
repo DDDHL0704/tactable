@@ -59,8 +59,18 @@ internal sealed class RuleBatchContext
         return true;
     }
 
-    public void DeferAfterAction(string triggerKey, JsonElement data) =>
+    public void InsertAction(InsertedAction action)
+    {
+        if (batch.InsertedActions.Count >= MaxHooksPerBatch)
+            throw new OperationError("插入行动次数超过上限");
+        batch.InsertedActions.Add(action);
+    }
+
+    public void DeferAfterAction(string triggerKey, JsonElement data, bool insertedAttack = false)
+    {
         batch.DeferredAfterAction = new(RuleTiming.AfterAction, triggerKey, data);
+        batch.InsertedAttack = insertedAttack;
+    }
 
     public void MarkTokenRemovalRecorded(string tokenId) => recordedTokenRemovals.Add(tokenId);
 
@@ -147,7 +157,8 @@ internal sealed class RuleBatchContext
                 if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }
-        } while (batch.Choice is null && (CompleteStatusDeployment() || Story?.AfterRules() == true || EnqueueAfterAction()));
+        } while (batch.Choice is null && (CompleteStatusDeployment() || ContinueInsertedActions()
+            || Story?.AfterRules() == true || EnqueueAfterAction()));
     }
 
     private bool CompleteStatusDeployment()
@@ -166,12 +177,30 @@ internal sealed class RuleBatchContext
         return true;
     }
 
+    private bool ContinueInsertedActions()
+    {
+        if (Board.Attack is not null || Story?.IsEnded == true)
+            return false;
+
+        // 跑完上一行动的后置钩子，再发下一个插入行动或恢复轮次。
+        if ((batch.InsertedAttack || batch.InsertedActions.Count > 0) && EnqueueAfterAction())
+            return true;
+        if (batch.InsertedActions.Count == 0)
+            return false;
+
+        var action = batch.InsertedActions[0];
+        batch.InsertedActions.RemoveAt(0);
+        action.Offer(this);
+        return true;
+    }
+
     private bool EnqueueAfterAction()
     {
         // 攻击状态在结算完成时清空。攻击和互动的后置钩子及待选都结束后，再跑行动后钩子。
         if (Board.Attack is not null || batch.DeferredAfterAction is not { } action)
             return false;
         batch.DeferredAfterAction = null;
+        batch.InsertedAttack = false;
         Enqueue(action.Timing, action.Key, action.Data);
         return true;
     }

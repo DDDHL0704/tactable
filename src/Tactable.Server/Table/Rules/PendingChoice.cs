@@ -26,6 +26,8 @@ internal sealed record RuleBatch(string Id)
     [JsonPropertyName("afterAttackAction")]
     public RuleTrigger? DeferredAfterAction { get; set; }
     public List<EffectOutput> EffectOutputs { get; init; } = [];
+    public List<InsertedAction> InsertedActions { get; init; } = [];
+    public bool InsertedAttack { get; set; }
     public HashSet<string> PendingDefeats { get; init; } = [];
     public bool RoundEndPending { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -35,6 +37,6 @@ internal sealed record RuleBatch(string Id)
     public RuleBatch Copy() => this with
     {
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
-        PendingDefeats = [.. PendingDefeats]
+        PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions]
     };
 }

@@ -26,13 +26,13 @@ internal sealed partial class BoardActions
     private UnitDef AttackFace(FigureView figure) =>
         FigureRules.CurrentFace(Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位"), figure.IsWounded);
 
-    internal string[] AttackTargetIds(FigureView attacker)
+    internal string[] AttackTargetIds(FigureView attacker, AttackTarget? required = null)
     {
         if (!IsAttackFigure(attacker))
             return [];
         var geometry = TableGeometry.For(board, room.Package, attacker);
         return AvailableAttackTargets(geometry, attacker, AttackFace(attacker).Attack)
-            .Where(candidate => candidate.Positions.Length > 0)
+            .Where(candidate => candidate.Positions.Length > 0 && (required is null || candidate.Target == required))
             .Select(candidate => candidate.Target.Id).ToArray();
     }
 
