@@ -17,7 +17,7 @@ internal sealed partial class EffectExecution
             throw new OperationError("改变控制方前须先公开部署组");
         if (story.ActivationReplacements.ContainsKey(group.Id) || story.ActivationReplacements.ContainsValue(group.Id))
             throw new OperationError("请先取消这个部署组的激活替换");
-        if (Board.Activation?.GroupId == group.Id
+        if (Board.Activation is { } active && (active.GroupId == group.Id || active.ActingGroupId == group.Id)
             || Board.Attack is { } attack && (group.FigureIds.Contains(attack.AttackerId)
                 || attack.Position is { Target.Kind: "figure" } position && group.FigureIds.Contains(position.Target.Id)))
             throw new OperationError("请等部署组的激活或攻击结算完毕再改变控制方");
@@ -34,9 +34,6 @@ internal sealed partial class EffectExecution
         var story = Board.Story ?? throw new OperationError("当前房间没有剧本部署组");
         var source = ResolveStoryGroup(story, ArgText("from")!);
         var target = ArgText("groupRef") is { } reference ? ResolveStoryGroup(story, reference) : null;
-        var current = Board.Activation?.GroupId;
-        if (current == source.Id || target is not null && current == target.Id)
-            throw new OperationError("请等当前激活结束再替换");
         var replacements = story.ActivationReplacements;
         if (target is null)
         {
@@ -44,6 +41,10 @@ internal sealed partial class EffectExecution
             return;
         }
 
+        // 清除关系时，本次激活继续使用开始时记录的行动组。
+        if (Board.Activation is { } current && (current.GroupId == source.Id
+            || current.GroupId == target.Id || current.ActingGroupId == target.Id))
+            throw new OperationError("请等当前激活结束再替换");
         if (target.Id == source.Id || target.Owner != source.Owner || story.HeroGroups.Contains(target.Id)
             || !StoryVisibility.CanSeeGroup(Board, target.Id, null))
             throw new OperationError("替换激活须选择同方已公开的非英雄部署组");

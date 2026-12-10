@@ -80,7 +80,10 @@ internal sealed partial class BoardActions
         if (board.Story is { PriorityActivation: { } priority } story && priority.Round <= board.Round)
             story.PriorityActivation = null;
         board.NextActivationSeat = seat;
-        ActionEngine.StartFigure(board, new(group.Id, seat, null, 0, []), figure);
+        ActionEngine.StartFigure(board, new(group.Id, seat, null, 0, [])
+        {
+            ActingGroupId = figure.GroupId == group.Id ? null : figure.GroupId
+        }, figure);
         return StartFigureLog(figure, 1, figures.Length);
     }
 
@@ -92,9 +95,14 @@ internal sealed partial class BoardActions
 
     internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId)
     {
-        var actingGroup = ActingGroupId(board, groupId);
-        return board.Figures.Where(figure => figure.GroupId == actingGroup && CanAct(figure));
+        return ActivationFigures(board, ActingGroupId(board, groupId));
     }
+
+    internal static IEnumerable<FigureView> ActiveGroupFigures(BoardState board, ActivationView active) =>
+        ActivationFigures(board, active.ActingGroupId ?? active.GroupId);
+
+    private static IEnumerable<FigureView> ActivationFigures(BoardState board, string groupId) =>
+        board.Figures.Where(figure => figure.GroupId == groupId && CanAct(figure));
 
     private static bool CanAct(FigureView figure) =>
         figure.X is not null && figure.Y is not null && !figure.Defeated && !figure.IsWithdrawn;
@@ -152,7 +160,7 @@ internal sealed partial class BoardActions
     private string ChangeActivationFigure()
     {
         var activation = CurrentActivation();
-        var figures = DeployedActivationFigures(board, activation.GroupId).ToArray();
+        var figures = ActiveGroupFigures(board, activation).ToArray();
         var figureId = input.Text("figureId");
         if (figureId == activation.FigureId || activation.DoneFigureIds.Contains(figureId))
             throw new OperationError("这个棋子已在本次激活中行动");
@@ -162,7 +170,7 @@ internal sealed partial class BoardActions
     }
 
     internal static IEnumerable<FigureView> RemainingActivationFigures(BoardState board, ActivationView active) =>
-        DeployedActivationFigures(board, active.GroupId)
+        ActiveGroupFigures(board, active)
             .Where(figure => figure.Id != active.FigureId && !active.DoneFigureIds.Contains(figure.Id));
 
     internal static string StartFigureLog(FigureView figure, int index, int total) =>
@@ -179,7 +187,7 @@ internal sealed partial class BoardActions
     private string SetActions()
     {
         var activation = CurrentActivation();
-        var figure = DeployedActivationFigures(board, activation.GroupId).FirstOrDefault(item => item.Id == activation.FigureId)
+        var figure = ActiveGroupFigures(board, activation).FirstOrDefault(item => item.Id == activation.FigureId)
             ?? throw new OperationError("当前没有可行动的棋子");
         var actionsLeft = input.Int("actionsLeft");
         if (actionsLeft is < 0 or > 2)

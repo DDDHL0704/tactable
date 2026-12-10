@@ -318,7 +318,7 @@ internal static class ActionEngine
     }
 
     internal static FigureView? CurrentFigure(BoardState board) => board.Activation is { } activation
-        ? BoardActions.DeployedActivationFigures(board, activation.GroupId).FirstOrDefault(figure => figure.Id == activation.FigureId)
+        ? BoardActions.ActiveGroupFigures(board, activation).FirstOrDefault(figure => figure.Id == activation.FigureId)
         : null;
 
     internal static UnitDef Unit(RoomState room, FigureView figure) =>

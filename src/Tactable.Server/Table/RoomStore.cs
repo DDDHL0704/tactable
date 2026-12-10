@@ -48,7 +48,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             if (snapshot.Board.Activation is { DoneFigureIds: null } activation)
             {
                 // 旧快照只有整组的剩余行动，把它交给当前组第一枚可行动棋子。
-                var figure = BoardActions.DeployedActivationFigures(snapshot.Board, activation.GroupId).FirstOrDefault();
+                var figure = BoardActions.ActiveGroupFigures(snapshot.Board, activation).FirstOrDefault();
                 snapshot.Board.Activation = activation with { FigureId = figure?.Id, DoneFigureIds = [] };
             }
             rooms.Add(ModePreset.EnsureTrackers(snapshot with { Package = package }));
