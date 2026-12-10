@@ -15,6 +15,10 @@ public sealed record StoryPlacementDef(string Seat)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Within { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MinDistance { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AllowOccupied { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VisibleFromSeat { get; init; }
 }
 
@@ -32,13 +36,15 @@ internal static class StoryPlacement
         HashSet<Cell>? area, Cell[] origins, FigureView? figure)
     {
         var map = board.Map;
-        var occupied = board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
-            .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
+        var occupied = figure is null && placement.AllowOccupied
+            ? []
+            : board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
+                .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
         var terrain = TableGeometry.Terrain(board, room.Package, figure, moving: true);
         var geometry = TableGeometry.For(board, room.Package, figure);
         var distances = placement.Within is { } within
             ? geometry.CellsByDistance(origins).TakeWhile(item => item.Distance <= within)
-                .Select(item => item.Cell).ToHashSet()
+                .Where(item => item.Distance >= (placement.MinDistance ?? 0)).Select(item => item.Cell).ToHashSet()
             : null;
         var observers = board.Figures.Where(other => other.Owner == placement.VisibleFromSeat
                 && StatusDeployment.IsOnMap(other) && StoryVisibility.CanSeeGroup(board, other.GroupId, placement.Seat))

@@ -123,13 +123,15 @@ internal sealed partial class BoardActions
         var cells = region?.Cells ?? [];
         if (regionId is null && regions.Length == 0 && stageId == StoryMapStage.Initial)
             cells = scenario.Zones.FirstOrDefault(zone => zone.Seat == "p1")?.Cells ?? [];
-        if (cells.Length == 0)
+        var origins = cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+        if (regionId is null && story is not null)
+            origins.UnionWith(StoryDeploymentCells.FromTokens(board, room.Package, "p1"));
+        if (origins.Count == 0)
             throw new OperationError("没有可用部署区，请指定落点");
 
         // 按数格规则从启用区向外找可落脚的位置。棋子占位只影响落点。
         var geometry = TableGeometry.For(board, room.Package);
-        return geometry.CellsByDistance(cells.Select(cell => new Cell(cell[0], cell[1])))
-            .Select(item => item.Cell);
+        return geometry.CellsByDistance(origins).Select(item => item.Cell);
     }
 
     private static Cell ReadCell(JsonElement value)

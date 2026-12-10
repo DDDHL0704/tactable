@@ -1,10 +1,66 @@
 using System.Text.Json.Nodes;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Stories;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 
 public sealed class StoryPlacementTests
 {
+    [Fact]
+    public void DeploymentTokensFollowTheOuterBoundaryAndPublicFace()
+    {
+        var map = new MapDef("warehouse", "仓库", 5, 5,
+            ["_....", ".....", ".._..", ".....", "....."], [], null);
+        var definition = new TokenDef("beacon", "信标", null, null) { EdgeDeploymentSeat = "p1" };
+        var package = new PackageDef("workshop", "工坊", 1, null, [], [], [], [], [definition], [map], []);
+        var story = new StoryState("book", "mission", 1) { Tokens = { ["hidden"] = new(null, "p1") } };
+        var board = new BoardState(map, 1, "p1")
+        {
+            Story = story,
+            Tokens =
+            [
+                new("edge", "beacon", "信标", null, 1, 0, true, null),
+                new("corner", "beacon", "信标", null, 0, 1, true, null),
+                new("internal", "beacon", "信标", null, 2, 1, true, null),
+                new("facedown", "beacon", "信标", null, 4, 1, false, null),
+                new("hidden", "beacon", "信标", null, 4, 2, true, null),
+                new TokenView("carried", "beacon", "信标", null, 4, 3, true, null) { CarrierFigureId = "figure" }
+            ]
+        };
+
+        var cells = StoryDeploymentCells.FromTokens(board, package, "p1");
+        Assert.Equal(new[] { new Cell(1, 0), new Cell(0, 1) }, cells.OrderBy(cell => cell.Y));
+        Assert.Empty(StoryDeploymentCells.FromTokens(board, package, "p2"));
+    }
+
+    [Fact]
+    public async Task RepeatablePlacementCanCreateAnotherMarkerWithoutAReference()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"signal","name":"放信标","when":{"type":"round","timing":"start"},"repeat":"perRound",
+             "actions":[{"type":"token.place","defId":"beacon","placement":{"seat":"p1","regionId":"depot",
+              "origin":{"kind":"cell","cell":[9,4]},"minDistance":1,"within":1,"allowOccupied":true}}]}
+            """);
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var guard = new TableSession(app);
+        var initial = await guard.Join(room, "守卫", "p1", token);
+        var marker = Assert.Single(initial.Tokens, item => item.DefId == "beacon");
+        Assert.Equal((8, 4), (marker.X, marker.Y));
+        await guard.Apply(new { type = "round.end" }, token);
+        var next = await guard.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(2, next.Round);
+        var markers = next.Tokens.Where(item => item.DefId == "beacon").ToArray();
+        Assert.Equal(2, markers.Length);
+        Assert.All(markers, item => Assert.Equal((8, 4), (item.X, item.Y)));
+    }
+
     [Fact]
     public async Task PlacementResumesAfterRestartAndUndoesWithTriggeringDoor()
     {

@@ -158,16 +158,19 @@ internal sealed partial class StoryEngine
     {
         if (placement.RegionId is null && placement.ActiveDeployment != true)
             return null;
-        return Regions.Where(region => (placement.RegionId is null || region.Id == placement.RegionId)
+        var area = Regions.Where(region => (placement.RegionId is null || region.Id == placement.RegionId)
                 && (placement.ActiveDeployment != true || region.Deployment?.Seat == placement.Seat
                     && state.ActiveRegions.Contains(region.Id)))
             .SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+        if (placement.RegionId is null && placement.ActiveDeployment == true)
+            area.UnionWith(StoryDeploymentCells.FromTokens(board, room.Package, placement.Seat));
+        return area;
     }
 
     private Cell[] PlacementOrigins(StoryPlacementDef placement) => placement.Origin switch
     {
         { Kind: "cell", Cell: { } cell } => [new(cell[0], cell[1])],
-        { Kind: "token", Ref: { } reference } when ObjectToken(reference) is { } token
+        { Kind: "token", Ref: { } reference } when ObjectToken(reference) is { CarrierFigureId: null } token
             && StoryVisibility.CanSeeToken(state, token.Id, placement.Seat) => [new(token.X, token.Y)],
         { Kind: "openedDoor" } origin => opened.Where(id => origin.Ref is null || origin.Ref == id)
             .SelectMany(id => Doors.FirstOrDefault(door => door.Id == id)?.EdgeIds ?? [id])

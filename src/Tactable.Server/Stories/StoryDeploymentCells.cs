@@ -1,0 +1,48 @@
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+internal static class StoryDeploymentCells
+{
+    public static Cell[] FromTokens(BoardState board, PackageDef package, string seat)
+    {
+        var definitions = package.Tokens.Where(definition => definition.EdgeDeploymentSeat == seat)
+            .Select(definition => definition.Id).ToHashSet();
+        var story = board.Story;
+        if (definitions.Count == 0 || story is null)
+            return [];
+
+        var candidates = board.Tokens.Where(token => token.DefId is { } id && definitions.Contains(id)
+                && token.FaceUp && token.CarrierFigureId is null && StoryVisibility.CanSeeToken(story, token.Id, null))
+            .Select(token => new Cell(token.X, token.Y)).ToHashSet();
+        if (candidates.Count == 0)
+            return [];
+        var outerCells = OuterCells(board.Map);
+        return [.. candidates.Where(outerCells.Contains)];
+    }
+
+    private static HashSet<Cell> OuterCells(MapDef map)
+    {
+        Cell[] offsets = [new(1, 0), new(0, 1), new(-1, 0), new(0, -1)];
+        var outerCells = new HashSet<Cell>();
+        // 带一圈空白格从外向内找外缘，避免把地图中间的封闭空洞当成外缘。
+        var seen = new HashSet<Cell> { new(-1, -1) };
+        var pending = new Queue<Cell>(seen);
+        while (pending.TryDequeue(out var cell))
+        {
+            foreach (var offset in offsets)
+            {
+                var next = new Cell(cell.X + offset.X, cell.Y + offset.Y);
+                if (next.X < -1 || next.X > map.Width || next.Y < -1 || next.Y > map.Height || !seen.Add(next))
+                    continue;
+                if (PackageValidation.IsPlayableCell(map, next.X, next.Y))
+                    outerCells.Add(next);
+                else
+                    pending.Enqueue(next);
+            }
+        }
+        return outerCells;
+    }
+}

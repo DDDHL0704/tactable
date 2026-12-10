@@ -179,7 +179,7 @@ internal static class StoryValidation
             foreach (var action in actions)
             {
                 Require(action is not null, $"场景 {scenario.Id} 有空动作");
-                if (action!.Type == "token.place")
+                if (action!.Type == "token.place" && (action.Ref is not null || action.Placement is null))
                     AddTokenRef(action.Ref);
                 if (action.Type == "objective.set" && ValidObjective(action.Objective))
                     objectives.Add(action.Objective!.Id);
@@ -306,7 +306,7 @@ internal static class StoryValidation
             var cells = action.Cells ?? (action.RegionId is null ? group.Cells : null);
             var regionId = action.RegionId ?? (action.Cells is null ? group.RegionId : null);
             return action.Placement is { } placement
-                ? placement.Seat == group.Seat && action.RegionId is null && action.Cells is null
+                ? !placement.AllowOccupied && placement.Seat == group.Seat && action.RegionId is null && action.Cells is null
                     && ValidDynamicPlacement(placement, allowedStages)
                 : allowedStages.Any(stage => ValidPlacement(stage, regionId, cells));
         }
@@ -315,7 +315,8 @@ internal static class StoryValidation
         {
             if (!IsSeat(placement.Seat)
                 || placement.VisibleFromSeat is not null && !IsSeat(placement.VisibleFromSeat)
-                || (placement.Origin is null) != (placement.Within is null) || placement.Within < 0)
+                || (placement.Origin is null) != (placement.Within is null) || placement.Within < 0
+                || placement.MinDistance is { } min && (placement.Within is not { } max || min < 0 || min > max))
                 return false;
 
             return allowedStages.Any(stage =>
@@ -392,7 +393,7 @@ internal static class StoryValidation
                     ? action.X is null && action.Y is null && StoryVisibility.Allows(action.Audience, placement.Seat)
                         && ValidDynamicPlacement(placement, allowedStages)
                     : action.X is { } x && action.Y is { } y && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y))),
-            "hero.place" => action.Placement is { Seat: "p2" } heroPlacement
+            "hero.place" => action.Placement is { Seat: "p2", AllowOccupied: false } heroPlacement
                 && (action.UnitDefId is null || units.ContainsKey(action.UnitDefId))
                 && ValidDynamicPlacement(heroPlacement, allowedStages),
             "object.set" => ValidObjectTarget(action.Target, allowedStages) && AttackableOptions.Valid(action.Attackable, dice)
