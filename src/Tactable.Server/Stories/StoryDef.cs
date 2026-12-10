@@ -136,6 +136,8 @@ public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDe
 public sealed record StoryAction(string Type)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Decks { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryObjectTarget? Target { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Attackable { get; init; }

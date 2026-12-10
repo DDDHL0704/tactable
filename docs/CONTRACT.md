@@ -779,6 +779,8 @@ type StoryResultDef = {
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
 | `group.setActivated` | `groupRef, activated`。 |
+| `heroCards.hold` | `decks: string[]`。将各英雄个人区内、来自指定牌堆的可用正面牌翻至暗面并停用。 |
+| `heroCards.release` | 在标记物或棋子的互动事件中使用。只将本次发起互动的英雄被暂扣的牌翻回正面并恢复使用。 |
 | `objective.set`、`objective.remove` | 增改用 `objective`，移除用 `objectiveId`。 |
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
 | `mission.end` | `resultId`。按指定结果结束任务。 |

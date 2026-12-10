@@ -322,7 +322,7 @@ internal sealed partial class BoardActions
         else if (candidate.Rule.ResultActionId == InteractWithFigure)
         {
             var other = board.Figures.Find(item => item.Id == selected.Target.Id)!;
-            context.Story?.InteractWithFigure(other.Id, seat);
+            context.Story?.InteractWithFigure(other.Id, figure, seat);
             context.Log("interact", $"{figure.Label} 与 {other.Label} 互动",
                 StoryVisibility.CanSeeGroup(board, other.GroupId, "p2") ? null : "p1");
         }

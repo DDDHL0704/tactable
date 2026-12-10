@@ -373,6 +373,8 @@ internal static class StoryValidation
             "tracker.adjust" => Has(trackers, action.Id) && ValidAmount(action.Delta),
             "figure.adjust" => ValidGroup(action.GroupRef, action.Index)
                 && (action.ConditionsAdd ?? []).All(conditionDefs.Contains) && (action.ConditionsRemove ?? []).All(conditionDefs.Contains),
+            "heroCards.hold" => action.Decks is { Length: > 0 } && action.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)),
+            "heroCards.release" => true,
             "group.setActivated" => ValidGroup(action.GroupRef, null) && action.Activated is not null,
             "objective.set" => ValidObjective(action.Objective),
             "objective.remove" => Has(objectives, action.ObjectiveId),

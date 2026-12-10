@@ -383,6 +383,44 @@ public sealed class InteractActionsTests
         Assert.DoesNotContain(worker.Id, actions.InteractionTargetIds(actor));
     }
 
+    [Fact]
+    public void InteractingHeroRecoversOnlyTheirOwnHeldCards()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("recover", new("token", "controls"), new("p2", null, null, true, null), null, null));
+        var scene = Assert.Single(room.Package.Scenarios);
+        var hold = new StoryEventDef("hold", "暂扣工具", null, new("manual"), null, "manual", null, null, null,
+            [new("heroCards.hold") { Decks = ["工具牌"] }]);
+        var release = new StoryEventDef("release", "取回工具", null,
+            new("token") { State = "interacted", Refs = ["controls"] }, "eachMatch", null, null, null, null,
+            [new("heroCards.release")]);
+        scene = scene with { Script = scene.Script! with { Events = [hold, release] } };
+        room = room with { Package = room.Package with { Scenarios = [scene] } };
+        var board = room.Board;
+        var carrier = board.Figures[0];
+        board.Story!.HeroIdsByGroup.Add(carrier.GroupId, "mechanic");
+        board.Zones.Add(new("p2-hero-mechanic", "p2", "play", "技师", "all",
+            [new("tool-a", "tool", true, true), new("disabled-tool", "tool", true, false) { Disabled = true }]));
+        board.Zones.Add(new("p2-hero-scout", "p2", "play", "侦察员", "all", [new("tool-b", "tool", true, false)]));
+        new StoryEngine(room, board, 1).Trigger("hold", default);
+        Assert.True(board.Zones[^2].Cards[0].Disabled);
+        Assert.False(board.Zones[^2].Cards[0].FaceUp);
+
+        room = Restore(room);
+        var story = new StoryEngine(room, room.Board, 2);
+        story.Interact(room.Board.Tokens[0].Id, carrier.Id, "p2");
+
+        var restored = room.Board.Zones[^2].Cards;
+        Assert.True(restored[0].FaceUp);
+        Assert.False(restored[0].Disabled);
+        Assert.True(restored[0].Exhausted);
+        Assert.True(restored[1].Disabled);
+        var stillHeld = Assert.Single(room.Board.Zones[^1].Cards);
+        Assert.False(stillHeld.FaceUp);
+        Assert.True(stillHeld.Disabled);
+        Assert.Equal(stillHeld.Id, Assert.Single(room.Board.Story!.HeldHeroCards));
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with
