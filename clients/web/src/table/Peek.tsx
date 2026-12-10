@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { assetUrl } from "../api/rest";
-import type { Seat, UnitDef } from "../api/types";
+import type { Owner, UnitDef } from "../api/types";
 
 /**
  * 悬停放大层：贴在被悬停元素旁边，往屏幕中间那一侧弹出。
@@ -44,7 +44,7 @@ export function ZhNote({ name, nameZh, text }: { name: string; nameZh?: string |
 }
 
 /** 单位放大层：单位卡图（玩家导入的部署卡）加中文译文。没图也没中文时不弹。 */
-export function UnitPeek({ unit, seat, rect }: { unit: UnitDef; seat: Seat; rect: DOMRect }) {
+export function UnitPeek({ unit, seat, rect }: { unit: UnitDef; seat: Owner; rect: DOMRect }) {
   if (!unit.image && !unit.nameZh?.trim() && !unit.textZh?.trim()) return null;
   return (
     <Peek rect={rect} width={300}>
@@ -60,8 +60,8 @@ export function UnitPeek({ unit, seat, rect }: { unit: UnitDef; seat: Seat; rect
 
 /** 悬停哪个单位就放大哪个：返回放大层状态和要挂到触发元素上的事件。 */
 export function useUnitPeek() {
-  const [peek, setPeek] = useState<{ unit: UnitDef; seat: Seat; rect: DOMRect } | null>(null);
-  const bind = (unit: UnitDef | undefined, seat: Seat) =>
+  const [peek, setPeek] = useState<{ unit: UnitDef; seat: Owner; rect: DOMRect } | null>(null);
+  const bind = (unit: UnitDef | undefined, seat: Owner) =>
     unit
       ? {
           onMouseEnter: (e: React.MouseEvent<HTMLElement>) => setPeek({ unit, seat, rect: e.currentTarget.getBoundingClientRect() }),

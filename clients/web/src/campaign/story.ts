@@ -239,6 +239,8 @@ export type StoryState = {
   setupNotes?: string[] | null;
   /** 当前启用的区域 ID，只发给指挥官方。 */
   activeRegions?: string[] | null;
+  /** 本任务这一方不能自己加进阵容的单位定义编号（#215），只发自己座位的；剧本布置和剧情部署不受它限制。 */
+  rosterExclusions?: string[] | null;
   /** 当前地图阶段里启用的部署区，双方都发（后端待办，没进来前为空）。 */
   deployRegions?: StoryRegion[] | null;
   /** 有地图阶段的任务才发：当前是哪个阶段，双方都有。 */

@@ -3,7 +3,7 @@
 // 新地图放不下的必须挪或收，才能提交。
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ContentPackage, MapDef, Seat, TableView, TokenDef, UnitDef } from "../api/types";
+import type { ContentPackage, MapDef, Owner, TableView, TokenDef, UnitDef } from "../api/types";
 import { MapDefs } from "../table/mapDefs";
 import { CELL, Edges, isVoid, Terrain, TileBase, TileImage } from "../table/MapView";
 import { figureName, figureNo, zhName } from "../table/labels";
@@ -30,7 +30,7 @@ export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPack
   return map ? { stageId: first.stageId, reset: Boolean(first.reset), offset: first.offset ?? [0, 0], map } : null;
 }
 
-type Piece = { key: string; id: string; kind: "figure" | "token"; name: string; label: string; seat: Seat | null; color: string | null; w: number; h: number; from: Cell };
+type Piece = { key: string; id: string; kind: "figure" | "token"; name: string; label: string; seat: Owner | null; color: string | null; w: number; h: number; from: Cell };
 
 /** 落点合法：完整占格都在新地图里，且不是地图外的空格。null（收起、回备战区）总是合法。 */
 const fits = (map: MapDef, p: Piece, at: Cell | null) => {

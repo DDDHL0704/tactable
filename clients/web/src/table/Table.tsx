@@ -13,6 +13,7 @@ import type {
   Measure,
   MeasureTarget,
   Op,
+  Owner,
   ReachCell,
   Result,
   Seat,
@@ -351,6 +352,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setReach(null);
     setMeasure(null);
   };
+
+  // 替换（#211）后本次激活可能保留编号、换成另一组的棋子：选中的是原来行动的那枚，就跟着选新的；瞄准作废。
+  const prevActing = useRef(actingFigureId);
+  useEffect(() => {
+    const prev = prevActing.current;
+    prevActing.current = actingFigureId;
+    if (prev === actingFigureId) return;
+    setTargeting(null);
+    if (actingFigureId && selectedId === prev) select(actingFigureId);
+    // 只在行动的棋子换了时跟一次，选中状态的其他变化不触发。
+  }, [actingFigureId]);
 
   const measureTo = async (to: MeasureTarget, label: string) => {
     if (!selected) return;
@@ -1673,7 +1685,7 @@ function MissionPanel({ view, pkg, book, me }: { view: TableView; pkg: ContentPa
 
 // ---------- 座位面板：单位卡和手牌 ----------
 
-function UnitArt({ unit, seat, size, peek }: { unit: UnitDef | undefined; seat: Seat; size: "s" | "l"; peek?: PeekBind }) {
+function UnitArt({ unit, seat, size, peek }: { unit: UnitDef | undefined; seat: Owner; size: "s" | "l"; peek?: PeekBind }) {
   return (
     <div className={`unit-art ${seat} ${size}`} {...peek?.(unit, seat)}>
       {unit?.image ? <img src={assetUrl(unit.image)} alt="" /> : <span>{unit ? zhName(unit).slice(0, 1) : "?"}</span>}
@@ -1798,6 +1810,8 @@ function SeatPanel(p: {
   const deck = view.zones.find((z) => z.owner === seat && z.kind === "deck");
   const armyCost = groups.reduce((sum, g) => sum + (p.units.get(g.unitDefId)?.cost ?? 0), 0);
   const roster = rosterFor(pkg, seat, view.mode === "campaign");
+  // 任务规定这一方不能自己加的单位（#215）：留在列表里但按不动，悬停写原因；服务器只发自己座位的。
+  const excluded = new Set(mine ? (view.story?.rosterExclusions ?? []) : []);
   const unitPeek = useUnitPeek();
   return (
     <section className={`seat-area ${seat} ${p.side}`}>
@@ -1868,6 +1882,8 @@ function SeatPanel(p: {
             <button
               key={u.id}
               className="roster-item"
+              disabled={excluded.has(u.id)}
+              title={excluded.has(u.id) ? `本任务的阵容不能加入 ${zhName(u)}` : undefined}
               onClick={() => {
                 setPicking(false);
                 void p.run({ type: "group.create", unitDefId: u.id, owner: seat });
