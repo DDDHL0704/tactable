@@ -1,0 +1,192 @@
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Stories;
+
+internal sealed partial class StoryEngine
+{
+    internal const string PlacementChoiceKind = "story.placeCell";
+
+    private sealed record PlacementFrame(string? EventId, int NextAction, string? Timing, bool OfferChoice);
+    private sealed record PlacementChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
+        FigureView[] Figures, Cell[] Selected, Cell[] Candidates);
+
+    private readonly List<PlacementFrame> placementFrames = [];
+
+    public void ResumePlacement(string option, JsonElement data)
+    {
+        var pending = data.Deserialize<PlacementChoice>(Database.Json)!;
+        RestoreChoiceSignals(pending.Signals);
+        placementFrames.AddRange(pending.Frames);
+        var frame = placementFrames[^1];
+        var actions = frame.EventId is { } id ? script.Events.Single(item => item.Id == id).Actions : script.Setup?.Actions;
+        var action = actions![frame.NextAction - 1];
+        var selected = pending.Selected;
+        var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option);
+        var entry = SelectPlacement(action, pending.Figures, cell, ref selected)
+            ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing);
+        if (entry is not null)
+        {
+            RecordAction(frame, entry);
+            CheckResult(frame.Timing);
+        }
+
+        // 先续跑提出待选的事件，再由内到外续跑调用它的事件。
+        while (placementFrames.Count > 0 && !IsEnded && !batch!.IsPaused)
+        {
+            frame = placementFrames[^1];
+            placementFrames.RemoveAt(placementFrames.Count - 1);
+            RunActions(frame);
+        }
+        placementFrames.Clear();
+        if (batch!.IsPaused || state.OpeningRulesPending)
+            return;
+        if (pending.Signals.Timing is { } timing)
+            RunStoryTiming(timing);
+        else
+            Check();
+    }
+
+    private static string PlacementOptionId(Cell cell) => FormattableString.Invariant($"{cell.X},{cell.Y}");
+
+    private void RecordAction(PlacementFrame frame, StoryLog entry)
+    {
+        if (frame.EventId is not { } id)
+        {
+            logs.Add(entry);
+            return;
+        }
+        // 换图日志随地图公开，其余动作按事件的受众投影。
+        if (entry.Type != "map.switch")
+            entry = entry with { Audience = StoryVisibility.Intersect(entry.Audience, script.Events.Single(item => item.Id == id).Audience) };
+        logs.Add(entry);
+        state.Events.Last(eventItem => eventItem.Seq == seq && eventItem.Id == id).Actions.Add(entry);
+    }
+
+    private StoryLog? StartPlacement(StoryAction action, string? audience, string? timing)
+    {
+        var placement = action.Placement!;
+        if (batch is null || !StoryVisibility.Allows(audience, placement.Seat))
+            throw new OperationError("当前事件不能发出放置待选");
+
+        FigureView[] figures = action.Type switch
+        {
+            "deploy" => PlacementFigures(action.GroupRef!),
+            "hero.place" => board.Figures.Where(figure => !figure.Defeated && !figure.IsWithdrawn
+                && state.HeroGroups.Contains(figure.GroupId)
+                && (action.UnitDefId is null || action.UnitDefId == figure.UnitDefId)).ToArray(),
+            _ => []
+        };
+        if (action.Type != "token.place" && figures.Length == 0)
+            return new(action.Type, "当前没有可放置的棋子", placement.Seat);
+
+        return ContinuePlacement(action, figures, [], timing);
+    }
+
+    private FigureView[] PlacementFigures(string reference)
+    {
+        if (board.Groups.Find(item => item.Id == state.Groups.GetValueOrDefault(reference)) is not { } group)
+        {
+            var definition = script.Setup!.Groups.Single(item => item.Ref == reference);
+            var unit = room.Package.Units.Single(item => item.Id == definition.UnitDefId);
+            group = BoardActions.AddGroup(board, unit, definition.Seat, ContentName.Display(unit.Name, unit.NameZh));
+            state.Groups[reference] = group.Id;
+            if (definition.Reserve)
+                state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+        }
+        return board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated && !figure.IsWithdrawn).ToArray();
+    }
+
+    private StoryLog? ContinuePlacement(StoryAction action, FigureView[] figures, Cell[] selected, string? timing)
+    {
+        var placement = action.Placement!;
+        var area = PlacementArea(placement);
+        var origins = PlacementOrigins(placement);
+        var stepBoard = board with { Figures = [.. board.Figures] };
+        for (var i = 0; i < selected.Length; i++)
+            WritePlacement(stepBoard, figures[i], selected[i]);
+
+        for (;;)
+        {
+            var figure = figures.ElementAtOrDefault(selected.Length);
+            var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure);
+            if (candidates.Length == 0)
+                return new(action.Type, "当前没有合法放置格", placement.Seat);
+            if (candidates.Length > 1)
+            {
+                var options = candidates.Select(cell => new ChoiceOptionView(PlacementOptionId(cell),
+                    CellLabel.For(cell.X, cell.Y))).ToArray();
+                var data = new PlacementChoice([.. placementFrames], new(timing, opened, firstOpenCounts, flipped,
+                    previousFigures, interacted, interactionSeat), figures, selected, candidates);
+                batch!.Ask(placement.Seat, PlacementChoiceKind, "选择放置格", options, PlacementChoiceKind,
+                    JsonSerializer.SerializeToElement(data, Database.Json));
+                return null;
+            }
+            var log = SelectPlacement(action, figures, candidates[0], ref selected);
+            if (log is not null)
+                return log;
+            WritePlacement(stepBoard, figure!, candidates[0]);
+        }
+    }
+
+    private StoryLog? SelectPlacement(StoryAction action, FigureView[] figures, Cell cell, ref Cell[] selected)
+    {
+        if (action.Type == "token.place")
+            return PlaceToken(action.Ref, action.DefId!, cell.X, cell.Y, action.FaceUp ?? true, action.Audience, action.Attackable);
+
+        selected = [.. selected, cell];
+        if (selected.Length < figures.Length)
+            return null;
+        for (var i = 0; i < figures.Length; i++)
+        {
+            WritePlacement(board, figures[i], selected[i]);
+            state.UnrevealedReserveGroups.Remove(figures[i].GroupId);
+        }
+        return new(action.Type, $"放置 {figures.Length} 个棋子");
+    }
+
+    private static void WritePlacement(BoardState target, FigureView figure, Cell cell)
+    {
+        var index = target.Figures.FindIndex(item => item.Id == figure.Id);
+        target.Figures[index] = target.Figures[index] with { X = cell.X, Y = cell.Y };
+    }
+
+    private HashSet<Cell>? PlacementArea(StoryPlacementDef placement)
+    {
+        if (placement.RegionId is null && placement.ActiveDeployment != true)
+            return null;
+        var area = Regions.Where(region => (placement.RegionId is null || region.Id == placement.RegionId)
+                && (placement.ActiveDeployment != true || region.Deployment?.Seat == placement.Seat
+                    && state.ActiveRegions.Contains(region.Id)))
+            .SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+        if (placement.RegionId is null && placement.ActiveDeployment == true)
+            area.UnionWith(StoryDeploymentCells.FromTokens(board, room.Package, placement.Seat));
+        return area;
+    }
+
+    private Cell[] PlacementOrigins(StoryPlacementDef placement) => placement.Origin switch
+    {
+        { Kind: "cell", Cell: { } cell } => [new(cell[0], cell[1])],
+        { Kind: "token", Ref: { } reference } when ObjectToken(reference) is { CarrierFigureId: null } token
+            && StoryVisibility.CanSeeToken(state, token.Id, placement.Seat) => [new(token.X, token.Y)],
+        { Kind: "openedDoor" } origin => opened.Where(id => origin.Ref is null || origin.Ref == id)
+            .SelectMany(id => Doors.FirstOrDefault(door => door.Id == id)?.EdgeIds ?? [id])
+            .SelectMany(CellsAtDoor).Distinct().ToArray(),
+        { Kind: "defeatedGroup", Ref: { } reference } => (previousFigures ?? [])
+            .Where(figure => figure.GroupId == state.Groups.GetValueOrDefault(reference) && IsDeployed(figure)
+                && board.Figures.Any(current => current.Id == figure.Id && current.Defeated))
+            .SelectMany(figure => StoryPlacement.Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).Distinct().ToArray(),
+        _ => []
+    };
+
+    private static Cell[] CellsAtDoor(string id)
+    {
+        var coordinates = id[2..].Split(',');
+        var x = int.Parse(coordinates[0]);
+        var y = int.Parse(coordinates[1]);
+        return [new(x, y), id[0] == 'v' ? new(x - 1, y) : new(x, y - 1)];
+    }
+}

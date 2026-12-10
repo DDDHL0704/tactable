@@ -79,6 +79,13 @@ internal sealed partial class BoardActions
 
         var requested = order.Cells;
         var regionId = order.RegionId;
+        var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
+        if (board.Story is not null && script?.StatusPlacementAnywhere == true)
+        {
+            if (regionId is not null)
+                throw new OperationError("此任务的状态阶段部署请选择空格");
+            return PlaceAnywhere(new(group.Id, placing, reinforce, cost, []), requested);
+        }
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             PlaceStatusFigures(placing, DeploymentCells(regionId), automatic: true);
         else
@@ -92,10 +99,16 @@ internal sealed partial class BoardActions
             PlaceStatusFigures(placing, cells, automatic: false);
         }
 
+        return PayForStatusPlacement(group, placing.Length, reinforce, cost, index);
+    }
+
+    private string PayForStatusPlacement(GroupView group, int count, bool reinforce, long cost, int index)
+    {
+        var threat = board.Trackers[index];
         if (!reinforce)
             UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, 0);
         board.Trackers[index] = ModePreset.WithTrackerValue(threat, threat.Value - cost);
-        return $"{(reinforce ? "增援" : "部署")} {group.Label} ×{placing.Length}，花费 {cost} 威胁，剩余 {board.Trackers[index].Value}";
+        return $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，花费 {cost} 威胁，剩余 {board.Trackers[index].Value}";
     }
 
     private IEnumerable<Cell> DeploymentCells(string? regionId)
@@ -110,13 +123,15 @@ internal sealed partial class BoardActions
         var cells = region?.Cells ?? [];
         if (regionId is null && regions.Length == 0 && stageId == StoryMapStage.Initial)
             cells = scenario.Zones.FirstOrDefault(zone => zone.Seat == "p1")?.Cells ?? [];
-        if (cells.Length == 0)
+        var origins = cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+        if (regionId is null && story is not null)
+            origins.UnionWith(StoryDeploymentCells.FromTokens(board, room.Package, "p1"));
+        if (origins.Count == 0)
             throw new OperationError("没有可用部署区，请指定落点");
 
         // 按数格规则从启用区向外找可落脚的位置。棋子占位只影响落点。
         var geometry = TableGeometry.For(board, room.Package);
-        return geometry.CellsByDistance(cells.Select(cell => new Cell(cell[0], cell[1])))
-            .Select(item => item.Cell);
+        return geometry.CellsByDistance(origins).Select(item => item.Cell);
     }
 
     private static Cell ReadCell(JsonElement value)
@@ -148,12 +163,17 @@ internal sealed partial class BoardActions
             if (selected is not { } target)
                 throw new OperationError("部署区附近放不下全部棋子，请指定落点");
             occupied.UnionWith(Footprint(figure, target));
-            var index = board.Figures.FindIndex(item => item.Id == figure.Id);
-            board.Figures[index] = figure with
-            {
-                X = target.X, Y = target.Y, Defeated = false, Damage = 0, Strain = 0, Conditions = [], Flags = []
-            };
+            WriteStatusPlacement(board, figure, target);
         }
+    }
+
+    private static void WriteStatusPlacement(BoardState target, FigureView figure, Cell cell)
+    {
+        var index = target.Figures.FindIndex(item => item.Id == figure.Id);
+        target.Figures[index] = figure with
+        {
+            X = cell.X, Y = cell.Y, Defeated = false, Damage = 0, Strain = 0, Conditions = [], Flags = []
+        };
     }
 
     private bool CanPlace(FigureView figure, Cell cell, HashSet<Cell> occupied, bool automatic) =>
