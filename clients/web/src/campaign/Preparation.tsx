@@ -6,7 +6,7 @@ import { assetUrl } from "../api/rest";
 import type { CampaignSide, CardDef, ItemCategory, Resource, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { useArm } from "./StoryParts";
-import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation } from "./story";
+import { sideName, type CampaignHero, type CardGrant, type MissionLoadout, type MissionLoadoutView, type OwnedCard, type PreparationDeck, type PreparationState, type ResourceGrant, type Storybook, type StoryPreparation, type WeaponAttachment } from "./story";
 
 export type CardIndex = Map<string, CardDef>;
 export const cardIndex = (cards: CardDef[] | undefined): CardIndex => new Map((cards ?? []).map((c) => [c.id, c]));
@@ -353,6 +353,8 @@ const CATEGORIES: ItemCategory[] = ["armor", "weapon", "equipment"];
 /**
  * 关前整理物品（#245）：英雄方开任务前，把物品在英雄之间转交，选这一关带哪些。
  * 一名英雄一列，列头写各类“已带/上限”，超了标红；每件物品左边勾带不带，右边交给别人（奖励牌不能转交）。
+ * 改装（#274）在自己那一行选装在哪件武器上：只列同一名英雄手里、类型对得上、还有空槽的武器；特性重复由服务器拦。
+ * 武器转交或留下，装在上面的改装跟着拆开或留下。
  * 改动先是草稿，点保存才提交；上限以服务器为准，超了照它的原话提示。不整理也能直接开任务，用现在的持有和全部物品。
  * 父组件按已存方案给 key：方案变了（保存、清除、被买卖作废）草稿就重来。
  */
@@ -370,24 +372,59 @@ export function LoadoutPanel(props: {
     const o = owned.find((x) => x.id === i.ownedCardId);
     return o?.heroId ? [{ ...i, card: o, from: o.heroId }] : [];
   });
+  type Item = (typeof items)[number];
+  const byId = new Map(items.map((i) => [i.ownedCardId, i]));
+  const weaponOf = (i: Item | undefined) => (i ? cards.get(i.card.cardDefId)?.weapon : undefined);
+  const modOf = (i: Item) => cards.get(i.card.cardDefId)?.modification;
+  // 已存的改装：方案里写了就按方案，没写按存档现在的装配（上一关留下来的）。
+  const saved: WeaponAttachment[] =
+    plan?.weaponAttachments ??
+    items.flatMap((i) => (i.card.attachedToOwnedCardId ? [{ modificationOwnedCardId: i.ownedCardId, weaponOwnedCardId: i.card.attachedToOwnedCardId }] : []));
   const initial = () => ({
     to: Object.fromEntries((plan?.transfers ?? []).map((t) => [t.ownedCardId, t.heroId])) as Record<string, string>,
     left: plan?.leftBehindCardIds ?? [],
+    // 改装 → 武器的持有实例，"" 是不装。
+    attach: Object.fromEntries(saved.map((a) => [a.modificationOwnedCardId, a.weaponOwnedCardId])) as Record<string, string>,
   });
   const [draft, setDraft] = useState(initial);
-  const holder = (i: (typeof items)[number]) => draft.to[i.ownedCardId] ?? i.from;
-  const carried = (id: string) => !draft.left.includes(id);
-  // 要提交的方案：只列真换了人的转交。
+  const holder = (i: Item) => draft.to[i.ownedCardId] ?? i.from;
+  // 改装实际装在哪：选的武器还是同一名英雄拿着才算，转交拆开了就当没装。
+  const mountedOn = (i: Item) => {
+    const w = byId.get(draft.attach[i.ownedCardId] ?? "");
+    return w && weaponOf(w) && holder(w) === holder(i) ? w : undefined;
+  };
+  const mods = items.filter((i) => modOf(i));
+  // 武器留下时，装在上面的改装也留在存档里（服务器同样处理）。
+  const withWeapon = (i: Item) => {
+    const w = mountedOn(i);
+    return !w || !draft.left.includes(w.ownedCardId);
+  };
+  const carried = (id: string) => !draft.left.includes(id) && (!byId.get(id) || withWeapon(byId.get(id)!));
+  // 要提交的方案：只列真换了人的转交；改装每次送完整列表。
   const next: MissionLoadout = {
     transfers: items.filter((i) => holder(i) !== i.from).map((i) => ({ ownedCardId: i.ownedCardId, heroId: holder(i) })),
     leftBehindCardIds: draft.left.filter((id) => items.some((i) => i.ownedCardId === id)),
+    weaponAttachments: mods.flatMap((m) => {
+      const w = mountedOn(m);
+      return w ? [{ modificationOwnedCardId: m.ownedCardId, weaponOwnedCardId: w.ownedCardId }] : [];
+    }),
   };
-  const key = (p: MissionLoadout | null) =>
+  const key = (p: MissionLoadout | null, attachments: WeaponAttachment[]) =>
     JSON.stringify([
       (p?.transfers ?? []).map((t) => `${t.ownedCardId}>${t.heroId}`).sort(),
       [...(p?.leftBehindCardIds ?? [])].sort(),
+      attachments.map((a) => `${a.modificationOwnedCardId}>${a.weaponOwnedCardId}`).sort(),
     ]);
-  const dirty = key(next) !== key(plan);
+  const dirty = key(next, next.weaponAttachments ?? []) !== key(plan, saved);
+  const mount = (id: string, weaponId: string) => setDraft((d) => ({ ...d, attach: { ...d.attach, [id]: weaponId } }));
+  // 这件改装能装的武器：同一名英雄手里、类型一样、槽没被别的改装占满（它自己现在装着的那件也算）。
+  const fits = (m: Item) =>
+    items.filter((w) => {
+      const profile = weaponOf(w);
+      if (!profile || holder(w) !== holder(m) || profile.attack.type !== modOf(m)?.weaponType) return false;
+      const used = mods.filter((x) => x !== m && mountedOn(x) === w).length;
+      return used < (profile.modificationSlots ?? 0);
+    });
   const give = (id: string, heroId: string) => setDraft((d) => ({ ...d, to: { ...d.to, [id]: heroId } }));
   const toggle = (id: string) => setDraft((d) => ({ ...d, left: d.left.includes(id) ? d.left.filter((x) => x !== id) : [...d.left, id] }));
   const name = (heroId: string) => {
@@ -424,13 +461,37 @@ export function LoadoutPanel(props: {
                 {mine.map((i) => {
                   const others = heroes.filter((x) => x.id !== h.id);
                   const lock = i.transferable ? undefined : "奖励牌不能转交";
+                  const profile = weaponOf(i);
+                  const slots = profile?.modificationSlots ?? 0;
+                  const mod = modOf(i);
+                  const on = mod ? mountedOn(i) : undefined;
+                  const options = mod ? fits(i) : [];
+                  const follow = !withWeapon(i);
                   return (
                     <li key={i.ownedCardId} className={carried(i.ownedCardId) ? undefined : "left"}>
-                      <label title={carried(i.ownedCardId) ? "这一关带上" : "留在存档里，这一关不上桌"}>
-                        <input type="checkbox" checked={carried(i.ownedCardId)} onChange={() => toggle(i.ownedCardId)} />
+                      <label title={follow ? "装着它的武器留下了，改装也留在存档里" : carried(i.ownedCardId) ? "这一关带上" : "留在存档里，这一关不上桌"}>
+                        <input type="checkbox" checked={carried(i.ownedCardId)} disabled={follow} onChange={() => toggle(i.ownedCardId)} />
                         <span title={cardTip(cards, i.card.cardDefId)}>{cardName(cards, i.card.cardDefId)}</span>
                       </label>
                       {i.itemCategory && <small>{CATEGORY_NAME[i.itemCategory]}</small>}
+                      {slots > 0 && <small>改装 {mods.filter((m) => mountedOn(m) === i).length}/{slots}</small>}
+                      {mod && (
+                        <select
+                          className="ld-mount"
+                          value={on?.ownedCardId ?? ""}
+                          aria-label="装在哪件武器上"
+                          disabled={!on && options.length === 0}
+                          title={!on && options.length === 0 ? `${heroName(h)}手里没有能装的${mod.weaponType === "melee" ? "近战" : "远程"}武器` : undefined}
+                          onChange={(e) => mount(i.ownedCardId, e.target.value)}
+                        >
+                          <option value="">不装</option>
+                          {options.map((w) => (
+                            <option key={w.ownedCardId} value={w.ownedCardId}>
+                              装在{cardName(cards, w.card.cardDefId)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {i.from !== h.id && <small className="ld-from">来自{name(i.from)}</small>}
                       <span className="spacer" />
                       {others.length === 1 ? (

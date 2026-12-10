@@ -34,7 +34,7 @@ import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook 
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
-import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, origName, TOKEN_BACK, tokenName, zhName } from "./labels";
+import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, origName, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
 import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
@@ -134,6 +134,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     });
   // 发起攻击时先选攻击方，再在地图上点目标。
   const [targeting, setTargeting] = useState<string | null>(null);
+  // 选攻击目标时先选的武器（#274，房间里的武器牌实例）。不选就不带，服务器按目标定武器，分不出来时发 attack.weapon 待选。
+  const [weapon, setWeapon] = useState<string | null>(null);
+  useEffect(() => setWeapon(null), [targeting]);
   // 状态条下沿（含展开的待选区），地图按它把要点的格子让出来。
   const [hudBottom, setHudBottom] = useState(0);
   // 状态阶段指挥官方指定落点部署或增援（#106）：在地图上依次点够格子就提交。
@@ -332,7 +335,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setTargeting(null);
     // 自动攻击（B 包）：服务器掷骰、算结果，重掷、涌动、顺劈这些在待选区里选。
     if (view.action && attackerId === view.action.figureId) {
-      void run({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id } });
+      void run({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(weapon ? { weaponCardId: weapon } : {}) });
       return;
     }
     void run({
@@ -445,8 +448,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     f.x === null || f.y === null ? [] : Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
   // 选攻击目标时：服务器给的合法目标（攻击选项的 targetIds）画准星，点别的就当取消。
   // 选互动目标时同样标出服务器给的棋子和标记物（门有自己的门标，不再画准星）；只有正在行动的棋子才有这份目标。
+  const attackOption = targeting && view.action ? option(view, "attack") : undefined;
+  // 有几把武器时：选了哪把只标这把够得着的目标，没选标全部。
+  const weapons = attackOption?.weapons ?? [];
   const pickTargets = targeting && view.action
-    ? (option(view, "attack")?.targetIds ?? [])
+    ? (weapons.find((w) => w.cardId === weapon)?.targetIds ?? attackOption?.targetIds ?? [])
     : interacting && interacting === view.action?.figureId
       ? (option(view, "interact")?.targetIds ?? [])
       : [];
@@ -698,13 +704,30 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {targeting && (
           <div className="targeting" onClick={() => setTargeting(null)}>
             点要攻击的目标
+            {/* 两把以上武器才让先选：一把时服务器直接用它。再点一次选中的就回到不限武器。 */}
+            {view.action && targeting === view.action.figureId && weapons.length > 1 && (
+              <span className="weapon-pick" onClick={(e) => e.stopPropagation()}>
+                {weapons.map((w) => (
+                  <button
+                    key={w.cardId}
+                    className={w.cardId === weapon ? "on" : undefined}
+                    aria-pressed={w.cardId === weapon}
+                    disabled={w.targetIds.length === 0}
+                    title={w.targetIds.length === 0 ? "这件武器够不到任何目标" : undefined}
+                    onClick={() => setWeapon(w.cardId === weapon ? null : w.cardId)}
+                  >
+                    {w.label}
+                  </button>
+                ))}
+              </span>
+            )}
             {view.action && targeting === view.action.figureId && (
               <button
                 className="hud-end"
                 onClick={(e) => {
                   e.stopPropagation();
                   setTargeting(null);
-                  void run({ type: "attack.declare", attackerFigureId: targeting });
+                  void run({ type: "attack.declare", attackerFigureId: targeting, ...(weapon ? { weaponCardId: weapon } : {}) });
                 }}
               >
                 让服务器列出
@@ -2181,15 +2204,15 @@ function TokenInspector(p: {
     : [];
   const [figureId, setFigureId] = useState(() => (mine.find((f) => f.id === acting) ?? mine.find((f) => f.id === p.lastFigure) ?? mine[0])?.id ?? "");
   const back = isTokenBack(token);
-  const color = back ? TOKEN_BACK : (token.color ?? def?.color ?? "#aaa");
+  const look = tokenLook(token, def);
   const name = def && (token.faceUp || back) ? zhName(def) : token.label;
   const remove = (reason?: string) => void p.run({ type: "token.remove", tokenId: token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
   // 打到生命值由玩家确认摧毁（第 12 节），这时把“摧毁”（普通房间是“移除”）标亮。
   const broken = token.health != null && (token.damage ?? 0) >= token.health;
   return (
     <section className="inspector token-inspector">
-      <span className={back ? "token-art back" : "token-art"} style={{ ["--tok" as string]: color }}>
-        {def?.image && (token.faceUp || back) ? <img src={assetUrl(def.image)} alt="" draggable={false} /> : <b>{token.faceUp || back ? name.slice(0, 1) : "?"}</b>}
+      <span className={look.dim ? "token-art back" : "token-art"} style={{ ["--tok" as string]: look.color }}>
+        {look.image ? <img src={assetUrl(look.image)} alt="" draggable={false} /> : <b>{look.known ? name.slice(0, 1) : "?"}</b>}
       </span>
       <div className="inspector-body">
         <header>

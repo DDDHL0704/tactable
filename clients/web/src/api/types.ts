@@ -91,6 +91,8 @@ export type UnitDef = {
   reinforceCost?: number | null;
   /** 独特单位：按 name 认同一角色，全灭后本任务不能再部署。 */
   unique?: boolean | null;
+  /** 只在哪种房间让玩家自己加（#273）；没填两种都行。剧本布置不受它限制。 */
+  mode?: "skirmish" | "campaign" | null;
   notes?: string;
   /** 检定属性：键是属性编号，值是骰子编号列表。 */
   attributes?: Record<string, string[]>;
@@ -113,6 +115,10 @@ export type CardDef = {
   preparation?: CardPreparation | null;
   /** 物品分类（#245）：关前整理按它算每名英雄的携带上限。旧卡省略，照常上桌、不计数。 */
   itemCategory?: ItemCategory | null;
+  /** 战役武器（#274）：攻击类型和骰池、自带的涌动能力、改装槽数（缺省 0）。 */
+  weapon?: { attack: UnitDef["attack"]; surges?: SurgeOption[] | null; modificationSlots?: number | null } | null;
+  /** 改装（#274）：只能装到同类型的武器上，同一件武器上的改装特性不能重复。不计携带上限。 */
+  modification?: { weaponType: "melee" | "ranged"; traits: string[] } | null;
 };
 export type ItemCategory = "armor" | "weapon" | "equipment";
 export type CardPreparation = {
@@ -130,6 +136,8 @@ export type TokenDef = {
   color?: string | null;
   image?: string | null;
   model?: string | null;
+  backImage?: string | null;
+  backColor?: string | null;
   attackable?: Attackable | null;
   /** 公开正面的标记让所在格多一层地形限制（第 6 节）。 */
   terrain?: "~" | "x" | "#" | null;
@@ -240,6 +248,9 @@ export type Token = {
   y: number;
   faceUp: boolean;
   owner: Seat | null;
+  /** 内容包给的背面图和颜色（#272），随可见实例返回；faceUp 为 false 时画这一面，两项都没有画默认背面。 */
+  backImage?: string | null;
+  backColor?: string | null;
   /** 通用补给箱（第 12 节）：启用补给的任务里英雄能领取。objective 是能拾取、携带的任务标记。 */
   kind?: "crate" | "objective";
   /** 任务标记被哪个棋子带着（只在看得见携带者时给）；标记跟着它走。 */
@@ -458,6 +469,8 @@ export type ActionOption = {
   cellOptions?: [number, number][] | null;
   /** 花费移动点项里大型棋子能一步转向的落点（#252），坐标是转向后的左上格。 */
   rotationOptions?: [number, number][] | null;
+  /** 战役英雄攻击项按武器分的合法目标（#274），cardId 是房间里的武器牌实例；targetIds 是各武器的汇总。 */
+  weapons?: { cardId: string; label: string; targetIds: string[] }[] | null;
 };
 /**
  * 待玩家选择（P0b 接入）：所属座位有 id、kind、prompt 和选项，其他座位只有 optionCount。
