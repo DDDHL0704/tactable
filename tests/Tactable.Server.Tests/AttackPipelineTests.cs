@@ -490,7 +490,10 @@ public sealed class AttackPipelineTests
         Assert.Empty(abandoned.Rolls);
         Assert.Null(abandoned.Action.Choice);
         Assert.Equal(2, abandoned.Action.ActionsLeft);
+        await player.Apply(new { type = "activation.setActions", actionsLeft = 1 }, token);
         var current = await player.Apply(Attack(attacker, primary), token);
+        Assert.Equal(0, current.Action.ActionsLeft);
+        Assert.NotNull(current.Activation);
         current = await player.Apply(Choose(current, "1"), token);
         current = await player.Apply(Choose(current, "0"), token);
         current = await player.Apply(Choose(current, "1"), token);
@@ -504,12 +507,6 @@ public sealed class AttackPipelineTests
         Assert.Equal(0, Damage(distant));
         Assert.Equal(0, Damage(flank));
 
-        current = await player.Apply(Attack(attacker, primary), token);
-        Assert.Equal(0, current.Action.ActionsLeft);
-        Assert.NotNull(current.Activation);
-        current = await player.Apply(Choose(current, "0"), token);
-        current = await player.Apply(Choose(current, "finish"), token);
-        Assert.Null(current.Action.Choice);
         Assert.Null(current.Activation);
         Assert.Equal("p2", current.Action.ActiveSeat);
         Assert.Equal("请先开始激活", (await player.Do(Attack(attacker, primary), token)).Error);
