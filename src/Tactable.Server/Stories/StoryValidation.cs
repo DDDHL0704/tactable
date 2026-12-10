@@ -502,7 +502,9 @@ internal static class StoryValidation
             "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
             "figure.adjust" => ValidGroup(action.GroupRef, action.Index)
                 && (action.ConditionsAdd ?? []).All(conditionDefs.Contains) && (action.ConditionsRemove ?? []).All(conditionDefs.Contains),
-            "heroCards.hold" => action.Decks is { Length: > 0 } && action.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)),
+            "heroCards.hold" => (action.Decks is { Length: > 0 } || action.CardDefIds is { Length: > 0 })
+                && (action.Decks is null || action.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)))
+                && (action.CardDefIds is null || action.CardDefIds.All(cards.Contains)),
             "heroCards.release" => true,
             "group.setActivated" => ValidGroup(action.GroupRef, null) && action.Activated is not null,
             "objective.set" => ValidObjective(action.Objective),

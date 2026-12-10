@@ -30,7 +30,7 @@ internal sealed partial class StoryEngine
         "figure.evacuate" => EvacuateFigures(action),
         "figure.replace" => ReplaceFigure(action),
         "group.setOwner" => SetGroupOwner(action),
-        "heroCards.hold" => HoldHeroCards(action.Decks!),
+        "heroCards.hold" => HoldHeroCards(action.Decks, action.CardDefIds),
         "heroCards.release" => ReleaseHeroCards(),
         "group.setActivated" => SetActivated(action.GroupRef!, action.Activated!.Value),
         "objective.set" => SetObjective(action.Objective!),
@@ -40,9 +40,10 @@ internal sealed partial class StoryEngine
         _ => throw new OperationError("未知剧本动作")
     };
 
-    private StoryLog HoldHeroCards(string[] decks)
+    private StoryLog HoldHeroCards(string[]? decks, string[]? cardDefIds)
     {
-        var definitions = room.Package.Cards.Where(definition => decks.Contains(definition.Deck))
+        var definitions = room.Package.Cards.Where(definition =>
+                decks?.Contains(definition.Deck) == true || cardDefIds?.Contains(definition.Id) == true)
             .Select(definition => definition.Id).ToHashSet();
         foreach (var zone in board.Zones.Where(zone => zone.Id.StartsWith("p2-hero-", StringComparison.Ordinal) && !zone.Disabled))
         {
