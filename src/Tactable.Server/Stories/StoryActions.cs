@@ -81,6 +81,7 @@ internal sealed partial class StoryEngine
             throw new OperationError("当前没有剧本部署窗口");
         state.DeploymentWindowOpen = false;
         state.DeploymentWindow = null;
+        batch!.Enqueue(RuleTiming.DeployWindowClosed, "deploy-window-closed");
         return "完成剧本部署";
     }
 
