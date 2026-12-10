@@ -404,7 +404,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
-攻击时点依次为 `attack.declare`、`attack.roll`、`attack.after`。时点数据有 `rollId`、`attackerFigureId`、`target`、`targetCell` 和 `seat`。同一时点按任务、攻击方、防守方处理效果。`attack.declare` 和 `attack.roll` 的效果及待选处理完，流水线才分别进入掷骰和掷骰后结算。攻击待选与攻击后钩子全部结算后才触发 `action.after`。撤销会退回攻击结果及宣告消耗的行动。
+自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、涌动、`defense.resolve`、`attack.resolve`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
+
+每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。涌动待选会列出费用为 `surge` 的当前攻击者效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的涌动预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外的合法候选棋子，最终按攻击结果复核射程。
+
+效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.distance`、`attack.weaponType` 读取本次攻击。主目标受到伤害才结算涌动附带的状态、结构化爆破和顺劈。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 
 ### 攻击汇总规则
 

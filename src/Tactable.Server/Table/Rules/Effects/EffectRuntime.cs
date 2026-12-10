@@ -7,7 +7,7 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed record EffectWindow(
     string? Seat = null, string? FigureId = null, string? CardId = null,
     string? AttackId = null, string? EffectId = null,
-    Dictionary<string, JsonElement>? Values = null, string? DrawEvent = null);
+    Dictionary<string, JsonElement>? Values = null, string? DrawEvent = null, string? PurchasedEffectId = null);
 
 internal sealed record EffectRoute(string StorybookId, string? Next, string[]? Forced);
 
@@ -36,7 +36,7 @@ internal sealed record EffectStat(string FigureId, string Stat, int Delta, strin
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
 internal sealed record EffectChoiceMemory(string EffectId, string Seat, string Key, string Value,
     string Timing, int Round, string? ActivationId, string? AttackId);
-internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments);
+internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments, string? AttackId = null);
 
 internal sealed record EffectRoomState
 {
