@@ -35,7 +35,7 @@ function withEdits(side: CampaignSide, seat: Seat, grants: ResourceGrant[], amou
  * 启用整备的存档：余额行由服务器按奖励记账，弹窗里只读；预填带的发牌、加余额逐项列出，
  * 带 chooseHero 的要提交的人选一位英雄，选齐了才能交。
  */
-export function SettleModal({ campaignId, version: openedAt, preview, seatNames, settled, cards: cardDefs, onSettle, onClose }: {
+export function SettleModal({ campaignId, version: openedAt, preview, seatNames, settled, cards: cardDefs, perCrate, onSettle, onClose }: {
   campaignId: string;
   version?: number;
   /** 房间已经结算（多半是对方先交了）。 */
@@ -44,6 +44,8 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   seatNames?: Record<Seat, string>;
   /** 内容包的卡，奖励里的牌显示名字用。 */
   cards?: CardDef[];
+  /** 每个补给箱给多少信用点（故事书的补给配置），补给箱那项写出箱数用。 */
+  perCrate?: number;
   onSettle: (sides: CampaignSides, notes: string | null, version: number | undefined, recipients: Recipients) => Promise<{ error: string; latest?: Campaign } | null>;
   onClose: () => void;
 }) {
@@ -146,6 +148,7 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
             onPick={(grantId, heroId) => setPicks((p) => ({ ...p, [grantId]: heroId }))}
             amounts={amounts}
             onAmount={(grantId, amount) => setAmounts((a) => ({ ...a, [grantId]: amount }))}
+            perCrate={perCrate}
           />
         )}
         {preview?.notes && preview.notes.length > 0 && (
