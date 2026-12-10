@@ -61,6 +61,11 @@ internal sealed partial class EffectValidation
                     }
                     else
                         args.String("selector", optional: true);
+                    if (operation.Type == "rerollDie" && args.Has("choose"))
+                    {
+                        args.Check("choose", value => String(value) is "optional" or "required");
+                        args.Check("pool", value => String(value) is "attack" or "defense");
+                    }
                     break;
                 case "addSurge":
                     var ability = ReadObject<SurgeDef>(args["ability"], args.Label + "的 ability");

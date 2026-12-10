@@ -37,8 +37,8 @@ internal sealed partial class BoardActions
             }
         }
         board.Attack = CurrentAttack with { TargetStillLegal = legal };
-        ApplyAttackRerolls(rules);
-        OfferReroll(rules);
+        if (!PauseForAttackRerolls(rules, RuleTiming.AttackRoll))
+            OfferReroll(rules);
     }
 
     private void OfferReroll(RuleBatchContext rules)
@@ -185,8 +185,8 @@ internal sealed partial class BoardActions
 
     private void ContinueAfterSurge(RuleBatchContext rules)
     {
-        ApplyAttackRerolls(rules);
-        OfferSurge(rules);
+        if (!PauseForAttackRerolls(rules, RuleTiming.AttackSurgeResolve))
+            OfferSurge(rules);
     }
 
     private void CloseSurges(RuleBatchContext rules, SurgeTally surges)
@@ -198,14 +198,16 @@ internal sealed partial class BoardActions
 
     private void ContinueAfterDefense(RuleBatchContext rules)
     {
-        ApplyAttackRerolls(rules);
+        if (PauseForAttackRerolls(rules, RuleTiming.DefenseResolve))
+            return;
         ApplyAttackResultModifiers(rules);
         EnqueueAttackWindow(rules, RuleTiming.AttackResolve);
     }
 
     private void ContinueAfterAttackResolve(RuleBatchContext rules)
     {
-        ApplyAttackRerolls(rules);
+        if (PauseForAttackRerolls(rules, RuleTiming.AttackResolve))
+            return;
         ApplyAttackResultModifiers(rules);
         var roll = CurrentAttackRoll;
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
