@@ -157,7 +157,7 @@ internal sealed partial class BoardActions
         if (actionsLeft is < 0 or > 2)
             throw new OperationError("剩余行动必须为 0～2");
         board.Activation = activation with { ActionsLeft = actionsLeft };
-        board.ActionState = board.ActionState with { ActionsSpent = false, FinishWhenMovesSpent = false };
+        board.ActionState = board.ActionState with { ActionsSpent = false };
         return $"调整 {figure.Label} 的剩余行动为 {actionsLeft}";
     }
 

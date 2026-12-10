@@ -309,9 +309,9 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定组内可行动的棋子。省略时取第一个可行动棋子。初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
-| `activation.figure` | `figureId` | 换到同组尚未行动的棋子。上一枚记入 `doneFigureIds`，它的未用移动点清零。全组共用 2 个行动 |
+| `activation.figure` | `figureId` | 选择同组尚未激活的棋子。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
 | `activation.setActions` | `actionsLeft` | 手动修正剩余行动，范围 0～2。普通操作由服务器扣减 |
-| `activation.end` | 无 | 用掉本方当前激活组的一个标记，清空当前激活，再按下文规则交棒 |
+| `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒 |
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
 | `action.move` | 无 | 当前棋子花 1 个行动，获得当前速度对应的移动点 |
 | `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |
@@ -480,7 +480,7 @@ type Roll = {
 
 `action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
 
-`actionIndex` 和 `actionsLeft` 分别是这组本次激活已用和剩余的行动数。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是本次激活已支付疲劳换点的次数。无激活时均为 0。旧存档的移动点和换点次数默认 0。
+`actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
 
 无待选时 `choice` 为 null。暂停时 `available` 为空，`activeSeat` 指向选择方。所有连接都收到 `choice.optionCount`。选择方另收到待选的 `id`、类别 `kind`、中文 `prompt` 和 `options[]`，每项有 `id` 和中文 `label`。另一方及旁观者使用 `waitingFor` 显示正在等该座位选择。
 
@@ -496,11 +496,11 @@ type Roll = {
 
 部署组默认有 1 个激活标记，已用 0 个。`activated` 等于 `activationsUsed >= activationTokens`。只有旧布尔值的快照按原标记恢复已用次数。手动改动用完当前组的标记或移除当前组时，清空当前激活。`activation.*` 和组操作都能撤销。
 
-`figureId` 指向正在行动的棋子。`doneFigureIds` 按结束行动的顺序记录棋子。切换时该组剩余行动继续有效。旧快照载入时使用原有剩余行动，并选择组里第一枚可行动的棋子补上缺失的 `figureId`。
+`figureId` 指向正在行动的棋子。`doneFigureIds` 按结束激活的顺序记录棋子。组内逐枚激活，每枚开始时有 2 个行动和 0 移动点。等待选择下一枚时 `figureId` 为 null，从 `action.available` 中 `activation.figure` 的 `targetIds` 取候选。旧快照载入时使用原有剩余行动，并选择组里第一枚可行动的棋子补上缺失的 `figureId`。
 
 每轮激活阶段优先由先手方开始。组须已公开、有可用的激活标记，且至少有一枚在地图上、未击败且未退出任务的棋子。战役英雄须等其他能激活的英雄完成第一次激活，才能使用额外标记。预备组部署后才参与轮转。
 
-两次行动用完后，会自动结束激活。最后一个行动是移动时，可花完已获得的移动点，或提交 `activation.end` 放弃余点。当前棋子被击败、负伤或退出时立即结束。结束钩子完成后优先交给对方。对方无组可激活时由本方继续。双方都用完后进入状态阶段。`activationTurn` 在状态阶段和任务结束后为 null。旧存档没有交棒记录时，从当前先手方找起。
+当前棋子的两次行动结算且移动点用完后，自动结束该棋子的激活。行动用完后，可以继续花已有的移动点，也可以提交 `activation.end` 放弃余点。当前棋子被击败、负伤或退出时立即结束它的激活。结束钩子完成后，如果组内还有可激活的棋子，由本方选下一枚。全组结束后优先交给对方。对方无组可激活时由本方继续。双方都用完后进入状态阶段。`activationTurn` 在状态阶段和任务结束后为 null。旧存档没有交棒记录时，从当前先手方找起。
 
 激活内 `attack.roll`、`token.interact`、`token.claimSupply`、带 `figureId` 的 `door.toggle` 和 `figure.rest` 各花 1 个行动。`attack.apply` 等攻击后续步骤沿用已扣的行动。激活外沿用旧的手动攻击掷骰和剧情标记入口。眩晕禁止攻击和主动离格。
 
