@@ -41,7 +41,7 @@ internal static class ActionEngine
         var figureKey = kind == "attack" ? "attackerFigureId" : "figureId";
         var figure = RequireFigure(rules.Board, rules.Seat, input.OptionalText(figureKey));
         var active = rules.Board.Activation!;
-        if (ActionReason(rules.Board, active, kind) is { } reason)
+        if (ActionReason(rules.Room, rules.Board, active, figure, kind) is { } reason)
             throw new OperationError(reason);
         var blockedReason = kind switch
         {
@@ -64,8 +64,11 @@ internal static class ActionEngine
         if (board.Activation is { } current && current.Id == before.Id)
         {
             board.Activation = current with { ActionsLeft = remaining };
+            var kind = ActionType(operation, input);
+            if (kind == "attack")
+                board.ActionState = board.ActionState with { AttackActionUsed = true };
             var restricted = board.ActionState.RestrictedActions;
-            var index = Array.IndexOf(restricted, ActionType(operation, input));
+            var index = Array.IndexOf(restricted, kind);
             if (index >= 0)
                 board.ActionState = board.ActionState with { RestrictedActions = [.. restricted[..index], .. restricted[(index + 1)..]] };
         }
@@ -88,12 +91,14 @@ internal static class ActionEngine
     internal static int UnrestrictedActions(BoardState board, ActivationView active) =>
         active.ActionsLeft - board.ActionState.RestrictedActions.Length;
 
-    internal static string? ActionReason(BoardState board, ActivationView active, string kind)
+    internal static string? ActionReason(RoomState room, BoardState board, ActivationView active, FigureView figure, string kind)
     {
         if (active.ActionsLeft <= 0)
             return "本次激活的行动已用完";
         if (UnrestrictedActions(board, active) <= 0 && !board.ActionState.RestrictedActions.Contains(kind))
             return "剩余行动不能用于此操作";
+        if (kind == "attack" && board.ActionState.AttackActionUsed && !FigureDamage.IsHero(room, board, figure))
+            return "非英雄每次激活只能花一个行动攻击";
         return null;
     }
 
