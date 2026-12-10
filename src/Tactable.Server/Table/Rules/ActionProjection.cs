@@ -11,15 +11,26 @@ internal static class ActionProjection
         var ended = board.Story?.ResultId is not null || room.CampaignTaskStatus == RoomState.SettledTask;
         var phase = ended ? "ended" : board.Phase;
         var choice = room.PendingBatch?.Choice;
+        var storyWindow = !ended && board.Story?.DeploymentWindowOpen == true;
         var activeSeat = choice?.Seat ?? (ended ? null
-            : phase == BoardState.StatusPhase ? room.Mode == "campaign" ? "p1" : board.Initiative
+            : storyWindow ? "p1" : phase == BoardState.StatusPhase ? room.Mode == "campaign" ? "p1" : board.Initiative
             : activation?.Seat ?? BoardActions.ActivationTurn(board));
         var reason = activeSeat is not null && seat != activeSeat
             ? $"当前轮到{room.Seats[activeSeat].Label}" : null;
         ActionOptionView[] available = [];
         if (choice is null && !ended)
         {
-            if (phase == BoardState.StatusPhase)
+            if (storyWindow)
+            {
+                if (seat == "p1")
+                {
+                    var groups = StatusDeployment.View(room).DeployableGroupIds;
+                    var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
+                    available = [Option("status.deploy", "花费威胁部署", deployReason, groups),
+                        Option("status.deployDone", "完成剧本部署", null)];
+                }
+            }
+            else if (phase == BoardState.StatusPhase)
                 available = [new("statusDone", "statusDone", room.Mode == "campaign" ? "完成部署和增援" : "进入下一回合",
                     reason is null, reason)];
             else if (activation is not null)

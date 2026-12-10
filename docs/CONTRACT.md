@@ -370,7 +370,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `tracker.remove` | `trackerId` | |
 | `initiative.set` | `seat` | |
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
-| `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段仅 p1 可用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
+| `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段和剧本部署窗口内由 p1 使用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
+| `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署 |
 | `status.reinforce` | `groupId, cell?, regionId?` | 战役状态阶段仅 p1 可用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。 |
@@ -506,6 +507,8 @@ type Roll = {
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 
 `action.available` 按座位给出当前操作。禁用项带中文 `reason`，候选 `targetIds` 只包含该座位能看到的实例。 互动项的 `targetIds` 按当前棋子能提交的互动筛选，包含可互动的门和标记物。 入口和部署点标记只用于布置。移动行动项的 `type` 是 `move`，提交 `action.move`。花点移动项的 `type` 是 `figure.move`，`cellOptions` 列出当前移动点能抵达且可停下的格子，坐标为 `[x,y]`。英雄可以显式提交 `action.strainMove`。
+
+剧本部署窗口打开时，p1 从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。另一方和旁观者从 `action.waitingFor` 看到在等 p1。部署费用提出待选时，先按 `action.choice` 处理，完成后返回部署窗口。
 
 `actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
 
@@ -748,6 +751,7 @@ type StoryEventDef = StoryName & {
   hint?: StoryText;
   actions?: StoryAction[];
   choice?: {seat: Seat; options: string[]};
+  maxUses?: number;
 };
 type StoryResultDef = {
   id: string;
@@ -764,6 +768,8 @@ type StoryResultDef = {
 必须当场选择的剧情在自动事件上写 `choice`。事件执行自身动作后，服务器按 `options` 的顺序列出当前时点满足条件的手动事件。至少有一项时暂停本批次。`action.choice` 使用 `kind: "story.event"`，指定座位看到事件名和选项，其他连接看到 `action.waitingFor`。用 `choice.resolve` 提交其中一项，只有选中的事件执行，随后在同一时点续跑。换轮、激活等操作要等待选完成。待选和原批次一起恢复与撤销。
 
 `options` 填同一剧本中的手动事件编号，每项只填一次。选项事件只从 `action.choice` 提交，普通手动事件仍由指挥官方从 `story.pending` 触发。自动触发事件和选项事件均通过本组待选定义调度，`event.run` 只调用其他事件。换图使用原手动换图入口。
+
+选项事件可写正整数 `maxUses`。服务器按任务房间和选项事件编号累计成功选择的次数，用尽的选项从所有待选中消失。全部用尽时直接续跑，只有一项可用时仍由座位确认。填写 `maxUses` 后，省略选项的 `repeat` 时按 `eachMatch` 处理。填写了 `repeat` 时同时遵守该频率。次数随任务保存和撤销。
 
 | 条件 `type` | 字段与判定 |
 |---|---|
@@ -788,6 +794,7 @@ type StoryResultDef = {
 | 动作 `type` | 字段与效果 |
 |---|---|
 | `deploy` | `groupRef, regionId?, cells?`。放入预备组或按配置部署已定义的组。 |
+| `deploy.openWindow` | 无字段。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
 | `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`。移除用 `ref, reason?`。翻面用 `ref`。 |
 | `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
@@ -799,6 +806,8 @@ type StoryResultDef = {
 | `objective.set`、`objective.remove` | 增改用 `objective`，移除用 `objectiveId`。 |
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
 | `mission.end` | `resultId`。按指定结果结束任务。 |
+
+剧本部署窗口允许指挥官方分次为备战区的合法组选择部署区或逐枚指定落点，沿用 `status.deploy` 的落点、费用和威胁校验。可用 `group.create` 或 `plan.apply` 准备本方开放组。窗口期间暂停激活和换轮。开场窗口关闭后才触发首轮开始。轮末窗口关闭后才进入下一轮。关闭即恢复当前阶段的常规操作权限。窗口随房间保存，每次部署及关闭分别可撤销。
 
 事件自带 `story` 时一并揭示。持续规则可以写在剧情或目标里。如果达不到全自动条件，编为 `manual`，可先执行能固定表达的动作，再由玩家按提示处理。摆放和攻击等桌面操作继续使用第 7 节。增援、条件性强制行动和临时修改单位定义可写提示。事件需要解释后再选的选项，由指挥官方确认后只宣读实际选项。
 

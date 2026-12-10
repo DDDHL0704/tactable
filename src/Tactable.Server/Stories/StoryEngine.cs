@@ -75,13 +75,19 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public bool AfterRules()
     {
+        // 部署可分多次提交。关闭窗口后再发首轮开始钩子或进入下一轮。
+        if (state.DeploymentWindowOpen)
+            return false;
+
         if (state.OpeningRulesPending)
         {
             state.OpeningRulesPending = false;
             Check();
-            if (!IsEnded)
+            if (state.DeploymentWindowOpen)
+                state.OpeningRulesPending = true;
+            else if (!IsEnded)
                 batch!.Enqueue(RuleTiming.RoundStart, $"round-start:{board.Round}");
-            return true;
+            return !state.DeploymentWindowOpen;
         }
 
         if (IsEnded)
@@ -442,9 +448,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private HashSet<string> PersistentMatches() => script.Events
         .Where(item => Matches(item.When, null, includeSignals: false)).Select(item => item.Id).ToHashSet();
 
-    private bool CanRun(StoryEventDef item) => !TriggeredThisBatch(item.Id) && !state.Skipped.Contains(item.Id)
-        && (!state.LastTriggered.TryGetValue(item.Id, out var round) || item.Repeat == "eachMatch"
-            || item.Repeat == "perRound" && round != board.Round);
+    private bool CanRun(StoryEventDef item, string defaultRepeat = "once")
+    {
+        var repeat = item.Repeat ?? defaultRepeat;
+        return !TriggeredThisBatch(item.Id) && !state.Skipped.Contains(item.Id)
+            && (!state.LastTriggered.TryGetValue(item.Id, out var round) || repeat == "eachMatch"
+                || repeat == "perRound" && round != board.Round);
+    }
 
     private void RunEvent(StoryEventDef item, JsonElement mapMoves = default, string? timing = null)
     {
@@ -494,6 +504,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         state.ResultId = result.Id;
         state.UsesRewardChoices = batch is not null && !manual;
         state.AdvanceAfterRoundEnd = false;
+        state.DeploymentWindowOpen = false;
         // 先固定结果，让队列跳过普通钩子。预填要等任务清理完成后计算。
         if (batch is null)
             state.Resolution = Resolve(result);
