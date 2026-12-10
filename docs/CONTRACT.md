@@ -793,10 +793,11 @@ type StoryResultDef = {
 
 | 动作 `type` | 字段与效果 |
 |---|---|
-| `deploy` | `groupRef, regionId?, cells?`。放入预备组或按配置部署已定义的组。 |
+| `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.openWindow` | 无字段。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
+| `hero.place` | `unitDefId?, placement`。用 `p2` 选位。省略单位编号时依次为在场或待摆放的英雄选位。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
-| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`。移除用 `ref, reason?`。翻面用 `ref`。 |
+| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。移除用 `ref, reason?`。翻面用 `ref`。 |
 | `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
@@ -808,6 +809,12 @@ type StoryResultDef = {
 | `mission.end` | `resultId`。按指定结果结束任务。 |
 
 剧本部署窗口允许指挥官方分次为备战区的合法组选择部署区或逐枚指定落点，沿用 `status.deploy` 的落点、费用和威胁校验。可用 `group.create` 或 `plan.apply` 准备本方开放组。窗口期间暂停激活和换轮。开场窗口关闭后才触发首轮开始。轮末窗口关闭后才进入下一轮。关闭即恢复当前阶段的常规操作权限。窗口随房间保存，每次部署及关闭分别可撤销。
+
+`placement` 可填 `{seat, regionId?, activeDeployment?, origin?, within?, visibleFromSeat?}`。服务器在当前地图找合法格。格子须可站立且无其他棋子占用，多格棋子底座还须能跨过内部边。区域筛锚格。`activeDeployment: true` 只从该座位当前启用的部署区选锚格，可与 `regionId` 一起使用。省略区域和部署区限制时，在当前整张地图查找。标记物可和别的标记物共格。
+
+距离用数格规则。`origin` 与非负整数 `within` 成对填写。有多个起点时，从任一个起点到达都算。起点可以是 `{kind: "cell", cell: [x,y]}`、`{kind: "token", ref}`、`{kind: "openedDoor", ref?}` 或 `{kind: "defeatedGroup", ref}`。标记物须对选择方可见。开门起点取本批次刚打开的门两侧。击败组起点取本批次击败前的占格。`visibleFromSeat` 要求该座位至少一枚选择方可见的棋子对目标格有视线。
+
+一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
 事件自带 `story` 时一并揭示。持续规则可以写在剧情或目标里。如果达不到全自动条件，编为 `manual`，可先执行能固定表达的动作，再由玩家按提示处理。摆放和攻击等桌面操作继续使用第 7 节。增援、条件性强制行动和临时修改单位定义可写提示。事件需要解释后再选的选项，由指挥官方确认后只宣读实际选项。
 
