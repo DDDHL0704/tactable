@@ -130,7 +130,9 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         {
             if (x is null || y is null)
                 throw new OperationError("移回备战区须填写手动修正理由");
-            var cost = ActionEngine.SpendMovement(room, board, seat, figure, new Cell(x.Value, y.Value), path);
+            var (cost, steps) = ActionEngine.SpendMovement(room, board, seat, figure, new Cell(x.Value, y.Value), path);
+            if (rules?.Story is not null && steps.Count > 0)
+                rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X.Value, figure.Y.Value), steps.ToArray());
             board.Figures[index] = figure with { X = x, Y = y };
             return $"移动 {figure.Label} 到 {destination}，花费 {cost} 点";
         }

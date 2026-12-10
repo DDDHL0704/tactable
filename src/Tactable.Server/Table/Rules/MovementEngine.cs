@@ -25,18 +25,20 @@ internal sealed class MovementEngine
     private readonly Cell? _start;
     private readonly Cell[] _offsets;
     private readonly int _difficultTerrainCost;
+    private readonly Func<string, IReadOnlyList<Cell>, bool>? _ignoreEdge;
 
     public MovementEngine(int width, int height, IReadOnlyList<string> terrain, IEnumerable<MapEdge> edges,
-        Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2)
+        Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2,
+        Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
         _height = height;
         _terrain = terrain.ToArray();
         _difficultTerrainCost = difficultTerrainCost;
+        _ignoreEdge = ignoreEdge;
 
-        // 数格和移动的边与拐角规则相同。把 x 视为阻挡后即可用现有数格算法取一步邻格。
-        _geometry = new(width, height, _terrain.Select(row => row.Replace('x', '#')).ToArray(), edges, [], settings);
+        _geometry = new(width, height, _terrain, edges, [], settings);
 
         var others = figures.Where(figure => figure.Id != mover.Id).ToArray();
         _occupied = others.SelectMany(figure => figure.Cells).ToHashSet();
@@ -68,7 +70,7 @@ internal sealed class MovementEngine
             if (cost != reached[from].Cost)
                 continue;
 
-            foreach (var to in Neighbors(from))
+            foreach (var to in Neighbors(from, Footprint(from)))
             {
                 if (StepCost(from, to) is not { } stepCost)
                     continue;
@@ -167,7 +169,7 @@ internal sealed class MovementEngine
             return null;
         var before = Footprint(from);
         var after = Footprint(to);
-        if (before.Zip(after).Any(pair => !Neighbors(pair.First).Contains(pair.Second))
+        if (before.Zip(after).Any(pair => !Neighbors(pair.First, before).Contains(pair.Second))
             || (_offsets.Length > 1 && !CanOccupy(after)))
             return null;
 
@@ -188,8 +190,8 @@ internal sealed class MovementEngine
         {
             var right = new Cell(cell.X + 1, cell.Y);
             var below = new Cell(cell.X, cell.Y + 1);
-            if ((footprint.Contains(right) && !Neighbors(cell).Contains(right))
-                || (footprint.Contains(below) && !Neighbors(cell).Contains(below)))
+            if ((footprint.Contains(right) && !Neighbors(cell, cells).Contains(right))
+                || (footprint.Contains(below) && !Neighbors(cell, cells).Contains(below)))
                 return false;
         }
 
@@ -199,8 +201,8 @@ internal sealed class MovementEngine
     private char TerrainAt(Cell cell) => cell.X >= 0 && cell.X < _width && cell.Y >= 0 && cell.Y < _height
         && cell.Y < _terrain.Length && cell.X < _terrain[cell.Y].Length ? _terrain[cell.Y][cell.X] : '_';
 
-    private IEnumerable<Cell> Neighbors(Cell cell) => _geometry.CellsByDistance([cell])
-        .Skip(1).TakeWhile(item => item.Distance == 1).Select(item => item.Cell);
+    private IEnumerable<Cell> Neighbors(Cell cell, Cell[] footprint) => _geometry.StepNeighbors(cell,
+        _ignoreEdge is null ? null : id => _ignoreEdge(id, footprint));
 
     private Cell[] Footprint(Cell anchor) =>
         _offsets.Select(offset => new Cell(anchor.X + offset.X, anchor.Y + offset.Y)).ToArray();

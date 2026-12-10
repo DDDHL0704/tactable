@@ -176,6 +176,9 @@ public sealed record AdjacentBlockDef(string Seat, int Block);
 public sealed record TokenDef(string Id, string Name, string? Color, string? Image)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Terrain { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -195,6 +198,9 @@ public sealed record MapDef(
     public MapImageDef[] Images { get; init; } = [];
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TerrainOverride[]? TerrainOverrides { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
 }
 
@@ -204,6 +210,9 @@ public sealed record MapImageDef(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? Opacity = null);
 public sealed record EdgeDef(string Id, string Kind, bool Open)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EdgePassage[]? PassThrough { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AttackableDef? Attackable { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Tactable.Geometry;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
@@ -14,6 +15,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 
 internal sealed record RuleHookKey(string Timing, string EffectId, string TriggerKey);
 
+internal sealed record RegionMovement(string MapId, string FigureId, Cell Start, Cell[] Steps);
+
 internal sealed record RuleBatch(string Id)
 {
     public PendingChoice? Choice { get; set; }
@@ -25,6 +28,8 @@ internal sealed record RuleBatch(string Id)
     public List<EffectOutput> EffectOutputs { get; init; } = [];
     public HashSet<string> PendingDefeats { get; init; } = [];
     public bool RoundEndPending { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RegionMovement? RegionMovement { get; set; }
 
     // 续跑仍在房间锁内从副本执行。处理器报错时保留之前的待选和队列。
     public RuleBatch Copy() => this with

@@ -26,6 +26,12 @@ internal sealed class RuleBatchContext
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> recordedTokenRemovals = [];
 
+    internal RegionMovement? RegionMovement
+    {
+        get => batch.RegionMovement;
+        set => batch.RegionMovement = value;
+    }
+
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
     internal HashSet<string> PendingDefeats => batch.PendingDefeats;
 
