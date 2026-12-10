@@ -15,7 +15,7 @@ internal sealed partial class StoryEngine
         var seat = action.ChooseSeat!;
         var options = board.Figures.Where(figure => IsDeployed(figure) && StoryVisibility.CanSeeFigure(board, figure.Id, seat)
                 && FindCarriedToken(action.Refs!, action.Selector, figure.Id, seat).Token is not null)
-            .Select(figure => new ChoiceOptionView(figure.Id, figure.Label)).ToArray();
+            .Select(figure => new ChoiceOptionView(figure.Id, GroupDisplay.Figure(board, figure))).ToArray();
         if (options.Length == 0)
             return new(action.Type, "当前没有符合条件的携带标记", seat);
         if (options.Length == 1)

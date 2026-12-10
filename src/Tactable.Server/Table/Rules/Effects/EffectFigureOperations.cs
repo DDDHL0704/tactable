@@ -7,7 +7,7 @@ internal sealed partial class EffectExecution
     private FigureView? FigureTarget() => Target(legal: item => item.Figure is not null)?.Figure;
 
     private void LogFigureResult(FigureView figure, string detail, string type = "effect.result") =>
-        rules.Log(type, $"{EffectLabel}，{figure.Label} {detail}",
+        rules.Log(type, $"{EffectLabel}，{GroupDisplay.Figure(Board, figure)} {detail}",
             Stories.StoryVisibility.Intersect(Audience, FigureDamage.Audience(Board, figure.Id)));
 
     private void Damage()

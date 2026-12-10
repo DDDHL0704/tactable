@@ -31,7 +31,7 @@ internal sealed partial class BoardActions
         var index = GroupIndex(input.Text("groupId"));
         var group = board.Groups[index];
         var delta = input.Bool("activated") ? 1 : -1;
-        return UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + delta).ActivationCount;
+        return UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + delta).ActivationCount(board);
     }
 
     private string SetActivationTokens()
@@ -43,7 +43,7 @@ internal sealed partial class BoardActions
         if (tokens is < 1 or > 3)
             throw new OperationError("激活标记必须为 1～3 个");
         var group = UpdateActivations(board, index, tokens, board.Groups[index].ActivationsUsed);
-        return $"设置 {group.Label} 的激活标记为 {tokens} 个，已用 {group.ActivationsUsed} 个";
+        return $"设置 {GroupDisplay.Group(board, group)} 的激活标记为 {tokens} 个，已用 {group.ActivationsUsed} 个";
     }
 
     private string StartActivation()
@@ -84,7 +84,7 @@ internal sealed partial class BoardActions
         {
             ActingGroupId = figure.GroupId == group.Id ? null : figure.GroupId
         }, figure);
-        return StartFigureLog(figure, 1, figures.Length);
+        return StartFigureLog(board, figure, 1, figures.Length);
     }
 
     internal static string ActingGroupId(BoardState board, string groupId) =>
@@ -167,15 +167,15 @@ internal sealed partial class BoardActions
             throw new OperationError("这个棋子已在本次激活中行动");
         var figure = Find(figures, figureId, item => item.Id, "组内可激活棋子");
         board.ActionState = board.ActionState with { NextFigureId = figure.Id };
-        return $"选择{figure.Label}作为下一枚激活棋子";
+        return $"选择{GroupDisplay.Figure(board, figure)}作为下一枚激活棋子";
     }
 
     internal static IEnumerable<FigureView> RemainingActivationFigures(BoardState board, ActivationView active) =>
         ActiveGroupFigures(board, active)
             .Where(figure => figure.Id != active.FigureId && !active.DoneFigureIds.Contains(figure.Id));
 
-    internal static string StartFigureLog(FigureView figure, int index, int total) =>
-        $"{figure.Label} 开始行动（本组第 {index}/{total} 个）";
+    internal static string StartFigureLog(BoardState board, FigureView figure, int index, int total) =>
+        $"{GroupDisplay.Figure(board, figure)} 开始行动（本组第 {index}/{total} 个）";
 
     private ActivationView CurrentActivation()
     {
@@ -195,7 +195,7 @@ internal sealed partial class BoardActions
             throw new OperationError("剩余行动必须为 0～2");
         board.Activation = activation with { ActionsLeft = actionsLeft };
         board.ActionState = board.ActionState with { ActionsSpent = false };
-        return $"调整 {figure.Label} 的剩余行动为 {actionsLeft}";
+        return $"调整 {GroupDisplay.Figure(board, figure)} 的剩余行动为 {actionsLeft}";
     }
 
     private string EndActivation()
@@ -204,6 +204,6 @@ internal sealed partial class BoardActions
         if (active.FigureId is null)
             throw new OperationError("请先选择下一枚激活棋子");
         var group = board.Groups[GroupIndex(active.GroupId)];
-        return RemainingActivationFigures(board, active).Any() ? "结束当前棋子的激活" : $"结束激活，{group.Label}";
+        return RemainingActivationFigures(board, active).Any() ? "结束当前棋子的激活" : $"结束激活，{GroupDisplay.Group(board, group)}";
     }
 }

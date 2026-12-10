@@ -214,7 +214,7 @@ internal static class ActionEngine
                 var startedFigure = StartFigure(board, waiting, nextFigure);
                 EnqueueActivation(rules, RuleTiming.ActivationStart, startedFigure);
                 var done = startedFigure.DoneFigureIds.Length;
-                rules.Log("activation.figure", BoardActions.StartFigureLog(nextFigure, done + 1, done + remainingFigures.Length));
+                rules.Log("activation.figure", BoardActions.StartFigureLog(board, nextFigure, done + 1, done + remainingFigures.Length));
                 previous = startedFigure;
                 continue;
             }
@@ -269,7 +269,7 @@ internal static class ActionEngine
         board.ActionState = new() { EndingSeat = active.Seat };
         if (active.FigureId is not null)
             EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
-        var count = index < 0 ? null : board.Groups[index].ActivationCount;
+        var count = index < 0 ? null : board.Groups[index].ActivationCount(board);
         rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
         EnqueueActivation(rules, RuleTiming.ActivationGroupEnd, active with { FigureId = null });
     }

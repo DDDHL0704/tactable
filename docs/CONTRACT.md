@@ -194,7 +194,7 @@ type EffectDef = {
   duration?: { type: string; amount?: number };
   limits?: { perRound?: number; perActivation?: number; perTask?: number; once?: boolean };
   visibility?: "owner" | "all" | "p1" | "p2";
-  text?: string; textZh?: string; log?: string; logZh?: string;
+  name?: string; nameZh?: string; text?: string; textZh?: string; log?: string; logZh?: string;
   hint?: { text: string; textZh?: string };
   fallback?: "choice" | "manual"; fallbackReason?: string;
 };
@@ -214,7 +214,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 把 `effects` 写在 `package.json` 顶层。每条用 `source.kind` 和 `source.ref` 指向包内的定义。单位和卡牌用 `unit` 和 `card`，`ref` 写定义编号。同一来源的效果按数组顺序编号，错误会带来源和条数。效果编号全包唯一。
 
-`fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。效果执行成功后记中文日志，带控制座位和来源名，说明优先使用 `logZh`。费用、攻击数值修正、计数和棋子状态变化按实际结算追加明细，沿用来源、对象和计数器的可见范围。有时点的人工效果触发后写入「需手动处理」日志，并向控制座位发提醒。提醒不会暂停批次。
+`fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。效果执行成功后记中文日志，带发动者和能力名，说明优先使用 `logZh`。能力名优先读 `nameZh`，其次读 `name`。旧效果可沿用 `textZh` 或 `text` 里唯一的「能力名：说明」标题。取不到标题时，单位效果用效果编号，其余效果用来源名。同批费用和数值明细也用这个名称。费用、攻击数值修正、计数和棋子状态变化按实际结算追加明细，沿用来源、对象和计数器的可见范围。有时点的人工效果触发后写入「需手动处理」日志，并向控制座位发提醒。提醒不会暂停批次。
 
 - 单位效果可用 `source.face` 指定健康面或负伤面。一般省略时两面都可用。旧版人工效果的 `draft-序号-单位编号` 和 `draft-序号-单位编号-wounded` 仍按各自的面处理。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
@@ -497,9 +497,9 @@ type TableView = {
   pendingDefeat?: { figureId: string };
   statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1，按默认落点列可提交的组
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
-  groups: { id: string; owner: Seat; unitDefId: string; label: string; activated: boolean;
+  groups: { id: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number }[];
-  figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string;
+  figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
              x: number | null; y: number | null; w: number; h: number;
              health?: number; damage: number; strain: number; conditions: string[];
              flags: Record<string, boolean>; defeated: boolean; evacuated?: true; evacuatedRound?: number }[];
@@ -538,7 +538,7 @@ type ActionOption = {
 };
 type ChoiceView = {
   optionCount: number; id?: string; kind?: string; prompt?: string;
-  options?: { id: string; label: string; cell?: { x: number; y: number } }[];
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number;
                 selectedCells: { x: number; y: number }[] };
 };
@@ -557,6 +557,8 @@ type Roll = {
 };
 ```
 
+涌动待选的 `options[].label` 只写花费和效果。`options[].preview` 可选，按当前骰面和修正估算选中这一项后的命中、伤害和涌动收支。购买后执行的内容效果以最终日志为准。「结束花费」没有估算。旧房间可能保留先前生成的待选文字。
+
 `Roll.attackDetails` 是自动攻击的中文结算明细，跟随该掷骰记录的可见范围。关掉涌动选择后，涌动明细沿用花费时的骰面和修正。攻击完成后，最后一行是主目标实际受到的伤害。旧记录可以没有该字段。房间日志同时保留初掷和重掷的骰面效果以及最终明细。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
@@ -567,7 +569,7 @@ type Roll = {
 
 `figure.move` 允许巨型棋子停入失去行动能力的非巨型棋子占格。按可通行路线的最少步数找空位，先推友方再推其他棋子。一个落点直接使用。并列时，该棋子控制方通过 `choice.kind = "figure.massivePush"` 选 `choice.options[].cell`。中立棋子由移动方选。选完统一搬动，撤销一次恢复原位置和移动点。没有可用落点时拒绝移动。推离发生后，移动方棋子的本次激活不能再移动。
 
-开始激活项的 `targetLabels` 按组编号给出按钮名称。同一方可见的同名组按桌面组顺序编号，已激活的组也保留在编号顺序里。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
+开始激活项的 `targetLabels` 按组编号给出按钮名称。部署组和棋子的 `displayLabel` 在名称需要带组号时给出，否则用 `label`。同一方的公开同名组按桌面组顺序编号，已激活的组也在编号顺序里。未公开组在指挥官方视图排在公开组之后。激活、插入行动及棋子待选提示沿用同一编号。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
 
 剧本部署窗口打开时，p1 从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。另一方和旁观者从 `action.waitingFor` 看到在等 p1。部署费用提出待选时，先按 `action.choice` 处理，完成后返回部署窗口。
 

@@ -90,14 +90,14 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
         using var http = app.CreateClient();
         var package = (await StoryDataTests.StoryPackage(http)).Deserialize<PackageDef>(JsonSerializerOptions.Web)!;
         var visible = new GroupView("visible", "p1", "p1-unit-1", "巡逻队", false, ["visible-figure"]);
-        var hidden = new GroupView("hidden", "p1", "p1-unit-1", "暗哨", false, ["hidden-figure"]);
+        var hidden = new GroupView("hidden", "p1", "p1-unit-1", visible.Label, false, ["hidden-figure"]);
         var board = new BoardState(package.Maps[0], 1, "p1")
         {
             Story = new("depot", "crate-run", 1)
             {
                 UnrevealedReserveGroups = { [hidden.Id] = hidden.FigureIds }
             },
-            Groups = [visible, hidden],
+            Groups = [hidden, visible],
             Figures =
             [
                 new(visible.FigureIds[0], visible.Id, "p1", visible.UnitDefId, visible.Label, 1, 1, 1, 1, 0, 0, [], [], false),
@@ -109,7 +109,10 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
         var room = new RoomState("room", "code", "货运站", "campaign", package, "supplies", DateTimeOffset.UtcNow,
             new() { ["p1"] = new("守卫", officer), ["p2"] = new("运输队", hero) }, board);
 
-        var own = room.View(officer, []).Action;
+        var ownView = room.View(officer, []);
+        Assert.Null(ownView.Groups.Single(group => group.Id == visible.Id).DisplayLabel);
+        Assert.Equal($"{hidden.Label}（第 2 组）", ownView.Groups.Single(group => group.Id == hidden.Id).DisplayLabel);
+        var own = ownView.Action;
         Assert.Equal("p1", own.ActiveSeat);
         Assert.Null(own.WaitingFor);
         var ownStart = Assert.Single(own.Available);
@@ -117,7 +120,10 @@ public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<Tactabl
         Assert.True(ownStart.Enabled);
         Assert.Equal(new[] { visible.Id }, ownStart.TargetIds);
 
-        var other = room.View(hero, []).Action;
+        var otherView = room.View(hero, []);
+        Assert.Null(Assert.Single(otherView.Groups).DisplayLabel);
+        Assert.Null(Assert.Single(otherView.Figures).DisplayLabel);
+        var other = otherView.Action;
         Assert.Equal("p1", other.ActiveSeat);
         Assert.Equal("p1", other.WaitingFor);
         var otherStart = Assert.Single(other.Available);

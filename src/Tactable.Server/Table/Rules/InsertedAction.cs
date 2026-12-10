@@ -30,7 +30,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (options.Count == 0)
             return;
         options.Add(new(Pass, "跳过"));
-        rules.Ask(figure.Owner, HandlerId, $"{figure.Label}可以插入行动", options.ToArray(),
+        rules.Ask(figure.Owner, HandlerId, $"{GroupDisplay.Figure(rules.Board, figure)}可以插入行动", options.ToArray(),
             HandlerId, JsonSerializer.SerializeToElement(this, Database.Json));
     }
 
@@ -60,7 +60,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with { X = move.Cell.X, Y = move.Cell.Y };
         rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), move.Path.ToArray());
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
-        rules.Log(HandlerId, $"移动 {figure.Label} 到 {CellLabel.For(move.Cell.X, move.Cell.Y)}", audience);
+        rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(move.Cell.X, move.Cell.Y)}", audience);
         rules.Enqueue(RuleTiming.AfterAction, triggerKey, trigger);
     }
 

@@ -181,11 +181,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         get
         {
-            var actor = Board.Figures.Find(figure => figure.Id == Source.FigureId)?.Label
-                ?? rules.Room.Seats.GetValueOrDefault(Seat)?.Label;
-            var label = Definition.Source.Kind == "condition"
-                ? FigureConditionHooks.ConditionName(rules.Room.Package, Definition.Source.Ref) : Source.Label;
-            return actor == label ? $"「{label}」" : $"{actor} 的「{label}」";
+            var figure = Board.Figures.Find(figure => figure.Id == Source.FigureId);
+            var actor = figure is null ? rules.Room.Seats.GetValueOrDefault(Seat)?.Label : GroupDisplay.Figure(Board, figure);
+            var label = Source.AbilityName ?? (Definition.Source.Kind switch
+            {
+                "condition" => FigureConditionHooks.ConditionName(rules.Room.Package, Definition.Source.Ref),
+                "unit" => $"效果 {Definition.Id}",
+                _ => Source.Label
+            });
+            return actor is null || actor == label ? $"「{label}」" : $"「{actor}」的「{label}」";
         }
     }
 
@@ -221,8 +225,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return;
         if (Definition.Limits is not null)
             Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
-        var description = string.IsNullOrWhiteSpace(Definition.LogZh) ? $"{EffectLabel} 生效。" :
-            $"{EffectLabel} 生效，{Definition.LogZh.Trim().TrimEnd('。', '.')}。";
+        var description = string.IsNullOrWhiteSpace(Definition.LogZh) ? $"{EffectLabel}生效。" :
+            $"{EffectLabel}生效，{Definition.LogZh.Trim().TrimEnd('。', '.')}。";
         rules.Log("effect.execute", description + string.Join("", state.Details), Audience);
         // 本效果先重掷，再让下一效果判断剩余骰子并询问费用。
         if (state.Trigger.Timing == RuleTiming.AttackRoll)

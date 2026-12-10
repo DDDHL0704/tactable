@@ -37,6 +37,9 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? AttachedTokenCount { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DisplayLabel { get; init; }
+
     public int ActivationTokens { get; init; } = 1;
 
     // 较早的房间快照只存了布尔值。
@@ -45,7 +48,8 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     internal GroupView WithActivations(int tokens, int used) =>
         this with { ActivationTokens = tokens, ActivationsUsed = used, Activated = used >= tokens };
 
-    internal string ActivationCount => $"{Label} 激活 {ActivationsUsed}/{ActivationTokens}";
+    internal string ActivationCount(BoardState board) =>
+        $"{GroupDisplay.Group(board, this)} 激活 {ActivationsUsed}/{ActivationTokens}";
 }
 
 public sealed record ActivationView(string GroupId, string Seat, string? FigureId, int ActionsLeft, string[] DoneFigureIds)
@@ -82,6 +86,9 @@ public sealed record ChoiceOptionView(string Id, string Label)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Cell? Cell { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Preview { get; init; }
 }
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
@@ -89,6 +96,9 @@ public sealed record FigureView(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Health { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DisplayLabel { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int EffectHealthDelta { get; init; }

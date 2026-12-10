@@ -53,7 +53,7 @@ internal sealed partial class BoardActions
             var redirect = AttackScenario!.AttackRedirects!.Last(rule => rule.UnitDefId == original.UnitDefId);
             position = state.Candidates.SelectMany(candidate => candidate.Positions).ElementAt(ChoiceIndex(option));
             var replacement = FigureDamage.ChangeStrain(rules, position.Target.Id, StrainMode.Suffer, redirect.Strain);
-            rules.Log(RuleTiming.AttackDeclare, $"{replacement.Label} 承受 {redirect.Strain} 点疲劳并替代攻击目标",
+            rules.Log(RuleTiming.AttackDeclare, $"{GroupDisplay.Figure(board, replacement)} 承受 {redirect.Strain} 点疲劳并替代攻击目标",
                 AttackAudience(state.AttackerId, position.Target));
         }
 

@@ -140,6 +140,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (reason is not null && string.IsNullOrWhiteSpace(reason))
             throw new OperationError("手动修正须填写理由");
         var destination = x is { } left && y is { } top ? CellLabel.For(left, top) : "备战区";
+        var label = GroupDisplay.Figure(board, figure);
         var path = input.Property("path");
         if (reason is null && figure.X is not null && figure.Y is not null)
         {
@@ -148,7 +149,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             var (cost, steps, footprints) = ActionEngine.SpendMovement(room, board, seat, figure, new Cell(x.Value, y.Value), path);
             var end = footprints?[^1] ?? (MovementFootprint.Of(figure) with { Cell = new(x.Value, y.Value) });
             if (StartMassivePush(figure, end, steps, footprints, cost))
-                return $"{figure.Label} 移动到 {destination}，花费 {cost} 点并推离棋子";
+                return $"{label} 移动到 {destination}，花费 {cost} 点并推离棋子";
             if (rules?.Story is not null && steps.Count > 0)
                 rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X.Value, figure.Y.Value), steps.ToArray())
                 {
@@ -156,13 +157,13 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                     Footprints = footprints
                 };
             board.Figures[index] = figure with { X = x, Y = y, W = end.W, H = end.H };
-            return $"移动 {figure.Label} 到 {destination}，花费 {cost} 点";
+            return $"移动 {label} 到 {destination}，花费 {cost} 点";
         }
 
         if (reason is null && (figure.Defeated || board.Activation is not null))
             throw new OperationError("此摆放须填写手动修正理由");
         board.Figures[index] = figure with { X = x, Y = y };
-        return reason is null ? $"移动 {figure.Label} 到{destination}" : $"手动修正 {figure.Label} 到 {destination}，理由：{reason}";
+        return reason is null ? $"移动 {label} 到{destination}" : $"手动修正 {label} 到 {destination}，理由：{reason}";
     }
 
     private string AdjustFigure()

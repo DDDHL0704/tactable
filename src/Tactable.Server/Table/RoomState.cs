@@ -104,6 +104,11 @@ internal sealed record RoomState(
             groups = groups.Select(group => counts.Contains(group.Id)
                 ? group with { AttachedTokenCount = counts[group.Id].Count() } : group).ToArray();
         }
+        groups = groups.Select(group =>
+        {
+            var display = GroupDisplay.Group(Board, group);
+            return display == group.Label ? group : group with { DisplayLabel = display };
+        }).ToArray();
         var visibleFigureIds = figures.Select(figure => figure.Id).ToHashSet();
         var projectedTokens = tokens.Select(token => token with
         {
@@ -119,11 +124,16 @@ internal sealed record RoomState(
         var action = ActionProjection.Create(this, seat);
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && BoardActions.CanConfirmDefeat(figure, Package));
-        var projectedFigures = figures.Select(figure => figure with
+        var projectedFigures = figures.Select(figure =>
         {
-            EffectHealthDelta = 0,
-            EffectHealthInherited = false,
-            Evacuated = Board.Story?.EvacuatedFigures.Contains(figure.Id) == true
+            var display = GroupDisplay.Figure(Board, figure);
+            return figure with
+            {
+                DisplayLabel = display == figure.Label ? null : display,
+                EffectHealthDelta = 0,
+                EffectHealthInherited = false,
+                Evacuated = Board.Story?.EvacuatedFigures.Contains(figure.Id) == true
+            };
         }).ToArray();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,
             seat, SeatViews(connected), DoorObjects.MapView(Board, DoorObjects.Groups(this, Board)), groups, projectedFigures, projectedTokens,
