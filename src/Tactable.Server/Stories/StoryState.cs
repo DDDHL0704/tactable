@@ -20,6 +20,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public HashSet<string> InsertOnlyGroups { get; init; } = [];
     public Dictionary<string, string> ActivationReplacements { get; init; } = [];
     public Dictionary<string, StoryToken> Tokens { get; init; } = [];
+    public Dictionary<string, string> TokenGroupAttachments { get; init; } = [];
     public HashSet<string> HeldHeroCards { get; init; } = [];
     public HashSet<string> ActiveRegions { get; init; } = [];
     public HashSet<string> OpenedDoors { get; init; } = [];

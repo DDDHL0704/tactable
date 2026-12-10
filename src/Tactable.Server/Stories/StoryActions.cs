@@ -21,6 +21,8 @@ internal sealed partial class StoryEngine
         "token.reveal" => RevealTokenFace(action.Ref),
         "token.carry" => CarryToken(action),
         "token.consume" => ConsumeToken(action),
+        "token.attachToGroup" => AttachTokenToGroup(action),
+        "token.settleGroup" => SettleGroupTokens(action),
         "door.set" => SetDoor(action.DoorId!, action.State!),
         "door.restore" => RestoreDoors(action),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
@@ -183,7 +185,8 @@ internal sealed partial class StoryEngine
     {
         if (script.MapStages is { Length: > 0 } && !PackageValidation.IsPlayableCell(board.Map, x, y))
             throw new OperationError("标记物坐标不在当前地图内");
-        if (reference is not null && board.Tokens.Any(token => state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference))
+        if (reference is not null && (ObjectToken(reference) is not null
+            || state.TokenGroupAttachments.Keys.Any(id => state.Tokens[id].Ref == reference)))
             throw new OperationError("标记物已在桌上");
         var definition = room.Package.Tokens.Single(token => token.Id == defId);
         var id = RoomState.NewId();

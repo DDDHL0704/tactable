@@ -96,6 +96,13 @@ internal sealed record RoomState(
             ? Board.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : Board.Groups;
         IReadOnlyList<FigureView> figures = hasUnrevealedReserves
             ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
+        if (Board.Story is { TokenGroupAttachments.Count: > 0 } story)
+        {
+            var counts = story.TokenGroupAttachments.Where(item => StoryVisibility.CanSeeToken(story, item.Key, seat))
+                .ToLookup(item => item.Value);
+            groups = groups.Select(group => counts.Contains(group.Id)
+                ? group with { AttachedTokenCount = counts[group.Id].Count() } : group).ToArray();
+        }
         var visibleFigureIds = figures.Select(figure => figure.Id).ToHashSet();
         var projectedTokens = tokens.Select(token => token with
         {

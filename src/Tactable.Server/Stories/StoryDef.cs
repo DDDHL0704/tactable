@@ -173,6 +173,8 @@ public sealed record StoryCondition(string Type)
     public string? Reason { get; init; }
     public string? Seat { get; init; }
     public int? MinCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GroupRef { get; init; }
     public FigureSelector? Selector { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryInteractionNearby? Nearby { get; init; }
