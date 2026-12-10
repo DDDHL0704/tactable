@@ -294,6 +294,7 @@ public sealed class CampaignSideDeckTests
             random.Add(SideCard($"gray-{i}"));
 
         AddMission("agenda-side");
+        sideIds.RemoveAt(sideIds.Count - 1);
         cards.Add(JsonNode.Parse("""
             {"id":"side-agenda","name":"补给调令","deck":"议程","cost":1,"side":"p1",
              "preparation":{"agendaKind":"sideMission","missionId":"agenda-side"}}

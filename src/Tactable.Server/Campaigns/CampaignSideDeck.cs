@@ -52,7 +52,9 @@ internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[]
         if (!first && !completedSide)
             return prep;
 
-        var drawn = deck.Undrawn.Take(first ? config.DrawAfterFirst : config.DrawAfterSide).ToArray();
+        var drawCount = first ? config.DrawAfterFirst
+            : story.AgendaCardForMission(task.MissionId!) is null ? config.DrawAfterSide : 0;
+        var drawn = deck.Undrawn.Take(drawCount).ToArray();
         foreach (var card in drawn)
         {
             var definition = story.Package.Cards.Single(item => item.Id == card.CardDefId);

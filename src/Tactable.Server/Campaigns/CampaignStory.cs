@@ -32,9 +32,6 @@ internal sealed record CampaignStory(
     [JsonIgnore]
     public StoryStep? Step => Book.Flow!.Steps.FirstOrDefault(step => step.Id == StepId);
     [JsonIgnore]
-    public bool HasPriorityForcedMissions => Forced.Length > 0
-        && (DeferredPreparation is not null || Forced.Any(mission => mission.AgendaCardId is null));
-    [JsonIgnore]
     public bool Finished => StepId is null && Forced.Length == 0;
     [JsonIgnore]
     public bool CanRegisterSideChoices => Forced.Length == 0 && Step is { Kind: "choice" } choice && IsSideChoice(choice);
@@ -45,9 +42,8 @@ internal sealed record CampaignStory(
 
     public string? SeatOf(Guid? player) => player is null ? null : Players.FirstOrDefault(pair => pair.Value == player).Key;
 
-    public bool IsAgendaSide(string? missionId) => Forced.Length == 0 && Step is { } step
-        && step.MissionId != missionId && step.MissionIds?.Contains(missionId) != true
-        && AgendaSides.Any(task => task.MissionId == missionId);
+    public bool IsAgendaSide(string? missionId) => Forced.Length == 0 && Step is { Kind: "choice" } step
+        && IsSideChoice(step) && AgendaSides.Any(task => task.MissionId == missionId);
 
     public string? AgendaCardForMission(string missionId) =>
         Forced.FirstOrDefault(mission => mission.MissionId == missionId)?.AgendaCardId
@@ -62,15 +58,6 @@ internal sealed record CampaignStory(
     internal bool UsesDeckAtSideChoice => Book.Preparation?.SideDeck is not null
         && Step is { Kind: "choice" } choice && IsSideChoice(choice);
 
-    private string[] ExtraAgendaSideIds() => UsesDeckAtSideChoice ? []
-        : AgendaSides.Select(task => task.MissionId).Where(IsAgendaSide).ToArray();
-
-    public (string[] Next, string? ChooseBy) Available(CampaignTask[] tasks, CampaignSideDeck? deck)
-    {
-        var (next, chooser) = FlowAvailable(tasks, deck);
-        return ([.. next, .. ExtraAgendaSideIds()], chooser);
-    }
-
     public (string[] Next, string? ChooseBy) FlowAvailable(CampaignTask[] tasks, CampaignSideDeck? deck = null)
     {
         if (Forced.FirstOrDefault() is { } forced)
@@ -83,14 +70,10 @@ internal sealed record CampaignStory(
             return (choice.MissionIds!, choice.ChooseBy);
 
         var settled = tasks.Where(task => task.Status == "settled").Select(task => task.MissionId).ToHashSet();
-        if (UsesDeckAtSideChoice)
-        {
-            var eligible = (deck?.Revealed.Select(card => card.MissionId) ?? [])
-                .Concat(AgendaSides.Select(task => task.MissionId)).ToHashSet();
-            return (choice.MissionIds!.Where(id => !settled.Contains(id) && eligible.Contains(id)).ToArray(), "p2");
-        }
-        return (choice.MissionIds!.Where(id => !settled.Contains(id) && (SideChoices is null || SideChoices.Contains(id))).ToArray(),
-            choice.ChooseBy);
+        var revealed = UsesDeckAtSideChoice ? (deck?.Revealed ?? []).Select(card => card.MissionId).ToHashSet() : null;
+        var ordinary = choice.MissionIds!.Where(id => revealed?.Contains(id) ?? (SideChoices is null || SideChoices.Contains(id)));
+        var agenda = AgendaSides.Select(task => task.MissionId);
+        return (ordinary.Union(agenda).Where(id => !settled.Contains(id)).ToArray(), UsesDeckAtSideChoice ? "p2" : choice.ChooseBy);
     }
 
     public CampaignBranch? PendingBranch(Campaign campaign)
@@ -103,9 +86,7 @@ internal sealed record CampaignStory(
         if (seat is null)
             return null;
 
-        // 额外的议程支线只能由英雄方开房。
-        var ids = seat == "p2" ? next.Concat(ExtraAgendaSideIds()) : next;
-        var options = ids.Select(id =>
+        var options = next.Where(id => seat == "p2" || !IsAgendaSide(id)).Select(id =>
         {
             var mission = Book.Missions.Single(mission => mission.Id == id);
             var scenario = Package.Scenarios.Single(scenario => scenario.Id == mission.ScenarioId);
@@ -191,10 +172,9 @@ internal sealed record CampaignStoryView(
     {
         if (campaign.Story is not { } story || story.SeatOf(player) is not { } seat)
             return null;
-        var (next, chooseBy) = story.Available(campaign.Tasks, campaign.Preparation?.SideDeck);
+        var (next, chooseBy) = story.FlowAvailable(campaign.Tasks, campaign.Preparation?.SideDeck);
         var agendaIds = story.ActiveMissionId is null
-            ? story.AgendaSides.Select(task => task.MissionId).Intersect(next).Where(id =>
-                story.UsesDeckAtSideChoice || story.IsAgendaSide(id)).ToArray()
+            ? next.Where(story.IsAgendaSide).ToArray()
             : [];
         var branch = story.PendingBranch(campaign);
         var lastRoute = story.Finished && (story.Epilogue is null || story.CampaignWinner is null)
