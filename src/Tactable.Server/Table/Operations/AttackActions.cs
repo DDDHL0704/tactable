@@ -15,6 +15,9 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
 {
     public AttackPosition? Position { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
+    public ScenarioAttackOverride? AttackOverride { get; init; }
+    public bool Redirected { get; init; }
+    public string[] ChosenDice { get; init; } = [];
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
     public int Rerolls { get; init; }
@@ -46,7 +49,7 @@ internal sealed partial class BoardActions
         hooks.Register(RuleTiming.AttackBeforeDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.declare",
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackDeclaration(rules));
         hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.prepare",
-            (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackWindow(rules, RuleTiming.AttackDicePool));
+            (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareAttackDice(rules));
         hooks.Register(RuleTiming.AttackDicePool, RuleHookScope.AfterSides, 0, "attack.pipeline.roll",
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
@@ -69,6 +72,10 @@ internal sealed partial class BoardActions
             var actions = ResumeAttack(rules);
             actions.SelectPosition(rules, actions.CurrentAttack.Candidates.Single().Positions[ChoiceIndex(option)]);
         });
+        hooks.RegisterChoice(AttackRedirectChoice, (rules, option, _) =>
+            ResumeAttack(rules).ResolveAttackRedirect(rules, option));
+        hooks.RegisterChoice(AttackDiceChoiceKind, (rules, option, _) =>
+            ResumeAttack(rules).ChooseAttackDie(rules, option));
         hooks.RegisterChoice(RerollChoice, (rules, option, _) => ResumeAttack(rules).ResolveReroll(rules, option));
         hooks.RegisterChoice(SurgeChoice, (rules, option, _) => ResumeAttack(rules).ResolveSurge(rules, option));
         hooks.RegisterChoice(CleaveChoice, (rules, option, _) => ResumeAttack(rules).ResolveCleave(rules, option));
@@ -98,7 +105,8 @@ internal sealed partial class BoardActions
 
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target)
     {
-        var attack = AttackFace(attacker).Attack;
+        var profile = ScenarioAttack(attacker);
+        var attack = profile?.Attack ?? AttackFace(attacker).Attack;
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var candidates = target is null
             ? AvailableAttackTargets(geometry, attacker, attack).Where(candidate => candidate.Positions.Length > 0).ToArray()
@@ -106,7 +114,7 @@ internal sealed partial class BoardActions
         if (candidates.Length == 0)
             throw new OperationError("没有合法的攻击目标");
 
-        board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id) { Candidates = candidates };
+        board.Attack = new(RoomState.NewId(), rules.Sequence, seat, attacker.Id) { Candidates = candidates, AttackOverride = profile };
         if (candidates.Length == 1)
         {
             CardAudience = AttackAudience(attacker.Id, candidates[0].Target);
@@ -142,6 +150,12 @@ internal sealed partial class BoardActions
     private void SelectPosition(RuleBatchContext rules, AttackPosition position)
     {
         board.Attack = CurrentAttack with { Position = position, Candidates = [] };
+        if (!OfferAttackRedirect(rules))
+            BeginAttackDeclaration(rules);
+    }
+
+    private void BeginAttackDeclaration(RuleBatchContext rules)
+    {
         EnqueueAttackWindow(rules, RuleTiming.AttackBeforeDeclare);
     }
 
@@ -159,7 +173,19 @@ internal sealed partial class BoardActions
         return new(seat, state.AttackerId, AttackId: state.Id, Values: EffectRuntime.Fields(
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
-            ("attack.weaponType", attacker is null ? null : AttackFace(attacker).Attack.Type)));
+            ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type)));
+    }
+
+    private void PrepareAttackDice(RuleBatchContext rules)
+    {
+        var state = CurrentAttack;
+        var attacker = RequireAttacker(state.AttackerId);
+        if (CurrentAttackDefinition(attacker).DiceChoice is { } choice && state.ChosenDice.Length < choice.Count)
+        {
+            OfferAttackDie(rules, choice);
+            return;
+        }
+        EnqueueAttackWindow(rules, RuleTiming.AttackDicePool);
     }
 
     private void RollAttack(RuleBatchContext rules)
@@ -167,23 +193,35 @@ internal sealed partial class BoardActions
         var state = CurrentAttack;
         var attacker = RequireAttacker(state.AttackerId);
         var attackFace = AttackFace(attacker);
+        var attack = CurrentAttackDefinition(attacker);
         var position = state.Position!;
         var target = position.Target;
+        if (state.Redirected && !board.Figures.Any(figure => figure.Id == target.Id && IsAttackFigure(figure)))
+        {
+            rules.Log(RuleTiming.AttackAfter, "替代目标已离场，攻击结束", AttackAudience(attacker.Id, target));
+            EnqueueAttackWindow(rules, RuleTiming.AttackAfter);
+            board.Attack = null;
+            return;
+        }
         var geometry = TableGeometry.For(board, room.Package, attacker);
-        var assessed = AssessTarget(geometry, attacker, attackFace.Attack, target);
+        var assessed = AssessTarget(geometry, attacker, attack, target);
         var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
         if (currentPosition is null)
             throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;
-        var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attackFace.Attack.FocusDie);
+        var offense = FigureConditionHooks.CaptureRoll(rules, attacker.Id, ConditionRollRole.Attack, attack.FocusDie);
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
-        List<string> attackDice = [.. attackFace.Attack.Dice, .. offense.Modifier.AddedDice];
+        var baseDice = attack.DiceChoice is null ? attack.Dice : state.ChosenDice;
+        List<string> attackDice = [.. baseDice, .. offense.Modifier.AddedDice];
         var (fixedBlock, baseDefenseDice) = defender is null
             ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
             : (0, AttackFace(defender).Defense);
         List<string> defenseDice = [.. baseDefenseDice];
         ApplyAttackDicePool(rules, attackDice, defenseDice);
         CheckDiceCount(attackDice.Count + defenseDice.Count);
+        var extraSurges = TakeAttackOutputs(rules, "addSurge");
+        SurgeDef[] surges = [.. state.AttackOverride?.Surges ?? attackFace.Surges,
+            .. extraSurges.Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!)];
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
@@ -191,16 +229,16 @@ internal sealed partial class BoardActions
         var audience = AttackAudience(attacker.Id, target);
         var label = $"{attacker.Label} 攻击 {assessed.Label}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
-            new(currentPosition.Distance, true, attackFace.Attack.Type == "ranged"), dice, modifiers, null, false)
+            new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {
             Automatic = true, Target = target, TargetCell = position.Cell, TargetAudience = audience,
             TargetInstanceId = target.Kind == "door" ? board.DoorObjects[target.Id].InstanceId : null
         };
         board.Attack = state with
         {
-            Position = currentPosition, Seed = seed, Rerolls = attackFace.Attack.Rerolls,
+            Position = currentPosition, Seed = seed, Rerolls = attack.Rerolls,
             Surges = FigureDamage.IsHero(room, board, attacker)
-                ? [.. attackFace.Surges, HeroStrainRecovery] : attackFace.Surges,
+                ? [.. surges, HeroStrainRecovery] : surges,
             AttackConditions = offense
         };
         AddRoll(roll);

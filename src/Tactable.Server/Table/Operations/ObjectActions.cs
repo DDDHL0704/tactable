@@ -47,13 +47,13 @@ internal sealed partial class BoardActions
         if (defense.AdjacentBlock is { } bonus)
         {
             var doorCells = door is null ? [] : DoorCells(board, door);
-            var guarded = board.Figures.Any(figure => figure.Owner == bonus.Seat && IsAttackFigure(figure)
+            var guards = board.Figures.Where(figure => figure.Owner == bonus.Seat && IsAttackFigure(figure)
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
                 && (token is not null
                     ? geometry.IsAdjacent(MeasureTarget.At(new(token.X, token.Y)), MeasureTarget.ForFigure(figure.Id))
                     : doorCells.Any(cell => Occupies(figure, cell))));
-            if (guarded)
-                block += bonus.Block;
+            var count = bonus.PerFigure ? guards.Count() : guards.Take(1).Count();
+            block = (int)Math.Min(int.MaxValue, block + (long)count * bonus.Block);
         }
         return (block, defense.Dice ?? []);
     }

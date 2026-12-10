@@ -26,9 +26,15 @@ internal static partial class PackageValidation
 
     private static bool ValidAttack(AttackDef? attack, HashSet<string> dice, HashSet<string> attackDice) =>
         attack is { Type: "melee" or "ranged", Dice: { }, Reach: null or > 0, Rerolls: >= 0 and <= 100 }
-        && attack.Dice.All(dice.Contains) && (attack.FocusDie is null || attackDice.Contains(attack.FocusDie));
+        && attack.Dice.All(dice.Contains) && (attack.FocusDie is null || attackDice.Contains(attack.FocusDie))
+        && (attack.DiceChoice is null || ValidAttackDiceChoice(attack.DiceChoice, attackDice));
 
-    private static bool ValidSurges(SurgeDef[] surges, HashSet<string> conditions) =>
+    private static bool ValidAttackDiceChoice(AttackDiceChoice choice, HashSet<string> attackDice) =>
+        choice is { Count: >= 1 and <= 100, Limits: { Count: > 0 } }
+        && choice.Limits.All(limit => attackDice.Contains(limit.Key) && limit.Value is >= 1 && limit.Value <= choice.Count)
+        && choice.Limits.Values.Sum(value => (long)value) >= choice.Count;
+
+    internal static bool ValidSurges(SurgeDef[] surges, HashSet<string> conditions) =>
         surges.All(surge => surge is
             { Accuracy: >= 0, RecoverDamage: >= 0, RecoverStrain: >= 0, Blast: >= 0, Cleave: >= 0 }
             && (surge.Condition is null || conditions.Contains(surge.Condition))
@@ -101,6 +107,17 @@ internal static partial class PackageValidation
             {
                 throw new InvalidDataException($"场景 {scenario.Id} 找不到地图");
             }
+
+            Require((scenario.AttackOverrides ?? []).All(rule =>
+                rule is { UnitDefId: not null, Seat: null or "p1" or "p2" } && units.Contains(rule.UnitDefId)
+                && ValidAttack(rule.Attack, dice, attackDice)
+                && (rule.Surges is null || ValidSurges(rule.Surges, conditions))
+                && (rule.Tracker is null || !string.IsNullOrWhiteSpace(rule.Tracker.Id))),
+                $"场景 {scenario.Id} 的攻击定义无效");
+
+            Require((scenario.AttackRedirects ?? []).All(rule =>
+                    rule is { UnitDefId: not null, Strain: > 0 } && units.Contains(rule.UnitDefId)),
+                $"场景 {scenario.Id} 的攻击转移规则无效");
 
             Require(scenario.Tokens is not null && scenario.Tokens.All(token =>
                     token is not null && tokens.Contains(token.DefId) && InMap(map, token.X, token.Y)
