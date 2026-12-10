@@ -67,10 +67,12 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
         // 碰到房间码冲突时事务回滚，存档版本和房间关联都不会留下。
         if (campaign is not null)
         {
+            var (owned, carried) = CampaignLoadout.Resolve(campaign, campaign.Loadout);
+            campaign = campaign with { OwnedCards = owned };
             campaign = CampaignStore.Attach(transaction, campaign, state);
             state = state with { CampaignVersion = campaign.Version };
             if (campaign.Story is not null)
-                state = InitializeStory(state, campaign);
+                state = InitializeStory(state, campaign with { OwnedCards = carried });
         }
         command.Transaction = transaction;
         command.CommandText = """

@@ -157,6 +157,7 @@
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
+- 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。关前整理和旧内容的处理见第 12 节。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
 - 标记物定义可加 `tokens[].edgeDeploymentSeat: "p1" | "p2"`。公开、正面且摆在地图外缘上的标记物可作该座位的启用部署点。外缘格须与地图外或通向地图外的空白格共边。移走、移除、翻面或拿起时随桌面更新。剧情 `activeDeployment: true` 和省略位置的状态阶段部署、增援会读取这些部署点。
@@ -956,7 +957,7 @@ type StoryResultDef = {
 ### 战役推进
 
 - 确认结算时，服务器按当前节点的 `byResult` 匹配任务结果。没有匹配时用节点的 `next`。存档记录任务胜方、结果、下一节点及可选的任务尾声 `tasks[].epilogue`。同一战役内已结算的任务不能再次开启。强制任务按 `story.forcedQueue` 的顺序完成，再回到原定节点。队列会移除重复项及已结算任务。放弃房间保留本节点，跳过支线按 `skipTo` 推进并记录座位。
-- 无活跃房间时，`story.nextKind` 可为 `mission`（固定下一关）、`forced`（强制任务）、`choice`（分支）或 `epilogue`（战役结束）。固定及强制任务使用 `story.next[0]` 开房。开房按任务定义布置地图，任务内耗用从新桌面开始。角色进度和持有牌继续从存档读取。
+- 无活跃房间时，`story.nextKind` 可为 `mission`（固定下一关）、`forced`（强制任务）、`choice`（分支）或 `epilogue`（战役结束）。固定及强制任务使用 `story.next[0]` 开房。开房按任务定义布置地图，任务内耗用从新桌面开始。角色进度和持有牌继续从存档读取。两个开房入口都使用第 12 节的关前整理方案。
 - 整备完成后，指定座位的 `story.choice` 给出 `id, kind, prompt, optionCount, options`。支线为 `campaign.sideMission`，主线分支为 `campaign.nextMission`。另一方收到 `story.waitingFor` 和选项数量。用 `POST /api/campaigns/{id}/story/choice` 提交 `{version, choiceId, optionId}`。任务选项直接开房并返回 `{roomId, code}`。有 `skip` 选项时，提交该项推进节点并返回更新后的存档。刷新或重启后从存档读取当前待选，版本过期时重新读取。旧开房和跳过入口沿用原校验。
 - 最后一个节点和强制队列结束后，存档进入尾声。优先用路线给出的 `campaignWinner`，否则沿用终局路线对应任务的胜方。尾声正文用 `story.epilogue` 返回，由路线提供。
 - `campaign.settle` 在写存档和房间快照的同一事务里执行 `RuleTiming.CampaignSettle`。钩子日志共用结算的 `seq` 和 `batchId`。钩子失败则回滚。跨任务选择在结算完成后由战役页处理。
@@ -1135,7 +1136,7 @@ type StoryPreparation = {
 };
 type OwnedCard = {
   id: string; cardDefId: string;
-  seat: Seat; heroId?: string;
+  seat: Seat; heroId?: string; acquiredForHeroId?: string;
   source: "starting" | "purchase" | "reward" | "manual";
   visibility: "all" | "owner";
 };
@@ -1185,6 +1186,28 @@ type OwnedCard = {
 - 拥有的职业牌、装备、奖励、公开议程和已启用的任务公开。未翻牌库、议程候选、未打出的秘密议程按《规则参考手册》第 4、13–14 页过滤。对另一方和观战者省略秘密牌条目及其交易明细。保存的牌和历史按同一规则投影，包括存档详情、任务前后快照、奖励预填、冲突响应和日志。双方仍可看到公开的总余额。普通内容目录可以显示卡定义，抽取和持有状态由存档和房间按座位提供。
 - 每次开启任务用存档持有牌初始化桌面。英雄职业牌、装备和可摆放的奖励进该英雄的公开场上区（`id: "p2-hero-" + heroId`），团队牌进英雄方公开区。指挥官方职业牌、公开奖励及持续议程进己方公开区，秘密议程进 `visibility: "owner"` 的己方手牌。已启用的任务型议程随任务候选显示。与部署选择相关的奖励仅供选用。依据《入门规则书》第 10–11、13–14 页、《规则参考手册》第 4、13、18 页。
 - 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。桌面与跨关状态同批写入并按可见性记日志。普通卡区操作只改当局，持有的秘密议程要进公开区时使用上述揭示操作。公开议程时记「公开议程」和牌名，移出时记「移除议程」和牌名。撤销移出会恢复桌面和持有记录，已公开的议程保持公开。任务型议程在对应任务结算后移出，放弃房间时保留。持续议程按牌面由玩家处理。其他卡的桌面操作沿用原接口和结算。
+
+#### 关前整理物品
+
+- 第 6 节的物品牌可加 `cards[].itemCategory`，取 `armor`（护甲）、`weapon`（武器）或 `equipment`（装备）。每名英雄每关最多携带 1 件护甲、2 件武器、3 件装备。奖励牌若属于物品，按类别计数且不可转交。依据《规则参考手册》第 15、22 页。
+- 旧卡省略分类可照常上桌且不计入上限。未分类的商店物品及标有 `preparation.sellUnpriced: true` 的旧物品仍可参加整理。团队牌、议程和专用于部署选择的牌沿用原流程。
+- 完成开局设置及所需整备后，有可开启的任务、且没有活跃房间时，英雄方的存档详情提供 `preparation.loadout`。用 `items[].ownedCardId` 查 `ownedCards` 得到当前持有英雄和卡定义。下列 `plan` 为空时，可以直接开房，使用当前持有者和全部物品。超出上限时，保存方案及开房均返回 409，`error` 写明英雄、类别和上限。
+
+```ts
+type ItemCategory = "armor" | "weapon" | "equipment";
+type MissionLoadout = {
+  transfers: { ownedCardId: string; heroId: string }[];
+  leftBehindCardIds: string[];
+};
+type MissionLoadoutView = {
+  items: { ownedCardId: string; itemCategory?: ItemCategory; transferable: boolean }[];
+  plan: MissionLoadout | null;
+  limits: Record<ItemCategory, number>;
+};
+```
+
+- `PUT /api/campaigns/{id}/preparation/loadout` 由已入席的 `p2` 提交 `{version, transfers?, leftBehindCardIds?}`，成功返回最新存档。两组列表均替换前次方案，省略视为空。按全部转交后的持有人校验携带数量，允许互换。同一张持有实例在各列表中分别最多出现一次。发送空方案可取消已经保存的方案，仍需满足携带上限。英雄方的持有卡发生买卖或修正时，服务器移除旧方案。
+- 方案随存档保存供刷新读取。开房成功时在同一事务更新持有者并清除方案。首次转交时用 `ownedCards[].acquiredForHeroId` 记录最初持有的英雄，供职业组检查重复购买。留在存档里的牌本关不上桌，也不应用开局加成。下一次开房可以重新选择。放弃房间保留已经生效的转交。
 
 #### 补给箱和补给牌
 

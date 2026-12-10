@@ -134,7 +134,12 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw PreparationRules.Conflict("本故事书未启用整备");
         try
         {
-            campaign = Save(transaction, change(campaign, seat) with { UpdatedAt = DateTimeOffset.UtcNow });
+            var updated = change(campaign, seat);
+            // 物品买卖或修正可能使已有方案里的实例和携带数量失效。
+            if (updated.Loadout is not null && !campaign.OwnedCards.Where(card => card.Seat == "p2")
+                .SequenceEqual(updated.OwnedCards.Where(card => card.Seat == "p2")))
+                updated = updated with { Loadout = null };
+            campaign = Save(transaction, updated with { UpdatedAt = DateTimeOffset.UtcNow });
         }
         catch (OverflowException)
         {
@@ -276,7 +281,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             ActiveMissionId = room.MissionId,
             ActiveAgendaSide = false
         } : null;
-        return Save(transaction, campaign with { ActiveRoomId = room.RoomId, Story = story, UpdatedAt = room.UpdatedAt });
+        return Save(transaction, campaign with
+        {
+            ActiveRoomId = room.RoomId, Story = story, Loadout = null, UpdatedAt = room.UpdatedAt
+        });
     }
 
     public CampaignStory? StoryForRoom(RoomState room) => room.MissionId is null ? null : CampaignForRoom(room)?.Story;
