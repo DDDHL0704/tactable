@@ -115,6 +115,8 @@ internal static partial class PackageValidation
             Require((scenario.AttackOverrides ?? []).All(rule =>
                 rule is { UnitDefId: not null, Seat: null or "p1" or "p2" } && units.Contains(rule.UnitDefId)
                 && ValidAttack(rule.Attack, dice, attackDice)
+                && (!rule.Unarmed || rule.Attack is { Type: "melee", Reach: null or 1, DiceChoice: null, Dice.Length: 2 }
+                    && rule.Attack.Dice.All(attackDice.Contains))
                 && (rule.Surges is null || ValidSurges(rule.Surges, conditions))
                 && (rule.Tracker is null || !string.IsNullOrWhiteSpace(rule.Tracker.Id))),
                 $"场景 {scenario.Id} 的攻击定义无效");

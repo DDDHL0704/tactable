@@ -114,9 +114,11 @@ internal sealed partial class BoardActions
         var profile = ScenarioAttack(attacker);
         var attack = profile?.Attack ?? AttackFace(attacker).Attack;
         var geometry = TableGeometry.For(board, room.Package, attacker);
+        var unarmed = profile?.Unarmed == true;
         var candidates = target is null
-            ? AvailableAttackTargets(geometry, attacker, attack).Where(candidate => candidate.Positions.Length > 0).ToArray()
-            : [AssessTarget(geometry, attacker, attack, target)];
+            ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed)
+                .Where(candidate => candidate.Positions.Length > 0).ToArray()
+            : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed)];
         if (candidates.Length == 0)
             throw new OperationError("没有合法的攻击目标");
 
@@ -179,7 +181,8 @@ internal sealed partial class BoardActions
         return new(seat, state.AttackerId, AttackId: state.Id, Values: EffectRuntime.Fields(
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
-            ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type)));
+            ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type),
+            ("attack.unarmed", state.AttackOverride?.Unarmed == true)));
     }
 
     private void PrepareAttackDice(RuleBatchContext rules)
@@ -220,7 +223,8 @@ internal sealed partial class BoardActions
         ApplyAttackDicePool(attackDice, defenseDice, TakeAttackOutputs(rules, DicePoolOutputs));
         CheckDiceCount(attackDice.Count + defenseDice.Count);
         var extraSurges = TakeAttackOutputs(rules, "addSurge");
-        SurgeDef[] surges = [.. state.AttackOverride?.Surges ?? attackFace.Surges,
+        var baseSurges = state.AttackOverride?.Surges ?? (state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
+        SurgeDef[] surges = [.. baseSurges,
             .. extraSurges.Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!)];
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
