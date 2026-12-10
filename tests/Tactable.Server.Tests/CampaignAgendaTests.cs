@@ -135,7 +135,7 @@ public sealed class CampaignAgendaTests
                     triggered.Add((values["mission.id"].GetString()!, id.GetString()!));
             });
         using var game = new PreparationGame(app);
-        await game.Setup();
+        await game.Setup(agendaMissions: true);
         await using var officer = new TableSession(app, game.OfficerId);
         await using var hero = new TableSession(app, game.HeroId);
         var roomId = await game.Open("first");
@@ -145,33 +145,26 @@ public sealed class CampaignAgendaTests
         game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
 
         await game.Change(game.HeroHttp, "finish");
-        var manuallyAdded = await game.Change(game.OfficerHttp, "adjust", new
-        {
-            reason = "补记已发放的卡牌",
-            addCards = new[] { new { cardDefId = "side-agenda" } }
-        });
-        var sideId = OwnedId(manuallyAdded, "side-agenda");
-        using var denied = await game.Post(game.HeroHttp, "resolve-agenda", new { ownedCardId = sideId });
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        var sideAdded = await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = sideId });
-        Assert.Equal("extra", (string?)Assert.Single(sideAdded["story"]!["agendaSideMissionIds"]!.AsArray()));
-        Assert.Equal(sideId, (string?)Assert.Single(sideAdded["story"]!["resolvedAgendaCardIds"]!.AsArray()));
+        var boughtSide = await game.Change(game.OfficerHttp, "buy", new { cardDefId = "side-agenda" });
+        var sideId = OwnedId(boughtSide, "side-agenda");
+        Assert.Equal("main", (string?)Assert.Single(boughtSide["story"]!["next"]!.AsArray()));
+        Assert.Equal(sideId, (string?)Assert.Single(boughtSide["story"]!["resolvedAgendaCardIds"]!.AsArray()));
         using var duplicate = await game.Post(game.OfficerHttp, "resolve-agenda", new { ownedCardId = sideId });
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
 
         var bought = await game.Change(game.OfficerHttp, "buy", new { cardDefId = "forced-agenda" });
         var forcedId = OwnedId(bought, "forced-agenda");
-        var queued = await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = forcedId });
-        Assert.Equal("urgent", (string?)Assert.Single(queued["story"]!["next"]!.AsArray()));
+        Assert.Equal("urgent", (string?)Assert.Single(bought["story"]!["next"]!.AsArray()));
+        Assert.Null(bought["story"]!["choice"]);
         var undone = await game.Change(game.OfficerHttp, "undo");
         Assert.DoesNotContain("urgent", undone["story"]!["next"]!.ToJsonString());
         Assert.DoesNotContain(forcedId, undone["ownedCards"]!.ToJsonString());
 
         bought = await game.Change(game.OfficerHttp, "buy", new { cardDefId = "forced-agenda" });
         forcedId = OwnedId(bought, "forced-agenda");
-        await game.Change(game.OfficerHttp, "resolve-agenda", new { ownedCardId = forcedId });
-        await game.Change(game.OfficerHttp, "finish");
-        using var blocked = await game.TryOpen(game.HeroHttp, "extra");
+        using var blockedFinish = await game.Post(game.OfficerHttp, "finish");
+        Assert.Equal(HttpStatusCode.Conflict, blockedFinish.StatusCode);
+        using var blocked = await game.TryOpen(game.HeroHttp, "main");
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 
         var urgentId = await game.Open("urgent");
@@ -182,21 +175,43 @@ public sealed class CampaignAgendaTests
         Assert.Equal(1, urgentView.Trackers.Single(tracker => tracker.Id == "threat").Value);
         Assert.Contains(urgentView.Log, entry => entry.Text == "紧急调度生效");
         game.Version = (await game.Settle(urgent)).CampaignVersion!.Value;
-        var afterUrgent = await game.Read(game.HeroHttp);
+        var afterUrgent = await game.Read(game.OfficerHttp);
         Assert.DoesNotContain(forcedId, afterUrgent["ownedCards"]!.ToJsonString());
-        Assert.Contains("next", afterUrgent["story"]!["next"]!.ToJsonString());
-        Assert.Equal("extra", (string?)Assert.Single(afterUrgent["story"]!["agendaSideMissionIds"]!.AsArray()));
+        Assert.Equal("p1", (string?)afterUrgent["story"]!["waitingFor"]);
+        var remaining = afterUrgent["story"]!["choice"]!["options"]!.AsArray()
+            .Select(option => (string?)option!["id"]);
+        Assert.Equal(new[] { "agenda:secret-agenda", "finish" }, remaining);
+        using var cannotRefund = await game.Post(game.OfficerHttp, "undo");
+        Assert.Equal(HttpStatusCode.Conflict, cannotRefund.StatusCode);
+        await game.Change(game.OfficerHttp, "finish");
 
+        using var wrongStage = await game.TryOpen(game.HeroHttp, "extra");
+        Assert.Equal(HttpStatusCode.Conflict, wrongStage.StatusCode);
+        var mainId = await game.Open("main");
+        await using var main = new TableSession(app, game.OfficerId);
+        await main.Connect(mainId, "守卫", game.Token);
+        game.Version = (await game.Settle(main)).CampaignVersion!.Value;
+
+        var afterMain = await game.Read(game.HeroHttp);
+        Assert.Equal("extra", (string?)Assert.Single(afterMain["story"]!["agendaSideMissionIds"]!.AsArray()));
         using var wrongChooser = await game.TryOpen(game.OfficerHttp, "extra");
         Assert.Equal(HttpStatusCode.Forbidden, wrongChooser.StatusCode);
+        var abandonedId = await game.Open("extra", game.HeroHttp);
+        using (var archived = await game.OfficerHttp.PostAsync($"/api/rooms/{abandonedId}/archive", null, game.Token))
+            archived.EnsureSuccessStatusCode();
+        var afterAbandon = await game.Read(game.HeroHttp);
+        game.Version = (int)afterAbandon["version"]!;
+        Assert.Equal(sideId, OwnedId(afterAbandon, "side-agenda"));
+        Assert.Equal("extra", (string?)Assert.Single(afterAbandon["story"]!["agendaSideMissionIds"]!.AsArray()));
+
         var extraId = await game.Open("extra", game.HeroHttp);
-        Assert.Equal(new[] { ("urgent", forcedId), ("extra", sideId) }, triggered);
+        Assert.Equal(new[] { ("urgent", forcedId), ("extra", sideId), ("extra", sideId) }, triggered);
         await using var extra = new TableSession(app, game.OfficerId);
         await extra.Connect(extraId, "守卫", game.Token);
         game.Version = (await game.Settle(extra)).CampaignVersion!.Value;
         var afterExtra = await game.Read(game.HeroHttp);
         Assert.Equal("next", (string?)Assert.Single(afterExtra["story"]!["next"]!.AsArray()));
-        Assert.Equal(sideId, OwnedId(afterExtra, "side-agenda"));
+        Assert.DoesNotContain(sideId, afterExtra["ownedCards"]!.ToJsonString());
         using var repeat = await game.TryOpen(game.HeroHttp, "extra");
         Assert.Equal(HttpStatusCode.Conflict, repeat.StatusCode);
     }
@@ -218,7 +233,7 @@ public sealed class CampaignAgendaTests
         public int Version { get; set; }
         private string Path => $"/api/campaigns/{id}";
 
-        public async Task Setup()
+        public async Task Setup(bool agendaMissions = false)
         {
             OfficerHttp.DefaultRequestHeaders.Add("X-Player-Id", OfficerId);
             HeroHttp.DefaultRequestHeaders.Add("X-Player-Id", HeroId);
@@ -233,9 +248,9 @@ public sealed class CampaignAgendaTests
             secondHero["startingCardIds"] = new JsonArray("guide-start");
             decks.Add(secondHero);
             config["startingAwards"]![0]!["heroCount"] = 2;
-            config["agenda"]!["cardsPerSet"] = 2;
-            config["agenda"]!["draw"] = 2;
-            decks[3]!["cardIds"] = new JsonArray("secret-agenda", "forced-agenda");
+            config["agenda"]!["cardsPerSet"] = 3;
+            config["agenda"]!["draw"] = 3;
+            decks[3]!["cardIds"] = new JsonArray("secret-agenda", "forced-agenda", "side-agenda");
             var cards = package["cards"]!.AsArray();
             foreach (var card in JsonNode.Parse("""
                 [
@@ -249,6 +264,17 @@ public sealed class CampaignAgendaTests
             var missions = book["missions"]!.AsArray();
             missions.Add(JsonNode.Parse("""{"id":"extra","scenarioId":"supplies","kind":"side"}"""));
             missions.Add(JsonNode.Parse("""{"id":"urgent","scenarioId":"supplies","kind":"forced"}"""));
+            if (agendaMissions)
+            {
+                missions.Add(JsonNode.Parse("""{"id":"main","scenarioId":"supplies","kind":"story"}"""));
+                missions.Add(JsonNode.Parse("""{"id":"patrol","scenarioId":"supplies","kind":"side"}"""));
+                var steps = book["flow"]!["steps"]!.AsArray();
+                steps[0]!["next"] = "main-step";
+                steps.Add(JsonNode.Parse("""{"id":"main-step","kind":"mission","missionId":"main","next":"side-step"}"""));
+                steps.Add(JsonNode.Parse("""
+                    {"id":"side-step","kind":"choice","chooseBy":"p2","missionIds":["patrol"],"next":"last"}
+                    """));
+            }
             package["effects"] = JsonNode.Parse("""
                 [{"id":"urgent-opening","schemaVersion":1,"source":{"kind":"mission","ref":"urgent"},
                   "mode":"triggered","timing":["mission.start"],
