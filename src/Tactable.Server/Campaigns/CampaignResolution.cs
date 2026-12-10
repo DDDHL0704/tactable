@@ -26,8 +26,11 @@ internal sealed record CampaignResolution(
             flow.Book.Missions.Single(mission => mission.Id == flow.ActiveMissionId).ScenarioId).Script!;
 
         var opening = campaign.Tasks.Any(task => task.Status == "settled") ? null : flow.Book.Opening?.Rewards;
-        var preview = CampaignRewards.Apply(campaign, eligible(opening).Concat(eligible(script.Rewards))
-            .Concat(eligible(result.Rewards)).Concat(eligible(route?.Rewards)), board,
+        var rewards = eligible(opening).Select(reward => (reward, "战役开场"))
+            .Concat(eligible(script.Rewards).Select(reward => (reward, "任务")))
+            .Concat(eligible(result.Rewards).Select(reward => (reward, "任务结果")))
+            .Concat(eligible(route?.Rewards).Select(reward => (reward, "战役路线")));
+        var preview = CampaignRewards.Apply(campaign, rewards, board,
             mayDefer: rewardChoices && (next is not null || forced.Length > 0));
         return new(step?.Id, next, forced, result.Winner, winner, step?.After, epilogue, preview);
     }

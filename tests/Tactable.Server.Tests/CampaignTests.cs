@@ -56,7 +56,9 @@ public sealed class CampaignTests
             Assert.Equal(room.Seq + 1, settled.Seq);
             Assert.Equal("settled", settled.CampaignTaskStatus);
             Assert.Equal(2, settled.CampaignVersion);
-            Assert.Contains("结算战役任务", settled.Log[^1].Text);
+            var summary = Assert.Single(settled.Log, entry => entry.Text.Contains("结算战役任务"));
+            var balance = Assert.Single(settled.Log, entry => entry.Text.Contains("经验 2 → 6（+4）"));
+            Assert.Equal(summary.BatchId, balance.BatchId);
             Assert.Equal("settled", (await second.View(view => view.Seq == settled.Seq, token)).CampaignTaskStatus);
             Assert.Equal("任务已结算", (await second.Do(new { type = "campaign.settle", sides = Sides(9) }, token)).Error);
             Assert.Equal("任务已结算", (await first.Do(new { type = "undo" }, token)).Error);

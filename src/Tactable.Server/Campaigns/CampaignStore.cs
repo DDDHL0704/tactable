@@ -371,7 +371,9 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         if (campaign is { Preparation: { } preparation, Story: { } currentStory } && settlement is not null)
         {
             var resolution = room.Board.Story!.Resolution!;
-            campaign = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview);
+            var confirmed = CampaignRewards.Confirm(campaign, settlement, resolution.RewardPreview);
+            logs = [.. logs, .. CampaignSettlementLog.Cards(campaign, confirmed, room)];
+            campaign = confirmed;
             after = campaign.Sides;
             round = currentStory.DeferredPreparation;
             if (resolution.StepId is not null && resolution.NextStepId is not null && resolution.CampaignWinner is null)
@@ -389,6 +391,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 }
             };
         }
+        if (settlement is not null)
+            logs = [.. logs, .. CampaignSettlementLog.Balances(before, after, room)];
         var task = new CampaignTask(room.RoomId, room.ScenarioId, settlement is null ? "abandoned" : "settled",
             room.UpdatedAt, settlement?.Notes, before, after) { MissionId = room.MissionId };
         var story = campaign.Story is { } current ? current with { ActiveMissionId = null, ActiveAgendaSide = false } : null;
@@ -429,6 +433,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             campaign = PreparationRules.StartRound(campaign, round.ShopTiers);
         if (settlement is null)
             campaign = RemovePlayedForcedMissions(campaign);
+        room = CampaignSettlementRules.AppendLogs(room, logs);
         return (room with { CampaignVersion = Save(transaction, campaign).Version }, logs);
     }
 

@@ -29,15 +29,20 @@ internal static class CampaignSettlementRules
         if (batch.Choice is not null)
             throw new OperationError("战役结算钩子须在同一次提交中完成");
 
-        var logs = story?.Logs ?? rules.Logs;
-        if (logs.Count == 0)
-            return (room, logs);
+        return (room, story?.Logs ?? rules.Logs);
+    }
 
+    public static RoomState AppendLogs(RoomState room, IReadOnlyList<StoryLog> logs)
+    {
+        if (logs.Count == 0)
+            return room;
+
+        var entry = room.Log.Last();
         var details = logs.TakeLast(199).Select(log => new LogEntry(entry.Seq, entry.At, entry.Seat, log.Text, false)
         {
             BatchId = entry.BatchId,
             Audience = log.Audience
         });
-        return (room with { Log = [.. room.Log.TakeLast(200 - Math.Min(199, logs.Count)), .. details] }, logs);
+        return room with { Log = [.. room.Log.TakeLast(200 - Math.Min(199, logs.Count)), .. details] };
     }
 }

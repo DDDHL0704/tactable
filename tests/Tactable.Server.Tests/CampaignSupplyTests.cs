@@ -221,6 +221,7 @@ public sealed class CampaignSupplyTests
         Assert.Equal(("supply-crates", "credits", "p2", 50, "补给箱"), (grant.Id, grant.Resource, grant.Seat, grant.Amount, grant.Label));
         Assert.Equal(1, grant.CrateCount);
         Assert.Equal(325, Credits(preview.Sides));
+        Assert.Contains(preview.Calculations!, line => line.Text.Contains("补给箱 1 个 × 每箱 50 信用点 = 50"));
         var version = ended.CampaignVersion!.Value;
         var invalid = await game.Hero.Do(new
         {
@@ -245,6 +246,9 @@ public sealed class CampaignSupplyTests
         var task = Assert.Single(saved["tasks"]!.AsArray())!;
         var savedGrant = Assert.Single(task["rewardPreview"]!["resourceGrants"]!.AsArray(), row => (string?)row!["id"] == grant.Id);
         Assert.Equal(finalAmount, (int)savedGrant!["amount"]!);
+        Assert.Single(settled.Log, entry => entry.Text.Contains($"信用点 75 → {275 + finalAmount}"));
+        var calculations = task["rewardPreview"]!["calculations"]!.AsArray();
+        Assert.Equal(overrideAmount.HasValue, calculations.Any(line => ((string?)line!["text"])?.Contains("调整「补给箱」奖励") == true));
         Assert.Equal(1, (int)savedGrant!["crateCount"]!);
     }
 
