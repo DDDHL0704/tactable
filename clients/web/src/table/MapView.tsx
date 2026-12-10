@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
-import { figureNo, isTokenBack, TOKEN_BACK, tokenName, zhName } from "./labels";
+import { figureNo, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import type { DoorObject } from "./objects";
 
@@ -985,22 +985,20 @@ function TokenMark({ token, def, faded, place }: { token: Token; def: TokenDef |
     const a = (Math.PI / 3) * i + Math.PI / 6;
     return `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`;
   }).join(" ");
-  const back = isTokenBack(token);
-  const color = back ? TOKEN_BACK : (token.color ?? def?.color ?? "#aaa");
+  const look = tokenLook(token, def);
   // 标签没被玩家改过（还是定义里的原名）时，按中文名显示。
   const label = tokenName({ ...token, faceUp: true }, def);
-  const known = token.faceUp || back;
   const hp = token.health != null ? Math.max(0, token.health - (token.damage ?? 0)) : null;
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
-    <g className={`token${faded ? " faded" : ""}${back ? " back" : ""}`} data-token={token.id} style={{ ["--tok" as string]: color }} transform={transform}>
+    <g className={`token${faded ? " faded" : ""}${look.dim ? " back" : ""}`} data-token={token.id} style={{ ["--tok" as string]: look.color }} transform={transform}>
       <polygon className="token-shadow" points={hex} transform="translate(2 4)" />
       <polygon className="token-base" points={hex} />
-      {def?.image && known ? (
-        <image href={assetUrl(def.image)} x={cx - 11} y={cy - 11} width={22} height={22} clipPath="url(#clip-disc)" />
+      {look.image ? (
+        <image href={assetUrl(look.image)} x={cx - 11} y={cy - 11} width={22} height={22} clipPath="url(#clip-disc)" />
       ) : (
         <text x={cx} y={cy + 4.5}>
-          {known ? label.slice(0, 1) : "?"}
+          {look.known ? label.slice(0, 1) : "?"}
         </text>
       )}
       {hp !== null && (

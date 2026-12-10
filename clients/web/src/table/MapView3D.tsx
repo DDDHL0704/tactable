@@ -6,7 +6,7 @@ import { retryLater } from "../api/retry";
 import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitDef } from "../api/types";
 import { IconRecenter } from "../ui/icons";
 import { maxHealth } from "./activation";
-import { figureNo, isTokenBack, TOKEN_BACK, zhName } from "./labels";
+import { figureNo, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { edgeSegment, extendRoute, hpBarColor, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
@@ -747,7 +747,7 @@ class Board3D {
     for (const t of p.tokens) {
       const def = t.defId ? p.tokenDefs.get(t.defId) : undefined;
       const st = places.get(t.id);
-      const key = [t.faceUp, t.color, t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, st?.s ?? 1].join("|");
+      const key = [t.faceUp, t.color, t.backImage ?? "", t.backColor ?? "", t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, st?.s ?? 1].join("|");
       alive.add(t.id);
       let g = this.pieces.get(t.id);
       if (!g || this.pieceKeys.get(t.id) !== key) {
@@ -849,13 +849,14 @@ class Board3D {
       g.add(s);
     }
     g.userData.pick = { kind: "token", id: t.id } satisfies Pick;
-    // 背面和 2D 一样画成灰色，写名字的头一个字；不用正面图和模型（3D 贴图不好去色）。
-    const back = isTokenBack(t);
-    const color = back ? TOKEN_BACK : (t.color ?? def?.color ?? "#aaaaaa");
+    // 底色和 2D 一样取 tokenLook。背面配了图就贴背面图；默认背面写名字的头一个字，不贴正面图和模型（3D 贴图不好去色）。
+    const look = tokenLook(t, def, "#aaaaaa");
+    const color = look.color;
     const label = def && t.label === def.name ? zhName(def) : t.label;
     const hit = hitBox(g, 0.36, 0.36, 0.2);
     const disc = () => {
-      const face = t.faceUp && def?.image ? texture(assetUrl(def.image)) : glyphFace(color, t.faceUp || back ? label : "?");
+      const image = t.faceUp ? def?.image : t.backImage;
+      const face = image ? texture(assetUrl(image)) : glyphFace(color, look.known ? label : "?");
       const side = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), roughness: 0.6 });
       const top = new THREE.MeshStandardMaterial({ map: face, roughness: 0.6 });
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.07, 6), [side, top, side]);

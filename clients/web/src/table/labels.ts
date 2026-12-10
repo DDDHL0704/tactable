@@ -58,6 +58,22 @@ export function tokenName(t: Token, def: TokenDef | undefined) {
 export const isTokenBack = (t: Token) => !t.faceUp && t.defId !== null;
 export const TOKEN_BACK = "#8d929b";
 
+/**
+ * 标记物朝上的这一面怎么画（#272）。翻开的画正面的颜色和图。翻到背面时：
+ * - 内容包配了背面图，画背面图，底色取背面颜色，谁看都一样；
+ * - 只配了背面颜色，换成这个底色，其余同默认背面；
+ * - 都没配，画默认背面：灰底，自己知道是什么的把正面图去色压暗（dim）或写名字头一个字，身份保密的写问号。
+ * known 为 false 时不显示正面信息。
+ */
+export function tokenLook(t: Token, def: TokenDef | undefined, fallback = "#aaa") {
+  if (t.faceUp) return { color: t.color ?? def?.color ?? fallback, image: def?.image ?? undefined, known: true, dim: false };
+  const known = isTokenBack(t);
+  if (t.backImage) return { color: t.backColor ?? TOKEN_BACK, image: t.backImage, known, dim: false };
+  // 没有正面身份的自定义标记（defId 为空、也没配背面）翻过去还是原来的颜色，只是写问号。
+  const color = t.backColor ?? (known ? TOKEN_BACK : (t.color ?? def?.color ?? fallback));
+  return { color, image: known ? (def?.image ?? undefined) : undefined, known, dim: known };
+}
+
 // 属性检定的三种属性，名字照术语表；内容包里别的键原样显示。
 export const ATTRIBUTE_NAMES: Record<string, string> = { strength: "力量", insight: "洞察", tech: "技术" };
 export const attributeName = (key: string | null | undefined) => (key ? (ATTRIBUTE_NAMES[key] ?? key) : "属性");
