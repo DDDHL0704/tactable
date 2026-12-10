@@ -16,20 +16,37 @@ internal static class MissionValues
 
     internal static int AdjustStat(BoardState board, string figureId, string stat, int value)
     {
-        if (board.Story is not { GroupStats.Count: > 0 } story
-            || board.Figures.Find(figure => figure.Id == figureId) is not { } figure
-            || !story.GroupStats.TryGetValue(figure.GroupId, out var stats))
+        if (board.Story is not { } story)
             return value;
 
+        var groupId = board.Figures.Find(figure => figure.Id == figureId)?.GroupId;
+        var stats = groupId is null ? null : story.GroupStats.GetValueOrDefault(groupId);
         int TrackerValue(string id) => board.Trackers.Find(tracker => tracker.Id == id)?.Value ?? 0;
         if (stat == "speed")
-            return (int)Math.Clamp(value + Amount(stats.SpeedBonus, TrackerValue), 0, int.MaxValue);
-        if (stat != "health" || stats.Health.ValueKind == JsonValueKind.Undefined
-            && stats.HealthBonus.ValueKind == JsonValueKind.Undefined)
+            return (int)Math.Clamp(value + Amount(stats?.SpeedBonus ?? default, TrackerValue)
+                + CarrierStats(board, story, figureId).Sum(item => (long)item.SpeedBonus), 0, int.MaxValue);
+        if (stat != "health" || stats is null || (stats.Health.ValueKind == JsonValueKind.Undefined
+            && stats.HealthBonus.ValueKind == JsonValueKind.Undefined))
             return value;
 
         var basis = stats.Health.ValueKind == JsonValueKind.Undefined ? value : Amount(stats.Health, TrackerValue);
-        return (int)Math.Clamp(basis + Amount(stats.HealthBonus, TrackerValue), 1, int.MaxValue);
+        return (int)Math.Clamp((decimal)basis + Amount(stats.HealthBonus, TrackerValue), 1, int.MaxValue);
+    }
+
+    internal static int CarrierBlock(BoardState board, string figureId) => board.Story is { } story
+        ? (int)Math.Clamp(CarrierStats(board, story, figureId).Sum(item => (long)item.BlockBonus), int.MinValue, int.MaxValue)
+        : 0;
+
+    private static IEnumerable<StoryCarrierStats> CarrierStats(BoardState board, StoryState story, string figureId)
+    {
+        if (story.CarrierStats.Count == 0)
+            yield break;
+        foreach (var (tokenId, carrier) in board.Interaction.Carriers)
+        {
+            if (carrier == figureId && story.Tokens.GetValueOrDefault(tokenId)?.Ref is { } reference
+                && story.CarrierStats.TryGetValue(reference, out var stats))
+                yield return stats;
+        }
     }
 
     internal static void RefreshHealth(RoomState room, BoardState board, string trackerId)

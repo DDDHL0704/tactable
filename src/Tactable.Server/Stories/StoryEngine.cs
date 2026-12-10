@@ -150,6 +150,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     {
         var story = campaign.Story!;
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
+        foreach (var (reference, stats) in script.CarrierStats ?? [])
+            state.CarrierStats.Add(reference, stats);
         DoorObjects.Initialize(board, Doors);
         board.Tokens.Clear();
         foreach (var token in scenario.Tokens)

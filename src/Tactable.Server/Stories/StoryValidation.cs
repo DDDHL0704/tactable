@@ -190,6 +190,8 @@ internal static class StoryValidation
                     objectives.Add(action.Objective!.Id);
             }
 
+            Require(script.CarrierStats?.All(entry => tokenRefs.Contains(entry.Key) && entry.Value is not null) != false,
+                $"场景 {scenario.Id} 的携带属性修正引用了无效标记物");
             ValidateInteractions();
             ValidateActions(script.Setup?.Actions, [initial], "开局设置");
             foreach (var item in script.Events)
@@ -473,7 +475,10 @@ internal static class StoryValidation
                 && ValidDynamicPlacement(heroPlacement, allowedStages),
             "object.set" => ValidObjectTarget(action.Target, allowedStages) && AttackableOptions.Valid(action.Attackable, dice)
                 && (action.Locked is null || action.Target!.Kind == "door")
-                && (action.Locked is not null || action.Attackable.ValueKind != JsonValueKind.Undefined),
+                && (action.HealthDelta.ValueKind == JsonValueKind.Undefined
+                    || action.Attackable.ValueKind != JsonValueKind.Null && ValidAmount(action.HealthDelta))
+                && (action.Locked is not null || action.Attackable.ValueKind != JsonValueKind.Undefined
+                    || action.HealthDelta.ValueKind != JsonValueKind.Undefined),
             "token.remove" or "token.flip" => Has(tokenRefs, action.Ref) && ValidReason(action.Reason),
             "token.carry" => IsAudience(action.Audience) && IsAudience(action.DropAudience)
                 && (action.Refs is null ? Has(tokenRefs, action.Ref) && ValidGroup(action.GroupRef, action.Index)

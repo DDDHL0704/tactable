@@ -206,7 +206,7 @@ internal sealed partial class StoryEngine
             var (health, attackRules) = AttackableOptions.Update(action.Attackable, token.Health, token.AttackRules);
             board.Tokens[board.Tokens.IndexOf(token)] = token with
             {
-                Health = health, AttackRules = attackRules, Damage = token.Damage ?? 0
+                Health = AdjustObjectHealth(health, action.HealthDelta), AttackRules = attackRules, Damage = token.Damage ?? 0
             };
             var label = token.FaceUp ? token.Label : "暗面标记";
             return new("object.set", $"更新 {label} 的攻击设置", state.Tokens[token.Id].Audience);
@@ -218,9 +218,19 @@ internal sealed partial class StoryEngine
         var updated = AttackableOptions.Update(action.Attackable, previous.Health, previous.AttackRules);
         board.DoorObjects[door.Id] = previous with
         {
-            Health = updated.Health, AttackRules = updated.Rules, Locked = action.Locked ?? previous.Locked
+            Health = AdjustObjectHealth(updated.Health, action.HealthDelta),
+            AttackRules = updated.Rules, Locked = action.Locked ?? previous.Locked
         };
         return new("object.set", $"更新{DoorLabel.For(board.Map, door)}的攻击设置");
+    }
+
+    private int? AdjustObjectHealth(int? health, JsonElement delta)
+    {
+        if (delta.ValueKind == JsonValueKind.Undefined)
+            return health;
+        if (health is null)
+            throw new OperationError("只能增减可攻击物件的生命");
+        return (int)Math.Clamp(health.Value + Amount(delta), 1, int.MaxValue);
     }
 
     private StoryLog ChangeToken(string reference, string action, string? reason)
