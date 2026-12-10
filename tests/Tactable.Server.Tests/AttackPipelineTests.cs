@@ -278,7 +278,11 @@ public sealed class AttackPipelineTests
         var selecting = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
         var surges = await attacker.Apply(Choose(selecting, "0"), token);
         Assert.Equal("surge", surges.Action.Choice?.Kind);
-        Assert.StartsWith("花 1 点，穿透并眩晕，", Assert.Single(surges.Action.Choice!.Options!, option => option.Id == "0").Label);
+        var surgeOption = Assert.Single(surges.Action.Choice!.Options!, option => option.Id == "0");
+        Assert.Equal("花 1 点：穿透并眩晕", surgeOption.Label);
+        Assert.Contains("使用 1，剩余", surgeOption.Preview);
+        Assert.DoesNotContain("。，", surgeOption.Preview);
+        Assert.Null(Assert.Single(surges.Action.Choice.Options!, option => option.Id == "finish").Preview);
         var adjusted = await attacker.Apply(Choose(surges, "0"), token);
         var waiting = await attacker.Apply(Choose(adjusted, "1"), token);
         Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
@@ -381,8 +385,9 @@ public sealed class AttackPipelineTests
         current = await restored.Apply(Choose(current, "finish"), token);
         Assert.Equal("surge", current.Action.Choice!.Kind);
         Assert.DoesNotContain(RuleTiming.AfterAction, stages);
-        Assert.Contains(current.Action.Choice.Options!, option => option.Id == "0"
-            && option.Label.Contains("花 1 点") && option.Label.Contains("剩余 1 点涌动"));
+        var restoredSurge = Assert.Single(current.Action.Choice.Options!, option => option.Id == "0");
+        Assert.Equal("花 1 点：穿透并眩晕", restoredSurge.Label);
+        Assert.Contains("使用 1，剩余 1。", restoredSurge.Preview);
         current = await restored.Apply(Choose(current, "0"), token);
         Assert.DoesNotContain(current.Action.Choice!.Options!, option => option.Id == "0");
         current = await restored.Apply(Choose(current, "1"), token);

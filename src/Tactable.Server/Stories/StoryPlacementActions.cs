@@ -129,7 +129,7 @@ internal sealed partial class StoryEngine
                     previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp), figures, selected, candidates);
                 batch!.Ask(placement.Seat, PlacementChoiceKind, "选择放置格", options, PlacementChoiceKind,
                     JsonSerializer.SerializeToElement(data, Database.Json),
-                    figure is null ? null : new(figure.Id, figure.Label, selected.Length + 1, figures.Length, selected));
+                    figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected));
                 return null;
             }
             var log = SelectPlacement(action, figures, candidates[0], ref selected);

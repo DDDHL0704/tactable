@@ -48,7 +48,8 @@ public sealed class EffectRuntimeTests
         var card = package.Cards[0].Id;
         var room = await Create(http, token, [
             Reward("p2", "unit", Enemy, "p2", "蓝方效果"),
-            Reward("p1-first", "unit", Unit, "p1", "红方第一项"),
+            Reward("p1-first", "unit", Unit, "p1", "红方第一项") with
+            { Name = "Practice Advance", NameZh = "演习推进", TextZh = "牌文旧名：推进。" },
             Reward("skip", "unit", Unit, "p1", "条件不满足") with { Conditions = new("round") { Round = 9 } },
             Reward("p1-second", "unit", Unit, "p1", "红方第二项"),
             Reward("mission", "scenario", "supplies", "p1", "任务效果"),
@@ -69,6 +70,8 @@ public sealed class EffectRuntimeTests
             view.Log.Where(entry => entry.Seq == view.Seq && entry.Text.Contains("生效，")).Select(entry => EffectLogText(entry.Text)));
         Assert.Contains(view.Log, entry => entry.Text.Contains($"「{ContentName.Display(package.Cards[0].Name, package.Cards[0].NameZh)}」") && entry.Text.Contains("补给箱已弃置"));
         Assert.Contains(view.Log, entry => entry.Text.Contains("「任务」") && entry.Text.Contains("0 + 1，结算后 1"));
+        Assert.Contains(view.Log, entry => entry.Seq == view.Seq && entry.BatchId is not null &&
+            entry.Text.StartsWith($"「{view.Figures.Single(figure => figure.Id == group.FigureIds[0]).Label}」的「演习推进」生效，红方第一项。"));
         Assert.Equal(3, view.Trackers.Single(item => item.Id == "vp-p1").Value);
         Assert.Equal(1, view.Trackers.Single(item => item.Id == "vp-p2").Value);
         Assert.Empty(view.Zones.Single(zone => zone.Id == "p1-play").Cards);
@@ -364,7 +367,7 @@ public sealed class EffectRuntimeTests
         var surge = Effect("training-blast", "unit", Enemy, RuleTiming.AttackSurgeResolve,
             """{"type":"blast","target":{"kind":"target"},"radius":1,"amount":1}""") with
         {
-            Mode = "activated", Cost = new("surge", 1), TextZh = "演习爆破。",
+            Mode = "activated", Cost = new("surge", 1), TextZh = "演习爆破：对相邻目标各造成 1 点伤害。",
             LogZh = "结算演习爆破"
         };
         var applyCondition = JsonSerializer.Deserialize<EffectOp>(
@@ -410,7 +413,8 @@ public sealed class EffectRuntimeTests
             target = new { kind = "figure", id = defender.FigureIds[0] }
         }, token);
         var first = Assert.IsType<ChoiceView>(offered.Action.Choice);
-        var option = Assert.Single(first.Options!, item => item.Label.Contains("演习爆破，"));
+        var option = Assert.Single(first.Options!, item => item.Label == "花 1 点：演习爆破");
+        Assert.NotNull(option.Preview);
         var purchased = await blue.Apply(new { type = "choice.resolve", choiceId = first.Id,
             optionId = option.Id, seq = offered.Seq, requestId = "purchase-blast" }, token);
         var next = Assert.IsType<ChoiceView>(purchased.Action.Choice);
@@ -418,6 +422,10 @@ public sealed class EffectRuntimeTests
         var texts = purchased.Log.Where(entry => entry.Seq == purchased.Seq).Select(entry => EffectLogText(entry.Text)).ToList();
         Assert.Contains("确认涌动花费", texts);
         Assert.Contains("结算演习爆破", texts);
+        var effectLog = Assert.Single(purchased.Log, entry => entry.Text.StartsWith(
+            $"「{purchased.Figures.Single(figure => figure.Id == attacker.FigureIds[0]).Label}」的「演习爆破」生效"));
+        Assert.Equal(purchased.Seq, effectLog.Seq);
+        Assert.NotNull(effectLog.BatchId);
         Assert.True(texts.IndexOf("确认涌动花费") < texts.IndexOf("结算演习爆破"));
         Assert.False(Assert.Single(purchased.Rolls).Applied);
         Assert.Empty(purchased.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions);

@@ -63,7 +63,7 @@ internal sealed partial class BoardActions
                         FormattableString.Invariant($"{cell.X},{cell.Y}"), CellLabel.For(cell.X, cell.Y))).ToArray();
                     rules.Ask("p1", StoryEngine.PlacementChoiceKind, "选择部署格", options, StatusPlacementHandler,
                         JsonSerializer.SerializeToElement(pending with { Selected = selected }, Database.Json),
-                        new(figure.Id, figure.Label, selected.Length + 1, placing.Length, selected));
+                        new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, placing.Length, selected));
                     return "等待选择部署格";
                 }
                 cell = candidates[0];

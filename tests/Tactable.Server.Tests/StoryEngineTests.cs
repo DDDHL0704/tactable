@@ -192,22 +192,42 @@ public sealed class StoryEngineTests
         var created = await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
         var figureId = created.Groups[^1].FigureIds[0];
         await guard.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置棋子" }, token);
+        var secondGroup = (await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token)).Groups[^1];
+        var secondId = secondGroup.FigureIds[0];
+        await guard.Apply(new { type = "figure.move", figureId = secondId, x = 1, y = 3, reason = "布置棋子" }, token);
         await hero.Apply(new { type = "round.end" }, token);
         var pending = await guard.Apply(new { type = "round.statusDone" }, token);
 
         Assert.Equal(1, pending.Round);
         Assert.Equal("action.inserted", pending.Action.Choice!.Kind);
-        var finished = await guard.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id,
-            optionId = "cell:2:1", seq = pending.Seq, requestId = "patrol" }, token);
+        var first = pending.Figures.Single(figure => figure.Id == figureId);
+        var second = pending.Figures.Single(figure => figure.Id == secondId);
+        Assert.Equal(first.Label, second.Label);
+        Assert.Equal($"{first.Label}（第 1 组）", first.DisplayLabel);
+        Assert.Equal($"{second.Label}（第 2 组）", second.DisplayLabel);
+        var figures = new[] { first, second };
+        var moving = Assert.Single(figures, figure => pending.Action.Choice.Prompt == $"{figure.DisplayLabel}可以插入行动");
+        var waiting = Assert.Single(figures, figure => figure.Id != moving.Id);
+        var optionId = pending.Action.Choice.Options!.First(option => option.Id.StartsWith("cell:")).Id;
+        var coordinates = optionId.Split(':');
+        var next = await guard.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id,
+            optionId, seq = pending.Seq, requestId = "patrol" }, token);
+        Assert.Equal($"{waiting.DisplayLabel}可以插入行动", next.Action.Choice!.Prompt);
+        Assert.Contains(next.Log, entry => entry.Seq == pending.Seq && entry.Text.Contains($"移动 {moving.DisplayLabel} 到"));
+        var finished = await guard.Apply(new { type = "choice.resolve", choiceId = next.Action.Choice.Id,
+            optionId = "pass", seq = next.Seq, requestId = "patrol-second" }, token);
 
         Assert.Equal(pending.Seq, finished.Seq);
         Assert.Equal(2, finished.Round);
         Assert.Null(finished.Action.Choice);
-        Assert.Equal(2, finished.Figures.Single(figure => figure.Id == figureId).X);
+        var moved = finished.Figures.Single(figure => figure.Id == moving.Id);
+        Assert.Equal(int.Parse(coordinates[1]), moved.X);
+        Assert.Equal(int.Parse(coordinates[2]), moved.Y);
         var undone = await guard.Apply(new { type = "undo" }, token);
         Assert.Equal(1, undone.Round);
         Assert.Equal("status", undone.Phase);
-        Assert.Equal(1, undone.Figures.Single(figure => figure.Id == figureId).X);
+        var restored = undone.Figures.Single(figure => figure.Id == moving.Id);
+        Assert.Equal((moving.X, moving.Y), (restored.X, restored.Y));
     }
 
     [Fact]

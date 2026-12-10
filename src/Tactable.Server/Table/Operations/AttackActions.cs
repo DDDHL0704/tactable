@@ -243,7 +243,7 @@ internal sealed partial class BoardActions
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
         var modifiers = new RollModifiers(0, offense.Modifier.Surge, defense.Accuracy, fixedBlock, defense.Evade, 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
-        var label = $"{attacker.Label} {AttackLabel(attacker)} {assessed.Label}";
+        var label = $"{GroupDisplay.Figure(board, attacker)} {AttackLabel(attacker)} {assessed.Label}";
         var roll = new RollView(state.Id, state.Seq, seat, "attack", label, attacker.Id, defender?.Id,
             new(currentPosition.Distance, true, attack.Type == "ranged"), dice, modifiers, null, false)
         {

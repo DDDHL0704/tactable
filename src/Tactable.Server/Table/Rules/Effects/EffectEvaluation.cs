@@ -259,7 +259,7 @@ internal sealed partial class EffectExecution
         {
             var hero = Board.Story?.HeroGroups.Contains(figure.GroupId) == true ||
                 rules.Room.Mode == "campaign" && Board.Story is null && figure.Owner == "p2";
-            yield return new(figure.Id, figure.Label, hero ? "hero" : "figure", figure.Owner,
+            yield return new(figure.Id, GroupDisplay.Figure(Board, figure), hero ? "hero" : "figure", figure.Owner,
                 MeasureTarget.ForFigure(figure.Id), UnitTags(figure.UnitDefId), figure);
         }
         if (kind == "damageable")

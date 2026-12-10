@@ -76,9 +76,9 @@ internal sealed partial class BoardActions
             var figure = Find(board.Figures.Where(figure => StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)),
                 target.Id, figure => figure.Id, "目标棋子");
             if (!IsAttackFigure(figure))
-                return new(target, figure.Label, [], "目标棋子不在场");
+                return new(target, GroupDisplay.Figure(board, figure), [], "目标棋子不在场");
             if (figure.IsIncapacitated)
-                return new(target, figure.Label, [], "不能攻击失去行动能力的棋子");
+                return new(target, GroupDisplay.Figure(board, figure), [], "不能攻击失去行动能力的棋子");
 
             var cells = AttackCells(figure).ToArray();
             var candidates = cells.Select((cell, index) => new TargetCandidate(index.ToString(),
@@ -87,7 +87,7 @@ internal sealed partial class BoardActions
             var positions = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                 .Where(item => item.assessment.IsLegal)
                 .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)).ToArray();
-            return new(target, figure.Label, positions, assessments.FirstOrDefault()?.Reason ?? "目标棋子不在场");
+            return new(target, GroupDisplay.Figure(board, figure), positions, assessments.FirstOrDefault()?.Reason ?? "目标棋子不在场");
         }
 
         var (token, door, state) = RequireObject(target, closedDoor: true);

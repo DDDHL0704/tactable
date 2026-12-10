@@ -5,7 +5,27 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record ActiveEffect(string Id, RuleHookScope Scope, int Order, EffectDef Definition,
-    string Label, string Seat, string? FigureId = null, string? CardId = null, bool Hidden = false);
+    string Label, string Seat, string? FigureId = null, string? CardId = null, bool Hidden = false)
+{
+    internal string? AbilityName => Named(Definition.NameZh) ?? Named(Definition.Name)
+        ?? Heading(Definition.TextZh) ?? Heading(Definition.Text);
+
+    private static string? Named(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+
+    private static string? Heading(string? text)
+    {
+        if (text is null)
+            return null;
+        // 旧内容常用「能力名：说明」。只有一个标题时才沿用，整张单位牌可能有好几个能力。
+        var headings = text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(line =>
+            {
+                var colon = line.IndexOfAny(['：', ':']);
+                return colon > 0 ? line[..colon].Trim() : null;
+            }).OfType<string>().Distinct().ToArray();
+        return headings.Length == 1 ? headings[0] : null;
+    }
+}
 
 internal static partial class EffectRuntime
 {
