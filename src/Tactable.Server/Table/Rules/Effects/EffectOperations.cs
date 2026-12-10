@@ -18,6 +18,7 @@ internal sealed partial class EffectExecution
         ["move"] = effect => effect.Move(),
         ["extraMovement"] = effect => effect.ExtraMovement(),
         ["extraAction"] = effect => effect.ExtraAction(),
+        ["insertAction"] = effect => effect.InsertAction(),
         ["extraActivation"] = effect => effect.ExtraActivation(),
         ["deploy"] = effect => effect.Deploy(),
         ["returnGroup"] = effect => effect.ReturnGroup(),
@@ -163,6 +164,28 @@ internal sealed partial class EffectExecution
             if (arguments.ContainsKey(key))
                 arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue : key == "count" ? 1 : 0));
         RecordOutput(operation.Type, arguments);
+    }
+
+    private void InsertAction()
+    {
+        if (Target() is not { Figure: { } figure })
+            return;
+        var target = Arg("attackTarget").ValueKind == JsonValueKind.Undefined ? null : Target("attackTarget");
+        if (rules.IsPaused)
+            return;
+        if (target is null && Arg("attackTarget").ValueKind != JsonValueKind.Undefined)
+            return;
+        var attackTarget = target switch
+        {
+            { Figure: not null } => new AttackTarget("figure", target.Id),
+            { Kind: "damageable" } => new AttackTarget("token", target.Id),
+            _ => null
+        };
+        if (target is not null && attackTarget is null)
+            throw new OperationError("插入攻击的目标须为棋子或可攻击标记");
+        var points = Arg("points").ValueKind == JsonValueKind.Undefined ? (int?)null : Number("points", 1);
+        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget));
+        state.Changed = true;
     }
 
     private void ExtraAttack()
