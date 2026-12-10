@@ -385,7 +385,9 @@ internal static class StoryValidation
             "all" or "any" => condition.Conditions is { Length: > 0 } && condition.Conditions.All(ValidCondition),
             "not" => ValidCondition(condition.Condition),
             "round" => condition.Timing is "start" or "end" or "statusStart"
-                && (condition.Rounds is null || condition.Rounds.All(round => round > 0)),
+                && (condition.RoundOffset is null
+                    ? condition.EventId is null && (condition.Rounds is null || condition.Rounds.All(round => round > 0))
+                    : condition.RoundOffset >= 0 && condition.Rounds is null && Has(events, condition.EventId)),
             "timing" => StoryBatch.IsStoryTiming(condition.Timing),
             "door" => (condition.DoorId is null || stages.Values.Any(stage => HasDoor(stage, condition.DoorId)))
                 && condition.State is "opened" or "open" or "closed" or "removed" && condition.Count is null or > 0,

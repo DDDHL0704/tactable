@@ -181,6 +181,8 @@ public sealed record StoryCondition(string Type)
     public StoryCondition? Condition { get; init; }
     public string? Timing { get; init; }
     public int[]? Rounds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RoundOffset { get; init; }
     public string? DoorId { get; init; }
     public string? State { get; init; }
     public int? Count { get; init; }

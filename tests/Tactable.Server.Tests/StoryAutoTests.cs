@@ -13,6 +13,79 @@ namespace Tactable.Server.Tests;
 public sealed class StoryAutoTests
 {
     [Fact]
+    public async Task RelativeRoundUsesLastEventRoundAndEndsOnlyAtConfiguredTiming()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"signal","name":"哨兵发信号","mode":"manual","repeat":"perRound","when":{"type":"manual"},"hint":{"text":"哨兵可以发信号"}},
+              {"id":"mark","name":"登记信号",
+                "when":{"type":"round","timing":"end","eventId":"signal","roundOffset":0}}
+            ]
+            """);
+        script["results"] = JsonNode.Parse("""
+            [{"id":"supplies-arrive","winner":"p2","story":{"text":"补给到了"},
+              "when":{"type":"round","timing":"end","eventId":"signal","roundOffset":3}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+
+        async Task<TableView> FinishRound()
+        {
+            var status = await hero.Apply(new { type = "round.end" }, token);
+            Assert.Null(status.Story!.Result);
+            return await officer.Apply(new { type = "round.statusDone" }, token);
+        }
+
+        var secondRound = await FinishRound();
+        Assert.DoesNotContain(secondRound.Story!.Events, entry => entry.Id == "mark");
+        await officer.Apply(new { type = "story.trigger", eventId = "signal" }, token);
+        var thirdRound = await FinishRound();
+        Assert.Contains(thirdRound.Story!.Events, entry => entry.Id == "mark");
+        await officer.Apply(new { type = "story.trigger", eventId = "signal" }, token);
+        for (var round = 3; round < 6; round++)
+        {
+            var advanced = await FinishRound();
+            Assert.Equal(round + 1, advanced.Round);
+            Assert.Null(advanced.Story!.Result);
+        }
+
+        var finished = await FinishRound();
+        Assert.Equal(6, finished.Round);
+        Assert.Equal("supplies-arrive", finished.Story!.Result!.Id);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"round","timing":"end","roundOffset":3}""")]
+    [InlineData("""{"type":"round","timing":"end","eventId":"unknown","roundOffset":3}""")]
+    [InlineData("""{"type":"round","timing":"end","eventId":"signal","roundOffset":-1}""")]
+    [InlineData("""{"type":"round","timing":"end","eventId":"signal","roundOffset":3,"rounds":[2]}""")]
+    public async Task ImportRejectsInvalidRelativeRound(string condition)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["events"] = JsonNode.Parse("""
+            [{"id":"signal","name":"哨兵发信号","mode":"manual","when":{"type":"manual"},"hint":{"text":"哨兵可以发信号"}}]
+            """);
+        script["results"]![0]!["when"] = JsonNode.Parse(condition);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, imported.StatusCode);
+        Assert.Contains("结果 done 无效", await imported.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task MissionLayerPrecedesSeatsAndResultStopsNormalHooks()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
