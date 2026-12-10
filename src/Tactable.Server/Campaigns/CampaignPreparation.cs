@@ -12,6 +12,9 @@ public sealed record OwnedCard(string Id, string CardDefId, string Seat,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AcquiredForHeroId { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AttachedToOwnedCardId { get; init; }
+
     public bool VisibleTo(string? seat) => Visibility == "all" || Seat == seat;
 }
 

@@ -150,7 +150,16 @@ public sealed record CardDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ItemCategory { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardWeaponDef? Weapon { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WeaponModificationDef? Modification { get; init; }
 }
+
+public sealed record CardWeaponDef(AttackDef Attack, SurgeDef[]? Surges = null, int ModificationSlots = 0);
+public sealed record WeaponModificationDef(string WeaponType, string[] Traits);
 
 public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string? AgendaKind, string? MissionId)
 {

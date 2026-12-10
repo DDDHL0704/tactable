@@ -26,7 +26,8 @@ internal sealed partial class BoardActions
             try
             {
                 var geometry = TableGeometry.For(board, room.Package, attacker);
-                legal = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target)
+                legal = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
+                    weapon: CurrentAttack.Weapon)
                     .Positions.Any(candidate => candidate.Cell == position.Cell);
                 if (position.Target.Kind == "door")
                     legal &= board.DoorObjects.GetValueOrDefault(position.Target.Id)?.InstanceId == CurrentAttackRoll.TargetInstanceId;
@@ -360,7 +361,7 @@ internal sealed partial class BoardActions
         var attack = CurrentAttackDefinition(attacker);
         var geometry = TableGeometry.For(board, room.Package, attacker);
         return AvailableAttackTargets(geometry, attacker, attack, CurrentAttack.Position!.Target,
-                figuresOnly: CurrentAttack.AttackOverride?.Unarmed == true)
+                figuresOnly: CurrentAttack.AttackOverride?.Unarmed == true, weapon: CurrentAttack.Weapon)
             .Where(candidate => candidate.Positions.Length > 0);
     }
 
