@@ -335,6 +335,79 @@ public sealed class InteractActionsTests
         Assert.Empty(room.Board.Interaction.RetainedSuccesses);
     }
 
+    [Fact]
+    public void CombinedCheckRollsBothCurrentPoolsAndAddsFocusOnce()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(["skill", "power"], 4)
+            {
+                CombineAttributes = true
+            }));
+        var die = room.Package.Dice[0];
+        var green = die with { Id = "green" };
+        var power = die with { Id = "power-die", Faces = [die.Faces[0] with { Surge = 2 }] };
+        var unit = room.Package.Units[0] with
+        {
+            Wounded = new(null, null, null, null, null,
+                new() { ["skill"] = [die.Id], ["power"] = [power.Id] }, null, null, null)
+        };
+        room = room with
+        {
+            Package = room.Package with { Units = [unit], Dice = [die, power, green], Conditions = [new("focus", "专注", "")] }
+        };
+        var figure = room.Board.Figures[0];
+        var target = new { kind = "token", id = room.Board.Tokens[0].Id };
+        Assert.DoesNotContain(target.id, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(figure));
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+
+        room.Board.Figures[0] = figure with { Flags = new() { ["wounded"] = true }, Conditions = ["focus"] };
+        InteractInStory(room, new { figureId = figure.Id, target });
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal("skill + power", roll.Label);
+        Assert.Equal(new[] { die.Id, power.Id, green.Id }, roll.Dice.Select(item => item.DieId));
+        var check = Assert.IsType<InteractionTestView>(roll.Test);
+        Assert.Equal((4, 4, true), (check.Rolled, check.Total, check.Passed));
+        Assert.DoesNotContain("focus", room.Board.Figures[0].Conditions);
+    }
+
+    [Fact]
+    public void CombinedCheckAppliesOneFixedResultWhenADicePoolIsMissing()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(["skill", "power"], 2)
+            {
+                CombineAttributes = true
+            }));
+        var unit = room.Package.Units[0] with { FixedAttributeSuccesses = 1 };
+        room = room with { Package = room.Package with { Units = [unit] } };
+
+        InteractInStory(room, new
+        {
+            figureId = room.Board.Figures[0].Id, target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        });
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Empty(roll.Dice);
+        var check = Assert.IsType<InteractionTestView>(roll.Test);
+        Assert.Equal(1, check.AutomaticSuccesses);
+        Assert.Equal((1, 1, false), (check.Total, check.Retained, check.Passed));
+    }
+
+    [Fact]
+    public void CombinedCheckCannotUseTokenSpecificChecks()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(null, null)
+            {
+                CombineAttributes = true,
+                ByTokenDef = new() { ["terminal"] = new("skill", 2) }
+            }));
+
+        Assert.Throws<InvalidDataException>(() =>
+            StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id)));
+    }
+
     [Theory]
     [InlineData("before")]
     [InlineData("beforePublic")]
