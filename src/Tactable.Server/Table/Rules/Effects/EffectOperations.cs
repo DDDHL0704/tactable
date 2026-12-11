@@ -262,7 +262,7 @@ internal sealed partial class EffectExecution
     private void AttackOutput()
     {
         if (state.Window.AttackId is null)
-            throw new OperationError("此效果需要攻击窗口");
+            throw new OperationError("此效果需要掷骰窗口");
         var operation = Step.Operation;
         var arguments = new Dictionary<string, JsonElement>(operation.Arguments ?? []);
         foreach (var key in new[] { "amount", "count", "delta" })
@@ -274,7 +274,7 @@ internal sealed partial class EffectExecution
             var field = ArgText("field") switch
             {
                 "damage" => "伤害", "accuracy" => "精度", "block" => "格挡",
-                "surge" => "涌动", "evade" => "闪避", "dodge" => "闪避成功",
+                "surge" => "涌动", "evade" => "闪避", "dodge" => "闪避成功", "successes" => "成功数",
                 _ => "掷骰结果"
             };
             state.Details.Add($"本次攻击的{field}{SignedDelta(arguments["delta"].GetInt32())}。");

@@ -395,6 +395,31 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void TestWindowsRerollDiceAndModifySuccesses()
+    {
+        var room = WithMissionRules(NewRoom(surge: 0),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 1)));
+        var reroll = new EffectDef("test-roll-effect", 1,
+            new("unit", room.Package.Units[0].Id), "passive", [RuleTiming.TestRoll],
+            [JsonSerializer.Deserialize<EffectOp>("""{"type":"rerollDie","pool":"test","count":1}""", Database.Json)!]);
+        var modify = new EffectDef("test-resolve-effect", 1,
+            new("unit", room.Package.Units[0].Id), "passive", [RuleTiming.TestResolve],
+            [JsonSerializer.Deserialize<EffectOp>("""{"type":"modifyRoll","roll":"current","field":"successes","delta":1}""", Database.Json)!]);
+        room = room with { Package = room.Package with { Effects = [reroll, modify] } };
+
+        InteractInStory(room, new
+        {
+            figureId = room.Board.Figures[0].Id,
+            target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        });
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.True(roll.Dice[0].Rerolled);
+        Assert.Equal(1, roll.Test!.Total);
+        Assert.True(roll.Test.Passed);
+    }
+
+    [Fact]
     public void InteractionTestCanSufferStrainAndRerollMultipleDiceOnceEach()
     {
         var room = WithMissionRules(NewRoom(surge: 1),
@@ -801,7 +826,9 @@ public sealed class InteractActionsTests
 
     private static void InteractInStory(RoomState room, object payload, int seq = 1)
     {
-        var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, seq), new(), new("互动批次"));
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, seq), hooks, new("互动批次"));
         var input = new OperationInput(JsonSerializer.SerializeToElement(payload, Database.Json));
         new BoardActions(room, room.Board, "p2", input, context).Apply("interact");
         context.Drain();

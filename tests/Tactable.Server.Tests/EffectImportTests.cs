@@ -24,6 +24,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"rerollDie","pool":"test","count":1,"selector":[]}""" },
         { """{"type":"modifyRoll","field":"damage","delta":-1,"roll":"current"}""",
             """{"type":"modifyRoll","field":"speed","delta":1,"roll":"current"}""" },
+        { """{"type":"modifyRoll","field":"successes","delta":1,"roll":"current"}""",
+            """{"type":"modifyRoll","field":"speed","delta":1,"roll":"current"}""" },
         { """{"type":"pierce","amount":2,"roll":"current"}""", """{"type":"pierce","amount":2}""" },
         { """{"type":"replaceDie","pool":"attack","from":"strike","to":["aim","strike"]}""",
             """{"type":"replaceDie","pool":"attack","from":"strike","to":[]}""" },
@@ -166,7 +168,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         var effect = Effect("card", "p1-card-01", """{"type":"damage","amount":1}""");
         effect["timing"] = JsonNode.Parse("""
             ["attack.beforeDeclare","attack.dicePool","attack.surgeSpend","attack.surgeResolve",
-             "attack.resolve","defense.resolve","figure.beforeDefeat","interact.after",
+             "test.roll","test.resolve","attack.resolve","defense.resolve","figure.beforeDefeat","interact.after",
              "rest.after","mission.start","effect.activate","deploy.cost","card.draw"]
             """);
         effect["fallbackReason"] = "等候玩家确认补给箱位置";
