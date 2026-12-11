@@ -18,6 +18,7 @@ internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, i
 {
     public string[]? CombinedAttributes { get; init; }
     public StoryCheckThreatResponse? ThreatResponse { get; init; }
+    public bool OncePerActivation { get; init; }
 }
 
 internal sealed record InteractionOption(string TargetId, InteractionRule Rule, int Distance);

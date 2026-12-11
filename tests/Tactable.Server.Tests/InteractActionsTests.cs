@@ -579,6 +579,24 @@ public sealed class InteractActionsTests
         Assert.Equal(0, room.Board.Rolls[^1].Test!.Penalty);
     }
 
+    [Fact]
+    public void MissionCheckCanBeUsedOncePerFigureActivation()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 99) { OncePerActivation = true }));
+        var actor = room.Board.Figures[0];
+        var tokenId = room.Board.Tokens[0].Id;
+        var request = new { figureId = actor.Id, target = new { kind = "token", id = tokenId } };
+        room.Board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []) { Id = "activation-one" };
+
+        InteractInStory(room, request);
+
+        Assert.False(Assert.Single(room.Board.Rolls).Test!.Passed);
+        Assert.DoesNotContain(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor));
+        room.Board.Activation = room.Board.Activation! with { Id = "activation-two", ActionsLeft = 2 };
+        Assert.Contains(tokenId, new BoardActions(room, room.Board, "p2", default).InteractionTargetIds(actor));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
