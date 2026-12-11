@@ -130,6 +130,10 @@ internal sealed partial class EffectValidation
                     args.Check("actionKind", value => String(value) is "move" or "attack", optional: true);
                     args.Value("points", 1, optional: true);
                     args.Target("attackTarget", optional: true);
+                    args.Check("countsAsAction", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    if (args.Has("countsAsAction"))
+                        Require(!args.Has("actionKind") || String(args["actionKind"]) == "attack",
+                            args.Label + "配置 countsAsAction 时 actionKind 必须是 attack");
                     if (args.Has("attack"))
                     {
                         var attack = ReadObject<AttackDef>(args["attack"], args.Label + "的 attack");

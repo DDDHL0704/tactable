@@ -940,6 +940,29 @@ public sealed class EffectRuntimeTests
         FigureView Position(TableView view) => view.Figures.Single(figure => figure.Id == attacker);
     }
 
+    [Fact]
+    public async Task InsertedAttackCanConsumeAnAttackAction()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("special", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","countsAsAction":true}""")
+        ]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        await Place(player, "p2", 2, 1, token);
+
+        var started = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal("action.inserted", started.Action.Choice!.Kind);
+        var after = await player.Apply(Choose(started, "attack"), token);
+        Assert.Equal(1, after.Action.ActionsLeft);
+        Assert.Contains(after.Rolls, roll => roll.AttackerFigureId == group.FigureIds[0]);
+    }
+
     private static object Choose(TableView view, string optionId) => new
     {
         type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, seq = view.Seq,
