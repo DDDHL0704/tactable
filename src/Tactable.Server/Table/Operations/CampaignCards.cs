@@ -145,6 +145,19 @@ internal static class CampaignCards
             (current ?? Instance(card, secret: false)) with { FaceUp = true, SecretOwner = null });
     }
 
+    public static void KeepPublicInCurrentZone(BoardState board, OwnedCard card)
+    {
+        foreach (var zone in board.Zones)
+        {
+            var index = zone.Cards.FindIndex(item => item.OwnedCardId == card.Id);
+            if (index < 0)
+                continue;
+            // 撤销打出时牌回到原区域，但公开信息不能收回。
+            zone.Cards[index] = zone.Cards[index] with { FaceUp = true, SecretOwner = null };
+            return;
+        }
+    }
+
     private static CardView Instance(OwnedCard card, bool secret) =>
         new(RoomState.NewId(), card.CardDefId, !secret, false)
         {

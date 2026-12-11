@@ -18,7 +18,7 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
     {
         var visible = Visibility == "all" || (Visibility == "owner" && seat is not null && seat == Owner);
         var cards = Cards.Where(card => card.SecretOwner is null || card.SecretOwner == seat)
-            .Select((card, index) => visible ? card with
+            .Select((card, index) => visible || card.FaceUp && card.SecretOwner is null ? card with
             {
                 SecretOwner = null,
                 HeroId = null,

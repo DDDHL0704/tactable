@@ -191,7 +191,7 @@ internal sealed partial class RoomService
             var snapshot = snapshots[index];
             var copy = CopyBoard(snapshot.Board);
             foreach (var card in revealed)
-                CampaignCards.Reveal(copy, card, placeIfMissing: false);
+                CampaignCards.KeepPublicInCurrentZone(copy, card);
             snapshots[index] = snapshot with { Board = copy };
         }
     }
