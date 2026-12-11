@@ -443,6 +443,7 @@ internal static class StoryValidation
                 && (condition.State switch
             {
                 "entered" or "inside" => ValidPosition(condition.RegionId, condition.Refs, condition.Within),
+                "lineOfSight" => ValidTokenRefs(condition.Refs) && condition.RegionId is null && condition.Within is null,
                 "deployed" or "defeated" or "wounded" or "withdrawn" or "evacuated" => true,
                 "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false

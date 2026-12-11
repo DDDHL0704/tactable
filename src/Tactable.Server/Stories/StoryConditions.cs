@@ -185,10 +185,16 @@ internal sealed partial class StoryEngine
         if (!includeSignals && condition.State is "entered" or "interacted")
             return false;
         var figures = board.Figures.Where(figure => SelectsFigure(selector, figure)).ToArray();
-        var cells = condition.State is "inside" or "entered"
-            ? PositionCells(condition.RegionId, condition.Refs, condition.Within ?? 0) : [];
+        var cells = condition.State switch
+        {
+            "inside" or "entered" => PositionCells(condition.RegionId, condition.Refs, condition.Within ?? 0),
+            "lineOfSight" => PositionCells(null, condition.Refs, 0),
+            _ => []
+        };
         if (condition.State is "inside" or "entered" && cells.Count == 0)
             return false;
+        var geometry = condition.State == "lineOfSight" && cells.Count > 0
+            ? TableGeometry.For(board, room.Package) : null;
         bool AtPosition(FigureView? figure) => IsAtPosition(figure, cells);
         bool Match(FigureView figure) => condition.State switch
         {
@@ -199,6 +205,8 @@ internal sealed partial class StoryEngine
             "evacuated" => state.EvacuatedFigures.Contains(figure.Id),
             "inside" => AtPosition(figure),
             "entered" => EnteredPosition(figure, AtPosition),
+            "lineOfSight" => geometry is not null && IsDeployed(figure)
+                && cells.Any(cell => geometry.Measure(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id)).Los),
             "interacted" => interacted == figure.Id
                 && (condition.Seat is null || condition.Seat == interactionSeat),
             _ => false

@@ -937,7 +937,7 @@ type StoryResultDef = {
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed" \| "rest.after"`。只匹配对应的批次时点。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
-| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
+| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
 | `result` | `resultId`。供奖励引用已选结果。 |
@@ -947,6 +947,8 @@ type StoryResultDef = {
 `figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}`、`{heroes: true}`、`{seat}` 或 `{carryingRef}`。可追加 `carryingRef` 筛选指定任务标记的携带者，追加 `onMap: true` 筛选当前在场者，追加 `wasDeployed: true` 筛选曾在场者，或用 `wounded: true | false` 筛选当前负伤状态。普通条件用 `match: "any" | "all"`，默认 `any`。`all` 要求集合非空。统计数量时省略 `match`。全体英雄负伤包含因伤退出的英雄。
 
 `inside` 检查棋子当前占格。`entered` 检查从外到内的变化，普通移动逐步检查，手动摆放或修正只检查起点和终点。使用 `refs` 时，目标是这些引用对应的未被携带标记的格子。各棋子可以抵达不同格子。`within` 默认 0，大于 0 时按数格规则扩展目标。区域不在当前地图或标记都已离场时，空间条件不成立。
+
+`lineOfSight` 用 `refs` 指定观察标记。按当前地图的视线规则检查这些未被携带的在场标记所在格到棋子占格的视线。任一标记能看到在场棋子即匹配，多枚标记看到同一棋子也只计一次。没有可用标记时匹配零枚。
 
 `present`、`faceUp` 或 `interacted` 可省略 `refs` 并填写 `defId`。`minCount` 按匹配的在场实例计数，`interacted` 只匹配本批次实际成功互动的标记物。要判断同类标记物已清空，用 `not` 包住按定义匹配的 `present`。
 
