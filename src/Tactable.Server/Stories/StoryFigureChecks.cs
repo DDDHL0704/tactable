@@ -6,9 +6,13 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
-    private StoryLog TestFigure(FigureSelector selector, StoryFigureTest test, string? timing, StoryEventDef? item)
+    private StoryLog TestFigure(StoryAction action, string? timing, StoryEventDef? item)
     {
-        var figures = board.Figures.Where(figure => IsDeployed(figure) && SelectsFigure(selector, figure))
+        var selector = action.Selector!;
+        var test = action.Test!;
+        var cells = selector.Match == "entered" ? PositionCells(action.RegionId, action.Refs, action.Within ?? 0) : null;
+        var figures = board.Figures.Where(figure => IsDeployed(figure) && SelectsFigure(selector, figure)
+                && (cells is null || EnteredPosition(figure, candidate => IsAtPosition(candidate, cells))))
             .Take(2).ToArray();
         if (figures.Length != 1)
             return new("figure.test", "检定需要恰好一枚符合条件的在场棋子", "p1");

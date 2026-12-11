@@ -938,7 +938,7 @@ type StoryResultDef = {
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。 |
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。 |
-| `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。 |
+| `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。可填 `selector.match: "entered"` 和 `regionId` 或 `refs`，并可填 `within`。位置字段沿用 `figure` 入格条件。 |
 | `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。让当前占格符合出口条件的在场棋子撤离。`movementCost` 省略时不扣移动点，配置时从每枚实际撤离的棋子扣除对应移动点。当前激活的棋子用当前余额，其他棋子用各自已存的移动点。任一枚余额不足时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
 | `figure.replace` | `groupRef, sourceGroupRef?`。用目标单棋子部署组替换在场的单棋子剧情组。省略来源时取本次互动的发起者。已在场的目标留在原位，待部署的目标使用来源落点。来源组离场，携带的标记交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
 | `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
@@ -949,7 +949,7 @@ type StoryResultDef = {
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
 | `mission.end` | `resultId`。按指定结果结束任务。 |
 
-`figure.test` 可用于开局动作或事件，例如状态阶段。用 `selector` 指定一枚在场棋子，例如 `{groupRef: "guard", index: 1}`。匹配零枚、多枚或当前单位面缺少属性骰池时，记一条仅指挥官方可见的原因，接着处理后续动作。
+`figure.test` 可用于开局动作或事件，例如状态阶段。用 `selector` 指定一枚在场棋子，例如 `{groupRef: "guard", index: 1}`。在进入区域事件中可用 `selector: {seat: "p2", match: "entered"}, regionId: "depot"` 对本批次进入该区域的棋子检定。用 `refs` 时按地上的标记定位。沿移动路径经过目标格也计为进入。匹配零枚、多枚或当前单位面缺少属性骰池时，记一条仅指挥官方可见的原因，接着处理后续动作。
 
 每个涌动计一次成功。检定会使用专注等检定骰修正，不扣行动，也不保留成功数。骰面与结果沿用 `Roll.test`，`ruleId` 为事件编号，开局动作为 `"figure.test"`。结果只在棋子所属座位和事件受众的可见范围内返回，指挥官方可查阅。分支沿用 `event.run` 的重复次数和手动确认语义。仅由分支调用的自动事件可填 `when: {type: "manual"}`，省略 `mode`。状态阶段每轮都要跑的事件和分支填 `repeat: "perRound"`。
 
