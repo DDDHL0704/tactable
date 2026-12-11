@@ -35,6 +35,46 @@ public sealed class EffectRuntimeTests
         Assert.True(window.Values["attack.hit"].GetBoolean());
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    public async Task EffectTestExposesSuccessCountToEitherBranch(bool usesDice, int successes)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("training", "unit", Unit, RuleTiming.ActivationStart, """
+            {
+              "type": "test", "attribute": "strength", "target": {"kind":"self"},
+              "difficulty": 2, "storeAs": "successes",
+              "onSuccess": [{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"successes"}}],
+              "onFailure": [{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"successes","multiplier":2}}]
+            }
+            """);
+        var room = TestRoom(package with
+        {
+            Effects = [effect],
+            Dice = [.. package.Dice, new("training", "检定骰", "#555555", "attack", [new(0, successes, 0, 0, 0, 0, null)])],
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with
+            {
+                Attributes = usesDice ? new() { ["strength"] = ["training"] } : null,
+                FixedAttributeSuccesses = usesDice ? null : successes
+            } : unit).ToArray()
+        });
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        room.Board.Activation = new(actor.GroupId, "p1", actor.Id, 2, []);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("training"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, actor.Id, new(FigureId: actor.Id));
+
+        rules.Drain();
+
+        Assert.Equal(2, Assert.Single(room.Board.Trackers).Value);
+        Assert.Equal(usesDice ? 1 : 0, room.Board.Rolls.Count);
+    }
+
     [Fact]
     public async Task CompletedActionsAreRecordedWithTheirActivationAndTarget()
     {

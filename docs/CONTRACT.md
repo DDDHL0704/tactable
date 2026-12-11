@@ -314,7 +314,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?` |
-| `test` | `attribute`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组） |
+| `test` | `attribute`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存本次成功数的引用名，分支及同一效果的后续操作可读取） |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限） |
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子 `target` 或牌实例引用 `card` |
 | `transferMarker` | `markerId`、正整数 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子目标）或 `destinationCard`（牌实例引用） |
