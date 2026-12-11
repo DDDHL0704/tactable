@@ -38,7 +38,7 @@ internal static class StoryPlacement
 {
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
         HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
-        bool distanceToFootprint = false)
+        bool deploy = false)
     {
         var map = board.Map;
         var occupied = figure is null && placement.AllowOccupied
@@ -58,6 +58,9 @@ internal static class StoryPlacement
             .Select(other => (Target: MeasureTarget.ForFigure(other.Id), Geometry: TableGeometry.For(board, room.Package, other)))
             .ToArray();
         var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
+        var deploymentArea = deploy && figure is not null
+            ? StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId)
+            : null;
         var candidates = new List<Cell>();
         var nearestDistance = int.MaxValue;
         for (var y = 0; y < map.Height; y++)
@@ -69,7 +72,8 @@ internal static class StoryPlacement
             var footprint = Footprint(figure, cell).ToHashSet();
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
                     || (placement.IgnoreTerrain ? terrain[point.Y][point.X] == '_'
-                        : terrain[point.Y][point.X] is not ('.' or '~')) || occupied.Contains(point)))
+                        : terrain[point.Y][point.X] is not ('.' or '~')) || occupied.Contains(point)
+                    || deploymentArea?.Contains(point) == false))
                 continue;
             if (placement.VisibleFromSeat is not null && !observers.Any(observer =>
                     observer.Geometry.Measure(observer.Target, MeasureTarget.At(cell), ignoreTargetCellOccupants: true).Los))
@@ -79,7 +83,7 @@ internal static class StoryPlacement
             if (distances is not null)
             {
                 // 部署距离取整个底座到起点的最短距离。跨在起点上的棋子距离为零。
-                var distance = distanceToFootprint
+                var distance = deploy
                     ? footprint.Min(point => distances.GetValueOrDefault(point, int.MaxValue))
                     : distances.GetValueOrDefault(cell, int.MaxValue);
                 if (distance == int.MaxValue || distance < (placement.MinDistance ?? 0)
