@@ -9,6 +9,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
     ChoiceOptionView[] Options, string HandlerId, JsonElement? Data)
 {
     public PlacementChoiceView? Placement { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResumeSeat { get; init; }
 
     public ChoiceView View(string? seat) => seat == Seat
         ? new(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement }
