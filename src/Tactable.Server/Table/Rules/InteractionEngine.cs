@@ -13,7 +13,10 @@ internal sealed record InteractionRule(string Id, InteractionTargetKind TargetKi
     int? MovementPointCost = null);
 
 internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, int Penalty = 0,
-    bool RetainSuccesses = true, string? Reveal = null, bool OncePassed = false);
+    bool RetainSuccesses = true, string? Reveal = null, bool OncePassed = false)
+{
+    public string[]? CombinedAttributes { get; init; }
+}
 
 internal sealed record InteractionOption(string TargetId, InteractionRule Rule, int Distance);
 

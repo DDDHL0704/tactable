@@ -273,7 +273,18 @@ internal sealed partial class BoardActions
                 id => board.Trackers.Find(tracker => tracker.Id == id)?.Value ?? 0);
             var baseRequired = check.RequiredSuccesses.GetValueOrDefault();
             var required = (int)Math.Clamp(baseRequired + delta, baseRequired == 0 ? 0 : 1, int.MaxValue);
-            foreach (var attribute in check.Attributes!.Where(attribute => FigureRules.CanTestAttribute(face, attribute)))
+            var attributes = check.Attributes!;
+            if (check.CombineAttributes)
+            {
+                if (attributes.All(attribute => FigureRules.CanTestAttribute(face, attribute)))
+                {
+                    var combined = string.Join(" + ", attributes);
+                    choices.Add((rule with { Check = Test(combined, required) with { CombinedAttributes = attributes } },
+                        $"{label}（{combined}检定）"));
+                }
+                continue;
+            }
+            foreach (var attribute in attributes.Where(attribute => FigureRules.CanTestAttribute(face, attribute)))
             {
                 choices.Add((rule with { Id = $"{ruleId}:{attribute}", Check = Test(attribute, required), ProgressId = ruleId },
                     $"{label}（{attribute}检定）"));
@@ -690,7 +701,8 @@ internal sealed partial class BoardActions
     {
         var unit = Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位");
         var face = FigureRules.CurrentFace(unit, figure.IsWounded);
-        var hasDice = face.Attributes?.ContainsKey(check.Attribute) == true;
+        var attributes = check.CombinedAttributes ?? [check.Attribute];
+        var hasDice = attributes.All(attribute => face.Attributes?.ContainsKey(attribute) == true);
         var automatic = hasDice ? null : face.FixedAttributeSuccesses;
         ConditionRollSnapshot? conditions = null;
         string[] pool = [];
@@ -701,7 +713,9 @@ internal sealed partial class BoardActions
             if (!hasDice)
                 throw new OperationError("当前单位面没有该属性的检定骰池");
             conditions = FigureConditionHooks.CaptureRoll(context, figure.Id, ConditionRollRole.Test);
-            pool = [.. InteractionEngine.DicePool(unit, figure.IsWounded, check.Attribute), .. conditions.Modifier.AddedDice];
+            // 合并骰池只掷一次，检定条件的加骰也只应用一次。
+            pool = [.. attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)),
+                .. conditions.Modifier.AddedDice];
             CheckDiceCount(pool.Length);
             var seed = RandomNumberGenerator.GetBytes(32);
             dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
