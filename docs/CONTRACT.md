@@ -260,7 +260,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 标记物互动可用 `interact.targetRef` 读取目标的剧本引用。通过检定的互动可用 `interact.testSuccesses` 读取判定时的成功数，含累计并已扣除本次罚点。
 - `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
-- 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。击败效果结算后，附属牌留在持有方场上区并解除附属，下次部署可以再附。
+- 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.figure.owner` 是被击败时的所属座位，可与 `source.seat`（效果所属座位）比较。`tag` 可用 `ref: "defeat.figure"` 检查离场棋子的特性。用 `hasTargets` 筛选 `kind: "self"` 并指定 `anchor: "defeat.origin"`，可判断效果来源与击败前位置是否相邻或在范围内。`defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。击败效果结算后，附属牌留在持有方场上区并解除附属，下次部署可以再附。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。 `includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `objectKind: "deploymentGroup"` 默认按实例列出双方公开、未横置且有棋子在场的非英雄部署组。正在激活的组不进入候选。可用 `seat`、`relation`、单位 `notes` 标签或 `maxDeploymentCostOf` 筛选。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`maxDeploymentCostOf` 填一个可见部署组引用，只保留部署费不高于该组的候选。`deploymentState: "open"` 列出指挥官方可部署的备战区组，仅指挥官方可见，并遵循当前部署窗口的候选限制。`"reserve"` 列出尚未生成的剧本 p1 预备组，`"all"` 合并三类候选。省略时沿用已部署组。`choose` 可用 `maxCost` 按部署组单位费用过滤候选，支持数字或数值引用（可乘系数）；`remember: "task"` 会把选择保留到当前任务结束，使同一效果的其他时点可通过 `choice.<id>` 引用。用 `choice.<id>` 引用已保存的组。剧本预备组候选使用 `setup.groups[].ref`，可直接传给剧本 `deploy` 操作。
 - `sameGroupAs` 用棋子或部署组引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或部署组，或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
@@ -299,7 +299,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `extraMovement` | `target`、`points` ≥ 1 |
 | `extraAttack` | `attacker`、`target?`、`weapon?` |
 | `extraAction` | `target`、`actionKind?` |
-| `insertAction` | `target`（行动棋子）、`actionKind?`（`move` 或 `attack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`surges?`（临时攻击涌动能力）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
+| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`surges?`（临时攻击涌动能力）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`） |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
@@ -368,6 +368,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `extraAction` 增加当前激活的剩余行动数。带 `actionKind` 时只能用于对应的行动类型（如 `move`、`attack`、`interact` 或 `rest`），同类操作会优先花掉限类行动。行动费用从通用行动中扣除。
 - `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。事件直接结束任务时进入任务结算时点。
 - `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击标记。提供 `attack` 时，本次插入攻击临时使用该定义；`surges` 可覆盖单位当前面的涌动能力。只有存在合法攻击目标时才提供攻击选项。
+- `actionKind: "moveThenAttack"` 可先移动再攻击。`cell:x:y` 先结算移动及行动后效果，再按新位置和当时状态开始攻击。有合法目标时可选 `attack` 原地攻击，`pass` 跳过整段。移动后无合法目标时结束插入行动。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
 - 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
 - `prioritizeNextActivation` 把指定组排到下一轮的第一次激活。该组可激活时，投影和提交只接受该组。该组无法激活时沿用常规候选。下一轮开始第一次激活时消耗这次优先权。需要可选先手时，用内容待选决定是否登记优先权。
