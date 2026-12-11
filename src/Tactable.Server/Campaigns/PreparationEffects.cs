@@ -1,0 +1,279 @@
+using Tactable.Server.Content;
+using Tactable.Server.Table;
+
+namespace Tactable.Server.Campaigns;
+
+internal sealed record PreparationStart(string Seat, string[] Sources, string[]? Candidates = null, string[]? Kept = null);
+internal sealed record PreparationSelection(string Seat, string SourceId, string? DeckId = null);
+
+internal static class PreparationEffects
+{
+    public static (string[] Payments, string[] Ordering) InitialSources(Campaign campaign)
+    {
+        var sources = OwnedSources(campaign).ToArray();
+        return (
+            sources.Where(item => item.Effect.Op == "payToDiscard" && item.Card.Seat == "p1")
+                .Select(item => item.Card.Id).ToArray(),
+            sources.Where(item => item.Effect.Op == "orderAgenda" && item.Card.Seat == "p1")
+                .Select(item => item.Card.Id).ToArray());
+    }
+
+    public static ChoiceView? Choice(Campaign campaign, string seat)
+    {
+        if (PreparationRules.VisibleRound(campaign) is not { } round || round.CurrentSeat != seat)
+            return null;
+
+        if (round.Start is { } start)
+            return StartChoice(campaign, start);
+        if (round.Selection is { } selection)
+            return TargetChoice(campaign, round, selection);
+        if (round.SkippedEffects.Contains(seat))
+            return null;
+
+        var available = OwnedSources(campaign)
+            .Where(item => item.Card.Seat == seat && (item.Effect.Op is "replaceSide" or "addShopOffer")
+                && Targets(campaign, round, item.Effect, null).Any())
+            .Select(item => new ChoiceOptionView(item.Card.Id, Name(campaign, item.Card.CardDefId))).ToArray();
+        return available.Length == 0 ? null : View(campaign, "选择要使用的整备牌", available.Append(new("skip", "本轮跳过")));
+    }
+
+    public static void RequireNoChoice(Campaign campaign, string seat)
+    {
+        if (PreparationRules.VisibleRound(campaign) is { } round &&
+            (round.Start?.Seat == seat || round.Selection?.Seat == seat))
+            throw PreparationRules.Conflict("请先处理当前整备待选");
+    }
+
+    public static Campaign Choose(Campaign campaign, string seat, ChooseStoryBranch request)
+    {
+        var round = PreparationRules.VisibleRound(campaign);
+        var choice = Choice(campaign, seat);
+        if (round is null || choice?.Id != request.ChoiceId)
+            throw PreparationRules.Conflict("整备待选已过期，请刷新战役");
+        if (!choice.Options!.Any(option => option.Id == request.OptionId))
+            throw PreparationRules.BadRequest("整备待选没有这个选项");
+
+        if (round.Start is { } start)
+            return ChooseStart(campaign, round, start, request.OptionId!);
+        if (round.Selection is { } selection)
+            return ChooseTarget(campaign, round, selection, request.OptionId!);
+        if (request.OptionId == "skip")
+            return WithRound(campaign, round with { SkippedEffects = [.. round.SkippedEffects, seat] });
+        return WithRound(campaign, round with { Selection = new(seat, request.OptionId!) });
+    }
+
+    public static Campaign BeginCommander(Campaign campaign)
+    {
+        var round = campaign.Preparation!.Round!;
+        if (round.CommanderSources.Length == 0)
+            return PreparationRules.DrawAgenda(campaign);
+
+        var start = new PreparationStart("p1", round.CommanderSources);
+        return AdvanceCommander(campaign, round with { CommanderSources = [], Start = start });
+    }
+
+    private static ChoiceView? StartChoice(Campaign campaign, PreparationStart start)
+    {
+        if (start.Sources.Length == 0 || Find(campaign, start.Sources[0]) is not { } source)
+            return null;
+        if (source.Effect.Op == "payToDiscard")
+        {
+            ChoiceOptionView[] options = Balance(campaign, "p2", "credits") >= source.Effect.Cost!.Value
+                ? [new ChoiceOptionView("pay", $"支付 {source.Effect.Cost} 信用点并弃置"),
+                   new ChoiceOptionView("skip", "跳过")]
+                : [new ChoiceOptionView("skip", "跳过")];
+            return View(campaign, $"是否支付信用点处理「{Name(campaign, source.Card.CardDefId)}」？", options);
+        }
+
+        var candidates = start.Candidates!;
+        var kept = start.Kept ?? [];
+        var optionsForOrder = candidates.Except(kept)
+            .Select(id => new ChoiceOptionView($"keep:{id}", Name(campaign, id)))
+            .Append(new("done", "完成并弃置其余牌"));
+        return View(campaign, $"为「{Name(campaign, source.Card.CardDefId)}」依次选择放回牌堆顶的牌", optionsForOrder);
+    }
+
+    private static ChoiceView? TargetChoice(Campaign campaign, PreparationRound round, PreparationSelection selection)
+    {
+        if (Find(campaign, selection.SourceId) is not { } source)
+            return null;
+
+        var prompt = source.Effect.Op == "addShopOffer" && selection.DeckId is null
+            ? "选择一个物品牌堆"
+            : $"选择「{Name(campaign, source.Card.CardDefId)}」要处理的牌";
+        return View(campaign, prompt,
+            Targets(campaign, round, source.Effect, selection.DeckId).Append(new("cancel", "取消")));
+    }
+
+    private static Campaign ChooseStart(Campaign campaign, PreparationRound round, PreparationStart start, string option)
+    {
+        var source = Find(campaign, start.Sources[0])!.Value;
+
+        if (source.Effect.Op == "payToDiscard")
+        {
+            if (option == "pay")
+            {
+                campaign = campaign with { Sides = PreparationRules.AddBalance(campaign, campaign.Sides,
+                    "p2", "credits", null, -source.Effect.Cost!.Value, checkFunds: true) };
+                PreparationRules.Note(campaign, "p2", $"整备效果支付 {source.Effect.Cost} 信用点");
+            }
+            else
+                campaign = ApplyFallback(campaign, source);
+            campaign = Discard(campaign, source.Card);
+            var remaining = start.Sources[1..];
+            return WithRound(campaign, round with { Start = remaining.Length == 0 ? null : start with { Sources = remaining } });
+        }
+
+        var keptIds = start.Kept ?? [];
+        if (option != "done")
+        {
+            keptIds = [.. keptIds, option["keep:".Length..]];
+            if (keptIds.Length < start.Candidates!.Length)
+                return WithRound(campaign, round with { Start = start with { Kept = keptIds } });
+        }
+        var pool = campaign.Preparation!.AgendaPool;
+        var newPool = keptIds.Concat(pool.Skip(start.Candidates!.Length)).ToList();
+        campaign = campaign with { Preparation = campaign.Preparation with { AgendaPool = newPool } };
+        PreparationRules.Note(campaign, "p1", $"查看 {start.Candidates.Length} 张议程，放回 {keptIds.Length} 张");
+        return AdvanceCommander(campaign, round with { Start = new("p1", start.Sources[1..]) });
+    }
+
+    private static Campaign AdvanceCommander(Campaign campaign, PreparationRound round)
+    {
+        var start = round.Start;
+        if (start is null || start.Sources.Length == 0)
+        {
+            var updated = WithRound(campaign, round with { Start = null, DrawAgendaAtCommanderStart = false });
+            return PreparationRules.DrawAgenda(updated);
+        }
+
+        if (Find(campaign, start.Sources[0]) is not { } source)
+            return AdvanceCommander(campaign, round with { Start = start with { Sources = start.Sources[1..] } });
+
+        var candidates = campaign.Preparation!.AgendaPool.Take(source.Effect.Amount!.Value).ToArray();
+        if (candidates.Length == 0)
+            return AdvanceCommander(campaign, round with { Start = start with { Sources = start.Sources[1..] } });
+        var current = start with { Candidates = candidates };
+        return WithRound(campaign, round with { Start = current });
+    }
+
+    private static Campaign ChooseTarget(Campaign campaign, PreparationRound round, PreparationSelection selection, string option)
+    {
+        if (option == "cancel")
+            return WithRound(campaign, round with { Selection = null });
+
+        var source = Find(campaign, selection.SourceId)!.Value;
+        if (source.Effect.Op == "addShopOffer" && selection.DeckId is null)
+        {
+            return WithRound(campaign, round with { Selection = selection with { DeckId = option["deck:".Length..] } });
+        }
+
+        var cardDefId = option["card:".Length..];
+        if (source.Effect.Op == "replaceSide")
+        {
+            campaign = campaign with { Sides = PreparationRules.AddBalance(campaign, campaign.Sides,
+                "p1", "influence", null, -source.Effect.Cost!.Value, checkFunds: true) };
+            var sideDeck = campaign.Preparation!.SideDeck!;
+            var replacement = sideDeck.Undrawn[0];
+            campaign = campaign with { Preparation = campaign.Preparation with
+                { SideDeck = new(sideDeck.Undrawn[1..], sideDeck.Revealed.Select(card =>
+                    card.CardDefId == cardDefId ? replacement : card).ToArray()) } };
+            PreparationRules.Note(campaign, "p1",
+                $"支付 {source.Effect.Cost} 影响力，替换一张支线并翻开「{Name(campaign, replacement.CardDefId)}」");
+        }
+        else
+        {
+            var deck = campaign.Story!.Book.Preparation!.Decks.Single(item => item.Id == selection.DeckId);
+            var tier = deck.Tier!;
+            round = round with
+            {
+                ShopOffers = round.ShopOffers.Select(offer => offer.Tier == tier
+                    ? offer with { CardDefIds = [.. offer.CardDefIds, cardDefId] } : offer).ToArray(),
+                FirstShopDiscount = round.FirstShopDiscount + (long)source.Effect.CreditsPerHero!.Value
+                    * campaign.Story.Heroes.Length
+            };
+            PreparationRules.Note(campaign, source.Card.Seat, $"加入待售物品「{Name(campaign, cardDefId)}」");
+        }
+
+        campaign = Discard(campaign, source.Card);
+        return WithRound(campaign, round with { Selection = null });
+    }
+
+    private static IEnumerable<ChoiceOptionView> Targets(Campaign campaign, PreparationRound round,
+        PreparationEffect effect, string? deckId)
+    {
+        if (effect.Op == "replaceSide")
+        {
+            if (Balance(campaign, "p1", "influence") >= effect.Cost!.Value
+                && campaign.Preparation!.SideDeck is { Undrawn.Length: > 0 } sideDeck)
+                foreach (var card in sideDeck.Revealed)
+                    yield return new($"card:{card.CardDefId}", Name(campaign, card.CardDefId));
+            yield break;
+        }
+
+        if (round.Trades.Any(trade => trade.Bought && trade.Resource == "credits"))
+            yield break;
+        foreach (var deck in campaign.Story!.Book.Preparation!.Decks.Where(deck => deck.Kind == "shop"
+            && round.ShopOffers.Any(offer => offer.Tier == deck.Tier) && (deckId is null || deck.Id == deckId)))
+        {
+            var cards = deck.CardIds.Where(id => !round.ShopOffers.Any(offer => offer.CardDefIds.Contains(id))
+                && !PreparationRules.UnavailableInShop(campaign, id));
+            if (deckId is null)
+            {
+                if (cards.Any())
+                    yield return new($"deck:{deck.Id}", ContentName.Display(deck.Name ?? deck.Id, deck.NameZh));
+                continue;
+            }
+            foreach (var id in cards)
+                yield return new($"card:{id}", Name(campaign, id));
+        }
+    }
+
+    private static Campaign ApplyFallback(Campaign campaign, (OwnedCard Card, PreparationEffect Effect) source)
+    {
+        var amount = source.Effect.Amount!.Value;
+        if (source.Effect.Resource == "agendaDraw")
+        {
+            PreparationRules.Note(campaign, "p1", $"本轮多抽 {amount} 张议程");
+            return campaign with { Preparation = campaign.Preparation! with
+                { PendingAgendaDraws = checked(campaign.Preparation.PendingAgendaDraws + amount) } };
+        }
+        PreparationRules.Note(campaign, "p1", $"整备效果获得 {amount} 影响力");
+        return campaign with { Sides = PreparationRules.AddBalance(campaign, campaign.Sides,
+            "p1", "influence", null, amount) };
+    }
+
+    private static Campaign Discard(Campaign campaign, OwnedCard card)
+    {
+        PreparationRules.Note(campaign, card.Seat, $"弃置「{Name(campaign, card.CardDefId)}」", card);
+        return campaign with { OwnedCards = campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray() };
+    }
+
+    private static IEnumerable<(OwnedCard Card, PreparationEffect Effect)> OwnedSources(Campaign campaign) =>
+        from card in campaign.OwnedCards
+        let effect = campaign.Story!.Package.Cards.Single(item => item.Id == card.CardDefId).Preparation?.Effect
+        where effect is not null
+        select (card, effect);
+
+    private static (OwnedCard Card, PreparationEffect Effect)? Find(Campaign campaign, string id)
+    {
+        var card = campaign.OwnedCards.SingleOrDefault(item => item.Id == id);
+        var effect = campaign.Story!.Package.Cards.SingleOrDefault(item => item.Id == card?.CardDefId)?.Preparation?.Effect;
+        return card is null || effect is null ? null : (card, effect);
+    }
+
+    private static double Balance(Campaign campaign, string seat, string resource) =>
+        (seat == "p1" ? campaign.Sides.P1 : campaign.Sides.P2).Values
+            .SingleOrDefault(row => row.Resource == resource && row.HeroId is null)?.Value ?? 0;
+
+    private static Campaign WithRound(Campaign campaign, PreparationRound round) =>
+        campaign with { Preparation = campaign.Preparation! with { Round = round } };
+
+    private static ChoiceView View(Campaign campaign, string prompt, IEnumerable<ChoiceOptionView> options)
+    {
+        var values = options.ToArray();
+        return new(values.Length, $"preparation:{campaign.Id}:{campaign.Version}", "campaign.preparation", prompt, values);
+    }
+
+    private static string Name(Campaign campaign, string id) => PreparationRules.CardName(campaign.Story!, id);
+}

@@ -72,6 +72,8 @@ internal static partial class PackageValidation
         }
         Require(package.Cards.All(card => card.Preparation?.HeroMods?.Activation is null or "extra" or "rotatingExtra"),
             "英雄激活标记补偿无效");
+        foreach (var card in package.Cards)
+            Require(PreparationEffect.IsValid(card), $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的整备效果无效");
         var tokens = Ids(package.Tokens, token => token.Id);
         Require(package.Tokens.All(token => token.Terrain is null or "~" or "x" or "#"), "标记物地形无效");
         Require(package.Tokens.All(token => token.Kind is null or "crate" or "objective"), "标记物 kind 无效");
