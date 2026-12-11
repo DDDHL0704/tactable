@@ -429,6 +429,49 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task ConversionCountCanUseAnOptionalNumericChoice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, dodge: 1, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["health"] = 10;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"choose-conversion-count","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p2-unit-1"},"mode":"triggered",
+                  "timing":["defense.resolve"],"operations":[
+                    {"type":"choose","choiceId":"conversion-count","source":["1"],
+                     "required":false,"prompt":"选择转换数量"},
+                    {"type":"convertRoll","pool":"defense","from":"dodge","to":"evade",
+                     "count":{"ref":"choice.conversion-count"}}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var attackerFigure = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var defenderFigure = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = attackerFigure.GroupId }, token);
+
+        var offered = await attacker.Apply(Attack(attackerFigure.Id, defenderFigure.Id), token);
+        while (offered.Action.Choice?.Kind == "surge")
+            offered = await attacker.Apply(Choose(offered, "finish"), token);
+
+        var defenseChoice = await defender.View(view => view.Action.Choice?.Kind == "effect", token);
+        Assert.Equal("effect", defenseChoice.Action.Choice!.Kind);
+        Assert.Contains(defenseChoice.Action.Choice.Options!, option => option.Id == "1");
+        var selected = await defender.Apply(Choose(defenseChoice, "1"), token);
+        while (selected.Action.Choice?.Kind == "surge")
+            selected = await attacker.Apply(Choose(selected, "finish"), token);
+
+        var roll = Assert.Single(selected.Rolls);
+        Assert.Equal(0, roll.Tally!.Dodge);
+        Assert.Equal(1, roll.Tally.Evade);
+    }
+
+    [Fact]
     public async Task SymbolConversionsSurviveRestartAcrossWindowsAndUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

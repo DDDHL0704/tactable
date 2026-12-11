@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
@@ -356,6 +357,13 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             value = Value(EffectRuntime.Text(EffectRuntime.Field(value, "ref")));
         }
         if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number))
+        {
+            var result = (long)number * multiplier;
+            if (result >= minimum && result <= int.MaxValue)
+                return (int)result;
+        }
+        if (value.ValueKind == JsonValueKind.String
+            && int.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out number))
         {
             var result = (long)number * multiplier;
             if (result >= minimum && result <= int.MaxValue)
