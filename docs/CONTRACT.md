@@ -391,7 +391,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `figure.move` | `figureId, x, y, path?, reason?` | 校验并扣除移动点。省略 `path` 时取可落脚的省点路线。指定路线时传每一步 `{x,y,rotate?}`，从起点后的第一步开始，最后一步是目标格。长方形两格和六格底座可在一步里给 `rotate: true`，坐标是转向后的左上格。转向花 1 点，交换宽高，至少保留一半原占格，检查地形、墙、关门和棋子。其余步按当前朝向平移。手动修正须填 `reason`，回备战区时给两个 null。两次激活之间可把备战区棋子放上地图 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
 | `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | 手动修正，不花行动。`amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
-| `figure.rest` | `figureId` | 休息行动。当前行动的本方战役英雄花 1 个行动，以当前面的耐力为恢复量。先清疲劳，余量治伤 |
+| `figure.rest` | `figureId` | 休息行动。当前行动的本方战役英雄花 1 个行动，以当前面的耐力为恢复量。先清疲劳，余量按任务设置治伤 |
 | `figure.conditionDiscard` | `figureId, conditionId` | 特殊行动。当前行动的本方棋子花 1 个行动，弃置身上的眩晕或流血 |
 | `figure.defeatConfirm` | `figureId` | 确认手动修正或旧房间留下的可见满伤棋子被击败。按第 8 节处理负伤、退出或移除 |
 | `figure.defeat` | `figureId` | 击败：移出地图，标记 `defeated` |
@@ -845,6 +845,7 @@ type MissionScript = {
   regions?: StoryRegion[];
   doors?: StoryDoor[];
   rosterExclusions?: Partial<Record<Seat, string[]>>;
+  restDamageRecoveryThroughRound?: number;
   setup?: StorySetup;
   events: StoryEventDef[];
   results: StoryResultDef[];
@@ -885,11 +886,13 @@ type StoryResultDef = {
 
 选项事件可写正整数 `threatCost`。服务器只列支付得起的选项，在标签上显示费用，提交该选项时扣除威胁。自动事件的 `choice.extraThreatCost` 可写正整数，且至少配置两个选项。第一项执行完后，服务器按当前状态、次数和剩余威胁计算第二轮可选项，已选的那项在同批次内排除。第二轮总价为选项本身的 `threatCost` 加上这笔附加费，可以跳过。两次选择和中间的放置待选随同一批次恢复与撤销。
 
+`restDamageRecoveryThroughRound` 填非负整数。英雄休息可治伤到该轮为止，含当轮。填 0 时所有轮次只恢复疲劳。省略时每轮都可治伤。该设置只影响休息行动。`rest.after` 在每次成功休息后触发。给事件设 `repeat: "eachMatch"` 可处理同一轮内多次休息。
+
 | 条件 `type` | 字段与判定 |
 |---|---|
 | `all`、`any`、`not` | `conditions` 或 `condition`。组合触发和当前状态。 |
 | `round` | `timing: "start" \| "end" \| "statusStart"`。可用 `rounds: number[]` 指定轮号，或用 `eventId, roundOffset` 指定距事件上次触发的轮数。两种都省略表示每轮。 |
-| `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed"`。只匹配对应的批次时点。轮次限制用 `round` 条件。 |
+| `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed" \| "rest.after"`。只匹配对应的批次时点。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |

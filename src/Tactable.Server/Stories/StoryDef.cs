@@ -60,6 +60,9 @@ public sealed record MissionScript(
     public StoryMapStage[]? MapStages { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RestDamageRecoveryThroughRound { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryInteraction[]? Interactions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

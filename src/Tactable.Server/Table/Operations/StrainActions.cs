@@ -29,7 +29,7 @@ internal sealed partial class BoardActions
         if (!FigureDamage.IsHero(room, board, figure))
             throw new OperationError("只能让本方英雄休息");
 
-        var changed = FigureDamage.Rest(room, board, figure);
+        var changed = FigureDamage.Rest(room, board, figure, rules?.Story?.RestRecoversDamage ?? true);
         return StrainDescription(figure, changed, "休息（花费 1 个行动）");
     }
 

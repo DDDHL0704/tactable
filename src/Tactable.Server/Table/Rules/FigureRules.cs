@@ -74,10 +74,11 @@ internal static class FigureRules
     }
 
     // 行动额度、座位和当前激活由调用方检查，此处只计算休息恢复量。
-    internal static FigureView Rest(FigureView figure, UnitDef unit, bool isHero)
+    internal static FigureView Rest(FigureView figure, UnitDef unit, bool isHero, bool recoverDamage = true)
     {
         var endurance = Endurance(figure, unit, isHero)
             ?? throw new InvalidOperationException("只有战役英雄可以休息");
-        return ChangeStrain(figure, endurance, StrainMode.Recover, endurance);
+        var amount = recoverDamage ? endurance : Math.Min(endurance, figure.Strain);
+        return ChangeStrain(figure, endurance, StrainMode.Recover, amount);
     }
 }
