@@ -330,11 +330,50 @@ internal sealed partial class EffectExecution
 
     private void ExtraAttack()
     {
-        if (Target("attacker") is not { Figure: { } attacker })
+        var storeAs = ArgText("storeAs");
+        var weapon = ArgText("weapon");
+        var selected = Target("attacker", candidate => candidate.Figure is { IsIncapacitated: false } figure
+            && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
+            && new BoardActions(rules.Room, Board, figure.Owner, default).AttackOptions(figure, weaponSelector: weapon).Targets.Length > 0);
+        if (rules.IsPaused)
             return;
-        var target = Arg("target").ValueKind == JsonValueKind.Undefined ? null : Target();
-        if (!rules.IsPaused && (target is not null || Arg("target").ValueKind == JsonValueKind.Undefined))
-            Output("extraAttack", ("attackerId", attacker.Id), ("targetId", target?.Id), ("weapon", ArgText("weapon")));
+        if (selected?.Figure is not { } attacker)
+        {
+            EffectRuntime.StoreNestedAttackResult(state, storeAs);
+            return;
+        }
+
+        var actions = new BoardActions(rules.Room, Board, attacker.Owner, default);
+        AttackTarget? target = null;
+        if (Arg("target").ValueKind != JsonValueKind.Undefined)
+        {
+            var candidate = Target(legal: item => AsAttackTarget(item) is { } required
+                && actions.AttackOptions(attacker, required, weaponSelector: weapon).Targets.Length > 0);
+            if (rules.IsPaused)
+                return;
+            if (candidate is null)
+            {
+                EffectRuntime.StoreNestedAttackResult(state, storeAs);
+                return;
+            }
+            target = AsAttackTarget(candidate);
+        }
+
+        // 同一个限次效果不能在子攻击里再次使用尚未登记的次数。
+        state.Changed = true;
+        RecordUse();
+        CompleteStep();
+        rules.InterruptWithAttack(attacker.Owner, state, storeAs);
+        actions.DeclareNestedAttack(rules, attacker, target, weapon);
+        attackStarted = true;
+
+        static AttackTarget? AsAttackTarget(EffectTarget candidate) => candidate switch
+        {
+            { Figure: not null } => new("figure", candidate.Id),
+            { Kind: "damageable" or "token" } => new("token", candidate.Id),
+            { Kind: "door" } => new("door", candidate.Id),
+            _ => null
+        };
     }
 
     private void AreaDamageOutput()

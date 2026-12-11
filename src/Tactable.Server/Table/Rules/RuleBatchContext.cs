@@ -35,6 +35,37 @@ internal sealed class RuleBatchContext
 
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
     internal HashSet<string> PendingDefeats => batch.PendingDefeats;
+    internal bool HasInterruptedAttack => batch.SuspendedAttacks is { Length: > 0 };
+
+    internal void InterruptWithAttack(string attackerSeat, EffectContinuation effect, string? storeAs)
+    {
+        // 内层攻击及其后置窗口先跑完。外层队列和效果进度随待选一起存档。
+        batch.SuspendedAttacks = [.. batch.SuspendedAttacks ?? [],
+            new(Board.Attack, Seat, batch.Queue.ToArray(), [.. batch.PendingDefeats],
+                new(JsonSerializer.SerializeToElement(effect, Storage.Database.Json), storeAs))];
+        batch.Queue = [];
+        Seat = attackerSeat;
+    }
+
+    internal void RecordInterruptedAttackResult(Dictionary<string, JsonElement> result, string? audience)
+    {
+        if (batch.SuspendedAttacks is { Length: > 0 } stack)
+        {
+            var frame = stack[^1];
+            batch.SuspendedAttacks = [.. stack[..^1], frame with
+                { Continuation = frame.Continuation with { Result = result, ResultAudience = audience } }];
+        }
+    }
+
+    // 外层击败队列也在等子攻击。内层只等待自己排入的击败。
+    internal bool ShouldWaitForDefeat(string id) => batch.PendingDefeats.Contains(id)
+        && (batch.SuspendedAttacks is not { Length: > 0 } stack || !stack[^1].OuterPendingDefeats.Contains(id));
+
+    internal void RemoveAttackHooks(string attackId) => batch.Queue.RemoveAll(hook =>
+        hook.Trigger.Key == attackId || EffectRuntime.Text(EffectRuntime.Field(hook.Trigger.Data, "attackId")) == attackId);
+
+    internal bool IsAttackInProgress(string id) => Board.Attack?.Id == id
+        || batch.SuspendedAttacks?.Any(frame => frame.OuterAttack?.Id == id) == true;
 
     public long Sequence { get; }
     internal bool IsPreview { get; }
@@ -106,7 +137,8 @@ internal sealed class RuleBatchContext
         batch.Queue.Add(new(handler, new(handler, handler, data, Seat), Continuation: true));
 
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
-        string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null)
+        string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,
+        string? rollId = null)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -117,7 +149,11 @@ internal sealed class RuleBatchContext
         if (placement is not null)
             prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";
         batch.Choice = new(RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
-            { Placement = placement, ResumeSeat = resumeSeat };
+            {
+            Placement = placement,
+            ResumeSeat = resumeSeat ?? (HasInterruptedAttack ? Seat : null),
+            RollId = rollId ?? Board.Attack?.Id
+        };
     }
 
     public void Log(string type, string text, string? audience = null)
@@ -168,8 +204,33 @@ internal sealed class RuleBatchContext
                 if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
                     batch.Choice = null;
             }
-        } while (batch.Choice is null && (BoardActions.CompleteAttack(this) || CompleteStatusDeployment() || ContinueInsertedActions()
-            || StartMission() || Story?.AfterRules() == true || EnqueueAfterAction()));
+        } while (batch.Choice is null && (BoardActions.CompleteAttack(this) || ResumeInterruptedAttack()
+            || CompleteStatusDeployment() || ContinueInsertedActions() || StartMission()
+            || Story?.AfterRules() == true || EnqueueAfterAction()));
+        Board.TrimRollHistory(this);
+    }
+
+    private bool ResumeInterruptedAttack()
+    {
+        if (batch.SuspendedAttacks is not { Length: > 0 } stack || Board.Attack is not null && Story?.IsEnded != true)
+            return false;
+        var frame = stack[^1];
+        batch.SuspendedAttacks = stack.Length == 1 ? null : stack[..^1];
+        batch.Queue = [.. frame.Queue];
+        Seat = frame.OuterSeat;
+        Board.Attack = Story?.IsEnded == true && frame.OuterAttack?.Completion is null ? null : frame.OuterAttack;
+        if (Story?.IsEnded != true)
+        {
+            if (Board.Attack is { Completion: null, Position: not null } attack
+                && !batch.Queue.Any(hook => hook.EffectId == BoardActions.RevalidateAttackContinuation
+                    && hook.Trigger.Key == attack.Id))
+                batch.Queue.Insert(0, new(BoardActions.RevalidateAttackContinuation,
+                    new(BoardActions.RevalidateAttackContinuation, attack.Id, null), Continuation: true));
+            batch.Queue.Insert(0, new(EffectRuntime.AttackContinuationId,
+                new(EffectRuntime.AttackContinuationId, EffectRuntime.AttackContinuationId,
+                    JsonSerializer.SerializeToElement(frame.Continuation, Storage.Database.Json), Seat), Continuation: true));
+        }
+        return true;
     }
 
     private bool StartMission()

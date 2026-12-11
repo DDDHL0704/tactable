@@ -58,6 +58,24 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public int ClaimedSupplyCrates { get; set; }
     public List<TrackerView> Trackers { get; init; } = [];
     public List<RollView> Rolls { get; init; } = [];
+    internal void RecordRoll(RollView roll, RuleBatchContext? rules = null)
+    {
+        Rolls.Add(roll);
+        TrimRollHistory(rules);
+    }
+
+    internal void TrimRollHistory(RuleBatchContext? rules)
+    {
+        // 仍在结算的攻击需要留着骰面，即使内层操作已经写满历史。
+        while (Rolls.Count > 20)
+        {
+            var oldest = Rolls.FindIndex(item => rules?.IsAttackInProgress(item.Id) != true);
+            if (oldest < 0)
+                break;
+            Rolls.RemoveAt(oldest);
+        }
+    }
+
     public AttackState? Attack { get; set; }
     public InteractionState Interaction { get; init; } = new();
     public Dictionary<string, DoorObject> DoorObjects { get; init; } = [];

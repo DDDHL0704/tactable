@@ -51,6 +51,7 @@ internal sealed partial class BoardActions
     private const string WeaponChoice = "attack.weapon";
     private const string PrepareAttackAfterDefeat = "attack.pipeline.prepareAfterDefeat";
     private const string RollAttackAfterDefeat = "attack.pipeline.rollAfterDefeat";
+    internal const string RevalidateAttackContinuation = "attack.pipeline.revalidateAfterInterrupt";
     private const string AttackTargetChoice = "attack.target";
     private const string AttackCellChoice = "attack.cell";
     private const string RerollChoice = "attack.reroll";
@@ -69,6 +70,8 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareDeclaredAttack(rules));
         hooks.RegisterContinuation(RollAttackAfterDefeat,
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
+        hooks.RegisterContinuation(RevalidateAttackContinuation,
+            (rules, trigger) => ResumeAttack(rules, trigger)?.RevalidateInterruptedAttack(rules));
         hooks.Register(RuleTiming.AttackDicePool, RuleHookScope.AfterSides, 0, "attack.pipeline.roll",
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
@@ -125,6 +128,9 @@ internal sealed partial class BoardActions
         AttackDef? attack = null, SurgeDef[]? surges = null) =>
         new BoardActions(rules.Room, rules.Board, figure.Owner, default).DeclareAttack(rules, figure, target, attack, surges);
 
+    internal void DeclareNestedAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target, string? weapon) =>
+        DeclareAttack(rules, attacker, target, weaponSelector: weapon);
+
     private string DeclareAttack(RuleBatchContext rules)
     {
         if (board.Phase != BoardState.ActivationPhase)
@@ -135,7 +141,8 @@ internal sealed partial class BoardActions
     }
 
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
-        AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null)
+        AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null,
+        string? weaponSelector = null)
     {
         var profile = ScenarioAttack(attacker);
         var weapons = effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : [];
@@ -145,6 +152,8 @@ internal sealed partial class BoardActions
                 ?? throw new OperationError("这件武器不可用于本次攻击");
             weapons = [selected];
         }
+        if (weaponSelector is not null)
+            weapons = weapons.Where(weapon => weapon.Matches(weaponSelector)).ToArray();
 
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var unarmed = profile?.Unarmed == true;
@@ -269,7 +278,7 @@ internal sealed partial class BoardActions
             return false;
 
         // 宣告或改骰效果可能先排入击败替代窗口。等窗口决定棋子是否真的离场。
-        if (rules.PendingDefeats.Contains(target.Id))
+        if (rules.ShouldWaitForDefeat(target.Id))
         {
             rules.EnqueueContinuation(continuation, JsonSerializer.SerializeToElement(
                 new EffectWindow(AttackId: state.Id), Database.Json));
@@ -279,15 +288,72 @@ internal sealed partial class BoardActions
         if (board.Figures.Any(figure => figure.Id == target.Id && IsAttackFigure(figure)))
             return false;
 
-        var window = AttackWindow();
-        window.Values!.Add("attack.hit", JsonSerializer.SerializeToElement(false));
-        window.Values.Add("attack.netDamage", JsonSerializer.SerializeToElement(0));
-        window.Values.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(0));
-        rules.EffectOutputs.RemoveAll(output => output.AttackId == state.Id || output.TriggerKey == state.Id);
-        rules.Log(RuleTiming.AttackAfter, "目标棋子已离场，攻击结束", AttackAudience(state.AttackerId, target));
-        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, state.Id, window);
-        board.Attack = null;
+        EndAttackWithoutDamage(rules, "目标棋子已离场，攻击结束");
         return true;
+    }
+
+    private void RevalidateInterruptedAttack(RuleBatchContext rules)
+    {
+        var state = CurrentAttack;
+        if (state.Completion is not null)
+            return;
+        var attacker = board.Figures.Find(figure => figure.Id == state.AttackerId);
+        if (attacker is null || !CanBeAttacked(attacker) || FigureConditionHooks.AttackBlocked(room.Package, attacker) is not null)
+        {
+            EndAttackWithoutDamage(rules, "攻击棋子已无法攻击，攻击结束");
+            return;
+        }
+
+        var position = state.Position!;
+        var geometry = TableGeometry.For(board, room.Package, attacker);
+        var roll = board.Rolls.Find(item => item.Id == state.Id);
+        var instanceId = position.TargetInstanceId ?? roll?.TargetInstanceId;
+        AttackPosition? updated = null;
+        try
+        {
+            updated = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
+                    figuresOnly: state.AttackOverride?.Unarmed == true, weapon: state.Weapon)
+                .Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell
+                    && (instanceId is null || candidate.TargetInstanceId == instanceId));
+        }
+        catch (OperationError)
+        {
+            // 插入的攻击可能已移除物件或棋子。
+        }
+
+        if (updated is null)
+        {
+            EndAttackWithoutDamage(rules, "原目标已无法指定，攻击结束");
+            return;
+        }
+
+        board.Attack = state with { Position = updated };
+        if (roll?.Measure is { } measure && measure.Distance != updated.Distance)
+            UpdateAttackRoll(roll with { Measure = measure with { Distance = updated.Distance } });
+    }
+
+    private void EndAttackWithoutDamage(RuleBatchContext rules, string reason)
+    {
+        var state = CurrentAttack;
+        var window = AttackWindow();
+        window.Values!["attack.hit"] = JsonSerializer.SerializeToElement(false);
+        window.Values["attack.netDamage"] = JsonSerializer.SerializeToElement(0);
+        window.Values["attack.damageSuffered"] = JsonSerializer.SerializeToElement(0);
+        rules.RemoveAttackHooks(state.Id);
+        rules.EffectOutputs.RemoveAll(output => output.AttackId == state.Id || output.TriggerKey == state.Id);
+        var roll = board.Rolls.Find(item => item.Id == state.Id);
+        var audience = roll?.TargetAudience ?? AttackAudience(state.AttackerId, state.Position!.Target);
+        if (roll is not null)
+        {
+            var tally = roll.Tally ?? WithTally(roll).Tally!;
+            UpdateAttackRoll(roll with
+            {
+                Applied = true, Seed = Convert.ToHexStringLower(state.Seed),
+                Tally = tally with { Hit = false, NetDamage = 0 }, AttackDetails = [.. roll.AttackDetails ?? [], reason]
+            });
+        }
+        rules.Log(RuleTiming.AttackAfter, reason, audience);
+        FinishAttackWindow(rules, state.Id, window, audience);
     }
 
     private void PrepareAttackDice(RuleBatchContext rules)
@@ -352,7 +418,7 @@ internal sealed partial class BoardActions
                 ? [.. surges, HeroStrainRecovery] : surges,
             AttackConditions = offense
         };
-        AddRoll(roll);
+        board.RecordRoll(roll, rules);
         rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray(), showResult: true)}，"
             + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience);
         EnqueueAttackWindow(rules, RuleTiming.AttackRoll);

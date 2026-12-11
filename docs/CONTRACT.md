@@ -297,7 +297,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `move` | `target`、`destination`（格子引用、`{x,y}` 或同格式的坐标数组）、`points?` ≥ 0。坐标从 0 起，单轴小于 256 |
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `extraMovement` | `target`、`points` ≥ 1 |
-| `extraAttack` | `attacker`、`target?`、`weapon?` |
+| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee` 或 `ranged`）、`storeAs?`（战果引用前缀） |
 | `extraAction` | `target`、`actionKind?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`surges?`（临时攻击涌动能力）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`） |
@@ -514,6 +514,12 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 宣告完成后、准备骰池前，持有强化标记的攻击者和防守棋子依次选择。每个参战棋子可花费一枚标记，给本次攻击结果增加一项对应数值。待选 `kind` 为 `attack.powerMarker`，选项使用标记编号，`finish` 表示不花费。选择随当前攻击批次保存，可重连和整批撤销。
 
 自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、涌动、`defense.resolve`、`attack.resolve`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
+
+`extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
+
+用 `storeAs` 保存子攻击战果，当前效果后续步骤可读取 `<前缀>.hit`、`<前缀>.netDamage`、`<前缀>.damageSuffered` 和 `<前缀>.defeated`。跳过攻击、没有对应战果或来源座位看不到战果时返回 false 或 0。插入的攻击不占激活内行动，整批共用撤销记录。需要在当前攻击完成后另发插入行动待选时用 `insertAction`。
+
+选择方收到的 `action.choice.rollId` 指向正在结算且该方可见的攻击骰。如果该攻击还未掷骰，该字段省略。子攻击结束后，新的原攻击待选可能指向一张更早的骰卡。
 
 正面朝上且可用的场上牌可用 `source.kind: "card"`、`mode: "activated"` 和 `timing: ["attack.declare"]` 配置宣告时的主动效果。条件成立后，服务器在掷骰前向牌的所属方发出 `kind: "effect"` 待选。用 `choice.resolve` 提交服务器给的选项。确认后才支付费用、执行包括横置在内的操作。选 `@skip` 继续攻击。`attack.attacker.seat` 与 `attack.seat` 都指攻击方。卡牌操作的 `card: "self"` 指这张牌的实例。手动效果和涌动费用沿用各自的结算入口。
 
