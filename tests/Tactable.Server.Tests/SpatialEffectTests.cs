@@ -125,6 +125,48 @@ public sealed class SpatialEffectTests
         Assert.Equal([1, 3], board.Figures.Select(figure => figure.Damage));
     }
 
+    [Theory]
+    [InlineData("second", 1)]
+    [InlineData("@skip", 3)]
+    public async Task MissionEventCanChooseTwoDistinctFigures(string secondOption, int secondDamage)
+    {
+        var room = await Create("""
+            {
+              "id":"delivery","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"delivery"},
+              "operations":[
+                {"type":"choose","choiceId":"first","required":true,"prompt":"选第一名步兵",
+                 "source":{"kind":"playerChoice","seat":"p1","objectKind":"figure","limit":1}},
+                {"type":"choose","choiceId":"second","excludeChoiceId":"first","required":false,"prompt":"选第二名步兵",
+                 "source":{"kind":"playerChoice","seat":"p1","objectKind":"figure","limit":1}},
+                {"type":"recover","target":{"kind":"context","selector":"choice.first"},"resource":"damage","amount":2},
+                {"type":"recover","target":{"kind":"context","selector":"choice.second"},"resource":"damage","amount":2}
+              ]
+            }
+            """);
+        room.Board.Figures.AddRange([
+            Figure("first", 1, 1) with { Damage = 3 },
+            Figure("second", 2, 1) with { Damage = 3 }
+        ]);
+        var batch = new RuleBatch("delivery");
+        var rules = Batch(room, batch);
+        rules.Story!.Trigger("delivery", default);
+        rules.Drain();
+
+        Assert.Equal("first", Assert.Single(Assert.IsType<PendingChoice>(batch.Choice).Options).Id);
+        batch = RoundTrip(batch);
+        rules = Batch(room, batch);
+        rules.Resolve("first");
+        rules.Drain();
+        Assert.Equal(["second", "@skip"], Assert.IsType<PendingChoice>(batch.Choice).Options.Select(option => option.Id));
+
+        rules.Resolve(secondOption);
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal([1, secondDamage], room.Board.Figures.Select(figure => figure.Damage));
+    }
+
     private static T RoundTrip<T>(T item) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
 
