@@ -249,13 +249,20 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   const dice = new Map(pkg.dice.map((d) => [d.id, d]));
   const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
   const seated = view.you !== null;
-  const rolls = view.rolls.slice(-6).reverse();
-  const latest = rolls[0];
-  const shown = (expanded?.under === latest?.id && rolls.find((r) => r.id === expanded?.id)) || latest;
+  const recent = view.rolls.slice(-6).reverse();
+  const latest = recent[0];
+  // 待选带了骰卡 ID（#330）就摆这张：嵌套攻击打完、原攻击续跑时，它可能比最近几次掷骰都早，所以到完整列表里找。
+  const choiceRollId = view.action?.choice?.rollId;
+  const choiceRoll = choiceRollId ? view.rolls.find((r) => r.id === choiceRollId) : undefined;
+  const anchor = choiceRoll ?? latest;
+  const rolls = choiceRoll && !recent.includes(choiceRoll) ? [...recent, choiceRoll] : recent;
+  // 点开的历史记在当时摆着的那张卡下面；摆的卡换了（新掷骰、待选换卡）就回到摆的卡。
+  const shown = (expanded?.under === anchor?.id && rolls.find((r) => r.id === expanded?.id)) || anchor;
 
   // 结算完的攻击，等攻击方这次激活结束就收起来，不留在地图上挡视线；历史在日志里。
   // 自动攻击打完最后一个行动，服务器当场结束激活：两次激活之间骰卡先留着，等下一个棋子开始行动再收。
-  const stale = latest && latest.applied && Boolean(view.activation) && view.activation?.figureId !== latest.attackerFigureId && !expanded;
+  // 待选指着的卡一直摆着。
+  const stale = !choiceRoll && latest && latest.applied && Boolean(view.activation) && view.activation?.figureId !== latest.attackerFigureId && !expanded;
   if ((!latest || stale) && !trayOpen) {
     return (
       <div className="dice-dock">
@@ -289,7 +296,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
             .filter((r) => r !== shown)
             .map((r) => (
               <li key={r.id}>
-                <button onClick={() => setExpanded({ id: r.id, under: latest.id })}>
+                <button onClick={() => setExpanded({ id: r.id, under: anchor.id })}>
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
                   {r.tally && <b>{r.tally.hit === false ? "未命中" : `${r.tally.netDamage} 伤害`}</b>}

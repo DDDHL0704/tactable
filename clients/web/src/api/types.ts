@@ -9,7 +9,8 @@ export type Mode = "skirmish" | "campaign";
 
 // ---- 内容包（CONTRACT 第 6 节） ----
 
-export type EdgeKind = "wall" | "door" | "blocking";
+/** impassable 是不可通行边（#329）：只挡移动和推动，数格、相邻和视线照常跨过。 */
+export type EdgeKind = "wall" | "door" | "blocking" | "impassable";
 /** 可攻击的物件（CONTRACT 第 12 节）：内容里写生命值，桌面上另发当前的 health、damage。 */
 export type Attackable = { health: number };
 /**
@@ -494,6 +495,8 @@ export type ChoiceView = {
   /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
   options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
+  /** 这个待选对应的攻击骰卡（#330），只发给选择方、且该方看得到这张卡时才有；嵌套攻击后可能指向更早的卡。 */
+  rollId?: string;
 };
 export type ActionContext = {
   phase: ActionPhase;

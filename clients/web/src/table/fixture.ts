@@ -93,6 +93,9 @@ const map = {
     { id: "h:5,6", kind: "door" as const, open: false },
     { id: "h:12,8", kind: "blocking" as const },
     { id: "h:13,8", kind: "blocking" as const },
+    // 只挡移动的不可通行边（#329），画成虚线。
+    { id: "h:6,2", kind: "impassable" as const },
+    { id: "h:7,2", kind: "impassable" as const },
   ],
 };
 fixturePackage.maps.push(map);
