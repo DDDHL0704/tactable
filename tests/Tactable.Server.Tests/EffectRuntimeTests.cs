@@ -310,6 +310,105 @@ public sealed class EffectRuntimeTests
         Assert.Equal(initialScore, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
     }
 
+    [Theory]
+    [InlineData("cell:3:1", false, false, true)]
+    [InlineData("cell:3:1", false, true, false)]
+    [InlineData("@skip", false, false, false)]
+    [InlineData(null, true, false, false)]
+    public async Task VoluntarySpacesMoveUsesLegalStepsBeforeOfferingAnOptionalMeleeAttack(
+        string? destination, bool stunned, bool stopOnEntry, bool attacks)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var movement = Effect("advance", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"sequence","operations":[
+                {"type":"extraMovement","target":{"kind":"self"},"points":1},
+                {"type":"move","target":{"kind":"self"},"mode":"voluntarySpaces",
+                 "destination":{"kind":"playerChoice","objectKind":"space"}},
+                {"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","weapon":"melee"}]}
+            """);
+        var entered = stopOnEntry
+            ? Effect("stall", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+                """{"type":"applyCondition","conditionId":"stun","target":{"kind":"context","selector":"movement.figure"}}""")
+            : Reward("step", "scenario", "supplies", "p1", "演习棋子进格")
+                with { Timing = [RuleTiming.FigureEnterSpace] };
+        var room = await Create(http, token, [movement, entered], package =>
+        {
+            var map = package.Maps[0];
+            var terrain = Enumerable.Repeat(new string('x', map.Width), map.Height).ToArray();
+            terrain[1] = "x.~..." + terrain[1][6..];
+            return package with
+            {
+                Maps = [map with { Terrain = terrain, Edges = [new("v:5,1", "door", false)] }, .. package.Maps.Skip(1)],
+                Conditions = [.. package.Conditions, new("stun", "眩晕", "#8866aa")],
+                Units = package.Units.Select(unit =>
+                    unit.Id == Unit ? unit with { Figures = 1, Speed = 2, Attack = new("melee", ["strike"]) }
+                    : unit.Id == Enemy ? unit with { Figures = 1 } : unit).ToArray()
+            };
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app, Guid.NewGuid().ToString());
+        await player.Join(room, "运输队", "p1", token);
+        await opponent.Join(room, "守卫", "p2", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var actor = group.FigureIds[0];
+        await Place(opponent, "p2", 2, 1, token);
+        var guard = (await Place(opponent, "p2", 4, 1, token)).FigureIds[0];
+        if (stunned)
+            await player.Apply(new { type = "figure.adjust", figureId = actor, conditionsAdd = new[] { "stun" } }, token);
+
+        var view = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var sequence = view.Seq;
+        await using var restored = new TableSession(app, player.PlayerId);
+        var current = player;
+        if (destination is not null)
+        {
+            Assert.Equal("effect", view.Action.Choice?.Kind);
+            Assert.Equal(new[] { "cell:3:1", "@skip" }, view.Action.Choice!.Options!.Select(option => option.Id));
+            var pending = await restored.Connect(room, "运输队", token);
+            Assert.Equal(view.Action.Choice.Id, pending.Action.Choice!.Id);
+            current = restored;
+            view = await current.Apply(Choose(pending, destination), token);
+        }
+
+        var moved = destination == "cell:3:1";
+        Assert.Equal(moved ? 3 : 1, Position(view).X);
+        if (attacks)
+        {
+            Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            view = await current.Apply(Choose(view, "attack"), token);
+            for (var step = 0; view.Action.Choice is { } choice && step < 8; step++)
+            {
+                var option = choice.Options!.FirstOrDefault(item => item.Id == guard) ?? choice.Options!.Last();
+                view = await current.Apply(Choose(view, option.Id), token);
+            }
+            var attack = Assert.Single(view.Rolls, roll => roll.AttackerFigureId == actor);
+            Assert.True(attack.Applied);
+            Assert.False(attack.Measure!.Ranged);
+        }
+        else if (destination == "@skip")
+        {
+            Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            view = await current.Apply(Choose(view, "pass"), token);
+        }
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(2, view.Activation!.ActionsLeft);
+        Assert.Equal(1, view.Action.MovementPoints);
+        Assert.Equal(sequence, view.Seq);
+        Assert.Equal(stunned || stopOnEntry, Position(view).Conditions.Contains("stun"));
+        Assert.Equal(moved && !stopOnEntry ? 2 : 0, view.Trackers.Single(item => item.Id == "vp-p1").Value);
+
+        var undone = await current.Apply(new { type = "undo" }, token);
+        Assert.Equal(1, Position(undone).X);
+        Assert.Null(undone.Activation);
+        Assert.Empty(undone.Rolls);
+
+        FigureView Position(TableView table) => table.Figures.Single(figure => figure.Id == actor);
+    }
+
     [Fact]
     public async Task ReadyCardCanDirectlyResetItsExhaustedSourceCard()
     {

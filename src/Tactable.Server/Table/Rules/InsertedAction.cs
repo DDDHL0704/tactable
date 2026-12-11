@@ -8,7 +8,8 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table.Rules;
 
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
-    AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false)
+    AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
+    string? Weapon = null)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -22,7 +23,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return;
         var options = new List<ChoiceOptionView>();
         var canAttack = ActionKind != "move" && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
-            && new BoardActions(rules.Room, rules.Board, figure.Owner, default).AttackOptions(figure, Target, Attack).Targets.Length > 0;
+            && new BoardActions(rules.Room, rules.Board, figure.Owner, default)
+                .AttackOptions(figure, Target, Attack, weaponSelector: Weapon).Targets.Length > 0;
         if (FollowUpAttack)
         {
             if (canAttack)
@@ -74,7 +76,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             inputData["target"] = target;
         var input = new OperationInput(JsonSerializer.SerializeToElement(inputData, Database.Json));
         var action = CountsAsAction ? ActionEngine.BeginAction(rules, "attack.declare", input, payOnSelection: false) : null;
-        BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges);
+        BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges, Weapon);
         if (CountsAsAction)
             ActionEngine.CompleteAction(rules, "attack.declare", input, action);
         rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);
