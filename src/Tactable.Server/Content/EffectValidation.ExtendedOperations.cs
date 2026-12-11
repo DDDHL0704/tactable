@@ -93,6 +93,20 @@ internal sealed partial class EffectValidation
             case "returnGroup":
                 args.String("groupRef");
                 break;
+            case "readyGroup":
+                if (args.Has("groupRef"))
+                {
+                    Require(!args.Has("target"), $"{args.Label}只能填写 groupRef 或 target");
+                    args.String("groupRef");
+                    break;
+                }
+                args.Target("target", scope.Target);
+                var readyGroupTarget = args.Has("target")
+                    ? ReadObject<TargetSpec>(args["target"], $"{args.Label}的参数「target」")
+                    : scope.Target;
+                Require(readyGroupTarget is { ObjectKind: "deploymentGroup", DeploymentState: "used" },
+                    $"{args.Label}的 target 必须选择 deploymentGroup 的 used 候选");
+                break;
             case "extraActivation":
                 args.Check("action", value => String(value) is "grant" or "transfer");
                 args.Target("target", scope.Target);

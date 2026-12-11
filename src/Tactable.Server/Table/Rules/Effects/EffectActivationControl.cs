@@ -4,6 +4,14 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private IEnumerable<GroupView> UsedDeploymentGroups() =>
+        Board.Groups.Where(group => group.Owner is "p1" or "p2" && group.Activated
+            && group.ActivationsUsed > 0
+            && Board.Activation?.GroupId != group.Id && Board.Activation?.ActingGroupId != group.Id
+            && Board.Figures.Any(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure)
+                && !FigureDamage.IsHero(rules.Room, Board, figure))
+            && StoryVisibility.CanSeeGroup(Board, group.Id, null));
+
     private IEnumerable<GroupView> ReadyDeploymentGroups()
     {
         var deployed = Board.Figures.Where(figure => EffectRuntime.InPlay(figure) && !FigureDamage.IsHero(rules.Room, Board, figure))
@@ -19,6 +27,18 @@ internal sealed partial class EffectExecution
         if (ReadyDeploymentGroups().FirstOrDefault(group => group.Id == id) is not { } group)
             return;
         BoardActions.UpdateActivations(Board, Board.Groups.IndexOf(group), group.ActivationTokens, group.ActivationTokens);
+        state.Changed = true;
+    }
+
+    private void ReadyGroup()
+    {
+        var eligibleGroups = UsedDeploymentGroups().ToDictionary(group => group.Id);
+        var id = ArgText("groupRef") is { } reference ? Reference(reference)
+            : Target(legal: item => item.Kind == "deploymentGroup" && eligibleGroups.ContainsKey(item.Id),
+                prompt: "选择一个要重置的部署组")?.Id;
+        if (id is null || !eligibleGroups.TryGetValue(id, out var group))
+            return;
+        BoardActions.UpdateActivations(Board, Board.Groups.IndexOf(group), group.ActivationTokens, 0);
         state.Changed = true;
     }
 

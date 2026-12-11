@@ -77,6 +77,8 @@ public sealed record TargetSpec(string Kind)
     public string? Relation { get; init; }
     public string? Seat { get; init; }
     public string[]? Tags { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TagsAny { get; init; }
     public int? Range { get; init; }
     public string? Selector { get; init; }
 
@@ -90,6 +92,9 @@ public sealed record TargetSpec(string Kind)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DeploymentState { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MaxDeploymentCostOf { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IncludeSelf { get; init; }

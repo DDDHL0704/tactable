@@ -57,6 +57,7 @@ public sealed class CampaignAgendaTests
     [InlineData("@skip")]
     [InlineData("discard")]
     [InlineData("shuffle")]
+    [InlineData("undo-play")]
     public async Task ResolvesSecretAgendaAndSavesCampaignChanges(string action)
     {
         await using var app = new TactableApp();
@@ -112,6 +113,19 @@ public sealed class CampaignAgendaTests
         var publicView = await hero.View(table => table.CampaignVersion == played.CampaignVersion, game.Token);
         Assert.Contains(Cards(publicView, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
         Assert.Contains(publicView.Log, line => line.Text.Contains("公开议程「保密巡查」"));
+
+        if (action == "undo-play")
+        {
+            var undonePlay = await officer.Apply(new { type = "undo" }, game.Token);
+            Assert.Equal(played.CampaignVersion + 1, undonePlay.CampaignVersion);
+            Assert.Equal(4, await Influence());
+            var revertedAgenda = Assert.Single(Cards(undonePlay, "p1-hand"), card => card.OwnedCardId == cardId);
+            Assert.True(revertedAgenda.FaceUp);
+            Assert.Null(revertedAgenda.SecretOwner);
+            Assert.DoesNotContain(Cards(undonePlay, "p1-play"), card => card.OwnedCardId == cardId);
+            Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
+            return;
+        }
 
         await using var restarted = new TactableApp(app.DataPath);
         await using var rejoined = new TableSession(restarted, game.OfficerId);

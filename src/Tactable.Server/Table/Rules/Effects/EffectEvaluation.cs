@@ -166,12 +166,22 @@ internal sealed partial class EffectExecution
         string? groupId = null;
         if (spec.SameGroupAs is { } groupReference)
         {
-            // 击败事件仍需要读取已离场棋子的组编号。
-            var figureId = Reference(groupReference);
-            var figure = Board.Figures.Find(item => item.Id == figureId);
-            if (figure is null || !StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat))
+            // 击败事件仍可用已离场棋子查组，部署组待选也可直接提供组编号。
+            var id = Reference(groupReference);
+            groupId = Board.Figures.Find(figure => figure.Id == id)?.GroupId
+                ?? Board.Groups.Find(group => group.Id == id)?.Id;
+            if (groupId is null || !StoryVisibility.CanSeeGroup(Board, groupId, Seat))
                 return [];
-            groupId = figure.GroupId;
+        }
+
+        int? maximumCost = null;
+        if (spec.MaxDeploymentCostOf is { } costGroupRef)
+        {
+            var costGroupId = Reference(costGroupRef);
+            if (costGroupId is null || !StoryVisibility.CanSeeGroup(Board, costGroupId, Seat)
+                || GroupCost(costGroupId) is not { } cost)
+                return [];
+            maximumCost = cost;
         }
 
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue;
@@ -208,6 +218,8 @@ internal sealed partial class EffectExecution
                     _ => true
                 }) &&
                 (spec.Tags is null || spec.Tags.All(item.Tags.Contains)) &&
+                (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
+                (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
                 (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
@@ -309,6 +321,14 @@ internal sealed partial class EffectExecution
 
     private IEnumerable<EffectTarget> DeploymentGroupTargets(string stateFilter)
     {
+        if (stateFilter == "used")
+        {
+            foreach (var group in UsedDeploymentGroups())
+                yield return new(group.Id, GroupDisplay.Group(Board, group), "deploymentGroup", group.Owner,
+                    default, UnitTags(group.UnitDefId));
+            yield break;
+        }
+
         if (stateFilter is "ready" or "all")
             foreach (var group in ReadyDeploymentGroups())
                 yield return new(group.Id, group.Label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId));
@@ -353,6 +373,12 @@ internal sealed partial class EffectExecution
 
     private string[] UnitTags(string unitDefId) =>
         EffectRuntime.UnitTags(rules.Room.Package, unitDefId);
+
+    private int? GroupCost(string? groupId)
+    {
+        var unitId = Board.Groups.Find(group => group.Id == groupId)?.UnitDefId;
+        return unitId is null ? null : rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == unitId)?.Cost;
+    }
 
     private static EffectTarget Space(int x, int y) => new($"cell:{x}:{y}", CellLabel.For(x, y), "space", null,
         MeasureTarget.At(new(x, y)), []);
