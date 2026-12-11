@@ -382,7 +382,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const agendaChoice = storyChoice?.kind === "campaign.agenda" && storyChoice.id ? { id: storyChoice.id, options: storyChoice.options ?? [] } : null;
   // 整备牌效果（#333）的待选：双方都可能有，轮到谁谁收到；必须先处理的会带 preparation.choiceRequired。
   const effectChoice =
-    storyChoice?.kind === "campaign.preparation" && storyChoice.id ? { id: storyChoice.id, prompt: storyChoice.prompt ?? "", options: storyChoice.options ?? [] } : null;
+    storyChoice?.kind === "campaign.preparation" && storyChoice.id
+      ? { id: storyChoice.id, prompt: storyChoice.prompt ?? "", options: storyChoice.options ?? [], order: storyChoice.agendaReturnOrder ?? [] }
+      : null;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
