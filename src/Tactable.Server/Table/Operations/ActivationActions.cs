@@ -167,7 +167,7 @@ internal sealed partial class BoardActions
             throw new OperationError("这个棋子已在本次激活中行动");
         var figure = Find(figures, figureId, item => item.Id, "组内可激活棋子");
         board.ActionState = board.ActionState with { NextFigureId = figure.Id };
-        return $"选择{GroupDisplay.Figure(board, figure)}作为下一枚激活棋子";
+        return $"选择 {GroupDisplay.Figure(board, figure)} 作为下一枚激活棋子";
     }
 
     internal static IEnumerable<FigureView> RemainingActivationFigures(BoardState board, ActivationView active) =>

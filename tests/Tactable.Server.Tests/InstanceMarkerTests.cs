@@ -113,9 +113,15 @@ public sealed class InstanceMarkerTests
         var attacker = group.FigureIds[0];
         var defender = (await Place(blue, "p2", 2, token)).FigureIds[0];
         var grant = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var attackerLabel = grant.Figures.Single(figure => figure.Id == attacker).Label;
+        var defenderLabel = grant.Figures.Single(figure => figure.Id == defender).Label;
+        Assert.Equal("步兵 1", attackerLabel);
+        Assert.Equal($"{attackerLabel} 选择第 1/1 枚强化标记", grant.Action.Choice?.Prompt);
         var keep = await Resolve(red, grant, "power.surge", token);
+        Assert.Equal($"{attackerLabel} 最多持有 2 枚强化标记，请选择保留的标记", keep.Action.Choice?.Prompt);
         var selected = Assert.Single(keep.Action.Choice!.Options!, option => option.Label.Contains("涌动"));
         var ready = await Resolve(red, keep, selected.Id, token);
+        Assert.Contains(ready.Log, entry => entry.Text.Contains($"{attackerLabel} 获得 1 枚强化标记。{attackerLabel} 持有"));
         Assert.Equal(2, ready.Figures.Single(figure => figure.Id == attacker).Markers!.Sum(marker => marker.Count));
 
         var pending = await red.Apply(new
@@ -123,15 +129,18 @@ public sealed class InstanceMarkerTests
             type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender }
         }, token);
         Assert.Equal("attack.powerMarker", pending.Action.Choice?.Kind);
+        Assert.Equal($"{attackerLabel} 攻击，可花费 1 枚强化标记", pending.Action.Choice?.Prompt);
         Assert.Empty(pending.Rolls);
         var defend = await Resolve(red, pending, "power.damage", token);
         Assert.Equal("p2", defend.Action.WaitingFor);
+        Assert.Contains(defend.Log, entry => entry.Text.Contains($"{attackerLabel} 花费 1 枚伤害强化标记"));
 
         await using var restarted = new TactableApp(app.DataPath);
         await using var restoredBlue = new TableSession(restarted, blue.PlayerId);
         var resumed = await restoredBlue.Connect(room, "蓝方", token);
         Assert.Equal(defend.Seq, resumed.Seq);
         Assert.Equal("attack.powerMarker", resumed.Action.Choice?.Kind);
+        Assert.Equal($"{defenderLabel} 防守，可花费 1 枚强化标记", resumed.Action.Choice?.Prompt);
         await Resolve(restoredBlue, resumed, spendDefense ? "power.block" : "finish", token);
         await using var restoredRed = new TableSession(restarted, red.PlayerId);
         var resolved = await restoredRed.Connect(room, "红方", token);

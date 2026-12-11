@@ -28,7 +28,7 @@ internal sealed partial class BoardActions
             return;
         }
         var role = defending ? "防守" : "攻击";
-        rules.Ask(figure!.Owner, AttackPowerChoice, $"{GroupDisplay.Figure(board, figure)}{role}，可花费 1 枚强化标记",
+        rules.Ask(figure!.Owner, AttackPowerChoice, $"{GroupDisplay.Figure(board, figure)} {role}，可花费 1 枚强化标记",
             [.. options, new(Pass, "不花费")], AttackPowerChoice, JsonSerializer.SerializeToElement(defending));
     }
 
@@ -46,7 +46,7 @@ internal sealed partial class BoardActions
             rules.EffectOutputs.Add(new(CurrentAttack.Id, "modifyRoll",
                 EffectRuntime.Fields(("roll", "current"), ("field", marker.Field), ("delta", 1)), CurrentAttack.Id, figure.Owner));
             rules.Log(AttackPowerChoice,
-                $"{GroupDisplay.Figure(board, figure)}花费 1 枚{marker.Label}，{before} → {before - 1}，本次攻击 +1【{marker.ResultLabel}】。",
+                $"{GroupDisplay.Figure(board, figure)} 花费 1 枚{marker.Label}，{before} → {before - 1}，本次攻击 +1【{marker.ResultLabel}】。",
                 AttackAudience(CurrentAttack.AttackerId, CurrentAttack.Position!.Target));
         }
         ContinueAfterPowerMarker(rules, defending);

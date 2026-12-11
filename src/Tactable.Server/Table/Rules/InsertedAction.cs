@@ -30,7 +30,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (options.Count == 0)
             return;
         options.Add(new(Pass, "跳过"));
-        rules.Ask(figure.Owner, HandlerId, $"{GroupDisplay.Figure(rules.Board, figure)}可以插入行动", options.ToArray(),
+        rules.Ask(figure.Owner, HandlerId, $"{GroupDisplay.Figure(rules.Board, figure)} 可以插入行动", options.ToArray(),
             HandlerId, JsonSerializer.SerializeToElement(this, Database.Json));
     }
 
