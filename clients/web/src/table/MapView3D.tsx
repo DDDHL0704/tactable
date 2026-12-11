@@ -631,6 +631,11 @@ class Board3D {
       const s = edgeSegment(e.id);
       if (!s) continue;
       const [x1, y1, x2, y2] = s;
+      // 不可通行边不挡视线，不立起来，贴地画一串虚线（#329）。
+      if (e.kind === "impassable") {
+        dashes(g, x1, y1, x2, y2, 0.08, 0.18, 0.1, 0.05, false, 0xe8b14a);
+        continue;
+      }
       const horizontal = y1 === y2;
       const h = e.kind === "wall" ? 0.6 : 0.3;
       const m = new THREE.Mesh(new THREE.BoxGeometry(horizontal ? 1.04 : 0.1, h, horizontal ? 0.1 : 1.04), wall);
@@ -717,7 +722,8 @@ class Board3D {
       const s = edgeSegment(e.id);
       if (!s) continue;
       const [x1, y1, x2, y2] = s;
-      this.overlayLayer.add(tube(new THREE.Vector3(x1, 0.06, y1), new THREE.Vector3(x2, 0.06, y2), 0.025, e.kind === "wall" ? 0xe0574f : 0xe8b14a));
+      if (e.kind === "impassable") dashes(this.overlayLayer, x1, y1, x2, y2, 0.05, 0.16, 0.1, 0.06, false, 0xe8b14a);
+      else this.overlayLayer.add(tube(new THREE.Vector3(x1, 0.06, y1), new THREE.Vector3(x2, 0.06, y2), 0.025, e.kind === "wall" ? 0xe0574f : 0xe8b14a));
     }
   }
 

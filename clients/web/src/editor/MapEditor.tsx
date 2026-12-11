@@ -20,6 +20,7 @@ const edgeBrushes: [EdgeBrush, string][] = [
   ["wall", "墙"],
   ["door", "门"],
   ["blocking", "阻挡边"],
+  ["impassable", "不可通行边"],
   ["erase", "擦除"],
 ];
 
