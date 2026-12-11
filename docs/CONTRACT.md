@@ -900,7 +900,7 @@ type StoryResultDef = {
 | `round` | `timing: "start" \| "end" \| "statusStart"`。可用 `rounds: number[]` 指定轮号，或用 `eventId, roundOffset` 指定距事件上次触发的轮数。两种都省略表示每轮。 |
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed" \| "rest.after"`。只匹配对应的批次时点。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
-| `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
+| `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
@@ -920,6 +920,10 @@ type StoryResultDef = {
 `interacted` 可加 `nearby: {distance, figure}`，检查实际发起棋子与符合筛选的在场棋子的距离。发起者自身满足筛选时距离按零格算。
 
 `roundOffset` 为非负整数，`eventId` 须引用本任务事件。事件触发前条件不成立。若事件在第 2 轮触发，`{type: "round", timing: "end", eventId: "signal", roundOffset: 3}` 在第 5 轮结束时匹配。填 0 匹配事件触发当轮尚未经过的时点。
+
+`token` 的 `inside` 用 `refs, regionId, minCount?` 检查当前地图区域内地上的任务标记。`minCount` 默认 1，按不同的 `ref` 计数。携带中的标记用 `carried` 检查。
+
+`token` 的 `controlled` 用 `refs, seat, minCount?` 检查地上的任务标记是否由指定座位控制。标记所在格或相邻格有该座位的在场、未失去行动能力棋子，且没有对方棋子时，才算控制。被携带的标记不受控制。
 
 `attached` 用 `groupRef` 限定剧本部署组，用 `refs, minCount?` 检查挂标数量。
 

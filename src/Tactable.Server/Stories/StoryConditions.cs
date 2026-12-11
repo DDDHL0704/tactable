@@ -122,6 +122,22 @@ internal sealed partial class StoryEngine
                 _ => false
             })) >= (condition.MinCount ?? 1);
 
+        if (condition.State == "inside")
+        {
+            var cells = PositionCells(condition.RegionId, null, 0);
+            return condition.Refs.Distinct().Count(reference => ObjectToken(reference) is { } token
+                && !board.Interaction.Carriers.ContainsKey(token.Id)
+                && cells.Contains(new(token.X, token.Y))) >= (condition.MinCount ?? 1);
+        }
+
+        if (condition.State == "controlled")
+        {
+            var geometry = TableGeometry.For(board, room.Package);
+            return condition.Refs.Distinct().Count(reference => ObjectToken(reference) is { } token
+                && !board.Interaction.Carriers.ContainsKey(token.Id)
+                && HasExclusiveControl(token, condition.Seat!, geometry)) >= (condition.MinCount ?? 1);
+        }
+
         return condition.Refs.Distinct().Count(reference => condition.State switch
         {
             "interacted" => includeSignals && interacted is not null && state.Tokens.GetValueOrDefault(interacted)?.Ref == reference
@@ -147,6 +163,15 @@ internal sealed partial class StoryEngine
                 && (condition.DefId is null || token.DefId == condition.DefId)),
             _ => false
         }) >= (condition.MinCount ?? 1);
+    }
+
+    private bool HasExclusiveControl(TokenView token, string seat, BoardGeometry geometry)
+    {
+        var target = MeasureTarget.At(new(token.X, token.Y));
+        var nearby = board.Figures.Where(figure => IsDeployed(figure) && !figure.IsIncapacitated
+            && geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1).ToArray();
+        return nearby.Any(figure => figure.Owner == seat)
+            && !nearby.Any(figure => figure.Owner != seat);
     }
 
     private bool MatchFigures(StoryCondition condition, bool includeSignals)
