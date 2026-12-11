@@ -5,11 +5,84 @@ using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
 public sealed class SpatialEffectTests
 {
+    private const string AttackFollowUpEffect = """
+        {
+          "id":"follow-up","schemaVersion":1,
+          "source":{"kind":"unit","ref":"p1-unit-1"},
+          "mode":"triggered","timing":["attack.after"],
+          "conditions":{"type":"compare","ref":"attack.damageSuffered","operator":"gt","value":0},
+          "operations":[
+            {"type":"choose","choiceId":"follow-up-target","required":false,"prompt":"选择后续目标",
+             "source":{"kind":"range","relation":"enemy","objectKind":"figure","anchor":"source.figure",
+                       "range":3,"lineOfSight":true,"excludeRef":"attack.target","limit":1}},
+            {"type":"damage","target":{"kind":"context","selector":"choice.follow-up-target"},"amount":1}
+          ]
+        }
+        """;
+
+    [Fact]
+    public async Task AttackFollowUpCanExcludeOriginalTargetAndKeepRangeAndSightFilters()
+    {
+        var room = await Create(AttackFollowUpEffect);
+        room.Board.Figures.AddRange([
+            Figure("attacker", 1, 1),
+            Figure("original", 1, 0, "p2", "p2-unit-1"),
+            Figure("visible", 1, 2, "p2", "p2-unit-1"),
+            Figure("blocker", 3, 1, "p1", "p1-unit-2"),
+            Figure("hidden", 4, 1, "p2", "p2-unit-1"),
+            Figure("far", 6, 1, "p2", "p2-unit-1")
+        ]);
+        var batch = new RuleBatch("follow-up");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new(
+            Seat: "p1", FigureId: "attacker", AttackId: "attack",
+            Values: EffectRuntime.Fields(
+                ("attack.target", "original"),
+                ("attack.targetKind", "figure"),
+                ("attack.damageSuffered", 1))));
+        rules.Drain();
+
+        Assert.True(rules.IsPaused);
+        Assert.Equal(["visible", "@skip"], batch.Choice!.Options!.Select(option => option.Id));
+
+        rules.Resolve("visible");
+        rules.Drain();
+
+        Assert.Equal(1, room.Board.Figures.Single(figure => figure.Id == "visible").Damage);
+        Assert.All(room.Board.Figures.Where(figure => figure.Id != "visible"), figure => Assert.Equal(0, figure.Damage));
+    }
+
+    [Fact]
+    public async Task OptionalAttackFollowUpDoesNotPauseWhenNoOtherTargetQualifies()
+    {
+        var room = await Create(AttackFollowUpEffect);
+        room.Board.Figures.AddRange([
+            Figure("attacker", 1, 1),
+            Figure("original", 1, 0, "p2", "p2-unit-1"),
+            Figure("far", 6, 1, "p2", "p2-unit-1")
+        ]);
+        var batch = new RuleBatch("follow-up");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new(
+            Seat: "p1", FigureId: "attacker", AttackId: "attack",
+            Values: EffectRuntime.Fields(
+                ("attack.target", "original"),
+                ("attack.targetKind", "figure"),
+                ("attack.damageSuffered", 1))));
+
+        rules.Drain();
+
+        Assert.False(rules.IsPaused);
+        Assert.Null(batch.Choice);
+        Assert.All(room.Board.Figures, figure => Assert.Equal(0, figure.Damage));
+    }
+
     [Fact]
     public async Task DefeatedFigureRollsOnceFromItsLastFootprint()
     {
@@ -170,8 +243,8 @@ public sealed class SpatialEffectTests
     private static T RoundTrip<T>(T item) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
 
-    private static FigureView Figure(string id, int x, int y, string seat = "p1") =>
-        new(id, id, seat, "p1-unit-1", "演习步兵", x, y, 1, 1, 0, 0, [], [], false) { Health = 10 };
+    private static FigureView Figure(string id, int x, int y, string seat = "p1", string unitDefId = "p1-unit-1") =>
+        new(id, id, seat, unitDefId, "演习步兵", x, y, 1, 1, 0, 0, [], [], false) { Health = 10 };
 
     private static RuleBatchContext Batch(RoomState room, RuleBatch batch) =>
         new(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), new RuleHooks(), batch);
