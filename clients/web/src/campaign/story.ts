@@ -130,6 +130,10 @@ export type PreparationState = {
   status?: Record<Seat, "waiting" | "inProgress" | "finished"> | null;
   shopOffers?: { tier: string; cardDefIds: string[] }[] | null;
   availableCardIds?: string[] | null;
+  /** 本席有必须先处理的整备牌待选（story.choice，kind 为 campaign.preparation）：处理完之前买卖、撤销、完成整备都会被拒。 */
+  choiceRequired?: boolean | null;
+  /** 英雄方本轮第一笔物品购买能减多少信用点（整备牌往商店加牌时给的）；买过物品就不再给，撤销那笔又回来。 */
+  firstShopDiscount?: number | null;
   /** 整备流水，不分轮。买、卖、撤销带 transaction：delta 是记入余额的增量（买为负、卖为正，撤销取反）。 */
   log?: { at: string; seat: Seat; text: string; transaction?: PrepTransaction | null }[] | null;
   /** 书上配了支线牌堆才有。 */
