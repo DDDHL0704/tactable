@@ -14,6 +14,50 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RangedAttackCanTargetFigureAdjacentToVisibleEmptySpace(bool allowTarget)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = allowTarget ? JsonNode.Parse("""
+                [{"id":"visible-space-target","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"passive",
+                  "timing":["attack.targetCheck"],
+                  "operations":[{"type":"attackTargetAdjacentToVisibleSpace"}]}]
+                """) : new JsonArray();
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var blocker = await Deploy(player, "p1-unit-2", "p1", 3, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 5, 1, token);
+
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        if (!allowTarget)
+        {
+            var rejected = await player.Do(Attack(attacker.Id, target.Id), token);
+            Assert.False(rejected.Ok);
+            return;
+        }
+
+        var declared = await player.Apply(Attack(attacker.Id, target.Id), token);
+        if (declared.Action.Choice is { } choice)
+            declared = await player.Apply(Choose(declared, choice.Options![0].Id), token);
+
+        Assert.Single(declared.Rolls);
+        Assert.Equal(target.Id, declared.Rolls.Single().TargetFigureId);
+        Assert.Equal(0, blocker.Damage);
+    }
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]

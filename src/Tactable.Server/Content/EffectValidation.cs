@@ -136,12 +136,16 @@ internal sealed partial class EffectValidation
         var effectTimings = effect.Timing ?? [];
         if (effectTimings.Contains(RuleTiming.AttackTargetCheck))
         {
-            Require(OnlyAt(effectTimings, RuleTiming.AttackTargetCheck) && effect is
+            var sourceAllowed = effect.Source.Kind is "unit" or "condition"
+                || effect.Source is { Kind: "card", GroupAttachment: "attached" };
+            var operationAllowed = effect.Operations is
+                [{ Type: "blockAttackTarget", Arguments: null or { Count: 0 } }]
+                or [{ Type: "attackTargetAdjacentToVisibleSpace", Arguments: null or { Count: 0 } }];
+            Require(OnlyAt(effectTimings, RuleTiming.AttackTargetCheck) && sourceAllowed && operationAllowed && effect is
                 {
-                    Mode: "passive", Source.Kind: "unit" or "condition", Fallback: null,
-                    Cost: null, Limits: null, Duration: null, Choices: null, Target: null,
-                    Operations: [{ Type: "blockAttackTarget", Arguments: null or { Count: 0 } }]
-                }, $"{label}的 attack.targetCheck 只接受单位或状态的被动 blockAttackTarget");
+                    Mode: "passive", Fallback: null,
+                    Cost: null, Limits: null, Duration: null, Choices: null, Target: null
+                }, $"{label}的 attack.targetCheck 只接受单位、状态或已附属卡牌的被动目标规则");
             return;
         }
         var scope = new OperationScope(effect.Target, manual,
