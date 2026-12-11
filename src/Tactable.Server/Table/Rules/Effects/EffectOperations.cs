@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 
@@ -308,6 +309,22 @@ internal sealed partial class EffectExecution
             return;
         // 攻击流程负责按结算结果应用爆破和顺劈。
         var operation = Step.Operation;
+        if (operation.Type == "blast" && state.Window.AttackId is null)
+        {
+            var center = target.Kind switch
+            {
+                "figure" or "hero" => new AttackTarget("figure", target.Id),
+                "damageable" => new AttackTarget("token", target.Id),
+                _ => new AttackTarget(target.Kind, target.Id)
+            };
+            Cell? centerCell = target.Figure is { X: { } x, Y: { } y }
+                ? new Cell(x, y)
+                : target.Kind is "space" or "damageable" or "door" ? target.Point.Cell : null;
+            new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
+                center, centerCell, Number("radius", 1), Number("amount"), Audience);
+            state.Changed = true;
+            return;
+        }
         var arguments = new Dictionary<string, JsonElement>(operation.Arguments ?? []);
         arguments["targetId"] = JsonSerializer.SerializeToElement(target.Id);
         if (target.Point.Cell is { } cell)

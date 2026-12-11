@@ -124,6 +124,30 @@ internal sealed partial class BoardActions
             && geometry.Distance(origin, MeasureTarget.At(doorCell)) is { } distance && distance < radius;
     }
 
+    internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience)
+    {
+        if (cell is null || damage <= 0)
+            return;
+        foreach (var target in BlastTargets(center, cell, radius).ToArray())
+        {
+            if (target.Kind == "figure")
+            {
+                if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
+                    continue;
+                var suffered = FigureDamage.SufferedDamage(figure, room.Package, damage);
+                if (suffered == 0)
+                    continue;
+                var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
+                rules!.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点爆破伤害", targetAudience);
+                FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience);
+                continue;
+            }
+
+            var targetAudienceForObject = StoryVisibility.Intersect(audience, ObjectAudience(board, target));
+            ApplyObjectAttackDamage(rules!, target, damage, "爆破", targetAudienceForObject);
+        }
+    }
+
     private void ApplyEffectAreaDamage(RuleBatchContext rules, string? audience)
     {
         var position = CurrentAttack.Position!;

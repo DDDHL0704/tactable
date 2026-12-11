@@ -1257,6 +1257,39 @@ public sealed class EffectRuntimeTests
         Assert.NotNull(batch.Choice);
     }
 
+    [Fact]
+    public async Task UnitBlastOutsideAttackDamagesNearbyFiguresAndDestroysObjects()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var effect = Effect("area-burst", "unit", Unit, RuleTiming.RoundEnd,
+            """{"type":"blast","target":{"kind":"self"},"radius":1,"amount":1}""");
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "actor-group", "p1", Unit, 5, 4),
+            NoticeFigure("nearby", "nearby-group", "p2", Enemy, 4, 4)
+        ]);
+        room.Board.Tokens.Add(new("crate", "crate", "补给箱", null, 5, 5, true, null)
+        {
+            Health = 1,
+            Damage = 0
+        });
+        room.Board.DoorObjects.Add("v:6,4", new("v:6,4", 1, 0, false));
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("round-end"));
+
+        EffectRuntime.Enqueue(rules, RuleTiming.RoundEnd, "round-end", new(Seat: "p1", FigureId: "actor"));
+        rules.Drain();
+
+        Assert.True(room.Board.Figures.Single(item => item.Id == "nearby").Damage == 1,
+            string.Join(" | ", rules.Logs.Select(item => item.Text)));
+        Assert.DoesNotContain(room.Board.Tokens, item => item.Id == "crate");
+        Assert.DoesNotContain(room.Board.Map.Edges, item => item.Id == "v:6,4");
+        Assert.Contains(rules.Logs, item => item.Text.Contains("摧毁标记物 补给箱"));
+        Assert.Contains(rules.Logs, item => item.Type == "door.destroy");
+    }
+
     [Theory]
     [InlineData(false, 0, 0)]
     [InlineData(true, 0, 1)]
