@@ -1,4 +1,4 @@
-import type { Figure, Group, Token, TokenDef, UnitDef } from "../api/types";
+import type { Figure, Group, InstanceMarker, Token, TokenDef, UnitDef } from "../api/types";
 
 /**
  * 棋子编号：后端的标签带单位名（如“步兵 2”），地图和侧栏只要后面的编号。
@@ -65,6 +65,12 @@ export const TOKEN_BACK = "#8d929b";
  * - 都没配，画默认背面：灰底，自己知道是什么的把正面图去色压暗（dim）或写名字头一个字，身份保密的写问号。
  * known 为 false 时不显示正面信息。
  */
+/** 标记写成“充能标记 ×2”（#276）；几种标记用顿号连起来，给悬停提示用。 */
+export const markerText = (m: InstanceMarker) => `${m.label} ×${m.count}`;
+export const markersText = (markers: InstanceMarker[] | undefined) => (markers ?? []).map(markerText).join("、");
+/** 几种标记加起来一共几枚，地图上的小菱形写这个数。 */
+export const markerTotal = (markers: InstanceMarker[] | undefined) => (markers ?? []).reduce((n, m) => n + m.count, 0);
+
 export function tokenLook(t: Token, def: TokenDef | undefined, fallback = "#aaa") {
   if (t.faceUp) return { color: t.color ?? def?.color ?? fallback, image: def?.image ?? undefined, known: true, dim: false };
   const known = isTokenBack(t);

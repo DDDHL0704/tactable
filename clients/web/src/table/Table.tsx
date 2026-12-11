@@ -34,7 +34,7 @@ import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook 
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow } from "./activation";
 import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
-import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, origName, tokenLook, tokenName, zhName } from "./labels";
+import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
 import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
@@ -2532,6 +2532,12 @@ function Inspector(p: {
                   </span>
                 ) : null;
               })}
+            {/* 标记（#276）：名字和数量照服务器给的写，增减只由效果做，这里不给按钮。 */}
+            {figure.markers?.map((m) => (
+              <span key={m.id} className="cond on marker">
+                {markerText(m)}
+              </span>
+            ))}
           </div>
         )}
 

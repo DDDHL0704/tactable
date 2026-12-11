@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
-import { figureNo, tokenLook, tokenName, zhName } from "./labels";
+import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
 import type { DoorObject } from "./objects";
 
@@ -942,6 +942,16 @@ function FigureMark(p: {
           </g>
         );
       })}
+      {/* 身上的标记（#276）：右下角一个菱形写总枚数，和左下角的“伤”对称；悬停看每种的名字和数量。 */}
+      {f.markers?.length ? (
+        <g className="marker-chip">
+          <title>{markersText(f.markers)}</title>
+          <rect x={cx + r * 0.95 - 6} y={cy + r * 0.62 - 6} width={12} height={12} transform={`rotate(45 ${cx + r * 0.95} ${cy + r * 0.62})`} />
+          <text x={cx + r * 0.95} y={cy + r * 0.62 + 3.2}>
+            {markerTotal(f.markers)}
+          </text>
+        </g>
+      ) : null}
     </g>
   );
 }
