@@ -59,7 +59,7 @@ internal sealed record EffectMark(string EffectId, string Key, string Scope, str
 internal sealed record EffectStat(string FigureId, string Stat, int Delta, string Scope, string Period);
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
 internal sealed record EffectChoiceMemory(string EffectId, string Seat, string Key, string Value,
-    string Timing, int Round, string? ActivationId, string? AttackId);
+    string Timing, int Round, string? ActivationId, string? AttackId, bool PersistForTask = false);
 internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments,
     string? AttackId = null, string? Seat = null);
 
