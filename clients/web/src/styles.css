@@ -3435,6 +3435,38 @@ a.button.primary {
   font-size: 12px;
   color: var(--ok);
 }
+/* 首件物品减免：价签上原价划掉、写减后的价；货架上方一句减多少，用掉后改写实付。 */
+.prep-cost s {
+  margin-right: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.55;
+}
+.prep-deal {
+  margin: 0;
+  font-size: 12px;
+  color: var(--accent);
+}
+/* 整备牌待选：摆在整备台标题下面，和钱包行同样的底，左边一道强调色表示先处理这里。 */
+.prep-effect {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--panel-2);
+  box-shadow: var(--plate), inset 3px 0 0 var(--accent);
+}
+.prep-effect h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.prep-effect-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
 .prep-reason {
   flex: 1;
   min-width: 160px;
