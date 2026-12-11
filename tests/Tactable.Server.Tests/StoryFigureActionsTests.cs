@@ -4,6 +4,55 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryFigureActionsTests
 {
+    [Fact]
+    public async Task StoryAdjustmentAddsMovementPointsToStoredAndActiveFigures()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!["figures"] = 1;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","reserve":false,"regionId":"depot"}]
+            """);
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"tracker.set","id":"threat-level","value":2},
+             {"type":"figure.adjust","groupRef":"guard",
+              "movementPoints":{"trackerId":"threat-level","multiplier":2}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"bonus","name":"额外移动","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"增加移动点"},"actions":[{"type":"figure.adjust","groupRef":"guard",
+                "index":1,"movementPoints":3}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var figure = initial.Figures.First(item => item.UnitDefId == "p1-unit-1");
+        Assert.Contains(initial.Action.Available, option => option.Type == "activation.start");
+
+        var heroGroup = initial.Groups.First(item => item.Owner == "p2");
+        await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        var ready = await hero.Apply(new { type = "activation.end" }, token);
+        var p1Ready = await officer.View(view => view.Seq == ready.Seq, token);
+        Assert.Contains(p1Ready.Action.Available, option => option.Type == "activation.start");
+        var active = await officer.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
+        Assert.Equal(4, active.Action.MovementPoints);
+        var adjusted = await officer.Apply(new { type = "story.trigger", eventId = "bonus" }, token);
+        Assert.Equal(7, adjusted.Action.MovementPoints);
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(4, undone.Action.MovementPoints);
+    }
+
     [Theory]
     [InlineData("p1")]
     [InlineData("p2")]
