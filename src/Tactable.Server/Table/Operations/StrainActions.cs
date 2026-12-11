@@ -39,7 +39,7 @@ internal sealed partial class BoardActions
         var conditionId = input.Text("conditionId");
         FigureConditionHooks.Discard(board, room.Package, figure, conditionId);
         CardAudience = FigureDamage.Audience(board, figure.Id);
-        return $"{figure.Label} 弃置{FigureConditionHooks.ConditionName(room.Package, conditionId)}";
+        return $"{GroupDisplay.Figure(board, figure)} 弃置{FigureConditionHooks.ConditionName(room.Package, conditionId)}";
     }
 
     private FigureView ActiveRuleFigure(string error)

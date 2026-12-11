@@ -199,7 +199,7 @@ internal sealed partial class BoardActions
         foreach (var output in outputs)
         {
             var args = output.Arguments;
-            if (args["roll"].GetString() is not "current" && args["roll"].GetString() != roll.Id)
+            if (!IsCurrentAttackRoll(args["roll"].GetString(), roll.Id))
                 continue;
 
             var field = output.Type == "pierce" ? "pierce" : args["field"].GetString()!;
@@ -209,6 +209,33 @@ internal sealed partial class BoardActions
         }
         board.Attack = CurrentAttack with { EffectModifiers = effects };
         UpdateAttackRoll(roll with { Modifiers = modifiers });
+    }
+
+    private static bool IsCurrentAttackRoll(string? reference, string rollId) =>
+        reference is "current" or "attack" || reference == rollId;
+
+    private static RollView? PreviewContentSurge(RollView roll, EffectDef effect)
+    {
+        // 只估算无需继续选择或读取执行结果的修正，待选投影不会运行效果。
+        if (effect.Mode == "replacement" || effect.Choices is { Length: > 0 } ||
+            effect.Cost is not { Optional: not true, Actions: null or 0, Strain: null, Marker: null } ||
+            effect.Timing.Count(timing => timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve) != 1)
+            return null;
+
+        var modifiers = roll.Modifiers;
+        foreach (var operation in effect.Operations)
+        {
+            if (operation.Type is not ("modifyRoll" or "pierce") || operation.Arguments is not { } args)
+                return null;
+            if (!IsCurrentAttackRoll(args["roll"].GetString(), roll.Id))
+                continue;
+            var field = operation.Type == "pierce" ? "pierce" : args["field"].GetString()!;
+            var value = args[operation.Type == "pierce" ? "amount" : "delta"];
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var delta))
+                return null;
+            modifiers = ModifyRollField(modifiers, field, delta);
+        }
+        return roll with { Modifiers = modifiers };
     }
 
     private static RollModifiers ModifyRollField(RollModifiers modifiers, string field, int delta) => field switch
