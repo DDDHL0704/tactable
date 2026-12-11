@@ -3,7 +3,7 @@ import { assetUrl } from "../api/rest";
 import type { CardDef, CardInstance, ContentPackage, Op, Seat, TableView, Zone } from "../api/types";
 import { useArm } from "../campaign/StoryParts";
 import { IconShuffle } from "../ui/icons";
-import { origName, zhName } from "./labels";
+import { markerText, origName, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
 
 type Run = (op: Op) => Promise<unknown>;
@@ -203,6 +203,17 @@ function CardRow(p: {
               onMouseLeave={() => setPeek(null)}
             >
               <CardFace def={def} />
+              {/* 牌上的标记（#276）：底部一行，名字和数量照服务器给的写。 */}
+              {c.markers?.length ? (
+                <span className="card-markers">
+                  {c.markers.map((m) => (
+                    <i key={m.id} title={markerText(m)}>
+                      {m.label}
+                      <b>{m.count}</b>
+                    </i>
+                  ))}
+                </span>
+              ) : null}
               {spent ? (
                 <i className="card-stamp">本任务已用</i>
               ) : (
