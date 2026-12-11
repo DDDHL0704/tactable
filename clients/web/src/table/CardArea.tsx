@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { assetUrl } from "../api/rest";
-import type { CardDef, CardInstance, ContentPackage, Op, Seat, TableView, Zone } from "../api/types";
+import type { CardDef, CardInstance, ContentPackage, Group, Op, Seat, TableView, Zone } from "../api/types";
 import { useArm } from "../campaign/StoryParts";
 import { IconShuffle } from "../ui/icons";
 import { markerText, origName, zhName } from "./labels";
@@ -32,25 +32,10 @@ const moves: Record<Shown, { label: string; to: Kind; toTop?: boolean }[]> = {
   ],
 };
 
-/**
- * 座位面板里的卡区：场上、手牌、牌库和弃牌堆。对手的手牌只看到牌背。
- * 战役房间里每个英雄还有一个公开区（p2-hero-<英雄ID>，名字就是英雄名），按英雄分开放在团队场上区下面。
- * onAgenda 是战役议程操作（公开、移出），只有战役房间给。
- */
-export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run; onAgenda?: OnAgenda }) {
-  const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
-  const [showDiscard, setShowDiscard] = useState(false);
+/** 一方的牌区和牌的基本操作（挪区、横置、移出），卡区和组卡旁的附属牌共用。 */
+function cardOps(view: TableView, seat: Seat, run: Run) {
   // 标准区的 ID 是“座位-类型”；英雄区也是这一方的场上区，按 ID 区分开。
   const zone = (k: Kind) => view.zones.find((z) => z.id === `${seat}-${k}`) ?? view.zones.find((z) => z.owner === seat && z.kind === k);
-  const deck = zone("deck");
-  const hand = zone("hand");
-  const discard = zone("discard");
-  const play = zone("play");
-  const heroZones = view.zones.filter((z) => z.owner === seat && z.kind === "play" && z !== play && z.cards.length > 0);
-  // 补给牌堆不属于哪一方，补给牌都发给英雄，所以放在英雄方的牌堆旁边。
-  const supply = seat === "p2" ? view.zones.find((z) => z.id === SUPPLY_DECK) : undefined;
-  const mine = view.you === seat;
-
   const move = (c: CardInstance, to: Kind, toTop?: boolean) => {
     const target = zone(to);
     if (!target) return;
@@ -62,22 +47,58 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
    */
   const exhaust = (c: CardInstance, forTask?: boolean) =>
     void run(c.exhausted ? { type: "card.setExhausted", cardId: c.id, exhausted: false } : { type: "card.exhaust", cardId: c.id, ...(forTask ? { forTask } : {}) });
-  const row = (kind: Shown, z: Zone | undefined, hero?: boolean) =>
-    z && z.cards.length > 0 ? (
+  const remove = (c: CardInstance) => void run({ type: "card.removeInstance", cardId: c.id });
+  return { zone, move, exhaust, remove };
+}
+
+/**
+ * 附到部署组上的牌（#288）：服务器只给看得见那一组的座位发 attachedToGroupId。
+ * 这种牌从场上区挪到组卡旁边画，操作照旧；字段没了（解除附属、挪走）就回到场上区。
+ * 整组都撤离时组卡不画（见座位面板），牌也留在场上区，不至于哪儿都看不到。
+ */
+const attachedTo = (view: TableView, c: CardInstance) => {
+  const g = c.attachedToGroupId ? view.groups.find((x) => x.id === c.attachedToGroupId) : undefined;
+  const gone = g && g.figureIds.length > 0 && g.figureIds.every((id) => view.figures.find((f) => f.id === id)?.evacuated);
+  return g && !gone ? g.id : null;
+};
+
+/**
+ * 座位面板里的卡区：场上、手牌、牌库和弃牌堆。对手的手牌只看到牌背。
+ * 战役房间里每个英雄还有一个公开区（p2-hero-<英雄ID>，名字就是英雄名），按英雄分开放在团队场上区下面。
+ * onAgenda 是战役议程操作（公开、移出），只有战役房间给。
+ */
+export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run; onAgenda?: OnAgenda }) {
+  const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
+  const [showDiscard, setShowDiscard] = useState(false);
+  const { zone, move, exhaust, remove } = cardOps(view, seat, run);
+  const deck = zone("deck");
+  const hand = zone("hand");
+  const discard = zone("discard");
+  const play = zone("play");
+  const heroZones = view.zones.filter((z) => z.owner === seat && z.kind === "play" && z !== play && z.cards.length > 0);
+  // 补给牌堆不属于哪一方，补给牌都发给英雄，所以放在英雄方的牌堆旁边。
+  const supply = seat === "p2" ? view.zones.find((z) => z.id === SUPPLY_DECK) : undefined;
+  const mine = view.you === seat;
+
+  const row = (kind: Shown, z: Zone | undefined, hero?: boolean) => {
+    // 附在组上的牌画在组卡旁边，场上区不再重复。
+    const cards = z?.cards.filter((c) => kind !== "play" || !attachedTo(view, c)) ?? [];
+    return z && cards.length > 0 ? (
       <CardRow
         kind={kind}
-        cards={z.cards}
+        cards={cards}
         defs={defs}
         seat={seat}
         mine={mine}
         hero={hero}
         onMove={move}
         onExhaust={exhaust}
-        onRemove={(c) => void run({ type: "card.removeInstance", cardId: c.id })}
+        onRemove={remove}
         onAgenda={onAgenda}
         disabled={z.disabled}
       />
     ) : null;
+  };
 
   return (
     <div className="card-zone">
@@ -131,6 +152,36 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
       </div>
       {showDiscard && row("discard", discard)}
     </div>
+  );
+}
+
+/** 组卡旁边的附属牌：紧挨着组卡，操作和场上牌一样；没有附属牌就什么都不画。 */
+export function AttachedCards({ view, pkg, group, run }: { view: TableView; pkg: ContentPackage; group: Group; run: Run }) {
+  const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
+  // 附属牌在持有方的场上区，都有座位。
+  const zones = view.zones.filter((z) => z.owner && z.kind === "play" && z.cards.some((c) => attachedTo(view, c) === group.id));
+  if (zones.length === 0) return null;
+  return (
+    <li className="unit-attach">
+      {zones.map((z) => {
+        const seat = z.owner!;
+        const { move, exhaust, remove } = cardOps(view, seat, run);
+        return (
+          <CardRow
+            key={z.id}
+            kind="play"
+            cards={z.cards.filter((c) => attachedTo(view, c) === group.id)}
+            defs={defs}
+            seat={seat}
+            mine={view.you === seat}
+            onMove={move}
+            onExhaust={exhaust}
+            onRemove={remove}
+            disabled={z.disabled}
+          />
+        );
+      })}
+    </li>
   );
 }
 

@@ -1005,6 +1005,32 @@ select {
   font-size: 12px;
 }
 
+/*
+ * 附在部署组上的牌（#288）：接在组卡右边，用同一块底板，组卡右侧不留圆角，看上去是组卡多出来的一格；
+ * 不画场上区的虚线框，和普通场上牌、手牌分开。
+ */
+.unit-card:has(+ .unit-attach) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.unit-attach {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: -6px;
+  padding: 7px 8px 7px 6px;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  border-left: 1px dashed color-mix(in srgb, var(--seat) 45%, transparent);
+  background: color-mix(in srgb, var(--panel-2) 60%, transparent);
+  box-shadow: var(--plate);
+}
+.unit-attach .card-row.play {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
 /* 桌面区里的牌一字排开：场上、各英雄的公开区、手牌、牌堆。 */
 .card-zone {
   display: flex;
