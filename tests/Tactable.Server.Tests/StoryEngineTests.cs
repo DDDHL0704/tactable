@@ -526,6 +526,48 @@ public sealed class StoryEngineTests
             opened.Story!.Events.Select(item => item.Id).Order());
     }
 
+    [Fact]
+    public async Task RoundEndTrackerAdjustmentCountsMatchingFiguresByHeroActivationTokens()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var deployment = scenario["zones"]!.AsArray().Single(zone => (string?)zone!["seat"] == "p2")!;
+        deployment["cells"] = JsonNode.Parse("[[4,4],[5,4]]");
+        var script = scenario["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[4,4],[5,4]]");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"inventory","name":"轮末清点","repeat":"perRound","when":{"type":"round","timing":"end"},
+              "actions":[{"type":"tracker.adjust","id":"threat","figureCount":{
+                "where":{"type":"figure","selector":{"seat":"p2"},"state":"inside","regionId":"depot"},
+                "weightBy":"heroActivationTokens"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var figures = initial.Figures.Where(figure => figure.Owner == "p2").ToArray();
+        Assert.Equal(2, figures.Length);
+        await hero.Apply(new { type = "group.setActivationTokens", groupId = figures[0].GroupId, tokens = 2 }, token);
+        var status = await hero.Apply(new { type = "round.end" }, token);
+        var advanced = await guard.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(3, advanced.Trackers.Single(tracker => tracker.Id == "threat").Value
+            - status.Trackers.Single(tracker => tracker.Id == "threat").Value);
+
+        await hero.Apply(new { type = "figure.move", figureId = figures[0].Id, x = 4, y = 5, reason = "离开仓库" }, token);
+        status = await hero.Apply(new { type = "round.end" }, token);
+        advanced = await guard.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(1, advanced.Trackers.Single(tracker => tracker.Id == "threat").Value
+            - status.Trackers.Single(tracker => tracker.Id == "threat").Value);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

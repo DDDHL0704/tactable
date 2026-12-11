@@ -184,7 +184,23 @@ internal sealed partial class StoryEngine
         var selector = condition.Selector!;
         if (!includeSignals && condition.State is "entered" or "interacted")
             return false;
+        if (FigureStateMatcher(condition) is not { } match)
+            return false;
         var figures = board.Figures.Where(figure => SelectsFigure(selector, figure)).ToArray();
+        if (selector is { Heroes: true, Match: "all", OnMap: false, WasDeployed: false, Wounded: null, CarryingRef: null }
+            && condition.State is "wounded" or "inside" or "evacuated")
+        {
+            // 移除部署组只是桌面操作。全体条件仍以开场登记的英雄为准。
+            return state.HeroGroups.Count > 0
+                && state.HeroGroups.IsSubsetOf(figures.Where(match).Select(figure => figure.GroupId));
+        }
+        if (condition.Op is not null)
+            return Compare(figures.Count(match), condition.Op, condition.Number);
+        return selector.Match == "all" ? figures.Length > 0 && figures.All(match) : figures.Any(match);
+    }
+
+    private Func<FigureView, bool>? FigureStateMatcher(StoryCondition condition)
+    {
         var cells = condition.State switch
         {
             "inside" or "entered" => PositionCells(condition.RegionId, condition.Refs, condition.Within ?? 0),
@@ -192,11 +208,11 @@ internal sealed partial class StoryEngine
             _ => []
         };
         if (condition.State is "inside" or "entered" && cells.Count == 0)
-            return false;
+            return null;
         var geometry = condition.State == "lineOfSight" && cells.Count > 0
             ? TableGeometry.For(board, room.Package) : null;
         bool AtPosition(FigureView? figure) => IsAtPosition(figure, cells);
-        bool Match(FigureView figure) => condition.State switch
+        return figure => condition.State switch
         {
             "deployed" => IsDeployed(figure),
             "defeated" => figure.Defeated,
@@ -211,16 +227,6 @@ internal sealed partial class StoryEngine
                 && (condition.Seat is null || condition.Seat == interactionSeat),
             _ => false
         };
-        if (selector is { Heroes: true, Match: "all", OnMap: false, WasDeployed: false, Wounded: null, CarryingRef: null }
-            && condition.State is "wounded" or "inside" or "evacuated")
-        {
-            // 移除部署组只是桌面操作。全体条件仍以开场登记的英雄为准。
-            return state.HeroGroups.Count > 0
-                && state.HeroGroups.IsSubsetOf(figures.Where(Match).Select(figure => figure.GroupId));
-        }
-        if (condition.Op is not null)
-            return Compare(figures.Count(Match), condition.Op, condition.Number);
-        return selector.Match == "all" ? figures.Length > 0 && figures.All(Match) : figures.Any(Match);
     }
 
     private bool MatchesCarrier(string reference, StoryCondition condition)
