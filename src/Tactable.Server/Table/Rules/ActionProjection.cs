@@ -50,7 +50,7 @@ internal static class ActionProjection
 
         var choiceView = choice?.View(seat);
         var choiceRollId = choice?.RollId ?? board.Attack?.Id;
-        if (choiceView?.Id is not null && choiceRollId is not null
+        if (choiceView is not null && choiceRollId is not null
             && board.Rolls.Find(roll => roll.Id == choiceRollId) is { } roll && StoryVisibility.CanSeeRoll(board, roll, seat))
             choiceView = choiceView with { RollId = roll.Id };
         var baseActions = activation?.FigureId is null ? 0 : board.ActionState.BaseActions;

@@ -592,7 +592,7 @@ public sealed class AttackPipelineTests
         Assert.Null(Assert.Single(surges.Action.Choice.Options!, option => option.Id == "finish").Preview);
         var adjusted = await attacker.Apply(Choose(surges, "0"), token);
         var waiting = await attacker.Apply(Choose(adjusted, "1"), token);
-        Assert.Equal(new ChoiceView(2), waiting.Action.Choice);
+        Assert.Equal(new ChoiceView(2) { RollId = Assert.Single(waiting.Rolls).Id }, waiting.Action.Choice);
         Assert.Equal("p2", waiting.Action.WaitingFor);
 
         await using var restarted = new TactableApp(app.DataPath);
