@@ -974,6 +974,60 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void CarriedTokenDropsOnlyForOneDamagePaymentThatMeetsItsThreshold()
+    {
+        var room = NewRoom(surge: 1);
+        var unit = room.Package.Units[0] with { Health = 12 };
+        var token = room.Board.Tokens[0];
+        var cargo = room.Package.Tokens[0] with { Kind = "objective", DropOnDamage = 3 };
+        var badge = new TokenDef("badge", "徽章", null, null) { Kind = "objective" };
+        var badgeToken = token with { Id = "徽章实例", DefId = badge.Id, Label = badge.Name };
+        room.Board.Tokens.Add(badgeToken);
+        room = room with { Package = room.Package with { Units = [unit], Tokens = [cargo, badge] } };
+        var carrier = room.Board.Figures[0];
+        Apply(room, "token.pickup", new { figureId = carrier.Id, tokenId = token.Id });
+        Apply(room, "token.pickup", new { figureId = carrier.Id, tokenId = badgeToken.Id });
+
+        var first = Context(room, new("两次小伤害"));
+        FigureDamage.ApplyDamage(first, carrier.Id, 2);
+        FigureDamage.ApplyDamage(first, carrier.Id, 2);
+        first.Drain();
+        Assert.Equal(carrier.Id, room.Board.Interaction.Carriers[token.Id]);
+
+        var second = Context(room, new("达到门槛"));
+        FigureDamage.ApplyDamage(second, carrier.Id, 3);
+        second.Drain();
+        Assert.False(room.Board.Interaction.Carriers.ContainsKey(token.Id));
+        Assert.Equal(carrier.Id, room.Board.Interaction.Carriers[badgeToken.Id]);
+        Assert.Equal((carrier.X, carrier.Y), (room.Board.Tokens[0].X, room.Board.Tokens[0].Y));
+        Assert.Equal(7, room.Board.Figures[0].Damage);
+    }
+
+    [Fact]
+    public void DamageDropChoiceUsesHitCellsAndSurvivesRestart()
+    {
+        var room = NewRoom(surge: 1);
+        var cargo = room.Package.Tokens[0] with { Kind = "objective", DropOnDamage = 3 };
+        room = room with { Package = room.Package with { Tokens = [cargo] } };
+        var figure = room.Board.Figures[0] = room.Board.Figures[0] with { W = 2 };
+        var token = room.Board.Tokens[0];
+        Apply(room, "token.pickup", new { figureId = figure.Id, tokenId = token.Id });
+        var batch = new RuleBatch("掉落批次");
+        var context = Context(room, batch);
+        FigureDamage.ApplyDamage(context, figure.Id, 3);
+        room.Board.Figures[0] = room.Board.Figures[0] with { X = 2 };
+        context.Drain();
+
+        var pending = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", pending.Seat);
+        Assert.Equal(2, pending.Options.Length);
+        var restarted = Restore(room);
+        Context(restarted, Restore(batch)).Resolve(pending.Options[1].Id);
+        Assert.Empty(restarted.Board.Interaction.Carriers);
+        Assert.Equal(1, restarted.Board.Tokens[0].X);
+    }
+
+    [Fact]
     public void DropChecksCarrierAndOccupiedCell()
     {
         var room = NewRoom(surge: 1);
