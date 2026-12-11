@@ -107,6 +107,8 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
     public StoryCondition? When { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryInteractionFigure[]? Actors { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MovementPointCost { get; init; }
 }
 public sealed record StoryInteractionTarget(string Kind, string? Ref)
 {

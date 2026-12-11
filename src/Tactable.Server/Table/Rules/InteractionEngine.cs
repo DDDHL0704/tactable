@@ -9,7 +9,8 @@ internal sealed record InteractionTarget(string Id, InteractionTargetKind Kind, 
     bool Locked = false);
 
 internal sealed record InteractionRule(string Id, InteractionTargetKind TargetKind, string ResultActionId,
-    string? TargetId = null, AttributeCheck? Check = null, bool CanUseOnLockedDoor = false, string? ProgressId = null);
+    string? TargetId = null, AttributeCheck? Check = null, bool CanUseOnLockedDoor = false, string? ProgressId = null,
+    int? MovementPointCost = null);
 
 internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, int Penalty = 0,
     bool RetainSuccesses = true, string? Reveal = null, bool OncePassed = false);
