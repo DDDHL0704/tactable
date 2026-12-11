@@ -87,6 +87,9 @@ internal static class CampaignEndpoints
             if (request.ChoiceId?.StartsWith("agenda:", StringComparison.Ordinal) == true)
                 return Prepare(id, http, store, request.Version, "preparation.agenda-choice",
                     (current, seat) => PreparationRules.ChooseAgenda(current, seat, request));
+            if (request.ChoiceId?.StartsWith("preparation:", StringComparison.Ordinal) == true)
+                return Prepare(id, http, store, request.Version, "preparation.effect-choice",
+                    (current, seat) => PreparationEffects.Choose(current, seat, request));
             if (campaign.Story?.PendingBranch(campaign) is not { } branch || branch.Id != request.ChoiceId)
                 throw new CampaignException(StatusCodes.Status409Conflict, "选关待选已过期，请刷新战役");
             if (campaign.Story.SeatOf(player) != branch.Seat)

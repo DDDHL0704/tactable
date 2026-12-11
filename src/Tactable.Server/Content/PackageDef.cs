@@ -174,6 +174,27 @@ public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string?
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HeroMods? HeroMods { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreparationEffect? Effect { get; init; }
+}
+
+public sealed record PreparationEffect(string Op, int? Cost, int? Amount, string? Resource,
+    int? CreditsPerHero)
+{
+    internal static bool IsValid(CardDef card) => card.Preparation?.Effect switch
+    {
+        null => true,
+        { Op: "payToDiscard", Cost: > 0, Amount: > 0, Resource: "agendaDraw" or "influence", CreditsPerHero: null }
+            => card.Preparation.AgendaKind == "ongoing",
+        { Op: "orderAgenda", Cost: null, Amount: > 0, Resource: null, CreditsPerHero: null }
+            => card.Preparation.AgendaKind == "ongoing",
+        { Op: "replaceSide", Cost: > 0, Amount: null, Resource: null, CreditsPerHero: null }
+            => card.Preparation.AgendaKind == "secret",
+        { Op: "addShopOffer", Cost: null, Amount: null, Resource: null, CreditsPerHero: > 0 }
+            => card.Side == "p2" && card.Preparation.AgendaKind is null && card.Preparation.Sellable != true,
+        _ => false
+    };
 }
 
 public sealed record HeroMods(
