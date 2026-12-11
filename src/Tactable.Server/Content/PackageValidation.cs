@@ -197,7 +197,7 @@ internal static partial class PackageValidation
         var match = EdgeId().Match(edge.Id);
         if (!match.Success || !int.TryParse(match.Groups[2].Value, out var x)
             || !int.TryParse(match.Groups[3].Value, out var y)
-            || edge.Kind is not ("wall" or "door" or "blocking"))
+            || edge.Kind is not ("wall" or "door" or "blocking" or "impassable"))
         {
             return false;
         }

@@ -151,7 +151,8 @@ public sealed partial class BoardGeometry
             for (var i = 0; i < cells.Length; i++)
             {
                 var next = (i + 1) % cells.Length;
-                if (open[i] && open[next] && reached[i] != reached[next] && !BlocksBetween(cells[i], cells[next]))
+                if (open[i] && open[next] && reached[i] != reached[next]
+                    && !BlocksBetween(cells[i], cells[next], moving: false))
                 {
                     reached[i] = reached[next] = true;
                     changed = true;
