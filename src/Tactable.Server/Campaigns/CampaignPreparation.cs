@@ -24,6 +24,8 @@ internal sealed record CampaignPreparation(
     public CampaignSideDeck? SideDeck { get; init; }
     public PreparationRound? Round { get; init; }
     public int? LastThreatLevel { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long PendingAgendaDraws { get; init; }
     public HashSet<string> ResolvedAgendaCards { get; init; } = [];
     public List<PreparationLog> Log { get; init; } = [];
 }
@@ -245,9 +247,18 @@ internal static class PreparationRules
         }).ToArray();
         prep.AgendaPool.RemoveAll(id => campaign.OwnedCards.Any(card => card.CardDefId == id));
         // 首关前只买职业牌和物品，议程牌留在牌库等关后整备。
-        var agenda = drawAgenda ? prep.AgendaPool.Take(config.Agenda?.Draw ?? 0).ToArray() : [];
+        var count = drawAgenda
+            ? (int)Math.Min(prep.AgendaPool.Count, (config.Agenda?.Draw ?? 0) + prep.PendingAgendaDraws) : 0;
+        var agenda = prep.AgendaPool.Take(count).ToArray();
         prep.AgendaPool.RemoveRange(0, agenda.Length);
-        return campaign with { Preparation = prep with { Round = new(shop, agenda) } };
+        return campaign with
+        {
+            Preparation = prep with
+            {
+                PendingAgendaDraws = drawAgenda ? 0 : prep.PendingAgendaDraws,
+                Round = new(shop, agenda)
+            }
+        };
     }
 
     public static bool UnavailableInShop(Campaign campaign, string id) =>
