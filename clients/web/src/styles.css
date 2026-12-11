@@ -3461,6 +3461,26 @@ a.button.primary {
   font-weight: 600;
   color: var(--text);
 }
+/* 已放回的议程：牌堆顶 › 第一张 › 第二张。 */
+.prep-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 0;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.prep-order b {
+  font-weight: 600;
+  color: var(--text);
+}
+.prep-order b::before {
+  content: "›";
+  margin: 0 8px;
+  font-weight: 400;
+  color: var(--muted);
+}
 .prep-effect-acts {
   display: flex;
   flex-wrap: wrap;

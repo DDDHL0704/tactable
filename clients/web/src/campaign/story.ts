@@ -315,7 +315,15 @@ export type CampaignStory = {
    */
   nextKind?: "mission" | "forced" | "choice" | "epilogue" | null;
   /** 分支待选（整备完成后）：指定座位收到提示和选项（mission:<任务> 或 skip），另一方只有 optionCount。 */
-  choice?: { id?: string; kind?: string; prompt?: string; optionCount: number; options?: { id: string; label: string }[] } | null;
+  choice?: {
+    id?: string;
+    kind?: string;
+    prompt?: string;
+    optionCount: number;
+    options?: { id: string; label: string }[];
+    /** 议程排序待选（#338）时已选好的放回顺序，第一项在牌堆最上面；只给指挥官方，只在排序期间有。 */
+    agendaReturnOrder?: { cardDefId: string; label: string }[] | null;
+  } | null;
   /** 另一方在选时，是哪一方。 */
   waitingFor?: Seat | null;
   /** 还要先打的强制任务，按顺序。 */
