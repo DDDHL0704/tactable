@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
@@ -11,6 +12,156 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignAgendaTests
 {
+    [Fact]
+    public async Task AttachingSecretAgendaAtDeploymentRevealsTheHeldCard()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["units"]![0]!["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"inspection-attachment","schemaVersion":1,
+                 "source":{"kind":"card","ref":"secret-agenda","groupAttachment":"available"},
+                 "mode":"triggered","timing":["deploy.after"],"operations":[{"type":"attachToGroup"}]}
+                """));
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var cardId = OwnedId(adjusted, "secret-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        var offered = await officer.Connect(room, "守卫", game.Token);
+        Assert.Contains(Cards(offered, "p1-hand"), card => card.OwnedCardId == cardId);
+        var choice = Assert.IsType<ChoiceView>(offered.Action.Choice);
+        var group = Assert.Single(offered.Groups, item => item.UnitDefId == "p1-unit-1");
+        var result = await officer.Do(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = group.Id, offered.Seq, requestId = Guid.NewGuid()
+        }, game.Token);
+        Assert.True(result.Ok, result.Error);
+        var attached = await officer.View(table => table.CampaignVersion > offered.CampaignVersion, game.Token);
+        Assert.Equal(group.Id, Assert.Single(Cards(attached, "p1-play"), card => card.OwnedCardId == cardId).AttachedToGroupId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await hero.Join(room, "运输队", "p2", game.Token);
+        Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
+    }
+
+    [Theory]
+    [InlineData("@skip")]
+    [InlineData("discard")]
+    [InlineData("shuffle")]
+    public async Task ResolvesSecretAgendaAndSavesCampaignChanges(string action)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package => package["effects"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"night-inspection","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+             "mode":"triggered","timing":["round.end"],"cost":{"type":"influence","amount":2},
+             "conditions":{"type":"round","round":1},
+             "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1},
+                           {"type":"finishAgenda","action":"choose"}]}
+            """)));
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var cardId = OwnedId(adjusted, "secret-agenda");
+        await using var connection = new SqliteConnection($"Data Source={Path.Combine(app.DataPath, "tactable.db")}");
+        await connection.OpenAsync(game.Token);
+        await using var draw = connection.CreateCommand();
+        draw.CommandText = """
+            UPDATE campaigns SET document = json_set(document, '$.preparation.agendaPool', json('[]'))
+            """;
+        Assert.Equal(1, await draw.ExecuteNonQueryAsync(game.Token));
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        var initial = await hero.Join(room, "运输队", "p2", game.Token);
+        await hero.Apply(new { type = "round.end" }, game.Token);
+        var offered = await officer.Apply(new { type = "round.statusDone" }, game.Token);
+        Assert.Contains("保密巡查", offered.Action.Choice!.Prompt);
+        Assert.Equal(["play", "@skip"], offered.Action.Choice.Options!.Select(option => option.Id));
+        Assert.Equal(4, await Influence());
+        AssertPrivate(await hero.View(table => table.Seq == offered.Seq, game.Token));
+        await using var observer = new TableSession(app);
+        AssertPrivate(await observer.Connect(room, "观战者", game.Token));
+
+        if (action == "@skip")
+        {
+            var skipped = await Resolve(officer, offered, action);
+            Assert.Null(skipped.Action.Choice);
+            Assert.Equal(initial.CampaignVersion, skipped.CampaignVersion);
+            Assert.Equal(4, await Influence());
+            AssertPrivate(await hero.View(table => table.Seq == skipped.Seq && table.Action.Choice is null, game.Token));
+            return;
+        }
+
+        var played = await Resolve(officer, offered, "play");
+        Assert.Equal(initial.CampaignVersion + 1, played.CampaignVersion);
+        Assert.Equal(2, await Influence());
+        Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
+        var publicView = await hero.View(table => table.CampaignVersion == played.CampaignVersion, game.Token);
+        Assert.Contains(Cards(publicView, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
+        Assert.Contains(publicView.Log, line => line.Text.Contains("公开议程「保密巡查」"));
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var rejoined = new TableSession(restarted, game.OfficerId);
+        var resumed = await rejoined.Connect(room, "守卫", game.Token);
+        Assert.Equal(["discard", "shuffle"], resumed.Action.Choice!.Options!.Select(option => option.Id));
+        var finished = await Resolve(rejoined, resumed, action);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(played.CampaignVersion + 1, finished.CampaignVersion);
+        Assert.DoesNotContain(cardId, (await game.Read(game.HeroHttp))["ownedCards"]!.ToJsonString());
+        Assert.Equal(action == "shuffle", await IsInPool());
+
+        var undone = await rejoined.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(finished.CampaignVersion + 1, undone.CampaignVersion);
+        Assert.Equal(4, await Influence());
+        Assert.Contains(Cards(undone, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
+        Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
+        Assert.False(await IsInPool());
+
+        async Task<TableView> Resolve(TableSession player, TableView view, string optionId)
+        {
+            var choiceId = view.Action.Choice!.Id;
+            var result = await player.Do(new
+            {
+                type = "choice.resolve", choiceId, optionId, view.Seq, requestId = Guid.NewGuid()
+            }, game.Token);
+            Assert.True(result.Ok, result.Error);
+            return await player.View(table => table.Seq == view.Seq && table.Action.Choice?.Id != choiceId, game.Token);
+        }
+
+        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+            .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!;
+
+        async Task<bool> IsInPool()
+        {
+            await using var query = connection.CreateCommand();
+            query.CommandText = """
+                SELECT COUNT(*) FROM campaigns, json_each(document, '$.preparation.agendaPool')
+                WHERE value = 'secret-agenda'
+                """;
+            return (long)(await query.ExecuteScalarAsync(game.Token))! == 1;
+        }
+
+        void AssertPrivate(TableView table)
+        {
+            Assert.Null(table.Action.Choice?.Prompt);
+            Assert.DoesNotContain("保密巡查", JsonSerializer.Serialize(table));
+            Assert.DoesNotContain(cardId, JsonSerializer.Serialize(table));
+        }
+    }
+
     [Fact]
     public async Task PlacesHeldCardsAndKeepsSecretAgendaPrivateUntilRevealed()
     {
