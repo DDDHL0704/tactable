@@ -132,7 +132,7 @@ internal sealed partial class EffectExecution
     private bool? SightTo(string? reference) => Anchor(null) is { } from && DistanceTarget(reference) is { } to
         ? Geometry(from.Figure).Measure(from.Point, to.Point).Los : null;
 
-    private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null)
+    private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null, string? prompt = null)
     {
         var explicitSpec = Read<TargetSpec>(key);
         var spec = explicitSpec ?? Step.TargetOverride ?? (Step.DefaultTarget is null ? Definition.Target : null);
@@ -151,7 +151,8 @@ internal sealed partial class EffectExecution
             return candidates.FirstOrDefault(item => item.Id == id);
         }
         var selected = Pick(key, candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
-            "请选择效果目标", always: spec.Kind == "playerChoice");
+            prompt ?? (spec.ObjectKind == "space" ? "请选择效果目标位置" : "请选择效果目标"),
+            always: spec.Kind == "playerChoice");
         return candidates.FirstOrDefault(item => item.Id == selected);
     }
 
