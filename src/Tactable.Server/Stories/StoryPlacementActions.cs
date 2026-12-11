@@ -13,7 +13,7 @@ internal sealed partial class StoryEngine
     private sealed record PlacementFrame(string? EventId, int NextAction, string? Timing, bool OfferChoice,
         string? FollowUpChoiceId = null);
     private sealed record PlacementChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
-        FigureView[] Figures, Cell[] Selected, Cell[] Candidates);
+        FigureView[] Figures, Cell[] Selected, Cell[] Candidates, Cell? SelectedOrigin = null);
 
     private readonly List<PlacementFrame> placementFrames = [];
 
@@ -27,8 +27,10 @@ internal sealed partial class StoryEngine
         var action = actions![frame.NextAction - 1];
         var selected = pending.Selected;
         var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option);
-        var entry = SelectPlacement(action, pending.Figures, cell, ref selected)
-            ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing);
+        var entry = action.Placement!.Origin?.Kind == "activeDeployment" && pending.SelectedOrigin is null
+            ? ContinuePlacement(action, pending.Figures, selected, frame.Timing, cell)
+            : SelectPlacement(action, pending.Figures, cell, ref selected)
+                ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing, pending.SelectedOrigin);
         if (entry is not null)
         {
             RecordAction(frame, entry);
@@ -106,7 +108,8 @@ internal sealed partial class StoryEngine
             && !state.EvacuatedFigures.Contains(figure.Id)).ToArray();
     }
 
-    private StoryLog? ContinuePlacement(StoryAction action, FigureView[] figures, Cell[] selected, string? timing)
+    private StoryLog? ContinuePlacement(StoryAction action, FigureView[] figures, Cell[] selected, string? timing,
+        Cell? selectedOrigin = null)
     {
         var placement = action.Placement!;
         var movingToken = action.Type == "token.move" ? ObjectToken(action.Ref!) : null;
@@ -115,7 +118,24 @@ internal sealed partial class StoryEngine
             return new(action.Type, "当前没有可移动的标记物", placement.Seat);
 
         var area = PlacementArea(placement);
-        var origins = PlacementOrigins(placement);
+        if (placement.Origin?.Kind == "activeDeployment" && selectedOrigin is null)
+        {
+            var points = PlacementArea(new(placement.Seat) { ActiveDeployment = true })!
+                .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+                .Where(cell => StoryPlacement.Candidates(room, board, placement, area, [cell], figures[0],
+                    distanceToFootprint: true).Length > 0).ToArray();
+            if (points.Length == 0)
+                return new(action.Type, "当前没有可用的启用部署点", placement.Seat);
+            if (points.Length > 1)
+            {
+                AskPlacement(placement.Seat, $"选择{GroupDisplay.Figure(board, figures[0])}的部署点",
+                    figures, selected, points, timing);
+                return null;
+            }
+            selectedOrigin = points[0];
+        }
+
+        var origins = selectedOrigin is { } point ? [point] : PlacementOrigins(placement);
         var stepBoard = board with { Figures = [.. board.Figures] };
         for (var i = 0; i < selected.Length; i++)
             WritePlacement(stepBoard, figures[i], selected[i]);
@@ -123,19 +143,15 @@ internal sealed partial class StoryEngine
         for (;;)
         {
             var figure = figures.ElementAtOrDefault(selected.Length);
-            var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken);
+            var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken,
+                distanceToFootprint: action.Type == "deploy");
             if (candidates.Length == 0)
                 return new(action.Type, "当前没有合法放置格", placement.Seat);
             if (candidates.Length > 1)
             {
-                var options = candidates.Select(cell => new ChoiceOptionView(PlacementOptionId(cell),
-                    CellLabel.For(cell.X, cell.Y))).ToArray();
-                var data = new PlacementChoice([.. placementFrames], new(timing, opened, firstOpenCounts, flipped,
-                    previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp), figures, selected, candidates);
                 var prompt = movingToken is null ? "选择放置格"
                     : $"选择{(StoryVisibility.CanSeeTokenFace(state, movingToken, placement.Seat) ? movingToken.Label : "暗面标记")}的落点";
-                batch!.Ask(placement.Seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,
-                    JsonSerializer.SerializeToElement(data, Database.Json),
+                AskPlacement(placement.Seat, prompt, figures, selected, candidates, timing, selectedOrigin,
                     figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected));
                 return null;
             }
@@ -144,6 +160,17 @@ internal sealed partial class StoryEngine
                 return log;
             WritePlacement(stepBoard, figure!, candidates[0]);
         }
+    }
+
+    private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
+        string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null)
+    {
+        var options = candidates.Select(cell => new ChoiceOptionView(PlacementOptionId(cell),
+            CellLabel.For(cell.X, cell.Y))).ToArray();
+        var data = new PlacementChoice([.. placementFrames], new(timing, opened, firstOpenCounts, flipped,
+            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp), figures, selected, candidates, selectedOrigin);
+        batch!.Ask(seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,
+            JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement);
     }
 
     private StoryLog? SelectPlacement(StoryAction action, FigureView[] figures, Cell cell, ref Cell[] selected)

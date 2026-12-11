@@ -255,6 +255,67 @@ public sealed class StoryPlacementTests
     }
 
     [Fact]
+    public async Task ReservedGroupChoosesOneActivePointAndMeasuresFromItsFullBase()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        var guardId = Guid.NewGuid().ToString();
+        string room;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+            unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+            unit["figures"] = 2;
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"] = JsonNode.Parse("""
+                [{"id":"west","name":"西门","cells":[[0,0]],"deployment":{"seat":"p1","active":true}},
+                 {"id":"east","name":"东门","cells":[[11,0]],"deployment":{"seat":"p1","active":true}},
+                 {"id":"closed","name":"侧门","cells":[[5,0]],"deployment":{"seat":"p1","active":false}},
+                 {"id":"yard","name":"货场","cells":[[0,0],[9,0],[10,0],[9,1],[10,1]]}]
+                """);
+            script["events"] = JsonNode.Parse("""
+                [{"id":"arrival","name":"增援抵达","when":{"type":"round","timing":"end","rounds":[1]},
+                  "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","regionId":"yard",
+                    "origin":{"kind":"activeDeployment"},"nearest":true}},
+                    {"type":"objective.set","objective":{"id":"ready","seat":"p1","text":"增援已就位"}}]}]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            room = await StoryEngineTests.Start(http, heroId, token);
+            await using var hero = new TableSession(app, heroId);
+            await using var guard = new TableSession(app, guardId);
+            await guard.Join(room, "守卫", "p1", token);
+            await hero.Connect(room, "运输队", token);
+            await guard.Apply(new { type = "round.end" }, token);
+            var point = await guard.Apply(new { type = "round.statusDone" }, token);
+            Assert.Equal("story.placeCell", point.Action.Choice!.Kind);
+            Assert.Null(point.Action.Choice.Placement);
+            Assert.Equal(new[] { "0,0", "11,0" }, point.Action.Choice.Options!.Select(option => option.Id));
+            Assert.False((await guard.Do(Resolve(point, "5,0"), token)).Ok);
+            var next = await guard.Apply(Resolve(point, "11,0"), token);
+            var placement = Assert.IsType<PlacementChoiceView>(next.Action.Choice!.Placement);
+            Assert.Equal(2, placement.Index);
+            Assert.Equal(new Cell(10, 0), Assert.Single(placement.SelectedCells));
+            Assert.DoesNotContain(next.Figures, figure => figure.Owner == "p1" && figure.X is not null);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var rejoined = new TableSession(restarted, guardId);
+        var restored = await rejoined.Connect(room, "守卫", token);
+        Assert.Equal(new[] { "9,1", "10,1" }, restored.Action.Choice!.Options!.Select(option => option.Id));
+        var placed = await rejoined.Apply(Resolve(restored, "9,1"), token);
+        Assert.Null(placed.Action.Choice);
+        Assert.Equal(new (int?, int?)[] { (10, 0), (9, 1) },
+            placed.Figures.Where(figure => figure.Owner == "p1").Select(figure => (figure.X, figure.Y)));
+        var undone = await rejoined.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(undone.Figures, figure => figure.Owner == "p1" && figure.X is not null);
+    }
+
+    [Fact]
     public async Task MovingMarkerIgnoresTerrainAndKeepsItsDeploymentRegionAndIdentity()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
