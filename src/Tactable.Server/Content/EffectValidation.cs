@@ -175,23 +175,28 @@ internal sealed partial class EffectValidation
         Require(target.Range is null or >= 0 && target.Limit is null or > 0,
             $"{label}的 range 必须是非负整数，limit 必须是正整数");
         Require(target.Tags is null || ValidStrings(target.Tags), $"{label}的 tags 需要非空且不重复的标签");
+        Require(target.TagsAny is null || ValidStrings(target.TagsAny), $"{label}的 tagsAny 需要非空且不重复的标签");
         Require(target.Selector is null || Text(target.Selector), $"{label}的 selector 不能为空");
         Require(target.Kind != "range" || target.Range.HasValue, $"{label}缺少 range");
-        Require(target.Kind != "tag" || target.Tags is not null, $"{label}缺少 tags");
+        Require(target.Kind != "tag" || target.Tags is not null || target.TagsAny is not null,
+            $"{label}缺少 tags 或 tagsAny");
         Require(target.Kind is not ("region" or "context") || Text(target.Selector), $"{label}缺少 selector");
         Require(target.Anchor is null || Text(target.Anchor), $"{label}的 anchor 不能为空");
         Require(target.SameGroupAs is null || Text(target.SameGroupAs), $"{label}的 sameGroupAs 不能为空");
         Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door" or "deploymentGroup",
             $"{label}的 objectKind 无效");
-        Require(target.DeploymentState is null or "ready" or "open" or "reserve" or "all",
+        Require(target.DeploymentState is null or "ready" or "used" or "open" or "reserve" or "all",
             $"{label}的 deploymentState 无效");
+        Require(target.MaxDeploymentCostOf is null || Text(target.MaxDeploymentCostOf),
+            $"{label}的 maxDeploymentCostOf 不能为空");
         if (target.ObjectKind == "deploymentGroup")
             Require(target.Kind is "ally" or "enemy" or "tag" or "random" or "playerChoice"
                 && target.Selector is null && target.SameGroupAs is null && target.Anchor is null
                 && target.Range is null && target.LineOfSight is null,
-                $"{label}的 deploymentGroup 只支持按控制方和单位标签筛选");
+                $"{label}的 deploymentGroup 只支持按控制方、单位标签和部署费筛选");
         else
-            Require(target.DeploymentState is null, $"{label}的 deploymentState 只用于 deploymentGroup");
+            Require(target.DeploymentState is null && target.MaxDeploymentCostOf is null,
+                $"{label}的 deploymentState 和 maxDeploymentCostOf 只用于 deploymentGroup");
     }
 
     private static void ValidateCondition(ConditionExpr? expression, string label, int depth)

@@ -214,10 +214,11 @@ type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[
   lineOfSight?: boolean; state?: string; seat?: Seat; target?: TargetSpec };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
-  seat?: Seat; tags?: string[]; range?: number; selector?: string; anchor?: string;
+  seat?: Seat; tags?: string[]; tagsAny?: string[]; range?: number; selector?: string; anchor?: string;
   sameGroupAs?: string; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
-  deploymentState?: "ready" | "open" | "reserve" | "all";
+  deploymentState?: "ready" | "used" | "open" | "reserve" | "all";
+  maxDeploymentCostOf?: string;
   includeSelf?: boolean; lineOfSight?: boolean;
   includeIncapacitated?: boolean };
 type EffectOp = { type: string; [key: string]: unknown };
@@ -248,7 +249,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 **目标和条件**
 
-- `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags`，`region` 目标要填区域编号 `selector`。
+- `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`。
 - `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
 - `hasTargets` 用 `target` 检查是否至少有一个符合筛选的对象。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。用 `compare` 将它与 `source.figure` 比较，可以限定只在来源棋子自己的激活时触发。
@@ -260,8 +261,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。击败效果结算后，附属牌留在持有方场上区并解除附属，下次部署可以再附。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。 `includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
-- `objectKind: "deploymentGroup"` 默认按实例列出双方公开、未横置且有棋子在场的非英雄部署组。正在激活的组不进入候选。可用 `seat`、`relation` 或单位 `notes` 标签筛选。`deploymentState: "open"` 列出指挥官方可部署的备战区组，仅指挥官方可见，并遵循当前部署窗口的候选限制。`"reserve"` 列出尚未生成的剧本 p1 预备组，`"all"` 合并三类候选。省略时沿用已部署组。`choose` 可用 `maxCost` 按部署组单位费用过滤候选，支持数字或数值引用（可乘系数）；`remember: "task"` 会把选择保留到当前任务结束，使同一效果的其他时点可通过 `choice.<id>` 引用。剧本预备组候选使用 `setup.groups[].ref`，可直接传给剧本 `deploy` 操作。
-- `sameGroupAs` 用棋子引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
+- `objectKind: "deploymentGroup"` 默认按实例列出双方公开、未横置且有棋子在场的非英雄部署组。正在激活的组不进入候选。可用 `seat`、`relation`、单位 `notes` 标签或 `maxDeploymentCostOf` 筛选。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`maxDeploymentCostOf` 填一个可见部署组引用，只保留部署费不高于该组的候选。`deploymentState: "open"` 列出指挥官方可部署的备战区组，仅指挥官方可见，并遵循当前部署窗口的候选限制。`"reserve"` 列出尚未生成的剧本 p1 预备组，`"all"` 合并三类候选。省略时沿用已部署组。`choose` 可用 `maxCost` 按部署组单位费用过滤候选，支持数字或数值引用（可乘系数）；`remember: "task"` 会把选择保留到当前任务结束，使同一效果的其他时点可通过 `choice.<id>` 引用。用 `choice.<id>` 引用已保存的组。剧本预备组候选使用 `setup.groups[].ref`，可直接传给剧本 `deploy` 操作。
+- `sameGroupAs` 用棋子或部署组引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或部署组，或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
@@ -301,9 +302,12 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `sequence` | `operations`（操作数组） |
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围） |
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、正整数 `limit` |
-| `exhaust`、`discard` | `card`（卡牌引用）。弃置时可加 `destination` 牌堆引用 |
+| `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区可用 `source.cardZone` 指来源牌当前所在区。按牌区待选时可填 `deck?`、`cost?`（费用精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`）。直接引用可填 `forTask?` |
+| `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
 | `draw` | `deck`、`count` ≥ 1、`visibility` |
 | `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
+| `readyCard` | `zone`（牌区引用，可用 `source.cardZone`）或 `card`（卡牌引用，常用 `source.card`）二选一；`deck?`（卡牌定义的牌种名称）、`cost?`（卡牌费用，精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
+| `readyGroup` | `target`（`objectKind: "deploymentGroup"` 且 `deploymentState: "used"`）或 `groupRef`（部署组引用，常用 `choice.<id>`）二选一 |
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?` |
@@ -365,6 +369,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
 - `prioritizeNextActivation` 把指定组排到下一轮的第一次激活。该组可激活时，投影和提交只接受该组。该组无法激活时沿用常规候选。下一轮开始第一次激活时消耗这次优先权。需要可选先手时，用内容待选决定是否登记优先权。
 - `exhaustGroup` 用完所选部署组的激活标记。该组本轮用自己的标记发起激活时会被拦截。任务指定的替代激活仍使用原组的标记。随轮次复位，和触发效果一起撤销。候选失效时跳过横置。
+- `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。
+- `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`forTask` 只用于直接牌引用。
+- `readyGroup` 的待选只列出场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
 - `activation.end` 按棋子触发。`activation.groupEnd` 在最后一枚棋子的结束钩子之后触发，每次组激活一次。透露给效果的上下文为 `activation.seat`、`activation.groupId`、`activation.groupRef`（有剧本引用时）及 `activation.hero`（是否为英雄阵容组）。可据此匹配一名英雄或一整个部署组的结束。插入行动结算完毕再交棒。
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。

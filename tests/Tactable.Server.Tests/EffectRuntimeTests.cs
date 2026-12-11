@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
@@ -215,6 +216,155 @@ public sealed class EffectRuntimeTests
         new EffectExecution(areaRules, areaState).Continue();
 
         Assert.Equal("请选择效果目标位置", areaBatch.Choice!.Prompt);
+    }
+
+    [Fact]
+    public async Task ReadyCardCanDirectlyResetItsExhaustedSourceCard()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("ready-source", "card", "p1-card-01", RuleTiming.AttackAfter,
+            """{"type":"readyCard","card":"source.card"}""");
+        var room = TestRoom(package with { Effects = [effect] });
+        var sourceCard = new CardView("source-instance", "p1-card-01", true, true);
+        room.Board.Zones.Single(zone => zone.Id == "p1-play").Cards.Add(sourceCard);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("ready-source"));
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习牌", "p1", CardId: sourceCard.Id);
+        var state = new EffectContinuation(source, new(RuleTiming.AttackAfter, "attack", null), new(Values: []));
+        state.Steps.Add(new(effect.Operations[0], null));
+
+        new EffectExecution(rules, state).Continue();
+
+        Assert.False(room.Board.Zones.Single(zone => zone.Id == "p1-play")
+            .Cards.Single(card => card.Id == sourceCard.Id).Exhausted);
+    }
+
+    [Fact]
+    public async Task ExhaustOffersOnlyVisibleReadyCardsMatchingTheCost()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("choose-card", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"exhaust","zone":"p1-play","cost":0,"chooser":"p1"}""");
+        var room = TestRoom(package with { Effects = [effect] });
+        var playIndex = room.Board.Zones.FindIndex(zone => zone.Id == "p1-play");
+        room.Board.Zones[playIndex] = room.Board.Zones[playIndex] with { Visibility = "owner" };
+        room.Board.Zones[playIndex].Cards.AddRange([
+            new("candidate", "p1-card-01", true, false),
+            new("wrong-cost", "p1-card-02", true, false),
+            new("already-exhausted", "p1-card-03", true, true),
+            new("supply", "p1-card-01", true, false) { Supply = true },
+            new("hidden", "p1-card-01", false, false) { SecretOwner = "p2" },
+            new("task-used", "p1-card-01", true, false),
+            new("disabled", "p1-card-01", true, false) { Disabled = true }
+        ]);
+        room.Board.Interaction.ExhaustedCardIds.Add("task-used");
+        var batch = new RuleBatch("choose-card");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1");
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "choose-card", null), new(Values: []));
+        state.Steps.Add(new(effect.Operations[0], null));
+
+        new EffectExecution(rules, state).Continue();
+
+        Assert.Equal(["candidate"], batch.Choice!.Options!.Select(option => option.Id));
+        Assert.Equal("选择一张要横置的牌", batch.Choice.Prompt);
+    }
+
+    [Fact]
+    public async Task ReadyGroupOnlyOffersPublicUsedGroupsWithFiguresInPlay()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var target = new TargetSpec("playerChoice")
+        {
+            ObjectKind = "deploymentGroup",
+            DeploymentState = "used",
+            TagsAny = ["guard", "vehicle"],
+            MaxDeploymentCostOf = "ready-group"
+        };
+        var effect = Effect("ready-group", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"readyGroup"}""") with { Target = target };
+        var original = package.Units.Single(unit => unit.Id == Unit);
+        var room = TestRoom(package with
+        {
+            Effects = [effect],
+            Units = [.. package.Units.Where(unit => unit.Id != Unit), original with { Notes = "guard" },
+                original with { Id = "costly-unit", Notes = "vehicle", Cost = original.Cost + 1 },
+                original with { Id = "other-unit", Notes = "scout" }]
+        }) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "practice", 1) } };
+        room.Board.Story!.HeroGroups.Add("hero-group");
+        room.Board.Story.UnrevealedReserveGroups.Add("hidden-group", ["hidden-figure"]);
+        room.Board.Groups.AddRange([
+            new("used-group", "p1", Unit, "演习部署组", true, ["used-figure"]),
+            new("hidden-group", "p1", Unit, "未公开部署组", true, ["hidden-figure"]),
+            new("empty-group", "p1", Unit, "离场部署组", true, []),
+            new("costly-group", "p1", "costly-unit", "高费用部署组", true, ["costly-figure"]),
+            new("other-group", "p1", "other-unit", "另一部署组", true, ["other-figure"]),
+            new("ready-group", "p1", Unit, "待用部署组", false, ["ready-figure"]),
+            new("hero-group", "p2", Unit, "演习英雄组", true, ["hero-figure"]) { HeroId = "practice-hero" }
+        ]);
+        room.Board.Figures.AddRange([
+            NoticeFigure("used-figure", "used-group", "p1", Unit, 1, 1),
+            NoticeFigure("hidden-figure", "hidden-group", "p1", Unit, 1, 2),
+            NoticeFigure("costly-figure", "costly-group", "p1", "costly-unit", 2, 2),
+            NoticeFigure("other-figure", "other-group", "p1", "other-unit", 3, 2),
+            NoticeFigure("ready-figure", "ready-group", "p1", Unit, 2, 1),
+            NoticeFigure("hero-figure", "hero-group", "p2", Unit, 3, 1)
+        ]);
+        var batch = new RuleBatch("ready-group");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1");
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "ready-group", null), new(Values: []));
+        state.Steps.Add(new(effect.Operations[0], null));
+
+        new EffectExecution(rules, state).Continue();
+
+        Assert.Equal(["used-group"], batch.Choice!.Options!.Select(option => option.Id));
+    }
+
+    [Fact]
+    public async Task ReadyCardFromSourceZoneKeepsChoicePrivateAndCanBeUndone()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ready = Effect("ready-practice-card", "card", "p1-card-03", RuleTiming.CardDraw,
+            """{"type":"readyCard","zone":"source.cardZone","deck":"command","cost":0}""");
+        var room = await Create(http, token, [ready]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
+
+        var added = await red.Apply(new { type = "card.add", zoneId = "p1-hand", defId = "p1-card-01" }, token);
+        var cardId = Assert.Single(Hand(added)).Id;
+        await red.Apply(new { type = "card.exhaust", cardId }, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-03" }, token);
+        var view = await red.Apply(new { type = "card.draw", fromZoneId = "p1-deck", toZoneId = "p1-hand", count = 1 }, token);
+        var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
+        Assert.Equal(cardId, Assert.Single(choice.Options!).Id);
+        var opponent = await blue.View(table => table.Seq == view.Seq, token);
+        Assert.Null(opponent.Action.Choice!.Options);
+
+        var resolved = await red.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = cardId,
+            seq = view.Seq, requestId = Guid.NewGuid()
+        }, token);
+        Assert.Null(resolved.Action.Choice);
+        Assert.False(Hand(resolved).Single(card => card.Id == cardId).Exhausted);
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.True(Assert.Single(Hand(undone)).Exhausted);
+        Assert.Equal(1, undone.Zones.Single(zone => zone.Id == "p1-deck").Count);
+
+        static CardView[] Hand(TableView table) => table.Zones.Single(zone => zone.Id == "p1-hand").Cards;
     }
 
     [Fact]

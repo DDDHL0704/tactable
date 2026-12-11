@@ -24,10 +24,95 @@ internal sealed partial class EffectExecution
 
     private void ExhaustCard()
     {
+        if (ArgText("zone") is not null)
+        {
+            ChooseCardToChangeReadiness(exhausted: true);
+            return;
+        }
         if (FindCard(ArgText("card")) is not { } entry)
             return;
-        entry.Zone.Cards[entry.Index] = entry.Card with { Exhausted = true };
+        if (Arg("forTask").ValueKind == JsonValueKind.True)
+        {
+            if (CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)) is null)
+                state.Changed |= Board.Interaction.ExhaustedCardIds.Add(entry.Card.Id);
+        }
+        else
+        {
+            entry.Zone.Cards[entry.Index] = entry.Card with { Exhausted = true };
+            state.Changed = true;
+        }
+    }
+
+    private void ReadyCard()
+    {
+        if (ArgText("card") is not { } reference)
+        {
+            ChooseCardToChangeReadiness(exhausted: false);
+            return;
+        }
+
+        var id = Reference(reference);
+        var zone = Board.Zones.Find(zone => !zone.Disabled && zone.Cards.Any(card => card.Id == id));
+        if (zone is null)
+            return;
+        var index = zone.Cards.FindIndex(card => card.Id == id
+            && CardReadinessCandidate(zone, card, Seat, exhausted: false) is not null);
+        if (index < 0)
+            return;
+        zone.Cards[index] = zone.Cards[index] with { Exhausted = false };
         state.Changed = true;
+    }
+
+    private void ChooseCardToChangeReadiness(bool exhausted)
+    {
+        var zoneId = CardZoneReference(ArgText("zone"));
+        var zone = Board.Zones.Find(item => item.Id == zoneId && !item.Disabled);
+        if (zone is null)
+            return;
+
+        var chooser = ArgText("chooser") switch
+        {
+            "p1" => "p1",
+            "p2" => "p2",
+            _ => zone.Owner ?? Seat
+        };
+        var options = zone.Cards.Select(card => (Card: card, Definition: CardReadinessCandidate(zone, card, chooser, exhausted)))
+            .Where(item => item.Definition is not null)
+            .Select(item => new ChoiceOptionView(item.Card.Id,
+                ContentName.Display(item.Definition!.Name, item.Definition.NameZh)))
+            .ToArray();
+        var prompt = ArgText("prompt") ?? (exhausted ? "选择一张要横置的牌" : "选择一张要重置的牌");
+        if (Pick("card", options, prompt, always: true, choosingSeat: chooser) is not { } selected)
+            return;
+
+        var index = zone.Cards.FindIndex(card => card.Id == selected
+            && CardReadinessCandidate(zone, card, chooser, exhausted) is not null);
+        if (index < 0)
+            throw new OperationError("所选牌已不能更改状态");
+        zone.Cards[index] = zone.Cards[index] with { Exhausted = exhausted };
+        state.Changed = true;
+    }
+
+    private string? CardZoneReference(string? reference) => reference == "source.cardZone"
+        ? Board.Zones.Find(zone => zone.Cards.Any(card => card.Id == Source.CardId))?.Id
+        : Reference(reference);
+
+    private CardDef? CardReadinessCandidate(ZoneState zone, CardView card, string seat, bool exhausted)
+    {
+        if (card.Exhausted == exhausted || card.Disabled || card.Supply == true
+            || Board.Interaction.ExhaustedCardIds.Contains(card.Id))
+            return null;
+        // 候选只列出选择方在桌面上能看到身份的牌。
+        if (card.SecretOwner is { } owner && owner != seat
+            || !(zone.Visibility == "all" || zone.Visibility == "owner" && zone.Owner == seat
+                || card.FaceUp && card.SecretOwner is null))
+            return null;
+        var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+        var deck = ArgText("deck");
+        var cost = Arg("cost");
+        return definition is not null && (deck is null || definition.Deck == deck)
+            && (cost.ValueKind == JsonValueKind.Undefined || definition.Cost == cost.GetInt32())
+            ? definition : null;
     }
 
     private void DiscardCard()
