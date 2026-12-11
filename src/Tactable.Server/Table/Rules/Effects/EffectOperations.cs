@@ -43,6 +43,7 @@ internal sealed partial class EffectExecution
         ["exhaust"] = effect => effect.ExhaustCard(),
         ["discard"] = effect => effect.DiscardCard(),
         ["draw"] = effect => effect.Draw(),
+        ["searchDeck"] = effect => effect.SearchDeck(),
         ["reveal"] = effect => effect.Reveal(),
         ["returnCard"] = effect => effect.ReturnCard(),
         ["roll"] = effect => effect.Roll(),

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Content;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
@@ -63,6 +64,53 @@ internal sealed partial class EffectExecution
             var drawEvent = state.Window.DrawEvent ?? $"draw:{state.Trigger.Key}:{Source.Id}:{state.StepsRun}:{i}";
             EffectRuntime.EnqueueDraw(rules, drawEvent, owner, card.Id, deck.Id);
         }
+        state.Changed = true;
+    }
+
+    private void SearchDeck()
+    {
+        var deckId = Reference(ArgText("deck"));
+        var deck = Board.Zones.Find(zone => zone.Id == deckId && zone.Kind == "deck" && !zone.Disabled)
+            ?? throw new OperationError("找不到效果的牌堆");
+        var count = Number("count", 1);
+        if (count > deck.Cards.Count || deck.Cards.Take(count).Any(card => card.Disabled))
+            throw new OperationError("牌堆没有足够可查看的牌");
+
+        var destination = Board.Zones.Find(zone => zone.Id == Reference(ArgText("destination")) && !zone.Disabled)
+            ?? throw new OperationError("找不到效果的目标牌区");
+        if (destination == deck)
+            throw new OperationError("查看牌堆不能把牌移动回同一牌堆");
+
+        var chooser = ArgText("chooser") switch
+        {
+            "p1" => "p1",
+            "p2" => "p2",
+            _ => deck.Owner ?? Seat
+        };
+        var cards = deck.Cards.Take(count).ToArray();
+        var options = cards.Select(card =>
+        {
+            var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+            var label = definition is null ? "演习牌" : ContentName.Display(definition.Name, definition.NameZh);
+            return new ChoiceOptionView(card.Id, label);
+        }).ToArray();
+        var selected = Pick("searchDeck", options, ArgText("prompt") ?? "选择一张牌", always: true,
+            choosingSeat: chooser);
+        if (rules.IsPaused || selected is null)
+            return;
+
+        var index = deck.Cards.FindIndex(card => card.Id == selected);
+        if (index < 0)
+            throw new OperationError("所选牌已不在牌堆中");
+        var card = deck.Cards[index];
+        Remember(deck, index, card);
+        deck.Cards.RemoveAt(index);
+        destination.Cards.Add(card with
+        {
+            FaceUp = destination.Visibility == "all",
+            SecretOwner = destination.Visibility == "owner" ? destination.Owner : null,
+            AttachedToGroupId = null
+        });
         state.Changed = true;
     }
 

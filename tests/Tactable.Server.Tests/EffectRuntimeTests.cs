@@ -1418,6 +1418,49 @@ public sealed class EffectRuntimeTests
         Assert.Equal(before.Zones.Single(zone => zone.Id == "p1-deck").Count, undone.Zones.Single(zone => zone.Id == "p1-deck").Count);
     }
 
+    [Fact]
+    public async Task SearchDeckLetsItsOwnerChooseAndTakeOneOfTheTopCards()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var search = Effect("search-practice-deck", "card", "p1-card-01", RuleTiming.CardDraw,
+            """{"type":"searchDeck","deck":"p1-deck","count":2,"destination":"p1-hand","chooser":"owner"}""");
+        var room = await Create(http, token, [search]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await using var blue = new TableSession(app);
+        await blue.Join(room, "蓝方", "p2", token);
+
+        var view = await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-01" }, token);
+        view = await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-02" }, token);
+        view = await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-03" }, token);
+        view = await red.Apply(new { type = "card.draw", fromZoneId = "p1-deck", toZoneId = "p1-hand", count = 1 }, token);
+
+        var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
+        Assert.Equal(2, choice.Options!.Length);
+        var hidden = await blue.View(item => item.Seq == view.Seq, token);
+        Assert.Null(hidden.Action.Choice!.Options);
+        var selectedId = choice.Options[0].Id;
+        var resolved = await red.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = selectedId,
+            seq = view.Seq, requestId = Guid.NewGuid()
+        }, token);
+
+        Assert.Null(resolved.Action.Choice);
+        Assert.Contains(resolved.Zones.Single(zone => zone.Id == "p1-hand").Cards, card => card.Id == selectedId);
+        Assert.Equal(1, resolved.Zones.Single(zone => zone.Id == "p1-deck").Count);
+        var opponent = await blue.View(item => item.Seq == resolved.Seq, token);
+        Assert.DoesNotContain(opponent.Zones.Single(zone => zone.Id == "p1-hand").Cards,
+            card => card.Id == selectedId);
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Zones.Single(zone => zone.Id == "p1-hand").Cards);
+        Assert.Equal(3, undone.Zones.Single(zone => zone.Id == "p1-deck").Count);
+    }
+
     [Theory]
     [InlineData(RuleTiming.AttackDeclare, false, "figure")]
     [InlineData(RuleTiming.DefenseResolve, true, "figure")]
