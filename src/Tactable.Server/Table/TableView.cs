@@ -162,6 +162,10 @@ public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhaus
     public string? OwnedCardId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AttachedToOwnedCardId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AttachedToGroupId { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SecretOwner { get; init; }
 

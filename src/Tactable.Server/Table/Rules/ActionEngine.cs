@@ -279,7 +279,7 @@ internal static class ActionEngine
 
     private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active) =>
         rules.Enqueue(timing, $"{timing}:{active.Id ?? active.GroupId}", JsonSerializer.SerializeToElement(
-            new { active.Id, active.Seat, active.GroupId, active.FigureId }, Storage.Database.Json));
+            new { active.Id, active.Seat, active.GroupId, active.FigureId, active.ActingGroupId }, Storage.Database.Json));
 
     public static string StartStatus(RuleBatchContext rules)
     {

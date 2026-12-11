@@ -184,14 +184,15 @@
 type EffectDef = {
   id: string; schemaVersion: 1;
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
-    face?: "healthy" | "wounded"; attackScope?: TargetSpec };
+    face?: "healthy" | "wounded"; attackScope?: TargetSpec; groupAttachment?: "available" | "attached" };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
   timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "attack.targetCheck" | "attack.beforeDeclare" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
-    "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" | "deploy.windowClosed" | "card.draw")[];
+    "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
+    "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
@@ -224,6 +225,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 `fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。效果执行成功后记中文日志，带发动者和能力名，说明优先使用 `logZh`。能力名优先读 `nameZh`，其次读 `name`。旧效果可沿用 `textZh` 或 `text` 里唯一的「能力名：说明」标题。取不到标题时，单位效果用效果编号，其余效果用来源名。同批费用和数值明细也用这个名称。费用、攻击数值修正、计数和棋子状态变化按实际结算追加明细，沿用来源、对象和计数器的可见范围。有时点的人工效果触发后写入「需手动处理」日志，并向控制座位发提醒。提醒不会暂停批次。
 
 - 单位效果可用 `source.face` 指定健康面或负伤面。一般省略时两面都可用。旧版人工效果的 `draft-序号-单位编号` 和 `draft-序号-单位编号-wounded` 仍按各自的面处理。
+- 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置无费用的 `deploy.after` 触发效果。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
 - 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。 `target` 继续表示效果作用对象。
 
@@ -236,6 +238,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.costKind` 和 `deploy.baseCost`。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost`，费用最低为零。待选、摆放和扣款共用同一批次。
+- `deploy.after` 在整组成功摆放后提供 `deploy.groupId` 和第一枚在场棋子 `deploy.figure`。开局部署的附属牌待选先于 `mission.start`。增援时沿用该组已有的附属牌。 `group.attached` 在附上成功后为本次附属牌和该组各在场棋子结算，可用 `modifyStat` 和 `duration: {"type":"attachment"}` 持续增减属性。牌脱离该组时结束属性修正。
 - 服务端按当前在场实例调度效果。通常按任务、p1、p2 排序。攻击时点（`attack.*` 和 `defense.resolve`）按任务、攻击方、防守方排序。同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
 
 **目标和条件**
@@ -247,7 +250,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 范围中心 `anchor` 支持在场实例、`cell:x:y`、`choice.<id>` 和当前事件提供的位置。 `defeat.origin` 保留击败或退出前的占格，`interact.origin` 保留成功互动目标的位置。门以全部门边两侧的可用格为中心。读取 `interact.targetKind` 可区分 `door`、`token` 和 `figure`。棋子互动可直接用 `interact.target`。多格中心按最短距离筛选，视线满足任一占格即可。找不到指定中心时没有候选。
 - `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
-- 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。
+- 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。击败效果结算后，附属牌留在持有方场上区并解除附属，下次部署可以再附。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。 `includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `objectKind: "deploymentGroup"` 按实例列出双方公开、未横置且有棋子在场的非英雄部署组。正在激活的组不进入候选。可用 `seat`、`relation` 或单位 `notes` 标签筛选。用 `choose` 保存组编号，再用 `choice.<id>` 引用该组。
 - `sameGroupAs` 用棋子引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
@@ -297,6 +300,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子 `target` 或牌实例引用 `card` |
 | `transferMarker` | `markerId`、正整数 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子目标）或 `destinationCard`（牌实例引用） |
 | `readMarker` | `markerId`、`storeAs`，以及棋子 `target` 或牌实例引用 `card` |
+| `attachToGroup` | `tags?`（部署组必须同时具备的单位 `notes` 标签）。在 `deploy.after` 用通用待选询问是否附上来源牌。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区 |
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
@@ -310,7 +314,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 | `type` | 参数 |
 |---|---|
-| `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力）、有符号 `delta`、`target`、`duration: {type}` |
+| `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力）、有符号 `delta`、`target`、`duration: {type}`（附属牌在 `group.attached` 可填 `attachment`） |
 | `setActivationLimits`、`incapacitate` | `target`、`actions?`（1 或 2）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
@@ -532,7 +536,7 @@ type TableView = {
   zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
            name: string; visibility: "none" | "owner" | "all"; count: number; disabled?: boolean;
            cards: { id: string; defId: string | null; faceUp: boolean; exhausted: boolean; supply?: true;
-                    exhaustedForTask?: true; fallback?: "manual"; disabled?: boolean;
+                    exhaustedForTask?: true; fallback?: "manual"; disabled?: boolean; attachedToGroupId?: string;
                     markers?: { id: string; label: string; count: number }[] }[] }[];
   trackers: { id: string; name: string; owner: Seat | null; value: number }[];
   rolls: Roll[];                           // 最近 20 次

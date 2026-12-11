@@ -269,8 +269,7 @@ internal sealed partial class EffectExecution
     }
 
     private string[] UnitTags(string unitDefId) =>
-        (rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == unitDefId)?.Notes ?? "")
-            .Split([',', '，', ';', '；'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        EffectRuntime.UnitTags(rules.Room.Package, unitDefId);
 
     private static EffectTarget Space(int x, int y) => new($"cell:{x}:{y}", CellLabel.For(x, y), "space", null,
         MeasureTarget.At(new(x, y)), []);

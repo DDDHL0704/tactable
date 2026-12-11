@@ -7,7 +7,8 @@ namespace Tactable.Server.Content;
 
 internal sealed partial class EffectValidation
 {
-    private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute, string[] Timing);
+    private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
+        string[] Timing, string? GroupAttachment);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -24,6 +25,10 @@ internal sealed partial class EffectValidation
             var args = new Arguments(operation.Arguments ?? [], $"{position}「{operation.Type}」");
             switch (operation.Type)
             {
+                case "attachToGroup":
+                    Require(scope.GroupAttachment == "available", $"{args.Label}需要 source.groupAttachment 为 available");
+                    args.Check("tags", value => ArrayOf(value, tag => Text(String(tag))), optional: true);
+                    break;
                 case "damage":
                 case "strain":
                 case "recover":

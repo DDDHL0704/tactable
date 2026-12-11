@@ -37,7 +37,7 @@ internal sealed partial class EffectExecution
             $"{entry.Zone.Owner ?? Seat}-discard")) ?? throw new OperationError("找不到效果的弃牌区");
         Remember(entry.Zone, entry.Index, entry.Card);
         entry.Zone.Cards.RemoveAt(entry.Index);
-        destination.Cards.Add(entry.Card with { FaceUp = destination.Visibility == "all" });
+        destination.Cards.Add(entry.Card with { FaceUp = destination.Visibility == "all", AttachedToGroupId = null });
         state.Changed = true;
     }
 
@@ -128,7 +128,10 @@ internal sealed partial class EffectExecution
             "bottom" => zone.Cards.Count,
             _ => Math.Min(origin.Index, zone.Cards.Count)
         } : Math.Min(origin.Index, zone.Cards.Count);
-        zone.Cards.Insert(index, entry.Card with { FaceUp = zone.Visibility == "all", SecretOwner = origin.SecretOwner });
+        zone.Cards.Insert(index, entry.Card with
+        {
+            FaceUp = zone.Visibility == "all", SecretOwner = origin.SecretOwner, AttachedToGroupId = null
+        });
         Board.Effects.CardOrigins.Remove(entry.Card.Id);
         state.Changed = true;
     }

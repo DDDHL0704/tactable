@@ -24,6 +24,7 @@ internal sealed class RuleHooks
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         BoardActions.RegisterStatusPlacement(this);
         continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);
+        continuations.Add(GroupAttachments.ReturnContinuation, GroupAttachments.ReturnAfterDefeat);
         continuations.Add(BoardActions.DamageDropContinuation, BoardActions.ResolveDamageDrop);
     }
 

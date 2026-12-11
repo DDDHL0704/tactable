@@ -53,7 +53,8 @@ internal sealed partial class BoardActions
             throw new OperationError("补给牌只能由领取的英雄弃置");
         ValidateSecretDestination(card, to);
         from.Cards.RemoveAt(index);
-        var moved = card with { FaceUp = card.Supply == true || (input.OptionalBool("faceUp") ?? to.Visibility == "all") };
+        var faceUp = card.Supply == true || (input.OptionalBool("faceUp") ?? to.Visibility == "all");
+        var moved = card with { FaceUp = faceUp, AttachedToGroupId = from.Id == to.Id && faceUp ? card.AttachedToGroupId : null };
         to.Cards.Insert(input.OptionalBool("toTop") == true ? 0 : to.Cards.Count, moved);
         var label = PublicCardName(to, moved) ?? "1 张牌";
         return $"从 {from.Name} 移动 {label} 到 {to.Name}";

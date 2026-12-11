@@ -9,7 +9,7 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record FigureDefeatEvent(
-    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin, Cell[]? Cells = null, string? Audience = null, int? ActivationTokens = null);
+    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin, Cell[]? Cells = null, string? Audience = null, int? ActivationTokens = null, bool LastInGroup = false);
 
 internal sealed record FigureConditionState
 {
@@ -273,10 +273,13 @@ internal static class FigureDamage
 
     private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result, string? audience, int? activationTokens)
     {
+        var release = result.Kind == FigureDefeatKind.Defeated && GroupAttachments.LastDefeated(context.Board, before.GroupId);
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
-            result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience, activationTokens);
-        context.Enqueue(RuleTiming.FigureDefeated, $"defeat:{before.Id}:{RoomState.NewId()}",
-            JsonSerializer.SerializeToElement(data, Database.Json));
+            result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience, activationTokens, release);
+        var queued = context.Enqueue(RuleTiming.FigureDefeated, $"defeat:{before.Id}:{RoomState.NewId()}",
+            JsonSerializer.SerializeToElement(data, Database.Json), release ? GroupAttachments.ReturnContinuation : null);
+        if (release && !queued)
+            GroupAttachments.Return(context.Board, before.GroupId);
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),
             StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)));
     }

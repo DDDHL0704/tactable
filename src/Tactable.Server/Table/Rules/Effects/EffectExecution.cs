@@ -86,6 +86,7 @@ internal static partial class EffectRuntime
         {
             var audience = StoryVisibility.Intersect(defeat.Audience, FigureDamage.Audience(rules.Board, defeat.FigureId));
             values.TryAdd("defeat.audience", JsonSerializer.SerializeToElement(audience, Database.Json));
+            values.TryAdd("defeat.lastInGroup", JsonSerializer.SerializeToElement(defeat.LastInGroup));
             values.TryAdd("defeat.kind", JsonSerializer.SerializeToElement(defeat.Kind switch
             {
                 FigureDefeatKind.Wounded => "wounded",
