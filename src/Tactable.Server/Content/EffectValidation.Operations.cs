@@ -86,6 +86,12 @@ internal sealed partial class EffectValidation
                                 $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 时选择");
                     }
                     break;
+                case "modifyAttackSight":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackTargeting)
+                        && (args.Has("ignoreFigures") || args.Has("originRange")), $"{position}需要攻击视线时点和至少一项修正");
+                    args.Check("ignoreFigures", value => value.ValueKind == JsonValueKind.True, optional: true);
+                    args.Check("originRange", value => Integer(value, 1), optional: true);
+                    break;
                 case "addSurge":
                     var ability = ReadObject<SurgeDef>(args["ability"], args.Label + "的 ability");
                     Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的涌动能力无效");

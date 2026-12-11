@@ -58,6 +58,58 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttackCanChooseSightOriginWithinRangeWhenActivated(bool activate)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 4, rerolls: 0, customize: package =>
+        {
+            var attacker = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            attacker["attack"]!["dice"] = JsonNode.Parse("""["strike"]""");
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"sight-choice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.targeting"],
+                  "operations":[{"type":"modifyAttackSight","ignoreFigures":true,"originRange":3},
+                                 {"type":"modifyRoll","roll":"attack","field":"accuracy","delta":2}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        await Deploy(player, "p1-unit-2", "p1", 3, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 5, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("effect", offered.Action.Choice!.Kind);
+        if (!activate)
+        {
+            var skipped = await player.Apply(Choose(offered, "@skip"), token);
+            Assert.Empty(skipped.Rolls);
+            Assert.Equal(2, skipped.Action.ActionsLeft);
+            return;
+        }
+
+        var targeting = await player.Apply(Choose(offered, "activate"), token);
+        var originChoice = Assert.IsType<ChoiceView>(targeting.Action.Choice);
+        Assert.Contains(originChoice.Options!, option => option.Cell == new Cell(4, 1));
+        Assert.DoesNotContain(originChoice.Options!, option => option.Cell == new Cell(5, 2));
+        var origin = Assert.Single(originChoice.Options!, option => option.Cell == new Cell(4, 1));
+        targeting = await player.Apply(Choose(targeting, origin.Id), token);
+
+        var roll = Assert.Single(targeting.Rolls);
+        Assert.Equal(4, roll.Measure!.Distance);
+        Assert.Equal(2, roll.Modifiers.Accuracy);
+    }
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, false, false)]

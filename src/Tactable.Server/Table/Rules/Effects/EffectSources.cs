@@ -44,6 +44,8 @@ internal static partial class EffectRuntime
         var departingFigure = trigger.Timing == RuleTiming.FigureDefeated ? window.FigureId : null;
         var figures = board.Figures.Where(figure => InPlay(figure) || figure.Id == departingFigure)
             .ToLookup(figure => figure.UnitDefId);
+        var selectingSight = trigger.Timing == RuleTiming.AttackTargeting;
+        var checkingTarget = trigger.Timing == RuleTiming.AttackTargetCheck;
         var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || trigger.Timing == RuleTiming.DefenseResolve;
         var values = window.Values!;
@@ -79,6 +81,9 @@ internal static partial class EffectRuntime
                     continue;
                 if (effect.Cost?.Type == "surge" && !offerActivated && effect.Fallback != "manual"
                     && window.PurchasedEffectId != source.Id)
+                    continue;
+                if (selectingSight && (source.Seat != window.Seat
+                    || source.FigureId is { } holder && holder != attackerId))
                     continue;
                 if (attackWindow && effect.Source.AttackScope is { } attackScope)
                 {
@@ -161,7 +166,7 @@ internal static partial class EffectRuntime
                             {
                                 if (zone.Kind != "play" || !card.FaceUp || card.AttachedToGroupId is not { } groupId
                                     || trigger.Timing == RuleTiming.GroupAttached && window.CardId != card.Id
-                                    || (manual || onDeclaration || effect.Cost?.Type == "surge")
+                                    || (manual || selectingSight || onDeclaration || effect.Cost?.Type == "surge")
                                         && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
                                     continue;
 
@@ -186,10 +191,10 @@ internal static partial class EffectRuntime
                             if (zone.Kind == "hand" && (trigger.Timing != RuleTiming.CardDraw || card.Id != window.CardId))
                                 continue;
                             var heroId = card.HeroId;
-                            if (manual || onDeclaration || effect.Cost?.Type == "surge")
+                            if (manual || selectingSight || checkingTarget || onDeclaration || effect.Cost?.Type == "surge")
                             {
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
-                                    || CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
+                                    || !checkingTarget && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
                                     continue;
 
                                 // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
@@ -202,7 +207,7 @@ internal static partial class EffectRuntime
                             var hero = heroId is null ? null : board.Groups.Find(group =>
                                 (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId);
                             var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && InPlay(item));
-                            if (figure is null && (hero is not null || (manual || onDeclaration) && heroId is not null))
+                            if (figure is null && (hero is not null || (manual || selectingSight || checkingTarget || onDeclaration) && heroId is not null))
                                 continue;
                             if (def?.Weapon is not null && attackWindow && card.Id != weaponCardId
                                 || def?.Modification is not null && (!attackWindow || weaponOwnedCardId is null

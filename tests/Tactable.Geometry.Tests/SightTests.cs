@@ -42,6 +42,16 @@ public class SightTests
     }
 
     [Fact]
+    public void IgnoringFiguresDoesNotIgnoreBlockingEdges()
+    {
+        var clearEdge = Parse("AFB");
+        Assert.True(clearEdge.HasSight(A, B, ignoreFigures: true));
+
+        var wall = Parse("AFB", [new("v:1,0", "wall")]);
+        Assert.False(wall.HasSight(A, B, ignoreFigures: true));
+    }
+
+    [Fact]
     public void CanSeeAroundTheEndOfAWallWithoutBeingAdjacent()
     {
         var board = Parse("""

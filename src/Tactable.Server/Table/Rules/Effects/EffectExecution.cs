@@ -176,7 +176,9 @@ internal static partial class EffectRuntime
         if (effect.Mode == "activated" && responseWindow && effect.Cost?.Type != "surge"
             && !OffersOnDeclaration(effect, hook.Trigger.Timing))
         {
-            if (!execution.CanPayPreviewCosts())
+            if (!execution.CanPayPreviewCosts()
+                || hook.Trigger.Timing == RuleTiming.AttackTargeting
+                && BoardActions.AttackSightOptions(rules, window.AttackId, AttackSightChange.Read(effect.Operations[0])).Length == 0)
                 return;
             state.Awaiting = "$response";
             rules.Ask(source.Seat, "effect", effect.Hint?.TextZh ?? effect.Hint?.Text ?? source.Label,

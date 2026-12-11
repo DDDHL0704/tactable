@@ -103,6 +103,15 @@ internal sealed class RuleBatchContext
         batch.InsertedAttack = insertedAttack;
     }
 
+    internal void CancelInsertedAttack()
+    {
+        if (batch.InsertedAttack)
+        {
+            batch.DeferredAfterAction = null;
+            batch.InsertedAttack = false;
+        }
+    }
+
     public void MarkTokenRemovalRecorded(string tokenId) => recordedTokenRemovals.Add(tokenId);
 
     // 领取等操作已经记录了明确原因，通用差异检查不能再记为普通移除。
