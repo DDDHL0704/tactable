@@ -146,9 +146,12 @@ public sealed record StoryInteractionCheck(string[]? Attributes,
     public bool? RetainSuccesses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCheckPenalty? Penalty { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryCheckThreatResponse? ThreatResponse { get; init; }
 }
 public sealed record StoryTokenCheck(string Attribute, int RequiredSuccesses);
 public sealed record StoryCheckPenalty(int Distance, StoryInteractionFigure Figure, int Successes);
+public sealed record StoryCheckThreatResponse(int Cost, int Penalty);
 
 public sealed record StoryObjectTarget(string Kind, string? Ref, string? DoorId);
 public sealed record StoryCarrierStats(int SpeedBonus = 0, int BlockBonus = 0);

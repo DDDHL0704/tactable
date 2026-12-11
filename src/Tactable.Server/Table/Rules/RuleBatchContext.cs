@@ -47,7 +47,7 @@ internal sealed class RuleBatchContext
 
     public RoomState Room { get; }
     public BoardState Board { get; }
-    public string Seat { get; }
+    public string Seat { get; private set; }
     public StoryEngine? Story { get; }
     public IReadOnlyList<StoryLog> Logs => logs;
 
@@ -106,7 +106,7 @@ internal sealed class RuleBatchContext
         batch.Queue.Add(new(handler, new(handler, handler, data, Seat), Continuation: true));
 
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
-        string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null)
+        string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null)
     {
         if (batch.Choice is not null)
             throw new OperationError("当前批次已有待选");
@@ -117,7 +117,7 @@ internal sealed class RuleBatchContext
         if (placement is not null)
             prompt = $"{prompt}（{placement.FigureLabel}，第 {placement.Index}/{placement.Total} 枚）";
         batch.Choice = new(RoomState.NewId(), seat, kind, prompt, [.. options], handlerId, data?.Clone())
-            { Placement = placement };
+            { Placement = placement, ResumeSeat = resumeSeat };
     }
 
     public void Log(string type, string text, string? audience = null)
@@ -134,6 +134,8 @@ internal sealed class RuleBatchContext
     {
         var choice = batch.Choice!;
         batch.Choice = null;
+        // 另一方只代为作出响应，后续规则仍按原行动方执行。
+        Seat = choice.ResumeSeat ?? Seat;
         var previous = Story?.CaptureHookState();
         hooks.ChoiceHandler(choice.HandlerId)(this, optionId, choice.Data);
         BoardActions.FollowObjectiveTokens(Board);

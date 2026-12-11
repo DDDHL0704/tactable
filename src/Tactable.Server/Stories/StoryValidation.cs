@@ -271,7 +271,8 @@ internal static class StoryValidation
         {
             if (check.Reveal is not (null or "before" or "beforePublic" or "passed") || check.Reveal is not null && !token
                 || check.Penalty is { } penalty && (penalty.Distance < 0 || penalty.Successes <= 0
-                    || penalty.Figure is null || !ValidInteractionFigure(penalty.Figure)))
+                    || penalty.Figure is null || !ValidInteractionFigure(penalty.Figure))
+                || check.ThreatResponse is { } response && (response.Cost <= 0 || response.Penalty <= 0))
                 return false;
             return check.ByTokenDef is { } options
                 ? token && !check.CombineAttributes && check.Attributes is null

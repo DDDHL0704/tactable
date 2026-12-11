@@ -1,5 +1,6 @@
 using Tactable.Geometry;
 using Tactable.Server.Content;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -16,6 +17,7 @@ internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, i
     bool RetainSuccesses = true, string? Reveal = null, bool OncePassed = false)
 {
     public string[]? CombinedAttributes { get; init; }
+    public StoryCheckThreatResponse? ThreatResponse { get; init; }
 }
 
 internal sealed record InteractionOption(string TargetId, InteractionRule Rule, int Distance);
