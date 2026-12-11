@@ -85,6 +85,19 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void Place()
+    {
+        if (Target() is not { Figure: { X: not null, Y: not null } figure })
+            return;
+        var movement = ActionEngine.Movement(rules.Room, Board, figure);
+        var destination = Target("destination", item => item.Kind == "space"
+            && movement.CanPlaceAt(item.Point.Cell));
+        if (destination?.Point.Cell is not { } cell)
+            return;
+        ReplaceFigure(figure with { X = cell.X, Y = cell.Y });
+        state.Changed = true;
+    }
+
     private void SetActivationLimits(bool incapacitate)
     {
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure)
