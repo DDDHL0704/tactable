@@ -172,6 +172,34 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         Assert.True(success.IsSuccessStatusCode, await success.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task CompanionDeploymentRequiresASingleFigureUnit()
+    {
+        using var http = app.CreateClient();
+        var package = await Demo(http);
+        var companion = package["units"]!.AsArray().First(unit => (int?)unit!["figures"] == 1)!;
+        var multiFigure = package["units"]!.AsArray().First(unit => (int?)unit!["figures"] > 1)!;
+        var effect = Effect("unit", "p1-unit-1", """{"type":"defeat"}""");
+        effect["operations"] = new JsonArray(new JsonObject
+        {
+            ["type"] = "deployCompanion",
+            ["unitDefId"] = (string)companion["id"]!,
+            ["owner"] = new JsonObject { ["kind"] = "self" }
+        });
+        package["effects"] = new JsonArray(effect);
+
+        using var valid = await StoryDataTests.Import(http, package);
+        Assert.True(valid.IsSuccessStatusCode, await valid.Content.ReadAsStringAsync());
+
+        effect["operations"] = new JsonArray(new JsonObject
+        {
+            ["type"] = "deployCompanion",
+            ["unitDefId"] = (string)multiFigure["id"]!,
+            ["owner"] = new JsonObject { ["kind"] = "self" }
+        });
+        Assert.Contains("unitDefId", await Error(http, package));
+    }
+
     [Theory]
     [MemberData(nameof(Operations))]
     public async Task ImportValidatesEachFrozenOperation(string legal, string illegal)
