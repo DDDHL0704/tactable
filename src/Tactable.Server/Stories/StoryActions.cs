@@ -26,7 +26,7 @@ internal sealed partial class StoryEngine
         "door.set" => SetDoor(action.DoorId!, action.State!),
         "door.restore" => RestoreDoors(action),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
-        "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
+        "tracker.adjust" => SetTracker(action.Id!, action.FigureCount is { } count ? FigureCount(count) : Amount(action.Delta), true),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action, item?.Audience),
         "figure.test" => TestFigure(action, timing, item),
@@ -356,6 +356,19 @@ internal sealed partial class StoryEngine
     }
 
     private long Amount(JsonElement value) => MissionValues.Amount(value, id => Tracker(id).Value);
+
+    private long FigureCount(StoryFigureCount count)
+    {
+        if (FigureStateMatcher(count.Where) is not { } match)
+            return 0;
+        var figures = board.Figures.Where(figure => SelectsFigure(count.Where.Selector!, figure) && match(figure));
+        if (count.WeightBy is null)
+            return figures.Count();
+
+        return figures.Sum(figure => state.HeroGroups.Contains(figure.GroupId)
+            ? (long)(board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens ?? 1)
+            : 1L);
+    }
 
     private TrackerView Tracker(string id) => board.Trackers.Find(tracker => tracker.Id == id)
         ?? throw new OperationError("找不到剧本计数器");

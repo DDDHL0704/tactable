@@ -249,6 +249,8 @@ public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDe
     public bool? Wounded { get; init; }
 }
 
+public sealed record StoryFigureCount(StoryCondition Where, string? WeightBy);
+
 public sealed record StoryAction(string Type)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -327,6 +329,8 @@ public sealed record StoryAction(string Type)
     public JsonElement Value { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Delta { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryFigureCount? FigureCount { get; init; }
     public int? Index { get; init; }
     public int? Damage { get; init; }
     public int? Strain { get; init; }

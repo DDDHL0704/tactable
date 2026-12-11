@@ -557,7 +557,10 @@ internal static class StoryValidation
             "door.restore" => action.State is null or "open" or "closed"
                 && (action.DoorId is null || allowedStages.Any(stage => HasDoor(stage, action.DoorId))),
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),
-            "tracker.adjust" => Has(trackers, action.Id) && ValidAmount(action.Delta),
+            "tracker.adjust" => Has(trackers, action.Id)
+                && (action.FigureCount is { } count
+                    ? action.Delta.ValueKind == JsonValueKind.Undefined && ValidFigureCount(count)
+                    : ValidAmount(action.Delta)),
             "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
             "figure.adjust" => action.ChooseSeat is not null
                 ? IsSeat(action.ChooseSeat) && action.Selector is { Match: null or "all" }
@@ -606,6 +609,11 @@ internal static class StoryValidation
         private static bool ValidOffset(JsonElement offset) => offset.ValueKind == JsonValueKind.Undefined
             || offset.ValueKind == JsonValueKind.Array && offset.GetArrayLength() == 2
             && offset.EnumerateArray().All(value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _));
+
+        private bool ValidFigureCount(StoryFigureCount count) =>
+            count.WeightBy is null or "heroActivationTokens"
+            && count.Where is { Type: "figure", Op: null, Value.ValueKind: JsonValueKind.Undefined, Selector.Match: null } where
+            && ValidCondition(where) && IsBoardCondition(where);
 
         private bool ValidAmount(JsonElement amount) => amount.ValueKind switch
         {
