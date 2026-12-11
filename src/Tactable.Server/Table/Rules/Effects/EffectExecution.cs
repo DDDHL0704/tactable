@@ -100,6 +100,7 @@ internal static partial class EffectRuntime
         {
             var audience = StoryVisibility.Intersect(defeat.Audience, FigureDamage.Audience(rules.Board, defeat.FigureId));
             values.TryAdd("defeat.audience", JsonSerializer.SerializeToElement(audience, Database.Json));
+            values.TryAdd("defeat.figure.owner", JsonSerializer.SerializeToElement(defeat.Seat));
             values.TryAdd("defeat.lastInGroup", JsonSerializer.SerializeToElement(defeat.LastInGroup));
             values.TryAdd("defeat.kind", JsonSerializer.SerializeToElement(defeat.Kind switch
             {
@@ -314,6 +315,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return local;
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
+        if (key == "source.seat")
+            return JsonSerializer.SerializeToElement(Seat);
         if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)
             return JsonSerializer.SerializeToElement(choice);
         var dicePool = key switch

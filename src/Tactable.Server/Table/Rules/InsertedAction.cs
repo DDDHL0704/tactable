@@ -8,7 +8,7 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table.Rules;
 
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
-    AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false)
+    AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -21,10 +21,16 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (FindFigure(rules) is not { } figure)
             return;
         var options = new List<ChoiceOptionView>();
-        if (ActionKind != "move" && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
-            && new BoardActions(rules.Room, rules.Board, figure.Owner, default)
-                .AttackOptions(figure, Target, Attack).Targets.Length > 0)
-            options.Add(new("attack", "攻击"));
+        var canAttack = ActionKind != "move" && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
+            && new BoardActions(rules.Room, rules.Board, figure.Owner, default).AttackOptions(figure, Target, Attack).Targets.Length > 0;
+        if (FollowUpAttack)
+        {
+            if (canAttack)
+                StartAttack(rules, figure, $"inserted-action:{RoomState.NewId()}", ActionEvent(figure, "attack"));
+            return;
+        }
+        if (canAttack)
+            options.Add(new("attack", ActionKind == "moveThenAttack" ? "原地攻击" : "攻击"));
         options.AddRange(Reach(rules, figure).Select(move =>
             new ChoiceOptionView(CellId(move.Cell), $"移动到{CellLabel.For(move.Cell.X, move.Cell.Y)}")));
         if (options.Count == 0)
@@ -40,26 +46,10 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             return;
         var order = data!.Value.Deserialize<InsertedAction>(Database.Json)!;
         var figure = order.FindFigure(rules) ?? throw new OperationError("插入行动的棋子已离场");
-        var kind = option == "attack" ? "attack" : "move";
         var triggerKey = $"inserted-action:{RoomState.NewId()}";
-        var trigger = JsonSerializer.SerializeToElement(new
+        if (option == "attack")
         {
-            seat = figure.Owner, figure.GroupId, figureId = figure.Id, kind,
-            operation = HandlerId
-        }, Database.Json);
-        if (kind == "attack")
-        {
-            var inputData = new Dictionary<string, object?> { ["attackerFigureId"] = figure.Id };
-            if (order.Target is { } target)
-                inputData["target"] = target;
-            var input = new OperationInput(JsonSerializer.SerializeToElement(inputData, Database.Json));
-            var action = order.CountsAsAction
-                ? ActionEngine.BeginAction(rules, "attack.declare", input, payOnSelection: false)
-                : null;
-            BoardActions.DeclareInsertedAttack(rules, figure, order.Target, order.Attack, order.Surges);
-            if (order.CountsAsAction)
-                ActionEngine.CompleteAction(rules, "attack.declare", input, action);
-            rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);
+            order.StartAttack(rules, figure, triggerKey, ActionEvent(figure, "attack"));
             return;
         }
 
@@ -71,8 +61,29 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), move.Path.ToArray());
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
         rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(move.Cell.X, move.Cell.Y)}", audience);
-        rules.Enqueue(RuleTiming.AfterAction, triggerKey, trigger);
+        rules.Enqueue(RuleTiming.AfterAction, triggerKey, ActionEvent(figure, "move"));
+        // 移动钩子可能改变攻击候选。等它们结算，再继续同一次插入行动。
+        if (order.ActionKind == "moveThenAttack")
+            rules.InsertAction(order with { ActionKind = "attack", FollowUpAttack = true }, next: true);
     }
+
+    private void StartAttack(RuleBatchContext rules, FigureView figure, string triggerKey, JsonElement trigger)
+    {
+        var inputData = new Dictionary<string, object?> { ["attackerFigureId"] = figure.Id };
+        if (Target is { } target)
+            inputData["target"] = target;
+        var input = new OperationInput(JsonSerializer.SerializeToElement(inputData, Database.Json));
+        var action = CountsAsAction ? ActionEngine.BeginAction(rules, "attack.declare", input, payOnSelection: false) : null;
+        BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges);
+        if (CountsAsAction)
+            ActionEngine.CompleteAction(rules, "attack.declare", input, action);
+        rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);
+    }
+
+    private static JsonElement ActionEvent(FigureView figure, string kind) => JsonSerializer.SerializeToElement(new
+    {
+        seat = figure.Owner, figure.GroupId, figureId = figure.Id, kind, operation = HandlerId
+    }, Database.Json);
 
     private IEnumerable<MovementReach> Reach(RuleBatchContext rules, FigureView figure)
     {

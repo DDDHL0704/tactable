@@ -1207,6 +1207,81 @@ public sealed class EffectRuntimeTests
     };
 
     [Theory]
+    [InlineData("cell:2:1", true, 2)]
+    [InlineData("attack", true, 1)]
+    [InlineData("pass", true, 1)]
+    [InlineData(null, false, 1)]
+    public async Task FriendlyDefeatCanTriggerMoveThenAttack(string? option, bool friendly, int expectedX)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var reaction = Effect("cover", "unit", Unit, RuleTiming.FigureDefeated, """
+            {"type":"insertAction","target":{"kind":"self"},"actionKind":"moveThenAttack","points":1,
+                "attack":{"type":"ranged","dice":["aim"],"rerolls":0},"surges":[]}
+            """) with
+        {
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
+                {"type":"all","all":[
+                    {"type":"compare","ref":"defeat.figure.owner","operator":"eq","value":{"ref":"source.seat"}},
+                    {"type":"compare","ref":"defeat.figure","operator":"neq","value":{"ref":"source.figure"}},
+                    {"type":"tag","ref":"defeat.figure","tag":"scout"},
+                    {"type":"hasTargets","target":{"kind":"self","anchor":"defeat.origin","range":1}}
+                ]}
+                """, Database.Json)
+        };
+        var relation = friendly ? "ally" : "enemy";
+        var exercise = Effect("withdraw-scout", "unit", Unit, RuleTiming.ActivationStart,
+            $$$"""{"type":"defeat","target":{"kind":"range","range":1,"objectKind":"figure","relation":"{{{relation}}}"}}""") with
+        {
+            Conditions = new("compare")
+            {
+                Ref = "source.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+            }
+        };
+        var room = await Create(http, token, [reaction, exercise], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id is Unit or Enemy ? unit with { Notes = "scout" } : unit).ToArray()
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app, Guid.NewGuid().ToString());
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var actor = await Place(player, "p1", 1, 1, token);
+        var casualty = friendly ? await Place(player, "p1", 1, 2, token) : await Place(opponent, "p2", 1, 2, token);
+        var enemy = await Place(opponent, "p2", 3, 1, token);
+
+        var view = await player.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var actorId = actor.FigureIds[0];
+        var casualtyId = casualty.FigureIds[0];
+        Assert.True(view.Figures.Single(figure => figure.Id == casualtyId).Defeated);
+        if (option is not null)
+        {
+            Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+            view = await player.Apply(Choose(view, option), token);
+            while (view.Action.Choice is { } choice)
+            {
+                Assert.NotEqual("action.inserted", choice.Kind);
+                view = await player.Apply(Choose(view, choice.Options!.Last().Id), token);
+            }
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(expectedX, view.Figures.Single(figure => figure.Id == actorId).X);
+        Assert.Equal(2, view.Activation!.ActionsLeft);
+        if (option is "attack" or "cell:2:1")
+            Assert.Contains(view.Rolls, roll => roll.Applied && roll.AttackerFigureId == actorId && roll.Target?.Id == enemy.FigureIds[0]);
+        else
+            Assert.Empty(view.Rolls);
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.False(undone.Figures.Single(figure => figure.Id == casualtyId).Defeated);
+        Assert.Equal(1, undone.Figures.Single(figure => figure.Id == actorId).X);
+        Assert.Empty(undone.Rolls);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
