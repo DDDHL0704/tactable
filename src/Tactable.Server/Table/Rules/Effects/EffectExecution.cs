@@ -408,7 +408,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (rerollPool is not null)
             return JsonSerializer.SerializeToElement(BoardActions.CountRerollableDice(rules, state.Window.AttackId, rerollPool));
         var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));
-        return tracker is null ? default : JsonSerializer.SerializeToElement(tracker.Value);
+        return tracker is null ? default : JsonSerializer.SerializeToElement(EffectRuntime.TrackerValue(Board, tracker.Id));
     }
 
     private string? Reference(string? key) => EffectRuntime.Text(Value(key)) ?? (key switch

@@ -12,6 +12,12 @@ internal sealed partial class EffectValidation
     {
         switch (type)
         {
+            case "modifyThreatLevel":
+                args.Value("delta", int.MinValue);
+                var threatDuration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
+                Require(threatDuration.Amount is null && (threatDuration.Type is "round" or "task"),
+                    $"{args.Label}的 duration 只能填轮次或任务");
+                break;
             case "resolveAbility":
                 args.Check("effectId", value => String(value) is { } id && effectIds.Contains(id));
                 var referenced = effects.FirstOrDefault(effect => effect.Id == String(args["effectId"]));

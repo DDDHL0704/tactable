@@ -385,12 +385,14 @@ internal sealed partial class StoryEngine
             : 1L);
     }
 
-    private TrackerView Tracker(string id) => board.Trackers.Find(tracker => tracker.Id == id)
-        ?? throw new OperationError("找不到剧本计数器");
+    private TrackerView Tracker(string id) => board.Trackers.Find(tracker => tracker.Id == id) is { } tracker
+        ? tracker with { Value = EffectRuntime.TrackerValue(board, id) }
+        : throw new OperationError("找不到剧本计数器");
 
     private StoryLog SetTracker(string id, long amount, bool adjust)
     {
-        var tracker = Tracker(id);
+        var tracker = board.Trackers.Find(item => item.Id == id)
+            ?? throw new OperationError("找不到剧本计数器");
         var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), adjust ? tracker.Value + amount : amount);
         var instruction = adjust ? $"计划调整 {amount:+0;-0;0}" : $"计划设为 {amount}";
         return new(adjust ? "tracker.adjust" : "tracker.set",

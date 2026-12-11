@@ -294,7 +294,7 @@ internal sealed partial class BoardActions
                 continue;
             }
             var delta = MissionValues.Amount(check.RequiredSuccessesDelta,
-                id => board.Trackers.Find(tracker => tracker.Id == id)?.Value ?? 0);
+                id => EffectRuntime.TrackerValue(board, id));
             var baseRequired = check.RequiredSuccesses.GetValueOrDefault();
             var required = (int)Math.Clamp(baseRequired + delta, baseRequired == 0 ? 0 : 1, int.MaxValue);
             var attributes = check.Attributes!;

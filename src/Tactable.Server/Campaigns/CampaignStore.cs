@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules.Effects;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
@@ -440,7 +441,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             {
                 Preparation = preparation with
                 {
-                    LastThreatLevel = room.Board.Trackers.Single(tracker => tracker.Id == "threat-level").Value,
+                    LastThreatLevel = EffectRuntime.TrackerValue(room.Board, "threat-level"),
                     PendingAgendaDraws = preparation.PendingAgendaDraws + resolution.RewardPreview.AgendaDraws
                 }
             };
