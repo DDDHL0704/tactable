@@ -348,6 +348,17 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   );
 }
 
+/**
+ * 这次攻击用的武器牌名。骰卡只带房间牌实例编号，到卡区里找这张牌再取牌名。
+ * 武器牌在英雄卡区，双方都看得见，所以两边写的一样；牌已经不在场上时就不写。
+ */
+function weaponName(r: Roll, view: TableView, pkg: ContentPackage) {
+  if (!r.weaponCardId) return null;
+  const card = view.zones.flatMap((z) => z.cards).find((c) => c.id === r.weaponCardId);
+  const def = card?.defId ? pkg.cards.find((d) => d.id === card.defId) : undefined;
+  return def ? zhName(def) : null;
+}
+
 function rollTitle(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenDefs: Map<string, TokenDef>) {
   const a = view.figures.find((f) => f.id === r.attackerFigureId);
   if (r.kind === "test") return `${figureName(a, units)} ${attributeName(r.label)}检定`;
@@ -406,16 +417,23 @@ function RollCard(p: {
   // 只有占多格的棋子才需要说瞄准哪一格；单格目标写了也是重复。
   const targetFigure = r.targetFigureId ? p.view.figures.find((f) => f.id === r.targetFigureId) : undefined;
   const bigTarget = Boolean(targetFigure && targetFigure.w * targetFigure.h > 1);
+  const weapon = r.kind === "attack" ? weaponName(r, p.view, p.pkg) : null;
 
   return (
     <div className={`roll-card ${r.seat}`}>
       <header>
         <i className={`seat-tick ${r.seat}`} />
         <strong>{rollTitle(r, p.view, units, p.tokenDefs)}</strong>
-        {m && (!ranged || !m.los) && (
+        {/* 用的武器写在距离前面；名字太长时只截武器名，距离和视线照常显示。 */}
+        {(weapon || (m && (!ranged || !m.los))) && (
           <span className="roll-measure">
-            {!ranged && `近战，相距 ${m.distance ?? "?"} 格`}
-            {!m.los && <em>无视线</em>}
+            {weapon && (
+              <span className="roll-weapon" title={weapon}>
+                {weapon}
+              </span>
+            )}
+            {m && !ranged && `近战，相距 ${m.distance ?? "?"} 格`}
+            {m && !m.los && <em>无视线</em>}
           </span>
         )}
         {/* 大型目标指定的那一格：距离和视线按它算。 */}

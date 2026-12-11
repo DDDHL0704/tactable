@@ -323,6 +323,8 @@ export type Roll = {
   targetCell?: { x: number; y: number } | null;
   /** 自动攻击结束后给出的十六进制随机种子，可复核。 */
   seed?: string | null;
+  /** 战役英雄用武器牌攻击时，这次用的房间牌实例编号（插入攻击也有）；不用武器牌的攻击省略。 */
+  weaponCardId?: string | null;
   measure: { distance: number | null; los: boolean; ranged: boolean } | null;
   dice: RollDie[];
   modifiers: {
