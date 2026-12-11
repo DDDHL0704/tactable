@@ -57,6 +57,9 @@ internal sealed partial class EffectValidation
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
                             args.Label + "的 duration");
                     break;
+                case "removeAllConditions":
+                    args.Target("target", scope.Target);
+                    break;
                 case "defeat":
                     args.Target("target", scope.Target);
                     break;

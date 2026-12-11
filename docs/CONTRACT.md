@@ -282,6 +282,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `strain`、`cleave` | `amount` ≥ 0、`target` |
 | `recover` | `resource`（`damage`、`strain` 或 `both`）、`amount` ≥ 0、`target` |
 | `applyCondition`、`removeCondition` | `conditionId`（包内状态编号）、`target`。添加时可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
+| `removeAllConditions` | `target`。移除目标棋子身上的全部状态 |
 | `setConditionImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除状态免疫 |
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |

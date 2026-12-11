@@ -107,6 +107,24 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void RemoveAllConditions()
+    {
+        if (FigureTarget() is not { } figure)
+            return;
+        var conditions = FigureDamage.Conditions(Board, figure);
+        foreach (var condition in conditions)
+        {
+            FigureDamage.RemoveCondition(rules, figure.Id, condition.Id);
+            FigureConditionHooks.NotifyConditionChange(rules, figure, condition.Id, applied: false);
+        }
+        Board.Effects.TimedConditions.RemoveAll(item => item.FigureId == figure.Id);
+        if (conditions.Length > 0)
+        {
+            LogFigureResult(figure, $"移除全部状态（{conditions.Length} 项）。");
+            state.Changed = true;
+        }
+    }
+
     private void Defeat()
     {
         if (FigureTarget() is not { } figure)
