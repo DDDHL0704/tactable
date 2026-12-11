@@ -139,10 +139,12 @@ internal sealed partial class BoardActions
             Adjust("damage", previous.Damage), Adjust("surge", previous.Surge),
             Adjust("accuracy", previous.Accuracy), Adjust("block", previous.Block),
             Adjust("evade", previous.Evade), Adjust("pierce", previous.Pierce),
-            Adjust("surgeSpent", previous.SurgeSpent), note is null ? previous.Notes : [.. previous.Notes, note]);
+            Adjust("surgeSpent", previous.SurgeSpent), note is null ? previous.Notes : [.. previous.Notes, note],
+            Adjust("dodge", previous.Dodge));
         board.Rolls[index] = WithTally(roll with { Modifiers = modifiers });
         return $"修正 {RollLabel(roll)}，伤害 {modifiers.Damage}，涌动 {modifiers.Surge}，精度 {modifiers.Accuracy}，"
             + $"格挡 {modifiers.Block}，闪避 {modifiers.Evade}，穿透 {modifiers.Pierce}，已花涌动 {modifiers.SurgeSpent}"
+            + (modifiers.Dodge == 0 ? "" : $"，闪避成功 {modifiers.Dodge}")
             + (note is null ? "" : $"，{note}");
     }
 
@@ -196,7 +198,7 @@ internal sealed partial class BoardActions
         var accuracy = checked(attack.Sum(face => face.Accuracy) + mod.Accuracy);
         var block = checked(defense.Sum(face => face.Block) + mod.Block);
         var evade = checked(defense.Sum(face => face.Evade) + mod.Evade);
-        var dodge = defense.Sum(face => face.Dodge);
+        var dodge = Math.Max(0, checked(defense.Sum(face => face.Dodge) + mod.Dodge));
         var netSurge = checked(Math.Max(0, surge - evade) - mod.SurgeSpent);
         var netBlock = checked(Math.Max(0, block - mod.Pierce));
         var netDamage = checked(Math.Max(0, damage - netBlock));

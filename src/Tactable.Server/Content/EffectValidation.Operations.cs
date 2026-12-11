@@ -91,9 +91,23 @@ internal sealed partial class EffectValidation
                     Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的涌动能力无效");
                     break;
                 case "modifyRoll":
-                    args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade");
+                    args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge");
                     args.Value("delta", int.MinValue);
                     args.String("roll");
+                    break;
+                case "convertRoll":
+                    args.Check("pool", value => String(value) is "attack" or "defense");
+                    args.Check("from", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge");
+                    args.Check("to", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge");
+                    args.Value("count", 1);
+                    Require(String(args["from"]) != String(args["to"]), $"{args.Label}不能转换为相同图标");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
+                        $"{position}的图标转换需要 attack.roll、defense.resolve 或 attack.resolve 时点");
+                    break;
+                case "modifySurgeUses":
+                    args.Value("amount", 1);
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare),
+                        $"{position}的涌动次数修正需要 attack.beforeDeclare 时点");
                     break;
                 case "pierce":
                     args.Value("amount", 0);

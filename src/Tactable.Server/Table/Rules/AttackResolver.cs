@@ -3,9 +3,10 @@ using Tactable.Server.Content;
 namespace Tactable.Server.Table.Rules;
 
 internal sealed record AttackModifiers(
-    int Damage = 0, int Surge = 0, int Accuracy = 0, int Block = 0, int Evade = 0, int Pierce = 0);
+    int Damage = 0, int Surge = 0, int Accuracy = 0, int Block = 0, int Evade = 0, int Pierce = 0,
+    int Dodge = 0);
 
-internal sealed record SurgeAbility(string Id, int Cost, SurgeEffects Effects);
+internal sealed record SurgeAbility(string Id, int Cost, SurgeEffects Effects, int MaxUses = 1);
 
 internal sealed record SurgeEffects(int Damage = 0, int Pierce = 0, int Accuracy = 0,
     AttackCondition? Condition = null, int RecoverDamage = 0, int RecoverStrain = 0, int Blast = 0, int Cleave = 0);
@@ -53,25 +54,27 @@ internal static class AttackResolver
         // 参考手册第 5 页。先应用数值修正和闪避，再用剩下的涌动购买能力。
         var totalSurges = Math.Max(0, checked(attackFaces.Sum(face => face.Surge) + modifiers.Surge));
         var evade = Math.Max(0, checked(defenseFaces.Sum(face => face.Evade) + modifiers.Evade));
+        var dodge = Math.Max(0, checked(defenseFaces.Sum(face => face.Dodge) + modifiers.Dodge));
         var surges = closedSurges ?? new SurgeTally(totalSurges, Math.Min(totalSurges, evade), 0);
         var byId = abilities.ToDictionary(ability => ability.Id, StringComparer.Ordinal);
-        var used = new HashSet<string>(StringComparer.Ordinal);
+        var uses = new Dictionary<string, int>(StringComparer.Ordinal);
         var purchased = new List<SurgeEffects>();
         foreach (var id in selectedAbilityIds)
         {
             if (!byId.TryGetValue(id, out var ability))
                 return Reject(id, "没有这项涌动能力");
+            var used = uses.GetValueOrDefault(id);
             if (UnavailableReason(ability, used, surges.Remaining) is { } reason)
                 return Reject(id, reason);
 
             surges = surges with { Spent = surges.Spent + ability.Cost };
-            used.Add(id);
+            uses[id] = used + 1;
             purchased.Add(ability.Effects);
         }
 
         var accuracy = checked(attackFaces.Sum(face => face.Accuracy) + modifiers.Accuracy
             + purchased.Sum(effect => effect.Accuracy));
-        AttackMissReason? miss = defenseFaces.Any(face => face.Dodge > 0) ? AttackMissReason.Dodge
+        AttackMissReason? miss = dodge > 0 ? AttackMissReason.Dodge
             : ranged && accuracy < distance ? AttackMissReason.InsufficientAccuracy : null;
 
         // 规则参考手册第 21 页。
@@ -96,10 +99,11 @@ internal static class AttackResolver
             purchased.Sum(effect => effect.RecoverStrain),
             blast > 0 ? new(blast, blastTargetCount) : null,
             cleave > 0 ? new(cleave, 1) : null);
-        return new(outcome, surges, Options(used, surges.Remaining), null, Describe(outcome, surges, distance));
+        return new(outcome, surges, Options(uses, surges.Remaining), null, Describe(outcome, surges, distance));
 
-        SurgeOption[] Options(HashSet<string> selected, int remaining) =>
-            abilities.Select(ability => new SurgeOption(ability, UnavailableReason(ability, selected, remaining))).ToArray();
+        SurgeOption[] Options(Dictionary<string, int> selected, int remaining) =>
+            abilities.Select(ability => new SurgeOption(ability,
+                UnavailableReason(ability, selected.GetValueOrDefault(ability.Id), remaining))).ToArray();
 
         AttackResolution Reject(string id, string reason)
         {
@@ -109,9 +113,9 @@ internal static class AttackResolver
         }
     }
 
-    private static string? UnavailableReason(SurgeAbility ability, HashSet<string> used, int remaining)
+    private static string? UnavailableReason(SurgeAbility ability, int uses, int remaining)
     {
-        if (used.Contains(ability.Id))
+        if (uses >= ability.MaxUses)
             return "本次攻击已使用这项能力";
         if (ability.Cost <= 0)
             return "涌动费用须大于零";

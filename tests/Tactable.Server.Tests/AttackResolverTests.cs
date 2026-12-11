@@ -70,6 +70,18 @@ public sealed class AttackResolverTests
     }
 
     [Fact]
+    public void SurgeAbilityCanBePurchasedUpToItsConfiguredLimit()
+    {
+        SurgeAbility[] abilities = [new("重复能力", 1, new(Damage: 2), MaxUses: 2)];
+        var result = AttackResolver.Resolve([Face(damage: 1, surge: 3)], [], new(), abilities,
+            ["重复能力", "重复能力"], 1, ranged: false);
+
+        Assert.Equal(new SurgeTally(3, 0, 2), result.Surges);
+        Assert.Equal(5, Assert.IsType<AttackOutcome>(result.Outcome).Damage);
+        Assert.Equal("本次攻击已使用这项能力", Assert.Single(result.Options).Reason);
+    }
+
+    [Fact]
     public void PierceOnlyCancelsBlockAndSurgeAccuracyCanReachTheExactDistance()
     {
         SurgeAbility[] abilities = [new("瞄准", 1, new(Damage: 1, Pierce: 4, Accuracy: 2))];

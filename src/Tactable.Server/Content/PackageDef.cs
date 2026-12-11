@@ -114,6 +114,9 @@ public sealed record AttackDiceChoice(int Count, Dictionary<string, int> Limits)
 public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int MaxUses { get; init; } = 1;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Accuracy { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

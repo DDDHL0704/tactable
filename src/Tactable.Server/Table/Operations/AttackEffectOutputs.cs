@@ -189,16 +189,42 @@ internal sealed partial class BoardActions
 
     private void ApplyAttackResultModifiers(RuleBatchContext rules)
     {
-        var outputs = TakeAttackOutputs(rules, "modifyRoll", "pierce");
+        var outputs = TakeAttackOutputs(rules, "modifyRoll", "pierce", "convertRoll");
         if (outputs.Length == 0)
             return;
 
         var roll = CurrentAttackRoll;
         var modifiers = roll.Modifiers;
         var effects = CurrentAttack.EffectModifiers ?? new RollModifiers(0, 0, 0, 0, 0, 0, 0, []);
+        // 转换修正随攻击存档，后续窗口只能消费仍然存在的骰面图标。
+        var conversions = new Dictionary<string, int>(CurrentAttack.RollConversions);
         foreach (var output in outputs)
         {
             var args = output.Arguments;
+            if (output.Type == "convertRoll")
+            {
+                var pool = args["pool"].GetString()!;
+                var from = args["from"].GetString()!;
+                var to = args["to"].GetString()!;
+                var source = $"{pool}.{from}";
+                // 普通结果修正归到该图标原属的骰池，转换生成的图标保留来源骰池。
+                var nativePool = from is "accuracy" or "damage" or "surge" ? "attack" : "defense";
+                var adjustment = pool == nativePool
+                    ? checked(IconModifier(modifiers, from) - conversions.GetValueOrDefault($"attack.{from}")
+                        - conversions.GetValueOrDefault($"defense.{from}")) : 0;
+                var available = Math.Max(0, checked(roll.Dice.Where(die => die.Pool == pool)
+                    .Sum(die => IconCount(Face(die), from)) + adjustment + conversions.GetValueOrDefault(source)));
+                var converted = Math.Min(available, args["count"].GetInt32());
+                if (converted == 0)
+                    continue;
+
+                conversions[source] = checked(conversions.GetValueOrDefault(source) - converted);
+                var destination = $"{pool}.{to}";
+                conversions[destination] = checked(conversions.GetValueOrDefault(destination) + converted);
+                modifiers = ModifyRollField(ModifyRollField(modifiers, from, -converted), to, converted);
+                effects = ModifyRollField(ModifyRollField(effects, from, -converted), to, converted);
+                continue;
+            }
             if (!IsCurrentAttackRoll(args["roll"].GetString(), roll.Id))
                 continue;
 
@@ -207,7 +233,7 @@ internal sealed partial class BoardActions
             modifiers = ModifyRollField(modifiers, field, delta);
             effects = ModifyRollField(effects, field, delta);
         }
-        board.Attack = CurrentAttack with { EffectModifiers = effects };
+        board.Attack = CurrentAttack with { EffectModifiers = effects, RollConversions = conversions };
         UpdateAttackRoll(roll with { Modifiers = modifiers });
     }
 
@@ -245,8 +271,31 @@ internal sealed partial class BoardActions
         "accuracy" => modifiers with { Accuracy = checked(modifiers.Accuracy + delta) },
         "block" => modifiers with { Block = checked(modifiers.Block + delta) },
         "evade" => modifiers with { Evade = checked(modifiers.Evade + delta) },
+        "dodge" => modifiers with { Dodge = checked(modifiers.Dodge + delta) },
         "pierce" => modifiers with { Pierce = checked(modifiers.Pierce + delta) },
         _ => modifiers
+    };
+
+    private static int IconCount(DieFace face, string field) => field switch
+    {
+        "accuracy" => face.Accuracy,
+        "damage" => face.Damage,
+        "surge" => face.Surge,
+        "block" => face.Block,
+        "evade" => face.Evade,
+        "dodge" => face.Dodge,
+        _ => 0
+    };
+
+    private static int IconModifier(RollModifiers modifiers, string field) => field switch
+    {
+        "accuracy" => modifiers.Accuracy,
+        "damage" => modifiers.Damage,
+        "surge" => modifiers.Surge,
+        "block" => modifiers.Block,
+        "evade" => modifiers.Evade,
+        "dodge" => modifiers.Dodge,
+        _ => 0
     };
 
     private EffectOutput[] TakeAttackOutputs(RuleBatchContext rules, params string[] types)

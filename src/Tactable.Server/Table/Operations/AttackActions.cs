@@ -30,8 +30,10 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public bool TargetStillLegal { get; init; } = true;
     public int Rerolls { get; init; }
     public SurgeDef[] Surges { get; init; } = [];
+    public int SurgeUseBonus { get; init; }
     public string[] Purchases { get; init; } = [];
     public RollModifiers? EffectModifiers { get; init; }
+    public Dictionary<string, int> RollConversions { get; init; } = [];
     public Dictionary<string, string>? ContentSurges { get; init; }
     public SurgeTally? ClosedSurges { get; init; }
     public string? SurgeSources { get; init; }
@@ -321,6 +323,8 @@ internal sealed partial class BoardActions
         ApplyAttackDicePool(attackDice, defenseDice, TakeAttackOutputs(rules, DicePoolOutputs));
         CheckDiceCount(attackDice.Count + defenseDice.Count);
         var extraSurges = TakeAttackOutputs(rules, "addSurge");
+        var surgeUseBonus = TakeAttackOutputs(rules, "modifySurgeUses")
+            .Sum(output => output.Arguments["amount"].GetInt32());
         var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
             ?? (state.Weapon is { } weapon ? weapon.Profile.Surges ?? []
                 : state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
@@ -343,6 +347,7 @@ internal sealed partial class BoardActions
         board.Attack = state with
         {
             Position = currentPosition, Seed = seed, Rerolls = attack.Rerolls,
+            SurgeUseBonus = surgeUseBonus,
             Surges = FigureDamage.IsHero(room, board, attacker)
                 ? [.. surges, HeroStrainRecovery] : surges,
             AttackConditions = offense
