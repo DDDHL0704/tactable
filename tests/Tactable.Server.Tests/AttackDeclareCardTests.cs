@@ -27,6 +27,7 @@ public sealed class AttackDeclareCardTests
             """, Database.Json)!;
         var effect = new EffectDef("field-drill", 1, new("card", cardDefId), "activated", [RuleTiming.AttackDeclare], operations)
         {
+            NameZh = "临阵格挡",
             Conditions = new("compare") { Ref = "attack.attacker.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p1") }
         };
         using var saved = await http.PutAsJsonAsync("/api/packages/declaration-test",
@@ -63,6 +64,8 @@ public sealed class AttackDeclareCardTests
             Assert.False(Card(view).Exhausted);
             var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
             Assert.Equal("effect", choice.Kind);
+            Assert.EndsWith("的「临阵格挡」？", choice.Prompt);
+            Assert.StartsWith("是否使用", choice.Prompt);
             Assert.Equal(new[] { "use", "@skip" }, choice.Options!.Select(option => option.Id));
             var opponent = await blue.View(item => item.Seq == view.Seq, token);
             Assert.Equal("p1", opponent.Action.WaitingFor);

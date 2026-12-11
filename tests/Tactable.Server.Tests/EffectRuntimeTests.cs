@@ -372,6 +372,8 @@ public sealed class EffectRuntimeTests
         };
         var applyCondition = JsonSerializer.Deserialize<EffectOp>(
             """{"type":"applyCondition","conditionId":"stalled","target":{"kind":"target"}}""", Database.Json)!;
+        var recover = JsonSerializer.Deserialize<EffectOp>(
+            """{"type":"recover","resource":"damage","amount":1,"target":{"kind":"attacker"}}""", Database.Json)!;
         var spend = Reward("spend", "scenario", "supplies", "p1", "确认涌动花费") with
         {
             Timing = [RuleTiming.AttackSurgeSpend]
@@ -390,7 +392,7 @@ public sealed class EffectRuntimeTests
                     ? new DieFace(0, 0, 0, block, 0, 0, null)
                     : new DieFace(1, 2, 6, 0, 0, 0, null), 6).ToArray()
             }).ToArray(),
-            Effects = [surge with { Operations = [.. surge.Operations, applyCondition] }, spend, after]
+            Effects = [surge with { Operations = [.. surge.Operations, applyCondition, recover] }, spend, after]
         };
         using var result = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
         Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
@@ -403,6 +405,7 @@ public sealed class EffectRuntimeTests
         var defender = await Place(red, "p1", 1, 1, token);
         var nearby = await Place(red, "p1", 1, 2, token);
         var attacker = await Place(blue, "p2", 2, 1, token);
+        await blue.Apply(new { type = "figure.adjust", figureId = attacker.FigureIds[0], damage = 1 }, token);
         await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
         await red.Apply(new { type = "activation.end" }, token);
         await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
@@ -414,7 +417,7 @@ public sealed class EffectRuntimeTests
         }, token);
         var first = Assert.IsType<ChoiceView>(offered.Action.Choice);
         var option = Assert.Single(first.Options!, item => item.Label == "花 1 点：演习爆破");
-        Assert.NotNull(option.Preview);
+        Assert.Null(option.Preview);
         var purchased = await blue.Apply(new { type = "choice.resolve", choiceId = first.Id,
             optionId = option.Id, seq = offered.Seq, requestId = "purchase-blast" }, token);
         var next = Assert.IsType<ChoiceView>(purchased.Action.Choice);
@@ -434,12 +437,15 @@ public sealed class EffectRuntimeTests
             optionId = "finish", seq = purchased.Seq, requestId = "finish-surge" }, token);
         Assert.True(Assert.Single(finished.Rolls).Applied);
         Assert.Equal(1, Assert.Single(finished.Rolls).Modifiers.SurgeSpent);
+        Assert.Contains(purchased.Log, entry => entry.Seq == purchased.Seq && entry.Text.Contains("伤害 1 → 0"));
+        // 命中时，攻击方也在爆破范围内，恢复后还会受到 1 点伤害。
+        Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == attacker.FigureIds[0]).Damage);
         Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
         Assert.Equal(block == 0, finished.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions.Contains("stalled"));
         Assert.Equal(block == 0, finished.Log.Any(entry => EffectLogText(entry.Text) == "主目标实际受伤"));
         var undone = await blue.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);
-        Assert.All(undone.Figures, item => Assert.Equal(0, item.Damage));
+        Assert.All(undone.Figures, item => Assert.Equal(item.Id == attacker.FigureIds[0] ? 1 : 0, item.Damage));
         Assert.Equal(2, undone.Action.ActionsLeft);
     }
 

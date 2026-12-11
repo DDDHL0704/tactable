@@ -86,11 +86,11 @@ internal static class FigureConditionHooks
             FigureDamage.SetConditions(context.Board, figure, result.Conditions);
             foreach (var condition in applied.Where(item => result.RemovedInstanceIds.Contains(item.InstanceId)))
                 context.Log("figure.conditionDiscard",
-                    $"{figure.Label} 弃置{ConditionName(context.Room.Package, condition.Id)}", audience);
+                    $"{GroupDisplay.Figure(context.Board, figure)} 弃置{ConditionName(context.Room.Package, condition.Id)}", audience);
         }
         if (result.SufferStrain != 0)
         {
-            context.Log("figure.strain", $"{figure.Label} 因流血承受 {result.SufferStrain} 点疲劳", audience);
+            context.Log("figure.strain", $"{GroupDisplay.Figure(context.Board, figure)} 因流血承受 {result.SufferStrain} 点疲劳", audience);
             FigureDamage.ChangeStrain(context, figure.Id, StrainMode.Suffer, result.SufferStrain);
         }
     }

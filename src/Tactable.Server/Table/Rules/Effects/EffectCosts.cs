@@ -79,7 +79,7 @@ internal sealed partial class EffectExecution
 
     private bool ConfirmUse(string label, string optionId = "use") =>
         Pick(optionId, [new(optionId, label)],
-            Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用 {Source.Label} 的效果？", optional: true) is not null;
+            Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用{EffectLabel}？", optional: true) is not null;
 
     internal bool CanPayPreviewCosts() =>
         (Definition.Cost?.Strain is not { } strain || StrainPayer(strain) is not null)
