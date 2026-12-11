@@ -339,7 +339,8 @@ internal static class StoryValidation
         private void ValidateActions(StoryAction[]? actions, IEnumerable<StoryMapStage> allowedStages, string label)
         {
             foreach (var action in actions ?? [])
-                Require((action.Placement is null || action.Type is "deploy" or "hero.place" or "figure.place" or "token.place")
+                Require((action.Placement is null || action.Type is "deploy" or "hero.place" or "figure.place" or "token.place" or "token.move")
+                    && (action.Placement?.IgnoreTerrain != true || action.Type == "token.move")
                     && ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
         }
 
@@ -496,6 +497,9 @@ internal static class StoryValidation
                     ? action.X is null && action.Y is null && StoryVisibility.Allows(action.Audience, placement.Seat)
                         && ValidDynamicPlacement(placement, allowedStages)
                     : action.X is { } x && action.Y is { } y && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y))),
+            "token.move" => Has(tokenRefs, action.Ref)
+                && action.X is null && action.Y is null && action.Placement is { } movePlacement
+                && ValidDynamicPlacement(movePlacement, allowedStages),
             "hero.place" => action.Placement is { Seat: "p2", AllowOccupied: false } heroPlacement
                 && (action.UnitDefId is null || units.ContainsKey(action.UnitDefId))
                 && (action.HeroId is null || !string.IsNullOrWhiteSpace(action.HeroId))

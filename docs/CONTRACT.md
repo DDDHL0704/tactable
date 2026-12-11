@@ -943,6 +943,7 @@ type StoryResultDef = {
 | `token.consume` | `refs, selector?, reason?, chooseSeat?, damage?`。按 `refs` 顺序移除符合携带者条件的第一枚。默认用互动发起者，也可用 `selector` 选择在场携带者。默认以 `claimed` 记录移除原因和携带者座位。提供 `chooseSeat` 时，从该席可见且携带该席可见标记的符合条件棋子中选一枚棋子。多枚棋子时发出 `story.chooseCarrier` 待选，选项 ID 是棋子 ID。只有一枚时自动选择。零枚时跳过。若填非负整数 `damage`，消费后让同一棋子承受这笔伤害，沿用正常负伤与击败流程。 |
 | `token.attachToGroup` | `groupRef, refs`。发起者与指定组的在场棋子互动后，从发起者携带的标记中，按 `refs` 顺序取第一枚并挂到组上。交付时保留标记的可见范围，弃置留待结算。 |
 | `token.settleGroup` | `groupRef, index?, refs, damage, reason?`。移除该组上匹配的全部挂标，默认记录 `removed`。用枚数乘以非负整数 `damage`，给指定在场棋子一次伤害。单棋子组可省略 `index`，如棋子已离场则只移除挂标。 |
+| `token.move` | `ref, placement`。为已摆在地图上且选择方可见的标记物选新格。标记物被携带、已移除或不可见时，本动作记失败，后续动作照常执行。移动保留原实例和状态。 |
 | `object.set` | `target, attackable?, locked?, healthDelta?`。对可攻击物件累加生命时，`healthDelta` 可用整数或 `{trackerId, multiplier}`。生命最低为 1，保留已有伤害、阵营限制和防御。 |
 | `door.set` | `doorId, state: "open" \| "closed" \| "removed"`。 |
 | `door.restore` | `doorId?` 指定一扇门，省略时处理当前地图的全部门。补回已拆除门的地图边及初始属性，伤害从 0 开始。在场门保留已有伤害、锁定和攻防属性。可用 `state: "open" \| "closed"` 同时设置目标门的开关。省略时在场门保留当前开关，补回的门使用地图初值。补回的门沿用本场首开记录。 |
@@ -969,7 +970,7 @@ type StoryResultDef = {
 
 剧本部署窗口允许指挥官方分次为备战区的合法组选择部署区或逐枚指定落点，沿用 `status.deploy` 的落点、费用和威胁校验。可用 `group.create` 或 `plan.apply` 准备本方开放组。窗口期间暂停激活和换轮。开场窗口关闭后才触发首轮开始。轮末窗口关闭后才进入下一轮。关闭即恢复当前阶段的常规操作权限。窗口随房间保存，每次部署及关闭分别可撤销。
 
-`placement` 可填 `{seat, regionId?, activeDeployment?, origin?, within?, minDistance?, nearest?, visibleFromSeat?, allowOccupied?}`。服务器在当前地图找合法格。格子须可站立且无其他棋子占用，多格棋子底座还须能跨过内部边。区域筛锚格。`activeDeployment: true` 只从该座位当前启用的部署区选锚格，可与 `regionId` 一起使用。省略区域和部署区限制时，在当前整张地图查找。标记物可和别的标记物共格。标记物使用 `allowOccupied: true` 时也可放在棋子占格。
+`placement` 可填 `{seat, regionId?, activeDeployment?, origin?, within?, minDistance?, nearest?, visibleFromSeat?, allowOccupied?}`。服务器在当前地图找合法格。格子须可站立且无其他棋子占用，多格棋子底座还须能跨过内部边。区域筛锚格。`activeDeployment: true` 只从该座位当前启用的部署区选锚格，可与 `regionId` 一起使用。省略区域和部署区限制时，在当前整张地图查找。标记物可和别的标记物共格。标记物使用 `allowOccupied: true` 时也可放在棋子占格。仅 `token.move` 的 `placement` 可填 `ignoreTerrain: true`。计距和落点均忽略格子地形、标记物地形和阻挡地形边。墙、关闭的门和地图空白仍阻挡计距。要允许留在原地，可把移动的标记物填为 `origin`，使 `minDistance` 为 0，并用 `allowOccupied: true`。
 
 距离用数格规则。填写 `origin` 时须填写非负整数 `within` 或启用 `nearest: true`。两项可一起使用。`minDistance` 和 `within` 一起填，默认 0，可填 1 来排除起点。`nearest: true` 只保留到最近起点距离最小的合法格。多枚棋子每次选格都重新计算。起点可以是 `{kind: "cell", cell: [x,y]}`、`{kind: "token", ref}`、`{kind: "openedDoor", ref?}` 或 `{kind: "defeatedGroup", ref}`。标记物须摆在桌面上并对选择方可见。开门起点取本批次刚打开的门两侧。击败组起点取本批次击败前的占格。`visibleFromSeat` 要求该座位至少一枚选择方可见的棋子对目标格有视线。
 
