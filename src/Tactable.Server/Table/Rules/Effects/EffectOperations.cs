@@ -45,6 +45,8 @@ internal sealed partial class EffectExecution
         ["discard"] = effect => effect.DiscardCard(),
         ["draw"] = effect => effect.Draw(),
         ["searchDeck"] = effect => effect.SearchDeck(),
+        ["readyCard"] = effect => effect.ReadyCard(),
+        ["readyGroup"] = effect => effect.ReadyGroup(),
         ["reveal"] = effect => effect.Reveal(),
         ["returnCard"] = effect => effect.ReturnCard(),
         ["roll"] = effect => effect.Roll(),

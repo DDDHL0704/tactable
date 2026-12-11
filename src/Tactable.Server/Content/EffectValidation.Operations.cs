@@ -191,11 +191,9 @@ internal sealed partial class EffectValidation
                     args.Check("scope", value => String(value) is "round" or "activation" or "attack" or "task");
                     args.Check("limit", value => Integer(value, 1));
                     break;
-                case "exhaust":
                 case "discard":
                     args.String("card");
-                    if (operation.Type == "discard")
-                        args.String("destination", optional: true);
+                    args.String("destination", optional: true);
                     break;
                 case "draw":
                     args.String("deck");
@@ -206,6 +204,25 @@ internal sealed partial class EffectValidation
                     args.String("deck");
                     args.Value("count", 1);
                     args.String("destination");
+                    args.String("prompt", optional: true);
+                    args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
+                    break;
+                case "exhaust":
+                case "readyCard":
+                    Require(args.Has("zone") != args.Has("card"), $"{args.Label}必须且只能填写 zone 或 card");
+                    if (args.Has("card"))
+                    {
+                        args.String("card");
+                        if (operation.Type == "exhaust")
+                            args.Check("forTask", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                                optional: true);
+                        break;
+                    }
+                    args.String("zone");
+                    Require(operation.Type != "exhaust" || !args.Has("forTask"),
+                        "按牌区选择横置时不能填写 forTask");
+                    args.String("deck", optional: true);
+                    args.Check("cost", value => Integer(value, 0), optional: true);
                     args.String("prompt", optional: true);
                     args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
                     break;
