@@ -395,6 +395,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && Board.Figures.Find(figure => figure.Id == sourceFigureId) is { } sourceFigure
             && Board.Groups.Find(group => group.Id == sourceFigure.GroupId) is { } sourceGroup)
             return JsonSerializer.SerializeToElement(sourceGroup.ActivationTokens);
+        if (key is "attack.targetGroup.inPlayCount" or "attack.targetGroup.initialCount"
+            && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.target")) is { } targetId
+            && Board.Figures.Find(figure => figure.Id == targetId) is { } targetFigure
+            && Board.Groups.Find(group => group.Id == targetFigure.GroupId) is { } targetGroup)
+        {
+            var count = key.EndsWith("inPlayCount", StringComparison.Ordinal)
+                ? Board.Figures.Count(figure => figure.GroupId == targetGroup.Id && EffectRuntime.InPlay(figure))
+                : targetGroup.FigureIds.Length;
+            return JsonSerializer.SerializeToElement(count);
+        }
         if (key == "source.seat")
             return JsonSerializer.SerializeToElement(Seat);
         if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)

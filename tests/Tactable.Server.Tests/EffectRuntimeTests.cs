@@ -667,6 +667,87 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task TargetPresenceConditionCanRequireMultipleCandidates()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var actor = NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1);
+        var ally = NoticeFigure("ally", "ally-group", "p1", Unit, 2, 1);
+        var secondAlly = NoticeFigure("ally-2", "ally-2-group", "p1", Unit, 1, 2);
+        room.Board.Figures.AddRange([actor, ally, secondAlly]);
+        room.Board.Groups.AddRange([
+            new("actor-group", "p1", Unit, "演习组", false, [actor.Id]),
+            new("ally-group", "p1", Unit, "演习组", false, [ally.Id]),
+            new("ally-2-group", "p1", Unit, "演习组", false, [secondAlly.Id])
+        ]);
+        room.Board.Activation = new("actor-group", "p1", actor.Id, 1, []);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("min-count"));
+        var source = new ActiveEffect("min-count", RuleHookScope.P1, 0,
+            Effect("min-count", "unit", Unit, RuleTiming.ActivationEnd,
+                "{\"type\":\"resource\",\"target\":\"p1\",\"resourceId\":\"vp-p1\",\"delta\":1}"),
+            "演习效果", "p1", actor.Id);
+        var trigger = new RuleTrigger(RuleTiming.ActivationEnd, "activation", null);
+        var state = new EffectContinuation(source, trigger,
+            new(FigureId: actor.Id, Values: []));
+        var target = new TargetSpec("adjacent") { Relation = "ally", ObjectKind = "figure", MinCount = 2 };
+        var condition = new ConditionExpr("hasTargets") { Target = target };
+
+        Assert.True(new EffectExecution(rules, state).Matches(condition));
+        room.Board.Figures.RemoveAt(room.Board.Figures.FindIndex(figure => figure.Id == secondAlly.Id));
+        Assert.False(new EffectExecution(rules, state).Matches(condition));
+    }
+
+    [Fact]
+    public async Task AttackTargetGroupCountsExposeCurrentAndInitialFigures()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var attacker = NoticeFigure("attacker", "attacker-group", "p1", Unit, 1, 1);
+        var target = NoticeFigure("target", "target-group", "p2", Enemy, 3, 1);
+        var companion = NoticeFigure("target-2", "target-group", "p2", Enemy, 3, 2);
+        room.Board.Figures.AddRange([attacker, target, companion]);
+        room.Board.Groups.AddRange([
+            new("attacker-group", "p1", Unit, "演习攻击组", false, [attacker.Id]),
+            new("target-group", "p2", Enemy, "演习目标组", false, [target.Id, companion.Id])
+        ]);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("group-count"));
+        var effect = Effect("group-count", "scenario", "supplies", RuleTiming.AttackAfter,
+            "{\"type\":\"resource\",\"target\":\"p1\",\"resourceId\":\"vp-p1\",\"delta\":1}");
+        var source = new ActiveEffect(effect.Id, RuleHookScope.Mission, 0, effect, "演习效果", "p1", attacker.Id);
+        var state = new EffectContinuation(source,
+            new(RuleTiming.AttackAfter, "attack", null),
+            new(FigureId: attacker.Id, AttackId: "attack", Values: EffectRuntime.Fields(
+                ("attack.target", target.Id), ("attack.targetKind", "figure"))));
+
+        Assert.True(new EffectExecution(rules, state).Matches(new("compare")
+        {
+            Ref = "attack.targetGroup.inPlayCount", Operator = "eq",
+            Value = JsonSerializer.SerializeToElement(2)
+        }));
+        Assert.True(new EffectExecution(rules, state).Matches(new("compare")
+        {
+            Ref = "attack.targetGroup.initialCount", Operator = "eq",
+            Value = JsonSerializer.SerializeToElement(2)
+        }));
+
+        room.Board.Figures[room.Board.Figures.FindIndex(figure => figure.Id == companion.Id)] = companion with { Defeated = true };
+        Assert.True(new EffectExecution(rules, state).Matches(new("compare")
+        {
+            Ref = "attack.targetGroup.inPlayCount", Operator = "eq",
+            Value = JsonSerializer.SerializeToElement(1)
+        }));
+        Assert.True(new EffectExecution(rules, state).Matches(new("compare")
+        {
+            Ref = "attack.targetGroup.initialCount", Operator = "eq",
+            Value = JsonSerializer.SerializeToElement(2)
+        }));
+    }
+
+    [Fact]
     public async Task AttackEffectsRunMissionThenAttackerThenDefenderBeforeRolling()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
