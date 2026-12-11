@@ -87,13 +87,19 @@ internal static partial class EffectRuntime
                     if (!MatchesManualAttackSource(source))
                         continue;
                 }
-                else if (effect.Mode == "activated" && !onDeclaration)
+                else if (effect.Mode == "activated" && !onDeclaration
+                    && !(attackWindow && offerActivated))
                 {
                     if (window.EffectId is null && !offerActivated && window.PurchasedEffectId != source.Id
                         || source.Seat != window.Seat
                         || window.FigureId is not null && source.FigureId is not null && source.FigureId != window.FigureId)
                         continue;
                 }
+                else if (effect.Mode == "activated" && attackWindow && offerActivated
+                    && !(source.FigureId is { } figureId
+                        ? participants.Any(figure => figure.Id == figureId)
+                        : participants.Any(figure => figure.Owner == source.Seat)))
+                    continue;
                 yield return source;
             }
 
