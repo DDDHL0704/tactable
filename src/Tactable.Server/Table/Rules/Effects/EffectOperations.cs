@@ -96,10 +96,12 @@ internal sealed partial class EffectExecution
     private void Choose()
     {
         var value = Arg("source");
+        var excluded = ArgText("excludeChoiceId") is { } excludeChoiceId
+            ? EffectRuntime.Text(Value("choice." + excludeChoiceId)) : null;
         var options = value.ValueKind == JsonValueKind.Array
-            ? value.EnumerateArray().Select(item => new ChoiceOptionView(item.GetString()!, item.GetString()!)).ToArray()
-            : Candidates(value.Deserialize<TargetSpec>(Database.Json)!, limit: true)
-                .Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray();
+            ? value.EnumerateArray().Select(item => new ChoiceOptionView(item.GetString()!, item.GetString()!))
+                .Where(option => option.Id != excluded).ToArray()
+            : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, excluded);
         var key = "choice." + ArgText("choiceId");
         var previous = PreviousChoice(key);
         var choice = previous is not null && options.Any(option => option.Id == previous)
@@ -120,6 +122,10 @@ internal sealed partial class EffectExecution
                     Board.Round, Board.Activation?.Id, state.Window.AttackId));
         }
     }
+
+    private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, string? excluded) =>
+        Candidates(source, limit: false).Where(item => item.Id != excluded).Take(source.Limit ?? int.MaxValue)
+            .Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray();
 
     // 同一实例在不同窗口可引用已完成的选择。目标型待选仍用当前候选重新校验。
     private string? PreviousChoice(string key) => Definition.Timing.Length > 1
