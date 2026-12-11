@@ -411,10 +411,11 @@ internal static class StoryValidation
                 && condition.State is "opened" or "open" or "closed" or "removed" && condition.Count is null or > 0,
             "token" => (condition.Refs is { Length: > 0 } && condition.Refs.All(tokenRefs.Contains)
                     || condition.Refs is null && condition.DefId is not null
-                        && condition.State is "present" or "faceUp" or "interacted")
+                        && condition.State is "present" or "faceUp" or "interacted" or "inside")
                 && ValidReason(condition.Reason) && (condition.Seat is null || IsSeat(condition.Seat)) && condition.MinCount is null or > 0
                 && (condition.DefId is null || tokenDefs.Contains(condition.DefId)
-                    && condition.State is "interacted" or "flipped" or "faceUp" or "present")
+                    && (condition.State is "interacted" or "flipped" or "faceUp" or "present"
+                        || condition.State == "inside" && condition.Refs is null))
                 && (condition.State switch
                 {
                     "inside" => Has(regions, condition.RegionId) && condition.Seat is null
