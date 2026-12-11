@@ -259,6 +259,58 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task PushOffersOnlyConstrainedReachableSpacesAndResumesWithTheChosenPath()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("push", "unit", Unit, RuleTiming.ActivationStart,
+                """
+                {"type":"move","target":{"kind":"enemy","objectKind":"figure","range":1},"mode":"push","points":2,
+                 "destination":{"kind":"playerChoice","objectKind":"space","anchor":"source.figure","range":2}}
+                """),
+            Reward("enter-space", "scenario", "supplies", "p1", "演习棋子进格")
+                with { Timing = [RuleTiming.FigureEnterSpace] }
+        ]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 3, 0, token);
+        var target = (await Place(red, "p2", 3, 1, token)).FigureIds[0];
+        await Place(red, "p2", 4, 1, token);
+        var before = await red.Apply(new { type = "figure.adjust", figureId = target, conditionsAdd = new[] { "stun" } },
+            token);
+
+        var chooseFigure = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var paused = await red.Apply(Choose(chooseFigure, target), token);
+        var options = paused.Action.Choice!.Options!.Select(option => option.Id).ToArray();
+        Assert.Contains("cell:5:1", options);
+        Assert.DoesNotContain("cell:4:1", options);
+        Assert.DoesNotContain("cell:3:1", options);
+        Assert.DoesNotContain("cell:3:3", options);
+        Assert.DoesNotContain("cell:0:1", options);
+
+        await using var restored = new TableSession(app, red.PlayerId);
+        var pending = await restored.Connect(room, "红方", token);
+        Assert.Equal(paused.Action.Choice.Id, pending.Action.Choice!.Id);
+        var moved = await restored.Apply(Choose(pending, "cell:5:1"), token);
+        Assert.Null(moved.Action.Choice);
+        var pushed = Assert.Single(moved.Figures, figure => figure.Id == target);
+        Assert.Equal((5, 1), (pushed.X, pushed.Y));
+        Assert.Contains("stun", pushed.Conditions);
+        Assert.Equal(0, moved.Action.MovementPoints);
+        Assert.Equal(2, moved.Action.ActionsLeft);
+        var initialScore = before.Trackers.Single(item => item.Id == "vp-p1").Value;
+        Assert.Equal(initialScore + 2, moved.Trackers.Single(item => item.Id == "vp-p1").Value);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        var reset = Assert.Single(undone.Figures, figure => figure.Id == target);
+        Assert.Equal((3, 1), (reset.X, reset.Y));
+        Assert.Equal(initialScore, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
+    [Fact]
     public async Task ReadyCardCanDirectlyResetItsExhaustedSourceCard()
     {
         await using var app = new TactableApp();

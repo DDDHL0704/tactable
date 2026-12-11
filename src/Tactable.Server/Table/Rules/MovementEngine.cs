@@ -75,7 +75,7 @@ internal sealed class MovementEngine
     }
 
     // 路径从起点之后的第一步开始。可路过的占用格也返回，调用方用 CanEnd 区分落点。
-    public IReadOnlyList<MovementReach> Reach(int movementPoints)
+    public IReadOnlyList<MovementReach> Reach(int movementPoints, bool countSpaces = false)
     {
         if (_start is not { } start || movementPoints < 0)
             return [];
@@ -90,7 +90,7 @@ internal sealed class MovementEngine
 
             foreach (var to in Neighbors(from, Footprint(from)))
             {
-                if (StepCost(from, to) is not { } stepCost)
+                if (StepCost(from, to, countSpaces) is not { } stepCost)
                     continue;
 
                 var total = cost + stepCost;
@@ -115,7 +115,8 @@ internal sealed class MovementEngine
     public bool CanPlaceAt(Cell cell) => _offsets.Length > 0 && CanOccupy(Footprint(cell))
         && !Footprint(cell).Any(_occupied.Contains);
 
-    public MovementPathValidation ValidatePath(IReadOnlyList<Cell> path, int movementPoints, bool requireEnd = true)
+    public MovementPathValidation ValidatePath(IReadOnlyList<Cell> path, int movementPoints, bool requireEnd = true,
+        bool countSpaces = false)
     {
         if (_start is not { } from)
             return new(null, "棋子没有可用的起点");
@@ -125,7 +126,7 @@ internal sealed class MovementEngine
         long cost = 0;
         foreach (var to in path)
         {
-            if (StepCost(from, to) is not { } stepCost)
+            if (StepCost(from, to, countSpaces) is not { } stepCost)
                 return new(null, "路径中有无法通过的一步");
 
             cost += stepCost;
@@ -229,7 +230,7 @@ internal sealed class MovementEngine
         return [];
     }
 
-    private long? StepCost(Cell from, Cell to)
+    private long? StepCost(Cell from, Cell to, bool countSpaces = false)
     {
         // 参考规则第 16、27 页。大型底座只能正交平移，每个占格沿同一方向过边。
         if (_offsets.Length > 1 && from.X != to.X && from.Y != to.Y)
@@ -239,6 +240,8 @@ internal sealed class MovementEngine
         if (before.Zip(after).Any(pair => !Neighbors(pair.First, before).Contains(pair.Second))
             || (_offsets.Length > 1 && !CanOccupy(after)))
             return null;
+        if (countSpaces)
+            return 1;
 
         // 规则参考手册第 11、16、19 页。
         var entered = after;

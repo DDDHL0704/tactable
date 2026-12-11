@@ -34,9 +34,10 @@ internal sealed partial class EffectExecution
 
     private void Move()
     {
-        if (Target() is not { Figure: { } figure })
+        if (Target() is not { Figure: { X: not null, Y: not null } figure })
             return;
-        if (FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true) is { } blocked)
+        var push = ArgText("mode") == "push";
+        if (FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: !push) is { } blocked)
             throw new OperationError(blocked);
         var raw = Arg("destination");
         if (raw.ValueKind == JsonValueKind.String)
@@ -47,26 +48,38 @@ internal sealed partial class EffectExecution
         }
         var points = Number("points", fallback: EffectRuntime.AdjustStat(Board, figure.Id, "speed",
             FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded).Speed));
-        var movement = ActionEngine.Movement(rules.Room, Board, figure);
-        Cell destination;
+        // 效果移动一次只更新目标棋子，落点须能容纳完整底座。
+        var movement = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false);
         Cell[] path;
-        if (raw.ValueKind == JsonValueKind.Array)
+        if (raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("kind", out _))
+        {
+            var reachable = movement.Reach(points, countSpaces: push)
+                .Where(item => item.CanEnd && item.Path.Count > 0).ToDictionary(item => item.Cell);
+            var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
+                $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格");
+            if (destination is null)
+                return;
+            path = [.. reachable[destination.Point.Cell].Path];
+        }
+        else if (raw.ValueKind == JsonValueKind.Array)
         {
             path = raw.EnumerateArray().Select(ReadCell).ToArray();
-            var validation = movement.ValidatePath(path, points);
+            var validation = movement.ValidatePath(path, points, countSpaces: push);
             if (validation.Reason is { } reason)
                 throw new OperationError(reason);
-            destination = path[^1];
         }
         else
         {
-            destination = ReadCell(raw);
-            var reachable = movement.Reach(points).FirstOrDefault(item => item.Cell == destination && item.CanEnd);
+            var destination = ReadCell(raw);
+            var reachable = movement.Reach(points, countSpaces: push).FirstOrDefault(item => item.Cell == destination && item.CanEnd);
             if (reachable is null)
                 throw new OperationError("效果移动无法到达目标格");
             path = [.. reachable.Path];
         }
-        ReplaceFigure(figure with { X = destination.X, Y = destination.Y });
+        if (path.Length == 0)
+            return;
+        var end = path[^1];
+        ReplaceFigure(figure with { X = end.X, Y = end.Y });
         FigureConditionHooks.NotifyMovementPath(rules, figure, new(figure.X!.Value, figure.Y!.Value), path);
         state.Changed = true;
     }
