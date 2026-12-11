@@ -54,9 +54,9 @@ internal static partial class EffectRuntime
         var participants = attackWindow ? board.Figures.Where(figure => figure.Id == attackerId
             || (targetKind is null or "figure" && figure.Id == targetId)).ToArray() : [];
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
-                trigger.Timing == RuleTiming.CardDraw && zone.Kind == "hand"))
+                trigger.Timing is RuleTiming.CardDraw or RuleTiming.DeployAfter && zone.Kind == "hand"))
             .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null &&
-                (zone.Kind == "play" || card.Id == window.CardId))
+                (zone.Kind == "play" || trigger.Timing == RuleTiming.DeployAfter || card.Id == window.CardId))
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
         var definitions = package.Effects ?? [];
 
@@ -131,6 +131,42 @@ internal static partial class EffectRuntime
                             var seat = card.SecretOwner ?? zone.Owner;
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
+                            var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+                            var label = def is null ? "场上牌" : ContentName.Display(def.Name, def.NameZh);
+                            var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
+                            if (source.GroupAttachment == "available")
+                            {
+                                if (card.AttachedToGroupId is null && zone.Owner == seat && seat == window.Seat
+                                    && (zone.Kind == "play" && card.FaceUp || zone.Kind == "hand"))
+                                    yield return Entry(card.Id, label, seat, cardId: card.Id, hidden: hidden);
+                                continue;
+                            }
+                            if (source.GroupAttachment == "attached")
+                            {
+                                if (zone.Kind != "play" || !card.FaceUp || card.AttachedToGroupId is not { } groupId
+                                    || trigger.Timing == RuleTiming.GroupAttached && window.CardId != card.Id)
+                                    continue;
+
+                                var members = board.Figures.Where(item => item.GroupId == groupId && item.Owner == seat
+                                    && (InPlay(item) || item.Id == departingFigure));
+                                if (attackWindow)
+                                    members = members.Where(item => participants.Any(figure => figure.Id == item.Id));
+                                else if (trigger.Timing == RuleTiming.ActivationGroupEnd)
+                                {
+                                    var actingGroup = Text(Field(trigger.Data, "actingGroupId"))
+                                        ?? Text(values.GetValueOrDefault("activation.groupId"));
+                                    members = members.Where(item => item.GroupId == actingGroup).Take(1);
+                                }
+                                else if (window.FigureId is { } actor && trigger.Timing != RuleTiming.GroupAttached)
+                                    members = members.Where(item => item.Id == actor);
+
+                                foreach (var member in members)
+                                    yield return Entry($"{card.Id}:{member.Id}", label, seat, member.Id, card.Id, hidden:
+                                        hidden || !StoryVisibility.CanSeeGroup(board, groupId, Opponent(seat)));
+                                continue;
+                            }
+                            if (zone.Kind == "hand" && trigger.Timing != RuleTiming.CardDraw)
+                                continue;
                             var heroId = card.HeroId;
                             if (manual || onDeclaration || effect.Cost?.Type == "surge")
                             {
@@ -150,13 +186,11 @@ internal static partial class EffectRuntime
                             var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && InPlay(item));
                             if (figure is null && (hero is not null || (manual || onDeclaration) && heroId is not null))
                                 continue;
-                            var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
                             if (def?.Weapon is not null && attackWindow && card.Id != weaponCardId
                                 || def?.Modification is not null && (!attackWindow || weaponOwnedCardId is null
                                     || card.AttachedToOwnedCardId != weaponOwnedCardId || figure?.Id != attackerId))
                                 continue;
-                            yield return Entry(card.Id, def is null ? "场上牌" : ContentName.Display(def.Name, def.NameZh),
-                                seat, figure?.Id, card.Id, card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp);
+                            yield return Entry(card.Id, label, seat, figure?.Id, card.Id, hidden);
                         }
                         break;
                     case "scenario" when source.Ref == rules.Room.ScenarioId:
@@ -192,6 +226,10 @@ internal static partial class EffectRuntime
 
     internal static bool InPlay(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
         && figure.X.HasValue && figure.Y.HasValue;
+
+    internal static string[] UnitTags(PackageDef package, string unitDefId) =>
+        (package.Units.FirstOrDefault(unit => unit.Id == unitDefId)?.Notes ?? "")
+            .Split([',', '，', ';', '；'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     internal static string Opponent(string seat) => seat == "p1" ? "p2" : "p1";
 }

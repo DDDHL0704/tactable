@@ -116,6 +116,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
     {
         var index = GroupIndex(input.Text("groupId"));
         var group = board.Groups[index];
+        GroupAttachments.Return(board, group.Id);
         board.Groups.RemoveAt(index);
         board.Figures.RemoveAll(figure => figure.GroupId == group.Id);
         if (board.Activation?.GroupId == group.Id)

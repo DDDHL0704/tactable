@@ -73,6 +73,13 @@ internal sealed partial class EffectValidation
         var manual = effect.Fallback == "manual";
         Require(effect.Source.Face is null || effect.Source is { Kind: "unit", Face: "healthy" or "wounded" },
             $"{label}的 source.face 只用于单位来源，可填 healthy 或 wounded");
+        Require(effect.Source.GroupAttachment is null
+            || effect.Source.Kind == "card" && effect.Source.GroupAttachment is "available" or "attached",
+            $"{label}的 source.groupAttachment 只用于卡牌来源，可填 available 或 attached");
+        if (effect.Source.GroupAttachment == "available")
+            Require(effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null
+                && effect.Fallback is null && OnlyAt(effect.Timing ?? [], RuleTiming.DeployAfter),
+                $"{label}的 available 只用于无费用的部署后触发效果");
         if (effect.Source.AttackScope is { } attackScope)
         {
             Require(effect.Source.Kind is "unit" or "condition" or "card",
@@ -127,7 +134,7 @@ internal sealed partial class EffectValidation
         var scope = new OperationScope(effect.Target, manual,
             effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
             OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle),
-            effectTimings);
+            effectTimings, effect.Source.GroupAttachment == "available");
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

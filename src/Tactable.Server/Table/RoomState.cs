@@ -14,7 +14,7 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Disabled { get; init; }
 
-    public ZoneView View(string? seat, IReadOnlySet<string> exhaustedCardIds, IReadOnlySet<string> manualCardDefIds)
+    public ZoneView View(string? seat, IReadOnlySet<string> exhaustedCardIds, IReadOnlySet<string> manualCardDefIds, IReadOnlySet<string> visibleGroups)
     {
         var visible = Visibility == "all" || (Visibility == "owner" && seat is not null && seat == Owner);
         var cards = Cards.Where(card => card.SecretOwner is null || card.SecretOwner == seat)
@@ -22,6 +22,7 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
             {
                 SecretOwner = null,
                 HeroId = null,
+                AttachedToGroupId = card.AttachedToGroupId is { } groupId && visibleGroups.Contains(groupId) ? groupId : null,
                 ExhaustedForTask = exhaustedCardIds.Contains(card.Id),
                 Fallback = card.Supply == true || card.DefId is { } defId && manualCardDefIds.Contains(defId)
                     ? "manual" : null
@@ -118,7 +119,8 @@ internal sealed record RoomState(
         var manualCardDefIds = (Package.Effects ?? [])
             .Where(effect => effect.Fallback == "manual" && effect.Source.Kind == "card")
             .Select(effect => effect.Source.Ref).ToHashSet();
-        var zones = Board.Zones.Select(zone => zone.View(seat, Board.Interaction.ExhaustedCardIds, manualCardDefIds)).ToArray();
+        var visibleGroups = groups.Select(group => group.Id).ToHashSet();
+        var zones = Board.Zones.Select(zone => zone.View(seat, Board.Interaction.ExhaustedCardIds, manualCardDefIds, visibleGroups)).ToArray();
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
         var action = ActionProjection.Create(this, seat);

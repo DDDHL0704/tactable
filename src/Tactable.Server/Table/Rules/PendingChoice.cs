@@ -29,6 +29,8 @@ internal sealed record RuleBatch(string Id)
     public List<QueuedRuleHook> Queue { get; init; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
     public StatusDeploymentOrder? PendingDeployment { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RuleTrigger? PendingMissionStart { get; set; }
     [JsonPropertyName("afterAttackAction")]
     public RuleTrigger? DeferredAfterAction { get; set; }
     public List<EffectOutput> EffectOutputs { get; init; } = [];

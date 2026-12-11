@@ -138,6 +138,7 @@ internal sealed partial class StoryEngine
 
     private StoryLog PlaceGroup(GroupView group, int[][] cells, string destination)
     {
+        var wasDeployed = board.Figures.Any(figure => figure.GroupId == group.Id && IsDeployed(figure));
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id && !figure.Defeated
             && !state.EvacuatedFigures.Contains(figure.Id)).ToArray();
         var occupied = board.Figures.Where(figure => figure.GroupId != group.Id && IsDeployed(figure))
@@ -161,6 +162,8 @@ internal sealed partial class StoryEngine
         foreach (var figure in placements)
             board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
         state.UnrevealedReserveGroups.Remove(group.Id);
+        if (!wasDeployed && batch is not null)
+            GroupAttachments.Deployed(batch, group);
         return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");
     }
 
