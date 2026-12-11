@@ -78,6 +78,58 @@ public sealed class StoryTokenCarryingTests
     }
 
     [Fact]
+    public async Task RegionConditionCountsOnlyUncarriedInstancesOfTheDefinition()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["defId"] = "beacon";
+        scenario["tokens"]![0]!["faceUp"] = true;
+        var script = scenario["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[5,2],[3,3],[4,3]]}]
+            """);
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"claim","target":{"kind":"token","ref":"crate"},"actor":{"seat":"p2"}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"claim","name":"带走信号灯","when":{"type":"token","refs":["crate"],"state":"interacted"},
+              "actions":[{"type":"token.carry","ref":"crate","byActor":true}]},
+             {"id":"ready","name":"两盏信号灯就位","when":{"type":"token","defId":"beacon","regionId":"depot","state":"inside","minCount":2}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var marker = Assert.Single(initial.Tokens, item => item.X == 5 && item.Y == 2);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+
+        var outside = await hero.Apply(new { type = "token.place", defId = "beacon", x = 3, y = 4 }, token);
+        Assert.DoesNotContain(outside.Story!.Events, item => item.Id == "ready");
+        var otherDefinition = await hero.Apply(new { type = "token.place", defId = "crate", x = 3, y = 3 }, token);
+        Assert.DoesNotContain(otherDefinition.Story!.Events, item => item.Id == "ready");
+
+        await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = marker.X, y = marker.Y, reason = "抵达仓库" }, token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队开始任务" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var carried = await hero.Apply(new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = marker.Id } }, token);
+        Assert.Equal(actor.Id, Assert.Single(carried.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+
+        var first = await hero.Apply(new { type = "token.place", defId = "beacon", x = 3, y = 3 }, token);
+        Assert.DoesNotContain(first.Story!.Events, item => item.Id == "ready");
+        var second = await hero.Apply(new { type = "token.place", defId = "beacon", x = 4, y = 3 }, token);
+        Assert.Contains(second.Story!.Events, item => item.Id == "ready");
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(undone.Story!.Events, item => item.Id == "ready");
+    }
+
+    [Fact]
     public async Task InteractingFigureCarriesTheMarkerInTheSameBatch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
