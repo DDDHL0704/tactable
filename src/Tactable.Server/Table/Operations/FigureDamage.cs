@@ -9,7 +9,9 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table;
 
 internal sealed record FigureDefeatEvent(
-    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin, Cell[]? Cells = null, string? Audience = null, int? ActivationTokens = null, bool LastInGroup = false);
+    string FigureId, string GroupId, string Seat, FigureDefeatKind Kind, bool EndActivation, Cell? TokenDropOrigin,
+    Cell[]? Cells = null, string? Audience = null, int? ActivationTokens = null, bool LastInGroup = false,
+    AttackDef? Attack = null);
 
 internal sealed record FigureConditionState
 {
@@ -274,8 +276,14 @@ internal static class FigureDamage
     private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result, string? audience, int? activationTokens)
     {
         var release = result.Kind == FigureDefeatKind.Defeated && GroupAttachments.LastDefeated(context.Board, before.GroupId);
+        // 负伤会翻面，后续响应读的是本次击败前的单位面。
+        var faceAttack = FigureRules.CurrentFace(Unit(context.Room.Package, before), before.IsWounded).Attack;
+        var attack = faceAttack.Dice.Length > 0 || faceAttack.DiceChoice is not null
+            ? new AttackDef(faceAttack.Type, faceAttack.Dice) { DiceChoice = faceAttack.DiceChoice }
+            : null;
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
-            result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience, activationTokens, release);
+            result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience,
+            activationTokens, release, attack);
         var queued = context.Enqueue(RuleTiming.FigureDefeated, $"defeat:{before.Id}:{RoomState.NewId()}",
             JsonSerializer.SerializeToElement(data, Database.Json), release ? GroupAttachments.ReturnContinuation : null);
         if (release && !queued)
