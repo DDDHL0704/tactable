@@ -274,7 +274,8 @@ internal static class StoryValidation
                     || penalty.Figure is null || !ValidInteractionFigure(penalty.Figure)))
                 return false;
             return check.ByTokenDef is { } options
-                ? token && check.Attributes is null && check.RequiredSuccesses is null or 0 && options.Count > 0
+                ? token && !check.CombineAttributes && check.Attributes is null
+                    && check.RequiredSuccesses is null or 0 && options.Count > 0
                     && check.RequiredSuccessesDelta.ValueKind == JsonValueKind.Undefined
                     && options.All(item => tokenDefs.Contains(item.Key) && item.Value is { RequiredSuccesses: > 0 } test
                         && !string.IsNullOrWhiteSpace(test.Attribute))
