@@ -483,6 +483,49 @@ public sealed class StoryEngineTests
         Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
     }
 
+    [Fact]
+    public async Task FigureSightCountUsesCurrentDoorAndCountsEachFigureOnce()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""
+            [{"defId":"beacon","ref":"near","x":6,"y":4},
+             {"defId":"beacon","ref":"far","x":7,"y":4}]
+            """);
+        var deployment = scenario["zones"]!.AsArray().Single(zone => (string?)zone!["seat"] == "p2")!;
+        deployment["cells"] = JsonNode.Parse("[[5,4]]");
+        var script = scenario["script"]!;
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"near-sight","name":"近处信号灯发现运输队",
+              "when":{"type":"figure","selector":{"seat":"p2"},"state":"lineOfSight","refs":["near"]}},
+             {"id":"far-sight","name":"远处信号灯发现运输队",
+              "when":{"type":"figure","selector":{"seat":"p2"},"state":"lineOfSight","refs":["far"]}},
+             {"id":"sight-count","name":"清点运输队",
+              "when":{"type":"figure","selector":{"seat":"p2"},"state":"lineOfSight","refs":["near","far"],"op":"eq","value":1}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+        Assert.Equal((5, 4), (actor.X, actor.Y));
+        Assert.Empty(initial.Story!.Events);
+
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队先行动" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var target = new { kind = "door", id = "north" };
+        var opened = await hero.Apply(new { type = "interact", figureId = actor.Id, target }, token);
+        Assert.Equal(new[] { "far-sight", "near-sight", "sight-count" },
+            opened.Story!.Events.Select(item => item.Id).Order());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
