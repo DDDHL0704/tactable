@@ -128,6 +128,15 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void AllowMultipleAttacks()
+    {
+        if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure
+            || Board.Activation?.FigureId != figure.Id)
+            return;
+        Board.ActionState = Board.ActionState with { MultipleAttacksAllowed = true };
+        state.Changed = true;
+    }
+
     private void ExtraAction()
     {
         if (Target() is not { Figure: { } figure })
