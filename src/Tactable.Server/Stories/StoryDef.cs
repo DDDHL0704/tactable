@@ -142,6 +142,8 @@ public sealed record StoryInteractionCheck(string[]? Attributes,
     public string? Reveal { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OncePassed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OncePerActivation { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RetainSuccesses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

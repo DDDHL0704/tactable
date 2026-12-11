@@ -15,6 +15,7 @@ internal sealed record InteractionState
     public HashSet<string> ExhaustedCardIds { get; init; } = [];
     public Dictionary<string, Dictionary<string, int>> RetainedSuccesses { get; init; } = [];
     public Dictionary<string, HashSet<string>> PassedChecks { get; init; } = [];
+    public Dictionary<string, string> ActivationCheckUses { get; init; } = [];
 }
 
 internal sealed partial class BoardActions
@@ -256,6 +257,11 @@ internal sealed partial class BoardActions
             }
             if (check.OncePassed && board.Interaction.PassedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
                 continue;
+            var activationId = board.Activation is { Id: { } id, FigureId: var figureId }
+                && figureId == actor.Id ? id : null;
+            if (check.OncePerActivation && activationId is not null
+                && board.Interaction.ActivationCheckUses.GetValueOrDefault(ActivationCheckKey(actor.Id, ruleId)) == activationId)
+                continue;
             var unit = Find(room.Package.Units, actor.UnitDefId, unit => unit.Id, "单位");
             var face = FigureRules.CurrentFace(unit, actor.IsWounded);
             var penalty = check.Penalty is { } modifier && board.Figures.Any(figure =>
@@ -264,7 +270,11 @@ internal sealed partial class BoardActions
                 && geometry.Distance(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(figure.Id))
                     is { } distance && distance <= modifier.Distance) ? modifier.Successes : 0;
             AttributeCheck Test(string attribute, int required) => new(attribute, required, penalty,
-                check.RetainSuccesses ?? true, check.Reveal, check.OncePassed) { ThreatResponse = check.ThreatResponse };
+                check.RetainSuccesses ?? true, check.Reveal, check.OncePassed)
+            {
+                ThreatResponse = check.ThreatResponse,
+                OncePerActivation = check.OncePerActivation
+            };
             if (check.ByTokenDef is { } cases)
             {
                 var token = RequireInteractionToken(target.Id);
@@ -424,6 +434,12 @@ internal sealed partial class BoardActions
         int? testSuccesses = null;
         if (rule.Check is { } check)
         {
+            if (check.OncePerActivation && board.Activation is { Id: { } activationId, FigureId: var figureId }
+                && figureId == figure.Id)
+            {
+                var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
+                board.Interaction.ActivationCheckUses[ActivationCheckKey(figure.Id, progressId)] = activationId;
+            }
             if (check.Reveal is "before" or "beforePublic")
             {
                 context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: check.Reveal == "beforePublic");
@@ -481,6 +497,9 @@ internal sealed partial class BoardActions
             Values: EffectRuntime.Fields(("interact.target", target.Id), ("interact.targetKind", target.Kind),
                 ("interact.origin", EffectRuntime.CellRefs(cells)), ("interact.audience", audience),
                 ("interact.targetRef", tokenRef), ("interact.testSuccesses", testSuccesses))));
+
+    private static string ActivationCheckKey(string figureId, string ruleId) =>
+        $"{figureId.Length}:{figureId}{ruleId}";
 
     private sealed record DropSelection(string FigureId, string[] TokenIds, Cell[] Cells);
     internal sealed record DefeatedCarrier(string FigureId, Cell[]? Cells = null, Cell? TokenDropOrigin = null);
