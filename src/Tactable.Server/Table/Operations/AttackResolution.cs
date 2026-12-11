@@ -105,7 +105,8 @@ internal sealed partial class BoardActions
                 Evade = checked(defense.Evade + (effects?.Evade ?? 0))
             }
         };
-        RegisterContentSurges(rules);
+        var contentSurges = FindContentSurges(rules);
+        RegisterContentSurges(contentSurges.Values);
         var definitions = CurrentAttack.Surges;
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
@@ -121,9 +122,16 @@ internal sealed partial class BoardActions
             [.. options.Select(option =>
             {
                 var ability = option.Ability;
-                var next = ResolveAttack(roll, abilities, [.. CurrentAttack.Purchases, ability.Id]);
-                var text = SurgeLabel(definitions[ChoiceIndex(ability.Id)], ChoiceIndex(ability.Id));
-                return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{text}") { Preview = next.SummaryZh };
+                var previewRoll = CurrentAttack.ContentSurges!.TryGetValue(ability.Id, out var effectId)
+                    ? contentSurges.TryGetValue(effectId, out var source) ? PreviewContentSurge(roll, source.Definition) : null
+                    : roll;
+                var next = previewRoll is null ? null : ResolveAttack(previewRoll, abilities,
+                    [.. CurrentAttack.Purchases, ability.Id], resolution.Surges with { Spent = 0 });
+                var index = ChoiceIndex(ability.Id);
+                return new ChoiceOptionView(ability.Id, $"花 {ability.Cost} 点：{SurgeLabel(definitions[index], index)}")
+                {
+                    Preview = next?.SummaryZh
+                };
             }), new(Pass, "结束花费")], SurgeChoice);
     }
 
@@ -175,28 +183,34 @@ internal sealed partial class BoardActions
         EffectRuntime.Enqueue(rules, RuleTiming.AttackSurgeSpend, $"{CurrentAttack.Id}:surge:{option}", window);
     }
 
-    private void RegisterContentSurges(RuleBatchContext rules)
+    private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules)
+    {
+        var sources = new Dictionary<string, ActiveEffect>();
+        var data = JsonSerializer.SerializeToElement(AttackWindow(), Database.Json);
+        foreach (var timing in new[] { RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve })
+        {
+            var trigger = new RuleTrigger(timing, CurrentAttack.Id, data, seat);
+            foreach (var source in EffectRuntime.AttackSurgeOptions(rules, trigger))
+                sources.TryAdd(source.Id, source);
+        }
+        return sources;
+    }
+
+    private void RegisterContentSurges(IEnumerable<ActiveEffect> sources)
     {
         if (CurrentAttack.ContentSurges is not null)
             return;
 
         var definitions = CurrentAttack.Surges.ToList();
         var ids = new Dictionary<string, string>();
-        var data = JsonSerializer.SerializeToElement(AttackWindow(), Database.Json);
-        foreach (var timing in new[] { RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve })
+        foreach (var source in sources)
         {
-            var trigger = new RuleTrigger(timing, CurrentAttack.Id, data, seat);
-            foreach (var source in EffectRuntime.AttackSurgeOptions(rules, trigger))
+            var effect = source.Definition;
+            ids.Add(definitions.Count.ToString(CultureInfo.InvariantCulture), source.Id);
+            definitions.Add(new(effect.Cost!.Amount, 0, 0, effect.Text)
             {
-                if (ids.ContainsValue(source.Id))
-                    continue;
-                var effect = source.Definition;
-                ids.Add(definitions.Count.ToString(CultureInfo.InvariantCulture), source.Id);
-                definitions.Add(new(effect.Cost!.Amount, 0, 0, effect.Text)
-                {
-                    TextZh = source.AbilityName ?? effect.TextZh ?? effect.Text ?? source.Label
-                });
-            }
+                TextZh = source.AbilityName ?? effect.TextZh ?? effect.Text ?? source.Label
+            });
         }
         board.Attack = CurrentAttack with { Surges = [.. definitions], ContentSurges = ids };
     }
@@ -254,14 +268,15 @@ internal sealed partial class BoardActions
             .Where(ability => ability.Effects != new SurgeEffects()
                 || CurrentAttack.ContentSurges?.ContainsKey(ability.Id) == true).ToArray();
 
-    private AttackResolution ResolveAttack(RollView roll, SurgeAbility[] abilities, string[] purchases)
+    private AttackResolution ResolveAttack(RollView roll, SurgeAbility[] abilities, string[] purchases,
+        SurgeTally? closedSurges = null)
     {
         var modifiers = roll.Modifiers;
         var measure = roll.Measure!;
         var result = AttackResolver.Resolve(roll.Dice.Where(die => die.Pool == "attack").Select(Face).ToArray(),
             roll.Dice.Where(die => die.Pool == "defense").Select(Face).ToArray(),
             new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade, modifiers.Pierce),
-            abilities, purchases, measure.Distance!.Value, measure.Ranged, closedSurges: CurrentAttack.ClosedSurges);
+            abilities, purchases, measure.Distance!.Value, measure.Ranged, closedSurges: closedSurges ?? CurrentAttack.ClosedSurges);
         if (result.Rejection is { } rejection)
             throw new OperationError(rejection.Reason);
         if (CurrentAttack.TargetStillLegal)

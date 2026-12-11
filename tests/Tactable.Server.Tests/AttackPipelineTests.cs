@@ -14,6 +14,83 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task SurgeDamageReachesAttackResult(bool automatic, bool fromEffect, bool accuracyAndPierce)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, accuracy: accuracyAndPierce ? 1 : 3, customize: package =>
+        {
+            var attacker = package["units"]!.AsArray().Single(unit => unit!["id"]!.GetValue<string>() == "p1-unit-1")!;
+            attacker["surges"] = JsonNode.Parse(fromEffect ? "[]" : """[{"cost":1,"damage":1}]""");
+            var defender = package["units"]!.AsArray().Single(unit => unit!["id"]!.GetValue<string>() == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["health"] = 6;
+            if (!fromEffect)
+                return;
+
+            package["effects"] = JsonNode.Parse("""
+                    [{"id":"training-strike","nameZh":"+1【伤害】","schemaVersion":1,
+                      "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"activated",
+                      "timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+                      "operations":[{"type":"modifyRoll","roll":"attack","field":"damage","delta":1}]}]
+                    """);
+            if (accuracyAndPierce)
+            {
+                var operations = package["effects"]![0]!["operations"]!.AsArray();
+                operations.Add(JsonNode.Parse("""{"type":"modifyRoll","roll":"attack","field":"accuracy","delta":1}"""));
+                operations.Add(JsonNode.Parse("""{"type":"pierce","roll":"attack","amount":1}"""));
+            }
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", accuracyAndPierce ? 3 : 2, 1, token);
+        var netDamage = accuracyAndPierce ? 3 : 2;
+
+        TableView resolved;
+        if (automatic)
+        {
+            await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+            var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+            Assert.Equal(accuracyAndPierce ? 0 : 1, Assert.Single(offered.Rolls).Tally!.NetDamage);
+            var option = Assert.Single(offered.Action.Choice!.Options!, item => item.Label == "花 1 点：+1【伤害】");
+            resolved = await player.Apply(Choose(offered, option.Id), token);
+            Assert.Contains(resolved.Rolls.Single().AttackDetails!, line => line.Contains($"结算 {netDamage} 点伤害"));
+            Assert.Contains($"命中，造成 {netDamage} 点伤害", option.Preview);
+        }
+        else
+        {
+            var rolled = await player.Apply(new { type = "attack.roll", attackerFigureId = attacker.Id,
+                targetFigureId = target.Id, attackDice = new[] { "strike" }, defenseDice = new[] { "guard" } }, token);
+            var roll = Assert.Single(rolled.Rolls);
+            Assert.Equal(1, roll.Tally!.NetDamage);
+            // 手动入口由玩家读取牌面并提交涌动带来的修正。
+            var adjusted = await player.Apply(new { type = "roll.modify", rollId = roll.Id, damage = 1, surgeSpent = 1 }, token);
+            Assert.Equal(2, Assert.Single(adjusted.Rolls).Tally!.NetDamage);
+            resolved = await player.Apply(new { type = "attack.apply", rollId = roll.Id }, token);
+        }
+
+        var final = Assert.Single(resolved.Rolls);
+        Assert.True(final.Applied);
+        Assert.Equal(4, final.Tally!.Damage);
+        Assert.Equal(netDamage, final.Tally.NetDamage);
+        if (accuracyAndPierce)
+        {
+            Assert.Equal(2, final.Tally.Accuracy);
+            Assert.Equal(1, final.Modifiers.Pierce);
+        }
+        Assert.Equal(netDamage, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task UnarmedHeroTargetsAdjacentHostilesAndTestsBeforeRolling(bool passes)
@@ -332,6 +409,7 @@ public sealed class AttackPipelineTests
             await opponent.Join(roomId, "运输队", "p2", token);
             var attackFigure = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
             var targetFigure = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+            await Deploy(player, "p1-unit-1", "p1", 1, 2, token);
             attacker = attackFigure.Id;
             defender = targetFigure.Id;
             await player.Apply(new { type = "activation.start", groupId = attackFigure.GroupId }, token);
@@ -409,7 +487,9 @@ public sealed class AttackPipelineTests
         Assert.Contains(current.Log, entry => entry.Text.Contains(completed.AttackDetails![^1]));
         Assert.True(current.Figures.Single(figure => figure.Id == defender).Defeated);
         Assert.Equal(0, current.Figures.Single(figure => figure.Id == attacker).Damage);
-        Assert.DoesNotContain("focus", current.Figures.Single(figure => figure.Id == attacker).Conditions);
+        var currentAttacker = current.Figures.Single(figure => figure.Id == attacker);
+        Assert.DoesNotContain("focus", currentAttacker.Conditions);
+        Assert.Contains(current.Log, entry => entry.Text.Contains($"{currentAttacker.Label}（第 1 组） 弃置专注"));
         Assert.DoesNotContain(current.Log, entry => entry.Text.Contains("获得 眩晕"));
         Assert.Equal("自动攻击由规则批次结算",
             (await restored.Do(new { type = "attack.apply", rollId = completed.Id }, token)).Error);
@@ -1060,7 +1140,7 @@ public sealed class AttackPipelineTests
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
         int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null,
         bool chooseDice = false, bool scenarioAttack = false, int? testSurge = null, bool blockAdjacent = false,
-        bool blastObjects = false)
+        bool blastObjects = false, Action<JsonObject>? customize = null)
     {
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
@@ -1135,6 +1215,7 @@ public sealed class AttackPipelineTests
                     {"type":"compare","ref":"attack.distance","operator":"eq","value":1}]},
                   "operations":[{"type":"blockAttackTarget"}]}]
                 """);
+        customize?.Invoke(package);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         return await TableSession.Create(http, token, packageId: "attack-test");

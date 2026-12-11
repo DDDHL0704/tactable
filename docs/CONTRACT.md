@@ -275,8 +275,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `rerollDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
-| `modifyRoll` | `field`（`accuracy`、`damage`、`surge`、`block` 或 `evade`）、`delta`、`roll`（结果引用） |
-| `pierce` | `amount` ≥ 0、`roll` |
+| `modifyRoll` | `field`（`accuracy`、`damage`、`surge`、`block` 或 `evade`）、`delta`、`roll`（`"current"`、`"attack"` 或本次掷骰 ID） |
+| `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?` |
 | `move` | `target`、`destination`（格子引用、`{x,y}` 或同格式的坐标数组）、`points?` ≥ 0。坐标从 0 起，单轴小于 256 |
 | `extraMovement` | `target`、`points` ≥ 1 |
@@ -581,7 +581,7 @@ type Roll = {
 };
 ```
 
-涌动待选的 `options[].label` 只写花费和效果。`options[].preview` 可选，按当前骰面和修正估算选中这一项后的命中、伤害和涌动收支。购买后执行的内容效果以最终日志为准。「结束花费」没有估算。旧房间可能保留先前生成的待选文字。
+涌动待选的 `options[].label` 只写花费和效果。`options[].preview` 可选，按当前骰面和修正估算选中这一项后的命中、伤害和涌动收支。内容效果在单个涌动时点直接执行固定数值的 `modifyRoll` 或 `pierce` 时，这些修正也计入估算。需要选择、额外支付或执行其他操作的内容效果可以省略估算。最终以结算日志为准。「结束花费」没有估算。旧房间可能保留先前生成的待选文字。
 
 `Roll.attackDetails` 是自动攻击的中文结算明细，跟随该掷骰记录的可见范围。关掉涌动选择后，涌动明细沿用花费时的骰面和修正。攻击完成后，最后一行是主目标实际受到的伤害。旧记录可以没有该字段。房间日志同时保留初掷和重掷的骰面效果以及最终明细。
 
