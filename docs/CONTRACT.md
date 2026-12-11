@@ -520,7 +520,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 用 `storeAs` 保存子攻击战果，当前效果后续步骤可读取 `<前缀>.hit`、`<前缀>.netDamage`、`<前缀>.damageSuffered` 和 `<前缀>.defeated`。跳过攻击、没有对应战果或来源座位看不到战果时返回 false 或 0。插入的攻击不占激活内行动，整批共用撤销记录。需要在当前攻击完成后另发插入行动待选时用 `insertAction`。
 
-选择方收到的 `action.choice.rollId` 指向正在结算且该方可见的攻击骰。如果该攻击还未掷骰，该字段省略。子攻击结束后，新的原攻击待选可能指向一张更早的骰卡。
+双方收到的 `action.choice.rollId` 指向正在结算且各自可见的攻击骰。选项内容仅发给选择方。如果该攻击还未掷骰，该字段省略。子攻击结束后，新的原攻击待选可能指向一张更早的骰卡。
 
 正面朝上且可用的场上牌可用 `source.kind: "card"`、`mode: "activated"` 和 `timing: ["attack.declare"]` 配置宣告时的主动效果。条件成立后，服务器在掷骰前向牌的所属方发出 `kind: "effect"` 待选。用 `choice.resolve` 提交服务器给的选项。确认后才支付费用、执行包括横置在内的操作。选 `@skip` 继续攻击。`attack.attacker.seat` 与 `attack.seat` 都指攻击方。卡牌操作的 `card: "self"` 指这张牌的实例。手动效果和涌动费用沿用各自的结算入口。
 
