@@ -160,6 +160,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                     Footprints = footprints
                 };
             board.Figures[index] = figure with { X = x, Y = y, W = end.W, H = end.H };
+            FigureConditionHooks.NotifyMovementPath(rules, figure, new(figure.X.Value, figure.Y.Value), steps);
             return $"移动 {label} 到 {destination}，花费 {cost} 点";
         }
 
@@ -197,6 +198,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
 
         var adjusted = ApplyFigureAdjustment(board, figure, input.OptionalInt("damage") ?? 0, input.OptionalInt("strain") ?? 0, added, removed, flags);
         board.Figures[index] = adjusted;
+        FigureConditionHooks.NotifyConditionChanges(rules, adjusted, figure.Conditions, adjusted.Conditions);
         if (board.Story?.HeroGroups.Contains(figure.GroupId) == true)
         {
             // 兼容旧客户端直接点负伤和退出的按钮，也执行完整的桌面变更。

@@ -81,6 +81,7 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.AddCondition(rules, figure.Id, id);
         if (ReferenceEquals(changed, figure))
             return;
+        FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: true);
         LogFigureResult(figure, $"获得{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
         if (Read<DurationSpec>("duration") is { } duration && previous.All(condition => condition.Id != id))
         {
@@ -99,7 +100,10 @@ internal sealed partial class EffectExecution
         var id = ArgText("conditionId")!;
         var changed = FigureDamage.RemoveCondition(rules, figure.Id, id);
         if (!ReferenceEquals(changed, figure))
+        {
+            FigureConditionHooks.NotifyConditionChange(rules, changed, id, applied: false);
             LogFigureResult(figure, $"弃置{FigureConditionHooks.ConditionName(rules.Room.Package, id)}。");
+        }
         state.Changed = true;
     }
 

@@ -31,6 +31,13 @@ public sealed class FigureWiringTests
                 "onSuccess":[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]}]
             }
             """, Database.Json)!;
+        var conditionResponse = JsonSerializer.Deserialize<EffectDef>("""
+            {
+              "id":"condition-response", "schemaVersion":1, "source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered", "timing":["condition.applied"],
+              "operations":[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]
+            }
+            """, Database.Json)!;
         const string packageId = "effect-check-focus";
         var package = demo with
         {
@@ -39,7 +46,7 @@ public sealed class FigureWiringTests
             Conditions = [.. demo.Conditions.Where(item => item.Id != "focus"), new("focus", "专注", "green")],
             Units = demo.Units.Select(unit => unit.Id == "p1-unit-1"
                 ? unit with { Attributes = new() { ["skill"] = [gray.Id] } } : unit).ToArray(),
-            Effects = [check]
+            Effects = [check, conditionResponse]
         };
         using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}", package, token);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -53,12 +60,12 @@ public sealed class FigureWiringTests
         await player.Apply(new { type = "figure.adjust", figureId = figure.Id, conditionsAdd = new[] { "focus" } }, token);
         var resolved = await player.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
         Assert.Equal(new[] { gray.Id, green.Id }, Assert.Single(resolved.Rolls).Dice.Select(die => die.DieId));
-        Assert.Equal(1, resolved.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        Assert.Equal(2, resolved.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
         Assert.DoesNotContain("focus", resolved.Figures.Single(item => item.Id == figure.Id).Conditions);
 
         var undone = await player.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);
-        Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        Assert.Equal(1, undone.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
         Assert.Contains("focus", undone.Figures.Single(item => item.Id == figure.Id).Conditions);
     }
 

@@ -2,6 +2,8 @@ using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
+using Tactable.Geometry;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -54,6 +56,49 @@ internal static class FigureConditionHooks
         Resolve(context, figure, new(timing) { Roll = roll }, audience);
     }
 
+    internal static void NotifyConditionChange(RuleBatchContext? context, FigureView figure, string conditionId, bool applied)
+    {
+        if (context is null)
+            return;
+        var timing = applied ? RuleTiming.ConditionApplied : RuleTiming.ConditionDiscarded;
+        var key = $"condition:{context.Sequence}:{figure.Id}:{conditionId}:{(applied ? "applied" : "discarded")}";
+        EffectRuntime.Enqueue(context, timing, key, new(figure.Owner, figure.Id, Values: EffectRuntime.Fields(
+            ("condition.figure", figure.Id), ("condition.id", conditionId))));
+    }
+
+    internal static void NotifyConditionChanges(RuleBatchContext? context, FigureView figure,
+        IEnumerable<string> previous, IEnumerable<string> current)
+    {
+        var before = previous.ToHashSet(StringComparer.Ordinal);
+        var after = current.ToHashSet(StringComparer.Ordinal);
+        foreach (var id in after.Except(before))
+            NotifyConditionChange(context, figure, id, applied: true);
+        foreach (var id in before.Except(after))
+            NotifyConditionChange(context, figure, id, applied: false);
+    }
+
+    internal static void NotifyMovement(RuleBatchContext? context, FigureView figure, Cell from, Cell to, int step)
+    {
+        if (context is null)
+            return;
+        var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.fromX", from.X),
+            ("movement.fromY", from.Y), ("movement.toX", to.X), ("movement.toY", to.Y));
+        EffectRuntime.Enqueue(context, RuleTiming.FigureLeaveSpace,
+            $"movement:{context.Sequence}:{figure.Id}:{step}:leave", new(figure.Owner, figure.Id, Values: values));
+        EffectRuntime.Enqueue(context, RuleTiming.FigureEnterSpace,
+            $"movement:{context.Sequence}:{figure.Id}:{step}:enter", new(figure.Owner, figure.Id, Values: values));
+    }
+
+    internal static void NotifyMovementPath(RuleBatchContext? context, FigureView figure, Cell from,
+        IReadOnlyList<Cell> steps)
+    {
+        for (var step = 0; step < steps.Count; step++)
+        {
+            NotifyMovement(context, figure, from, steps[step], step);
+            from = steps[step];
+        }
+    }
+
     internal static FigureView Discard(BoardState board, PackageDef package, FigureView figure, string conditionId)
     {
         if (!Discardable(package, figure).Contains(conditionId))
@@ -85,8 +130,11 @@ internal static class FigureConditionHooks
         {
             FigureDamage.SetConditions(context.Board, figure, result.Conditions);
             foreach (var condition in applied.Where(item => result.RemovedInstanceIds.Contains(item.InstanceId)))
+            {
+                NotifyConditionChange(context, figure, condition.Id, applied: false);
                 context.Log("figure.conditionDiscard",
                     $"{GroupDisplay.Figure(context.Board, figure)} 弃置{ConditionName(context.Room.Package, condition.Id)}", audience);
+            }
         }
         if (result.SufferStrain != 0)
         {
