@@ -1177,6 +1177,262 @@ public sealed class EffectRuntimeTests
         FigureView Position(TableView view) => view.Figures.Single(figure => figure.Id == attacker);
     }
 
+    [Theory]
+    [InlineData(RuleTiming.AttackDeclare)]
+    [InlineData(RuleTiming.AttackRoll)]
+    public async Task NestedAttackResumesAfterRestartAndAfterAttackChoice(string timing)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var redPlayer = Guid.NewGuid().ToString();
+        var bluePlayer = Guid.NewGuid().ToString();
+        string room, redId, blueId, choiceId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            room = await Create(http, token, [
+                Effect("counter", "unit", Enemy, timing, """
+                    {"type":"sequence","operations":[
+                        {"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged","storeAs":"counter"},
+                        {"type":"if","condition":{"type":"compare","ref":"counter.damageSuffered","operator":"eq","value":4},
+                         "then":[{"type":"resource","target":"p2","resourceId":"vp-p2","delta":2}]}
+                    ]}
+                    """) with
+                    {
+                        Conditions = new("compare") { Ref = "attack.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p1") }
+                    },
+                Effect("follow-up", "unit", Enemy, RuleTiming.AttackAfter,
+                    """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""") with
+                    {
+                        Mode = "activated",
+                        Conditions = new("compare") { Ref = "attack.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p2") }
+                    },
+                Effect("confirm-defense", "unit", Unit, RuleTiming.DefenseResolve,
+                    """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":9}""") with
+                    {
+                        Mode = "activated",
+                        Conditions = new("compare") { Ref = "attack.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p1") }
+                    },
+                Effect("action-complete", "scenario", "supplies", RuleTiming.AfterAction,
+                    """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
+            ], package => NestedAttackPackage(package));
+            await using var red = new TableSession(app, redPlayer);
+            await using var blue = new TableSession(app, bluePlayer);
+            await red.Join(room, "红方", "p1", token);
+            await blue.Join(room, "蓝方", "p2", token);
+            var redGroup = await Place(red, "p1", 1, 1, token);
+            redId = redGroup.FigureIds[0];
+            await Place(red, "p1", 2, 2, token);
+            blueId = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+            await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+            var pending = await red.Apply(new
+            {
+                type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
+            }, token);
+            Assert.Equal(1, pending.Action.ActionsLeft);
+            Assert.Equal(new ChoiceView(2), pending.Action.Choice);
+            if (timing == RuleTiming.AttackRoll)
+                Assert.False(Assert.Single(pending.Rolls).Applied);
+            else
+                Assert.Empty(pending.Rolls);
+            var choosing = await blue.View(view => view.Seq == pending.Seq, token);
+            Assert.Equal("attack.target", choosing.Action.Choice!.Kind);
+            choiceId = choosing.Action.Choice.Id!;
+            Assert.Equal("choiceSeat", (await red.Do(Choose(choosing, "0"), token)).Code);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var redAgain = new TableSession(restarted, redPlayer);
+        await using var blueAgain = new TableSession(restarted, bluePlayer);
+        await redAgain.Connect(room, "红方", token);
+        var restored = await blueAgain.Connect(room, "蓝方", token);
+        Assert.Equal(choiceId, restored.Action.Choice!.Id);
+        var afterCounter = await blueAgain.Apply(Choose(restored, "0"), token);
+        Assert.Equal("effect", afterCounter.Action.Choice!.Kind);
+        var counter = Assert.Single(afterCounter.Rolls, roll => roll.AttackerFigureId == blueId);
+        Assert.Equal(counter.Id, afterCounter.Action.Choice.RollId);
+        Assert.True(counter.Applied);
+        Assert.Equal(blueId, counter.AttackerFigureId);
+        Assert.Equal(redId, counter.Target!.Id);
+        Assert.Equal(0, afterCounter.Trackers.Single(item => item.Id == "vp-p2").Value);
+
+        var resumed = await blueAgain.Apply(Choose(afterCounter, "activate"), token);
+        Assert.Equal(new ChoiceView(2), resumed.Action.Choice);
+        var original = await redAgain.View(view => view.Action.Choice is { Kind: "effect", RollId: not null }, token);
+        var originalRoll = Assert.Single(original.Rolls, roll => roll.AttackerFigureId == redId);
+        Assert.Equal(originalRoll.Id, original.Action.Choice!.RollId);
+        Assert.False(originalRoll.Applied);
+        Assert.Equal(0, original.Trackers.Single(item => item.Id == "vp-p1").Value);
+        var completed = await redAgain.Apply(Choose(original, "@skip"), token);
+        Assert.Null(completed.Action.Choice);
+        Assert.Equal(restored.Seq, completed.Seq);
+        Assert.Equal(timing == RuleTiming.AttackRoll ? new[] { redId, blueId } : new[] { blueId, redId },
+            completed.Rolls.Select(roll => roll.AttackerFigureId));
+        Assert.All(completed.Rolls, roll => Assert.True(roll.Applied));
+        Assert.Equal(4, completed.Figures.Single(figure => figure.Id == redId).Damage);
+        Assert.Equal(4, completed.Figures.Single(figure => figure.Id == blueId).Damage);
+        Assert.Equal(1, completed.Action.ActionsLeft);
+        Assert.Equal(1, completed.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(3, completed.Trackers.Single(item => item.Id == "vp-p2").Value);
+
+        var undone = await redAgain.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+        Assert.All(undone.Figures, figure => Assert.Equal(0, figure.Damage));
+        Assert.All(undone.Trackers.Where(item => item.Id.StartsWith("vp-")), item => Assert.Equal(0, item.Value));
+    }
+
+    [Theory]
+    [InlineData(RuleTiming.AttackDeclare)]
+    [InlineData(RuleTiming.AttackRoll)]
+    public async Task NestedAttackCanDefeatOriginalAttackerWithoutRefundingAction(string timing)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("lethal-counter", "unit", Enemy, timing,
+                """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"attacker"}}""") with
+                {
+                    Conditions = new("compare") { Ref = "attack.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p1") }
+                },
+            Effect("original-miss", "scenario", "supplies", RuleTiming.AttackAfter,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":3}""") with
+                {
+                    Conditions = new("compare") { Ref = "attack.hit", Operator = "eq", Value = JsonSerializer.SerializeToElement(false) }
+                },
+            Effect("original-action", "scenario", "supplies", RuleTiming.AfterAction,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
+        ], package => NestedAttackPackage(package, redHealth: 3));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var redId = redGroup.FigureIds[0];
+        var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        var finished = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
+        }, token);
+        Assert.Null(finished.Action.Choice);
+        Assert.True(finished.Figures.Single(figure => figure.Id == redId).Defeated);
+        Assert.Equal(0, finished.Figures.Single(figure => figure.Id == blueId).Damage);
+        Assert.True(Assert.Single(finished.Rolls, roll => roll.AttackerFigureId == blueId).Applied);
+        if (timing == RuleTiming.AttackRoll)
+        {
+            var interrupted = Assert.Single(finished.Rolls, roll => roll.AttackerFigureId == redId);
+            Assert.True(interrupted.Applied);
+            Assert.False(interrupted.Tally!.Hit);
+            Assert.Equal(0, interrupted.Tally.NetDamage);
+        }
+        else
+            Assert.DoesNotContain(finished.Rolls, roll => roll.AttackerFigureId == redId);
+        Assert.Equal(4, finished.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
+    [Theory]
+    [InlineData(RuleTiming.AttackDeclare)]
+    [InlineData(RuleTiming.AttackRoll)]
+    public async Task NestedAttackRecalculatesOriginalRange(string timing)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("counter", "unit", Enemy, timing,
+                """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"attacker"}}""") with
+                {
+                    Conditions = new("compare") { Ref = "attack.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p1") }
+                },
+            Effect("retreat", "unit", Unit, RuleTiming.AttackAfter,
+                """{"type":"move","target":{"kind":"self"},"destination":{"x":0,"y":1},"points":1}""") with
+                {
+                    Conditions = new("compare") { Ref = "attack.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p2") }
+                }
+        ], package =>
+        {
+            var configured = NestedAttackPackage(package);
+            return configured with
+            {
+                Dice = configured.Dice.Select(die => die.Pool == "defense" ? die : die with
+                {
+                    Faces = die.Faces.Select(face => face with { Accuracy = die.Id == "aim" ? 1 : 0 }).ToArray()
+                }).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var redId = redGroup.FigureIds[0];
+        var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        var finished = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
+        }, token);
+
+        Assert.Null(finished.Action.Choice);
+        var original = Assert.Single(finished.Rolls, roll => roll.AttackerFigureId == redId);
+        Assert.True(original.Applied);
+        Assert.Equal(2, original.Measure!.Distance);
+        Assert.False(original.Tally!.Hit);
+        Assert.Equal(4, finished.Figures.Single(figure => figure.Id == redId).Damage);
+        Assert.Equal(0, finished.Figures.Single(figure => figure.Id == blueId).Damage);
+    }
+
+    [Fact]
+    public async Task FigureCanAttackBeforeItsPendingDefeat()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("last-attack", "unit", Enemy, RuleTiming.FigureBeforeDefeat,
+                """{"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged"}"""),
+            Effect("response-to-retaliation", "unit", Unit, RuleTiming.AttackDeclare,
+                """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"attacker"}}""") with
+                {
+                    Conditions = new("compare") { Ref = "attack.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p2") }
+                }
+        ], package => NestedAttackPackage(package, blueHealth: 3));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var redId = redGroup.FigureIds[0];
+        var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        var finished = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
+        }, token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(new[] { redId, redId, blueId }, finished.Rolls.Select(roll => roll.AttackerFigureId));
+        Assert.All(finished.Rolls, roll => Assert.True(roll.Applied));
+        Assert.Equal(4, finished.Figures.Single(figure => figure.Id == redId).Damage);
+        Assert.True(finished.Figures.Single(figure => figure.Id == blueId).Defeated);
+        Assert.Equal(1, finished.Action.ActionsLeft);
+    }
+
+    private static PackageDef NestedAttackPackage(PackageDef package, int redHealth = 8, int blueHealth = 8) => package with
+    {
+        Dice = package.Dice.Select(die => die with
+        {
+            Faces = Enumerable.Repeat(die.Pool == "defense"
+                ? new DieFace(0, 0, 0, 0, 0, 0, null)
+                : new DieFace(2, 0, 6, 0, 0, 0, null), 6).ToArray()
+        }).ToArray(),
+        Units = package.Units.Select(unit => unit.Id switch
+        {
+            Unit => unit with { Health = redHealth },
+            Enemy => unit with { Health = blueHealth },
+            _ => unit
+        }).ToArray()
+    };
+
     [Fact]
     public async Task InsertedAttackCanConsumeAnAttackAction()
     {

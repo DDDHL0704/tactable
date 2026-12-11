@@ -74,12 +74,18 @@ internal sealed partial class BoardActions
         string[] details = [.. roll.AttackDetails ?? [], actual];
         UpdateAttackRoll(roll with { Applied = true, Seed = Convert.ToHexStringLower(state.Seed), AttackDetails = details });
         rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience);
-        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, state.Id, completion.Window);
-        board.Attack = null;
+        FinishAttackWindow(rules, state.Id, completion.Window, audience);
 
         void AddAttackConditions(FigureView figure, AttackConditionTarget recipient) =>
             AddConditionsFromAttack(rules, figure, completion.Conditions.Where(condition => condition.Target == recipient)
                 .Select(condition => condition.Id), audience);
+    }
+
+    private void FinishAttackWindow(RuleBatchContext rules, string attackId, EffectWindow window, string? audience)
+    {
+        EffectRuntime.CaptureNestedAttackResult(rules, attackId, window, audience);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, attackId, window);
+        board.Attack = null;
     }
 
     private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius)

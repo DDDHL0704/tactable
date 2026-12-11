@@ -11,6 +11,8 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ResumeSeat { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RollId { get; init; }
 
     public ChoiceView View(string? seat) => seat == Seat
         ? new(Options.Length, Id, Kind, Prompt, Options) { Placement = Placement }
@@ -18,6 +20,15 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 }
 
 internal sealed record RuleHookKey(string Timing, string EffectId, string TriggerKey);
+
+internal sealed record NestedAttackContinuation(JsonElement Effect, string? StoreAs)
+{
+    public Dictionary<string, JsonElement>? Result { get; init; }
+    public string? ResultAudience { get; init; }
+}
+
+internal sealed record SuspendedAttack(AttackState? OuterAttack, string OuterSeat, QueuedRuleHook[] Queue,
+    string[] OuterPendingDefeats, NestedAttackContinuation Continuation);
 
 internal sealed record RegionMovement(string MapId, string FigureId, Cell Start, Cell[] Steps)
 {
@@ -28,7 +39,7 @@ internal sealed record RegionMovement(string MapId, string FigureId, Cell Start,
 internal sealed record RuleBatch(string Id)
 {
     public PendingChoice? Choice { get; set; }
-    public List<QueuedRuleHook> Queue { get; init; } = [];
+    public List<QueuedRuleHook> Queue { get; set; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
     public StatusDeploymentOrder? PendingDeployment { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -37,6 +48,8 @@ internal sealed record RuleBatch(string Id)
     public RuleTrigger? DeferredAfterAction { get; set; }
     public List<EffectOutput> EffectOutputs { get; init; } = [];
     public List<InsertedAction> InsertedActions { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SuspendedAttack[]? SuspendedAttacks { get; set; }
     public bool InsertedAttack { get; set; }
     public HashSet<string> PendingDefeats { get; init; } = [];
     public bool RoundEndPending { get; set; }

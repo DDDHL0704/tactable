@@ -32,7 +32,7 @@ internal sealed partial class StoryEngine
             .ToArray();
         var result = InteractionEngine.ResolveCheck(pool, dice, definitions, test.RequiredSuccesses, "figure.test",
             automaticSuccesses: automatic ?? 0);
-        board.Rolls.Add(new(RoomState.NewId(), seq, figure.Owner, "test", test.Attribute, figure.Id,
+        board.RecordRoll(new(RoomState.NewId(), seq, figure.Owner, "test", test.Attribute, figure.Id,
             null, null, dice, new(0, 0, 0, 0, 0, 0, 0, []), null, true)
         {
             TargetAudience = audience,
@@ -40,9 +40,7 @@ internal sealed partial class StoryEngine
             {
                 AutomaticSuccesses = automatic
             }
-        });
-        if (board.Rolls.Count > 20)
-            board.Rolls.RemoveAt(0);
+        }, batch);
         if (conditions is not null)
             FigureConditionHooks.ResolveRoll(batch!, figure.Id, conditions, audience);
 

@@ -18,12 +18,15 @@ internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigg
     public int StepsRun { get; set; }
     public bool Changed { get; set; }
     public bool CostPaid { get; set; }
+    public bool UseRecorded { get; set; }
 }
 
 internal static partial class EffectRuntime
 {
     internal const string ChoiceHandlerId = "content.effect.resume";
+    internal const string AttackContinuationId = "content.effect.resumeAfterAttack";
     internal const string Skip = "@skip";
+    private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated"];
 
     internal static Dictionary<string, JsonElement> Fields(params (string Key, object? Value)[] values) =>
         values.ToDictionary(item => item.Key, item => JsonSerializer.SerializeToElement(item.Value, Database.Json));
@@ -62,7 +65,9 @@ internal static partial class EffectRuntime
             values.TryAdd("attack.seat", JsonSerializer.SerializeToElement(raw.Seat ?? trigger.Seat ?? rules.Seat));
             values.TryAdd("attack.attacker.seat", values["attack.seat"]);
             var roll = rules.Board.Rolls.FindLast(item => item.Id == attackId);
-            if (roll?.Measure?.Distance is { } distance)
+            if (rules.Board.Attack is { Position: { } position } current && current.Id == attackId)
+                values["attack.distance"] = JsonSerializer.SerializeToElement(position.Distance);
+            else if (roll?.Measure?.Distance is { } distance)
                 values.TryAdd("attack.distance", JsonSerializer.SerializeToElement(distance));
             if (roll is { Applied: true, Tally.Hit: { } hit })
             {
@@ -170,7 +175,7 @@ internal static partial class EffectRuntime
             state.Awaiting = "$response";
             rules.Ask(source.Seat, "effect", effect.Hint?.TextZh ?? effect.Hint?.Text ?? source.Label,
                 [new("activate", "发动"), new(Skip, "跳过")], ChoiceHandlerId,
-                JsonSerializer.SerializeToElement(state, Database.Json));
+                JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId);
             return;
         }
         execution.Continue();
@@ -194,6 +199,36 @@ internal static partial class EffectRuntime
         }
         state.Selections[state.Awaiting!] = option;
         state.Awaiting = null;
+        new EffectExecution(rules, state).Continue();
+    }
+
+    internal static void CaptureNestedAttackResult(RuleBatchContext rules, string attackId, EffectWindow window, string? audience)
+    {
+        if (!rules.HasInterruptedAttack)
+            return;
+        var values = ReadWindow(rules, new(RuleTiming.AttackAfter, attackId,
+            JsonSerializer.SerializeToElement(window, Database.Json))).Values!;
+        var result = AttackResultFields.Where(field => values.ContainsKey($"attack.{field}"))
+            .ToDictionary(field => field, field => values[$"attack.{field}"]);
+        rules.RecordInterruptedAttackResult(result, audience);
+    }
+
+    internal static void StoreNestedAttackResult(EffectContinuation state, string? storeAs,
+        Dictionary<string, JsonElement>? result = null)
+    {
+        if (storeAs is null)
+            return;
+        foreach (var field in AttackResultFields)
+            state.Values[$"{storeAs}.{field}"] = result?.GetValueOrDefault(field) is { ValueKind: not JsonValueKind.Undefined } value
+                ? value : field is "hit" or "defeated" ? JsonSerializer.SerializeToElement(false) : JsonSerializer.SerializeToElement(0);
+    }
+
+    internal static void ResumeAfterAttack(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var continuation = trigger.Data!.Value.Deserialize<NestedAttackContinuation>(Database.Json)!;
+        var state = continuation.Effect.Deserialize<EffectContinuation>(Database.Json)!;
+        StoreNestedAttackResult(state, continuation.StoreAs,
+            StoryVisibility.Allows(continuation.ResultAudience, state.Source.Seat) ? continuation.Result : null);
         new EffectExecution(rules, state).Continue();
     }
 
@@ -225,6 +260,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private EffectDef Definition => Source.Definition;
     private string Seat => Source.Seat;
     private EffectStep Step => state.Steps[0];
+    private bool attackStarted;
     private string EffectLabel
     {
         get
@@ -262,23 +298,35 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
             execute(this);
-            if (rules.IsPaused)
+            if (rules.IsPaused || attackStarted)
                 return;
-            state.Steps.RemoveAt(0);
-            state.Selections.Clear();
-            state.SkipOption = null;
-            state.StepsRun++;
+            CompleteStep();
         }
         if (!state.Changed)
             return;
-        if (Definition.Limits is not null)
-            Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
+        RecordUse();
         var description = string.IsNullOrWhiteSpace(Definition.LogZh) ? $"{EffectLabel}生效。" :
             $"{EffectLabel}生效，{Definition.LogZh.Trim().TrimEnd('。', '.')}。";
         rules.Log("effect.execute", description + string.Join("", state.Details), Audience);
         // 本效果先重掷，再让下一效果判断剩余骰子并询问费用。
         if (state.Trigger.Timing == RuleTiming.AttackRoll)
             BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);
+    }
+
+    private void CompleteStep()
+    {
+        state.Steps.RemoveAt(0);
+        state.Selections.Clear();
+        state.SkipOption = null;
+        state.StepsRun++;
+    }
+
+    private void RecordUse()
+    {
+        if (Definition.Limits is null || state.UseRecorded)
+            return;
+        Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
+        state.UseRecorded = true;
     }
 
     private JsonElement Arg(string key) => Step.Operation.Arguments?.GetValueOrDefault(key) ?? default;
@@ -370,7 +418,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
         state.Awaiting = key;
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
-            JsonSerializer.SerializeToElement(state, Database.Json));
+            JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId);
         return null;
     }
 

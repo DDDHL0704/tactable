@@ -83,6 +83,8 @@ public sealed record ChoiceView(int OptionCount,
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PlacementChoiceView? Placement { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RollId { get; init; }
 }
 public sealed record PlacementChoiceView(string FigureId, string FigureLabel, int Index, int Total, Cell[] SelectedCells);
 public sealed record ActionNoticeView(string Id, string Text);

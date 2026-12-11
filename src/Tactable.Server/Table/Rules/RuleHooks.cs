@@ -21,6 +21,7 @@ internal sealed class RuleHooks
     public RuleHooks()
     {
         RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
+        RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         BoardActions.RegisterStatusPlacement(this);
         continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);

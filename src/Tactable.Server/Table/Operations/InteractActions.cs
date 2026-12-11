@@ -794,7 +794,7 @@ internal sealed partial class BoardActions
 
         var id = RoomState.NewId();
         var seq = room.PendingBatch is null ? room.Seq + 1 : room.Seq;
-        board.Rolls.Add(new(id, seq, seat, "test", check.Attribute, figure.Id, null, null, dice,
+        board.RecordRoll(new(id, seq, seat, "test", check.Attribute, figure.Id, null, null, dice,
             new(0, 0, 0, 0, 0, 0, 0, []), null, true)
         {
             Target = candidate.Target,
@@ -802,9 +802,7 @@ internal sealed partial class BoardActions
             Seed = seedText,
             Test = new(candidate.Rule.Id, check.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses,
                 result.RetainedSuccesses, result.Passed) { Penalty = check.Penalty, AutomaticSuccesses = automatic }
-        });
-        if (board.Rolls.Count > RollLimit)
-            board.Rolls.RemoveAt(0);
+        }, context);
         var outcome = result.Passed ? "成功" : result.RetainedSuccesses > 0 ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";
         var adjustment = check.Penalty > 0 ? $"，本次扣 {check.Penalty} 点" : "";
         var successes = automatic is { } count ? $"自动取得 {count} 点" : $"掷出 {result.RolledSuccesses} 点";

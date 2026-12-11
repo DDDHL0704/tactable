@@ -138,6 +138,7 @@ internal sealed partial class EffectValidation
                     args.Target("attacker", scope.Target);
                     args.Target("target", optional: true);
                     args.String("weapon", optional: true);
+                    args.String("storeAs", optional: true);
                     break;
                 case "insertAction":
                     args.Target("target", scope.Target);
