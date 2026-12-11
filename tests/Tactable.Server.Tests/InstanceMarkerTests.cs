@@ -228,6 +228,8 @@ public sealed class InstanceMarkerTests
                 "[{\"type\":\"changeMarker\",\"markerId\":\"power.damage\",\"delta\":1,\"target\":{\"kind\":\"self\"}}]"),
             Effect("paid", "unit", "p1-unit-1", RuleTiming.AttackPowerMarker,
                 "[{\"type\":\"changeMarker\",\"markerId\":\"paid\",\"delta\":1,\"target\":{\"kind\":\"self\"}}]"),
+            Effect("remove-defense", "unit", "p1-unit-1", RuleTiming.AttackPowerMarker,
+                "[{\"type\":\"removeDie\",\"pool\":\"defense\",\"count\":1}]"),
             Effect("after", "unit", "p1-unit-1", RuleTiming.AttackAfter,
                 "[{\"type\":\"changeMarker\",\"markerId\":\"seen\",\"delta\":{\"ref\":\"attack.powerMarker.total\"},\"target\":{\"kind\":\"self\"}}]") with
             {
@@ -257,6 +259,7 @@ public sealed class InstanceMarkerTests
         var figure = paid.Figures.Single(item => item.Id == attacker);
         Assert.Equal(1, figure.Markers!.Single(marker => marker.Id == "paid").Count);
         Assert.Equal(1, figure.Markers!.Single(marker => marker.Id == "seen").Count);
+        Assert.DoesNotContain(paid.Rolls.Single().Dice, die => die.Pool == "defense");
     }
 
     private static Task<TableView> Resolve(TableSession player, TableView view, string option, CancellationToken token) =>
