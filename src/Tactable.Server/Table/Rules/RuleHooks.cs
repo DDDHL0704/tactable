@@ -41,6 +41,9 @@ internal sealed class RuleHooks
         items.Add(new(scope, order, effectId, run));
     }
 
+    internal void RegisterContinuation(string id, Action<RuleBatchContext, RuleTrigger> run) =>
+        continuations.Add(id, run);
+
     public void RegisterChoice(string handlerId, Action<RuleBatchContext, string, JsonElement?> resolve) =>
         choices.Add(handlerId, resolve);
 
