@@ -350,6 +350,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
+| `openDeploymentWindow` | `regionId?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
+| `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）。同伴部署在主人所在格，部署组记录主人棋子编号。主人单位效果可通过 `source.companion` 引用在场同伴 |
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |

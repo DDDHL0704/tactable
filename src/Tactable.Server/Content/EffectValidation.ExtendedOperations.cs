@@ -77,6 +77,19 @@ internal sealed partial class EffectValidation
                 args.String("groupRef");
                 args.String("regionId", optional: true);
                 break;
+            case "openDeploymentWindow":
+                args.String("regionId", optional: true);
+                args.Check("unitDefIds", value => ArrayOf(value,
+                    item => String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);
+                args.Check("excludeUnitDefIds", value => ArrayOf(value,
+                    item => String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);
+                args.Check("maxGroups", value => Integer(value, 1), optional: true);
+                break;
+            case "createDeploymentGroup":
+                args.Check("unitDefId", value => String(value) is { } id && units.Any(unit => unit.Id == id));
+                args.Check("owner", value => String(value) is "p1" or "p2");
+                args.String("label", optional: true);
+                break;
             case "deployCompanion":
                 args.Check("unitDefId", value => String(value) is { } unitId
                     && units.Any(unit => unit.Id == unitId && unit.Figures == 1));

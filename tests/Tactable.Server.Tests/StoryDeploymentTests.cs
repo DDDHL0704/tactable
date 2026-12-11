@@ -6,6 +6,49 @@ namespace Tactable.Server.Tests;
 public sealed class StoryDeploymentTests
 {
     [Fact]
+    public async Task EffectsCanCreateAndOpenARestrictedDeploymentWindow()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0],[1,0],[2,0],[3,0]],
+              "deployment":{"seat":"p1","active":true}}]
+            """);
+        script["setup"]!["actions"] = JsonNode.Parse(
+            """[{"type":"tracker.set","id":"threat","value":10}]""");
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-deployment","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script",
+              "timing":["mission.start"],"operations":[
+                {"type":"createDeploymentGroup","unitDefId":"p1-unit-2","owner":"p1","label":"临时支援"},
+                {"type":"openDeploymentWindow","regionId":"depot","unitDefIds":["p1-unit-2"],"maxGroups":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var waiting = await officer.Join(room, "守卫", "p1", token);
+
+        var group = Assert.Single(waiting.Groups, item => item.Owner == "p1" && item.UnitDefId == "p1-unit-2");
+        var deploy = Assert.Single(waiting.Action.Available, option => option.Type == "status.deploy");
+        Assert.Equal(new[] { group.Id }, deploy.TargetIds);
+        Assert.DoesNotContain(waiting.Action.Available, option => option.Type == "status.deploy" &&
+            option.TargetIds!.Any(id => waiting.Groups.Any(item => item.Id == id && item.UnitDefId == "p1-unit-1")));
+
+        var cells = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 } };
+        var deployed = await officer.Apply(new { type = "status.deploy", groupId = group.Id, cells }, token);
+        Assert.Equal(cells.Select(cell => ((int?)cell.x, (int?)cell.y)),
+            deployed.Figures.Where(figure => figure.GroupId == group.Id).Select(figure => (figure.X, figure.Y)));
+        Assert.Contains(deployed.Action.Available, option => option.Type == "status.deployDone");
+    }
+
+    [Fact]
     public async Task OpeningWindowDeploysAtSpecifiedCellsAndCanBeSkippedAfterUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

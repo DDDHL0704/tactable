@@ -78,16 +78,20 @@ internal sealed partial class StoryEngine
         return new("heroCards.release", $"取回{zone.Name}的暂扣卡牌");
     }
 
-    private StoryLog OpenDeploymentWindow(StoryAction action)
+    private StoryLog OpenDeploymentWindow(StoryAction action) =>
+        OpenDeploymentWindow(action.RegionId, action.UnitDefIds, action.ExcludeUnitDefIds, action.MaxGroups);
+
+    public StoryLog OpenDeploymentWindow(string? regionId, string[]? unitDefIds, string[]? excludeUnitDefIds,
+        int? maxGroups)
     {
         if (state.DeploymentWindowOpen)
             return new("deploy.openWindow", "剧本部署窗口已打开");
 
-        if (action.RegionId is { } id && !Regions.Any(region => region.Id == id
+        if (regionId is { } id && !Regions.Any(region => region.Id == id
                 && region.Deployment?.Seat == "p1" && state.ActiveRegions.Contains(id)))
             throw new OperationError("当前地图没有启用该部署区");
 
-        state.DeploymentWindow = new(action.RegionId, action.UnitDefIds, action.ExcludeUnitDefIds, action.MaxGroups);
+        state.DeploymentWindow = new(regionId, unitDefIds, excludeUnitDefIds, maxGroups);
         state.DeploymentWindowOpen = true;
         return new("deploy.openWindow", "指挥官方可以花费威胁部署");
     }
