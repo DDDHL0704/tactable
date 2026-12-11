@@ -14,6 +14,27 @@ public sealed class EffectRuntimeTests
     private const string Enemy = "p2-unit-1";
 
     [Fact]
+    public async Task AttackWindowExposesActualRollValuesToFollowupEffects()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        room.Board.Rolls.Add(new RollView("attack-1", 1, "p1", "attack", "演习攻击", null, null,
+            null, [], new(0, 0, 0, 0, 0, 0, 0, []),
+            new(4, 3, 5, 2, 1, 0, 2, 3, true), true));
+        var context = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("values"));
+        var window = EffectRuntime.ReadWindow(context,
+            new RuleTrigger(RuleTiming.AttackAfter, "attack-1", JsonSerializer.SerializeToElement(
+                new EffectWindow(AttackId: "attack-1"), Database.Json)));
+
+        Assert.Equal(4, window.Values!["attack.damage"].GetInt32());
+        Assert.Equal(3, window.Values["attack.netDamage"].GetInt32());
+        Assert.Equal(2, window.Values["attack.netSurge"].GetInt32());
+        Assert.True(window.Values["attack.hit"].GetBoolean());
+    }
+
+    [Fact]
     public async Task CompletedActionsAreRecordedWithTheirActivationAndTarget()
     {
         await using var app = new TactableApp();
