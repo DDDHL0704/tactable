@@ -978,6 +978,8 @@ type StoryResultDef = {
 
 一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
+剧本 `deploy` 可用 `origin: {kind: "activeDeployment"}` 和 `nearest: true`。服务器从该座位当前启用的部署区和有效部署标记取起点。每组先选一个起点，整组依次围绕同一个起点找最近的合法落点。起点多于一个时沿用 `story.placeCell`，省略待选的 `placement` 字段。剧本 `deploy` 的距离取棋子底座任一占格到起点的最短距离。区域仍按锚格筛选。
+
 窗口的 `regionId` 指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署扣一个名额。达到上限后仍由 p1 确认关闭。窗口内只开放部署。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。
 
 依赖部署完成的剧情可监听 `deploy.windowClosed`。关闭窗口产生的剧情动作和待选与关闭共用同一批次，在首轮开始或轮末换轮前完成。
