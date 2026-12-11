@@ -121,8 +121,18 @@ internal sealed partial class EffectValidation
                     break;
                 case "move":
                     args.Target("target", scope.Target);
-                    args.Check("destination", value => Text(String(value)) || Cell(value) || ArrayOf(value, Cell, 256));
+                    if (args["destination"] is { ValueKind: JsonValueKind.Object } destination &&
+                        destination.TryGetProperty("kind", out _))
+                    {
+                        args.Target("destination");
+                        Require(ReadObject<TargetSpec>(destination, args.Label + "的 destination").ObjectKind == "space",
+                            args.Label + "的 destination 必须筛选格子");
+                    }
+                    else
+                        args.Check("destination", value => Text(String(value)) || Cell(value)
+                            || ArrayOf(value, Cell, 256) && value.GetArrayLength() > 0);
                     args.Value("points", 0, optional: true);
+                    args.Check("mode", value => String(value) is "voluntary" or "push", optional: true);
                     break;
                 case "place":
                     args.Target("target", scope.Target);

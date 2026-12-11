@@ -188,6 +188,26 @@ public sealed class MovementEngineTests
     }
 
     [Fact]
+    public void PushingCountsSpacesAndPreservesPathAndFootprintRules()
+    {
+        var engine = Engine([".~..", "...."], [new(0, 0), new(0, 1)],
+            [new("v:3,1", "impassable")], [new("守卫", "p2", [new(1, 1)])]);
+        Cell first = new(1, 0);
+        Cell end = new(2, 0);
+        Cell blocked = new(3, 0);
+
+        Assert.Single(engine.Reach(2));
+        var reach = engine.Reach(3, countSpaces: true);
+        Assert.Contains(reach, entry => entry.Cell == first && entry.Cost == 1 && !entry.CanEnd);
+        Assert.Contains(reach, entry => entry.Cell == end && entry.Cost == 2 && entry.CanEnd);
+        Assert.DoesNotContain(reach, entry => entry.Cell == blocked);
+        Assert.Equal(new MovementPathValidation(2, null), engine.ValidatePath([first, end], 2, countSpaces: true));
+        Assert.False(engine.ValidatePath([first], 2, countSpaces: true).IsLegal);
+        Assert.False(engine.ValidatePath([first, end, blocked], 3, countSpaces: true).IsLegal);
+        Assert.False(engine.ValidatePath([new(1, 1)], 1, countSpaces: true).IsLegal);
+    }
+
+    [Fact]
     public void PlacementChecksTerrainFootprintAndOccupancyWithoutRequiringAPath()
     {
         var engine = Engine(["..x", ".~."], [new(0, 0)], figures: [new("友军", "p1", [new(1, 0)])]);
