@@ -32,6 +32,15 @@ internal sealed partial class EffectValidation
                         && OnlyAt(scope.Timing, RuleTiming.GroupAttached)),
                     $"{args.Label}的 duration 可填攻击、激活、轮次、任务，或在附上时填 attachment");
                 break;
+            case "ignoreMovementCost":
+                args.Check("cost", value => String(value) is "difficultTerrain" or "hostileFigure");
+                args.Target("target", scope.Target);
+                var movementDuration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
+                Require(movementDuration.Amount is null && (movementDuration.Type is "attack" or "activation" or "round" or "task"
+                    || movementDuration.Type == "attachment" && scope.GroupAttachment == "attached"
+                        && OnlyAt(scope.Timing, RuleTiming.GroupAttached)),
+                    $"{args.Label}的 duration 可填攻击、激活、轮次、任务，或在附上时填 attachment");
+                break;
             case "setActivationLimits":
             case "incapacitate":
                 args.Target("target", scope.Target);

@@ -329,6 +329,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `type` | 参数 |
 |---|---|
 | `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力）、有符号 `delta`、`target`、`duration: {type}`（附属牌在 `group.attached` 可填 `attachment`） |
+| `ignoreMovementCost` | `cost`（`difficultTerrain` 或 `hostileFigure`）、`target`、`duration: {type}`。在有效期内，目标棋子忽略进入困难地形的额外移动点，或忽略进入敌方占格的额外移动点 |
 | `setActivationLimits`、`incapacitate` | `target`、`actions?`（1 或 2）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |

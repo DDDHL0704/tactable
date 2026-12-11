@@ -489,6 +489,8 @@ internal static class ActionEngine
             figures.Single(item => item.Id == figure.Id), figures,
             new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute",
                 settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
-            ignoreEdge: TableGeometry.TraversalOverride(board, figure), pushableIds: pushableIds);
+            difficultTerrainCost: EffectRuntime.HasModifier(board, figure.Id, "ignoreMovementCost:difficultTerrain") ? 1 : 2,
+            ignoreEdge: TableGeometry.TraversalOverride(board, figure), pushableIds: pushableIds,
+            ignoreHostileMovementCost: EffectRuntime.HasModifier(board, figure.Id, "ignoreMovementCost:hostileFigure"));
     }
 }
