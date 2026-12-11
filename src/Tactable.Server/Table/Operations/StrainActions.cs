@@ -38,6 +38,7 @@ internal sealed partial class BoardActions
         var figure = ActiveRuleFigure("须在本方棋子的激活中花 1 个行动弃置状态");
         var conditionId = input.Text("conditionId");
         FigureConditionHooks.Discard(board, room.Package, figure, conditionId);
+        FigureConditionHooks.NotifyConditionChange(rules, figure, conditionId, applied: false);
         CardAudience = FigureDamage.Audience(board, figure.Id);
         return $"{GroupDisplay.Figure(board, figure)} 弃置{FigureConditionHooks.ConditionName(room.Package, conditionId)}";
     }

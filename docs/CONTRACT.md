@@ -193,7 +193,8 @@ type EffectDef = {
     "attack.targetCheck" | "attack.beforeDeclare" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
-    "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw")[];
+    "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" |
+    "figure.leaveSpace" | "figure.enterSpace" | "condition.applied" | "condition.discarded")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
@@ -238,6 +239,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `attack.beforeDeclare` 在确认攻击声明前。 `attack.dicePool` 在掷攻击和防御骰前。 `attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。每项涌动能力用独立效果编号和 `cost.type: "surge"`，同次攻击默认每项只能选一次。花费属于同一次选择，结算时不再扣一次。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
+- `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.costKind` 和 `deploy.baseCost`。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost`，费用最低为零。待选、摆放和扣款共用同一批次。

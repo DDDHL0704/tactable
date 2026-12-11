@@ -34,13 +34,18 @@ internal static class RuleTiming
     public const string GroupAttached = "group.attached";
     public const string DeployWindowClosed = "deploy.windowClosed";
     public const string CardDraw = "card.draw";
+    public const string FigureLeaveSpace = "figure.leaveSpace";
+    public const string FigureEnterSpace = "figure.enterSpace";
+    public const string ConditionApplied = "condition.applied";
+    public const string ConditionDiscarded = "condition.discarded";
 
     private static readonly HashSet<string> Names = [
         RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackBeforeDeclare, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve,
         DefenseResolve, FigureBeforeDefeat, InteractAfter, RestAfter, MissionStart, MissionEvent, EffectActivate,
-        DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw];
+        DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw,
+        FigureLeaveSpace, FigureEnterSpace, ConditionApplied, ConditionDiscarded];
 
     public static bool IsKnown(string timing) => Names.Contains(timing);
 }

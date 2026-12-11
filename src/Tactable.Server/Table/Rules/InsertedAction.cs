@@ -58,6 +58,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             ?? throw new OperationError("插入行动的目标格不可达");
         var board = rules.Board;
         board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure with { X = move.Cell.X, Y = move.Cell.Y };
+        FigureConditionHooks.NotifyMovementPath(rules, figure, new(figure.X!.Value, figure.Y!.Value), move.Path);
         rules.RegionMovement = new(board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), move.Path.ToArray());
         var audience = StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : figure.Owner;
         rules.Log(HandlerId, $"移动 {GroupDisplay.Figure(board, figure)} 到 {CellLabel.For(move.Cell.X, move.Cell.Y)}", audience);
