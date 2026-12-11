@@ -28,7 +28,7 @@ internal sealed partial class BoardActions
     private const string ClaimSupply = "token.claimSupply";
     private const string OpenDoor = "door.open";
 
-    private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId);
+    private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId, string? Operation = null);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label);
 
     private RuleBatchContext InteractionBatch => rules ?? throw new OperationError("当前操作没有规则批次");
@@ -70,6 +70,12 @@ internal sealed partial class BoardActions
         return StartInteraction(figure, targets, requested);
     }
 
+    // 场景有不同费用时，先选规则再付费。沿用旧场景在发出待选前扣行动的顺序。
+    internal bool PaysInteractionOnSelection(string? operation) =>
+        operation is "interact" or "token.interact" or "token.claimSupply" or "token.pickup"
+        && MissionInteractions.HasMovementCosts(room, board)
+        && (operation == "interact" || HasMissionTokenInteraction(input.Text("tokenId")));
+
     internal bool HasMissionTokenInteraction(string tokenId) =>
         MissionInteractions.For(room, board, "token", MissionInteractions.TokenRef(board, tokenId), tokenId).Any();
 
@@ -86,7 +92,19 @@ internal sealed partial class BoardActions
         if (candidates.Length == 0)
             throw new OperationError(targetCount == 1 ? "目标不在互动范围内或当前不能互动" : "附近没有可互动的目标");
 
-        var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, candidate.Target, candidate.Rule.Id)).ToArray();
+        var operation = input.OptionalText("type");
+        var payOnSelection = PaysInteractionOnSelection(operation);
+        if (payOnSelection)
+        {
+            ActionEngine.RequireFigure(board, seat, figure.Id);
+            var affordable = candidates.Where(candidate => InteractionCostReason(figure, candidate.Rule) is null).ToArray();
+            if (affordable.Length == 0)
+                throw new OperationError(InteractionCostReason(figure, candidates[0].Rule)!);
+            candidates = affordable;
+        }
+
+        var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, candidate.Target,
+            candidate.Rule.Id, payOnSelection ? operation : null)).ToArray();
         if (choices.Length == 1)
         {
             ResolveInteraction(choices[0]);
@@ -102,7 +120,17 @@ internal sealed partial class BoardActions
 
     internal string[] InteractionTargetIds(FigureView figure) =>
         InteractionOptions(figure, InteractionTargets(), strict: false)
+            .Where(candidate => InteractionCostReason(figure, candidate.Rule) is null)
             .Select(candidate => candidate.Target.Id).Distinct().ToArray();
+
+    internal bool HasFreeInteraction(FigureView figure) =>
+        InteractionOptions(figure, InteractionTargets(), strict: false)
+            .Any(candidate => candidate.Rule.MovementPointCost == 0);
+
+    private string? InteractionCostReason(FigureView figure, InteractionRule rule) =>
+        rule.MovementPointCost is { } points
+            ? points > board.ActionState.MovementPoints ? "没有足够的移动点进行互动" : null
+            : board.Activation is { } active ? ActionEngine.ActionReason(room, board, active, figure, "interact") : null;
 
     private IEnumerable<InteractionCandidate> InteractionOptions(FigureView figure, AttackTarget[] targets, bool strict)
     {
@@ -213,9 +241,10 @@ internal sealed partial class BoardActions
             if (!MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition))
                 continue;
             var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
+            var rule = new InteractionRule(ruleId, position.Kind, result, MovementPointCost: definition.MovementPointCost);
             if (definition.Check is not { } check)
             {
-                choices.Add((new(ruleId, position.Kind, result), label));
+                choices.Add((rule, label));
                 continue;
             }
             if (check.OncePassed && board.Interaction.PassedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
@@ -237,7 +266,7 @@ internal sealed partial class BoardActions
                 if (token.DefId is { } defId && cases.TryGetValue(defId, out var test)
                     && FigureRules.CanTestAttribute(face, test.Attribute)
                     && (canSeeFace || cases.Values.All(item => FigureRules.CanTestAttribute(face, item.Attribute))))
-                    choices.Add((new(ruleId, position.Kind, result, Check: Test(test.Attribute, test.RequiredSuccesses)), label));
+                    choices.Add((rule with { Check = Test(test.Attribute, test.RequiredSuccesses) }, label));
                 continue;
             }
             var delta = MissionValues.Amount(check.RequiredSuccessesDelta,
@@ -245,8 +274,8 @@ internal sealed partial class BoardActions
             var required = (int)Math.Clamp(check.RequiredSuccesses + delta, 1, int.MaxValue);
             foreach (var attribute in check.Attributes!.Where(attribute => FigureRules.CanTestAttribute(face, attribute)))
             {
-                choices.Add((new($"{ruleId}:{attribute}", position.Kind, result,
-                    Check: Test(attribute, required), ProgressId: ruleId), $"{label}（{attribute}检定）"));
+                choices.Add((rule with { Id = $"{ruleId}:{attribute}", Check = Test(attribute, required), ProgressId = ruleId },
+                    $"{label}（{attribute}检定）"));
             }
         }
         if (strict && choices.Count == 0)
@@ -329,9 +358,29 @@ internal sealed partial class BoardActions
         var candidate = InteractionOptions(geometry, figure, selected.Target, strict: true)
             .SingleOrDefault(item => item.Rule.Id == selected.RuleId)
             ?? throw new OperationError("这个互动选项已不可用");
+        ActivationView? action = null;
+        if (selected.Operation is not null)
+        {
+            ActionEngine.RequireFigure(board, seat, figure.Id);
+            if (InteractionCostReason(figure, candidate.Rule) is { } reason)
+                throw new OperationError(reason);
+            if (candidate.Rule.MovementPointCost is { } points)
+                board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - points };
+            else
+                action = board.Activation;
+        }
+
+        ApplyInteraction(context, figure, selected, candidate);
+        if (action is not null)
+            ActionEngine.CompleteAction(context, selected.Operation!, default, action);
+    }
+
+    private void ApplyInteraction(RuleBatchContext context, FigureView figure, InteractionSelection selected, InteractionCandidate candidate)
+    {
+        var rule = candidate.Rule;
         var audience = selected.Target.Kind == "token" ? TokenInteractionAudience(selected.Target.Id) : null;
 
-        if (candidate.Rule.Check is { } check)
+        if (rule.Check is { } check)
         {
             if (check.Reveal is "before" or "beforePublic")
             {

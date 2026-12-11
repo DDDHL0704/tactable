@@ -36,7 +36,7 @@ internal static class ActionEngine
         };
     }
 
-    public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input)
+    public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input, bool payOnSelection)
     {
         if (rules.Board.Story?.DeploymentWindowOpen == true
             && !(rules.Seat == "p1" && (operation is "status.deploy" or "status.deployDone" or "plan.apply"
@@ -48,7 +48,7 @@ internal static class ActionEngine
             return null;
 
         // 旧桌面在没有激活时仍可手动掷攻击骰或处理剧情标记。
-        if (rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.claimSupply")
+        if (!payOnSelection && rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.claimSupply")
         {
             if (operation == "attack.roll" && rules.Board.Figures.Find(figure =>
                     figure.Id == input.OptionalText("attackerFigureId")) is { } attacker
@@ -60,6 +60,8 @@ internal static class ActionEngine
         var figureKey = kind == "attack" ? "attackerFigureId" : "figureId";
         var figure = RequireFigure(rules.Board, rules.Seat, input.OptionalText(figureKey));
         var active = rules.Board.Activation!;
+        if (payOnSelection)
+            return null;
         if (ActionReason(rules.Room, rules.Board, active, figure, kind) is { } reason)
             throw new OperationError(reason);
         var blockedReason = kind switch
@@ -175,7 +177,8 @@ internal static class ActionEngine
             }
 
             if (board.Activation is { ActionsLeft: 0 } spent && board.ActionState.ActionsSpent
-                && board.ActionState.MovementPoints == 0)
+                && board.ActionState.MovementPoints == 0
+                && !CanUseFreeInteraction(rules.Room, board, spent.Seat))
             {
                 EndActivation(rules, spent);
                 previous = null;
@@ -308,6 +311,10 @@ internal static class ActionEngine
         rules.Board.ActionState = new();
         return ModePreset.EndSkirmishRound(rules.Board, rules.Room.Seats);
     }
+
+    private static bool CanUseFreeInteraction(RoomState room, BoardState board, string seat) =>
+        MissionInteractions.HasFreeInteractions(room, board) && CurrentFigure(board) is { } figure
+        && new BoardActions(room, board, seat, default).HasFreeInteraction(figure);
 
     public static FigureView RequireFigure(BoardState board, string seat, string? figureId = null)
     {

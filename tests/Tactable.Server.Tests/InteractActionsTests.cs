@@ -893,6 +893,77 @@ public sealed class InteractActionsTests
         Assert.Equal("notice", Assert.Single(room.Board.Story.Events).Id);
     }
 
+    [Theory]
+    [InlineData("0", 1, 2)]
+    [InlineData("1", 2, 0)]
+    public void MixedInteractionCostsChargeOnlyTheSelectedOptionAfterRestore(string choice, int actionsLeft, int pointsLeft)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("collect", new("token", "controls"), null, null, null) { MovementPointCost = 2 });
+        var board = room.Board;
+        var actor = board.Figures[0];
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        board.ActionState = new() { BaseActions = 2, MovementPoints = 2 };
+        var batch = new RuleBatch("互动批次");
+        var request = new { type = "interact", figureId = actor.Id };
+        Apply(room, request.type, request, batch);
+        var pending = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal(2, pending.Options.Length);
+        Assert.Equal(2, board.Activation.ActionsLeft);
+        Assert.Equal(2, board.ActionState.MovementPoints);
+
+        room = Restore(room);
+        Context(room, Restore(batch)).Resolve(choice);
+        Assert.Equal(actionsLeft, room.Board.Activation!.ActionsLeft);
+        Assert.Equal(pointsLeft, room.Board.ActionState.MovementPoints);
+        Assert.Equal(2 - actionsLeft, room.Board.ActionState.ActionsByKind.GetValueOrDefault("interact"));
+        Assert.Equal(choice == "0", room.Board.Map.Edges[0].Open);
+    }
+
+    [Fact]
+    public void LegacyPickupRequiresMovementPointsAndAllowsAFreeInteractionAfterTheyRunOut()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("collect", new("token", "controls"), null, null, null) { MovementPointCost = 2 });
+        var scene = Assert.Single(room.Package.Scenarios);
+        var freeRule = new StoryInteraction("unlock", new("door", "v:1,0"), null, null, null) { MovementPointCost = 0 };
+        var script = scene.Script! with { Interactions = [.. scene.Script!.Interactions!, freeRule] };
+        room = room with
+        {
+            Package = room.Package with
+            {
+                Scenarios = [scene with { Script = script }],
+                Tokens = [room.Package.Tokens[0] with { Kind = "objective" }]
+            }
+        };
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var marker = Assert.Single(board.Tokens);
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 0, []);
+        board.ActionState = new() { BaseActions = 2, ActionsSpent = true, MovementPoints = 1 };
+        var pickup = new { type = "token.pickup", figureId = actor.Id, tokenId = marker.Id };
+        var option = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
+        Assert.Equal("v:1,0", Assert.Single(option.TargetIds!));
+        Assert.Equal("没有足够的移动点进行互动",
+            Assert.Throws<OperationError>(() => Apply(room, pickup.type, pickup)).Message);
+        Assert.Equal(1, board.ActionState.MovementPoints);
+        Assert.Empty(board.Interaction.Carriers);
+
+        board.ActionState = board.ActionState with { MovementPoints = 2 };
+        var pickupContext = Apply(room, pickup.type, pickup);
+        ActionEngine.Drain(pickupContext, () => false, pickup.type);
+        Assert.Equal(actor.Id, board.Interaction.Carriers[marker.Id]);
+        Assert.Equal(0, board.ActionState.MovementPoints);
+        Assert.Equal(0, board.Activation!.ActionsLeft);
+        Assert.Empty(board.ActionState.ActionsByKind);
+
+        var interaction = new { type = "interact", figureId = actor.Id };
+        var freeContext = Apply(room, interaction.type, interaction);
+        ActionEngine.Drain(freeContext, () => false, interaction.type);
+        Assert.True(board.Map.Edges[0].Open);
+        Assert.Null(board.Activation);
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with

@@ -87,9 +87,11 @@ internal sealed partial class RoomService
                 {
                     var batch = new RuleBatch(batchId);
                     var rules = CreateRules(room, board, seat, room.Seq + 1, batch);
-                    var action = ActionEngine.BeginAction(rules, type, input);
+                    var payOnSelection = new BoardActions(room, board, seat, input, rules).PaysInteractionOnSelection(type);
+                    var action = ActionEngine.BeginAction(rules, type, input, payOnSelection);
                     (text, audience) = ApplyOperation(rules, client, type, input);
-                    EffectRuntime.AfterOperation(rules, type, input, action);
+                    if (!payOnSelection)
+                        EffectRuntime.AfterOperation(rules, type, input, action);
                     ActionEngine.CompleteAction(rules, type, input, action);
                     ActionEngine.Drain(rules, () => batch.Choice is not null, type);
                     EffectRuntime.Expire(room, board);
