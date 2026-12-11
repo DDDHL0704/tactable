@@ -6,7 +6,7 @@ import { FixtureTable } from "./table/FixtureTable";
 import { LiveTable } from "./table/LiveTable";
 import { Lobby } from "./ui/Lobby";
 
-// 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/campaign/<id> 战役存档，#/fixture 本地样例（#/fixture/p2 从英雄方看，#/fixture/campaign 战役版），#/fixture/story 战役剧本样例。
+// 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/campaign/<id> 战役存档，#/fixture 本地样例（#/fixture/p2 从英雄方看，#/fixture/campaign 战役版，#/fixture/inserted 插入行动），#/fixture/story 战役剧本样例。
 // #/campaign/<id>/join 是入席邀请：打开的人点“加入战役”就绑定存档里空着的座位（第一关前就要对方入席时用）。
 type Route =
   | { page: "lobby" }
@@ -23,7 +23,7 @@ function parse(hash: string): Route {
   if (content) return { page: "content", packageId: decodeURIComponent(content[1]) };
   const campaign = /^#\/campaign\/([^/]+)(\/join)?$/.exec(hash);
   if (campaign) return { page: "campaign", campaignId: decodeURIComponent(campaign[1]), invite: Boolean(campaign[2]) };
-  if (/^#\/fixture(\/campaign)?(\/p2)?$/.test(hash)) return { page: "fixture" };
+  if (/^#\/fixture(\/campaign|\/inserted)?(\/p2)?$/.test(hash)) return { page: "fixture" };
   if (hash.startsWith("#/fixture/story")) return { page: "story-fixture" };
   return { page: "lobby" };
 }
