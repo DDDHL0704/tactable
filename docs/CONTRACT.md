@@ -1295,6 +1295,8 @@ type OwnedCard = {
 
 整备牌效果沿用同一接口。本席的 `story.choice.kind` 为 `campaign.preparation`，按服务器给的 `options` 提交。可选效果支持本轮跳过。选中效果后可以按候选取消，抽牌前效果须处理才能继续。此时本席收到 `preparation.choiceRequired: true`，买卖、撤销和完成整备会返回 409。选择和候选随存档恢复。英雄方有尚可使用的物品折扣时，收到 `preparation.firstShopDiscount`。
 
+议程排序待选只向指挥官方提供 `story.choice.agendaReturnOrder`，格式为 `{cardDefId, label}[]`。数组按放回后的牌堆顺序排列，第一项在最上面。首次待选为空数组。`options` 列出剩余可选牌及完成选项。此字段只在排序期间出现。
+
 出售依据《规则参考手册》第 21–22 页。牌的去向按该手册第 2 页的规则优先顺序采用第 21 页的做法。待售候选随整备状态保存在存档中。手动加入的牌按存档状态在下次开任务时摆放。桌面 `undo` 撤桌面操作，整备交易用上表接口撤销。
 
 #### 公开范围与自动摆卡
