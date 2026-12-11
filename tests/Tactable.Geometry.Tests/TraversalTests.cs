@@ -24,6 +24,21 @@ public class TraversalTests
         Assert.Equal(pass, board.Measure(B, A).Los);
     }
 
+    [Fact]
+    public void ImpassableEdgesOnlyBlockMovementIncludingDiagonalRoutes()
+    {
+        var board = Parse("A.\n.B", [new("v:1,0", "impassable"), new("h:0,1", "impassable")]);
+
+        Assert.Single(board.Reach("A", 4));
+        Assert.Contains(new Cell(1, 0), board.StepNeighbors(new(0, 0), id => id == "v:1,0"));
+        Assert.Equal(1, board.Distance(A, At(1, 0)));
+        var measured = board.Measure(A, B);
+        Assert.Equal(1, measured.Distance);
+        Assert.True(measured.Adjacent);
+        Assert.True(measured.Los);
+        Assert.True(board.Measure(B, A).Los);
+    }
+
     [Theory]
     [InlineData('.', true, 2, true)]
     [InlineData('~', true, 2, true)]

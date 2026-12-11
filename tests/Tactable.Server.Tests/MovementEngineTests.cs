@@ -57,12 +57,22 @@ public sealed class MovementEngineTests
     [InlineData("door", false, false)]
     [InlineData("wall", true, false)]
     [InlineData("blocking", false, false)]
+    [InlineData("impassable", false, false)]
     public void UsesCurrentEdgeState(string kind, bool open, bool allowed)
     {
         var engine = Engine([".."], [new(0, 0)], [new("v:1,0", kind, open)]);
         Cell destination = new(1, 0);
         Assert.Equal(allowed, engine.Reach(1).Any(entry => entry.Cell == destination));
         Assert.Equal(allowed, engine.ValidatePath([destination], 1).IsLegal);
+    }
+
+    [Fact]
+    public void PushLooksForSpaceOnTheReachableSideOfAnImpassableEdge()
+    {
+        var engine = Engine(["...."], [new(2, 0)], [new("v:3,0", "impassable")],
+            [new("运输车", "p1", [new(1, 0), new(2, 0)])]);
+
+        Assert.Equal(new Cell(0, 0), Assert.Single(engine.ClosestPushCells()));
     }
 
     [Fact]

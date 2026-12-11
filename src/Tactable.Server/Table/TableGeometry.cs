@@ -26,7 +26,7 @@ internal static partial class TableGeometry
             ? map.Terrain.Select(row => new string(row.Select(cell => cell == '_' ? '_' : '.').ToArray())).ToArray()
             : Terrain(board, package, actor, ignoredTokenId: ignoredTokenId, ignoredTargetTokenId: ignoredTargetTokenId);
         return new(map.Width, map.Height, terrain,
-            map.Edges.Where(edge => (!ignoreTerrain || edge.Kind != "blocking")
+            map.Edges.Where(edge => (!ignoreTerrain || edge.Kind is not ("blocking" or "impassable"))
                     && ignoresEdge?.Invoke(edge.Id, footprint) != true)
                 .Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), figures,
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
