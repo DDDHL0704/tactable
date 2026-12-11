@@ -291,8 +291,10 @@ internal static class StoryValidation
         public void ValidateRewards(Reward[]? rewards) =>
             Require((rewards ?? []).All(reward => reward is not null && IsSeat(reward.Seat)
                 && !string.IsNullOrWhiteSpace(reward.Name)
-                && reward.Kind is "value" or "item" or "note"
+                && reward.Kind is "value" or "item" or "note" or "agendaDraw"
                 && (reward.Kind == "note" || reward.Amount is not null)
+                && (reward.Kind != "agendaDraw" || reward.Seat == "p1" && reward.Amount > 0
+                    && reward.Unit is null or "fixed" && reward.CardDefId is null)
                 && (reward.CardDefId is null || cards.Contains(reward.CardDefId))
                 && (reward.Resource is null || reward.Kind == "value" && (reward.Resource, reward.Seat) is
                     ("xp", _) or ("credits", "p2") or ("influence", "p1"))

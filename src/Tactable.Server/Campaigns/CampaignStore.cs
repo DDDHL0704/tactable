@@ -387,7 +387,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             {
                 Preparation = preparation with
                 {
-                    LastThreatLevel = room.Board.Trackers.Single(tracker => tracker.Id == "threat-level").Value
+                    LastThreatLevel = room.Board.Trackers.Single(tracker => tracker.Id == "threat-level").Value,
+                    PendingAgendaDraws = preparation.PendingAgendaDraws + resolution.RewardPreview.AgendaDraws
                 }
             };
         }
