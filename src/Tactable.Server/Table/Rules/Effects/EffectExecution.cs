@@ -118,10 +118,22 @@ internal static partial class EffectRuntime
     internal static void Run(RuleBatchContext rules, QueuedRuleHook hook)
     {
         // 入队后可能先执行弃牌或移除棋子的效果。
-        var source = Discover(rules, hook.Trigger).FirstOrDefault(item => item.Id == hook.EffectId);
+        var attackWindow = hook.Trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
+            || hook.Trigger.Timing == RuleTiming.DefenseResolve;
+        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow)
+            .FirstOrDefault(item => item.Id == hook.EffectId);
         if (source is null)
             return;
-        var state = new EffectContinuation(source, hook.Trigger, ReadWindow(rules, hook.Trigger));
+        var window = ReadWindow(rules, hook.Trigger);
+        var trigger = hook.Trigger;
+        if (source.Definition.Mode == "activated" && attackWindow
+            && source.Definition.Cost?.Type != "surge"
+            && !OffersOnDeclaration(source.Definition, hook.Trigger.Timing))
+        {
+            window = window with { EffectId = source.Id };
+            trigger = trigger with { Data = JsonSerializer.SerializeToElement(window, Database.Json) };
+        }
+        var state = new EffectContinuation(source, trigger, window);
         var execution = new EffectExecution(rules, state);
         var effect = source.Definition;
         var audience = EventAudience(state.Window);
@@ -149,6 +161,17 @@ internal static partial class EffectRuntime
         }, null)));
         state.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation,
             hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat ? Text(state.Window.Values!.GetValueOrDefault("defeat.figure")) : null)));
+        if (effect.Mode == "activated" && attackWindow && effect.Cost?.Type != "surge"
+            && !OffersOnDeclaration(effect, hook.Trigger.Timing))
+        {
+            if (!execution.CanPayPreviewCosts())
+                return;
+            state.Awaiting = "$response";
+            rules.Ask(source.Seat, "effect", effect.Hint?.TextZh ?? effect.Hint?.Text ?? source.Label,
+                [new("activate", "发动"), new(Skip, "跳过")], ChoiceHandlerId,
+                JsonSerializer.SerializeToElement(state, Database.Json));
+            return;
+        }
         execution.Continue();
     }
 
@@ -160,6 +183,14 @@ internal static partial class EffectRuntime
     internal static void Resume(RuleBatchContext rules, string option, JsonElement? data)
     {
         var state = data?.Deserialize<EffectContinuation>(Database.Json) ?? throw new OperationError("找不到待续跑的内容效果");
+        if (state.Awaiting == "$response")
+        {
+            state.Awaiting = null;
+            if (option == Skip)
+                return;
+            new EffectExecution(rules, state).Continue();
+            return;
+        }
         state.Selections[state.Awaiting!] = option;
         state.Awaiting = null;
         new EffectExecution(rules, state).Continue();

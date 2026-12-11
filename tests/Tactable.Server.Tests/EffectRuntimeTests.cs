@@ -1290,6 +1290,40 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("activate", 1)]
+    [InlineData("@skip", 0)]
+    public async Task ActiveUnitEffectOffersAnAttackResponseToItsOwner(string response, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var effect = Effect("defender-response", "unit", Enemy, RuleTiming.AttackAfter,
+            """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""") with
+        {
+            Mode = "activated",
+            Hint = new("响应攻击")
+        };
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 0));
+        room.Board.Figures.AddRange([
+            NoticeFigure("attacker", "attackers", "p1", Unit, 1, 1),
+            NoticeFigure("defender", "defenders", "p2", Enemy, 2, 1)
+        ]);
+        var batch = new RuleBatch("attack");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new(Seat: "p1", FigureId: "attacker", AttackId: "attack",
+            Values: EffectRuntime.Fields(("attack.target", "defender"), ("attack.targetKind", "figure"))));
+        rules.Drain();
+
+        Assert.Equal("p2", batch.Choice?.Seat);
+        Assert.Contains(batch.Choice!.Options, option => option.Id == "activate");
+        rules.Resolve(response);
+
+        Assert.Equal(expected, room.Board.Trackers.Single(item => item.Id == "vp-p2").Value);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ADrawnCardCanReturnItselfAndDrawAgainInTheSameBatch(bool hasReplacement)
