@@ -108,7 +108,9 @@ internal sealed partial class BoardActions
 
     private static (RollDie Die, int Index)[] RerollCandidates(RollView roll, string pool, string? selector) =>
         roll.Dice.Select((die, index) => (Die: die, Index: index))
-            .Where(item => item.Die.Pool == pool && !item.Die.Rerolled
+            .Where(item => (pool == "attackOrDefense"
+                    ? item.Die.Pool is "attack" or "defense"
+                    : item.Die.Pool == pool) && !item.Die.Rerolled
                 && (selector is null || item.Die.DieId == selector)).ToArray();
 
     private bool PauseForAttackRerolls(RuleBatchContext rules, string timing, bool withinWindow = false)
@@ -140,7 +142,12 @@ internal sealed partial class BoardActions
             var options = candidates.Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die])}")).ToArray();
             if (mode.GetString() == "optional")
                 options = [.. options, new(Pass, "结束重掷")];
-            var poolName = pool == "attack" ? "攻击" : "防御";
+            var poolName = pool switch
+            {
+                "attack" => "攻击",
+                "defense" => "防御",
+                _ => "攻击或防御"
+            };
             rules.Ask(choice.Output.Seat ?? seat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
                 JsonSerializer.SerializeToElement(choice, Database.Json));
             return true;

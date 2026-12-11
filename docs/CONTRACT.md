@@ -291,7 +291,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
 | `attackTargetAdjacentToVisibleSpace` | 无参数。`attack.targetCheck` 被动规则，使远程攻击可指定与攻击者视线内空格相邻的敌方棋子 |
 | `modifyAttackSight` | `ignoreFigures?`（只能填 `true`）、`originRange?`（正整数）、`ignoreSourceFigure?`（只能填 `true`）、`forActivation?`（只能填 `true`）。`ignoreSourceFigure` 仅用于 `attack.targetCheck`，其余仅用于 `attack.targeting`；`forActivation` 须同时填 `ignoreFigures: true` |
-| `rerollDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
+| `rerollDie` | `pool`（`attack`、`defense`、`test`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
 | `modifyRoll` | `field`（`accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`）、`delta`、`roll`（`"current"`、`"attack"` 或本次掷骰 ID） |
@@ -538,7 +538,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。主目标实际承受伤害后，涌动附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆破和顺劈在主目标承伤后结算。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 
-在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。省略 `choose` 时按骰池顺序重掷相符的骰。
+在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。省略 `choose` 时按骰池顺序重掷相符的骰。
 
 `attack.roll` 的重掷在当前效果完成后结算。下一项效果用 `compare` 读取 `attack.rerollable.attack` 或 `attack.rerollable.defense`，得到前序效果处理后该骰池尚可重掷的颗数。需要自愿付费重掷时，先检查对应颗数大于 0，再用 `cost.optional` 和 `choose: "required"`。
 

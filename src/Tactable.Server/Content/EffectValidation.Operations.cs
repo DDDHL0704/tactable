@@ -67,7 +67,9 @@ internal sealed partial class EffectValidation
                 case "removeDie":
                 case "rerollDie":
                 case "replaceDie":
-                    args.Check("pool", value => String(value) is "attack" or "defense" or "test");
+                    args.Check("pool", value => operation.Type == "rerollDie"
+                        ? String(value) is "attack" or "defense" or "test" or "attackOrDefense"
+                        : String(value) is "attack" or "defense" or "test");
                     if (operation.Type != "replaceDie")
                         args.Value("count", 1);
                     if (operation.Type == "addDie")
@@ -82,12 +84,16 @@ internal sealed partial class EffectValidation
                     if (operation.Type is "rerollDie" or "removeDie" && args.Has("choose"))
                     {
                         args.Check("choose", value => String(value) is "optional" or "required");
-                        args.Check("pool", value => String(value) is "attack" or "defense");
+                        args.Check("pool", value => operation.Type == "rerollDie"
+                            ? String(value) is "attack" or "defense" or "attackOrDefense"
+                            : String(value) is "attack" or "defense");
                         if (operation.Type == "removeDie")
                             Require(OnlyAt(scope.Timing, RuleTiming.AttackDicePool)
                                 || String(args["pool"]) == "defense" && OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackDicePool),
                                 $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 时选择");
                     }
+                    if (operation.Type == "rerollDie" && String(args["pool"]) == "attackOrDefense")
+                        Require(args.Has("choose"), $"{args.Label}的 attackOrDefense 重掷需要 choose");
                     break;
                 case "modifyAttackSight":
                     var activeSight = OnlyAt(scope.Timing, RuleTiming.AttackTargeting)
