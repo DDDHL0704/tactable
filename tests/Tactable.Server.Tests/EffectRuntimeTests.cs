@@ -2093,6 +2093,160 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ActivationWindowIdentifiesHeroGroupAndItsActiveFigure(bool storyHero, bool groupHero)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "practice", 1) } };
+        if (storyHero)
+            room.Board.Story!.HeroGroups.Add("hero-group");
+        if (groupHero)
+            room.Board.Groups.Add(new("hero-group", "p2", Enemy, "演习英雄组", false, ["hero-figure"])
+            { HeroId = "practice-hero" });
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("activation-context"));
+        var trigger = new RuleTrigger(RuleTiming.ActivationStart, "hero-activation",
+            JsonSerializer.SerializeToElement(new { seat = "p2", groupId = "hero-group", figureId = "hero-figure" }, Database.Json));
+
+        var window = EffectRuntime.ReadWindow(rules, trigger);
+
+        Assert.Equal("hero-group", window.Values!["activation.groupId"].GetString());
+        Assert.Equal("p2", window.Values["activation.seat"].GetString());
+        Assert.Equal("hero-figure", window.Values["activation.figure"].GetString());
+        Assert.True(window.Values["activation.hero"].GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    public async Task UnitCanRespondAtEnemyActivationStartAndUseItsActivationTokenCount(int tokens, int expectedResponses)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var cancellationToken = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", cancellationToken))!;
+        var responseOperation = """
+            {"type":"insertAction","target":{"kind":"self"},"actionKind":"attack",
+             "attackTarget":{"kind":"context","selector":"activation.figure"}}
+            """;
+        var once = Effect("response-once", "unit", Unit, RuleTiming.ActivationStart, responseOperation) with
+        {
+            Mode = "activated",
+            Limits = new(PerRound: 1),
+            Conditions = new("all")
+            {
+                All =
+                [
+                    new("compare")
+                    {
+                        Ref = "source.activationTokens", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(1)
+                    },
+                    new("compare")
+                    {
+                        Ref = "activation.seat", Operator = "neq",
+                        Value = JsonSerializer.SerializeToElement(new { @ref = "source.seat" })
+                    },
+                    new("compare")
+                    {
+                        Ref = "activation.hero", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(false)
+                    }
+                ]
+            },
+            Hint = new("响应敌方激活")
+        };
+        var twice = once with
+        {
+            Id = "response-twice",
+            Limits = new(PerRound: 2),
+            Conditions = new("all")
+            {
+                All =
+                [
+                    new("compare")
+                    {
+                        Ref = "source.activationTokens", Operator = "gte",
+                        Value = JsonSerializer.SerializeToElement(2)
+                    },
+                    new("compare")
+                    {
+                        Ref = "activation.seat", Operator = "neq",
+                        Value = JsonSerializer.SerializeToElement(new { @ref = "source.seat" })
+                    },
+                    new("compare")
+                    {
+                        Ref = "activation.hero", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement(false)
+                    }
+                ]
+            }
+        };
+        var room = await Create(http, cancellationToken, [once, twice], package => package with
+        {
+            Units =
+            [
+                .. package.Units.Select(unit => unit.Id == Unit
+                    ? unit with { Figures = 1, Strain = 4, Name = "演习英雄" }
+                    : unit),
+                package.Units.Single(unit => unit.Id == Unit) with
+                {
+                    Id = "p1-pass-unit", Figures = 1, Strain = null, Name = "演习支援兵"
+                }
+            ]
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", cancellationToken);
+        await blue.Join(room, "蓝方", "p2", cancellationToken);
+        var sourceGroup = await Place(red, "p1", 1, 1, cancellationToken);
+        await red.Apply(new { type = "group.setActivationTokens", groupId = sourceGroup.Id, tokens }, cancellationToken);
+        var passGroupView = await red.Apply(new
+        {
+            type = "group.create", unitDefId = "p1-pass-unit", owner = "p1"
+        }, cancellationToken);
+        var passGroup = passGroupView.Groups[^1];
+        await red.Apply(new { type = "figure.move", figureId = passGroup.FigureIds[0], x = 1, y = 3 }, cancellationToken);
+        var enemyGroups = new[]
+        {
+            await Place(blue, "p2", 3, 1, cancellationToken),
+            await Place(blue, "p2", 3, 2, cancellationToken)
+        };
+
+        var ownActivation = await red.Apply(new { type = "activation.start", groupId = passGroup.Id }, cancellationToken);
+        Assert.Null(ownActivation.Action.Choice);
+        await red.Apply(new { type = "activation.end" }, cancellationToken);
+
+        for (var index = 0; index < enemyGroups.Length; index++)
+        {
+            var started = await blue.Apply(new { type = "activation.start", groupId = enemyGroups[index].Id }, cancellationToken);
+            var view = await red.View(update => update.Seq == started.Seq, cancellationToken);
+            var shouldRespond = index < expectedResponses;
+            Assert.True((shouldRespond ? "effect" : null) == view.Action.Choice?.Kind,
+                $"p1 choice={view.Action.Choice?.Kind}, p1 options={view.Action.Choice?.Options?.Length}, " +
+                $"p2 choice={started.Action.Choice?.Kind}, p2 options={started.Action.Choice?.Options?.Length}");
+            if (shouldRespond)
+            {
+                Assert.NotNull(view.Action.Choice!.Options);
+                var response = await red.Apply(Choose(view, "activate"), cancellationToken);
+                Assert.Equal("action.inserted", response.Action.Choice?.Kind);
+                Assert.Contains(response.Action.Choice!.Options!, option => option.Id == "attack");
+                await red.Apply(Choose(response, "pass"), cancellationToken);
+            }
+            if (index == 0)
+            {
+                await blue.Apply(new { type = "activation.end" }, cancellationToken);
+                await red.Apply(new { type = "activation.start", groupId = sourceGroup.Id }, cancellationToken);
+                await red.Apply(new { type = "activation.end" }, cancellationToken);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ADrawnCardCanReturnItselfAndDrawAgainInTheSameBatch(bool hasReplacement)
