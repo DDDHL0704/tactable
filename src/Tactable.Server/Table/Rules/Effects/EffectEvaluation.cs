@@ -186,7 +186,9 @@ internal sealed partial class EffectExecution
             "target" => Single(Reference("attack.target")),
             "context" => ContextTargets(spec.Selector),
             "playerChoice" when spec.Selector is not null => ContextTargets(spec.Selector),
-            _ => BoardTargets(spec.ObjectKind)
+            _ => spec.ObjectKind == "deploymentGroup"
+                ? DeploymentGroupTargets(spec.DeploymentState ?? "ready")
+                : BoardTargets(spec.ObjectKind)
         };
         var result = pool.Where(item =>
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
@@ -268,8 +270,8 @@ internal sealed partial class EffectExecution
     {
         if (kind == "deploymentGroup")
         {
-            foreach (var group in ReadyDeploymentGroups())
-                yield return new(group.Id, group.Label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId));
+            foreach (var target in DeploymentGroupTargets("ready"))
+                yield return target;
             yield break;
         }
 
@@ -301,6 +303,50 @@ internal sealed partial class EffectExecution
             foreach (var token in Board.Tokens.Where(item => item.Health.HasValue && item.FaceUp &&
                 (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat))))
                 yield return new(token.Id, token.Label, "damageable", token.Owner, MeasureTarget.At(new(token.X, token.Y)), []);
+    }
+
+    private IEnumerable<EffectTarget> DeploymentGroupTargets(string stateFilter)
+    {
+        if (stateFilter is "ready" or "all")
+            foreach (var group in ReadyDeploymentGroups())
+                yield return new(group.Id, group.Label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId));
+
+        if (stateFilter is "open" or "all" && Seat == "p1")
+        {
+            foreach (var group in Board.Groups.Where(group => group.Owner == "p1"))
+            {
+                var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == group.UnitDefId);
+                var figures = Board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
+                if (unit is null || !StatusDeployment.Options(Board, rules.Room.Package, group, unit, figures).Deploy
+                    || !DeploymentWindowAllows(unit.Id))
+                    continue;
+                yield return new(group.Id, group.Label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId));
+            }
+        }
+
+        if (stateFilter is "reserve" or "all" && Seat == "p1" && Board.Story is { } story)
+        {
+            var scenario = rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId);
+            foreach (var definition in scenario?.Script?.Setup?.Groups.Where(group => group.Reserve && group.Seat == "p1") ?? [])
+            {
+                if (story.Groups.ContainsKey(definition.Ref))
+                    continue;
+                var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == definition.UnitDefId);
+                if (unit is null || !DeploymentWindowAllows(unit.Id))
+                    continue;
+                yield return new(definition.Ref, ContentName.Display(unit.Name, unit.NameZh),
+                    "deploymentGroup", "p1", default, UnitTags(unit.Id));
+            }
+        }
+    }
+
+    private bool DeploymentWindowAllows(string unitDefId)
+    {
+        if (Board.Story?.DeploymentWindowOpen != true)
+            return true;
+        var window = Board.Story.DeploymentWindow;
+        return window?.Allows(unitDefId) != false
+            && (window?.MaxGroups is not { } maximum || window.DeployedGroups < maximum);
     }
 
     private string[] UnitTags(string unitDefId) =>
