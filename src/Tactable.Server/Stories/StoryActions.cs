@@ -28,7 +28,7 @@ internal sealed partial class StoryEngine
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
-        "figure.adjust" => AdjustFigures(action),
+        "figure.adjust" => AdjustFigures(action, item?.Audience),
         "figure.test" => TestFigure(action.Selector!, action.Test!, timing, item),
         "figure.evacuate" => EvacuateFigures(action),
         "figure.replace" => ReplaceFigure(action),
@@ -412,7 +412,7 @@ internal sealed partial class StoryEngine
         return new("tracker.blockIncrease", $"{tracker.Name}{(active ? "暂停增长" : "恢复增长")}");
     }
 
-    private StoryLog AdjustFigures(StoryAction action)
+    private StoryLog AdjustFigures(StoryAction action, string? audience)
     {
         var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(action.GroupRef!));
         if (group is null)
@@ -421,12 +421,9 @@ internal sealed partial class StoryEngine
         var ids = action.Index is { } index ? [group.FigureIds[index - 1]] : group.FigureIds;
         foreach (var id in ids)
         {
-            var position = board.Figures.FindIndex(figure => figure.Id == id);
-            if (position < 0)
-                continue;
-            var figure = board.Figures[position];
-            board.Figures[position] = BoardActions.ApplyFigureAdjustment(board, figure, action.Damage ?? 0, action.Strain ?? 0,
-                action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], figure.Flags);
+            if (board.Figures.Find(figure => figure.Id == id) is { Defeated: false, IsWithdrawn: false } figure)
+                FigureDamage.AdjustFromStory(batch!, figure, action.Damage ?? 0, action.Strain ?? 0,
+                    action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], audience);
         }
         var target = action.Index is { } number ? $"{group.Label} {number}" : group.Label;
         return new(action.Type, $"调整 {target} 的伤害、体力或状态",
