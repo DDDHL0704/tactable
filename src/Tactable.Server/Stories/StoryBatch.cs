@@ -7,7 +7,8 @@ internal static class StoryBatch
     private static readonly string[] Timings =
     [
         RuleTiming.RoundStart, RuleTiming.ActivationStart, RuleTiming.ActivationEnd, RuleTiming.AfterAction,
-        RuleTiming.FigureDefeated, RuleTiming.RoundStatus, RuleTiming.RoundEnd, RuleTiming.DeployWindowClosed
+        RuleTiming.FigureDefeated, RuleTiming.RoundStatus, RuleTiming.RoundEnd, RuleTiming.DeployWindowClosed,
+        RuleTiming.RestAfter
     ];
 
     public static void Register(RuleHooks hooks)

@@ -105,12 +105,12 @@ internal static class FigureDamage
         }
     }
 
-    internal static FigureView Rest(RoomState room, BoardState board, FigureView figure)
+    internal static FigureView Rest(RoomState room, BoardState board, FigureView figure, bool recoverDamage)
     {
         var unit = Unit(room.Package, figure);
         try
         {
-            return Store(board, FigureRules.Rest(figure, unit, IsHero(room, board, figure)));
+            return Store(board, FigureRules.Rest(figure, unit, IsHero(room, board, figure), recoverDamage));
         }
         catch (InvalidOperationException error)
         {

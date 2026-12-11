@@ -30,6 +30,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     public IReadOnlyList<StoryLog> Logs => logs;
     public void RecordLog(StoryLog entry) => logs.Add(entry);
     public bool IsEnded => state.ResultId is not null;
+    public bool RestRecoversDamage => script.RestDamageRecoveryThroughRound is not { } lastRound || board.Round <= lastRound;
 
     public void BindBatch(RuleBatchContext context) => batch = context;
 
