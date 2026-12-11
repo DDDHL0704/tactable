@@ -285,7 +285,8 @@ internal static class StoryValidation
             || (figure.Seat is null || IsSeat(figure.Seat))
                 && (figure.GroupRef is null || ValidGroup(figure.GroupRef, null))
                 && (figure.UnitDefId is null || units.ContainsKey(figure.UnitDefId))
-                && (figure.Carries is null || ValidTokenRefs(figure.Carries));
+                && (figure.Carries is null || ValidTokenRefs(figure.Carries))
+                && (figure.CarriesNoneOf is null || ValidTokenRefs(figure.CarriesNoneOf));
 
         public void ValidateRewards(Reward[]? rewards) =>
             Require((rewards ?? []).All(reward => reward is not null && IsSeat(reward.Seat)

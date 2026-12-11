@@ -964,6 +964,37 @@ public sealed class InteractActionsTests
         Assert.Null(board.Activation);
     }
 
+    [Fact]
+    public void MissionPickupCanExcludeActorsAlreadyCarryingAMatchingToken()
+    {
+        const string carriedId = "已拾取";
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("collect", new("token", "controls"),
+                new(null, null, null, null, null) { CarriesNoneOf = ["container"] }, null, null));
+        room = room with { Package = room.Package with { Tokens = [room.Package.Tokens[0] with { Kind = "objective" }] } };
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var target = Assert.Single(board.Tokens);
+        BoardActions.AddGroup(board, room.Package.Units[0], "p2", "同伴");
+        board.Tokens.Add(target with { Id = carriedId });
+        board.Story!.Tokens.Add(carriedId, new("container", null));
+        board.Interaction.Carriers[carriedId] = actor.Id;
+        var actions = new BoardActions(room, board, "p2", default);
+        var pickup = new { figureId = actor.Id, tokenId = target.Id };
+        var interact = new { figureId = actor.Id, target = new { kind = "token", id = target.Id } };
+
+        Assert.DoesNotContain(target.Id, actions.InteractionTargetIds(actor));
+        Assert.Throws<OperationError>(() => Apply(room, "interact", interact));
+        Assert.Throws<OperationError>(() => Apply(room, "token.pickup", pickup));
+
+        var companion = board.Figures[1];
+        board.Interaction.Carriers[carriedId] = companion.Id;
+        Assert.Contains(target.Id, actions.InteractionTargetIds(actor));
+        Apply(room, "token.pickup", pickup);
+        Assert.Equal(actor.Id, board.Interaction.Carriers[target.Id]);
+        Assert.Equal(companion.Id, board.Interaction.Carriers[carriedId]);
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with
