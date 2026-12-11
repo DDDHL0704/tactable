@@ -240,14 +240,15 @@ internal sealed partial class EffectExecution
         var arguments = new Dictionary<string, JsonElement>(operation.Arguments ?? []);
         foreach (var key in new[] { "amount", "count", "delta" })
             if (arguments.ContainsKey(key))
-                arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue : key == "count" ? 1 : 0));
+                arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue : key == "count" || operation.Type == "modifySurgeUses" ? 1 : 0));
         RecordOutput(operation.Type, arguments);
         if (operation.Type == "modifyRoll")
         {
             var field = ArgText("field") switch
             {
                 "damage" => "伤害", "accuracy" => "精度", "block" => "格挡",
-                "surge" => "涌动", "evade" => "闪避", _ => "掷骰结果"
+                "surge" => "涌动", "evade" => "闪避", "dodge" => "闪避成功",
+                _ => "掷骰结果"
             };
             state.Details.Add($"本次攻击的{field}{SignedDelta(arguments["delta"].GetInt32())}。");
         }

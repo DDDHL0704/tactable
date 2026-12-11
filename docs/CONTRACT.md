@@ -237,7 +237,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - `attack.targetCheck` 用于列出和校验自动攻击候选。来源是攻击者自身的单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个无参数的 `blockAttackTarget`。条件成立时排除该候选。可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.seat` 和 `attack.weaponType`。棋子距离取双方占格间的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循该限制。手动掷骰由玩家判断目标。
 - `attack.beforeDeclare` 在确认攻击声明前。 `attack.dicePool` 在掷攻击和防御骰前。 `attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
-- `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`count` 为最大转换数，按操作顺序处理，转换得到的图标可被后续操作继续转换。
+- `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。

@@ -144,6 +144,7 @@ internal sealed partial class BoardActions
         board.Rolls[index] = WithTally(roll with { Modifiers = modifiers });
         return $"修正 {RollLabel(roll)}，伤害 {modifiers.Damage}，涌动 {modifiers.Surge}，精度 {modifiers.Accuracy}，"
             + $"格挡 {modifiers.Block}，闪避 {modifiers.Evade}，穿透 {modifiers.Pierce}，已花涌动 {modifiers.SurgeSpent}"
+            + (modifiers.Dodge == 0 ? "" : $"，闪避成功 {modifiers.Dodge}")
             + (note is null ? "" : $"，{note}");
     }
 

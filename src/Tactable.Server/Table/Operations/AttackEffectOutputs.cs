@@ -207,8 +207,13 @@ internal sealed partial class BoardActions
                 var from = args["from"].GetString()!;
                 var to = args["to"].GetString()!;
                 var source = $"{pool}.{from}";
+                // 普通结果修正归到该图标原属的骰池，转换生成的图标保留来源骰池。
+                var nativePool = from is "accuracy" or "damage" or "surge" ? "attack" : "defense";
+                var adjustment = pool == nativePool
+                    ? checked(IconModifier(modifiers, from) - conversions.GetValueOrDefault($"attack.{from}")
+                        - conversions.GetValueOrDefault($"defense.{from}")) : 0;
                 var available = Math.Max(0, checked(roll.Dice.Where(die => die.Pool == pool)
-                    .Sum(die => IconCount(Face(die), from)) + conversions.GetValueOrDefault(source)));
+                    .Sum(die => IconCount(Face(die), from)) + adjustment + conversions.GetValueOrDefault(source)));
                 var converted = Math.Min(available, args["count"].GetInt32());
                 if (converted == 0)
                     continue;
@@ -279,6 +284,17 @@ internal sealed partial class BoardActions
         "block" => face.Block,
         "evade" => face.Evade,
         "dodge" => face.Dodge,
+        _ => 0
+    };
+
+    private static int IconModifier(RollModifiers modifiers, string field) => field switch
+    {
+        "accuracy" => modifiers.Accuracy,
+        "damage" => modifiers.Damage,
+        "surge" => modifiers.Surge,
+        "block" => modifiers.Block,
+        "evade" => modifiers.Evade,
+        "dodge" => modifiers.Dodge,
         _ => 0
     };
 

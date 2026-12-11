@@ -160,7 +160,8 @@ public sealed class AttackPipelineTests
                   "timing":["attack.roll"],"operations":[
                     {"type":"convertRoll","pool":"attack","from":"damage","to":"surge","count":1},
                     {"type":"convertRoll","pool":"attack","from":"surge","to":"accuracy","count":3},
-                    {"type":"convertRoll","pool":"defense","from":"block","to":"evade","count":1}]}]
+                    {"type":"modifyRoll","roll":"attack","field":"block","delta":1},
+                    {"type":"convertRoll","pool":"defense","from":"block","to":"evade","count":3}]}]
                 """);
         });
         await using var player = new TableSession(app);
@@ -178,10 +179,10 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, roll.Tally!.Damage);
         Assert.Equal(0, roll.Tally.Surge);
         Assert.Equal(6, roll.Tally.Accuracy);
-        Assert.Equal(1, roll.Tally.Block);
-        Assert.Equal(1, roll.Tally.Evade);
-        Assert.Equal(1, roll.Tally.NetDamage);
-        Assert.Equal(1, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
+        Assert.Equal(0, roll.Tally.Block);
+        Assert.Equal(3, roll.Tally.Evade);
+        Assert.Equal(2, roll.Tally.NetDamage);
+        Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
     }
 
     [Fact]
