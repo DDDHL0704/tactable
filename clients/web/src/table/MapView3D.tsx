@@ -320,6 +320,17 @@ function tube(a: THREE.Vector3, b: THREE.Vector3, radius: number, color: number,
   return m;
 }
 
+/** 断成一截一截的管子：每截 0.18 格、间隔 0.1 格，一条边上三四截。 */
+function dashedTube(group: THREE.Object3D, x1: number, y1: number, x2: number, y2: number, lift: number, radius: number, color: number) {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  const ux = (x2 - x1) / len;
+  const uy = (y2 - y1) / len;
+  for (let a = 0; a < len; a += 0.28) {
+    const b = Math.min(len, a + 0.18);
+    group.add(tube(new THREE.Vector3(x1 + ux * a, lift, y1 + uy * a), new THREE.Vector3(x1 + ux * b, lift, y1 + uy * b), radius, color));
+  }
+}
+
 /**
  * 地上的一段虚线：沿 (x1,y1)→(x2,y2) 铺一串细长条（WebGL 的线宽固定 1 像素）。
  * onTop 时不做深度测试，被墙挡着也画在上面。
@@ -722,7 +733,8 @@ class Board3D {
       const s = edgeSegment(e.id);
       if (!s) continue;
       const [x1, y1, x2, y2] = s;
-      if (e.kind === "impassable") dashes(this.overlayLayer, x1, y1, x2, y2, 0.05, 0.16, 0.1, 0.06, false, 0xe8b14a);
+      // 不可通行边用和阻挡边同样粗细、同样颜色的管子，只是断开成虚线：贴图上的细虚线在亮处会看不清。
+      if (e.kind === "impassable") dashedTube(this.overlayLayer, x1, y1, x2, y2, 0.06, 0.025, 0xe8b14a);
       else this.overlayLayer.add(tube(new THREE.Vector3(x1, 0.06, y1), new THREE.Vector3(x2, 0.06, y2), 0.025, e.kind === "wall" ? 0xe0574f : 0xe8b14a));
     }
   }
