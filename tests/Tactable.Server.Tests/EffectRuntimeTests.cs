@@ -1633,6 +1633,75 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InsertedAttackUsesDefeatedFiguresAttackPool(bool hasPool)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var reaction = Effect("borrow-attack", "unit", Unit, RuleTiming.FigureDefeated, """
+            {"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackFrom":"defeat.figure",
+             "surges":[{"cost":1,"damage":2,"pierce":0,"textZh":"校准射击"}]}
+            """) with
+        {
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
+                {"type":"all","all":[
+                    {"type":"compare","ref":"defeat.figure.owner","operator":"neq","value":{"ref":"source.seat"}},
+                    {"type":"hasTargets","target":{"kind":"self","anchor":"defeat.origin","range":1}}
+                ]}
+                """, Database.Json)
+        };
+        var exercise = Effect("remove-target", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"defeat","target":{"kind":"range","range":1,"objectKind":"figure","relation":"enemy"}}
+            """);
+        var room = await Create(http, token, [exercise, reaction], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Attack = new("melee", ["strike"]) },
+                Enemy => unit with { Attack = new("ranged", hasPool ? ["aim", "aim"] : []) },
+                _ => unit
+            }).ToArray(),
+            Dice = package.Dice.Select(die => die.Id == "aim"
+                ? die with { Faces = Enumerable.Repeat(new DieFace(0, 1, 4, 0, 0, 0, null), 6).ToArray() }
+                : die).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app, Guid.NewGuid().ToString());
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var casualty = (await Place(blue, "p2", 1, 2, token)).FigureIds[0];
+        var target = (await Place(blue, "p2", 3, 1, token)).FigureIds[0];
+        var view = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.True(view.Figures.Single(figure => figure.Id == casualty).Defeated);
+        if (!hasPool)
+        {
+            Assert.Null(view.Action.Choice);
+            Assert.Empty(view.Rolls);
+            return;
+        }
+
+        Assert.Equal("action.inserted", view.Action.Choice?.Kind);
+        view = await red.Apply(Choose(view, "attack"), token);
+        var surge = Assert.IsType<ChoiceView>(view.Action.Choice);
+        Assert.Equal("surge", surge.Kind);
+        view = await red.Apply(Choose(view, Assert.Single(surge.Options!, item => item.Label.Contains("校准射击")).Id), token);
+        if (view.Action.Choice is { Kind: "surge" })
+            view = await red.Apply(Choose(view, "finish"), token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(actor.FigureIds[0], roll.AttackerFigureId);
+        Assert.Equal(target, roll.Target?.Id);
+        Assert.True(roll.Measure!.Ranged);
+        Assert.Equal(["aim", "aim"], roll.Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
+        Assert.Equal(2, roll.Tally!.Damage);
+        Assert.Equal(2, view.Activation!.ActionsLeft);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]

@@ -320,6 +320,12 @@ internal sealed partial class EffectExecution
             throw new OperationError("插入攻击的目标须为棋子或可攻击标记");
         var points = Arg("points").ValueKind == JsonValueKind.Undefined ? (int?)null : Number("points", 1);
         var attack = Read<AttackDef>("attack");
+        if (ArgText("attackFrom") == "defeat.figure")
+        {
+            attack = state.Trigger.Data?.Deserialize<FigureDefeatEvent>(Database.Json)?.Attack;
+            if (attack is null)
+                return;
+        }
         var surges = Read<SurgeDef[]>("surges");
         var countsAsActionValue = Arg("countsAsAction");
         var countsAsAction = (countsAsActionValue.ValueKind is JsonValueKind.True or JsonValueKind.False)

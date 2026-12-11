@@ -65,6 +65,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
 
     public static TheoryData<string, string, string> ExtendedOperations => new()
     {
+        { "figure.defeated", """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackFrom":"defeat.figure"}""",
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackFrom":"defeat.figure","attack":{"type":"ranged","dice":["aim"]}}""" },
         { "mission.start", """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task"}}""",
             """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task","amount":2}}""" },
         { "figure.beforeDefeat", """{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":1}]}""",
@@ -125,7 +127,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         valid["operations"] = new JsonArray(JsonNode.Parse(illegal));
         Assert.Contains("卡牌「补给箱（p1-card-01）」第 1 条效果", await Error(http, package));
 
-        if (timing is "figure.beforeDefeat" or "campaign.settle")
+        if (timing is "figure.beforeDefeat" or "figure.defeated" or "campaign.settle")
         {
             valid["operations"] = new JsonArray(JsonNode.Parse(legal));
             valid["timing"] = new JsonArray(timing, "attack.after");

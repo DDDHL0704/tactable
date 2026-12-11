@@ -159,6 +159,13 @@ internal sealed partial class EffectValidation
                     if (args.Has("countsAsAction"))
                         Require(!args.Has("actionKind") || String(args["actionKind"]) == "attack",
                             args.Label + "配置 countsAsAction 时 actionKind 必须是 attack");
+                    if (args.Has("attackFrom"))
+                    {
+                        args.Check("attackFrom", value => String(value) == "defeat.figure");
+                        Require(OnlyAt(scope.Timing, RuleTiming.FigureDefeated) && !args.Has("attack")
+                            && String(args["actionKind"]) is "attack" or "moveThenAttack",
+                            args.Label + "的 attackFrom 只能用于 figure.defeated 时点的 attack 或 moveThenAttack，且不能同时配置 attack");
+                    }
                     if (args.Has("attack"))
                     {
                         var attack = ReadObject<AttackDef>(args["attack"], args.Label + "的 attack");
