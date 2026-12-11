@@ -11,6 +11,69 @@ namespace Tactable.Server.Tests;
 
 public sealed class TerrainRuleTests
 {
+    [Theory]
+    [InlineData("difficultTerrain")]
+    [InlineData("hostileFigure")]
+    public async Task MovementCostEffectUpdatesReachAndPathCostUntilActivationEnds(string cost)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var effect = JsonSerializer.Deserialize<EffectDef>($$$"""
+            {
+              "id":"field-training","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["activation.start"],
+              "operations":[{"type":"ignoreMovementCost","cost":"{{{cost}}}",
+                "target":{"kind":"self"},"duration":{"type":"activation"}}]
+            }
+            """, Database.Json)!;
+        var map = demo.Maps[0];
+        var terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray();
+        terrain[1] = "..~" + terrain[1][3..];
+        const string packageId = "movement-cost-test";
+        var package = demo with
+        {
+            Id = packageId,
+            Maps = [map with { Terrain = terrain, Edges = [] }, .. demo.Maps.Skip(1)],
+            Effects = [effect]
+        };
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "运输队", "p1", token);
+        await blue.Join(room, "守卫", "p2", token);
+        var redGroup = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var mover = redGroup.Figures.First(figure => figure.Owner == "p1");
+        var blueGroup = await blue.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var guard = blueGroup.Figures.First(figure => figure.Owner == "p2");
+        var figureId = mover.Id;
+        await blue.Apply(new { type = "figure.move", figureId = guard.Id, x = 2, y = 1 }, token);
+        await red.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
+
+        var before = await red.Invoke<ReachView>("QueryReach", [figureId, 4], token);
+        Assert.Contains(before.Cells, cell => cell is { X: 2, Y: 1, Cost: 3, CanEnd: false });
+        await red.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
+        var ready = await red.Apply(new { type = "action.move" }, token);
+        var active = await red.Invoke<ReachView>("QueryReach", [figureId, 4], token);
+        Assert.Contains(active.Cells, cell => cell is { X: 2, Y: 1, Cost: 2, CanEnd: false });
+
+        var moved = await red.Apply(new
+        {
+            type = "figure.move", figureId, x = 3, y = 1,
+            path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 } }
+        }, token);
+        Assert.Equal(ready.Action.MovementPoints - 3, moved.Action.MovementPoints);
+
+        await red.Apply(new { type = "activation.end" }, token);
+        var ended = await red.Invoke<ReachView>("QueryReach", [figureId, 4], token);
+        Assert.Contains(ended.Cells, cell => cell is { X: 2, Y: 1, Cost: 3, CanEnd: false });
+    }
+
     [Fact]
     public async Task MovementChecksDoorAtEachStepAndTriggersPassedRegion()
     {

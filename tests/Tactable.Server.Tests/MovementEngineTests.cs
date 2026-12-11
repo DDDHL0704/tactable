@@ -165,6 +165,19 @@ public sealed class MovementEngineTests
     }
 
     [Fact]
+    public void MovementCostOverridesCanIgnoreDifficultTerrainOrHostileFigures()
+    {
+        var enemy = new Figure("守卫", "p2", [new(1, 0)]);
+        var ordinary = Engine([".~."], [new(0, 0)], figures: [enemy]);
+        var ignoreTerrain = Engine([".~."], [new(0, 0)], figures: [enemy], difficultTerrainCost: 1);
+        var ignoreHostile = Engine([".~."], [new(0, 0)], figures: [enemy], ignoreHostileMovementCost: true);
+
+        Assert.Equal(4, ordinary.ValidatePath([new(1, 0), new(2, 0)], 4).Cost);
+        Assert.Equal(3, ignoreTerrain.ValidatePath([new(1, 0), new(2, 0)], 3).Cost);
+        Assert.Equal(3, ignoreHostile.ValidatePath([new(1, 0), new(2, 0)], 3).Cost);
+    }
+
+    [Fact]
     public void PlacementChecksTerrainFootprintAndOccupancyWithoutRequiringAPath()
     {
         var engine = Engine(["..x", ".~."], [new(0, 0)], figures: [new("友军", "p1", [new(1, 0)])]);
@@ -175,10 +188,12 @@ public sealed class MovementEngineTests
     }
 
     private static MovementEngine Engine(string[] terrain, Cell[] start, MapEdge[]? edges = null,
-        Figure[]? figures = null, GeometrySettings? settings = null, int difficultTerrainCost = 2)
+        Figure[]? figures = null, GeometrySettings? settings = null, int difficultTerrainCost = 2,
+        bool ignoreHostileMovementCost = false)
     {
         var mover = new Figure("步兵", "p1", start);
         return new MovementEngine(terrain[0].Length, terrain.Length, terrain, edges ?? [], mover,
-            [mover, .. figures ?? []], settings, difficultTerrainCost);
+            [mover, .. figures ?? []], settings, difficultTerrainCost,
+            ignoreHostileMovementCost: ignoreHostileMovementCost);
     }
 }

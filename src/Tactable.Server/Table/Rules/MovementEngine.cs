@@ -36,17 +36,20 @@ internal sealed class MovementEngine
     private readonly Cell? _start;
     private readonly Cell[] _offsets;
     private readonly int _difficultTerrainCost;
+    private readonly bool _ignoreHostileMovementCost;
     private readonly Func<string, IReadOnlyList<Cell>, bool>? _ignoreEdge;
 
     public MovementEngine(int width, int height, IReadOnlyList<string> terrain, IEnumerable<MapEdge> edges,
         Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2,
-        Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null, HashSet<string>? pushableIds = null)
+        Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null, HashSet<string>? pushableIds = null,
+        bool ignoreHostileMovementCost = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
         _height = height;
         _terrain = terrain.ToArray();
         _difficultTerrainCost = difficultTerrainCost;
+        _ignoreHostileMovementCost = ignoreHostileMovementCost;
         _ignoreEdge = ignoreEdge;
 
         _geometry = new(width, height, _terrain, edges, [], settings);
@@ -240,7 +243,7 @@ internal sealed class MovementEngine
         // 规则参考手册第 11、16、19 页。
         var entered = after;
         var terrainCost = entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
-        return (long)terrainCost + (entered.Any(_hostile.Contains) ? 1 : 0);
+        return (long)terrainCost + (!_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0);
     }
 
     private bool CanOccupy(Cell[] cells)

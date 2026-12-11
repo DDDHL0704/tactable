@@ -21,6 +21,17 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void IgnoreMovementCost()
+    {
+        if (Target() is not { Figure: { } figure })
+            return;
+        var cost = ArgText("cost")!;
+        var duration = Read<DurationSpec>("duration")!.Type;
+        var period = duration == "attachment" ? Source.CardId! : Period(duration);
+        Board.Effects.Stats.Add(new(figure.Id, $"ignoreMovementCost:{cost}", 1, duration, period));
+        state.Changed = true;
+    }
+
     private void Move()
     {
         if (Target() is not { Figure: { } figure })
@@ -241,6 +252,9 @@ internal static partial class EffectRuntime
         return (int)Math.Clamp((long)basis + board.Effects.Stats.Where(item => item.FigureId == figureId && item.Stat == stat)
             .Sum(item => (long)item.Delta), 0, int.MaxValue);
     }
+
+    internal static bool HasModifier(BoardState board, string figureId, string stat) =>
+        board.Effects.Stats.Any(item => item.FigureId == figureId && item.Stat == stat && item.Delta > 0);
 
     internal static void RefreshHealth(RoomState room, BoardState board, string id)
     {
