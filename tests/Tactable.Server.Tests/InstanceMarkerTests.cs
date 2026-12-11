@@ -1,0 +1,179 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+
+namespace Tactable.Server.Tests;
+
+public sealed class InstanceMarkerTests
+{
+    [Fact]
+    public async Task EffectsTransferReadAndPayFromSpecificInstancesAndUndoTogether()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+            Effect("issue", "card", "p1-card-01", RuleTiming.ActivationStart, """
+                [
+                  {"type":"changeMarker","markerId":"charge","label":"充能标记","delta":3,"target":{"kind":"self"}},
+                  {"type":"transferMarker","markerId":"charge","amount":2,"target":{"kind":"self"},"destinationCard":"source.card"},
+                  {"type":"readMarker","markerId":"charge","card":"source.card","storeAs":"charges"},
+                  {"type":"damage","amount":{"ref":"charges"},"target":{"kind":"self"}}
+                ]
+                """),
+            Effect("consume", "card", "p1-card-01", RuleTiming.EffectActivate, """
+                [{"type":"changeMarker","markerId":"charge","delta":1,"target":{"kind":"self"}}]
+                """) with
+            {
+                Mode = "activated",
+                Cost = new("marker", 2) { Marker = new("charge", Card: "source.card") }
+            });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-02" }, token);
+
+        var view = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var figure = view.Figures.Single(figure => figure.Id == group.FigureIds[0]);
+        var cards = view.Zones.Single(zone => zone.Id == "p1-play").Cards;
+        Assert.Equal(new InstanceMarkerView("charge", "充能标记", 1), Assert.Single(figure.Markers!));
+        Assert.Equal(2, figure.Damage);
+        Assert.Equal(2, Assert.Single(cards.Single(card => card.DefId == "p1-card-01").Markers!).Count);
+        Assert.Null(cards.Single(card => card.DefId == "p1-card-02").Markers);
+        var effectId = Assert.Single(view.Action.Available, option => option.Type == "effect.activate").Id;
+
+        var paid = await red.Apply(new { type = "effect.activate", effectId }, token);
+        Assert.Equal(2, Assert.Single(paid.Figures.Single(figure => figure.Id == group.FigureIds[0]).Markers!).Count);
+        Assert.All(paid.Zones.Single(zone => zone.Id == "p1-play").Cards, card => Assert.Null(card.Markers));
+        Assert.DoesNotContain(paid.Action.Available, effect => effect.Id == effectId);
+        Assert.Contains(paid.Log, entry => entry.Text.Contains("花费 2 枚充能标记"));
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, Assert.Single(undone.Zones.Single(zone => zone.Id == "p1-play").Cards
+            .Single(card => card.DefId == "p1-card-01").Markers!).Count);
+    }
+
+    [Theory]
+    [InlineData("p1", "p2")]
+    [InlineData("p2", "p1")]
+    public async Task AHiddenCardKeepsItsMarkersThroughMovementAndOmitsThemFromOpponentView(string seat, string otherSeat)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var defId = $"{seat}-card-01";
+        var room = await Create(http, token, Effect("record", "card", defId, RuleTiming.CardDraw, """
+            [{"type":"changeMarker","markerId":"record","label":"侦察标记","delta":1,"card":"source.card"}]
+            """) with { NameZh = "秘密侦察" });
+        await using var owner = new TableSession(app);
+        await using var other = new TableSession(app);
+        await owner.Join(room, "持有方", seat, token);
+        await other.Join(room, "另一方", otherSeat, token);
+        await owner.Apply(new { type = "card.add", zoneId = $"{seat}-deck", defId }, token);
+
+        var drawn = await owner.Apply(new { type = "card.draw", fromZoneId = $"{seat}-deck", toZoneId = $"{seat}-hand", count = 1 }, token);
+        var card = Assert.Single(drawn.Zones.Single(zone => zone.Id == $"{seat}-hand").Cards);
+        Assert.Equal("record", Assert.Single(card.Markers!).Id);
+        Assert.Contains(drawn.Log, entry => entry.Text.Contains("侦察标记"));
+        Assert.Contains(drawn.Log, entry => entry.Text.Contains("秘密侦察"));
+        var opponent = await other.View(view => view.Seq == drawn.Seq, token);
+        Assert.All(opponent.Zones.Single(zone => zone.Id == $"{seat}-hand").Cards, card => Assert.Null(card.Markers));
+        Assert.DoesNotContain(opponent.Log, entry => entry.Text.Contains("侦察标记") || entry.Text.Contains("秘密侦察"));
+
+        var moved = await owner.Apply(new { type = "card.move", cardId = card.Id, toZoneId = $"{seat}-play", faceUp = true }, token);
+        Assert.Equal(card.Markers, Assert.Single(moved.Zones.Single(zone => zone.Id == $"{seat}-play").Cards).Markers);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PowerLimitAndSpendingAskTheControllingSeatAndResumeWithoutDoubleSpending(bool spendDefense)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, Effect("prepare", "unit", "p1-unit-1", RuleTiming.ActivationStart, """
+            [
+              {"type":"changeMarker","markerId":"power.damage","delta":2,"target":{"kind":"self"}},
+              {"type":"changeMarker","markerId":"power","delta":1,"target":{"kind":"self"}},
+              {"type":"changeMarker","markerId":"power.block","delta":1,"target":{"kind":"enemy","objectKind":"figure"}}
+            ]
+            """));
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, token);
+        var attacker = group.FigureIds[0];
+        var defender = (await Place(blue, "p2", 2, token)).FigureIds[0];
+        var grant = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var keep = await Resolve(red, grant, "power.surge", token);
+        var selected = Assert.Single(keep.Action.Choice!.Options!, option => option.Label.Contains("涌动"));
+        var ready = await Resolve(red, keep, selected.Id, token);
+        Assert.Equal(2, ready.Figures.Single(figure => figure.Id == attacker).Markers!.Sum(marker => marker.Count));
+
+        var pending = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender }
+        }, token);
+        Assert.Equal("attack.powerMarker", pending.Action.Choice?.Kind);
+        Assert.Empty(pending.Rolls);
+        var defend = await Resolve(red, pending, "power.damage", token);
+        Assert.Equal("p2", defend.Action.WaitingFor);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restoredBlue = new TableSession(restarted, blue.PlayerId);
+        var resumed = await restoredBlue.Connect(room, "蓝方", token);
+        Assert.Equal(defend.Seq, resumed.Seq);
+        Assert.Equal("attack.powerMarker", resumed.Action.Choice?.Kind);
+        await Resolve(restoredBlue, resumed, spendDefense ? "power.block" : "finish", token);
+        await using var restoredRed = new TableSession(restarted, red.PlayerId);
+        var resolved = await restoredRed.Connect(room, "红方", token);
+        if (resolved.Action.Choice is { Kind: "surge" })
+            resolved = await Resolve(restoredRed, resolved, "finish", token);
+        Assert.Equal("power.surge", Assert.Single(resolved.Figures.Single(figure => figure.Id == attacker).Markers!).Id);
+        var defenseMarkers = resolved.Figures.Single(figure => figure.Id == defender).Markers;
+        if (spendDefense)
+            Assert.Null(defenseMarkers);
+        else
+            Assert.Equal("power.block", Assert.Single(defenseMarkers!).Id);
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(1, roll.Modifiers.Damage);
+        Assert.Equal(spendDefense ? 1 : 0, roll.Modifiers.Block);
+    }
+
+    private static Task<TableView> Resolve(TableSession player, TableView view, string option, CancellationToken token) =>
+        player.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId = option,
+            seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
+
+    private static EffectDef Effect(string id, string source, string reference, string timing, string operations) =>
+        new(id, 1, new(source, reference), "triggered", [timing],
+            JsonSerializer.Deserialize<EffectOp[]>(operations, Database.Json)!);
+
+    private static async Task<string> Create(HttpClient http, CancellationToken token, params EffectDef[] effects)
+    {
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        const string packageId = "marker-test";
+        // 守方存活，掷骰结果才不会影响检验未花费的标记。
+        var units = demo.Units.Select(unit => unit.Id == "p2-unit-1" ? unit with { Health = 30 } : unit).ToArray();
+        using var response = await http.PutAsJsonAsync($"/api/packages/{packageId}",
+            demo with { Id = packageId, Effects = effects, Units = units }, token);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(token));
+        return await TableSession.Create(http, token, packageId: packageId);
+    }
+
+    private static async Task<GroupView> Place(TableSession player, string seat, int x, CancellationToken token)
+    {
+        var created = await player.Apply(new { type = "group.create", unitDefId = seat + "-unit-1", owner = seat }, token);
+        var group = created.Groups[^1];
+        await player.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y = 1 }, token);
+        return group;
+    }
+}

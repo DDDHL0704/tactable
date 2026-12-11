@@ -99,7 +99,12 @@ public sealed record CostSpec(string? Type = null, int Amount = 0)
     public int? Strain { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Optional { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MarkerCostSpec? Marker { get; init; }
 }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record MarkerCostSpec(string Id, string? Figure = null, string? Card = null);
 public sealed record ChoiceSpec(string Id, string Prompt, string[] OptionIds);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record DurationSpec(string Type, int? Amount = null);

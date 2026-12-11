@@ -94,10 +94,15 @@ public sealed record ChoiceOptionView(string Id, string Label)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Preview { get; init; }
 }
+public sealed record InstanceMarkerView(string Id, string Label, int Count);
+
 public sealed record FigureView(
     string Id, string GroupId, string Owner, string UnitDefId, string Label, int? X, int? Y,
     int W, int H, int Damage, int Strain, string[] Conditions, Dictionary<string, bool> Flags, bool Defeated)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InstanceMarkerView[]? Markers { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Health { get; init; }
 
@@ -150,6 +155,9 @@ public sealed record ZoneView(string Id, string? Owner, string Kind, string Name
 }
 public sealed record CardView(string Id, string? DefId, bool FaceUp, bool Exhausted)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InstanceMarkerView[]? Markers { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OwnedCardId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
