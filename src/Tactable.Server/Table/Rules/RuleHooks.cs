@@ -24,6 +24,7 @@ internal sealed class RuleHooks
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         BoardActions.RegisterStatusPlacement(this);
         continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);
+        continuations.Add(BoardActions.DamageDropContinuation, BoardActions.ResolveDamageDrop);
     }
 
     // 在服务启动时注册。效果和续跑 ID 会写入快照，重启时用同一 ID 找到处理器。

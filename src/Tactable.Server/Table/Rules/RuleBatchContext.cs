@@ -102,6 +102,9 @@ internal sealed class RuleBatchContext
         return true;
     }
 
+    internal void EnqueueContinuation(string handler, JsonElement data) =>
+        batch.Queue.Add(new(handler, new(handler, handler, data, Seat), Continuation: true));
+
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null)
     {
