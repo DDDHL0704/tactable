@@ -238,7 +238,11 @@ export type Figure = {
   /** 已撤离（#217）：坐标为空，不能再上地图；evacuatedRound 是撤离那一轮，旧存档没有。 */
   evacuated?: true;
   evacuatedRound?: number;
+  /** 身上的标记（#276），没有就省略。 */
+  markers?: InstanceMarker[];
 };
+/** 棋子或牌实例上的一种标记（#276）：每个编号一项，数量是正整数；名字是服务器给的中文。 */
+export type InstanceMarker = { id: string; label: string; count: number };
 export type Token = {
   id: string;
   defId: string | null;
@@ -274,6 +278,8 @@ export type CardInstance = {
   disabled?: boolean;
   exhaustedForTask?: true;
   fallback?: "manual";
+  /** 牌上的标记（#276），没有就省略；暗牌的只发给能看见这张牌的座位。 */
+  markers?: InstanceMarker[];
 };
 export type Zone = {
   id: string;

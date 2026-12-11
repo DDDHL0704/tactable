@@ -61,6 +61,7 @@ const DETAIL = [
   /^重掷 /,
   /支付 \d+ 点/, // 效果费用
   /^使用.+，花费 \d+ 个行动/,
+  /花费 \d+ 枚/, // 花标记（#276）：效果费用，或攻击里花强化标记加的修正，攻击卡和结论行看得到结果
 ];
 // 攻击结算行：「A 攻击 B，命中，造成 2 点伤害。……」（徒手攻击同样）；有它时主目标那行「受到 N 点攻击伤害」是重复的。
 const ATTACK_RESULT = /^\S.* (徒手)?攻击 .+，(命中|未命中)/;
@@ -69,10 +70,16 @@ const PRIMARY_DAMAGE = /受到 \d+ 点攻击伤害$/;
 // 旧房间的日志是「棋子 的「来源」 生效」（#267 前），两种都认：能力名的右括号后面紧跟“生效”。
 // 别的长行（需手动处理的规则原文、剧情）照原样全显示，折掉会漏掉要玩家照做的话。
 const EFFECT = /」 ?生效[，。]/;
+// 效果的单步行（伤害、计数器，#276 的标记增减、转交）：「「来源」的「能力」，某棋子获得 2 枚某标记。某棋子持有……。」
+// 来源和能力同名时只有一对括号。折叠时只看第一句做了什么，后面的持有数是明细；
+// 这批里有了单步行，同一能力那句光秃秃的「……」生效。」就是重复的。
+const EFFECT_STEP = /^(「[^」]+」(?:的「[^」]+」)?)，/;
+const BARE_EFFECT = /^(「[^」]+」(?:的「[^」]+」)?) ?生效。$/;
 
 function summarize(lines: LogEntry[]): { summary: string[]; folded: boolean } {
   const hasResult = lines.some((l) => ATTACK_RESULT.test(l.text));
-  const noise = (l: LogEntry) => NOISE.some((p) => p.test(l.text));
+  const stepped = new Set(lines.map((l) => EFFECT_STEP.exec(l.text)?.[1]).filter(Boolean));
+  const noise = (l: LogEntry) => NOISE.some((p) => p.test(l.text)) || stepped.has(BARE_EFFECT.exec(l.text)?.[1]);
   const detail = (l: LogEntry) => DETAIL.some((p) => p.test(l.text)) || (hasResult && PRIMARY_DAMAGE.test(l.text));
   const keep = lines.filter((l) => !noise(l) && !detail(l));
   // 整批都藏了（比如攻击还在等选涌动），显示最新一行，不让这批空着。
@@ -80,7 +87,7 @@ function summarize(lines: LogEntry[]): { summary: string[]; folded: boolean } {
   let folded = lines.some((l) => detail(l) && !shown.includes(l));
   const summary = shown.map((l) => {
     const parts = sentences(l.text);
-    if (parts.length > 1 && (ATTACK_RESULT.test(parts[0]) || EFFECT.test(parts[0]))) {
+    if (parts.length > 1 && (ATTACK_RESULT.test(parts[0]) || EFFECT.test(parts[0]) || EFFECT_STEP.test(parts[0]))) {
       folded = true;
       return parts[0];
     }

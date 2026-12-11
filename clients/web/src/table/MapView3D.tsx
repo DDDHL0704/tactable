@@ -6,7 +6,7 @@ import { retryLater } from "../api/retry";
 import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitDef } from "../api/types";
 import { IconRecenter } from "../ui/icons";
 import { maxHealth } from "./activation";
-import { figureNo, tokenLook, zhName } from "./labels";
+import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
 import { edgeSegment, extendRoute, hpBarColor, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
@@ -151,9 +151,10 @@ function hpBarMaterial(hp: number, max: number) {
   });
 }
 
-function tagMaterial(no: string, seatColor: string, conds: string[]) {
-  const W = TAG_H + (conds.length ? 6 + conds.length * 18 : 0);
-  return hudMaterial(`tag:${no}|${seatColor}|${conds.join(",")}`, W, TAG_H, (g) => {
+/** 编号圆后面跟状态色点，再跟一个写标记总枚数的菱形（#276，和 2D 一样）；markers 为 0 不画。 */
+function tagMaterial(no: string, seatColor: string, conds: string[], markers = 0) {
+  const W = TAG_H + (conds.length ? 6 + conds.length * 18 : 0) + (markers ? 6 + 20 : 0);
+  return hudMaterial(`tag:${no}|${seatColor}|${conds.join(",")}|${markers}`, W, TAG_H, (g) => {
     g.fillStyle = seatColor;
     g.beginPath();
     g.arc(TAG_H / 2, TAG_H / 2, TAG_H / 2 - 1, 0, Math.PI * 2);
@@ -174,6 +175,23 @@ function tagMaterial(no: string, seatColor: string, conds: string[]) {
       g.strokeStyle = "rgba(10,14,19,0.8)";
       g.stroke();
     });
+    if (markers) {
+      const x = W - 10;
+      const y = TAG_H / 2;
+      g.beginPath();
+      g.moveTo(x, y - 10);
+      g.lineTo(x + 10, y);
+      g.lineTo(x, y + 10);
+      g.lineTo(x - 10, y);
+      g.closePath();
+      g.fillStyle = "#e8b14a";
+      g.fill();
+      g.strokeStyle = "rgba(10,14,19,0.8)";
+      g.stroke();
+      g.fillStyle = "#15130a";
+      g.font = "bold 12px 'DIN Alternate', -apple-system, sans-serif";
+      g.fillText(String(markers), x, y + 1);
+    }
   });
 }
 
@@ -732,7 +750,7 @@ class Board3D {
       if (hud) {
         const inv = 1 / (st?.s ?? 1);
         const conds = f.conditions.map((c) => p.conditions.get(c)?.color ?? "#999999");
-        setHud(hud.tag, tagMaterial(figureNo(f, unit), colors[f.owner], conds), inv);
+        setHud(hud.tag, tagMaterial(figureNo(f, unit), colors[f.owner], conds, markerTotal(f.markers)), inv);
         const max = maxHealth(f, unit);
         hud.bar.visible = max > 0;
         if (max > 0) {

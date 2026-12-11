@@ -1251,6 +1251,29 @@ select {
   border-block: 1px solid var(--line-2);
 }
 /* 效果要玩家按牌面自己处理的牌（补给牌）：右上角一个小签，颜色跟补给牌堆一样。 */
+/* 牌上的标记（#276）：压在牌底，一种一块，数量加粗。 */
+.card-markers {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 3px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.card-markers i {
+  padding: 1px 4px;
+  border-radius: 3px;
+  font: 600 9px/1.3 var(--font-display);
+  font-style: normal;
+  color: var(--accent);
+  background: rgba(14, 16, 20, 0.85);
+}
+.card-markers b {
+  margin-left: 3px;
+  color: var(--text);
+}
 .card-flag {
   position: absolute;
   top: 4px;
@@ -1898,6 +1921,18 @@ button.initiative:hover {
   text-anchor: middle;
   pointer-events: none;
 }
+/* 标记（#276）：右下角琥珀色菱形，写总枚数。 */
+.marker-chip rect {
+  fill: var(--accent);
+  stroke: #0d0f11;
+  stroke-width: 1.5;
+}
+.marker-chip text {
+  font: 700 9px var(--font-ui);
+  fill: var(--accent-ink);
+  text-anchor: middle;
+  pointer-events: none;
+}
 /* 负伤：底座外圈虚线，左下角“伤”字。 */
 .figure.wounded .figure-rim {
   stroke-dasharray: 5 3;
@@ -2181,6 +2216,9 @@ button.initiative:hover {
 }
 .cond.flag + .cond:not(.flag) {
   margin-left: 8px;
+}
+.cond.marker {
+  --c: var(--accent);
 }
 .measure {
   font-size: 13px;
