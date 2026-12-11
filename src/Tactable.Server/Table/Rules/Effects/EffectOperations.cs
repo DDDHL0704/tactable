@@ -34,6 +34,7 @@ internal sealed partial class EffectExecution
         ["exhaustGroup"] = effect => effect.ExhaustGroup(),
         ["setGroupController"] = effect => effect.SetGroupController(),
         ["replaceActivation"] = effect => effect.ReplaceActivation(),
+        ["finishAgenda"] = effect => effect.FinishAgenda(),
         ["attachToGroup"] = effect => effect.AttachToGroup(),
         ["exhaust"] = effect => effect.ExhaustCard(),
         ["discard"] = effect => effect.DiscardCard(),

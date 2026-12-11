@@ -344,6 +344,59 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return Save(transaction, campaign with { OwnedCards = owned, UpdatedAt = room.UpdatedAt }).Version;
     }
 
+    public static RoomState SyncAgendaEffects(SqliteTransaction transaction, RoomState room,
+        IReadOnlyList<AgendaEffectChange> before)
+    {
+        var after = room.Board.AgendaEffects;
+        if (before.Count == after.Count)
+            return room;
+
+        var campaign = Read(transaction.Connection!, room.CampaignId!, transaction);
+        if (campaign is not { Preparation: { } preparation } || campaign.ActiveRoomId != room.RoomId)
+            throw PreparationRules.Conflict("战役存档的活跃房间已变更");
+
+        var owned = campaign.OwnedCards.ToList();
+        var sides = campaign.Sides;
+        var undo = after.Count < before.Count;
+        var changes = undo ? before.Skip(after.Count).Reverse() : after.Skip(before.Count);
+        foreach (var change in changes)
+        {
+            var card = change.Card;
+            var current = owned.FindIndex(item => item.Id == card.Id);
+            if (change.Action == "reveal")
+            {
+                // 已看过的牌在撤销后依然公开，只退还费用。
+                if (current < 0)
+                    throw PreparationRules.Conflict("议程已不在战役存档中");
+                owned[current] = owned[current] with { Visibility = "all" };
+                if (change.Influence > 0)
+                    sides = PreparationRules.AddBalance(campaign, sides, "p1", "influence", null,
+                        undo ? change.Influence : -change.Influence, checkFunds: !undo);
+                continue;
+            }
+            if (undo)
+            {
+                if (current < 0)
+                    owned.Add(card);
+                if (change.Action == "shuffle")
+                    preparation.AgendaPool.Remove(card.CardDefId);
+                continue;
+            }
+            if (current < 0)
+                throw PreparationRules.Conflict("议程已不在战役存档中");
+            owned.RemoveAt(current);
+            if (change.Action == "shuffle" && !preparation.AgendaPool.Contains(card.CardDefId))
+            {
+                // 牌堆已有随机顺序。均匀插入可保留其他牌之间的顺序，撤销时只移走这一张。
+                var index = Random.Shared.Next(preparation.AgendaPool.Count + 1);
+                preparation.AgendaPool.Insert(index, card.CardDefId);
+            }
+        }
+
+        var saved = Save(transaction, campaign with { OwnedCards = [.. owned], Sides = sides, UpdatedAt = room.UpdatedAt });
+        return room with { CampaignVersion = saved.Version };
+    }
+
     public static (RoomState Room, IReadOnlyList<StoryLog> Logs) Complete(SqliteTransaction transaction, RoomState room,
         CampaignSettlement? settlement, RuleHooks? hooks = null)
     {
