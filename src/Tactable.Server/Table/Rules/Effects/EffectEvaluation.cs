@@ -24,7 +24,7 @@ internal sealed partial class EffectExecution
             "hasTargets" => Candidates(expression.Target!, limit: false).Length > 0,
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
-            "tag" => FindTarget(Reference(expression.Ref) ?? Source.FigureId)?.Tags.Contains(expression.Tag!) == true,
+            "tag" => HasTag(expression.Ref, expression.Tag!),
             "phase" => expression.Phase == (Board.Story?.ResultId is not null ? "ended" : Board.Phase),
             "round" => Board.Round == expression.Round,
             "distance" => DistanceTo(expression.Ref) is { } distance && distance <= expression.Distance,
@@ -90,6 +90,18 @@ internal sealed partial class EffectExecution
             "gt" => left > right, "gte" => left >= right,
             "lt" => left < right, "lte" => left <= right, _ => false
         };
+    }
+
+    private bool HasTag(string? reference, string tag)
+    {
+        var id = Reference(reference) ?? Source.FigureId;
+        if (FindTarget(id) is { } target)
+            return target.Tags.Contains(tag);
+
+        // 被击败的棋子已离开普通候选，击败窗口仍可检查它的单位特性。
+        return state.Trigger.Timing == RuleTiming.FigureDefeated && id == Reference("defeat.figure")
+            && Board.Figures.Find(item => item.Id == id && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)) is { } figure
+            && UnitTags(figure.UnitDefId).Contains(tag);
     }
 
     private bool FigureHasState(string? reference, string status)

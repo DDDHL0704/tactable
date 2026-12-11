@@ -141,7 +141,7 @@ internal sealed partial class EffectValidation
                     break;
                 case "insertAction":
                     args.Target("target", scope.Target);
-                    args.Check("actionKind", value => String(value) is "move" or "attack", optional: true);
+                    args.Check("actionKind", value => String(value) is "move" or "attack" or "moveThenAttack", optional: true);
                     args.Value("points", 1, optional: true);
                     args.Target("attackTarget", optional: true);
                     args.Check("countsAsAction", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
@@ -152,8 +152,8 @@ internal sealed partial class EffectValidation
                     {
                         var attack = ReadObject<AttackDef>(args["attack"], args.Label + "的 attack");
                         Require(PackageValidation.ValidAttack(attack, dice, attackDice), args.Label + "的临时攻击定义无效");
-                        Require(!args.Has("actionKind") || String(args["actionKind"]) == "attack",
-                            args.Label + "配置临时攻击时 actionKind 必须是 attack");
+                        Require(!args.Has("actionKind") || String(args["actionKind"]) is "attack" or "moveThenAttack",
+                            args.Label + "配置临时攻击时 actionKind 必须是 attack 或 moveThenAttack");
                     }
                     if (args.Has("surges"))
                     {

@@ -59,11 +59,11 @@ internal sealed class RuleBatchContext
         return true;
     }
 
-    public void InsertAction(InsertedAction action)
+    public void InsertAction(InsertedAction action, bool next = false)
     {
         if (batch.InsertedActions.Count >= MaxHooksPerBatch)
             throw new OperationError("插入行动次数超过上限");
-        batch.InsertedActions.Add(action);
+        batch.InsertedActions.Insert(next ? 0 : batch.InsertedActions.Count, action);
     }
 
     public void DeferAfterAction(string triggerKey, JsonElement data, bool insertedAttack = false)
