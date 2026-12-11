@@ -78,7 +78,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var action = CountsAsAction ? ActionEngine.BeginAction(rules, "attack.declare", input, payOnSelection: false) : null;
         BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges, Weapon);
         if (CountsAsAction)
-            ActionEngine.CompleteAction(rules, "attack.declare", input, action);
+            ActionEngine.CompleteInsertedAttack(rules, input, action);
         rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);
     }
 

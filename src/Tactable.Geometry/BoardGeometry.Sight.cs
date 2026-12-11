@@ -4,7 +4,7 @@ public sealed partial class BoardGeometry
 {
     private int[][]? FindSightLines(
         IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, string? sourceId, string? targetId,
-        bool ignoreTargetCellOccupants)
+        bool ignoreTargetCellOccupants, bool ignoreFigures = false, bool ignoreSourceCellOccupants = false)
     {
         if (sourceId is not null && sourceId == targetId)
         {
@@ -40,7 +40,7 @@ public sealed partial class BoardGeometry
                         }
 
                         if (SightIsClear(new(start, first, second), source, target, sourceId, targetId,
-                                ignoreTargetCellOccupants))
+                                ignoreTargetCellOccupants, ignoreFigures, ignoreSourceCellOccupants))
                         {
                             return [[start.X, start.Y, first.X, first.Y], [start.X, start.Y, second.X, second.Y]];
                         }
@@ -53,7 +53,7 @@ public sealed partial class BoardGeometry
     }
 
     private bool SightIsClear(SightTriangle sight, Cell source, Cell target, string? sourceId, string? targetId,
-        bool ignoreTargetCellOccupants)
+        bool ignoreTargetCellOccupants, bool ignoreFigures, bool ignoreSourceCellOccupants)
     {
         if (_settings.BlockLosCorners &&
             (!CornersAreOpen(sight.Start, sight.First, source, target) ||
@@ -82,7 +82,8 @@ public sealed partial class BoardGeometry
             for (var x = minX; x <= maxX; x++)
             {
                 var cell = new Cell(x, y);
-                var figureBlocks = !(ignoreTargetCellOccupants && cell == target) &&
+                var figureBlocks = !ignoreFigures && !(ignoreTargetCellOccupants && cell == target)
+                    && !(ignoreSourceCellOccupants && cell == source) &&
                     _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != sourceId && figure.Id != targetId);
                 if ((BlocksStep(cell, moving: false) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))

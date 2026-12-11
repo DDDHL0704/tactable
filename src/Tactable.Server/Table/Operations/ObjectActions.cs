@@ -140,17 +140,17 @@ internal sealed partial class BoardActions
     private static bool Occupies(FigureView figure, Cell cell) => !figure.Defeated && figure.X is { } x && figure.Y is { } y
         && cell.X >= x && cell.X - x < figure.W && cell.Y >= y && cell.Y - y < figure.H;
 
-    private AttackMeasure MeasureDoor(BoardGeometry geometry, FigureView attacker, StoryDoor door, bool ranged)
+    private AttackMeasure MeasureDoor(BoardGeometry geometry, FigureView attacker, StoryDoor door, bool ranged,
+        AttackSight sight = default)
     {
         var adjacent = DoorObjects.Cells(board, door);
 
         // 和门共边时直接测门，避免按同格目标测出距离 0 且无视线。
-        if (adjacent.Any(cell => Occupies(attacker, cell)))
+        if (sight.Origin is null && adjacent.Any(cell => Occupies(attacker, cell)))
             return new(1, true, ranged);
         var from = MeasureTarget.ForFigure(attacker.Id);
-        var nearest = adjacent.Select(cell => geometry.Measure(from, MeasureTarget.At(cell), ignoreTargetCellOccupants: true))
-            .Where(result => result.Los && result.Distance is not null)
-            .OrderBy(result => result.Distance).FirstOrDefault();
-        return new(nearest?.Distance, nearest is not null, ranged);
+        var nearest = adjacent.Where(cell => sight.CanSee(geometry, from, MeasureTarget.At(cell), ignoreTargetOccupants: true))
+            .Select(cell => geometry.Distance(from, MeasureTarget.At(cell))).Min();
+        return new(nearest, nearest is not null, ranged);
     }
 }

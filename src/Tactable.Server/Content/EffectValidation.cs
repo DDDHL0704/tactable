@@ -137,7 +137,7 @@ internal sealed partial class EffectValidation
         if (effectTimings.Contains(RuleTiming.AttackTargetCheck))
         {
             var sourceAllowed = effect.Source.Kind is "unit" or "condition"
-                || effect.Source is { Kind: "card", GroupAttachment: "attached" };
+                || effect.Source is { Kind: "card", SecretAgenda: false, GroupAttachment: null or "attached" };
             var operationAllowed = effect.Operations is
                 [{ Type: "blockAttackTarget", Arguments: null or { Count: 0 } }]
                 or [{ Type: "attackTargetAdjacentToVisibleSpace", Arguments: null or { Count: 0 } }];
@@ -145,8 +145,18 @@ internal sealed partial class EffectValidation
                 {
                     Mode: "passive", Fallback: null,
                     Cost: null, Limits: null, Duration: null, Choices: null, Target: null
-                }, $"{label}的 attack.targetCheck 只接受单位、状态或已附属卡牌的被动目标规则");
+                }, $"{label}的 attack.targetCheck 只接受单位、状态或场上卡牌的被动目标规则");
             return;
+        }
+        if (effectTimings.Contains(RuleTiming.AttackTargeting))
+        {
+            Require(OnlyAt(effectTimings, RuleTiming.AttackTargeting)
+                && effect.Source is { Kind: "unit" or "condition" or "card", SecretAgenda: false, GroupAttachment: null or "attached" }
+                && effect is { Mode: "activated", Fallback: null, Choices: null,
+                    Operations: [{ Type: "modifyAttackSight" }, ..] }
+                && effect.Operations.Skip(1).All(operation => operation is { Type: "exhaust" or "modifyRoll" })
+                && effect.Cost is null or { Type: null, Strain: > 0, Actions: null, Optional: not true },
+                $"{label}的 attack.targeting 需要攻击方主动执行视线修正，可附加疲劳费用、横置和掷骰修正");
         }
         var scope = new OperationScope(effect.Target, manual,
             effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
