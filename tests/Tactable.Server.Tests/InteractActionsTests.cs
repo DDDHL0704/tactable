@@ -995,10 +995,70 @@ public sealed class InteractActionsTests
         Assert.Equal(companion.Id, board.Interaction.Carriers[carriedId]);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void FreeInteractionTestPassesAtZeroAndSuppliesSuccessesToRecovery(int successes)
+    {
+        var rule = new StoryInteraction("use-terminal", new("token", "controls"),
+            null, null, new(["skill"], 0) { RetainSuccesses = false }) { MovementPointCost = 0 };
+        var room = WithMissionRules(NewRoom(surge: successes), rule);
+        var scene = Assert.Single(room.Package.Scenarios);
+        var discard = new StoryEventDef("discard", "弃置终端", null, new("token") { Refs = ["controls"], State = "interacted" },
+            null, null, null, null, null, [new("token.remove") { Ref = "controls" }]);
+        var effect = new EffectDef("terminal-recovery", 1, new("scenario", room.ScenarioId), "triggered",
+            [RuleTiming.InteractAfter],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """
+                {"type":"recover","resource":"strain","amount":{"ref":"interact.testSuccesses"},"target":{"kind":"self"}}
+                """, Database.Json)!])
+        {
+            Conditions = new("compare")
+            {
+                Ref = "interact.targetRef", Operator = "eq", Value = JsonSerializer.SerializeToElement("controls")
+            }
+        };
+        room = room with
+        {
+            Package = room.Package with
+            {
+                Effects = [effect],
+                Scenarios = [scene with { Script = scene.Script! with { Events = [discard] } }]
+            }
+        };
+        var board = room.Board;
+        var actor = board.Figures[0] = board.Figures[0] with { Strain = 3, Damage = 1 };
+        board.Story!.HeroGroups.Add(actor.GroupId);
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 0, []);
+        board.ActionState = new() { BaseActions = 2, ActionsSpent = true };
+        var target = new { kind = "token", id = Assert.Single(board.Tokens).Id };
+
+        var request = new { figureId = actor.Id, target };
+        InteractInStory(room, request);
+
+        var test = Assert.Single(board.Rolls).Test!;
+        Assert.True(test.Passed);
+        Assert.Equal(successes, test.Total);
+        Assert.Equal(3 - successes, board.Figures[0].Strain);
+        Assert.Equal(1, board.Figures[0].Damage);
+        Assert.Equal(0, board.Activation.ActionsLeft);
+        Assert.Equal(0, board.ActionState.MovementPoints);
+        Assert.Empty(board.Tokens);
+        Assert.Throws<OperationError>(() => InteractInStory(room, request, seq: 2));
+        Assert.Single(board.Rolls);
+
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+        var missingThreshold = rule with { Check = new(["skill"], null) };
+        var invalid = WithMissionRules(NewRoom(surge: 0), missingThreshold).Package;
+        Assert.Throws<InvalidDataException>(() =>
+            StoryValidation.Validate(invalid, invalid.Maps.ToDictionary(map => map.Id)));
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with
         {
+            Tokens = [new("terminal", 0, 1) { Ref = "controls" }],
             Script = new(new("工坊任务", null), [], null, null, null, [], [], null) { Interactions = [interaction] }
         };
         var story = new StoryState("工坊册", "工坊任务", 1);
