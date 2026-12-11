@@ -21,11 +21,15 @@ public sealed record RewardPreview(CampaignSides Sides, string[] Notes,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RewardCalculation[]? Calculations { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long AgendaDraws { get; init; }
+
     internal RewardPreview ForSeat(string? seat) => this with
     {
         CardGrants = CardGrants?.Where(grant => grant.Visibility == "all" || grant.Seat == seat).ToArray(),
         Notes = seat == "p1" && OwnerNotes is not null ? [.. Notes, .. OwnerNotes] : Notes,
         OwnerNotes = null,
+        AgendaDraws = 0,
         Calculations = Calculations?.Where(calculation => calculation.Audience is null || calculation.Audience == seat)
             .Select(calculation => calculation with { Audience = null }).ToArray()
     };
@@ -94,9 +98,12 @@ internal static class CampaignRewards
             Deferred = false, MayDefer = mayDefer && grant.MayDefer
         }).ToList();
         var prepared = campaign.Preparation is not null;
+        var agendaDraws = 0L;
         var fixedBalances = campaign.Sides;
         foreach (var (reward, source) in rewards)
         {
+            if (reward.Kind == "agendaDraw" && (!prepared || campaign.Story.Book.Preparation?.Agenda is null))
+                continue;
             var name = ContentName.Display(reward.Name, reward.NameZh);
             var privateCard = prepared && reward.CardDefId is { } id
                 && campaign.Story.Package.Cards.Single(card => card.Id == id).Preparation?.AgendaKind == "secret";
@@ -129,6 +136,11 @@ internal static class CampaignRewards
             if (!privateCard || tracker?.Owner is null || tracker.Owner == reward.Seat)
                 calculations.Add(new($"{recipient} · {source}奖励「{name}」，{formula}。",
                     privateCard ? reward.Seat : tracker?.Owner));
+            if (reward.Kind == "agendaDraw")
+            {
+                agendaDraws += amount;
+                continue;
+            }
             if (prepared && (reward.CardDefId is not null || reward.Resource is not null))
             {
                 var heroIds = reward.Unit == "eachHero" && reward.Seat == "p2"
@@ -191,7 +203,8 @@ internal static class CampaignRewards
             CardGrants = cardGrants.Count == 0 ? null : cardGrants.ToArray(),
             ResourceGrants = resourceGrants.Count == 0 ? null : resourceGrants.ToArray(),
             OwnerNotes = ownerNotes.Count == 0 ? null : ownerNotes.ToArray(),
-            Calculations = calculations.Count == 0 ? null : calculations.ToArray()
+            Calculations = calculations.Count == 0 ? null : calculations.ToArray(),
+            AgendaDraws = agendaDraws
         };
     }
 

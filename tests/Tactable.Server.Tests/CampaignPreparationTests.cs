@@ -397,9 +397,10 @@ public sealed class CampaignPreparationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ForcedQueueFinishesBeforeTheOriginalPreparation(bool legacyRound)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ForcedQueueFinishesBeforeTheOriginalPreparation(bool legacyRound, bool agendaReward)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
         var token = timeout.Token;
@@ -419,6 +420,38 @@ public sealed class CampaignPreparationTests
         steps[1]!["byResult"] = JsonNode.Parse("""
             {"done":{"campaignWinner":"p2","forced":["last-forced"],"epilogue":{"text":"补给已送达"}}}
             """);
+        if (agendaReward)
+        {
+            var agendaCards = book["preparation"]!["decks"]![3]!["cardIds"]!.AsArray();
+            foreach (var (cardId, name) in new[] { ("agenda-b", "备用巡查"), ("agenda-c", "夜间守卫") })
+            {
+                package["cards"]!.AsArray().Add(new JsonObject
+                {
+                    ["id"] = cardId, ["name"] = name, ["deck"] = "议程", ["cost"] = 2, ["side"] = "p1",
+                    ["preparation"] = new JsonObject { ["agendaKind"] = "secret" }
+                });
+                agendaCards.Add(cardId);
+            }
+            book["preparation"]!["agenda"]!["cardsPerSet"] = 3;
+            steps[0]!["byResult"]!["done"]!["rewards"] = JsonNode.Parse("""
+                [
+                  {"seat":"p1","kind":"agendaDraw","name":"额外议程抽牌","amount":1,
+                    "when":{"type":"tracker","id":"threat","op":"eq","value":0}},
+                  {"seat":"p1","kind":"agendaDraw","name":"额外议程抽牌","amount":1,
+                    "when":{"type":"tracker","id":"threat","op":"eq","value":100}}
+                ]
+                """);
+            book["missions"]![1]!["kind"] = "story";
+            book["missions"]!.AsArray().Add(new JsonObject { ["id"] = "finale", ["scenarioId"] = "supplies", ["kind"] = "finale" });
+            steps.Add(new JsonObject
+            {
+                ["id"] = "final", ["kind"] = "mission", ["missionId"] = "finale",
+                ["byResult"] = steps[1]!["byResult"]!.DeepClone()
+            });
+            steps[1]!.AsObject().Remove("byResult");
+            steps[1]!["next"] = "final";
+            steps[1]!["preparationAfter"] = new JsonObject { ["shopTiers"] = new JsonArray("1") };
+        }
         package["scenarios"]![0]!["script"]!["results"]![0]!.AsObject().Remove("rewards");
         using var imported = await StoryDataTests.Import(officerHttp, package);
         imported.EnsureSuccessStatusCode();
@@ -485,12 +518,23 @@ public sealed class CampaignPreparationTests
             finishHero.EnsureSuccessStatusCode();
         }
         var agenda = (await Load(officerHttp))["story"]!["choice"]!;
-        Assert.Contains(agenda["options"]!.AsArray(), option => (string?)option!["id"] == "agenda:secret-agenda");
+        Assert.Equal(agendaReward ? 2 : 1, AgendaOptions(agenda).Count());
+        if (!agendaReward)
+            Assert.Equal("agenda:secret-agenda", Assert.Single(AgendaOptions(agenda)));
         using (var finishOfficer = await officerHttp.PostAsJsonAsync($"{path}/preparation/finish", new { version = (int)(await Load(officerHttp))["version"]! }, token))
             finishOfficer.EnsureSuccessStatusCode();
         Assert.Null((await Load(officerHttp))["preparation"]!["status"]);
 
         await Settle(await Start("next"));
+        if (agendaReward)
+        {
+            using var finishHero = await heroHttp.PostAsJsonAsync($"{path}/preparation/finish", new { version = (int)(await Load(officerHttp))["version"]! }, token);
+            finishHero.EnsureSuccessStatusCode();
+            Assert.Single(AgendaOptions((await Load(officerHttp))["story"]!["choice"]!));
+            using var finishOfficer = await officerHttp.PostAsJsonAsync($"{path}/preparation/finish", new { version = (int)(await Load(officerHttp))["version"]! }, token);
+            finishOfficer.EnsureSuccessStatusCode();
+            await Settle(await Start("finale"));
+        }
         var pending = await Load(officerHttp);
         AssertQueue(pending, "last-forced");
         Assert.Null(pending["story"]!["campaignWinner"]);
@@ -501,6 +545,9 @@ public sealed class CampaignPreparationTests
         Assert.Equal("p2", (string?)finished["story"]!["campaignWinner"]);
         Assert.Equal("补给已送达", (string?)finished["story"]!["epilogue"]!["text"]);
         Assert.Null(finished["preparation"]!["status"]);
+
+        static IEnumerable<string> AgendaOptions(JsonNode choice) => choice["options"]!.AsArray()
+            .Select(option => (string)option!["id"]!).Where(id => id.StartsWith("agenda:", StringComparison.Ordinal));
 
         async Task<JsonObject> Load(HttpClient http) => (await http.GetFromJsonAsync<JsonObject>(path, token))!;
 
