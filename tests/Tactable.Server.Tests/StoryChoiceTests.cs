@@ -6,6 +6,43 @@ namespace Tactable.Server.Tests;
 public sealed class StoryChoiceTests
 {
     [Fact]
+    public async Task StoryCanAskASeatToChooseAFigureForDamage()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"volley","name":"远程齐射","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"选择一枚棋子"},"actions":[{"type":"figure.adjust","chooseSeat":"p1",
+                "selector":{"seat":"p2","match":"all"},"damage":2}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var figures = initial.Figures.Where(figure => figure.Owner == "p2").Take(2).ToArray();
+        Assert.Equal(2, figures.Length);
+        await hero.Apply(new { type = "figure.move", figureId = figures[0].Id, x = 3, y = 2, reason = "布置棋子" }, token);
+        await hero.Apply(new { type = "figure.move", figureId = figures[1].Id, x = 5, y = 2, reason = "布置棋子" }, token);
+
+        var pending = await officer.Apply(new { type = "story.trigger", eventId = "volley" }, token);
+        var choice = Assert.IsType<ChoiceView>(pending.Action.Choice);
+        Assert.Equal("story.adjustFigure", choice.Kind);
+        var selected = figures[0];
+        var resolved = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = selected.Id, seq = pending.Seq, requestId = "select-figure" }, token);
+        Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == selected.Id).Damage);
+        Assert.Equal(0, resolved.Figures.Single(figure => figure.Id == figures[1].Id).Damage);
+        Assert.Null(resolved.Action.Choice);
+    }
+
+    [Fact]
     public async Task RoundEndChoiceSurvivesRestartAndLocksDoorBeforeNextActivation()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

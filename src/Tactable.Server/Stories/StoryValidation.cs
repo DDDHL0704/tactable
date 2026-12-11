@@ -535,7 +535,13 @@ internal static class StoryValidation
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),
             "tracker.adjust" => Has(trackers, action.Id) && ValidAmount(action.Delta),
             "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
-            "figure.adjust" => ValidGroup(action.GroupRef, action.Index)
+            "figure.adjust" => action.ChooseSeat is not null
+                ? IsSeat(action.ChooseSeat) && action.Selector is { Match: null or "all" }
+                    && ValidSelector(action.Selector) && action.GroupRef is null && action.Index is null
+                    && action.Damage is null or >= 0 && action.Strain is null or >= 0
+                    && (action.ConditionsAdd ?? []).All(conditionDefs.Contains)
+                    && (action.ConditionsRemove ?? []).All(conditionDefs.Contains)
+                : ValidGroup(action.GroupRef, action.Index)
                 && (action.ConditionsAdd ?? []).All(conditionDefs.Contains) && (action.ConditionsRemove ?? []).All(conditionDefs.Contains),
             "heroCards.hold" => (action.Decks is { Length: > 0 } || action.CardDefIds is { Length: > 0 })
                 && (action.Decks is null || action.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)))

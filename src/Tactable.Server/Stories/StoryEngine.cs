@@ -514,6 +514,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 {
                     { Placement: not null } => StartPlacement(action, item?.Audience, frame.Timing),
                     { Type: "token.consume", ChooseSeat: not null } => StartCarrierChoice(action, frame.Timing),
+                    { Type: "figure.adjust", ChooseSeat: not null } => StartFigureAdjustmentChoice(action, frame, frame.Timing),
                     _ => Apply(action, mapMoves, frame.Timing, item)
                 };
                 if (entry is not null)
