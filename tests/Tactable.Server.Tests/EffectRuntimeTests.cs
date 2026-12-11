@@ -14,6 +14,78 @@ public sealed class EffectRuntimeTests
     private const string Enemy = "p2-unit-1";
 
     [Fact]
+    public async Task CompletedActionsAreRecordedWithTheirActivationAndTarget()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var figure = NoticeFigure("figure", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(figure);
+        var active = new ActivationView("group", "p1", figure.Id, 2, []) { Id = "activation-1" };
+        room.Board.Activation = active;
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("history"));
+        var input = new OperationInput(JsonSerializer.SerializeToElement(new { }, Database.Json));
+
+        ActionEngine.CompleteAction(rules, "action.move", input, active);
+
+        var action = Assert.Single(room.Board.Effects.ActionHistory);
+        Assert.Equal("activation-1", action.ActivationId);
+        Assert.Equal(figure.Id, action.TargetId);
+        Assert.Equal("move", action.Kind);
+    }
+
+    [Fact]
+    public async Task ActionHistoryConditionsMatchFigureGroupAndSeatScopes()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var figure = NoticeFigure("figure", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(figure);
+        room.Board.Activation = new("group", "p1", figure.Id, 1, []) { Id = "activation-1" };
+        room.Board.Effects.ActionHistory.Add(new(room.Board.Round, "activation-1", "p1", "group", figure.Id, "move", figure.Id));
+        room.Board.Effects.Activations.Add(new(room.Board.Round, "activation-1", "p1", "group", figure.Id));
+        var context = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("history"));
+
+        foreach (var scope in new[] { "figure", "group", "seat" })
+        {
+            var effect = Effect("history-" + scope, "unit", Unit, RuleTiming.AfterAction,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+            {
+                Conditions = new("actionHistory") { Scope = scope, Action = "move", TargetRef = "source.figure" }
+            };
+            var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", figure.Id);
+            var trigger = new RuleTrigger(RuleTiming.AfterAction, "action", null);
+            var state = new EffectContinuation(source, trigger, new(Values: []));
+            Assert.True(new EffectExecution(context, state).Matches(effect.Conditions));
+        }
+
+        var wrongTarget = Effect("wrong-target", "unit", Unit, RuleTiming.AfterAction,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("actionHistory") { Scope = "figure", Action = "move", TargetRef = "another-figure" }
+        };
+        var mismatchedState = new EffectContinuation(
+            new(wrongTarget.Id, RuleHookScope.P1, 0, wrongTarget, "演习效果", "p1", figure.Id),
+            new(RuleTiming.AfterAction, "action", null), new(Values: []));
+        Assert.False(new EffectExecution(context, mismatchedState).Matches(wrongTarget.Conditions));
+
+        var firstActivation = Effect("first-activation", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("firstActivation") { Scope = "seat" }
+        };
+        var firstState = new EffectContinuation(
+            new(firstActivation.Id, RuleHookScope.P1, 0, firstActivation, "演习效果", "p1", figure.Id),
+            new(RuleTiming.ActivationStart, "activation", null), new(Values: []));
+        Assert.True(new EffectExecution(context, firstState).Matches(firstActivation.Conditions));
+        room.Board.Effects.Activations.Add(new(room.Board.Round, "activation-2", "p1", "another-group", "another-figure"));
+        Assert.False(new EffectExecution(context, firstState).Matches(firstActivation.Conditions));
+    }
+
+    [Fact]
     public async Task ExtraMovementCanBeStoredForAnotherFigureAndLoadedAtItsActivation()
     {
         await using var app = new TactableApp();
