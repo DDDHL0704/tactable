@@ -261,7 +261,7 @@ internal static class StoryValidation
             "round" or "timing" or "manual" => false,
             "figure" => condition.State is not ("entered" or "interacted"),
             "door" => condition.State != "opened",
-            "token" => condition.State is "present" or "faceUp" or "controlled"
+            "token" => condition.State is "present" or "faceUp" or "controlled" or "inside"
                 || condition.State == "carried" && condition.ByActor != true,
             "event" => condition.Timing != "now",
             _ => true
