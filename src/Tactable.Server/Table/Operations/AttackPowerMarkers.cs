@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Storage;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
@@ -43,12 +44,39 @@ internal sealed partial class BoardActions
                 throw new OperationError("棋子没有这枚强化标记");
             var remaining = InstanceMarkers.Change(figure.Markers, marker.Id, marker.Label, -1);
             board.Figures[board.Figures.IndexOf(figure)] = figure with { Markers = remaining.Length > 0 ? remaining : null };
+            var role = defending ? "defender" : "attacker";
+            var payments = new Dictionary<string, int>(CurrentAttack.PowerMarkerPayments)
+            {
+                [$"{role}.{marker.Id}"] = CurrentAttack.PowerMarkerPayments.GetValueOrDefault($"{role}.{marker.Id}") + 1,
+                [$"{role}.total"] = CurrentAttack.PowerMarkerPayments.GetValueOrDefault($"{role}.total") + 1,
+                [marker.Id] = CurrentAttack.PowerMarkerPayments.GetValueOrDefault(marker.Id) + 1,
+                ["total"] = CurrentAttack.PowerMarkerPayments.GetValueOrDefault("total") + 1
+            };
+            board.Attack = CurrentAttack with { PowerMarkerPayments = payments };
             rules.EffectOutputs.Add(new(CurrentAttack.Id, "modifyRoll",
                 EffectRuntime.Fields(("roll", "current"), ("field", marker.Field), ("delta", 1)), CurrentAttack.Id, figure.Owner));
             rules.Log(AttackPowerChoice,
                 $"{GroupDisplay.Figure(board, figure)} 花费 1 枚{marker.Label}，{before} → {before - 1}，本次攻击 +1【{marker.ResultLabel}】。",
                 AttackAudience(CurrentAttack.AttackerId, CurrentAttack.Position!.Target));
+            var window = AttackWindow() with { Seat = figure.Owner };
+            window.Values!["attack.powerMarker.figure"] = JsonSerializer.SerializeToElement(figure.Id);
+            window.Values["attack.powerMarker.role"] = JsonSerializer.SerializeToElement(role);
+            window.Values["attack.powerMarker.id"] = JsonSerializer.SerializeToElement(marker.Id);
+            window.Values["attack.powerMarker.field"] = JsonSerializer.SerializeToElement(marker.Field);
+            window.Values["attack.powerMarker.count"] = JsonSerializer.SerializeToElement(1);
+            foreach (var payment in payments)
+                window.Values[$"attack.powerMarker.{payment.Key}"] = JsonSerializer.SerializeToElement(payment.Value);
+            if (rules.Enqueue(RuleTiming.AttackPowerMarker, CurrentAttack.Id,
+                JsonSerializer.SerializeToElement(window, Database.Json), "attack.pipeline.afterPowerMarker"))
+                return;
         }
+        ContinueAfterPowerMarker(rules, defending);
+    }
+
+    private void ContinueAfterPowerMarker(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var values = trigger.Data?.Deserialize<EffectWindow>(Database.Json)?.Values;
+        var defending = values?.GetValueOrDefault("attack.powerMarker.role").GetString() == "defender";
         ContinueAfterPowerMarker(rules, defending);
     }
 
