@@ -204,6 +204,7 @@ internal sealed partial class EffectExecution
         var geometry = needsGeometry ? Geometry(anchor?.Figure) : null;
         var region = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).FirstOrDefault(item => item.Id == spec.Selector);
         var relation = spec.Relation ?? (spec.Kind is "self" or "ally" or "enemy" ? spec.Kind : "any");
+        var excludedId = spec.ExcludeRef is null ? null : Reference(spec.ExcludeRef);
         var pool = spec.Kind switch
         {
             "self" => Single(Source.FigureId ?? state.Window.FigureId),
@@ -216,6 +217,7 @@ internal sealed partial class EffectExecution
                 : BoardTargets(spec.ObjectKind)
         };
         var result = pool.Where(item =>
+                item.Id != excludedId &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
                 (spec.Seat is null || spec.Seat == item.Owner) &&
                 (groupId is null || item.Figure is { } figure && figure.GroupId == groupId && EffectRuntime.InPlay(figure)) &&
