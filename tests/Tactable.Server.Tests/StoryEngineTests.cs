@@ -443,6 +443,46 @@ public sealed class StoryEngineTests
         Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
     }
 
+    [Fact]
+    public async Task TokenInsideRegionGatesInteractionInProjectionAndServer()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["faceUp"] = true;
+        var script = scenario["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[3,3]]");
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"open","target":{"kind":"door","ref":"north"},"actor":{"seat":"p2"},
+              "when":{"type":"token","refs":["crate"],"state":"inside","regionId":"depot"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var crate = Assert.Single(initial.Tokens, item => item.X == 5 && item.Y == 2);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 5, y = 4, reason = "布置运输队" }, token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队先行动" }, token);
+        var active = await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var door = new { kind = "door", id = "north" };
+        var interact = new { type = "interact", figureId = actor.Id, target = door };
+        Assert.DoesNotContain(active.Action.Available.Where(option => option.Type == "interact")
+            .SelectMany(option => option.TargetIds ?? []), id => id == door.id);
+        Assert.Equal("当前棋子不符合互动条件", (await hero.Do(interact, token)).Error);
+
+        var enabled = await hero.Apply(new { type = "token.move", tokenId = crate.Id, x = 3, y = 3 }, token);
+        Assert.Contains(door.id, Assert.Single(enabled.Action.Available, option => option.Type == "interact").TargetIds!);
+        var opened = await hero.Apply(interact, token);
+        Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
