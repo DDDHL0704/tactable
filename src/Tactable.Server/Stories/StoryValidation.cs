@@ -557,6 +557,8 @@ internal static class StoryValidation
                 && allowedStages.Any(stage => stage.Doors?.Any(door => door.Id == action.DoorId) == true),
             "door.restore" => action.State is null or "open" or "closed"
                 && (action.DoorId is null || allowedStages.Any(stage => HasDoor(stage, action.DoorId))),
+            "map.edge.set" => action.State is "present" or "removed"
+                && allowedStages.Any(stage => stage.Map.Edges.Any(edge => edge.Id == action.EdgeId && edge.Kind != "door")),
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),
             "tracker.adjust" => Has(trackers, action.Id)
                 && (action.FigureCount is { } count

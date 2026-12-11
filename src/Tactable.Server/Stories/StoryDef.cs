@@ -325,6 +325,7 @@ public sealed record StoryAction(string Type)
     public string? Audience { get; init; }
     public string? Reason { get; init; }
     public string? DoorId { get; init; }
+    public string? EdgeId { get; init; }
     public string? State { get; init; }
     public string? Id { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

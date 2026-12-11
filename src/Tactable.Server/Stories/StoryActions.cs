@@ -25,6 +25,7 @@ internal sealed partial class StoryEngine
         "token.settleGroup" => SettleGroupTokens(action),
         "door.set" => SetDoor(action.DoorId!, action.State!),
         "door.restore" => RestoreDoors(action),
+        "map.edge.set" => SetMapEdge(action.EdgeId!, action.State!),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, action.FigureCount is { } count ? FigureCount(count) : Amount(action.Delta), true),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
@@ -353,6 +354,20 @@ internal sealed partial class StoryEngine
         DoorObjects.Initialize(board, groups, kept);
         var label = action.DoorId is null ? "地图上的门" : DoorLabel.For(board.Map, targets[0]);
         return new("door.restore", $"恢复{label}");
+    }
+
+    private StoryLog SetMapEdge(string id, string target)
+    {
+        var edge = CurrentStage.Map.Edges.FirstOrDefault(edge => edge.Id == id && edge.Kind != "door")
+            ?? throw new OperationError("当前地图找不到要调整的地图边");
+        var edges = board.Map.Edges;
+        if (target == "removed")
+            board.Map = board.Map with { Edges = edges.Where(current => current.Id != id).ToArray() };
+        else if (!edges.Any(current => current.Id == id))
+            board.Map = board.Map with { Edges = [.. edges, edge] };
+
+        var verb = target == "removed" ? "拆除" : "恢复";
+        return new("map.edge.set", $"{verb}地图边 {id}");
     }
 
     private long Amount(JsonElement value) => MissionValues.Amount(value, id => Tracker(id).Value);
