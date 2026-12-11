@@ -359,11 +359,12 @@ internal static class StoryValidation
             var regionId = action.RegionId ?? (action.Cells is null ? group.RegionId : null);
             return action.Placement is { } placement
                 ? !placement.AllowOccupied && placement.Seat == group.Seat && action.RegionId is null && action.Cells is null
-                    && ValidDynamicPlacement(placement, allowedStages)
+                    && ValidDynamicPlacement(placement, allowedStages, deploy: true)
                 : allowedStages.Any(stage => ValidPlacement(stage, regionId, cells));
         }
 
-        private bool ValidDynamicPlacement(StoryPlacementDef placement, IEnumerable<StoryMapStage> allowedStages)
+        private bool ValidDynamicPlacement(StoryPlacementDef placement, IEnumerable<StoryMapStage> allowedStages,
+            bool deploy = false)
         {
             if (!IsSeat(placement.Seat)
                 || placement.VisibleFromSeat is not null && !IsSeat(placement.VisibleFromSeat)
@@ -379,6 +380,7 @@ internal static class StoryValidation
                 {
                     null => true,
                     { Kind: "cell", Ref: null, Cell: [var x, var y] } => IsPlayableCell(stage.Map, x, y),
+                    { Kind: "activeDeployment", Ref: null, Cell: null } => deploy && placement.Nearest,
                     { Kind: "token", Cell: null } source => Has(tokenRefs, source.Ref),
                     { Kind: "openedDoor", Cell: null } source => source.Ref is null || HasDoor(stage, source.Ref),
                     { Kind: "defeatedGroup", Cell: null } source => source.Ref is not null && groups.ContainsKey(source.Ref),

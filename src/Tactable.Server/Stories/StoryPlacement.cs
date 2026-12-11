@@ -37,7 +37,8 @@ public sealed record StoryPlacementOrigin(string Kind)
 internal static class StoryPlacement
 {
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
-        HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null)
+        HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
+        bool distanceToFootprint = false)
     {
         var map = board.Map;
         var occupied = figure is null && placement.AllowOccupied
@@ -50,7 +51,6 @@ internal static class StoryPlacement
             ignoreTerrain: placement.IgnoreTerrain);
         var distances = placement.Origin is not null
             ? geometry.CellsByDistance(origins).TakeWhile(item => item.Distance <= (placement.Within ?? int.MaxValue))
-                .Where(item => item.Distance >= (placement.MinDistance ?? 0))
                 .ToDictionary(item => item.Cell, item => item.Distance)
             : null;
         var observers = board.Figures.Where(other => other.Owner == placement.VisibleFromSeat
@@ -59,11 +59,12 @@ internal static class StoryPlacement
             .ToArray();
         var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
         var candidates = new List<Cell>();
+        var nearestDistance = int.MaxValue;
         for (var y = 0; y < map.Height; y++)
         for (var x = 0; x < map.Width; x++)
         {
             var cell = new Cell(x, y);
-            if ((area is not null && !area.Contains(cell)) || (distances is not null && !distances.ContainsKey(cell)))
+            if (area is not null && !area.Contains(cell))
                 continue;
             var footprint = Footprint(figure, cell).ToHashSet();
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
@@ -75,14 +76,24 @@ internal static class StoryPlacement
                 continue;
             if (!FitsAcrossEdges(geometry, ignoreEdge, footprint))
                 continue;
+            if (distances is not null)
+            {
+                // 部署距离取整个底座到起点的最短距离。跨在起点上的棋子距离为零。
+                var distance = distanceToFootprint
+                    ? footprint.Min(point => distances.GetValueOrDefault(point, int.MaxValue))
+                    : distances.GetValueOrDefault(cell, int.MaxValue);
+                if (distance == int.MaxValue || distance < (placement.MinDistance ?? 0)
+                    || placement.Nearest && distance > nearestDistance)
+                    continue;
+                if (placement.Nearest && distance < nearestDistance)
+                {
+                    candidates.Clear();
+                    nearestDistance = distance;
+                }
+            }
             candidates.Add(cell);
         }
-        if (!placement.Nearest || distances is null || candidates.Count == 0)
-            return [.. candidates];
-
-        // 先排除占格和无法容纳底座的格，再从合法格中找最近的一圈。
-        var nearestDistance = candidates.Min(cell => distances[cell]);
-        return candidates.Where(cell => distances[cell] == nearestDistance).ToArray();
+        return [.. candidates];
     }
 
     private static bool FitsAcrossEdges(BoardGeometry geometry, Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge,
