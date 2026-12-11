@@ -38,6 +38,7 @@ internal sealed partial class EffectExecution
         ["deploy"] = effect => effect.Deploy(),
         ["openDeploymentWindow"] = effect => effect.OpenDeploymentWindow(),
         ["createDeploymentGroup"] = effect => effect.CreateDeploymentGroup(),
+        ["deployWithSurge"] = effect => effect.DeployWithSurge(),
         ["deployCompanion"] = effect => effect.DeployCompanion(),
         ["returnGroup"] = effect => effect.ReturnGroup(),
         ["exhaustGroup"] = effect => effect.ExhaustGroup(),

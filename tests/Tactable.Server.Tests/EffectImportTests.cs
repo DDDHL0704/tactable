@@ -97,6 +97,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"returnCard","card":"source.card","position":"discard"}""" },
         { "effect.activate", """{"type":"deploy","groupRef":"guard","regionId":"depot"}""",
             """{"type":"deploy","groupRef":"guard","regionId":1}""" },
+        { "attack.surgeSpend", """{"type":"deployWithSurge","groupRef":"guard","costKind":"deploy"}""",
+            """{"type":"deployWithSurge","groupRef":"guard","costKind":"supply"}""" },
         { "interact.after", """{"type":"returnGroup","groupRef":"guard"}""",
             """{"type":"returnGroup","groupRef":""}""" },
         { "effect.activate", """{"type":"resolveAbility","effectId":"practice-linked","times":2,"range":1}""",

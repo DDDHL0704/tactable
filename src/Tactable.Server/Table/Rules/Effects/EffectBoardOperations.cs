@@ -292,6 +292,25 @@ internal sealed partial class EffectExecution
 
         var label = ArgText("label") ?? ContentName.Display(unit.Name, unit.NameZh);
         BoardActions.AddGroup(Board, unit, owner, label);
+    }
+
+    private void DeployWithSurge()
+    {
+        if (state.Trigger.Timing is not (RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve)
+            || Board.Attack?.Id != state.Window.AttackId)
+            throw new OperationError("涌动部署只能在当前攻击的涌动窗口使用");
+        var groupId = Reference(ArgText("groupRef")) ?? throw new OperationError("找不到部署组");
+        var group = Board.Groups.Find(item => item.Id == groupId && item.Owner == "p1")
+            ?? throw new OperationError("找不到可用部署组");
+        var unit = rules.Room.Package.Units.Single(item => item.Id == group.UnitDefId);
+        var reinforce = ArgText("costKind") == "reinforce";
+        var cost = reinforce ? unit.ReinforceCost : unit.Cost;
+        if (cost is null)
+            throw new OperationError("该单位不能进行所选部署操作");
+        var alreadyPaid = state.Window.Values?.GetValueOrDefault("attack.surgeCost") is { ValueKind: JsonValueKind.Number } value
+            ? value.GetInt32() : 0;
+        var log = BoardActions.DeployUsingSurges(rules, group.Id, reinforce, cost.Value, alreadyPaid);
+        state.Details.Add(log);
         state.Changed = true;
     }
 

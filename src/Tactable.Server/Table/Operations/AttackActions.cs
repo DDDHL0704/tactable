@@ -39,6 +39,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public Dictionary<string, int> RollConversions { get; init; } = [];
     public Dictionary<string, string>? ContentSurges { get; init; }
     public SurgeTally? ClosedSurges { get; init; }
+    public int SurgeFundedDeploymentSpent { get; init; }
     public string? SurgeSources { get; init; }
     public ConditionRollSnapshot? AttackConditions { get; init; }
     public AttackCompletion? Completion { get; init; }
