@@ -561,14 +561,18 @@ function RollCard(p: {
       )}
       {adjusting && !locked && (
         <div className="modifiers">
-          {(r.kind === "attack" ? (["damage", "surge", "accuracy", "pierce", "block", "evade"] as const) : (["damage", "surge", "accuracy", "block", "evade"] as const)).map((k) => (
-            <span key={k} className="mod">
-              <small>{modName[k]}</small>
-              <button onClick={() => op({ type: "roll.modify", [k]: -1 })}>−</button>
-              <b>{r.modifiers[k] > 0 ? `+${r.modifiers[k]}` : r.modifiers[k]}</b>
-              <button onClick={() => op({ type: "roll.modify", [k]: 1 })}>+</button>
-            </span>
-          ))}
+          {/* 闪避成功（#324）能增能减；旧存档的修正里没有这项，按 0 算。 */}
+          {(r.kind === "attack" ? (["damage", "surge", "accuracy", "pierce", "block", "evade", "dodge"] as const) : (["damage", "surge", "accuracy", "block", "evade", "dodge"] as const)).map((k) => {
+            const n = r.modifiers[k] ?? 0;
+            return (
+              <span key={k} className={k === "dodge" ? "mod wide" : "mod"}>
+                <small>{modName[k]}</small>
+                <button onClick={() => op({ type: "roll.modify", [k]: -1 })}>−</button>
+                <b>{n > 0 ? `+${n}` : n}</b>
+                <button onClick={() => op({ type: "roll.modify", [k]: 1 })}>+</button>
+              </span>
+            );
+          })}
         </div>
       )}
     </div>
@@ -650,9 +654,11 @@ function FreeTotal({ roll, dice }: { roll: Roll; dice: Map<string, DieDef> }) {
   sum.accuracy += m.accuracy;
   sum.block += m.block;
   sum.evade += m.evade;
-  const shown = keys.filter((k) => sum[k]);
+  sum.dodge += m.dodge ?? 0;
+  // 闪避成功只表示“有”，减到 0 以下也不显示。
+  const shown = keys.filter((k) => (k === "dodge" ? sum[k] > 0 : sum[k]));
   if (!shown.length) return null;
   return <div className="tally">{shown.map((k) => (k === "dodge" ? <Stat key={k} k={k} /> : <Stat key={k} k={k} n={sum[k]} />))}</div>;
 }
 
-const modName = { damage: "伤害", surge: "涌动", accuracy: "精度", pierce: "穿透", block: "格挡", evade: "闪避" };
+const modName = { damage: "伤害", surge: "涌动", accuracy: "精度", pierce: "穿透", block: "格挡", evade: "闪避", dodge: "闪避成功" };

@@ -2715,6 +2715,10 @@ button.initiative:hover {
 .mod small {
   color: var(--muted);
 }
+/* “闪避成功”四个字，三列里放不下，占两列免得折行。 */
+.mod.wide {
+  grid-column: span 2;
+}
 .mod button {
   width: 20px;
   height: 20px;

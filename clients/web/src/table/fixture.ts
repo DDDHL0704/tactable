@@ -1,7 +1,7 @@
 // 本地样例：没有后端时（#/fixture）用来看桌面界面。内容全部是原创占位，不对应任何现成游戏。
 // 本地只模拟少数几个操作，真实规则和日志以后端为准。
 
-import type { AttackTarget, ContentPackage, Op, Result, Seat, TableView } from "../api/types";
+import type { AttackTarget, ChoiceView, ContentPackage, Figure, Op, Result, Seat, TableView } from "../api/types";
 import { otherSeat } from "../api/types";
 import { canActivate, faceOf, maxHealth } from "./activation";
 
@@ -200,6 +200,92 @@ export const fixtureCampaignView: TableView = {
   ],
 };
 
+/**
+ * 插入行动样例（#/fixture/inserted，#323 的 moveThenAttack）：红方重装兵 1 可以先移动再近战攻击。
+ * 选项照服务器的样子给：原地攻击（旁边有敌人才有）、每个可停的格子（cell:x:y）、跳过。
+ * 移动后按新位置找相邻的敌人：两个以上给攻击目标待选，一个就直接掷骰，没有就结束。
+ * 只为看界面：移动按格数算，不算地形代价和墙。蓝方侦察兵 2 在重装兵旁边，侦察兵 1 隔两格。
+ */
+const INSERTED = { figureId: "f4", points: 3 };
+
+const insertedBase: TableView = {
+  ...fixtureView,
+  activationTurn: "p1",
+  figures: fixtureView.figures.map((f) => (f.id === "f7" ? { ...f, x: 6, y: 7 } : f.id === "f8" ? { ...f, x: 4, y: 7 } : f)),
+};
+
+export const fixtureInsertedView: TableView = {
+  ...insertedBase,
+  action: {
+    phase: "activation", activeSeat: "p1", activationId: null, groupId: null, figureId: null, actionIndex: 0,
+    actionsLeft: 0, movementPoints: 0, strainMoveUses: 0, available: [], waitingFor: "p1", choice: insertedChoice(insertedBase),
+  },
+};
+
+function figureLabel(v: TableView, f: Figure) {
+  return `${v.groups.find((g) => g.id === f.groupId)?.label ?? ""} ${f.label}`.trim();
+}
+
+function adjacentFoes(v: TableView, f: Figure) {
+  return v.figures.filter((o) => o.owner !== f.owner && !o.defeated && o.x !== null && o.y !== null && Math.max(Math.abs(o.x - f.x!), Math.abs(o.y - f.y!)) === 1);
+}
+
+function insertedChoice(v: TableView): ChoiceView {
+  const f = v.figures.find((x) => x.id === INSERTED.figureId)!;
+  const cells: { id: string; label: string }[] = [];
+  for (let y = f.y! - INSERTED.points; y <= f.y! + INSERTED.points; y++)
+    for (let x = f.x! - INSERTED.points; x <= f.x! + INSERTED.points; x++) {
+      const free = v.map.terrain[y]?.[x] === "." && !v.figures.some((o) => o.x === x && o.y === y && !o.defeated);
+      if (free) cells.push({ id: `cell:${x}:${y}`, label: `移动到第 ${y + 1} 行第 ${x + 1} 列` });
+    }
+  const options = [...(adjacentFoes(v, f).length ? [{ id: "attack", label: "原地攻击" }] : []), ...cells, { id: "pass", label: "跳过" }];
+  return { id: "fx-inserted", kind: "action.inserted", prompt: `${figureLabel(v, f)} 可以插入行动`, optionCount: options.length, options };
+}
+
+/** 本地样例的攻击掷骰：伤害减格挡算净伤害，有闪避成功就未命中；不看精度。 */
+function attackRoll(v: TableView, attackerFigureId: string, target: AttackTarget, attackDice: string[], defenseDice: string[]) {
+  const pool = [...attackDice.map((d) => ["attack", d] as const), ...defenseDice.map((d) => ["defense", d] as const)];
+  const dice = pool.map(([p, dieId]) => ({ dieId, pool: p, face: Math.floor(Math.random() * 6), rerolled: false }));
+  // 照契约分池求和：攻击骰算伤害和涌动，防御骰算格挡、闪避和闪避成功。
+  const sum = (pool: "attack" | "defense", k: "damage" | "surge" | "block" | "evade" | "dodge") =>
+    dice.filter((d) => d.pool === pool).reduce((n, d) => n + (fixturePackage.dice.find((x) => x.id === d.dieId)?.faces[d.face]?.[k] ?? 0), 0);
+  const [damage, surge] = [sum("attack", "damage"), sum("attack", "surge")];
+  const [block, evade, dodge] = [sum("defense", "block"), sum("defense", "evade"), sum("defense", "dodge")];
+  v.rolls = [
+    ...v.rolls,
+    {
+      id: `r${v.seq + 1}`, seq: v.seq + 1, seat: v.you ?? "p1", kind: "attack", label: null,
+      attackerFigureId, targetFigureId: target.kind === "figure" ? target.id : null, target,
+      measure: null, dice,
+      modifiers: { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, pierce: 0, surgeSpent: 0, notes: [] },
+      tally: { damage, surge, accuracy: 0, block, evade, dodge, netSurge: Math.max(0, surge - evade), netDamage: Math.max(0, damage - block), hit: dodge === 0 },
+      applied: false,
+    },
+  ];
+}
+
+/** 插入行动接着攻击：按当前位置找相邻敌人，返回下一个待选（没有就是 null）。 */
+function insertedAttack(v: TableView, f: Figure, log: (text: string) => void): ChoiceView | null {
+  const foes = adjacentFoes(v, f);
+  if (foes.length === 0) {
+    log(`${figureLabel(v, f)} 旁边没有能攻击的目标，插入行动结束`);
+    return null;
+  }
+  if (foes.length === 1) {
+    rollInserted(v, f, foes[0], log);
+    return null;
+  }
+  // 服务器的攻击目标待选：选项编号是候选序号，标签带零基坐标，界面按坐标在地图上画准星。
+  const options = foes.map((o, i) => ({ id: String(i), label: `${figureLabel(v, o)}（${o.x}，${o.y}）` }));
+  return { id: "fx-attack-target", kind: "attack.target", prompt: "请选择攻击目标", optionCount: options.length, options };
+}
+
+function rollInserted(v: TableView, f: Figure, foe: Figure, log: (text: string) => void) {
+  const unit = (x: Figure) => fixturePackage.units.find((u) => u.id === x.unitDefId);
+  attackRoll(v, f.id, { kind: "figure", id: foe.id }, unit(f)?.attack.dice ?? [], unit(foe)?.defense ?? []);
+  log(`${figureLabel(v, f)} 攻击 ${figureLabel(v, foe)}`);
+}
+
 /** 本地样例：伤害到了生命上限、还没确认击败的第一个棋子（服务器的 pendingDefeat）。 */
 function pendingOf(v: TableView): TableView["pendingDefeat"] {
   const f = v.figures.find((x) => !x.defeated && x.x !== null && x.damage >= maxHealth(x, faceOf(fixturePackage.units.find((u) => u.id === x.unitDefId), x)));
@@ -391,26 +477,52 @@ function applyOp(view: TableView, op: Op): { view: TableView; result: Result } {
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "attack.roll": {
-      // 随手掷：只按伤害减格挡算净伤害，不看精准和闪避。
-      const pool = [...(op.attackDice as string[]).map((d) => ["attack", d] as const), ...(op.defenseDice as string[]).map((d) => ["defense", d] as const)];
-      const dice = pool.map(([p, dieId]) => ({ dieId, pool: p, face: Math.floor(Math.random() * 6), rerolled: false }));
-      const sum = (pool: string, k: "damage" | "block") =>
-        dice.filter((d) => d.pool === pool).reduce((n, d) => n + (fixturePackage.dice.find((x) => x.id === d.dieId)?.faces[d.face]?.[k] ?? 0), 0);
-      const damage = sum("attack", "damage");
-      const block = sum("defense", "block");
       const target = (op.target as AttackTarget | undefined) ?? { kind: "figure" as const, id: op.targetFigureId as string };
-      v.rolls = [
-        ...v.rolls,
-        {
-          id: `r${v.seq + 1}`, seq: v.seq + 1, seat: v.you ?? "p1", kind: "attack", label: null,
-          attackerFigureId: op.attackerFigureId as string, targetFigureId: target.kind === "figure" ? target.id : null, target,
-          measure: null, dice,
-          modifiers: { damage: 0, surge: 0, accuracy: 0, block: 0, evade: 0, pierce: 0, surgeSpent: 0, notes: [] },
-          tally: { damage, surge: 0, accuracy: 0, block, evade: 0, dodge: 0, netSurge: 0, netDamage: Math.max(0, damage - block), hit: true },
-          applied: false,
-        },
-      ];
+      attackRoll(v, op.attackerFigureId as string, target, op.attackDice as string[], op.defenseDice as string[]);
       log("发起攻击");
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "roll.modify": {
+      // 手动修正：各项都是增减量，加到修正和汇总上，再重算净值；有闪避成功就未命中。
+      const r = v.rolls.find((x) => x.id === op.rollId);
+      if (!r) break;
+      const delta = (k: string) => (op[k] as number | undefined) ?? 0;
+      r.modifiers.pierce += delta("pierce");
+      r.modifiers.dodge = (r.modifiers.dodge ?? 0) + delta("dodge");
+      for (const k of ["damage", "surge", "accuracy", "block", "evade"] as const) r.modifiers[k] += delta(k);
+      const t = r.tally;
+      if (t) {
+        for (const k of ["damage", "surge", "accuracy", "block", "evade", "dodge"] as const) t[k] += delta(k);
+        t.netSurge = Math.max(0, t.surge - t.evade);
+        t.netDamage = Math.max(0, t.damage - Math.max(0, t.block - r.modifiers.pierce));
+        t.hit = t.dodge <= 0;
+      }
+      log("手动修正掷骰");
+      return { view: v, result: { ok: true, seq: v.seq } };
+    }
+    case "choice.resolve": {
+      // 只有插入行动样例有待选（#323）：插入行动选格子、原地攻击或跳过，再选攻击目标。
+      const c = v.action?.choice;
+      const f = figure(INSERTED.figureId);
+      if (!v.action || !c?.id || c.id !== op.choiceId || !f) return { view, result: { ok: false, error: "这个待选已经过期" } };
+      const id = op.optionId as string;
+      let next: ChoiceView | null = null;
+      if (c.kind === "action.inserted") {
+        const cell = /^cell:(\d+):(\d+)$/.exec(id);
+        if (id === "pass") log(`跳过 ${figureLabel(v, f)} 的插入行动`);
+        else if (id === "attack") next = insertedAttack(v, f, log);
+        else if (cell) {
+          f.x = Number(cell[1]);
+          f.y = Number(cell[2]);
+          log(`移动 ${figureLabel(v, f)} 到第 ${f.y + 1} 行第 ${f.x + 1} 列`);
+          next = insertedAttack(v, f, log);
+        } else break;
+      } else if (c.kind === "attack.target") {
+        const foe = adjacentFoes(v, f)[Number(id)];
+        if (!foe) break;
+        rollInserted(v, f, foe, log);
+      } else break;
+      v.action = { ...v.action, choice: next, waitingFor: next ? "p1" : null };
       return { view: v, result: { ok: true, seq: v.seq } };
     }
     case "attack.apply": {

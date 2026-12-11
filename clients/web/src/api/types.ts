@@ -333,6 +333,8 @@ export type Roll = {
     pierce: number;
     surgeSpent: number;
     notes: string[];
+    /** 手动增减的闪避成功（#324）；旧存档没有这项。 */
+    dodge?: number;
   };
   tally: {
     damage: number;
