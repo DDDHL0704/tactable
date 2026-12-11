@@ -122,19 +122,36 @@ internal sealed partial class EffectExecution
             Board.Effects.Choices.RemoveAll(item => item.EffectId == Source.Id && item.Seat == Seat && item.Key == key);
             if (choice is not null)
                 Board.Effects.Choices.Add(new(Source.Id, Seat, key, choice, state.Trigger.Timing,
-                    Board.Round, Board.Activation?.Id, state.Window.AttackId));
+                    Board.Round, Board.Activation?.Id, state.Window.AttackId,
+                    ArgText("remember") == "task"));
         }
     }
 
-    private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, string? excluded) =>
-        Candidates(source, limit: false).Where(item => item.Id != excluded).Take(source.Limit ?? int.MaxValue)
+    private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, string? excluded)
+    {
+        var candidates = Candidates(source, limit: false).Where(item => item.Id != excluded);
+        if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
+        {
+            var limit = Number("maxCost");
+            candidates = candidates.Where(item => item.Kind != "deploymentGroup" || DeploymentCost(item.Id) <= limit);
+        }
+        return candidates.Take(source.Limit ?? int.MaxValue)
             .Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray();
+    }
+
+    private int DeploymentCost(string id)
+    {
+        var unitId = Board.Groups.Find(group => group.Id == id)?.UnitDefId
+            ?? rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId)?.Script?.Setup?.Groups
+                .FirstOrDefault(group => group.Ref == id)?.UnitDefId;
+        return rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == unitId)?.Cost ?? int.MaxValue;
+    }
 
     // 同一实例在不同窗口可引用已完成的选择。目标型待选仍用当前候选重新校验。
     private string? PreviousChoice(string key) => Definition.Timing.Length > 1
         ? Board.Effects.Choices.Find(item => item.EffectId == Source.Id && item.Seat == Seat && item.Key == key
-            && item.Timing != state.Trigger.Timing && item.Round == Board.Round && item.ActivationId == Board.Activation?.Id
-            && item.AttackId == state.Window.AttackId)?.Value
+            && (item.PersistForTask || item.Timing != state.Trigger.Timing && item.Round == Board.Round
+                && item.ActivationId == Board.Activation?.Id && item.AttackId == state.Window.AttackId))?.Value
         : null;
 
     private void ForEach()

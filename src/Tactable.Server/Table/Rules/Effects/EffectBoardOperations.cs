@@ -222,7 +222,8 @@ internal sealed partial class EffectExecution
     {
         if (rules.Story is null)
             throw new OperationError("当前房间没有剧本部署组");
-        var result = rules.Story.DeployFromEffect(ArgText("groupRef")!, ArgText("regionId"));
+        var reference = Reference(ArgText("groupRef")) ?? ArgText("groupRef")!;
+        var result = rules.Story.DeployFromEffect(reference, ArgText("regionId"));
         if (result.Audience is not null)
             rules.Log(result.Type, result.Text, result.Audience);
         state.Changed = true;
@@ -299,7 +300,8 @@ internal static partial class EffectRuntime
                 RefreshHealth(room, board, id);
         }
         ExpireConditions(board);
-        board.Effects.Choices.RemoveAll(choice => choice.Round != board.Round || choice.ActivationId != board.Activation?.Id);
+        board.Effects.Choices.RemoveAll(choice => !choice.PersistForTask
+            && (choice.Round != board.Round || choice.ActivationId != board.Activation?.Id));
         board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
     }
 }
