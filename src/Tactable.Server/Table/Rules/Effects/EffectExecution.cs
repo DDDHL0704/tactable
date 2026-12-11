@@ -50,9 +50,11 @@ internal static partial class EffectRuntime
             && Text(Field(data, "groupId")) is { } groupId)
         {
             var story = rules.Board.Story;
+            var activationGroup = rules.Board.Groups.Find(group => group.Id == groupId);
             values["activation.groupId"] = JsonSerializer.SerializeToElement(groupId);
             values["activation.seat"] = JsonSerializer.SerializeToElement(raw.Seat);
-            values["activation.hero"] = JsonSerializer.SerializeToElement(story?.HeroGroups.Contains(groupId) == true);
+            values["activation.hero"] = JsonSerializer.SerializeToElement(
+                story?.HeroGroups.Contains(groupId) == true || activationGroup?.HeroId is not null);
             if (story?.Groups.FirstOrDefault(pair => pair.Value == groupId).Key is { } groupRef)
                 values["activation.groupRef"] = JsonSerializer.SerializeToElement(groupRef);
         }
@@ -126,13 +128,16 @@ internal static partial class EffectRuntime
         // 入队后可能先执行弃牌或移除棋子的效果。
         var attackWindow = hook.Trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
-        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow)
+        var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
+        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow, offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId);
         if (source is null)
             return;
         var window = ReadWindow(rules, hook.Trigger);
         var trigger = hook.Trigger;
-        if (source.Definition.Mode == "activated" && attackWindow
+        var activationChoice = activationStart && source.Definition.Mode == "activated";
+        var responseWindow = attackWindow || activationChoice;
+        if (source.Definition.Mode == "activated" && responseWindow
             && source.Definition.Cost?.Type != "surge"
             && !OffersOnDeclaration(source.Definition, hook.Trigger.Timing))
         {
@@ -167,7 +172,7 @@ internal static partial class EffectRuntime
         }, null)));
         state.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation,
             hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat ? Text(state.Window.Values!.GetValueOrDefault("defeat.figure")) : null)));
-        if (effect.Mode == "activated" && attackWindow && effect.Cost?.Type != "surge"
+        if (effect.Mode == "activated" && responseWindow && effect.Cost?.Type != "surge"
             && !OffersOnDeclaration(effect, hook.Trigger.Timing))
         {
             if (!execution.CanPayPreviewCosts())
@@ -363,6 +368,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return local;
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
+        if (key == "source.activationTokens" && Source.FigureId is { } sourceFigureId
+            && Board.Figures.Find(figure => figure.Id == sourceFigureId) is { } sourceFigure
+            && Board.Groups.Find(group => group.Id == sourceFigure.GroupId) is { } sourceGroup)
+            return JsonSerializer.SerializeToElement(sourceGroup.ActivationTokens);
         if (key == "source.seat")
             return JsonSerializer.SerializeToElement(Seat);
         if (key.StartsWith("choice.", StringComparison.Ordinal) && PreviousChoice(key) is { } choice)

@@ -55,11 +55,15 @@ internal sealed class RuleHooks
         var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || trigger.Timing == RuleTiming.DefenseResolve;
         var p2Attacks = attackWindow && EffectRuntime.ReadWindow(context, trigger).Seat == "p2";
+        var activationStart = trigger.Timing == RuleTiming.ActivationStart;
+        var activationSeat = activationStart ? EffectRuntime.ReadWindow(context, trigger).Seat : null;
         return registered.Concat(EffectRuntime.Discover(context, trigger)
                 .Concat(attackWindow ? EffectRuntime.Discover(context, trigger, offerActivated: true)
                     .Where(effect => effect.Definition.Mode == "activated"
                         && effect.Definition.Cost?.Type != "surge"
                         && !EffectRuntime.OffersOnDeclaration(effect.Definition, trigger.Timing)) : [])
+                .Concat(activationStart ? EffectRuntime.Discover(context, trigger, offerActivationChoices: true)
+                    .Where(effect => effect.Definition.Mode == "activated" && effect.Seat != activationSeat) : [])
                 .DistinctBy(item => item.Id)
                 .Select(item => (item.Scope, item.Order, EffectId: item.Id)))
             .OrderBy(item => p2Attacks ? item.Scope switch
