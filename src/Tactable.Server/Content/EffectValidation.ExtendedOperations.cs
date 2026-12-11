@@ -12,6 +12,16 @@ internal sealed partial class EffectValidation
     {
         switch (type)
         {
+            case "resolveAbility":
+                args.Check("effectId", value => String(value) is { } id && effectIds.Contains(id));
+                var referenced = effects.FirstOrDefault(effect => effect.Id == String(args["effectId"]));
+                if (args.Has("times"))
+                    args.Check("times", value => Integer(value, 1) && value.GetInt32() <= 8);
+                if (args.Has("range"))
+                    args.Check("range", value => Integer(value, 0) && (args.Has("target") || referenced?.Target is not null));
+                if (args.Has("target"))
+                    ValidateTarget(ReadObject<TargetSpec>(args["target"], args.Label + "的 target"), args.Label + "的 target");
+                break;
             case "modifyStat":
                 args.Check("stat", value => String(value) is "health" or "speed" or "strain");
                 args.Value("delta", int.MinValue);

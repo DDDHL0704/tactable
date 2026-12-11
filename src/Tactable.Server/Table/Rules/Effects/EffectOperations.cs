@@ -11,6 +11,7 @@ internal sealed partial class EffectExecution
     {
         ["if"] = effect => effect.Branch(),
         ["sequence"] = effect => effect.Insert(effect.Read<EffectOp[]>("operations")!),
+        ["resolveAbility"] = effect => effect.ResolveAbility(),
         ["choose"] = effect => effect.Choose(),
         ["forEachTarget"] = effect => effect.ForEach(),
         ["markOnce"] = effect => effect.Mark(),
@@ -66,6 +67,29 @@ internal sealed partial class EffectExecution
     };
 
     private void Branch() => Insert(Read<EffectOp[]>(Matches(Read<ConditionExpr>("condition")) ? "then" : "else") ?? []);
+
+    private void ResolveAbility()
+    {
+        if (Step.AbilityDepth >= 8)
+            throw new OperationError("能力引用嵌套超过上限");
+        var id = ArgText("effectId")!;
+        var ability = rules.Room.Package.Effects!.Single(effect => effect.Id == id);
+        if (!Matches(ability.Conditions))
+            return;
+
+        var target = Read<TargetSpec>("target") ?? ability.Target;
+        var range = Arg("range");
+        if (range.ValueKind != JsonValueKind.Undefined)
+            target = (target ?? throw new OperationError("范围覆盖需要被引用能力声明目标")) with { Range = range.GetInt32() };
+
+        var times = Number("times", minimum: 1, fallback: 1);
+        if (times > 8)
+            throw new OperationError("能力引用的重复次数超过上限");
+        var steps = Enumerable.Range(0, times)
+            .SelectMany(_ => ability.Operations.Select(operation => new EffectStep(operation,
+                Step.DefaultTarget, target, Step.AbilityDepth + 1))).ToArray();
+        state.Steps.InsertRange(1, steps);
+    }
 
     private void Choose()
     {
