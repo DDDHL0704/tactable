@@ -7,7 +7,8 @@ internal static partial class EffectRuntime
 {
     internal static void AfterOperation(RuleBatchContext rules, string operation, OperationInput input, ActivationView? action)
     {
-        if (rules.Room.Package.Effects is not { Length: > 0 })
+        // 剧本也可监听休息完成，即使内容包没有结构化效果。
+        if (rules.Room.Package.Effects is not { Length: > 0 } && (operation != "figure.rest" || rules.Story is null))
             return;
         var actor = action?.FigureId;
         if (actor is null && operation is "figure.rest" or "token.interact" or "token.claimSupply" or "door.toggle")

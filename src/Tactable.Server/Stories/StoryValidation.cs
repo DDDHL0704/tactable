@@ -130,6 +130,8 @@ internal static class StoryValidation
         public void Validate()
         {
             Require(ValidText(script.Briefing), $"场景 {scenario.Id} 缺少任务简报");
+            Require(script.RestDamageRecoveryThroughRound is null or >= 0,
+                $"场景 {scenario.Id} 的休息治伤轮次须为非负整数");
             objectives.UnionWith(Ids(script.Objectives, objective => objective.Id));
             Require(script.Objectives.All(ValidObjective), $"场景 {scenario.Id} 有无效目标");
             events = Ids(script.Events, item => item.Id);
