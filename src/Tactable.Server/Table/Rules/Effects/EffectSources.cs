@@ -35,7 +35,8 @@ internal static partial class EffectRuntime
         timing == RuleTiming.AttackDeclare && effect.Source.Kind == "card" && effect.Mode == "activated"
         && effect.Fallback != "manual" && effect.Cost?.Type != "surge";
 
-    internal static IEnumerable<ActiveEffect> Discover(RuleBatchContext rules, RuleTrigger trigger, bool offerActivated = false)
+    internal static IEnumerable<ActiveEffect> Discover(RuleBatchContext rules, RuleTrigger trigger,
+        bool offerActivated = false, bool offerActivationChoices = false)
     {
         var board = rules.Board;
         var package = rules.Room.Package;
@@ -65,12 +66,15 @@ internal static partial class EffectRuntime
             var onDeclaration = OffersOnDeclaration(effect, trigger.Timing);
             if (!effect.Timing.Contains(trigger.Timing) ||
                 window.EffectId is { } selected && selected != effect.Id && !selected.StartsWith(IdPrefix, StringComparison.Ordinal) ||
-                effect.Mode == "activated" && window.EffectId is null && window.PurchasedEffectId is null && !offerActivated && !onDeclaration && effect.Fallback != "manual")
+                effect.Mode == "activated" && window.EffectId is null && window.PurchasedEffectId is null
+                    && !offerActivated && !offerActivationChoices && !onDeclaration && effect.Fallback != "manual")
                 continue;
 
             var manual = effect.Fallback == "manual";
             foreach (var source in Sources(effect))
             {
+                var activationChoice = offerActivationChoices && trigger.Timing == RuleTiming.ActivationStart
+                    && effect.Mode == "activated";
                 if (window.EffectId is { } id && id != effect.Id && id != source.Id)
                     continue;
                 if (effect.Cost?.Type == "surge" && !offerActivated && effect.Fallback != "manual"
@@ -88,7 +92,7 @@ internal static partial class EffectRuntime
                         continue;
                 }
                 else if (effect.Mode == "activated" && !onDeclaration
-                    && !(attackWindow && offerActivated))
+                    && !(attackWindow && offerActivated) && !activationChoice)
                 {
                     if (window.EffectId is null && !offerActivated && window.PurchasedEffectId != source.Id
                         || source.Seat != window.Seat
