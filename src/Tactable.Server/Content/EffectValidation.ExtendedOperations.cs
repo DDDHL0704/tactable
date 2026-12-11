@@ -49,6 +49,9 @@ internal sealed partial class EffectValidation
                 args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
                     value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
                 break;
+            case "allowMultipleAttacks":
+                args.Target("target", scope.Target);
+                break;
             case "replaceDefeat":
                 Require(scope.ReplaceDefeat, $"{args.Label}只能用于 figure.beforeDefeat 的替代效果，且不能重复替代");
                 ValidateBranch(args, "operations",
