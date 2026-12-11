@@ -146,11 +146,12 @@ internal sealed partial class BoardActions
         var adjacent = DoorObjects.Cells(board, door);
 
         // 和门共边时直接测门，避免按同格目标测出距离 0 且无视线。
-        if (sight.Origin is null && adjacent.Any(cell => Occupies(attacker, cell)))
+        if (adjacent.Any(cell => Occupies(attacker, cell)))
             return new(1, true, ranged);
         var from = MeasureTarget.ForFigure(attacker.Id);
         var nearest = adjacent.Where(cell => sight.CanSee(geometry, from, MeasureTarget.At(cell), ignoreTargetOccupants: true))
-            .Select(cell => geometry.Distance(from, MeasureTarget.At(cell))).Min();
+            .Select(cell => geometry.Distance(from, MeasureTarget.At(cell)))
+            .Where(distance => distance is not null).Min();
         return new(nearest, nearest is not null, ranged);
     }
 }

@@ -62,6 +62,8 @@ internal sealed partial class BoardActions
     {
         if (rules.Board.Attack is not { Position: { } position } state || state.Id != attackId)
             return [];
+        if (change.ForActivation && rules.Board.ActionState.IgnoreAttackFigureBlockers)
+            return [];
 
         var actions = ResumeAttack(rules);
         var attacker = rules.Board.Figures.Single(figure => figure.Id == state.AttackerId);

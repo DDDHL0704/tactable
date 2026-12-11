@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
@@ -376,6 +377,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 && Board.Figures.Any(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure))) is { } companion
             && Board.Figures.Find(figure => figure.GroupId == companion.Id && EffectRuntime.InPlay(figure)) is { } companionFigure)
             return JsonSerializer.SerializeToElement(companionFigure.Id);
+        if (key == "attack.sourceDistance" && Source.FigureId is { } sourceId
+            && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.attacker")) is { } attackerId
+            && Board.Figures.Find(figure => figure.Id == sourceId) is { } source
+            && Board.Figures.Find(figure => figure.Id == attackerId) is { } attacker
+            && Geometry(source).Distance(MeasureTarget.ForFigure(sourceId), MeasureTarget.ForFigure(attackerId)) is { } distance)
+            return JsonSerializer.SerializeToElement(distance);
         if (key == "source.activationTokens" && Source.FigureId is { } sourceFigureId
             && Board.Figures.Find(figure => figure.Id == sourceFigureId) is { } sourceFigure
             && Board.Groups.Find(group => group.Id == sourceFigure.GroupId) is { } sourceGroup)
