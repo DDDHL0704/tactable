@@ -955,7 +955,7 @@ type StoryResultDef = {
 
 `roundOffset` 为非负整数，`eventId` 须引用本任务事件。事件触发前条件不成立。若事件在第 2 轮触发，`{type: "round", timing: "end", eventId: "signal", roundOffset: 3}` 在第 5 轮结束时匹配。填 0 匹配事件触发当轮尚未经过的时点。
 
-`token` 的 `inside` 用 `refs, regionId, minCount?` 检查当前地图区域内地上的任务标记。`minCount` 默认 1，按不同的 `ref` 计数。携带中的标记用 `carried` 检查。
+`token` 的 `inside` 用 `regionId` 检查当前地图区域内地上的标记。提供 `refs` 时按不同的引用计数。省略 `refs` 并提供 `defId` 时，按该定义的实际标记实例计数。`minCount` 默认 1。两种写法都排除正在被携带的标记。
 
 `token` 的 `controlled` 用 `refs, seat, minCount?` 检查地上的任务标记是否由指定座位控制。标记所在格或相邻格有该座位的在场、未失去行动能力棋子，且没有对方棋子时，才算控制。被携带的标记不受控制。
 

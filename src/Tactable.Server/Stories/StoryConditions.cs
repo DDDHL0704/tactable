@@ -110,6 +110,19 @@ internal sealed partial class StoryEngine
 
     private bool MatchToken(StoryCondition condition, bool includeSignals)
     {
+        if (condition.State == "inside")
+        {
+            var cells = PositionCells(condition.RegionId, null, 0);
+            bool Inside(TokenView? token) => token is not null
+                && !board.Interaction.Carriers.ContainsKey(token.Id)
+                && cells.Contains(new(token.X, token.Y));
+
+            var count = condition.Refs is { } refs
+                ? refs.Distinct().Count(reference => Inside(ObjectToken(reference)))
+                : board.Tokens.Count(token => token.DefId == condition.DefId && Inside(token));
+            return count >= (condition.MinCount ?? 1);
+        }
+
         // 动态标记按定义筛选，检定进度仍由互动入口按实例编号分别保存。
         if (condition.Refs is null)
             return board.Tokens.Count(token => token.DefId == condition.DefId && (condition.State switch
@@ -121,14 +134,6 @@ internal sealed partial class StoryEngine
                     && (condition.Nearby is null || interactingFigureId is { } actorId && MatchNearby(actorId, condition.Nearby, true)),
                 _ => false
             })) >= (condition.MinCount ?? 1);
-
-        if (condition.State == "inside")
-        {
-            var cells = PositionCells(condition.RegionId, null, 0);
-            return condition.Refs.Distinct().Count(reference => ObjectToken(reference) is { } token
-                && !board.Interaction.Carriers.ContainsKey(token.Id)
-                && cells.Contains(new(token.X, token.Y))) >= (condition.MinCount ?? 1);
-        }
 
         if (condition.State == "controlled")
         {
