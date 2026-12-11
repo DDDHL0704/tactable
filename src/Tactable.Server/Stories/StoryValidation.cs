@@ -475,7 +475,7 @@ internal static class StoryValidation
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)
                 && (action.RegionId is null || allowedStages.Any(stage => stage.Regions?.Any(region =>
                     region.Id == action.RegionId && region.Deployment?.Seat == "p1") == true)),
-            "figure.test" => ValidSelector(action.Selector) && action.Selector!.Match is null
+            "figure.test" => ValidFigureTestSelector(action)
                 && action.Test is { RequiredSuccesses: > 0 } test && !string.IsNullOrWhiteSpace(test.Attribute)
                 && (test.OnSuccessEventId is not null || test.OnFailureEventId is not null)
                 && ValidFollowEvent(test.OnSuccessEventId) && ValidFollowEvent(test.OnFailureEventId),
@@ -548,6 +548,13 @@ internal static class StoryValidation
             "mission.end" => Has(results, action.ResultId),
             _ => false
         };
+
+        private bool ValidFigureTestSelector(StoryAction action) => action.Selector is { } selector
+            && selector.Match is null or "entered"
+            && ValidSelector(selector with { Match = null })
+            && (selector.Match == "entered"
+                ? ValidPosition(action.RegionId, action.Refs, action.Within)
+                : action.RegionId is null && action.Refs is null && action.Within is null);
 
         private bool ValidFollowEvent(string? id) => id is null || events.Contains(id) && !choiceEvents.Contains(id);
 
