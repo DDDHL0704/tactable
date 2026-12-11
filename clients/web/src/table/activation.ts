@@ -74,14 +74,15 @@ export function nextFigures(view: TableView): Figure[] {
 export const inStatusPhase = (view: TableView) => view.mode === "campaign" && view.phase === "status";
 
 /**
- * 剧本部署窗口开着（#181）：指挥官方从 available 拿到“完成剧本部署”。别的座位没有单独的标志，
- * 看服务器的投影：不在激活和待选里、没有任何可选操作、等的是 p1（平时至少有开始激活或状态阶段确认这一项）。
+ * 剧本部署窗口开着（#181）：指挥官方从 available 拿到“完成剧本部署”。效果也能在激活途中打开窗口（#365），
+ * 所以先看这一项，不管有没有激活。别的座位没有单独的标志，看服务器的投影：不在激活和待选里、
+ * 没有任何可选操作、等的是 p1（平时至少有开始激活或状态阶段确认这一项）；激活途中开的窗口这一方暂时认不出。
  */
 export function storyDeployWindow(view: TableView): boolean {
   const a = view.action;
-  if (!a || a.choice || view.activation || a.phase === "ended") return false;
+  if (!a || a.choice || a.phase === "ended") return false;
   if (option(view, "status.deployDone")) return true;
-  return view.you !== "p1" && a.available.length === 0 && a.activeSeat === "p1";
+  return !view.activation && view.you !== "p1" && a.available.length === 0 && a.activeSeat === "p1";
 }
 
 /**
