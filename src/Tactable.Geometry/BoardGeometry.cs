@@ -134,6 +134,14 @@ public sealed partial class BoardGeometry
         return new(distance, distance == 1, lines is not null, lines);
     }
 
+    public bool HasSight(MeasureTarget from, MeasureTarget to, Cell? sightOrigin = null, bool ignoreFigures = false,
+        bool ignoreTargetCellOccupants = false)
+    {
+        IReadOnlyList<Cell> sources = sightOrigin is { } origin ? [origin] : Resolve(from);
+        return FindSightLines(sources, Resolve(to), from.FigureId, to.FigureId, ignoreTargetCellOccupants,
+            ignoreFigures, ignoreSourceCellOccupants: sightOrigin.HasValue) is not null;
+    }
+
     private IReadOnlyList<Cell> Resolve(MeasureTarget target)
     {
         if (target.FigureId is null)

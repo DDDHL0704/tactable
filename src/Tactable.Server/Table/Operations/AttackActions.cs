@@ -18,6 +18,8 @@ internal sealed record AttackWeaponChoice(AttackWeapon Weapon, AttackCandidate[]
 
 internal sealed record AttackState(string Id, long Seq, string Seat, string AttackerId)
 {
+    public AttackSight Sight { get; init; }
+    public AttackActionCharge? ActionCharge { get; init; }
     public AttackPosition? Position { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
     public AttackWeapon? Weapon { get; init; }
@@ -62,6 +64,8 @@ internal sealed partial class BoardActions
     internal static void RegisterAttack(RuleHooks hooks)
     {
         // 流水线在同一时点的房间和座位效果运行后继续。待选会自动暂停剩余队列。
+        hooks.Register(RuleTiming.AttackTargeting, RuleHookScope.AfterSides, 0, "attack.pipeline.targetConfirmed",
+            (rules, trigger) => ResumeAttack(rules, trigger)?.FinishAttackTargeting(rules));
         hooks.Register(RuleTiming.AttackBeforeDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.declare",
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackDeclaration(rules));
         hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.prepare",
@@ -193,9 +197,9 @@ internal sealed partial class BoardActions
         return "宣告自动攻击";
 
         AttackCandidate[] Candidates(AttackDef attack, AttackWeapon? weapon) => target is null
-            ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon)
+            ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon, previewSight: true)
                 .Where(candidate => candidate.Positions.Length > 0).ToArray()
-            : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon)];
+            : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon, previewSight: true)];
     }
 
     private void OfferAttackTargets(RuleBatchContext rules, AttackCandidate[] candidates)
@@ -236,7 +240,9 @@ internal sealed partial class BoardActions
     private void SelectPosition(RuleBatchContext rules, AttackPosition position)
     {
         board.Attack = CurrentAttack with { Position = position, Candidates = [] };
-        if (!OfferAttackRedirect(rules))
+        if (EffectRuntime.HasAttackTargeting(room))
+            EnqueueAttackWindow(rules, RuleTiming.AttackTargeting);
+        else if (!OfferAttackRedirect(rules))
             BeginAttackDeclaration(rules);
     }
 
@@ -313,7 +319,7 @@ internal sealed partial class BoardActions
         try
         {
             updated = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
-                    figuresOnly: state.AttackOverride?.Unarmed == true, weapon: state.Weapon)
+                    figuresOnly: state.AttackOverride?.Unarmed == true, weapon: state.Weapon, sight: state.Sight)
                 .Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell
                     && (instanceId is null || candidate.TargetInstanceId == instanceId));
         }
@@ -380,7 +386,7 @@ internal sealed partial class BoardActions
         var position = state.Position!;
         var target = position.Target;
         var geometry = TableGeometry.For(board, room.Package, attacker);
-        var assessed = AssessTarget(geometry, attacker, attack, target, weapon: state.Weapon);
+        var assessed = AssessTarget(geometry, attacker, attack, target, weapon: state.Weapon, sight: state.Sight);
         var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
         if (currentPosition is null)
             throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");

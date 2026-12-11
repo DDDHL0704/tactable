@@ -68,6 +68,7 @@ internal sealed partial class EffectExecution
         ["rerollDie"] = effect => effect.AttackOutput(),
         ["replaceDie"] = effect => effect.AttackOutput(),
         ["addSurge"] = effect => effect.AttackOutput(),
+        ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
         ["convertRoll"] = effect => effect.AttackOutput(),
         ["modifySurgeUses"] = effect => effect.AttackOutput(),
@@ -232,6 +233,21 @@ internal sealed partial class EffectExecution
     {
         Output("replaceDefeat", ("targetId", Reference("defeat.figure")));
         Insert(Read<EffectOp[]>("operations")!);
+    }
+
+    private void ModifyAttackSight()
+    {
+        var stateAttack = Board.Attack!;
+        var variants = BoardActions.AttackSightOptions(rules, state.Window.AttackId, AttackSightChange.Read(Step.Operation));
+        var options = variants.Select((sight, index) => new ChoiceOptionView(index.ToString(),
+            sight.Origin is { } origin ? CellLabel.For(origin.X, origin.Y) : "忽略棋子遮挡")
+            { Cell = sight.Origin }).ToArray();
+        var selected = Pick("attackSight", options, "请选择本次攻击的视线起点");
+        if (selected is null)
+            return;
+
+        Board.Attack = stateAttack with { Sight = variants[int.Parse(selected)] };
+        state.Changed = true;
     }
 
     private void AttackOutput()

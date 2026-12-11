@@ -6,6 +6,8 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules;
 
+internal sealed record AttackActionCharge(ActivationView Activation, string? TargetId, bool Inserted);
+
 internal static class ActionEngine
 {
     public static ActionContext Context(RuleBatchContext rules) =>
@@ -80,6 +82,44 @@ internal static class ActionEngine
 
     public static void CompleteAction(RuleBatchContext rules, string operation, OperationInput input, ActivationView? before)
     {
+        if (operation == "attack.declare" && before is not null && rules.Board.Attack is { } attack
+            && EffectRuntime.HasAttackTargeting(rules.Room))
+        {
+            // 预选目标可能依赖主动视线效果。等目标确认后才把它记为攻击行动。
+            rules.Board.Attack = attack with
+            {
+                ActionCharge = new(before, ActionTarget(operation, input, before.FigureId!), Inserted: false)
+            };
+            return;
+        }
+
+        CompleteAction(rules, operation, ActionType(operation, input), before,
+            before is null ? null : ActionTarget(operation, input, before.FigureId!), emitAfterAction: true);
+    }
+
+    internal static void CompleteInsertedAttack(RuleBatchContext rules, OperationInput input, ActivationView? before)
+    {
+        if (before is not null && rules.Board.Attack is { } attack && EffectRuntime.HasAttackTargeting(rules.Room))
+        {
+            rules.Board.Attack = attack with
+            {
+                ActionCharge = new(before, ActionTarget("attack.declare", input, before.FigureId!), Inserted: true)
+            };
+        }
+        else
+            CompleteAction(rules, "attack.declare", input, before);
+    }
+
+    internal static void CompleteAttackDeclaration(RuleBatchContext rules, AttackActionCharge? charge)
+    {
+        if (charge is not null)
+            CompleteAction(rules, "attack.declare", "attack", charge.Activation, charge.TargetId,
+                emitAfterAction: !charge.Inserted);
+    }
+
+    private static void CompleteAction(RuleBatchContext rules, string operation, string? kind, ActivationView? before,
+        string? target, bool emitAfterAction)
+    {
         if (before is null)
             return;
 
@@ -88,12 +128,11 @@ internal static class ActionEngine
         if (board.Activation is { } current && current.Id == before.Id)
         {
             board.Activation = current with { ActionsLeft = remaining };
-            var kind = ActionType(operation, input)!;
             var counts = board.ActionState.ActionsByKind;
-            counts[kind] = counts.GetValueOrDefault(kind) + 1;
+            counts[kind!] = counts.GetValueOrDefault(kind!) + 1;
             if (before.Id is { } activationId && before.FigureId is { } figureId)
                 board.Effects.ActionHistory.Add(new(board.Round, activationId, before.Seat, before.GroupId,
-                    figureId, kind, ActionTarget(operation, input, figureId)));
+                    figureId, kind!, target));
             if (kind == "attack")
                 board.ActionState = board.ActionState with { AttackActionUsed = true };
             var restricted = board.ActionState.RestrictedActions;
@@ -106,10 +145,13 @@ internal static class ActionEngine
         if (remaining == 0)
             board.ActionState = board.ActionState with { ActionsSpent = true };
 
+        if (!emitAfterAction)
+            return;
+
         var triggerKey = $"action:{before.Id}:{RoomState.NewId()}";
         var data = JsonSerializer.SerializeToElement(new
         {
-            before.Seat, before.GroupId, before.FigureId, kind = ActionType(operation, input), operation
+            before.Seat, before.GroupId, before.FigureId, kind, operation
         }, Storage.Database.Json);
         if (operation is "attack.declare" or "interact")
             rules.DeferAfterAction(triggerKey, data);

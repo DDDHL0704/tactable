@@ -236,6 +236,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 **第二批时点**
 
+- `attack.targeting` 在攻击目标确认后、宣告攻击前处理攻击方的主动视线效果。`modifyAttackSight` 至少设置 `ignoreFigures: true` 或 `originRange`。前者忽略中间棋子对视线的遮挡，墙、门和阻挡格仍生效。后者让玩家选择攻击者任一占格 `originRange` 格内的格子作为这次攻击的视线起点。视线起点只影响视线判断，攻击距离仍按攻击者和目标之间的最短距离计算。效果可附带疲劳费用、横置和掷骰修正。
 - `attack.targetCheck` 用于列出和校验自动攻击候选。来源可为攻击者自身的单位或状态，也可为附属卡牌，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个无参数的目标规则。`blockAttackTarget` 在条件成立时排除候选。`attackTargetAdjacentToVisibleSpace` 仅对远程攻击增加棋子目标：攻击者可指定一个与其视线内空格相邻的敌方棋子，不要求该棋子本身在射程或视线内。两种规则都可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.seat` 和 `attack.weaponType`。棋子距离取双方占格间的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循这些规则。手动掷骰由玩家判断目标。
 - `attack.beforeDeclare` 在确认攻击声明前。 `attack.dicePool` 在掷攻击和防御骰前。 `attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
 - `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
@@ -287,6 +288,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
 | `attackTargetAdjacentToVisibleSpace` | 无参数。`attack.targetCheck` 被动规则，使远程攻击可指定与攻击者视线内空格相邻的敌方棋子 |
+| `modifyAttackSight` | `ignoreFigures?`（只能为 `true`）、`originRange?`（正整数）。只用于 `attack.targeting` 的主动效果 |
 | `rerollDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |

@@ -90,24 +90,28 @@ internal sealed partial class BoardActions
         return (weaponSelector is null || weaponSelector == attack.Type ? Targets(attack) : [], null);
 
         string[] Targets(AttackDef attack, AttackWeapon? weapon = null) =>
-            AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon)
+            AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon, previewSight: true)
                 .Where(candidate => candidate.Positions.Length > 0 && (required is null || candidate.Target == required))
                 .Select(candidate => candidate.Target.Id).ToArray();
     }
 
     private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target,
-        bool figuresOnly = false, AttackWeapon? weapon = null)
+        bool figuresOnly = false, AttackWeapon? weapon = null, bool previewSight = false, AttackSight sight = default)
     {
         if (figuresOnly && target.Kind != "figure")
             return new(target, string.Empty, [], "徒手攻击只能指定敌对棋子");
-        var candidate = AssessGeometry(geometry, attacker, attack, target, weapon);
-        return candidate.Positions.Length > 0 && EffectRuntime.BlocksAttackTarget(room, board, attacker, attack.Type, candidate, weapon)
+        var candidate = AssessGeometry(geometry, attacker, attack, target, weapon, sight);
+        if (previewSight && EffectRuntime.HasAttackTargeting(room))
+            candidate = PreviewAttackSight(geometry, attacker, attack, candidate, weapon);
+        return candidate.Positions.Length > 0 && EffectRuntime.HasPassiveAttackTargets(room)
+            && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, attack.Type,
+                candidate, weapon, "blockAttackTarget")
             ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
             : candidate;
     }
 
     private AttackCandidate AssessGeometry(BoardGeometry geometry, FigureView attacker, AttackDef attack,
-        AttackTarget target, AttackWeapon? weapon)
+        AttackTarget target, AttackWeapon? weapon, AttackSight sight)
     {
         var from = new Figure(attacker.Id, attacker.Owner, []);
         var ranged = attack.Type == "ranged";
@@ -124,15 +128,24 @@ internal sealed partial class BoardActions
             var cells = AttackCells(figure).ToArray();
             var candidates = cells.Select((cell, index) => new TargetCandidate(index.ToString(),
                 MeasureTarget.ForFigureCell(figure.Id, cell), figure.Owner));
-            var assessments = Targeting.Evaluate(geometry, from, candidates, ranged, reach);
+            var assessments = Targeting.Evaluate(geometry, from, candidates, ranged, reach, sight);
             var positions = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                 .Where(item => item.assessment.IsLegal)
                 .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)).ToArray();
-            if (positions.Length == 0 && ranged && figure.Owner != attacker.Owner
-                && EffectRuntime.AllowsAttackTargetAdjacentToVisibleSpace(room, board, attacker, attack.Type,
-                    new(target, GroupDisplay.Figure(board, figure), [], null), weapon))
-                positions = AttackPositionsAdjacentToVisibleSpace(geometry, attacker, target, cells);
-            return new(target, GroupDisplay.Figure(board, figure), positions, assessments.FirstOrDefault()?.Reason ?? "目标棋子不在场");
+            var figureLabel = GroupDisplay.Figure(board, figure);
+            if (positions.Length < cells.Length && ranged && figure.Owner != attacker.Owner && figure.Id != attacker.Id
+                && EffectRuntime.HasPassiveAttackTargets(room)
+                && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, attack.Type,
+                    new(target, figureLabel, [], null), weapon, "attackTargetAdjacentToVisibleSpace"))
+            {
+                var indirect = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
+                    .Where(item => item.assessment is { Reason: "没有视线", Distance: not null }
+                        && HasVisibleEmptyNeighbor(geometry, MeasureTarget.ForFigure(attacker.Id), sight, target.Id, item.cell))
+                    .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value));
+                positions = [.. positions.Concat(indirect).OrderBy(position => position.Cell!.Value.Y)
+                    .ThenBy(position => position.Cell!.Value.X)];
+            }
+            return new(target, figureLabel, positions, assessments.FirstOrDefault()?.Reason ?? "目标棋子不在场");
         }
 
         var (token, door, state) = RequireObject(target, closedDoor: true);
@@ -146,13 +159,13 @@ internal sealed partial class BoardActions
             if (TableGeometry.TokenTerrain(board, room.Package, token) is "#")
                 geometry = TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id);
             var assessment = Targeting.Evaluate(geometry, from,
-                [new(target.Id, MeasureTarget.At(cell))], ranged, reach).Single();
+                [new(target.Id, MeasureTarget.At(cell))], ranged, reach, sight).Single();
             var positions = assessment.IsLegal ? new[] { new AttackPosition(target, cell, assessment.Distance!.Value) } : [];
             return new(target, label, positions, assessment.Reason);
         }
 
         // 门在边上，沿用手动攻击的边测量，不能用门另一侧的格代替。
-        var measure = MeasureDoor(geometry, attacker, door!, ranged);
+        var measure = MeasureDoor(geometry, attacker, door!, ranged, sight);
         if (!measure.Los || measure.Distance is not { } distance)
             return new(target, label, [], "对门没有视线");
         if (!ranged && distance > reach)
@@ -161,12 +174,13 @@ internal sealed partial class BoardActions
     }
 
     private IEnumerable<AttackCandidate> AvailableAttackTargets(BoardGeometry geometry, FigureView attacker,
-        AttackDef attack, AttackTarget? excluded = null, bool figuresOnly = false, AttackWeapon? weapon = null)
+        AttackDef attack, AttackTarget? excluded = null, bool figuresOnly = false, AttackWeapon? weapon = null,
+        bool previewSight = false)
     {
         foreach (var figure in board.Figures)
             if (figure.Owner != attacker.Owner && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
-                yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon);
+                yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon, previewSight: previewSight);
 
         if (figuresOnly)
             yield break;
@@ -174,13 +188,13 @@ internal sealed partial class BoardActions
         foreach (var token in board.Tokens)
             if (token.Health.HasValue && (excluded?.Kind != "token" || token.Id != excluded.Id)
                 && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, seat)))
-                yield return AssessTarget(geometry, attacker, attack, new("token", token.Id), weapon: weapon);
+                yield return AssessTarget(geometry, attacker, attack, new("token", token.Id), weapon: weapon, previewSight: previewSight);
 
         var doors = DoorObjects.Groups(room, board);
         foreach (var (id, state) in board.DoorObjects)
             if (state.Health.HasValue && (excluded?.Kind != "door" || id != excluded.Id)
                 && DoorObjects.Find(board, doors, id) is { } door && !DoorObjects.IsOpen(board, door))
-                yield return AssessTarget(geometry, attacker, attack, new("door", id), weapon: weapon);
+                yield return AssessTarget(geometry, attacker, attack, new("door", id), weapon: weapon, previewSight: previewSight);
     }
 
     private IEnumerable<Cell> AttackCells(FigureView figure)
@@ -193,46 +207,21 @@ internal sealed partial class BoardActions
                 yield return new(x, y);
     }
 
-    private IEnumerable<Cell> VisibleEmptySpaces(BoardGeometry geometry, FigureView attacker)
+    private bool HasVisibleEmptyNeighbor(BoardGeometry geometry, MeasureTarget from, AttackSight sight,
+        string targetId, Cell target)
     {
-        var from = MeasureTarget.ForFigure(attacker.Id);
-        for (var y = 0; y < board.Map.Height; y++)
-            for (var x = 0; x < board.Map.Width; x++)
+        var to = MeasureTarget.ForFigureCell(targetId, target);
+        for (var y = Math.Max(0, target.Y - 1); y <= Math.Min(board.Map.Height - 1, target.Y + 1); y++)
+            for (var x = Math.Max(0, target.X - 1); x <= Math.Min(board.Map.Width - 1, target.X + 1); x++)
             {
                 var cell = new Cell(x, y);
-                if (board.Figures.Any(figure => figure.X is { } left && figure.Y is { } top
-                    && cell.X >= left && cell.X < left + figure.W
-                    && cell.Y >= top && cell.Y < top + figure.H))
-                    continue;
-                if (geometry.Measure(from, MeasureTarget.At(cell)).Los)
-                    yield return cell;
-            }
-    }
-
-    private AttackPosition[] AttackPositionsAdjacentToVisibleSpace(BoardGeometry geometry,
-        FigureView attacker, AttackTarget target, Cell[] targetCells)
-    {
-        var from = MeasureTarget.ForFigure(attacker.Id);
-        var visibleSpaces = VisibleEmptySpaces(geometry, attacker).ToArray();
-        var positions = new List<AttackPosition>();
-        foreach (var cell in targetCells)
-        {
-            int? shortestDistance = null;
-            foreach (var space in visibleSpaces)
-            {
-                if (!geometry.IsAdjacent(MeasureTarget.At(space), MeasureTarget.ForFigureCell(target.Id, cell))
-                    || geometry.Distance(from, MeasureTarget.At(space)) is not { } approachDistance)
-                    continue;
-                var distance = approachDistance + 1;
-                if (shortestDistance is null || distance < shortestDistance)
-                    shortestDistance = distance;
+                var space = MeasureTarget.At(cell);
+                if (cell != target && !board.Figures.Any(figure => IsAttackFigure(figure) && Occupies(figure, cell))
+                    && geometry.IsAdjacent(space, to) && sight.CanSee(geometry, from, space))
+                    return true;
             }
 
-            if (shortestDistance is { } distanceToTarget)
-                positions.Add(new(target, cell, distanceToTarget));
-        }
-
-        return positions.ToArray();
+        return false;
     }
 
     private static bool IsAttackFigure(FigureView figure) =>
