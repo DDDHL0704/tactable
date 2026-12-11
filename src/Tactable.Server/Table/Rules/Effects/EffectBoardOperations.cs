@@ -38,9 +38,10 @@ internal sealed partial class EffectExecution
             FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded).Speed));
         var movement = ActionEngine.Movement(rules.Room, Board, figure);
         Cell destination;
+        Cell[] path;
         if (raw.ValueKind == JsonValueKind.Array)
         {
-            var path = raw.EnumerateArray().Select(ReadCell).ToArray();
+            path = raw.EnumerateArray().Select(ReadCell).ToArray();
             var validation = movement.ValidatePath(path, points);
             if (validation.Reason is { } reason)
                 throw new OperationError(reason);
@@ -49,10 +50,13 @@ internal sealed partial class EffectExecution
         else
         {
             destination = ReadCell(raw);
-            if (!movement.Reach(points).Any(item => item.Cell == destination && item.CanEnd))
+            var reachable = movement.Reach(points).FirstOrDefault(item => item.Cell == destination && item.CanEnd);
+            if (reachable is null)
                 throw new OperationError("效果移动无法到达目标格");
+            path = [.. reachable.Path];
         }
         ReplaceFigure(figure with { X = destination.X, Y = destination.Y });
+        FigureConditionHooks.NotifyMovementPath(rules, figure, new(figure.X!.Value, figure.Y!.Value), path);
         state.Changed = true;
     }
 
