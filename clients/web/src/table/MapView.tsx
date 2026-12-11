@@ -584,6 +584,10 @@ export function Edges({ map, subtle }: { map: MapDef; subtle: boolean }) {
           {post(x2, y2, "b")}
         </g>,
       );
+    } else if (e.kind === "impassable") {
+      // 不可通行边只挡移动，画成虚线，和挡视线的实心墙、阻挡边分开。
+      shadows.push(<line key={e.id} className="edge-impassable-shadow" x1={x1 + 3} y1={y1 + 4} x2={x2 + 3} y2={y2 + 4} />);
+      bodies.push(<line key={e.id} className="edge-impassable" {...line} />);
     } else {
       const t = 8;
       const r = horizontal

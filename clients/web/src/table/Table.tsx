@@ -1345,7 +1345,10 @@ function ChoicePanel({
     // 选骰子的待选，选项都写成“第 N 颗，某某骰……”。
     const dieOption = (label: string) => /^第 \d+ 颗，/.test(label);
     // 重掷（#200）：选项编号是这次攻击里骰子的序号，按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
-    const roll = choice.prompt?.includes("重掷") ? [...view.rolls].reverse().find((r) => r.kind === "attack" && !r.applied) : undefined;
+    // 待选带了骰卡 ID（#330）就用那张，嵌套攻击时最近一次掷骰不一定是这次要重掷的。
+    const roll = choice.prompt?.includes("重掷")
+      ? ((choice.rollId ? view.rolls.find((r) => r.id === choice.rollId) : undefined) ?? [...view.rolls].reverse().find((r) => r.kind === "attack" && !r.applied))
+      : undefined;
     const rolled = (o: { id: string; label: string }) => (roll && dieOption(o.label) ? roll.dice[Number(o.id)] : undefined);
     // 选攻击骰（#187）：选项编号就是骰子编号。掷骰前移骰（#208）：骰子还没掷，按名字配颜色。两种都在按钮前画骰子的颜色。
     const dieColor = (o: { id: string; label: string }) =>

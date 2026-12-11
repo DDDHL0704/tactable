@@ -1727,7 +1727,23 @@ button.initiative:hover {
 }
 .edge-mark.blocking {
   stroke: var(--blocking-edge);
+}
+/* 虚线只留给只挡移动的边（#329），挡视线的边都是实线。 */
+.edge-mark.impassable {
+  stroke: var(--blocking-edge);
   stroke-dasharray: 8 6;
+  stroke-linecap: butt;
+}
+.edge-impassable,
+.edge-impassable-shadow {
+  stroke-width: 6;
+  stroke-dasharray: 12 8;
+}
+.edge-impassable {
+  stroke: var(--blocking-edge);
+}
+.edge-impassable-shadow {
+  stroke: rgba(0, 0, 0, 0.5);
 }
 
 /* 墙 */
