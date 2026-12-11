@@ -70,7 +70,7 @@ internal static class FigureDamage
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
         figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)).ToArray());
         if (figure.Damage > before.Damage || damage > 0)
-            ResolveDamage(context, figure, audience);
+            ResolveDamage(context, before, figure, audience);
     }
 
     internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount)
