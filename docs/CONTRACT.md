@@ -77,7 +77,7 @@
 
 `mode` 是 `skirmish`（遭遇战）或 `campaign`（战役）。
 
-上传和导入用 `multipart/form-data`，包含一个文件。资源支持 PNG、JPEG、GIF 和 WebP，单图上限 8 MiB。zip 上限 24 MiB，解开后上限 48 MiB。写入和导入都会整体替换同 id 的内容包。
+上传和导入用 `multipart/form-data`，包含一个文件。资源支持 PNG、JPEG、GIF 和 WebP，单图上限 8 MiB。zip 上限 24 MiB，其中 `package.json` 上限 8 MiB，解开后总量上限 48 MiB。写入和导入都会整体替换同 id 的内容包。
 
 ## 5. SignalR：`/hubs/table`
 
