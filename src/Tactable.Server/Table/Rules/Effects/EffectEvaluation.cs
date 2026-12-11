@@ -32,8 +32,43 @@ internal sealed partial class EffectExecution
             "figureState" => FigureHasState(expression.Ref, expression.State!),
             "cardState" => CardHasState(expression.Ref, expression.State!),
             "missionEvent" => Board.Story?.Events.Any(item => item.Id == expression.Ref) == true,
+            "actionHistory" => HasActionHistory(expression),
+            "firstActivation" => IsFirstActivation(expression.Scope!),
             _ => false
         };
+    }
+
+    private bool HasActionHistory(ConditionExpr expression)
+    {
+        var activation = Board.Activation;
+        if (activation is null)
+            return false;
+        var figureId = Reference("source.figure") ?? Source.FigureId ?? state.Window.FigureId ?? activation.FigureId;
+        var figure = Board.Figures.Find(item => item.Id == figureId);
+        var groupId = figure?.GroupId ?? activation.GroupId;
+        var actions = Board.Effects.ActionHistory.Where(item => item.Round == Board.Round && item.ScopeMatches(
+            expression.Scope!, Seat, groupId, figureId));
+        if (expression.Action is { } kind)
+            actions = actions.Where(item => item.Kind == kind);
+        if (expression.TargetRef is { } targetReference)
+        {
+            var targetId = Reference(targetReference) ?? targetReference;
+            actions = actions.Where(item => item.TargetId == targetId);
+        }
+        return actions.Any();
+    }
+
+    private bool IsFirstActivation(string scope)
+    {
+        var activation = Board.Activation;
+        if (activation?.Id is not { } activationId)
+            return false;
+        var current = Board.Effects.Activations.Find(item => item.Round == Board.Round && item.ActivationId == activationId);
+        if (current is null)
+            return false;
+        return !Board.Effects.Activations.Any(item => item.Round == Board.Round
+            && item.ActivationId != activationId
+            && item.ScopeMatches(scope, current));
     }
 
     private JsonElement ComparisonValue(JsonElement value) => value.ValueKind == JsonValueKind.Object

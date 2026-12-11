@@ -63,6 +63,7 @@ internal static class ModePreset
     {
         var rotated = RotateExtraActivation(board);
         board.Round = checked(board.Round + 1);
+        ClearPreviousActionHistory(board);
         board.Phase = BoardState.ActivationPhase;
         board.Initiative = board.Story?.RoundInitiative ?? "p2";
         var first = board.Initiative == "p1" ? "指挥官方" : "英雄方";
@@ -72,6 +73,7 @@ internal static class ModePreset
     public static string EndSkirmishRound(BoardState board, Dictionary<string, SeatState> seats)
     {
         board.Round = checked(board.Round + 1);
+        ClearPreviousActionHistory(board);
         ReadyGroups(board);
         foreach (var zone in board.Zones)
             ReadyCards(zone);
@@ -89,6 +91,12 @@ internal static class ModePreset
             var group = board.Groups[i];
             board.Groups[i] = group.WithActivations(group.ActivationTokens, 0);
         }
+    }
+
+    private static void ClearPreviousActionHistory(BoardState board)
+    {
+        board.Effects.ActionHistory.RemoveAll(item => item.Round < board.Round);
+        board.Effects.Activations.RemoveAll(item => item.Round < board.Round);
     }
 
     public static bool ReadyCards(ZoneState zone)

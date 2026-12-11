@@ -62,6 +62,9 @@ public sealed record ConditionExpr(string Type)
     public bool? LineOfSight { get; init; }
     public string? State { get; init; }
     public string? Seat { get; init; }
+    public string? Scope { get; init; }
+    public string? Action { get; init; }
+    public string? TargetRef { get; init; }
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

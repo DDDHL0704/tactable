@@ -201,6 +201,11 @@ internal sealed partial class EffectValidation
             "lineOfSight" => expression.LineOfSight.HasValue,
             "figureState" or "cardState" => Text(expression.State),
             "missionEvent" => Text(expression.Ref),
+            "actionHistory" => expression.Scope is "figure" or "group" or "seat"
+                && (expression.Action is null || expression.Action is "move" or "attack" or "interact" or "rest" or "special")
+                && (expression.TargetRef is null || Text(expression.TargetRef)),
+            "firstActivation" => expression.Scope is "figure" or "group" or "seat"
+                && expression.Action is null && expression.TargetRef is null,
             "counter" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value, numeric: true),
             "storyVariable" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
             _ => false
@@ -209,6 +214,10 @@ internal sealed partial class EffectValidation
         Require((expression.All is null || expression.Type == "all")
             && (expression.Any is null || expression.Type == "any")
             && (expression.Not is null || expression.Type == "not"), $"{label}的逻辑分支与 type 不符");
+        Require((expression.Scope is null || expression.Type is "actionHistory" or "firstActivation")
+            && (expression.Action is null || expression.Type == "actionHistory")
+            && (expression.TargetRef is null || expression.Type == "actionHistory"),
+            $"{label}的 actionHistory 字段与 type 不符");
 
         if (expression.Target is { } target)
         {
