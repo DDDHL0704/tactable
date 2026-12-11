@@ -352,6 +352,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
+| `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
 | `openDeploymentWindow` | `regionId?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |

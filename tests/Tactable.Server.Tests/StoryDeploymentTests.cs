@@ -103,6 +103,66 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task EffectCanReserveAChosenDeploymentGroupAndDeployItLater()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0],[1,0],[2,0],[3,0]],
+              "deployment":{"seat":"p1","active":true}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"deploy-guard","name":"守卫抵达","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"部署预留守卫"},"story":{"text":"预留守卫抵达"}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"shuttle-guard","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script",
+              "timing":["mission.start","mission.event"],"operations":[
+                {"type":"if","condition":{"type":"compare","ref":"mission.eventId",
+                  "operator":"eq","value":"deploy-guard"},
+                  "then":[{"type":"deploy","groupRef":"choice.shuttle","regionId":"depot"}],
+                  "else":[
+                    {"type":"createDeploymentGroup","unitDefId":"p1-unit-1","owner":"p1","label":"临时守卫"},
+                    {"type":"createDeploymentGroup","unitDefId":"p1-unit-2","owner":"p1","label":"临时支援"},
+                    {"type":"openDeploymentWindow","regionId":"depot"},
+                    {"type":"choose","choiceId":"shuttle","remember":"task","required":true,
+                      "prompt":"选择预留守卫","source":{"kind":"playerChoice","objectKind":"deploymentGroup",
+                        "deploymentState":"open","seat":"p1"}},
+                    {"type":"reserveDeploymentGroup","groupRef":"choice.shuttle"}
+                  ]}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        var choice = Assert.IsType<ChoiceView>(initial.Action.Choice);
+        Assert.Equal(2, choice.Options!.Length);
+        var selectedId = choice.Options[0].Id;
+        var selected = initial.Groups.Single(group => group.Id == selectedId);
+        var reserved = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = selectedId, seq = initial.Seq, requestId = "reserve-group" }, token);
+        Assert.DoesNotContain(reserved.Action.Available, option => option.Type == "status.deploy"
+            && option.TargetIds?.Contains(selectedId) == true);
+        var hidden = await hero.View(view => view.Seq == reserved.Seq && view.Groups.All(group => group.Id != selectedId), token);
+        Assert.DoesNotContain(hidden.Groups, group => group.Id == selectedId);
+
+        await officer.Apply(new { type = "status.deployDone" }, token);
+        var deployed = await officer.Apply(new { type = "story.trigger", eventId = "deploy-guard" }, token);
+        Assert.All(deployed.Figures.Where(figure => figure.GroupId == selectedId), figure =>
+            Assert.NotNull(figure.X));
+        var visible = await hero.View(view => view.Seq == deployed.Seq, token);
+        Assert.Contains(visible.Groups, group => group.Id == selectedId);
+    }
+
+    [Fact]
     public async Task OpeningWindowDeploysAtSpecifiedCellsAndCanBeSkippedAfterUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

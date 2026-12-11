@@ -267,6 +267,15 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void ReserveDeploymentGroup()
+    {
+        var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
+        var reference = Reference(ArgText("groupRef")) ?? ArgText("groupRef")!;
+        var result = story.ReserveDeploymentGroup(reference);
+        rules.Log(result.Type, result.Text, result.Audience);
+        state.Changed = true;
+    }
+
     private void OpenDeploymentWindow()
     {
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");

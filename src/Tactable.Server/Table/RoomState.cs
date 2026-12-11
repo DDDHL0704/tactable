@@ -112,14 +112,15 @@ internal sealed record RoomState(
         var visibleTokens = Board.Story is null ? (IEnumerable<TokenView>)Board.Tokens : StoryVisibility.Tokens(this, seat);
         var tokens = visibleTokens.Select(token => token with { AttackRules = null }).ToArray();
         var log = StoryVisibility.Log(this, seat);
-        var hasUnrevealedReserves = seat != "p1" && Board.Story?.UnrevealedReserveGroups.Count > 0;
+        var hasUnrevealedReserves = seat != "p1" && Board.Story is { } story
+            && (story.UnrevealedReserveGroups.Count > 0 || story.ReservedDeploymentGroups.Count > 0);
         IReadOnlyList<GroupView> groups = hasUnrevealedReserves
             ? Board.Groups.Where(group => StoryVisibility.CanSeeGroup(Board, group.Id, seat)).ToArray() : Board.Groups;
         IReadOnlyList<FigureView> figures = hasUnrevealedReserves
             ? Board.Figures.Where(figure => StoryVisibility.CanSeeGroup(Board, figure.GroupId, seat)).ToArray() : Board.Figures;
-        if (Board.Story is { TokenGroupAttachments.Count: > 0 } story)
+        if (Board.Story is { TokenGroupAttachments.Count: > 0 } tokenStory)
         {
-            var counts = story.TokenGroupAttachments.Where(item => StoryVisibility.CanSeeToken(story, item.Key, seat))
+            var counts = tokenStory.TokenGroupAttachments.Where(item => StoryVisibility.CanSeeToken(tokenStory, item.Key, seat))
                 .ToLookup(item => item.Value);
             groups = groups.Select(group => counts.Contains(group.Id)
                 ? group with { AttachedTokenCount = counts[group.Id].Count() } : group).ToArray();

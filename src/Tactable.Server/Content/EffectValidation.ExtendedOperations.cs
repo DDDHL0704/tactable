@@ -77,6 +77,9 @@ internal sealed partial class EffectValidation
                 args.String("groupRef");
                 args.String("regionId", optional: true);
                 break;
+            case "reserveDeploymentGroup":
+                args.String("groupRef");
+                break;
             case "openDeploymentWindow":
                 args.String("regionId", optional: true);
                 args.Check("unitDefIds", value => ArrayOf(value,

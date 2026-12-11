@@ -37,10 +37,18 @@ internal static class StoryVisibility
         token.FaceUp || seat == "p1" || seat == "p2" && story.Tokens.GetValueOrDefault(token.Id)?.FaceKnownToHeroes == true;
 
     public static bool CanSeeGroup(BoardState board, string groupId, string? seat) =>
-        seat == "p1" || board.Story?.UnrevealedReserveGroups.ContainsKey(groupId) != true;
+        seat == "p1" || board.Story?.UnrevealedReserveGroups.ContainsKey(groupId) != true
+            && board.Story?.ReservedDeploymentGroups.Contains(groupId) != true;
 
-    public static bool CanSeeFigure(BoardState board, string figureId, string? seat) =>
-        seat == "p1" || board.Story?.UnrevealedReserveGroups.Values.Any(ids => ids.Contains(figureId)) != true;
+    public static bool CanSeeFigure(BoardState board, string figureId, string? seat)
+    {
+        if (seat == "p1")
+            return true;
+        if (board.Story?.UnrevealedReserveGroups.Values.Any(ids => ids.Contains(figureId)) == true)
+            return false;
+        return board.Story?.ReservedDeploymentGroups.Any(groupId => board.Groups.Find(group => group.Id == groupId)
+            ?.FigureIds.Contains(figureId) == true) != true;
+    }
 
     public static bool CanSeeRoll(BoardState board, RollView roll, string? seat) =>
         Allows(roll.TargetAudience, seat)

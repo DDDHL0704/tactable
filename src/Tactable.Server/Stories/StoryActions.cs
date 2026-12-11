@@ -169,6 +169,7 @@ internal sealed partial class StoryEngine
         foreach (var figure in placements)
             board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
         state.UnrevealedReserveGroups.Remove(group.Id);
+        state.ReservedDeploymentGroups.Remove(group.Id);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
         return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");
