@@ -467,9 +467,10 @@ internal static class ActionEngine
     internal static bool CanBePushed(RoomState room, FigureView figure) =>
         figure.IsIncapacitated && !IsMassive(room, figure);
 
-    internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null)
+    internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null,
+        bool allowMassivePush = true)
     {
-        var canPush = IsMassive(room, figure);
+        var canPush = allowMassivePush && IsMassive(room, figure);
         var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
             && (visibleTo is null || StoryVisibility.CanSeeGroup(board, other.GroupId, visibleTo)))
             .Select(other => other.Id == figure.Id ? figure : other)
