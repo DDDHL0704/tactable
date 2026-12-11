@@ -31,8 +31,12 @@ internal static class MissionInteractions
         && (selector.UnitDefId is null || selector.UnitDefId == figure.UnitDefId)
         && (selector.Hero is null || selector.Hero == IsHero(board, figure.GroupId))
         && (selector.Wounded is null || selector.Wounded == figure.IsWounded)
-        && (selector.Carries is null || board.Interaction.Carriers.Any(carried =>
-            carried.Value == figure.Id && TokenRef(board, carried.Key) is { } reference && selector.Carries.Contains(reference)));
+        && (selector.Carries is null || CarriesAny(board, figure, selector.Carries))
+        && (selector.CarriesNoneOf is null || !CarriesAny(board, figure, selector.CarriesNoneOf));
+
+    private static bool CarriesAny(BoardState board, FigureView figure, string[] references) =>
+        board.Interaction.Carriers.Any(carried => carried.Value == figure.Id
+            && TokenRef(board, carried.Key) is { } reference && references.Contains(reference));
 
     private static bool IsHero(BoardState board, string groupId) => board.Story?.HeroGroups.Contains(groupId) == true
         || board.Groups.Find(group => group.Id == groupId)?.HeroId is not null;
