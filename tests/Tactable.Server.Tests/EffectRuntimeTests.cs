@@ -854,6 +854,51 @@ public sealed class EffectRuntimeTests
         Assert.Empty((await blue.Apply(new { type = "undo" }, token)).Rolls);
     }
 
+    [Fact]
+    public async Task EffectRerollCanChooseAcrossAttackAndDefensePools()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("choose-die", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"rerollDie","pool":"attackOrDefense","count":1,"choose":"required"}""")
+        ]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var defender = await Place(red, "p1", 1, 1, token);
+        var attacker = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var view = await blue.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        var rolled = Assert.Single(view.Rolls);
+        var candidates = rolled.Dice.Select((die, index) => (die, index)).Where(item => !item.die.Rerolled).ToArray();
+        var pending = await red.View(item => item.Seq == view.Seq, token);
+        Assert.Equal("effect", pending.Action.Choice!.Kind);
+        Assert.Equal(candidates.Select(item => item.index.ToString()),
+            pending.Action.Choice!.Options!.Select(item => item.Id));
+
+        var attackIndex = candidates.First(item => item.die.Pool == "attack").index;
+        pending = await red.Apply(Choose(pending, attackIndex.ToString()), token);
+        view = await blue.View(item => item.Seq == pending.Seq && item.Action.WaitingFor != "p1", token);
+        if (view.Action.Choice is { Kind: "surge" })
+            view = await blue.Apply(Choose(view, "finish"), token);
+
+        var result = Assert.Single(view.Rolls);
+        Assert.True(result.Applied);
+        Assert.Equal(attackIndex, Array.FindIndex(result.Dice, die => die.Rerolled));
+        Assert.Empty(result.Dice.Where((die, index) => index != attackIndex && die.Rerolled));
+    }
+
     [Theory]
     [InlineData(false, null)]
     [InlineData(true, "pay")]
