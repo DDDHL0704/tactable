@@ -254,6 +254,55 @@ public sealed class StoryPlacementTests
             placed.Trackers.Single(item => item.Id == "threat").Value);
     }
 
+    [Fact]
+    public async Task MovingMarkerIgnoresTerrainAndKeepsItsDeploymentRegionAndIdentity()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"relocate","name":"移动信标","when":{"type":"door","doorId":"north","state":"opened"},
+             "actions":[
+               {"type":"door.set","doorId":"north","state":"closed"},
+               {"type":"token.move","ref":"signal","placement":{"seat":"p1","origin":{"kind":"token","ref":"signal"},
+                "within":1,"allowOccupied":true,"ignoreTerrain":true}}]}
+            """, """{"type":"token.place","ref":"signal","defId":"beacon","x":5,"y":4}""",
+            dynamicDeployment: true, configure: package =>
+            {
+                var map = package["maps"]![0]!;
+                map["terrain"]![3] = ".....#......";
+                map["terrain"]![5] = "....._......";
+                map["edges"]!.AsArray().Add(JsonNode.Parse("""{"id":"v:5,4","kind":"blocking"}"""));
+            });
+        var heroId = Guid.NewGuid().ToString();
+        var room = await StoryEngineTests.Start(http, heroId, token);
+        await using var hero = new TableSession(app, heroId);
+        await using var guard = new TableSession(app, Guid.NewGuid().ToString());
+        await hero.Connect(room, "运输队", token);
+        var initial = await guard.Join(room, "守卫", "p1", token);
+        var marker = Assert.Single(initial.Tokens, item => item.DefId == "beacon");
+        var waiting = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        var paused = await guard.View(item => item.Seq == waiting.Seq, token);
+        var options = paused.Action.Choice!.Options!.Select(option => option.Id).ToArray();
+        Assert.Contains("5,4", options); // 当前格代表留在原地。
+        Assert.Contains("4,4", options); // 阻挡地形边。
+        Assert.Contains("5,3", options); // 阻挡地形格。
+        Assert.DoesNotContain("5,5", options); // 地图空白。
+        Assert.DoesNotContain("6,4", options); // 关闭的门。
+        Assert.DoesNotContain("6,3", options); // 墙。
+        Assert.DoesNotContain("3,4", options); // 超出距离。
+
+        var moved = await guard.Apply(Resolve(paused, "5,3"), token);
+        Assert.Null(moved.Action.Choice);
+        Assert.Equal(marker with { X = 5, Y = 3 }, Assert.Single(moved.Tokens, item => item.DefId == "beacon"));
+        Assert.Equal(new[] { 5, 3 }, Assert.Single(Assert.Single(moved.Story!.DeployRegions!).Cells));
+
+        var undone = await guard.Apply(new { type = "undo" }, token);
+        Assert.Equal(marker, Assert.Single(undone.Tokens, item => item.DefId == "beacon"));
+        Assert.Equal(new[] { 5, 4 }, Assert.Single(Assert.Single(undone.Story!.DeployRegions!).Cells));
+    }
+
     private static object Resolve(TableView view, string option) => new
     {
         type = "choice.resolve", choiceId = view.Action.Choice!.Id,
@@ -261,7 +310,7 @@ public sealed class StoryPlacementTests
     };
 
     private static async Task Import(HttpClient http, string? storyEvent, string? setupAction = null,
-        bool dynamicDeployment = false)
+        bool dynamicDeployment = false, Action<JsonObject>? configure = null)
     {
         var package = await StoryDataTests.StoryPackage(http);
         var script = package["scenarios"]![0]!["script"]!;
@@ -275,6 +324,7 @@ public sealed class StoryPlacementTests
             script["events"] = JsonNode.Parse($"[{storyEvent}]");
         if (setupAction is not null)
             script["setup"]!["actions"] = JsonNode.Parse($"[{setupAction}]");
+        configure?.Invoke(package);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
     }

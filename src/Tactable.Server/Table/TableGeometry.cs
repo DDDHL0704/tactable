@@ -8,7 +8,7 @@ namespace Tactable.Server.Table;
 internal static partial class TableGeometry
 {
     public static BoardGeometry For(BoardState board, PackageDef package, FigureView? actor = null,
-        string? ignoredTokenId = null, string? ignoredTargetTokenId = null)
+        string? ignoredTokenId = null, string? ignoredTargetTokenId = null, bool ignoreTerrain = false)
     {
         var map = board.Map;
         var settings = package.Settings?.Geometry;
@@ -21,9 +21,13 @@ internal static partial class TableGeometry
         var ignoresEdge = TraversalOverride(board, actor);
         var footprint = actor is { X: not null, Y: not null } && ignoresEdge is not null
             ? Cells(actor, map.Width, map.Height) : [];
-        return new(map.Width, map.Height, Terrain(board, package, actor, ignoredTokenId: ignoredTokenId,
-                ignoredTargetTokenId: ignoredTargetTokenId),
-            map.Edges.Where(edge => ignoresEdge?.Invoke(edge.Id, footprint) != true)
+        // 忽略地形时仍沿地图上的格子计距，墙和关闭的门照常阻挡。
+        var terrain = ignoreTerrain
+            ? map.Terrain.Select(row => new string(row.Select(cell => cell == '_' ? '_' : '.').ToArray())).ToArray()
+            : Terrain(board, package, actor, ignoredTokenId: ignoredTokenId, ignoredTargetTokenId: ignoredTargetTokenId);
+        return new(map.Width, map.Height, terrain,
+            map.Edges.Where(edge => (!ignoreTerrain || edge.Kind != "blocking")
+                    && ignoresEdge?.Invoke(edge.Id, footprint) != true)
                 .Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), figures,
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
     }

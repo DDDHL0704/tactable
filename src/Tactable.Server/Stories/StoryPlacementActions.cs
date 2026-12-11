@@ -92,7 +92,7 @@ internal sealed partial class StoryEngine
                 && (action.UnitDefId is null || action.UnitDefId == figure.UnitDefId)).ToArray(),
             _ => []
         };
-        if (action.Type != "token.place" && figures.Length == 0)
+        if (action.Type is not ("token.place" or "token.move") && figures.Length == 0)
             return new(action.Type, "当前没有可放置的棋子", placement.Seat);
 
         return ContinuePlacement(action, figures, [], timing);
@@ -109,6 +109,11 @@ internal sealed partial class StoryEngine
     private StoryLog? ContinuePlacement(StoryAction action, FigureView[] figures, Cell[] selected, string? timing)
     {
         var placement = action.Placement!;
+        var movingToken = action.Type == "token.move" ? ObjectToken(action.Ref!) : null;
+        if (action.Type == "token.move" && (movingToken is null || board.Interaction.Carriers.ContainsKey(movingToken.Id)
+            || !StoryVisibility.CanSeeToken(state, movingToken.Id, placement.Seat)))
+            return new(action.Type, "当前没有可移动的标记物", placement.Seat);
+
         var area = PlacementArea(placement);
         var origins = PlacementOrigins(placement);
         var stepBoard = board with { Figures = [.. board.Figures] };
@@ -118,7 +123,7 @@ internal sealed partial class StoryEngine
         for (;;)
         {
             var figure = figures.ElementAtOrDefault(selected.Length);
-            var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure);
+            var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken);
             if (candidates.Length == 0)
                 return new(action.Type, "当前没有合法放置格", placement.Seat);
             if (candidates.Length > 1)
@@ -127,7 +132,9 @@ internal sealed partial class StoryEngine
                     CellLabel.For(cell.X, cell.Y))).ToArray();
                 var data = new PlacementChoice([.. placementFrames], new(timing, opened, firstOpenCounts, flipped,
                     previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp), figures, selected, candidates);
-                batch!.Ask(placement.Seat, PlacementChoiceKind, "选择放置格", options, PlacementChoiceKind,
+                var prompt = movingToken is null ? "选择放置格"
+                    : $"选择{(StoryVisibility.CanSeeTokenFace(state, movingToken, placement.Seat) ? movingToken.Label : "暗面标记")}的落点";
+                batch!.Ask(placement.Seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,
                     JsonSerializer.SerializeToElement(data, Database.Json),
                     figure is null ? null : new(figure.Id, GroupDisplay.Figure(board, figure), selected.Length + 1, figures.Length, selected));
                 return null;
@@ -143,6 +150,14 @@ internal sealed partial class StoryEngine
     {
         if (action.Type == "token.place")
             return PlaceToken(action.Ref, action.DefId!, cell.X, cell.Y, action.FaceUp ?? true, action.Audience, action.Attackable);
+
+        if (action.Type == "token.move")
+        {
+            var token = ObjectToken(action.Ref!)!;
+            board.Tokens[board.Tokens.IndexOf(token)] = token with { X = cell.X, Y = cell.Y };
+            var label = token.FaceUp ? token.Label : "暗面标记";
+            return new(action.Type, $"移动{label}到{CellLabel.For(cell.X, cell.Y)}", state.Tokens[token.Id].Audience);
+        }
 
         selected = [.. selected, cell];
         if (selected.Length < figures.Length)
