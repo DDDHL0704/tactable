@@ -20,6 +20,7 @@ internal sealed record InteractionState
 internal sealed partial class BoardActions
 {
     private const string InteractionChoice = "interact.choose";
+    private const string CheckThreatChoice = "interact.checkThreat";
     private const string DropChoice = "token.chooseDropCell";
     internal const string DamageDropContinuation = "token.dropAfterDamage";
     private const string PickUp = "token.pickup";
@@ -41,6 +42,12 @@ internal sealed partial class BoardActions
             var selected = choices[int.Parse(option, System.Globalization.CultureInfo.InvariantCulture)];
             var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
             actions.ResolveInteraction(selected);
+        });
+        hooks.RegisterChoice(CheckThreatChoice, (context, option, data) =>
+        {
+            var selected = data!.Value.Deserialize<InteractionSelection>(Database.Json)!;
+            var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
+            actions.ResolveInteraction(selected, payThreat: option == "pay");
         });
 
         hooks.RegisterChoice(DropChoice, ResolveDropChoice);
@@ -73,7 +80,7 @@ internal sealed partial class BoardActions
     // 场景有不同费用时，先选规则再付费。沿用旧场景在发出待选前扣行动的顺序。
     internal bool PaysInteractionOnSelection(string? operation) =>
         operation is "interact" or "token.interact" or "token.claimSupply" or "token.pickup"
-        && MissionInteractions.HasMovementCosts(room, board)
+        && MissionInteractions.PaysOnSelection(room, board)
         && (operation == "interact" || HasMissionTokenInteraction(input.Text("tokenId")));
 
     internal bool HasMissionTokenInteraction(string tokenId) =>
@@ -257,7 +264,7 @@ internal sealed partial class BoardActions
                 && geometry.Distance(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(figure.Id))
                     is { } distance && distance <= modifier.Distance) ? modifier.Successes : 0;
             AttributeCheck Test(string attribute, int required) => new(attribute, required, penalty,
-                check.RetainSuccesses ?? true, check.Reveal, check.OncePassed);
+                check.RetainSuccesses ?? true, check.Reveal, check.OncePassed) { ThreatResponse = check.ThreatResponse };
             if (check.ByTokenDef is { } cases)
             {
                 var token = RequireInteractionToken(target.Id);
@@ -362,7 +369,7 @@ internal sealed partial class BoardActions
             .Select(choice => new InteractionCandidate(target, choice.Rule, choice.Label)).ToArray();
     }
 
-    private void ResolveInteraction(InteractionSelection selected)
+    private void ResolveInteraction(InteractionSelection selected, bool? payThreat = null)
     {
         var context = InteractionBatch;
         var figure = RequireInteractingFigure(selected.FigureId);
@@ -370,6 +377,28 @@ internal sealed partial class BoardActions
         var candidate = InteractionOptions(geometry, figure, selected.Target, strict: true)
             .SingleOrDefault(item => item.Rule.Id == selected.RuleId)
             ?? throw new OperationError("这个互动选项已不可用");
+        if (candidate.Rule.Check?.ThreatResponse is { } response)
+        {
+            var index = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat && tracker.Value >= response.Cost);
+            if (payThreat is null && index >= 0)
+            {
+                context.Ask("p1", CheckThreatChoice, "是否在掷骰前花费威胁以减少成功数？",
+                    [new("skip", "跳过"), new("pay", $"花费 {response.Cost} 威胁，减少 {response.Penalty} 成功")],
+                    CheckThreatChoice, JsonSerializer.SerializeToElement(selected, Database.Json), resumeSeat: seat);
+                return;
+            }
+            if (payThreat == true)
+            {
+                if (index < 0)
+                    throw new OperationError("没有足够的威胁进行响应");
+                var threat = board.Trackers[index];
+                var updated = ModePreset.SetTracker(room, board, index, threat.Value - response.Cost);
+                context.Log(CheckThreatChoice, $"花费 {response.Cost} 威胁，{threat.Value} → {updated.Value}");
+                var check = candidate.Rule.Check;
+                var penalty = (int)Math.Min(int.MaxValue, (long)check.Penalty + response.Penalty);
+                candidate = candidate with { Rule = candidate.Rule with { Check = check with { Penalty = penalty } } };
+            }
+        }
         ActivationView? action = null;
         if (selected.Operation is not null)
         {
