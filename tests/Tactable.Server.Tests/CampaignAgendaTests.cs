@@ -126,7 +126,15 @@ public sealed class CampaignAgendaTests
         var undone = await rejoined.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(finished.CampaignVersion + 1, undone.CampaignVersion);
         Assert.Equal(4, await Influence());
-        Assert.Contains(Cards(undone, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
+        var restoredAgenda = Assert.Single(Cards(undone, "p1-hand"), card => card.OwnedCardId == cardId);
+        Assert.True(restoredAgenda.FaceUp);
+        Assert.Null(restoredAgenda.SecretOwner);
+        Assert.DoesNotContain(Cards(undone, "p1-play"), card => card.OwnedCardId == cardId);
+        var heroUndo = await hero.View(table => table.Seq == undone.Seq, game.Token);
+        var publicHandAgenda = Assert.Single(Cards(heroUndo, "p1-hand"), card => card.OwnedCardId == cardId);
+        Assert.True(publicHandAgenda.FaceUp);
+        var observerUndo = await observer.View(table => table.Seq == undone.Seq, game.Token);
+        Assert.Contains(Cards(observerUndo, "p1-hand"), card => card.OwnedCardId == cardId && card.FaceUp);
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
         Assert.False(await IsInPool());
 
