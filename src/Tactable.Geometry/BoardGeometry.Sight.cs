@@ -4,7 +4,8 @@ public sealed partial class BoardGeometry
 {
     private int[][]? FindSightLines(
         IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, string? sourceId, string? targetId,
-        bool ignoreTargetCellOccupants, bool ignoreFigures = false, bool ignoreSourceCellOccupants = false)
+        bool ignoreTargetCellOccupants, bool ignoreFigures = false, bool ignoreSourceCellOccupants = false,
+        IReadOnlySet<string>? ignoredFigureIds = null)
     {
         if (sourceId is not null && sourceId == targetId)
         {
@@ -40,7 +41,7 @@ public sealed partial class BoardGeometry
                         }
 
                         if (SightIsClear(new(start, first, second), source, target, sourceId, targetId,
-                                ignoreTargetCellOccupants, ignoreFigures, ignoreSourceCellOccupants))
+                                ignoreTargetCellOccupants, ignoreFigures, ignoreSourceCellOccupants, ignoredFigureIds))
                         {
                             return [[start.X, start.Y, first.X, first.Y], [start.X, start.Y, second.X, second.Y]];
                         }
@@ -53,7 +54,8 @@ public sealed partial class BoardGeometry
     }
 
     private bool SightIsClear(SightTriangle sight, Cell source, Cell target, string? sourceId, string? targetId,
-        bool ignoreTargetCellOccupants, bool ignoreFigures, bool ignoreSourceCellOccupants)
+        bool ignoreTargetCellOccupants, bool ignoreFigures, bool ignoreSourceCellOccupants,
+        IReadOnlySet<string>? ignoredFigureIds)
     {
         if (_settings.BlockLosCorners &&
             (!CornersAreOpen(sight.Start, sight.First, source, target) ||
@@ -84,7 +86,8 @@ public sealed partial class BoardGeometry
                 var cell = new Cell(x, y);
                 var figureBlocks = !ignoreFigures && !(ignoreTargetCellOccupants && cell == target)
                     && !(ignoreSourceCellOccupants && cell == source) &&
-                    _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != sourceId && figure.Id != targetId);
+                    _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != sourceId && figure.Id != targetId
+                        && ignoredFigureIds?.Contains(figure.Id) != true);
                 if ((BlocksStep(cell, moving: false) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))
                 {
