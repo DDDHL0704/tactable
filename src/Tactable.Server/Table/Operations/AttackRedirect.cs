@@ -57,7 +57,7 @@ internal sealed partial class BoardActions
                 AttackAudience(state.AttackerId, position.Target));
         }
 
-        board.Attack = state with { Position = position, Candidates = [], Redirected = option != Pass };
+        board.Attack = state with { Position = position, Candidates = [] };
         BeginAttackDeclaration(rules);
     }
 }

@@ -296,6 +296,76 @@ public sealed class AttackPipelineTests
         Assert.Equal("attack.cell", position.Action.Choice!.Kind);
     }
 
+    [Theory]
+    [InlineData(RuleTiming.AttackDeclare, false)]
+    [InlineData(RuleTiming.AttackDicePool, false)]
+    [InlineData(RuleTiming.AttackDeclare, true)]
+    public async Task AttackHandlesLethalStrainBeforeRolling(string timing, bool saveTarget)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0, chooseDice: timing == RuleTiming.AttackDeclare,
+            customize: package =>
+            {
+                var defender = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+                defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+                package["effects"] = JsonNode.Parse($$"""
+                    [{"id":"training-pressure","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                      "mode":"triggered","timing":["{{timing}}"],"operations":[
+                        {"type":"strain","target":{"kind":"target"},"amount":3}
+                      ],"logZh":"训练压制"}]
+                    """);
+            });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(roomId, "巡逻队", "p1", token);
+        await opponent.Join(roomId, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var defender = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        if (saveTarget)
+            hooks.Register(RuleTiming.FigureBeforeDefeat, RuleHookScope.Mission, 0, "test.aid",
+                (rules, _) => FigureDamage.RecoverDamage(rules, defender.Id, 1));
+
+        var stages = new List<string>();
+        foreach (var stage in new[] { RuleTiming.FigureDefeated, RuleTiming.AttackAfter, RuleTiming.AfterAction })
+            hooks.Register(stage, RuleHookScope.Mission, 0, $"test.observe-{stage}", (rules, trigger) =>
+            {
+                stages.Add(trigger.Timing);
+                if (trigger.Timing != RuleTiming.AttackAfter)
+                    return;
+                var values = EffectRuntime.ReadWindow(rules, trigger).Values!;
+                Assert.Equal(defender.Id, values["attack.target"].GetString());
+                Assert.True(values["attack.defeated"].GetBoolean());
+                Assert.False(values["attack.hit"].GetBoolean());
+                Assert.Equal(0, values["attack.damageSuffered"].GetInt32());
+            });
+
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var result = await player.Apply(Attack(attacker.Id, defender.Id), token);
+        Assert.Empty(result.Rolls);
+        var target = result.Figures.Single(figure => figure.Id == defender.Id);
+        if (saveTarget)
+        {
+            Assert.False(target.Defeated);
+            Assert.Equal(2, target.Damage);
+            Assert.Equal("attack.dice", result.Action.Choice!.Kind);
+            Assert.Empty(stages);
+            return;
+        }
+
+        Assert.True(target.Defeated);
+        Assert.Null(target.X);
+        Assert.Null(result.Action.Choice);
+        Assert.Equal(1, result.Action.ActionsLeft);
+        Assert.Equal(new[] { RuleTiming.FigureDefeated, RuleTiming.AttackAfter, RuleTiming.AfterAction }, stages);
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.False(undone.Figures.Single(figure => figure.Id == defender.Id).Defeated);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
     [Fact]
     public async Task ChosenAttackPoolEnforcesDieLimitsAndSurvivesRestart()
     {

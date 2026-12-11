@@ -25,7 +25,6 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public ScenarioAttackOverride? AttackOverride { get; init; }
     public AttackDef? EffectAttack { get; init; }
     public SurgeDef[]? EffectSurges { get; init; }
-    public bool Redirected { get; init; }
     public string[] ChosenDice { get; init; } = [];
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
@@ -48,6 +47,8 @@ internal sealed partial class BoardActions
     };
 
     private const string WeaponChoice = "attack.weapon";
+    private const string PrepareAttackAfterDefeat = "attack.pipeline.prepareAfterDefeat";
+    private const string RollAttackAfterDefeat = "attack.pipeline.rollAfterDefeat";
     private const string AttackTargetChoice = "attack.target";
     private const string AttackCellChoice = "attack.cell";
     private const string RerollChoice = "attack.reroll";
@@ -61,7 +62,11 @@ internal sealed partial class BoardActions
         hooks.Register(RuleTiming.AttackBeforeDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.declare",
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackDeclaration(rules));
         hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.prepare",
-            (rules, trigger) => ResumeAttack(rules, trigger)?.OfferAttackPowerMarker(rules, defending: false));
+            (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareDeclaredAttack(rules));
+        hooks.RegisterContinuation(PrepareAttackAfterDefeat,
+            (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareDeclaredAttack(rules));
+        hooks.RegisterContinuation(RollAttackAfterDefeat,
+            (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackDicePool, RuleHookScope.AfterSides, 0, "attack.pipeline.roll",
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
@@ -248,6 +253,41 @@ internal sealed partial class BoardActions
             ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId)));
     }
 
+    private void PrepareDeclaredAttack(RuleBatchContext rules)
+    {
+        if (!FinishIfTargetLeft(rules, PrepareAttackAfterDefeat))
+            OfferAttackPowerMarker(rules, defending: false);
+    }
+
+    private bool FinishIfTargetLeft(RuleBatchContext rules, string continuation)
+    {
+        var state = CurrentAttack;
+        var target = state.Position!.Target;
+        if (target.Kind != "figure")
+            return false;
+
+        // 宣告或改骰效果可能先排入击败替代窗口。等窗口决定棋子是否真的离场。
+        if (rules.PendingDefeats.Contains(target.Id))
+        {
+            rules.EnqueueContinuation(continuation, JsonSerializer.SerializeToElement(
+                new EffectWindow(AttackId: state.Id), Database.Json));
+            return true;
+        }
+
+        if (board.Figures.Any(figure => figure.Id == target.Id && IsAttackFigure(figure)))
+            return false;
+
+        var window = AttackWindow();
+        window.Values!.Add("attack.hit", JsonSerializer.SerializeToElement(false));
+        window.Values.Add("attack.netDamage", JsonSerializer.SerializeToElement(0));
+        window.Values.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(0));
+        rules.EffectOutputs.RemoveAll(output => output.AttackId == state.Id || output.TriggerKey == state.Id);
+        rules.Log(RuleTiming.AttackAfter, "目标棋子已离场，攻击结束", AttackAudience(state.AttackerId, target));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, state.Id, window);
+        board.Attack = null;
+        return true;
+    }
+
     private void PrepareAttackDice(RuleBatchContext rules)
     {
         var state = CurrentAttack;
@@ -262,19 +302,14 @@ internal sealed partial class BoardActions
 
     private void RollAttack(RuleBatchContext rules)
     {
+        if (FinishIfTargetLeft(rules, RollAttackAfterDefeat))
+            return;
         var state = CurrentAttack;
         var attacker = RequireAttacker(state.AttackerId);
         var attackFace = AttackFace(attacker);
         var attack = CurrentAttackDefinition(attacker);
         var position = state.Position!;
         var target = position.Target;
-        if (state.Redirected && !board.Figures.Any(figure => figure.Id == target.Id && IsAttackFigure(figure)))
-        {
-            rules.Log(RuleTiming.AttackAfter, "替代目标已离场，攻击结束", AttackAudience(attacker.Id, target));
-            EnqueueAttackWindow(rules, RuleTiming.AttackAfter);
-            board.Attack = null;
-            return;
-        }
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var assessed = AssessTarget(geometry, attacker, attack, target, weapon: state.Weapon);
         var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
