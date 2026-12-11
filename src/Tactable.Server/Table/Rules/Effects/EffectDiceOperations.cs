@@ -34,6 +34,9 @@ internal sealed partial class EffectExecution
             rules.Log("effect.test", $"{figure.Label} 检定「{attribute}」自动取得 {successes} 点", Seat);
         }
 
+        if (ArgText("storeAs") is { } store)
+            state.Values[store] = JsonSerializer.SerializeToElement(successes);
+
         Insert(Read<EffectOp[]>(successes >= Number("difficulty", 1) ? "onSuccess" : "onFailure") ?? [], figure.Id);
     }
 

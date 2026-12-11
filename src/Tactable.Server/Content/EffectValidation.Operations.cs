@@ -265,6 +265,7 @@ internal sealed partial class EffectValidation
                     args.String("attribute");
                     args.Target("target", scope.Target);
                     args.Value("difficulty", 1);
+                    args.String("storeAs", optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     ValidateBranch(args, "onFailure", scope, depth, optional: true);
                     break;
