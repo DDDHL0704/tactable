@@ -21,7 +21,7 @@ internal static class MissionValues
 
         var groupId = board.Figures.Find(figure => figure.Id == figureId)?.GroupId;
         var stats = groupId is null ? null : story.GroupStats.GetValueOrDefault(groupId);
-        int TrackerValue(string id) => board.Trackers.Find(tracker => tracker.Id == id)?.Value ?? 0;
+        int TrackerValue(string id) => EffectRuntime.TrackerValue(board, id);
         if (stat == "speed")
             return (int)Math.Clamp(value + Amount(stats?.SpeedBonus ?? default, TrackerValue)
                 + CarrierStats(board, story, figureId).Sum(item => (long)item.SpeedBonus), 0, int.MaxValue);

@@ -35,6 +35,30 @@ public sealed class EffectRuntimeTests
         Assert.True(window.Values["attack.hit"].GetBoolean());
     }
 
+    [Fact]
+    public async Task TemporaryThreatLevelModifierAffectsStatusGrowthAndExpires()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("threat-boost", "scenario", "supplies", RuleTiming.MissionStart,
+            """{"type":"modifyThreatLevel","delta":2,"duration":{"type":"round"}}""");
+        var room = new RoomState("room", "code", "测试房间", "campaign", package with { Effects = [effect] },
+            "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p2")
+            { Trackers = [new("threat", "威胁值", "p1", 0), new("threat-level", "威胁等级", "p1", 1)] });
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("threat"));
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, "mission-start");
+        rules.Drain();
+
+        Assert.Equal(3, EffectRuntime.TrackerValue(room.Board, "threat-level"));
+        Assert.Contains("按威胁等级增加 3 点威胁", ModePreset.StartStatus(room, room.Board));
+        Assert.Equal(3, room.Board.Trackers.Single(item => item.Id == "threat").Value);
+
+        room.Board.Round = 2;
+        EffectRuntime.Expire(room, room.Board);
+        Assert.Equal(1, EffectRuntime.TrackerValue(room.Board, "threat-level"));
+    }
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(false, 2)]

@@ -57,7 +57,7 @@ internal sealed record CampaignResolution(
 
     private static ForcedMission[] ResolveForced(CampaignStory flow, CampaignTask[] history, BoardState board, StoryRoute? original)
     {
-        var threatLevel = board.Trackers.Single(tracker => tracker.Id == "threat-level").Value;
+        var threatLevel = EffectRuntime.TrackerValue(board, "threat-level");
         var remaining = flow.Forced.Length > 0 ? flow.Forced[1..]
             : (original?.Forced ?? []).Select(id => new ForcedMission(id, threatLevel)).ToArray();
         if (EffectRuntime.Route(board)?.Forced is not { } inserted)
