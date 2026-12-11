@@ -20,6 +20,8 @@ public sealed record StoryPlacementDef(string Seat)
     public bool Nearest { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AllowOccupied { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IgnoreTerrain { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VisibleFromSeat { get; init; }
 }
@@ -35,15 +37,17 @@ public sealed record StoryPlacementOrigin(string Kind)
 internal static class StoryPlacement
 {
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
-        HashSet<Cell>? area, Cell[] origins, FigureView? figure)
+        HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null)
     {
         var map = board.Map;
         var occupied = figure is null && placement.AllowOccupied
             ? []
             : board.Figures.Where(other => other.Id != figure?.Id && StatusDeployment.IsOnMap(other))
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
-        var terrain = TableGeometry.Terrain(board, room.Package, figure, moving: true);
-        var geometry = TableGeometry.For(board, room.Package, figure);
+        var terrain = placement.IgnoreTerrain ? map.Terrain
+            : TableGeometry.Terrain(board, room.Package, figure, moving: true, ignoredTokenId: movingToken?.Id);
+        var geometry = TableGeometry.For(board, room.Package, figure, ignoredTokenId: movingToken?.Id,
+            ignoreTerrain: placement.IgnoreTerrain);
         var distances = placement.Origin is not null
             ? geometry.CellsByDistance(origins).TakeWhile(item => item.Distance <= (placement.Within ?? int.MaxValue))
                 .Where(item => item.Distance >= (placement.MinDistance ?? 0))
@@ -63,7 +67,8 @@ internal static class StoryPlacement
                 continue;
             var footprint = Footprint(figure, cell).ToHashSet();
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
-                    || terrain[point.Y][point.X] is not ('.' or '~') || occupied.Contains(point)))
+                    || (placement.IgnoreTerrain ? terrain[point.Y][point.X] == '_'
+                        : terrain[point.Y][point.X] is not ('.' or '~')) || occupied.Contains(point)))
                 continue;
             if (placement.VisibleFromSeat is not null && !observers.Any(observer =>
                     observer.Geometry.Measure(observer.Target, MeasureTarget.At(cell), ignoreTargetCellOccupants: true).Los))
