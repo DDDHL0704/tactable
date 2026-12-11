@@ -179,7 +179,7 @@ export function PrepRound(props: {
   /** 指挥官方的议程待选（story.choice，kind 为 campaign.agenda），只在轮到指挥官方时有。 */
   agenda: { id: string; options: { id: string; label: string }[] } | null;
   /** 本席的整备牌待选（story.choice，kind 为 campaign.preparation），只在轮到本席时有。 */
-  effect: { id: string; prompt: string; options: { id: string; label: string }[] } | null;
+  effect: { id: string; prompt: string; options: { id: string; label: string }[]; order: { cardDefId: string; label: string }[] } | null;
   /** 英雄方本轮第一笔物品用了减免：买的哪张、实付多少、原价多少。 */
   discounted: { cardDefId: string; paid: number; cost: number } | null;
   onEffect: (optionId: string) => void;
@@ -399,9 +399,10 @@ export function PrepRound(props: {
  * 整备牌待选（#333）：服务器给什么选项就摆什么。指着一张牌的选项（用哪张整备牌、放回哪张议程、换哪张支线、加哪张物品）
  * 摆成牌，别的（支付、选牌堆、完成、跳过、取消）摆成一排按钮，跳过和取消用淡一档的样子。选项 ID 的写法见契约第 12 节：
  * 持有实例 ID 是挑整备牌，keep:、card: 后面是牌的 ID。
+ * 议程排序时（#338）提示下面先写已放回的顺序，从牌堆顶往下；还没选时不写。
  */
 function EffectChoice(props: {
-  effect: { prompt: string; options: { id: string; label: string }[] };
+  effect: { prompt: string; options: { id: string; label: string }[]; order: { cardDefId: string; label: string }[] };
   owned: OwnedCard[];
   cards: CardIndex;
   busy: boolean;
@@ -419,6 +420,14 @@ function EffectChoice(props: {
   return (
     <section className="prep-effect">
       <h4>{effect.prompt}</h4>
+      {effect.order.length > 0 && (
+        <p className="prep-order">
+          <span>牌堆顶</span>
+          {effect.order.map((c) => (
+            <b key={c.cardDefId}>{c.label}</b>
+          ))}
+        </p>
+      )}
       {picks.length > 0 && (
         <ul className="prep-cards">
           {picks.map((o) => {
