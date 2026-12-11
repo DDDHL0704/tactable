@@ -561,9 +561,11 @@ internal static class StoryValidation
                 ? IsSeat(action.ChooseSeat) && action.Selector is { Match: null or "all" }
                     && ValidSelector(action.Selector) && action.GroupRef is null && action.Index is null
                     && action.Damage is null or >= 0 && action.Strain is null or >= 0
+                    && ValidMovementPoints(action.MovementPoints)
                     && (action.ConditionsAdd ?? []).All(conditionDefs.Contains)
                     && (action.ConditionsRemove ?? []).All(conditionDefs.Contains)
                 : ValidGroup(action.GroupRef, action.Index)
+                && ValidMovementPoints(action.MovementPoints)
                 && (action.ConditionsAdd ?? []).All(conditionDefs.Contains) && (action.ConditionsRemove ?? []).All(conditionDefs.Contains),
             "heroCards.hold" => (action.Decks is { Length: > 0 } || action.CardDefIds is { Length: > 0 })
                 && (action.Decks is null || action.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)))
@@ -611,6 +613,13 @@ internal static class StoryValidation
                 && multiplier.ValueKind == JsonValueKind.Number && multiplier.TryGetInt32(out _),
             _ => false
         };
+
+        private bool ValidMovementPoints(JsonElement value) => value.ValueKind == JsonValueKind.Undefined
+            || value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var points) && points >= 0
+            || value.ValueKind == JsonValueKind.Object && value.TryGetProperty("trackerId", out var id)
+                && id.ValueKind == JsonValueKind.String && Has(trackers, id.GetString())
+                && value.TryGetProperty("multiplier", out var multiplier)
+                && multiplier.ValueKind == JsonValueKind.Number && multiplier.TryGetInt32(out var factor) && factor >= 0;
 
         private static bool Has(HashSet<string> ids, string? id) => id is not null && ids.Contains(id);
 
