@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Table.Rules;
 using static Tactable.Server.Content.PackageValidation;
 
 namespace Tactable.Server.Content;
@@ -16,8 +17,10 @@ internal sealed partial class EffectValidation
                 args.Value("delta", int.MinValue);
                 args.Target("target", scope.Target);
                 var duration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
-                Require(duration is { Type: "attack" or "activation" or "round" or "task", Amount: null },
-                    $"{args.Label}的 duration 只能是一个攻击、激活、轮次或任务");
+                Require(duration.Amount is null && (duration.Type is "attack" or "activation" or "round" or "task"
+                    || duration.Type == "attachment" && scope.GroupAttachment == "attached"
+                        && OnlyAt(scope.Timing, RuleTiming.GroupAttached)),
+                    $"{args.Label}的 duration 可填攻击、激活、轮次、任务，或在附上时填 attachment");
                 break;
             case "setActivationLimits":
             case "incapacitate":

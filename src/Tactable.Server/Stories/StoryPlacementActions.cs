@@ -147,11 +147,15 @@ internal sealed partial class StoryEngine
         selected = [.. selected, cell];
         if (selected.Length < figures.Length)
             return null;
+        var group = action.Type == "deploy" ? board.Groups.Find(item => item.Id == figures[0].GroupId) : null;
+        var newlyDeployed = group is not null && !board.Figures.Any(figure => figure.GroupId == group.Id && IsDeployed(figure));
         for (var i = 0; i < figures.Length; i++)
         {
             WritePlacement(board, figures[i], selected[i]);
             state.UnrevealedReserveGroups.Remove(figures[i].GroupId);
         }
+        if (newlyDeployed)
+            GroupAttachments.Deployed(batch!, group!);
         if (action.Type == "hero.place" && action.Damage is > 0)
             foreach (var figure in figures)
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);

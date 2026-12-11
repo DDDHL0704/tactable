@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
@@ -134,8 +135,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var values = agenda is null ? EffectRuntime.Fields(("mission.id", missionId))
             : EffectRuntime.Fields(("mission.id", missionId), ("agenda.ownedCardId", agenda.Id),
                 ("agenda.cardDefId", agenda.CardDefId));
-        EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, $"mission-start:{missionId}",
-            new(Seat: "p1", Values: values));
+        batch.PendingMissionStart = new(RuleTiming.MissionStart, $"mission-start:{missionId}",
+            JsonSerializer.SerializeToElement(new EffectWindow(Seat: "p1", Values: values), Database.Json));
         rules.Drain();
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
         var entries = engine.Logs.ToArray();

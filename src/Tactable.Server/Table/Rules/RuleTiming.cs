@@ -30,6 +30,8 @@ internal static class RuleTiming
     public const string MissionEvent = "mission.event";
     public const string EffectActivate = "effect.activate";
     public const string DeployCost = "deploy.cost";
+    public const string DeployAfter = "deploy.after";
+    public const string GroupAttached = "group.attached";
     public const string DeployWindowClosed = "deploy.windowClosed";
     public const string CardDraw = "card.draw";
 
@@ -38,7 +40,7 @@ internal static class RuleTiming
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackBeforeDeclare, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve,
         DefenseResolve, FigureBeforeDefeat, InteractAfter, RestAfter, MissionStart, MissionEvent, EffectActivate,
-        DeployCost, DeployWindowClosed, CardDraw];
+        DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw];
 
     public static bool IsKnown(string timing) => Names.Contains(timing);
 }

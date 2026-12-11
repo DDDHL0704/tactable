@@ -114,6 +114,8 @@ internal sealed partial class BoardActions
         if (!reinforce)
             UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, 0);
         ModePreset.SetTracker(room, board, index, threat.Value - cost);
+        if (!reinforce && rules is not null && !rules.IsPreview)
+            GroupAttachments.Deployed(rules, group);
         if (board.Story?.DeploymentWindow is { MaxGroups: not null } window)
             window.DeployedGroups++;
         var adjustment = delta == 0 ? "" : $"，费用修正 {delta:+0;-0;0}";

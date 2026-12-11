@@ -18,6 +18,8 @@ internal sealed partial class BoardActions
             throw new OperationError("这个棋子没有待确认的击败");
 
         var result = FigureDamage.ResolveDefeat(room, board, figure, board.Story?.HeroGroups.Contains(figure.GroupId) == true);
+        if (result.Kind == FigureDefeatKind.Defeated && GroupAttachments.LastDefeated(board, figure.GroupId))
+            GroupAttachments.Return(board, figure.GroupId);
         EndLegacyDefeatActivation(result);
         DropAfterManualDefeat(figure);
         return FigureDamage.DescribeDefeat(result);
@@ -36,7 +38,11 @@ internal sealed partial class BoardActions
             return ConfirmDefeat();
         FigureDamage.SetDefeated(room, board, figure, defeated);
         if (defeated)
+        {
+            if (GroupAttachments.LastDefeated(board, figure.GroupId))
+                GroupAttachments.Return(board, figure.GroupId);
             DropAfterManualDefeat(figure);
+        }
         return defeated ? $"击败 {figure.Label}，移出地图" : $"恢复 {figure.Label} 到备战区";
     }
 

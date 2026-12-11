@@ -75,6 +75,7 @@ internal sealed partial class StoryEngine
         state.UnrevealedReserveGroups.Remove(destination.Id);
         state.UnrevealedReserveGroups.Remove(sourceGroup.Id);
         board.Figures.Remove(source);
+        GroupAttachments.Return(board, sourceGroup.Id);
         board.Groups.Remove(sourceGroup);
 
         foreach (var token in board.Tokens.Where(token => board.Interaction.Carriers.GetValueOrDefault(token.Id) == source.Id).ToArray())
