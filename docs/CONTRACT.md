@@ -303,6 +303,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、正整数 `limit` |
 | `exhaust`、`discard` | `card`（卡牌引用）。弃置时可加 `destination` 牌堆引用 |
 | `draw` | `deck`、`count` ≥ 1、`visibility` |
+| `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?` |

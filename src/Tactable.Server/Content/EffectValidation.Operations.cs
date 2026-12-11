@@ -182,6 +182,13 @@ internal sealed partial class EffectValidation
                     args.Value("count", 1);
                     args.Check("visibility", value => Visibility(String(value)));
                     break;
+                case "searchDeck":
+                    args.String("deck");
+                    args.Value("count", 1);
+                    args.String("destination");
+                    args.String("prompt", optional: true);
+                    args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
+                    break;
                 case "reveal":
                     args.String("object");
                     args.Check("visibility", value => Visibility(String(value)));
