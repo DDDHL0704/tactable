@@ -30,6 +30,7 @@ import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
 import { useSeatPalette } from "../campaign/StoryParts";
+import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow } from "./activation";
 import { AttachedCards, CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
@@ -278,6 +279,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
    * 这里记下最新版本，提示一句，玩家再点一次就用新版本提交。
    */
   const agendaVersion = useRef(0);
+  // 存档版本变了（议程在桌面上扣费、公开或移出），让同一浏览器里开着的战役页马上刷新影响力和持有牌。
+  useEffect(() => {
+    if (live.campaignId && live.campaignVersion !== undefined) announceCampaignVersion(live.campaignId, live.campaignVersion);
+  }, [live.campaignId, live.campaignVersion]);
   const agenda = async (ownedCardId: string, action: AgendaAction) => {
     const campaignVersion = Math.max(live.campaignVersion ?? 0, agendaVersion.current);
     try {
