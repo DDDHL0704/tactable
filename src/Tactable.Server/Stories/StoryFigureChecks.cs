@@ -49,6 +49,6 @@ internal sealed partial class StoryEngine
             FollowEvent(followUp, "event.run", timing);
 
         var outcome = result.Passed ? "成功" : "失败";
-        return new("figure.test", $"{figure.Label} 检定「{test.Attribute}」得到 {result.TotalSuccesses}/{test.RequiredSuccesses} 点，{outcome}", audience);
+        return new("figure.test", $"{figure.Label} 检定「{AttributeNames.Display(test.Attribute)}」得到 {result.TotalSuccesses}/{test.RequiredSuccesses} 点，{outcome}", audience);
     }
 }

@@ -31,7 +31,7 @@ internal sealed partial class EffectExecution
         else
         {
             successes = unit.FixedAttributeSuccesses ?? throw new OperationError("棋子缺少效果所需的检定属性");
-            rules.Log("effect.test", $"{figure.Label} 检定「{attribute}」自动取得 {successes} 点", Seat);
+            rules.Log("effect.test", $"{figure.Label} 检定「{AttributeNames.Display(attribute)}」自动取得 {successes} 点", Seat);
         }
 
         if (ArgText("storeAs") is { } store)
