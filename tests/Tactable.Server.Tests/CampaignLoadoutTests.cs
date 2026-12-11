@@ -158,13 +158,14 @@ public sealed class CampaignLoadoutTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SelectedWeaponControlsDiceSurgesAndCardEffects(bool chooseRifle)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task SelectedWeaponControlsDiceSurgesAndCardEffects(bool chooseRifle, bool insertedAttack)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
-        await game.Setup(configure: ConfigureWeapons);
+        await game.Setup(configure: package => ConfigureWeapons(package, insertedAttack));
         var campaign = await JoinHeroes(game);
         var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
         var staff = (string)Owned(campaign, "guide-start", "guide")["id"]!;
@@ -207,6 +208,28 @@ public sealed class CampaignLoadoutTests
         await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
         await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
         table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+
+        if (insertedAttack)
+        {
+            Assert.Equal("action.inserted", table.Action.Choice?.Kind);
+            Assert.Contains("attack", table.Action.Choice!.Options!.Select(option => option.Id));
+            table = await hero.Apply(ResolveChoice(table, "attack"), game.Token);
+            for (var step = 0; table.Action.Choice is { } choice && step < 8; step++)
+            {
+                var options = choice.Options!;
+                var option = options.FirstOrDefault(item => item.Id is "finish" || item.Id == guard.Id)
+                    ?? options.Last();
+                table = await hero.Apply(ResolveChoice(table, option.Id), game.Token);
+            }
+
+            var inserted = Assert.Single(table.Rolls);
+            Assert.True(inserted.Applied);
+            Assert.Equal(staffCard.Id, inserted.WeaponCardId);
+            Assert.Equal("strike", Assert.Single(inserted.Dice, die => die.Pool == "attack").DieId);
+            Assert.False(inserted.Measure!.Ranged);
+            Assert.Equal(2, table.Action.ActionsLeft);
+            return;
+        }
 
         var attack = Assert.Single(table.Action.Available, option => option.Type == "attack");
         Assert.Equal(2, attack.Weapons!.Length);
@@ -281,7 +304,7 @@ public sealed class CampaignLoadoutTests
         Assert.Contains(reason, (string?)error!["error"]);
     }
 
-    private static void ConfigureWeapons(JsonObject package)
+    private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false)
     {
         Card(package, "hero-start")["itemCategory"] = "weapon";
         Card(package, "hero-start")["weapon"] = JsonNode.Parse("""
@@ -314,6 +337,18 @@ public sealed class CampaignLoadoutTests
                     ["type"] = "modifyRoll", ["roll"] = "current", ["field"] = "damage", ["delta"] = damage
                 })
             });
+        if (addInsertedAttack)
+            effects.Add(new JsonObject
+            {
+                ["id"] = "insert-melee",
+                ["schemaVersion"] = 1,
+                ["source"] = new JsonObject { ["kind"] = "unit", ["ref"] = "p2-unit-3" },
+                ["mode"] = "triggered",
+                ["timing"] = new JsonArray("activation.start"),
+                ["operations"] = new JsonArray(JsonNode.Parse("""
+                    {"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","weapon":"melee"}
+                    """))
+            });
     }
 
     private static JsonNode Card(JsonObject package, string id) =>
@@ -322,6 +357,12 @@ public sealed class CampaignLoadoutTests
     private static JsonNode Owned(JsonNode campaign, string def, string hero) =>
         campaign["ownedCards"]!.AsArray().Single(card =>
             (string?)card!["cardDefId"] == def && (string?)card["heroId"] == hero)!;
+
+    private static object ResolveChoice(TableView table, string optionId) => new
+    {
+        type = "choice.resolve", choiceId = table.Action.Choice!.Id, optionId,
+        table.Seq, requestId = Guid.NewGuid()
+    };
 
     private static Task<HttpResponseMessage> Save(PreparationGame game, object body, HttpClient? client = null)
     {

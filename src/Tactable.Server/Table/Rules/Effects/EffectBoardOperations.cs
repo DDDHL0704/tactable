@@ -36,9 +36,20 @@ internal sealed partial class EffectExecution
     {
         if (Target() is not { Figure: { X: not null, Y: not null } figure })
             return;
-        var push = ArgText("mode") == "push";
-        if (FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: !push) is { } blocked)
+        var mode = ArgText("mode");
+        var push = mode == "push";
+        var voluntarySpaces = mode == "voluntarySpaces";
+        var countSpaces = push || voluntarySpaces;
+        var blocked = voluntarySpaces && Board.Activation?.FigureId == figure.Id
+            ? ActionEngine.MoveBlocked(rules.Room, Board, figure)
+            : FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: !push);
+        if (blocked is not null)
+        {
+            // 按格移动可走零格，受限时继续结算效果的后续操作。
+            if (voluntarySpaces)
+                return;
             throw new OperationError(blocked);
+        }
         var raw = Arg("destination");
         if (raw.ValueKind == JsonValueKind.String)
         {
@@ -53,10 +64,11 @@ internal sealed partial class EffectExecution
         Cell[] path;
         if (raw.ValueKind == JsonValueKind.Object && raw.TryGetProperty("kind", out _))
         {
-            var reachable = movement.Reach(points, countSpaces: push)
+            var reachable = movement.Reach(points, countSpaces: countSpaces)
                 .Where(item => item.CanEnd && item.Path.Count > 0).ToDictionary(item => item.Cell);
             var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
-                $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格");
+                $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
+                optional: voluntarySpaces && EffectRuntime.Text(EffectRuntime.Field(raw, "kind")) == "playerChoice");
             if (destination is null)
                 return;
             path = [.. reachable[destination.Point.Cell].Path];
@@ -64,14 +76,14 @@ internal sealed partial class EffectExecution
         else if (raw.ValueKind == JsonValueKind.Array)
         {
             path = raw.EnumerateArray().Select(ReadCell).ToArray();
-            var validation = movement.ValidatePath(path, points, countSpaces: push);
+            var validation = movement.ValidatePath(path, points, countSpaces: countSpaces);
             if (validation.Reason is { } reason)
                 throw new OperationError(reason);
         }
         else
         {
             var destination = ReadCell(raw);
-            var reachable = movement.Reach(points, countSpaces: push).FirstOrDefault(item => item.Cell == destination && item.CanEnd);
+            var reachable = movement.Reach(points, countSpaces: countSpaces).FirstOrDefault(item => item.Cell == destination && item.CanEnd);
             if (reachable is null)
                 throw new OperationError("效果移动无法到达目标格");
             path = [.. reachable.Path];
@@ -80,7 +92,10 @@ internal sealed partial class EffectExecution
             return;
         var end = path[^1];
         ReplaceFigure(figure with { X = end.X, Y = end.Y });
-        FigureConditionHooks.NotifyMovementPath(rules, figure, new(figure.X!.Value, figure.Y!.Value), path);
+        var start = new Cell(figure.X!.Value, figure.Y!.Value);
+        if (voluntarySpaces && rules.Story is not null)
+            rules.RegionMovement = new(Board.Map.Id, figure.Id, start, path);
+        FigureConditionHooks.NotifyMovementPath(rules, figure, start, path);
         state.Changed = true;
     }
 
