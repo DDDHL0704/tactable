@@ -849,6 +849,53 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task DeploymentGroupChoiceHonorsCostLimitAndPersistsForTheTask()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("remembered-deployment", "scenario", "supplies", RuleTiming.ActivationStart,
+            """
+            {"type":"choose","choiceId":"group","source":{"kind":"playerChoice",
+              "objectKind":"deploymentGroup","deploymentState":"open","seat":"p1"},
+              "required":true,"maxCost":2,"remember":"task","prompt":"选择部署组"}
+            """) with
+        {
+            Timing = [RuleTiming.ActivationStart, RuleTiming.ActivationEnd]
+        };
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Cost = 2 },
+                Enemy => unit with { Cost = 5 },
+                _ => unit
+            }).ToArray()
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var active = await Place(player, "p1", 1, 1, token);
+        var affordable = await player.Apply(new { type = "group.create", unitDefId = Unit, owner = "p1" }, token);
+        var affordableId = affordable.Groups.Last(group => group.Id != active.Id).Id;
+        var expensive = await player.Apply(new { type = "group.create", unitDefId = Enemy, owner = "p1" }, token);
+        var expensiveId = expensive.Groups.Last(group => group.Id != affordableId).Id;
+
+        var choice = await player.Apply(new { type = "activation.start", groupId = active.Id }, token);
+        Assert.Equal([affordableId], choice.Action.Choice!.Options!.Select(option => option.Id));
+        var selected = await player.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Action.Choice.Id, optionId = affordableId,
+            seq = choice.Seq, requestId = "remember-deployment"
+        }, token);
+        Assert.Null(selected.Action.Choice);
+
+        var ended = await player.Apply(new { type = "activation.end" }, token);
+        Assert.Null(ended.Action.Choice);
+        Assert.DoesNotContain(ended.Action.Available, option => option.TargetIds?.Contains(expensiveId) == true);
+    }
+
+    [Fact]
     public async Task ExtraActionCountsTowardRemainingActionsAndKeepsItsRestriction()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
