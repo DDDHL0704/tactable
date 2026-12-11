@@ -115,7 +115,11 @@ public sealed class CampaignAgendaTests
 
         await using var restarted = new TactableApp(app.DataPath);
         await using var rejoined = new TableSession(restarted, game.OfficerId);
+        await using var rejoinedHero = new TableSession(restarted, game.HeroId);
+        await using var rejoinedObserver = new TableSession(restarted);
         var resumed = await rejoined.Connect(room, "守卫", game.Token);
+        await rejoinedHero.Connect(room, "运输队", game.Token);
+        await rejoinedObserver.Connect(room, "观战者", game.Token);
         Assert.Equal(["discard", "shuffle"], resumed.Action.Choice!.Options!.Select(option => option.Id));
         var finished = await Resolve(rejoined, resumed, action);
         Assert.Null(finished.Action.Choice);
@@ -130,10 +134,10 @@ public sealed class CampaignAgendaTests
         Assert.True(restoredAgenda.FaceUp);
         Assert.Null(restoredAgenda.SecretOwner);
         Assert.DoesNotContain(Cards(undone, "p1-play"), card => card.OwnedCardId == cardId);
-        var heroUndo = await hero.View(table => table.Seq == undone.Seq, game.Token);
+        var heroUndo = await rejoinedHero.View(table => table.Seq == undone.Seq, game.Token);
         var publicHandAgenda = Assert.Single(Cards(heroUndo, "p1-hand"), card => card.OwnedCardId == cardId);
         Assert.True(publicHandAgenda.FaceUp);
-        var observerUndo = await observer.View(table => table.Seq == undone.Seq, game.Token);
+        var observerUndo = await rejoinedObserver.View(table => table.Seq == undone.Seq, game.Token);
         Assert.Contains(Cards(observerUndo, "p1-hand"), card => card.OwnedCardId == cardId && card.FaceUp);
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
         Assert.False(await IsInPool());
@@ -236,8 +240,8 @@ public sealed class CampaignAgendaTests
 
         var undone = await officer.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(revealed.CampaignVersion, undone.CampaignVersion);
-        AssertPublic(undone);
-        AssertPublic(await officer.Apply(new { type = "undo" }, game.Token));
+        AssertPublicInHand(undone);
+        AssertPublicInHand(await officer.Apply(new { type = "undo" }, game.Token));
 
         var discarded = await officer.Apply(new
         {
@@ -248,7 +252,7 @@ public sealed class CampaignAgendaTests
         Assert.DoesNotContain(secretId, (await game.Read(game.HeroHttp))["ownedCards"]!.ToJsonString());
         var restored = await hero.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(discarded.CampaignVersion + 1, restored.CampaignVersion);
-        AssertPublic(restored);
+        AssertPublicInHand(restored);
         Assert.Equal(secretId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
 
         var settled = await game.Settle(officer);
@@ -268,6 +272,14 @@ public sealed class CampaignAgendaTests
             var card = Assert.Single(Cards(table, "p1-play"), item => item.OwnedCardId == secretId);
             Assert.Equal("secret-agenda", card.DefId);
             Assert.True(card.FaceUp);
+        }
+
+        void AssertPublicInHand(TableView table)
+        {
+            var card = Assert.Single(Cards(table, "p1-hand"), item => item.OwnedCardId == secretId);
+            Assert.Equal("secret-agenda", card.DefId);
+            Assert.True(card.FaceUp);
+            Assert.Null(card.SecretOwner);
         }
 
         void AssertPrivate(TableView table)
