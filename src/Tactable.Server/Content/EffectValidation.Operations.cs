@@ -149,6 +149,7 @@ internal sealed partial class EffectValidation
                     break;
                 case "choose":
                     args.String("choiceId");
+                    args.String("excludeChoiceId", optional: true);
                     if (args["source"].ValueKind == JsonValueKind.Object)
                         args.Target("source");
                     else

@@ -294,7 +294,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `extraAttack` | `attacker`、`target?`、`weapon?` |
 | `extraAction` | `target`、`actionKind?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move` 或 `attack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`surges?`（临时攻击涌动能力） |
-| `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt` |
+| `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`） |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围） |
@@ -364,6 +364,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。
 
 在普通目标操作里，如果合法候选超过一个，控制方通过通用待选选一个。 `playerChoice` 即使只有一个候选也请求选择。待选和同批次余下的效果随桌面存档，选完后接着结算。
+
+`choose.excludeChoiceId` 从本次候选中排除先前选中的编号，再应用目标的 `limit`。先前待选被跳过或尚未选择时保留全部候选。
 
 ### 完整内容包导出
 
