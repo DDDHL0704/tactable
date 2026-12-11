@@ -174,17 +174,21 @@ public sealed class EffectRuntimeTests
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
         var effect = Effect("placement", "scenario", "supplies", RuleTiming.ActivationStart,
-            """{"type":"place","target":{"kind":"self"},"destination":{"kind":"playerChoice","objectKind":"space","range":2,"anchor":"source.figure"}}""") with
+            """{"type":"place","target":{"kind":"ally","objectKind":"figure"},"destination":{"kind":"playerChoice","objectKind":"space","range":2,"anchor":"source.figure"}}""") with
         {
             Target = new("self")
         };
         var room = TestRoom(package with { Effects = [effect] });
-        var figure = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
-        room.Board.Figures.Add(figure);
-        room.Board.Figures.Add(NoticeFigure("blocker", "other", "p2", Enemy, 2, 1));
+        var actor = NoticeFigure("actor", "first-group", "p1", Unit, 1, 1) with { Label = "演习英雄 1" };
+        var figure = NoticeFigure("other-hero", "second-group", "p1", Unit, 1, 2) with { Label = "演习英雄 1" };
+        room.Board.Figures.AddRange([actor, figure, NoticeFigure("blocker", "other", "p2", Enemy, 2, 1)]);
+        room.Board.Groups.AddRange([
+            new("first-group", "p1", Unit, "演习英雄", false, [actor.Id]),
+            new("second-group", "p1", Unit, "演习英雄", false, [figure.Id])
+        ]);
         var batch = new RuleBatch("placement");
         var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
-        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", figure.Id);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", actor.Id);
         var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "placement", null), new(Values: []));
         state.Steps.Add(new(effect.Operations[0], null));
 
@@ -194,6 +198,23 @@ public sealed class EffectRuntimeTests
         Assert.Equal((1, 1), (room.Board.Figures[0].X, room.Board.Figures[0].Y));
         Assert.DoesNotContain(batch.Choice!.Options, option => option.Id == "cell:2:1");
         Assert.Contains(batch.Choice.Options, option => option.Id.StartsWith("cell:", StringComparison.Ordinal));
+        Assert.Equal("选择把 演习英雄 1（第 2 组） 放到哪一格", batch.Choice.Prompt);
+
+        var areaEffect = Effect("area-practice", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"blast","target":{"kind":"playerChoice","objectKind":"space"},"radius":1,"amount":1}""")
+            with { Target = new("self") };
+        var areaRoom = TestRoom(package with { Effects = [areaEffect] });
+        var areaFigure = NoticeFigure("area-actor", "area-group", "p1", Unit, 1, 1);
+        areaRoom.Board.Figures.Add(areaFigure);
+        var areaBatch = new RuleBatch("area-placement");
+        var areaRules = new RuleBatchContext(areaRoom, areaRoom.Board, "p1", null, new RuleHooks(), areaBatch);
+        var areaSource = new ActiveEffect(areaEffect.Id, RuleHookScope.P1, 0, areaEffect, "演习效果", "p1", areaFigure.Id);
+        var areaState = new EffectContinuation(areaSource, new(RuleTiming.ActivationStart, "area-placement", null), new(Values: []));
+        areaState.Steps.Add(new(areaEffect.Operations[0], null));
+
+        new EffectExecution(areaRules, areaState).Continue();
+
+        Assert.Equal("请选择效果目标位置", areaBatch.Choice!.Prompt);
     }
 
     [Fact]
