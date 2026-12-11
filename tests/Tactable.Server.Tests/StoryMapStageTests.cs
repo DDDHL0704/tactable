@@ -60,6 +60,7 @@ public sealed class StoryMapStageTests
     [InlineData("door")]
     [InlineData("setup")]
     [InlineData("action")]
+    [InlineData("edge-action")]
     [InlineData("group-placement")]
     [InlineData("condition")]
     [InlineData("second-switch")]
@@ -101,6 +102,10 @@ public sealed class StoryMapStageTests
                 break;
             case "action":
                 transition["actions"]![1]!["x"] = 10;
+                break;
+            case "edge-action":
+                script["events"]![0]!["actions"]!.AsArray().Add(JsonNode.Parse(
+                    """{"type":"map.edge.set","edgeId":"missing","state":"removed"}"""));
                 break;
             case "group-placement":
                 script["setup"]!["groups"]![0]!["regionId"] = "landing";
@@ -400,6 +405,43 @@ public sealed class StoryMapStageTests
         Assert.Equal("initial", undone.Story!.MapStageId);
         Assert.DoesNotContain(undone.Map.Edges, edge => edge.Id is "v:5,4" or "v:5,5");
         Assert.Equal(3, undone.Story.Doors.Single(door => door.Id == "hinge").Damage);
+    }
+
+    [Fact]
+    public async Task StoryActionRemovesAndRestoresNonDoorMapEdges()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var edge = new JsonObject { ["id"] = "v:2,2", ["kind"] = "wall" };
+        package["maps"]![0]!["edges"]!.AsArray().Add(edge);
+        var events = package["scenarios"]![0]!["script"]!["events"]!.AsArray();
+        events.Add(JsonNode.Parse("""
+            {"id":"remove-wall","name":"移除墙边","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"移除墙边"},"actions":[{"type":"map.edge.set","edgeId":"v:2,2","state":"removed"}]}
+            """));
+        events.Add(JsonNode.Parse("""
+            {"id":"restore-wall","name":"恢复墙边","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"恢复墙边"},"actions":[{"type":"map.edge.set","edgeId":"v:2,2","state":"present"}]}
+            """));
+
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+        var room = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var initial = await officer.Join(room, "守卫", "p1", cancellation);
+        Assert.Contains(initial.Map.Edges, current => current.Id == "v:2,2");
+
+        var removed = await officer.Apply(new { type = "story.trigger", eventId = "remove-wall" }, cancellation);
+        Assert.DoesNotContain(removed.Map.Edges, current => current.Id == "v:2,2");
+
+        var restored = await officer.Apply(new { type = "story.trigger", eventId = "restore-wall" }, cancellation);
+        Assert.Equal("wall", restored.Map.Edges.Single(current => current.Id == "v:2,2").Kind);
+
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        Assert.DoesNotContain(undone.Map.Edges, current => current.Id == "v:2,2");
     }
 
     private static void SetOffset(JsonObject package, string offset) =>
