@@ -61,6 +61,7 @@ internal sealed partial class EffectExecution
         ["setConditionImmunity"] = effect => effect.SetConditionImmunity(),
         ["applyCondition"] = effect => effect.ApplyCondition(),
         ["removeCondition"] = effect => effect.RemoveCondition(),
+        ["removeAllConditions"] = effect => effect.RemoveAllConditions(),
         ["defeat"] = effect => effect.Defeat(),
         ["cleave"] = effect => effect.AreaDamageOutput(),
         ["blast"] = effect => effect.AreaDamageOutput(),

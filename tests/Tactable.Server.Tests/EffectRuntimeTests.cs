@@ -2077,6 +2077,38 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task EffectCanRemoveAllConditionsFromATargetFigure()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+        [
+            Effect("clear-conditions", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"sequence","operations":[
+                    {"type":"applyCondition","conditionId":"stalled","duration":{"type":"activation"},"target":{"kind":"self"}},
+                    {"type":"applyCondition","conditionId":"stunned","target":{"kind":"self"}},
+                    {"type":"removeAllConditions","target":{"kind":"self"}}
+                ]}
+                """)
+        ], package => package with
+        {
+            Conditions = [.. package.Conditions, new("stunned", "眩晕", "#8866aa")]
+        });
+
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+
+        var activated = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        Assert.Empty(activated.Figures.Single(figure => figure.Id == group.FigureIds[0]).Conditions);
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Figures.Single(figure => figure.Id == group.FigureIds[0]).Conditions);
+    }
+
+    [Fact]
     public async Task MarkerCanStillBeUsedAsTheNameOfATrackerCost()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
