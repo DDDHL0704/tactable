@@ -267,6 +267,34 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void OpenDeploymentWindow()
+    {
+        var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
+        var result = story.OpenDeploymentWindow(ArgText("regionId"), Read<string[]>("unitDefIds"),
+            Read<string[]>("excludeUnitDefIds"), Arg("maxGroups").ValueKind == JsonValueKind.Undefined
+                ? null : Number("maxGroups", minimum: 1));
+        rules.Log(result.Type, result.Text, "p1");
+        state.Changed = true;
+    }
+
+    private void CreateDeploymentGroup()
+    {
+        var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == ArgText("unitDefId"));
+        if (unit is null)
+            throw new OperationError("找不到效果使用的单位定义");
+        var owner = ArgText("owner")!;
+        if (unit.Mode is not null && unit.Mode != rules.Room.Mode)
+            throw new OperationError($"当前模式不能加入 {ContentName.Display(unit.Name, unit.NameZh)}");
+        if (rules.Board.Story is not null
+            && rules.Room.Package.Scenarios.Single(scenario => scenario.Id == rules.Room.ScenarioId)
+                .Script?.RosterExclusions?.GetValueOrDefault(owner)?.Contains(unit.Id) == true)
+            throw new OperationError($"本任务的阵容不能加入 {ContentName.Display(unit.Name, unit.NameZh)}");
+
+        var label = ArgText("label") ?? ContentName.Display(unit.Name, unit.NameZh);
+        BoardActions.AddGroup(Board, unit, owner, label);
+        state.Changed = true;
+    }
+
     private void DeployCompanion()
     {
         if (Target("owner") is not { Figure: { X: not null, Y: not null } owner }
