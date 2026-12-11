@@ -129,8 +129,8 @@ export function extendRoute(
   return out;
 }
 
-/** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。 */
-function nudge(lo: number, hi: number, min: number, max: number) {
+/** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。3D 桌面挪镜头也用它。 */
+export function nudge(lo: number, hi: number, min: number, max: number) {
   if (hi - lo > max - min) return 0;
   if (lo < min) return min - lo;
   if (hi > max) return max - hi;
