@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ConnectionState } from "../api/hub";
 import { assetUrl } from "../api/rest";
 import type {
@@ -32,7 +32,7 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useSeatPalette } from "../campaign/StoryParts";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow } from "./activation";
-import { CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
+import { AttachedCards, CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
@@ -1949,7 +1949,10 @@ function SeatPanel(p: {
         {cards.length > 0 && (
           <ul className="unit-cards">
             {cards.map((g) => (
-              <UnitCard key={g.id} group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />
+              <Fragment key={g.id}>
+                <UnitCard group={g} view={view} pkg={pkg} unit={p.units.get(g.unitDefId)} mine={mine} selectedId={p.selectedId} onSelect={p.onSelect} run={p.run} peek={unitPeek.bind} />
+                <AttachedCards view={view} pkg={pkg} group={g} run={p.run} />
+              </Fragment>
             ))}
           </ul>
         )}

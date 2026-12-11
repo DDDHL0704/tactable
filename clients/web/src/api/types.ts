@@ -280,6 +280,8 @@ export type CardInstance = {
   fallback?: "manual";
   /** 牌上的标记（#276），没有就省略；暗牌的只发给能看见这张牌的座位。 */
   markers?: InstanceMarker[];
+  /** 附在哪个部署组上（#288），只发给看得见那一组的座位；解除附属后省略。 */
+  attachedToGroupId?: string;
 };
 export type Zone = {
   id: string;
