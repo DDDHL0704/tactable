@@ -34,6 +34,27 @@ internal sealed record FigureActivationLimits(int Actions = 2, string[]? Allowed
 internal sealed record EffectNotice(string Seat, string Id, string Text);
 
 internal sealed record EffectUse(string EffectId, int Round, string? Activation);
+internal sealed record PerformedAction(int Round, string ActivationId, string Seat, string GroupId,
+    string FigureId, string Kind, string? TargetId)
+{
+    public bool ScopeMatches(string scope, string seat, string groupId, string? figureId) => scope switch
+    {
+        "figure" => figureId is not null && FigureId == figureId,
+        "group" => GroupId == groupId,
+        "seat" => Seat == seat,
+        _ => false
+    };
+}
+internal sealed record RecordedActivation(int Round, string ActivationId, string Seat, string GroupId, string FigureId)
+{
+    public bool ScopeMatches(string scope, RecordedActivation other) => scope switch
+    {
+        "figure" => FigureId == other.FigureId,
+        "group" => GroupId == other.GroupId,
+        "seat" => Seat == other.Seat,
+        _ => false
+    };
+}
 internal sealed record EffectMark(string EffectId, string Key, string Scope, string Period);
 internal sealed record EffectStat(string FigureId, string Stat, int Delta, string Scope, string Period);
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
@@ -46,6 +67,8 @@ internal sealed record EffectRoomState
 {
     public List<EffectNotice> Notices { get; init; } = [];
     public List<EffectUse> Uses { get; init; } = [];
+    public List<PerformedAction> ActionHistory { get; init; } = [];
+    public List<RecordedActivation> Activations { get; init; } = [];
     public List<EffectMark> Marks { get; init; } = [];
     public List<EffectChoiceMemory> Choices { get; init; } = [];
     public Dictionary<string, FigureActivationLimits> ActivationLimits { get; init; } = [];

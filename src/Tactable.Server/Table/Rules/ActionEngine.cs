@@ -28,12 +28,15 @@ internal static class ActionEngine
         var movementPoints = board.StoredMovementPoints.GetValueOrDefault(figure.Id);
         board.StoredMovementPoints.Remove(figure.Id);
         board.ActionState = new() { BaseActions = actions, MovementPoints = movementPoints };
-        return board.Activation = activation with
+        var started = activation with
         {
             Id = RoomState.NewId(),
             FigureId = figure.Id,
             ActionsLeft = actions
         };
+        board.Activation = started;
+        board.Effects.Activations.Add(new(board.Round, started.Id!, started.Seat, started.GroupId, figure.Id));
+        return started;
     }
 
     public static ActivationView? BeginAction(RuleBatchContext rules, string operation, OperationInput input, bool payOnSelection)
@@ -88,6 +91,9 @@ internal static class ActionEngine
             var kind = ActionType(operation, input)!;
             var counts = board.ActionState.ActionsByKind;
             counts[kind] = counts.GetValueOrDefault(kind) + 1;
+            if (before.Id is { } activationId && before.FigureId is { } figureId)
+                board.Effects.ActionHistory.Add(new(board.Round, activationId, before.Seat, before.GroupId,
+                    figureId, kind, ActionTarget(operation, input, figureId)));
             if (kind == "attack")
                 board.ActionState = board.ActionState with { AttackActionUsed = true };
             var restricted = board.ActionState.RestrictedActions;
@@ -110,6 +116,17 @@ internal static class ActionEngine
         else
             rules.Enqueue(RuleTiming.AfterAction, triggerKey, data);
     }
+
+    private static string? ActionTarget(string operation, OperationInput input, string figureId) => operation switch
+    {
+        "attack.declare" or "attack.roll" => input.Property("target").ValueKind == System.Text.Json.JsonValueKind.Undefined
+            ? null : AttackTarget.Read(input).Id,
+        "action.move" => input.OptionalText("figureId") ?? figureId,
+        "interact" or "token.interact" or "token.claimSupply" or "token.pickup"
+            when input.Property("target").ValueKind is not (System.Text.Json.JsonValueKind.Undefined or System.Text.Json.JsonValueKind.Null) => AttackTarget.Read(input).Id,
+        "interact" or "token.interact" or "token.claimSupply" or "token.pickup" => input.OptionalText("targetId"),
+        _ => input.OptionalText("targetId")
+    };
 
     internal static int UnrestrictedActions(BoardState board, ActivationView active) =>
         active.ActionsLeft - board.ActionState.RestrictedActions.Length;
