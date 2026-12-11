@@ -88,6 +88,6 @@ internal sealed partial class StoryEngine
             // 保留激活编号，互动的行动扣减和待选续跑仍引用同次激活。
             board.Activation = active! with { GroupId = destination.Id, FigureId = target.Id, DoneFigureIds = [] };
         }
-        return new(action.Type, $"用{target.Label}替换{source.Label}", audience);
+        return new(action.Type, $"用 {target.Label} 替换 {source.Label}", audience);
     }
 }

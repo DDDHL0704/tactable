@@ -59,7 +59,7 @@ internal sealed partial class EffectExecution
     {
         var before = InstanceMarkers.Count(holder.Markers, id);
         var action = type == "effect.cost" ? "花费" : delta > 0 ? "获得" : "移除";
-        rules.Log(type, $"{EffectLabel}，{holder.Label}{action} {Math.Abs((long)delta)} 枚{label}，{before} → {before + (long)delta}。",
+        rules.Log(type, $"{EffectLabel}，{holder.Label} {action} {Math.Abs((long)delta)} 枚{label}，{before} → {before + (long)delta}。",
             StoryVisibility.Intersect(Audience, holder.Audience));
     }
 
@@ -115,7 +115,7 @@ internal sealed partial class EffectExecution
         StoreMarkers(to, updated);
         var remaining = InstanceMarkers.Count(updated, id);
         var result = to.Zone is null && InstanceMarkers.IsPower(id) ? PowerSummary(updated) : $"余 {remaining} 枚{label}";
-        rules.Log("effect.result", $"{EffectLabel}，从{from.Label}给{to.Label}转交 {amount} 枚{label}。{to.Label}{result}。",
+        rules.Log("effect.result", $"{EffectLabel}，从 {from.Label} 给 {to.Label} 转交 {amount} 枚{label}。{to.Label} {result}。",
             StoryVisibility.Intersect(Audience, StoryVisibility.Intersect(from.Audience, to.Audience)));
         state.Changed = true;
     }
@@ -136,7 +136,7 @@ internal sealed partial class EffectExecution
         var options = InstanceMarkers.Power.Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToArray();
         for (var index = 0; index < amount; index++)
         {
-            var id = Pick($"power.gain.{index}", options, $"{holder.Label}选择第 {index + 1}/{amount} 枚强化标记",
+            var id = Pick($"power.gain.{index}", options, $"{holder.Label} 选择第 {index + 1}/{amount} 枚强化标记",
                 choosingSeat: holder.Owner ?? Seat);
             if (id is null)
                 return;
@@ -163,7 +163,7 @@ internal sealed partial class EffectExecution
                      select (first, second)).ToArray();
         var options = pairs.Select((pair, index) => new ChoiceOptionView(index.ToString(),
             pair.first.Id == pair.second.Id ? $"保留 2 枚{pair.first.Label}" : $"保留{pair.first.Label}和{pair.second.Label}")).ToArray();
-        var selected = Pick("power.keep", options, $"{holder.Label}最多持有 2 枚强化标记，请选择保留的标记",
+        var selected = Pick("power.keep", options, $"{holder.Label} 最多持有 2 枚强化标记，请选择保留的标记",
             choosingSeat: holder.Owner ?? Seat);
         if (selected is null)
             return updated;
@@ -175,7 +175,7 @@ internal sealed partial class EffectExecution
     }
 
     private void LogPowerGain(MarkerHolder holder, string gain, string result) =>
-        rules.Log("effect.result", $"{EffectLabel}，{holder.Label}{gain}。{holder.Label}{result}。",
+        rules.Log("effect.result", $"{EffectLabel}，{holder.Label} {gain}。{holder.Label} {result}。",
             StoryVisibility.Intersect(Audience, holder.Audience));
 
     private static string PowerSummary(InstanceMarkerView[] markers) =>
