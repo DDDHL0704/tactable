@@ -49,6 +49,7 @@ public sealed record RollDie(string DieId, string Pool, int Face, bool Rerolled 
     public int RerollCount => Rerolled ? 1 : 0;
 }
 public sealed record RollModifiers(
-    int Damage, int Surge, int Accuracy, int Block, int Evade, int Pierce, int SurgeSpent, string[] Notes);
+    int Damage, int Surge, int Accuracy, int Block, int Evade, int Pierce, int SurgeSpent, string[] Notes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Dodge = 0);
 public sealed record AttackTally(
     int Damage, int Surge, int Accuracy, int Block, int Evade, int Dodge, int NetSurge, int NetDamage, bool? Hit);

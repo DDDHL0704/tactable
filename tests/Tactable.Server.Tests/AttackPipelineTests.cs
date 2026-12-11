@@ -91,6 +91,165 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ConfiguredOrGrantedSurgeUsesAllowRepeatedPurchases(bool fromEffect, bool grantBonus)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var defender = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["health"] = 10;
+            var attacker = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            attacker["surges"] = JsonNode.Parse(fromEffect ? "[]" : """[{"cost":1,"damage":1}]""");
+            if (!grantBonus)
+                attacker["surges"]![0]!["maxUses"] = 2;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"repeatable-surge","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                  "timing":["attack.beforeDeclare"],
+                  "operations":[{"type":"modifySurgeUses","amount":1}]}]
+                """);
+            if (!grantBonus)
+                package["effects"] = new JsonArray();
+            if (fromEffect)
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"training-strike","schemaVersion":1,
+                     "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"activated",
+                     "timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+                     "operations":[{"type":"modifyRoll","roll":"attack","field":"damage","delta":1}]}
+                    """));
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Single(offered.Action.Choice!.Options!, option => option.Id == "0");
+        var repeated = await player.Apply(Choose(offered, "0"), token);
+        Assert.Single(repeated.Action.Choice!.Options!, option => option.Id == "0");
+        var resolved = await player.Apply(Choose(repeated, "0"), token);
+
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(5, roll.Tally!.Damage);
+        Assert.Equal(3, roll.Tally.NetDamage);
+    }
+
+    [Fact]
+    public async Task AttackRollConvertsCurrentSymbolsInSequence()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"symbol-conversion","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                  "timing":["attack.roll"],"operations":[
+                    {"type":"convertRoll","pool":"attack","from":"damage","to":"surge","count":1},
+                    {"type":"convertRoll","pool":"attack","from":"surge","to":"accuracy","count":3},
+                    {"type":"convertRoll","pool":"defense","from":"block","to":"evade","count":1}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var resolved = await player.Apply(Attack(attacker.Id, target.Id), token);
+
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(2, roll.Tally!.Damage);
+        Assert.Equal(0, roll.Tally.Surge);
+        Assert.Equal(6, roll.Tally.Accuracy);
+        Assert.Equal(1, roll.Tally.Block);
+        Assert.Equal(1, roll.Tally.Evade);
+        Assert.Equal(1, roll.Tally.NetDamage);
+        Assert.Equal(1, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
+    }
+
+    [Fact]
+    public async Task SymbolConversionsSurviveRestartAcrossWindowsAndUndo()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string room;
+        string targetId;
+        TableView offered;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            room = await CreateRoom(app, token, rerolls: 0, melee: true, dodge: 1, customize: package =>
+            {
+                package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["health"] = 10;
+                package["effects"] = JsonNode.Parse("""
+                    [{"id":"convert-early","schemaVersion":1,
+                      "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                      "timing":["attack.roll"],"operations":[
+                        {"type":"convertRoll","pool":"attack","from":"damage","to":"accuracy","count":3},
+                        {"type":"convertRoll","pool":"defense","from":"dodge","to":"evade","count":1}]},
+                     {"id":"convert-defense","schemaVersion":1,
+                      "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                      "timing":["defense.resolve"],"operations":[
+                        {"type":"convertRoll","pool":"attack","from":"damage","to":"block","count":3},
+                        {"type":"convertRoll","pool":"attack","from":"accuracy","to":"damage","count":6}]},
+                     {"id":"convert-late","schemaVersion":1,
+                      "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                      "timing":["attack.resolve"],"operations":[
+                        {"type":"convertRoll","pool":"attack","from":"accuracy","to":"block","count":1}]}]
+                    """);
+            });
+            await using var player = new TableSession(app, playerId);
+            await using var opponent = new TableSession(app);
+            await player.Join(room, "红方", "p1", token);
+            await opponent.Join(room, "蓝方", "p2", token);
+            var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+            var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+            targetId = target.Id;
+            await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+            offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+            Assert.Equal("surge", offered.Action.Choice!.Kind);
+            Assert.Equal(0, Assert.Single(offered.Rolls).Tally!.Dodge);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        var current = await restored.Connect(room, "红方", token);
+        Assert.Equal(offered.Action.Choice!.Id, current.Action.Choice!.Id);
+        var resolved = await restored.Apply(Choose(current, "finish"), token);
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.Equal(6, roll.Tally!.Damage);
+        Assert.Equal(0, roll.Tally.Accuracy);
+        Assert.Equal(2, roll.Tally.Block);
+        Assert.Equal(1, roll.Tally.Evade);
+        Assert.Equal(0, roll.Tally.Dodge);
+        Assert.Equal(4, roll.Tally.NetDamage);
+        Assert.Equal(4, resolved.Figures.Single(figure => figure.Id == targetId).Damage);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(0, undone.Figures.Single(figure => figure.Id == targetId).Damage);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task UnarmedHeroTargetsAdjacentHostilesAndTestsBeforeRolling(bool passes)

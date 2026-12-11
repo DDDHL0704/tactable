@@ -67,6 +67,8 @@ internal sealed partial class EffectExecution
         ["replaceDie"] = effect => effect.AttackOutput(),
         ["addSurge"] = effect => effect.AttackOutput(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
+        ["convertRoll"] = effect => effect.AttackOutput(),
+        ["modifySurgeUses"] = effect => effect.AttackOutput(),
         ["pierce"] = effect => effect.AttackOutput(),
         ["extraAttack"] = effect => effect.ExtraAttack()
     };
