@@ -49,6 +49,63 @@ public sealed class StoryFigureCheckTests
         Assert.DoesNotContain(restored.Story!.Events, entry => entry.Id == "status");
     }
 
+    [Fact]
+    public async Task EntryCheckTargetsTheFigureThatMovedIntoTheRegion()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["fixedAttributeSuccesses"] = 1;
+        unit["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"outside","name":"外侧","cells":[[1,1]]},
+             {"id":"depot","name":"仓库","cells":[[2,1],[2,2]]}]
+            """);
+        script["setup"]!["groups"]![0]!["reserve"] = false;
+        script["setup"]!["groups"]![0]!["regionId"] = "outside";
+        script["setup"]!["groups"]!.AsArray().Add(JsonNode.Parse("""
+            {"ref":"sentry","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}
+            """));
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"arrive","name":"到达","repeat":"eachMatch",
+               "when":{"type":"figure","selector":{"seat":"p1"},"state":"entered","regionId":"depot"},
+               "actions":[{"type":"figure.test","selector":{"seat":"p1","match":"entered"},"regionId":"depot",
+                           "test":{"attribute":"alertness","requiredSuccesses":1,"onSuccessEventId":"pass"}}]},
+              {"id":"pass","name":"通过","when":{"type":"manual"},
+               "actions":[{"type":"tracker.set","id":"threat","value":4}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var player = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, player.PlayerId, token);
+        var initial = await player.Connect(room, "巡查员", token);
+        await commander.Join(room, "守卫", "p1", token);
+        var figure = Assert.Single(initial.Figures, item => item.Owner == "p1" && item.X == 1 && item.Y == 1);
+        Assert.Contains(initial.Figures, item => item.Owner == "p1" && item.X == 2 && item.Y == 1);
+
+        var entered = await commander.Apply(new { type = "figure.move", figureId = figure.Id, x = 2, y = 2, reason = "移动棋子" }, token);
+
+        Assert.Contains(entered.Story!.Events, item => item.Id == "arrive");
+        var roll = Assert.Single(entered.Rolls);
+        Assert.Equal(figure.Id, roll.AttackerFigureId);
+        Assert.True(roll.Test!.Passed);
+        Assert.Contains(entered.Story!.Events, item => item.Id == "pass");
+        Assert.Equal(4, entered.Trackers.Single(item => item.Id == "threat").Value);
+
+        var restored = await commander.Apply(new { type = "undo" }, token);
+        Assert.Empty(restored.Rolls);
+        Assert.DoesNotContain(restored.Story!.Events, item => item.Id is "arrive" or "pass");
+        Assert.Equal(initial.Trackers, restored.Trackers);
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("status")]

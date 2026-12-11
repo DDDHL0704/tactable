@@ -29,7 +29,7 @@ internal sealed partial class StoryEngine
         "tracker.adjust" => SetTracker(action.Id!, Amount(action.Delta), true),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action, item?.Audience),
-        "figure.test" => TestFigure(action.Selector!, action.Test!, timing, item),
+        "figure.test" => TestFigure(action, timing, item),
         "figure.evacuate" => EvacuateFigures(action),
         "figure.replace" => ReplaceFigure(action),
         "group.setOwner" => SetGroupOwner(action),
