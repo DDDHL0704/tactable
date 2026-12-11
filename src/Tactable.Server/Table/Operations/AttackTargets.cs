@@ -100,13 +100,14 @@ internal sealed partial class BoardActions
     {
         if (figuresOnly && target.Kind != "figure")
             return new(target, string.Empty, [], "徒手攻击只能指定敌对棋子");
-        var candidate = AssessGeometry(geometry, attacker, attack, target);
-        return candidate.Positions.Length > 0 && EffectRuntime.BlocksAttackTarget(room, board, geometry, attacker, attack.Type, candidate, weapon)
+        var candidate = AssessGeometry(geometry, attacker, attack, target, weapon);
+        return candidate.Positions.Length > 0 && EffectRuntime.BlocksAttackTarget(room, board, attacker, attack.Type, candidate, weapon)
             ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
             : candidate;
     }
 
-    private AttackCandidate AssessGeometry(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target)
+    private AttackCandidate AssessGeometry(BoardGeometry geometry, FigureView attacker, AttackDef attack,
+        AttackTarget target, AttackWeapon? weapon)
     {
         var from = new Figure(attacker.Id, attacker.Owner, []);
         var ranged = attack.Type == "ranged";
@@ -127,6 +128,10 @@ internal sealed partial class BoardActions
             var positions = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                 .Where(item => item.assessment.IsLegal)
                 .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)).ToArray();
+            if (positions.Length == 0 && ranged && figure.Owner != attacker.Owner
+                && EffectRuntime.AllowsAttackTargetAdjacentToVisibleSpace(room, board, attacker, attack.Type,
+                    new(target, GroupDisplay.Figure(board, figure), [], null), weapon))
+                positions = AttackPositionsAdjacentToVisibleSpace(geometry, attacker, target, cells);
             return new(target, GroupDisplay.Figure(board, figure), positions, assessments.FirstOrDefault()?.Reason ?? "目标棋子不在场");
         }
 
@@ -186,6 +191,48 @@ internal sealed partial class BoardActions
         for (var y = top; y < Math.Min(top + figure.H, board.Map.Height); y++)
             for (var x = left; x < Math.Min(left + figure.W, board.Map.Width); x++)
                 yield return new(x, y);
+    }
+
+    private IEnumerable<Cell> VisibleEmptySpaces(BoardGeometry geometry, FigureView attacker)
+    {
+        var from = MeasureTarget.ForFigure(attacker.Id);
+        for (var y = 0; y < board.Map.Height; y++)
+            for (var x = 0; x < board.Map.Width; x++)
+            {
+                var cell = new Cell(x, y);
+                if (board.Figures.Any(figure => figure.X is { } left && figure.Y is { } top
+                    && cell.X >= left && cell.X < left + figure.W
+                    && cell.Y >= top && cell.Y < top + figure.H))
+                    continue;
+                if (geometry.Measure(from, MeasureTarget.At(cell)).Los)
+                    yield return cell;
+            }
+    }
+
+    private AttackPosition[] AttackPositionsAdjacentToVisibleSpace(BoardGeometry geometry,
+        FigureView attacker, AttackTarget target, Cell[] targetCells)
+    {
+        var from = MeasureTarget.ForFigure(attacker.Id);
+        var visibleSpaces = VisibleEmptySpaces(geometry, attacker).ToArray();
+        var positions = new List<AttackPosition>();
+        foreach (var cell in targetCells)
+        {
+            int? shortestDistance = null;
+            foreach (var space in visibleSpaces)
+            {
+                if (!geometry.IsAdjacent(MeasureTarget.At(space), MeasureTarget.ForFigureCell(target.Id, cell))
+                    || geometry.Distance(from, MeasureTarget.At(space)) is not { } approachDistance)
+                    continue;
+                var distance = approachDistance + 1;
+                if (shortestDistance is null || distance < shortestDistance)
+                    shortestDistance = distance;
+            }
+
+            if (shortestDistance is { } distanceToTarget)
+                positions.Add(new(target, cell, distanceToTarget));
+        }
+
+        return positions.ToArray();
     }
 
     private static bool IsAttackFigure(FigureView figure) =>
