@@ -1304,16 +1304,19 @@ public sealed class EffectRuntimeTests
         Assert.Equal("effect", afterCounter.Action.Choice!.Kind);
         var counter = Assert.Single(afterCounter.Rolls, roll => roll.AttackerFigureId == blueId);
         Assert.Equal(counter.Id, afterCounter.Action.Choice.RollId);
+        var watchingCounter = await redAgain.View(view => view.Rolls.Any(roll => roll.Id == counter.Id && roll.Applied),
+            token);
+        Assert.Equal(new ChoiceView(2) { RollId = counter.Id }, watchingCounter.Action.Choice);
         Assert.True(counter.Applied);
         Assert.Equal(blueId, counter.AttackerFigureId);
         Assert.Equal(redId, counter.Target!.Id);
         Assert.Equal(0, afterCounter.Trackers.Single(item => item.Id == "vp-p2").Value);
 
         var resumed = await blueAgain.Apply(Choose(afterCounter, "activate"), token);
-        Assert.Equal(new ChoiceView(2), resumed.Action.Choice);
         var original = await redAgain.View(view => view.Action.Choice is { Kind: "effect", RollId: not null }, token);
         var originalRoll = Assert.Single(original.Rolls, roll => roll.AttackerFigureId == redId);
         Assert.Equal(originalRoll.Id, original.Action.Choice!.RollId);
+        Assert.Equal(new ChoiceView(2) { RollId = originalRoll.Id }, resumed.Action.Choice);
         Assert.False(originalRoll.Applied);
         Assert.Equal(0, original.Trackers.Single(item => item.Id == "vp-p1").Value);
         var completed = await redAgain.Apply(Choose(original, "@skip"), token);
