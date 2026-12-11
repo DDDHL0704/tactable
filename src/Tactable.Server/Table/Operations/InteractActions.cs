@@ -271,7 +271,8 @@ internal sealed partial class BoardActions
             }
             var delta = MissionValues.Amount(check.RequiredSuccessesDelta,
                 id => board.Trackers.Find(tracker => tracker.Id == id)?.Value ?? 0);
-            var required = (int)Math.Clamp(check.RequiredSuccesses + delta, 1, int.MaxValue);
+            var baseRequired = check.RequiredSuccesses.GetValueOrDefault();
+            var required = (int)Math.Clamp(baseRequired + delta, baseRequired == 0 ? 0 : 1, int.MaxValue);
             foreach (var attribute in check.Attributes!.Where(attribute => FigureRules.CanTestAttribute(face, attribute)))
             {
                 choices.Add((rule with { Id = $"{ruleId}:{attribute}", Check = Test(attribute, required), ProgressId = ruleId },
@@ -380,6 +381,7 @@ internal sealed partial class BoardActions
         var rule = candidate.Rule;
         var audience = selected.Target.Kind == "token" ? TokenInteractionAudience(selected.Target.Id) : null;
 
+        int? testSuccesses = null;
         if (rule.Check is { } check)
         {
             if (check.Reveal is "before" or "beforePublic")
@@ -387,14 +389,17 @@ internal sealed partial class BoardActions
                 context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: check.Reveal == "beforePublic");
                 audience = TokenInteractionAudience(selected.Target.Id);
             }
-            if (!RollInteractionCheck(context, figure, candidate, check))
+            var result = RollInteractionCheck(context, figure, candidate, check);
+            if (!result.Passed)
                 return;
+            testSuccesses = result.TotalSuccesses;
             if (check.Reveal == "passed")
             {
                 context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: true);
                 audience = TokenInteractionAudience(selected.Target.Id);
             }
         }
+        var tokenRef = selected.Target.Kind == "token" ? board.Story?.Tokens.GetValueOrDefault(selected.Target.Id)?.Ref : null;
         var door = selected.Target.Kind == "door"
             ? DoorObjects.Find(board, DoorObjects.Groups(room, board), selected.Target.Id) : null;
         var cells = door is not null ? DoorObjects.Cells(board, door)
@@ -427,14 +432,15 @@ internal sealed partial class BoardActions
             context.Log("interact", text, audience);
         }
 
-        EnqueueInteractionAfter(context, figure.Id, selected.Target, cells, audience);
+        EnqueueInteractionAfter(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses);
     }
 
     private static void EnqueueInteractionAfter(RuleBatchContext context, string figureId, AttackTarget target,
-        Cell[] cells, string? audience) =>
+        Cell[] cells, string? audience, string? tokenRef = null, int? testSuccesses = null) =>
         EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}", new(context.Seat, figureId,
             Values: EffectRuntime.Fields(("interact.target", target.Id), ("interact.targetKind", target.Kind),
-                ("interact.origin", EffectRuntime.CellRefs(cells)), ("interact.audience", audience))));
+                ("interact.origin", EffectRuntime.CellRefs(cells)), ("interact.audience", audience),
+                ("interact.targetRef", tokenRef), ("interact.testSuccesses", testSuccesses))));
 
     private sealed record DropSelection(string FigureId, string[] TokenIds, Cell[] Cells);
     internal sealed record DefeatedCarrier(string FigureId, Cell[]? Cells = null, Cell? TokenDropOrigin = null);
@@ -463,8 +469,9 @@ internal sealed partial class BoardActions
             [new(token.X, token.Y)]), [(rule, "")]).Length != 0;
         if (!legal)
             throw new OperationError("棋子不在任务标记的互动范围内");
+        var tokenRef = board.Story?.Tokens.GetValueOrDefault(token.Id)?.Ref;
         ApplyTokenPickup(figure, token);
-        EnqueueInteractionAfter(InteractionBatch, figure.Id, target, [new(token.X, token.Y)], TokenInteractionAudience(token.Id));
+        EnqueueInteractionAfter(InteractionBatch, figure.Id, target, [new(token.X, token.Y)], TokenInteractionAudience(token.Id), tokenRef);
         return "拾取任务标记";
     }
 
@@ -679,7 +686,7 @@ internal sealed partial class BoardActions
         return token.FaceUp ? board.Story?.Tokens.GetValueOrDefault(id)?.Audience : seat;
     }
 
-    private bool RollInteractionCheck(RuleBatchContext context, FigureView figure, InteractionCandidate candidate, AttributeCheck check)
+    private InteractionCheckResult RollInteractionCheck(RuleBatchContext context, FigureView figure, InteractionCandidate candidate, AttributeCheck check)
     {
         var unit = Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位");
         var face = FigureRules.CurrentFace(unit, figure.IsWounded);
@@ -742,6 +749,6 @@ internal sealed partial class BoardActions
         context.Log("interact.test", $"{figure.Label} 检定「{check.Attribute}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat);
         if (conditions is not null)
             FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
-        return result.Passed;
+        return result;
     }
 }
