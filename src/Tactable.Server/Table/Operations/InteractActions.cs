@@ -22,6 +22,8 @@ internal sealed partial class BoardActions
 {
     private const string InteractionChoice = "interact.choose";
     private const string CheckThreatChoice = "interact.checkThreat";
+    private const string CheckStrainRerollChoice = "interact.checkStrainReroll";
+    private const string CheckRerollDieChoice = "interact.checkRerollDie";
     private const string DropChoice = "token.chooseDropCell";
     internal const string DamageDropContinuation = "token.dropAfterDamage";
     private const string PickUp = "token.pickup";
@@ -32,6 +34,8 @@ internal sealed partial class BoardActions
 
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId, string? Operation = null);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label);
+    private sealed record InteractionReroll(InteractionSelection Selection, InteractionCandidate Candidate,
+        string RollId, string Seed, int Cost, int PriorRetained);
 
     private RuleBatchContext InteractionBatch => rules ?? throw new OperationError("当前操作没有规则批次");
 
@@ -50,6 +54,8 @@ internal sealed partial class BoardActions
             var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
             actions.ResolveInteraction(selected, payThreat: option == "pay");
         });
+        hooks.RegisterChoice(CheckStrainRerollChoice, ResolveInteractionStrainReroll);
+        hooks.RegisterChoice(CheckRerollDieChoice, ResolveInteractionDieReroll);
 
         hooks.RegisterChoice(DropChoice, ResolveDropChoice);
         CampaignCards.RegisterLifecycleHooks(hooks);
@@ -273,7 +279,8 @@ internal sealed partial class BoardActions
                 check.RetainSuccesses ?? true, check.Reveal, check.OncePassed)
             {
                 ThreatResponse = check.ThreatResponse,
-                OncePerActivation = check.OncePerActivation
+                OncePerActivation = check.OncePerActivation,
+                StrainReroll = check.StrainReroll
             };
             if (check.ByTokenDef is { } cases)
             {
@@ -445,7 +452,9 @@ internal sealed partial class BoardActions
                 context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: check.Reveal == "beforePublic");
                 audience = TokenInteractionAudience(selected.Target.Id);
             }
-            var result = RollInteractionCheck(context, figure, candidate, check);
+            var result = RollInteractionCheck(context, figure, selected, candidate, check);
+            if (result is null)
+                return;
             if (!result.Passed)
                 return;
             testSuccesses = result.TotalSuccesses;
@@ -455,6 +464,12 @@ internal sealed partial class BoardActions
                 audience = TokenInteractionAudience(selected.Target.Id);
             }
         }
+        ApplyInteractionEffect(context, figure, selected, candidate, testSuccesses, audience);
+    }
+
+    private void ApplyInteractionEffect(RuleBatchContext context, FigureView figure, InteractionSelection selected,
+        InteractionCandidate candidate, int? testSuccesses, string? audience)
+    {
         var tokenRef = selected.Target.Kind == "token" ? board.Story?.Tokens.GetValueOrDefault(selected.Target.Id)?.Ref : null;
         var door = selected.Target.Kind == "door"
             ? DoorObjects.Find(board, DoorObjects.Groups(room, board), selected.Target.Id) : null;
@@ -745,7 +760,8 @@ internal sealed partial class BoardActions
         return token.FaceUp ? board.Story?.Tokens.GetValueOrDefault(id)?.Audience : seat;
     }
 
-    private InteractionCheckResult RollInteractionCheck(RuleBatchContext context, FigureView figure, InteractionCandidate candidate, AttributeCheck check)
+    private InteractionCheckResult? RollInteractionCheck(RuleBatchContext context, FigureView figure,
+        InteractionSelection selected, InteractionCandidate candidate, AttributeCheck check)
     {
         var unit = Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位");
         var face = FigureRules.CurrentFace(unit, figure.IsWounded);
@@ -753,7 +769,6 @@ internal sealed partial class BoardActions
         var hasDice = attributes.All(attribute => face.Attributes?.ContainsKey(attribute) == true);
         var automatic = hasDice ? null : face.FixedAttributeSuccesses;
         ConditionRollSnapshot? conditions = null;
-        string[] pool = [];
         RollDie[] dice = [];
         string? seedText = null;
         if (automatic is null)
@@ -762,22 +777,134 @@ internal sealed partial class BoardActions
                 throw new OperationError("当前单位面没有该属性的检定骰池");
             conditions = FigureConditionHooks.CaptureRoll(context, figure.Id, ConditionRollRole.Test);
             // 合并骰池只掷一次，检定条件的加骰也只应用一次。
-            pool = [.. attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)),
+            string[] pool = [.. attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)),
                 .. conditions.Modifier.AddedDice];
             CheckDiceCount(pool.Length);
             var seed = RandomNumberGenerator.GetBytes(32);
             dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
             seedText = Convert.ToHexStringLower(seed);
         }
+        var targetId = candidate.Target.Id;
+        var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
+        var priorRetained = check.RetainSuccesses
+            ? board.Interaction.RetainedSuccesses.GetValueOrDefault(targetId)?.GetValueOrDefault(progressId) ?? 0
+            : 0;
+        var result = EvaluateInteractionCheck(candidate, dice, priorRetained, automatic);
+        var rerollCost = check.StrainReroll.GetValueOrDefault();
+        var canReroll = rerollCost > 0 && dice.Length > 0
+            && FigureDamage.Endurance(room, board, figure) is { } endurance
+            && rerollCost <= endurance - figure.Strain;
+
+        var id = RoomState.NewId();
+        var seq = room.PendingBatch is null ? room.Seq + 1 : room.Seq;
+        board.RecordRoll(new(id, seq, seat, "test", check.Attribute, figure.Id, null, null, dice,
+            new(0, 0, 0, 0, 0, 0, 0, []), null, !canReroll)
+        {
+            Target = candidate.Target,
+            TargetAudience = seat,
+            // 选骰期间种子留在批次内部，避免提前公开后续骰面。
+            Seed = canReroll ? null : seedText,
+            Test = new(candidate.Rule.Id, check.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses,
+                result.RetainedSuccesses, result.Passed) { Penalty = check.Penalty, AutomaticSuccesses = automatic }
+        }, context);
+        if (!canReroll)
+            CommitInteractionCheck(context, figure, candidate, result, automatic);
+        if (conditions is not null)
+            FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
+
+        if (canReroll)
+        {
+            var state = new InteractionReroll(selected, candidate, id, seedText!, rerollCost, priorRetained);
+            context.Ask(seat, CheckStrainRerollChoice, $"是否承受 {rerollCost} 点疲劳并重掷任意数量的骰？",
+                [new("skip", "不重掷"), new("pay", $"承受 {rerollCost} 点疲劳并重掷")],
+                CheckStrainRerollChoice, JsonSerializer.SerializeToElement(state, Database.Json), resumeSeat: seat,
+                rollId: id);
+            return null;
+        }
+        return result;
+    }
+
+    private static void ResolveInteractionStrainReroll(RuleBatchContext context, string option, JsonElement? data)
+    {
+        var state = data!.Value.Deserialize<InteractionReroll>(Database.Json)!;
+        var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
+        if (option == "skip")
+        {
+            actions.ResumeInteractionCheck(state);
+            return;
+        }
+
+        var figure = FigureDamage.ChangeStrain(context, state.Selection.FigureId, StrainMode.Pay, state.Cost);
+        context.Log(CheckStrainRerollChoice, $"{figure.Label} 承受 {state.Cost} 点疲劳以重掷检定骰");
+        actions.AskInteractionDieReroll(state);
+    }
+
+    private static void ResolveInteractionDieReroll(RuleBatchContext context, string option, JsonElement? data)
+    {
+        var state = data!.Value.Deserialize<InteractionReroll>(Database.Json)!;
+        var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
+        if (option == "finish")
+        {
+            actions.ResumeInteractionCheck(state);
+            return;
+        }
+
+        if (!int.TryParse(option, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var index))
+            throw new OperationError("检定重掷选项无效");
+        actions.RerollInteractionDie(state, index);
+    }
+
+    private void AskInteractionDieReroll(InteractionReroll state)
+    {
+        var roll = board.Rolls.Single(item => item.Id == state.RollId);
+        var options = roll.Dice.Select((die, index) => (die, index))
+            .Where(item => !item.die.Rerolled)
+            .Select(item => new ChoiceOptionView(item.index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                $"重掷第 {item.index + 1} 颗骰"))
+            .Append(new("finish", "结束重掷"))
+            .ToArray();
+        InteractionBatch.Ask(seat, CheckRerollDieChoice, "请选择一颗尚未重掷的检定骰，或结束重掷",
+            options, CheckRerollDieChoice, JsonSerializer.SerializeToElement(state, Database.Json),
+            resumeSeat: seat, rollId: state.RollId);
+    }
+
+    private void RerollInteractionDie(InteractionReroll state, int index)
+    {
+        var rollIndex = board.Rolls.FindIndex(item => item.Id == state.RollId);
+        if (rollIndex < 0 || index < 0 || index >= board.Rolls[rollIndex].Dice.Length)
+            throw new OperationError("检定骰已不可重掷");
+        var roll = board.Rolls[rollIndex];
+        var die = roll.Dice[index];
+        if (die.Rerolled)
+            throw new OperationError("这颗检定骰已重掷");
+        var dice = (RollDie[])roll.Dice.Clone();
+        var draw = dice.Length + dice.Count(candidate => candidate.Rerolled);
+        dice[index] = CastAttackDie(die.DieId, die.Pool, Convert.FromHexString(state.Seed), draw) with { Rerolled = true };
+        board.Rolls[rollIndex] = roll with { Dice = dice };
+        InteractionBatch.Log(CheckRerollDieChoice,
+            $"重掷检定的第 {index + 1} 颗骰", seat);
+        AskInteractionDieReroll(state);
+    }
+
+    private InteractionCheckResult EvaluateInteractionCheck(InteractionCandidate candidate, RollDie[] dice,
+        int priorRetained, int? automatic)
+    {
+        var check = candidate.Rule.Check!;
+        var pool = dice.Select(die => die.DieId).ToArray();
+        var result = InteractionEngine.ResolveCheck(pool, dice, room.Package.Dice.ToDictionary(die => die.Id),
+            check.RequiredSuccesses, candidate.Rule.ResultActionId, priorRetained, check.Penalty, automatic ?? 0);
+        return check.RetainSuccesses ? result : result with { RetainedSuccesses = 0 };
+    }
+
+    private void CommitInteractionCheck(RuleBatchContext context, FigureView figure, InteractionCandidate candidate,
+        InteractionCheckResult result, int? automatic)
+    {
+        var check = candidate.Rule.Check!;
         var ledger = board.Interaction.RetainedSuccesses;
         var targetId = candidate.Target.Id;
         var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
         var retainedByRule = ledger.GetValueOrDefault(targetId) ?? new Dictionary<string, int>();
-        var result = InteractionEngine.ResolveCheck(pool, dice, room.Package.Dice.ToDictionary(die => die.Id),
-            check.RequiredSuccesses, candidate.Rule.ResultActionId,
-            check.RetainSuccesses ? retainedByRule.GetValueOrDefault(progressId) : 0, check.Penalty, automatic ?? 0);
-        if (!check.RetainSuccesses)
-            result = result with { RetainedSuccesses = 0 };
         if (result.RetainedSuccesses > 0)
         {
             retainedByRule[progressId] = result.RetainedSuccesses;
@@ -791,24 +918,39 @@ internal sealed partial class BoardActions
                 board.Interaction.PassedChecks[targetId] = passed = [];
             passed.Add(progressId);
         }
-
-        var id = RoomState.NewId();
-        var seq = room.PendingBatch is null ? room.Seq + 1 : room.Seq;
-        board.RecordRoll(new(id, seq, seat, "test", check.Attribute, figure.Id, null, null, dice,
-            new(0, 0, 0, 0, 0, 0, 0, []), null, true)
-        {
-            Target = candidate.Target,
-            TargetAudience = seat,
-            Seed = seedText,
-            Test = new(candidate.Rule.Id, check.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses,
-                result.RetainedSuccesses, result.Passed) { Penalty = check.Penalty, AutomaticSuccesses = automatic }
-        }, context);
-        var outcome = result.Passed ? "成功" : result.RetainedSuccesses > 0 ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";
+        var outcome = result.Passed ? "成功" : result.RetainedSuccesses > 0
+            ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";
         var adjustment = check.Penalty > 0 ? $"，本次扣 {check.Penalty} 点" : "";
         var successes = automatic is { } count ? $"自动取得 {count} 点" : $"掷出 {result.RolledSuccesses} 点";
         context.Log("interact.test", $"{figure.Label} 检定「{check.Attribute}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat);
-        if (conditions is not null)
-            FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
-        return result;
+    }
+
+    private void ResumeInteractionCheck(InteractionReroll state)
+    {
+        var context = InteractionBatch;
+        var figure = FigureDamage.RequireFigure(board, state.Selection.FigureId);
+        var rollIndex = board.Rolls.FindIndex(item => item.Id == state.RollId);
+        var roll = board.Rolls[rollIndex];
+        var check = state.Candidate.Rule.Check!;
+        var automatic = roll.Test!.AutomaticSuccesses;
+        var result = EvaluateInteractionCheck(state.Candidate, roll.Dice, state.PriorRetained, automatic);
+        var view = roll.Test! with
+        {
+            Rolled = result.RolledSuccesses, Total = result.TotalSuccesses,
+            Retained = result.RetainedSuccesses, Passed = result.Passed
+        };
+        board.Rolls[rollIndex] = roll with { Test = view, Applied = true, Seed = state.Seed };
+        CommitInteractionCheck(context, figure, state.Candidate, result, automatic);
+        if (result.Passed)
+        {
+            var selected = state.Selection;
+            var audience = selected.Target.Kind == "token" ? TokenInteractionAudience(selected.Target.Id) : null;
+            if (check.Reveal == "passed")
+            {
+                context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: true);
+                audience = TokenInteractionAudience(selected.Target.Id);
+            }
+            ApplyInteractionEffect(InteractionBatch, figure, selected, state.Candidate, result.TotalSuccesses, audience);
+        }
     }
 }

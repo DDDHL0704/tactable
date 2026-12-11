@@ -395,6 +395,56 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void InteractionTestCanSufferStrainAndRerollMultipleDiceOnceEach()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null,
+                new(["skill"], 2) { StrainReroll = 1 }));
+        var board = room.Board;
+        var figure = board.Figures[0];
+        board.Story!.HeroGroups.Add(figure.GroupId);
+        var unit = room.Package.Units[0] with
+        {
+            Attributes = new() { ["skill"] = ["test-die", "test-die"] }
+        };
+        room = room with { Package = room.Package with { Units = [unit] } };
+
+        var batch = new RuleBatch("检定批次");
+        Apply(room, "interact", new
+        {
+            figureId = figure.Id,
+            target = new { kind = "token", id = board.Tokens[0].Id }
+        }, batch);
+        Assert.Equal("interact.checkStrainReroll", batch.Choice!.Kind);
+        var initialRoll = Assert.Single(board.Rolls);
+        Assert.False(initialRoll.Applied);
+        Assert.Null(initialRoll.Seed);
+        Assert.Empty(board.Interaction.RetainedSuccesses);
+
+        batch = Restore(batch);
+        Context(room, batch).Resolve("pay");
+        Assert.Equal(1, board.Figures[0].Strain);
+        Assert.Equal("interact.checkRerollDie", batch.Choice!.Kind);
+        batch = Restore(batch);
+        Context(room, batch).Resolve("0");
+        Assert.Equal("interact.checkRerollDie", batch.Choice!.Kind);
+        Assert.DoesNotContain(batch.Choice.Options, option => option.Id == "0");
+        batch = Restore(batch);
+        Context(room, batch).Resolve("1");
+        Assert.Equal("interact.checkRerollDie", batch.Choice!.Kind);
+        batch = Restore(batch);
+        Context(room, batch).Resolve("finish");
+
+        var roll = Assert.Single(board.Rolls);
+        Assert.All(roll.Dice, die => Assert.True(die.Rerolled));
+        Assert.True(roll.Applied);
+        Assert.NotNull(roll.Seed);
+        Assert.True(roll.Test!.Passed);
+        Assert.Equal(1, board.Figures[0].Strain);
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+    }
+
+    [Fact]
     public void CombinedCheckCannotUseTokenSpecificChecks()
     {
         var room = WithMissionRules(NewRoom(surge: 1),

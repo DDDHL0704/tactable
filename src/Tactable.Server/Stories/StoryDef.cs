@@ -150,6 +150,8 @@ public sealed record StoryInteractionCheck(string[]? Attributes,
     public StoryCheckPenalty? Penalty { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCheckThreatResponse? ThreatResponse { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? StrainReroll { get; init; }
 }
 public sealed record StoryTokenCheck(string Attribute, int RequiredSuccesses);
 public sealed record StoryCheckPenalty(int Distance, StoryInteractionFigure Figure, int Successes);
