@@ -330,7 +330,8 @@ internal sealed partial class EffectExecution
         var countsAsActionValue = Arg("countsAsAction");
         var countsAsAction = (countsAsActionValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
             && countsAsActionValue.GetBoolean();
-        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction));
+        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction,
+            Weapon: ArgText("weapon")));
         state.Changed = true;
     }
 

@@ -125,8 +125,9 @@ internal sealed partial class BoardActions
     private AttackState CurrentAttack => board.Attack!;
 
     internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
-        AttackDef? attack = null, SurgeDef[]? surges = null) =>
-        new BoardActions(rules.Room, rules.Board, figure.Owner, default).DeclareAttack(rules, figure, target, attack, surges);
+        AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null) =>
+        new BoardActions(rules.Room, rules.Board, figure.Owner, default)
+            .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon);
 
     internal void DeclareNestedAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target, string? weapon) =>
         DeclareAttack(rules, attacker, target, weaponSelector: weapon);

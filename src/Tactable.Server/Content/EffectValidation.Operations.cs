@@ -132,7 +132,7 @@ internal sealed partial class EffectValidation
                         args.Check("destination", value => Text(String(value)) || Cell(value)
                             || ArrayOf(value, Cell, 256) && value.GetArrayLength() > 0);
                     args.Value("points", 0, optional: true);
-                    args.Check("mode", value => String(value) is "voluntary" or "push", optional: true);
+                    args.Check("mode", value => String(value) is "voluntary" or "voluntarySpaces" or "push", optional: true);
                     break;
                 case "place":
                     args.Target("target", scope.Target);
@@ -155,6 +155,12 @@ internal sealed partial class EffectValidation
                     args.Check("actionKind", value => String(value) is "move" or "attack" or "moveThenAttack", optional: true);
                     args.Value("points", 1, optional: true);
                     args.Target("attackTarget", optional: true);
+                    if (args.Has("weapon"))
+                    {
+                        args.String("weapon");
+                        Require(String(args["actionKind"]) == "attack" && !args.Has("attack") && !args.Has("attackFrom"),
+                            args.Label + "的 weapon 需要 actionKind 为 attack，且不能同时配置 attack 或 attackFrom");
+                    }
                     args.Check("countsAsAction", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     if (args.Has("countsAsAction"))
                         Require(!args.Has("actionKind") || String(args["actionKind"]) == "attack",
