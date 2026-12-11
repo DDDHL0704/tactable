@@ -371,6 +371,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return local;
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
+        if (key == "source.companion" && Source.FigureId is { } ownerFigureId
+            && Board.Groups.Find(group => group.CompanionOfFigureId == ownerFigureId
+                && Board.Figures.Any(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure))) is { } companion
+            && Board.Figures.Find(figure => figure.GroupId == companion.Id && EffectRuntime.InPlay(figure)) is { } companionFigure)
+            return JsonSerializer.SerializeToElement(companionFigure.Id);
         if (key == "source.activationTokens" && Source.FigureId is { } sourceFigureId
             && Board.Figures.Find(figure => figure.Id == sourceFigureId) is { } sourceFigure
             && Board.Groups.Find(group => group.Id == sourceFigure.GroupId) is { } sourceGroup)
@@ -402,6 +407,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private string? Reference(string? key) => EffectRuntime.Text(Value(key)) ?? (key switch
     {
         "self" or "source" or "source.figure" => Source.FigureId,
+        "source.companion" => EffectRuntime.Text(Value("source.companion")),
         "source.card" => Source.CardId,
         "iteration.target" => DefaultTarget,
         _ => key

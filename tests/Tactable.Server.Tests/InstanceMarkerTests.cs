@@ -10,6 +10,64 @@ namespace Tactable.Server.Tests;
 public sealed class InstanceMarkerTests
 {
     [Fact]
+    public async Task OwnerActivationDeploysAndTargetsItsBoundCompanion()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var companion = demo.Units.First(unit => unit.Id == "p1-unit-1") with
+        {
+            Id = "companion",
+            Name = "同伴",
+            Figures = 1
+        };
+        var effects = new[]
+        {
+            Effect("deploy", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+                """[{"type":"deployCompanion","unitDefId":"companion","owner":{"kind":"self"}}]"""),
+            Effect("mark-companion", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+                """
+                [
+                  {"type":"changeMarker","markerId":"companion-charge","delta":1,"target":{"kind":"context","selector":"source.companion"}},
+                  {"type":"insertAction","target":{"kind":"context","selector":"source.companion"},"actionKind":"move","points":1}
+                ]
+                """)
+        };
+        const string packageId = "companion-test";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}",
+            demo with { Id = packageId, Units = [.. demo.Units, companion], Effects = effects }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var owner = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await owner.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var heroGroup = await Place(owner, "p1", 1, token);
+        await Place(opponent, "p2", 4, token);
+
+        var active = await owner.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        var companionGroup = Assert.Single(active.Groups, group => group.CompanionOfFigureId == heroGroup.FigureIds[0]);
+        var companionFigure = Assert.Single(active.Figures, figure => figure.GroupId == companionGroup.Id);
+        Assert.Equal((1, 1), (companionFigure.X, companionFigure.Y));
+        Assert.Equal(1, Assert.Single(companionFigure.Markers!).Count);
+        Assert.Equal("action.inserted", active.Action.Choice!.Kind);
+        var destination = active.Action.Choice.Options!.First(option => option.Id.StartsWith("cell:")).Id;
+        var moved = await owner.Apply(new
+        {
+            type = "choice.resolve",
+            choiceId = active.Action.Choice.Id,
+            optionId = destination,
+            seq = active.Seq,
+            requestId = "companion-move"
+        }, token);
+        Assert.NotEqual((companionFigure.X, companionFigure.Y),
+            (moved.Figures.Single(figure => figure.Id == companionFigure.Id).X,
+                moved.Figures.Single(figure => figure.Id == companionFigure.Id).Y));
+    }
+
+    [Fact]
     public async Task EffectsTransferReadAndPayFromSpecificInstancesAndUndoTogether()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

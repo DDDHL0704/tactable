@@ -71,6 +71,11 @@ internal sealed partial class EffectValidation
                 args.String("groupRef");
                 args.String("regionId", optional: true);
                 break;
+            case "deployCompanion":
+                args.Check("unitDefId", value => String(value) is { } unitId
+                    && units.Any(unit => unit.Id == unitId && unit.Figures == 1));
+                args.Target("owner", scope.Target);
+                break;
             case "setRoundInitiative":
                 args.Check("seat", value => String(value) is "p1" or "p2");
                 break;
