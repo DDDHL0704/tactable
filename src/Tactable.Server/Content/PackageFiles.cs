@@ -7,7 +7,7 @@ namespace Tactable.Server.Content;
 internal sealed class PackageFiles(AssetStore assets)
 {
     public const int MaxArchiveBytes = 24 * 1024 * 1024;
-    private const int MaxJsonBytes = 2 * 1024 * 1024;
+    private const int MaxJsonBytes = 8 * 1024 * 1024;
 
     public async Task<PackageDef> Import(IFormFile upload, CancellationToken cancellationToken)
     {
