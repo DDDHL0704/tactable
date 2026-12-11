@@ -14,7 +14,8 @@ internal sealed partial class EffectExecution
             return;
         var duration = Read<DurationSpec>("duration")!.Type;
         var stat = ArgText("stat")!;
-        Board.Effects.Stats.Add(new(figure.Id, stat, Number("delta", int.MinValue), duration, Period(duration)));
+        var period = duration == "attachment" ? Source.CardId! : Period(duration);
+        Board.Effects.Stats.Add(new(figure.Id, stat, Number("delta", int.MinValue), duration, period));
         if (stat == "health")
             EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
         state.Changed = true;
@@ -244,10 +245,15 @@ internal static partial class EffectRuntime
 
     internal static void Expire(RoomState room, BoardState board)
     {
-        var expired = board.Effects.Stats.Where(stat => stat.Period != Period(board, stat.Scope)).ToArray();
+        bool Ended(EffectStat stat) => stat.Scope == "attachment"
+            ? !board.Zones.Where(zone => zone.Kind == "play" && !zone.Disabled).Any(zone =>
+                zone.Cards.Any(card => card.Id == stat.Period && card.AttachedToGroupId is not null && card.FaceUp && !card.Disabled))
+            : stat.Period != Period(board, stat.Scope);
+
+        var expired = board.Effects.Stats.Where(Ended).ToArray();
         if (expired.Length > 0)
         {
-            board.Effects.Stats.RemoveAll(stat => stat.Period != Period(board, stat.Scope));
+            board.Effects.Stats.RemoveAll(Ended);
             foreach (var id in expired.Where(stat => stat.Stat == "health").Select(stat => stat.FigureId).Distinct())
                 RefreshHealth(room, board, id);
         }

@@ -134,7 +134,7 @@ internal sealed partial class EffectValidation
         var scope = new OperationScope(effect.Target, manual,
             effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
             OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle),
-            effectTimings, effect.Source.GroupAttachment == "available");
+            effectTimings, effect.Source.GroupAttachment);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

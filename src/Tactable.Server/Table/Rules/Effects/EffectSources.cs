@@ -144,7 +144,9 @@ internal static partial class EffectRuntime
                             if (source.GroupAttachment == "attached")
                             {
                                 if (zone.Kind != "play" || !card.FaceUp || card.AttachedToGroupId is not { } groupId
-                                    || trigger.Timing == RuleTiming.GroupAttached && window.CardId != card.Id)
+                                    || trigger.Timing == RuleTiming.GroupAttached && window.CardId != card.Id
+                                    || (manual || onDeclaration || effect.Cost?.Type == "surge")
+                                        && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
                                     continue;
 
                                 var members = board.Figures.Where(item => item.GroupId == groupId && item.Owner == seat
