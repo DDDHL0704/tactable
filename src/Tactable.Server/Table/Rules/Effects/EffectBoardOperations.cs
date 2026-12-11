@@ -106,7 +106,8 @@ internal sealed partial class EffectExecution
             return;
         var movement = ActionEngine.Movement(rules.Room, Board, figure);
         var destination = Target("destination", item => item.Kind == "space"
-            && movement.CanPlaceAt(item.Point.Cell));
+            && movement.CanPlaceAt(item.Point.Cell),
+            $"选择把 {GroupDisplay.Figure(Board, figure)} 放到哪一格");
         if (destination?.Point.Cell is not { } cell)
             return;
         ReplaceFigure(figure with { X = cell.X, Y = cell.Y });
