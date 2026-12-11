@@ -7,8 +7,55 @@ namespace Tactable.Server.Stories;
 internal sealed partial class StoryEngine
 {
     internal const string CarrierChoiceKind = "story.chooseCarrier";
+    internal const string FigureAdjustmentChoiceKind = "story.adjustFigure";
 
     private sealed record CarrierChoice(PlacementFrame[] Frames, ChoiceContinuation Signals);
+    private sealed record FigureAdjustmentChoice(PlacementFrame[] Frames, ChoiceContinuation Signals);
+
+    private StoryLog? StartFigureAdjustmentChoice(StoryAction action, PlacementFrame frame, string? timing)
+    {
+        var seat = action.ChooseSeat!;
+        var figures = board.Figures.Where(figure => IsDeployed(figure) && !figure.IsIncapacitated
+            && SelectsFigure(action.Selector!, figure)
+            && StoryVisibility.CanSeeFigure(board, figure.Id, seat)).ToArray();
+        if (figures.Length == 0)
+            return new(action.Type, "没有符合条件的棋子");
+        if (figures.Length == 1)
+            return AdjustFigure(action, figures[0]);
+
+        var options = figures.Select(figure => new ChoiceOptionView(figure.Id,
+            GroupDisplay.Figure(board, figure))).ToArray();
+        var data = new FigureAdjustmentChoice([.. placementFrames],
+            new(timing, opened, firstOpenCounts, flipped, previousFigures, interacted,
+                interactionSeat, interactingFigureId, pickedUp));
+        batch!.Ask(seat, FigureAdjustmentChoiceKind, "选择一枚棋子", options,
+            FigureAdjustmentChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json));
+        return null;
+    }
+
+    public void ResumeFigureAdjustmentChoice(string option, JsonElement data)
+    {
+        var pending = data.Deserialize<FigureAdjustmentChoice>(Database.Json)!;
+        RestoreChoiceSignals(pending.Signals);
+        placementFrames.AddRange(pending.Frames);
+        var frame = placementFrames[^1];
+        var actions = frame.EventId is { } id ? script.Events.Single(item => item.Id == id).Actions : script.Setup?.Actions;
+        var action = actions![frame.NextAction - 1];
+        var figure = board.Figures.Find(candidate => candidate.Id == option
+            && IsDeployed(candidate) && !candidate.IsIncapacitated && SelectsFigure(action.Selector!, candidate));
+        if (figure is null || !StoryVisibility.CanSeeFigure(board, option, action.ChooseSeat))
+            throw new OperationError("该棋子当前不能选择");
+        RecordAction(frame, AdjustFigure(action, figure));
+        CheckResult(frame.Timing);
+        ResumeActionFrames(pending.Signals.Timing);
+    }
+
+    private StoryLog AdjustFigure(StoryAction action, FigureView figure)
+    {
+        FigureDamage.AdjustFromStory(batch!, figure, action.Damage ?? 0, action.Strain ?? 0,
+            action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], null);
+        return new(action.Type, $"调整 {figure.Label} 的伤害、体力或状态");
+    }
 
     private StoryLog? StartCarrierChoice(StoryAction action, string? timing)
     {
