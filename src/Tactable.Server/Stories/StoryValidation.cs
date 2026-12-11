@@ -261,7 +261,8 @@ internal static class StoryValidation
             "round" or "timing" or "manual" => false,
             "figure" => condition.State is not ("entered" or "interacted"),
             "door" => condition.State != "opened",
-            "token" => condition.State is "present" or "faceUp" || condition.State == "carried" && condition.ByActor != true,
+            "token" => condition.State is "present" or "faceUp" or "controlled"
+                || condition.State == "carried" && condition.ByActor != true,
             "event" => condition.Timing != "now",
             _ => true
         };
@@ -410,6 +411,13 @@ internal static class StoryValidation
                     && condition.State is "interacted" or "flipped" or "faceUp" or "present")
                 && (condition.State switch
                 {
+                    "inside" => Has(regions, condition.RegionId) && condition.Seat is null
+                        && condition.Reason is null && condition.Selector is null
+                        && condition.Nearby is null && condition.ByActor is null && condition.Within is null,
+                    "controlled" => IsSeat(condition.Seat) && condition.DefId is null
+                        && condition.Reason is null && condition.GroupRef is null && condition.Selector is null
+                        && condition.Nearby is null && condition.ByActor is null && condition.RegionId is null
+                        && condition.Within is null && condition.Op is null && condition.Value.ValueKind == JsonValueKind.Undefined,
                     "carried" => ValidCarrierSelector(condition.Selector)
                         && (condition.RegionId is null || Has(regions, condition.RegionId))
                         && (condition.Nearby is null || condition.Nearby is { Distance: >= 0, Figure: not null } nearby

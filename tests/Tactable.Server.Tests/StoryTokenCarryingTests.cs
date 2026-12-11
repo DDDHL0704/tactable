@@ -5,6 +5,79 @@ namespace Tactable.Server.Tests;
 public sealed class StoryTokenCarryingTests
 {
     [Fact]
+    public async Task ControlConditionRequiresAPlayerSeat()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"controlled","name":"标记已控制","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
+            """);
+        using var accepted = await StoryDataTests.Import(http, package);
+        Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync());
+
+        package["scenarios"]![0]!["script"]!["events"]![0]!["when"]!["seat"] = "neutral";
+        using var rejected = await StoryDataTests.Import(http, package);
+        Assert.False(rejected.IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task TokenIsControlledByTheOnlyAdjacentSide()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"controlled","name":"补给点已控制","when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var figure = initial.Figures.First(item => item.Owner == "p2");
+
+        var controlled = await hero.Apply(new { type = "figure.move", figureId = figure.Id, x = 5, y = 2, reason = "抵达补给点" }, token);
+        Assert.Contains(controlled.Story!.Events, item => item.Id == "controlled");
+    }
+
+    [Fact]
+    public async Task RegionConditionMatchesMarkerAfterItMovesIntoTheRegion()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["faceUp"] = true;
+        var script = scenario["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[3,3]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"arrived","name":"货物抵达","when":{"type":"token","refs":["crate"],"regionId":"depot","state":"inside"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        Assert.Empty(initial.Story!.Events);
+        var marker = Assert.Single(initial.Tokens, item => item.X == 5 && item.Y == 2);
+
+        var arrived = await hero.Apply(new { type = "token.move", tokenId = marker.Id, x = 3, y = 3 }, token);
+        Assert.Equal("arrived", Assert.Single(arrived.Story!.Events).Id);
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Story!.Events);
+    }
+
+    [Fact]
     public async Task InteractingFigureCarriesTheMarkerInTheSameBatch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
