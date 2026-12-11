@@ -45,6 +45,34 @@ internal static class FigureDamage
         return Store(context.Board, figure with { Damage = Math.Max(0, figure.Damage - amount) });
     }
 
+    internal static void AdjustFromStory(RuleBatchContext context, FigureView figure, int damage, int strain,
+        string[] added, string[] removed, string? audience)
+    {
+        var board = context.Board;
+        var room = context.Room;
+        var before = figure;
+        if (!figure.IsIncapacitated)
+        {
+            // 同一次剧本调整的伤害与溢出疲劳在同一面结算，只检查一次击败。
+            var adjustment = damage <= 0 ? damage : SufferedDamage(figure, room.Package, damage);
+            figure = figure with { Damage = Math.Max(0, figure.Damage + adjustment) };
+            if (strain > 0)
+                figure = ChangeStrain(room, board, figure, StrainMode.Suffer, strain,
+                    SufferedDamage(figure, room.Package, int.MaxValue));
+            else if (strain < 0)
+                figure = figure with { Strain = Endurance(room, board, figure) is { } limit
+                    ? Math.Max(0, Math.Min(figure.Strain, limit) + strain) : 0 };
+        }
+
+        var conditions = Conditions(board, figure);
+        if (!figure.IsIncapacitated && !board.FigureConditions.ImmuneFigureIds.Contains(figure.Id))
+            foreach (var id in added)
+                conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
+        figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)).ToArray());
+        if (figure.Damage > before.Damage || damage > 0)
+            ResolveDamage(context, figure, audience);
+    }
+
     internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount)
     {
         var figure = RequireFigure(context.Board, figureId);

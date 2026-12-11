@@ -5,6 +5,48 @@ namespace Tactable.Server.Tests;
 public sealed class StoryActivationControlTests
 {
     [Fact]
+    public async Task StoryFigureAdjustmentDefeatsFigureAndUndoRestoresTheBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        ((JsonArray)package["units"]!).Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,1]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"break-down","name":"补给点失守","mode":"manual","when":{"type":"manual"},"hint":{"text":"确认补给点状况"},
+              "actions":[{"type":"figure.adjust","groupRef":"guard","index":1,"damage":99}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        var figure = Assert.Single(initial.Figures, item => item.GroupId == guard.Id);
+
+        var defeated = await officer.Apply(new { type = "story.trigger", eventId = "break-down" }, token);
+        var defeatedFigure = Assert.Single(defeated.Figures, item => item.Id == figure.Id);
+        Assert.True(defeatedFigure.Defeated);
+        Assert.Null(defeatedFigure.X);
+        Assert.Contains(defeated.Log, entry => entry.Seq == defeated.Seq && entry.Text.Contains("击败"));
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        var restored = Assert.Single(undone.Figures, item => item.Id == figure.Id);
+        Assert.False(restored.Defeated);
+        Assert.Equal((figure.X, figure.Y), (restored.X, restored.Y));
+        Assert.Equal(0, restored.Damage);
+        Assert.DoesNotContain(undone.Story!.Events, entry => entry.Id == "break-down");
+    }
+
+    [Fact]
     public async Task DefeatingTheActingGroupReleasesTheReplacementAndSpendsTheSourceMarker()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
