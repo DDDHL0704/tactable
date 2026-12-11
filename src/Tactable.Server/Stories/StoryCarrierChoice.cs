@@ -54,7 +54,10 @@ internal sealed partial class StoryEngine
     {
         FigureDamage.AdjustFromStory(batch!, figure, action.Damage ?? 0, action.Strain ?? 0,
             action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], null);
-        return new(action.Type, $"调整 {figure.Label} 的伤害、体力或状态");
+        if (action.MovementPoints.ValueKind != JsonValueKind.Undefined
+            && board.Figures.Find(item => item.Id == figure.Id) is { } updated)
+            AddMovementPoints(updated, action.MovementPoints);
+        return new(action.Type, $"调整 {figure.Label} 的伤害、体力、状态或移动点");
     }
 
     private StoryLog? StartCarrierChoice(StoryAction action, string? timing)

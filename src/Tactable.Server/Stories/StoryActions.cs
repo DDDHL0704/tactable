@@ -426,12 +426,35 @@ internal sealed partial class StoryEngine
         foreach (var id in ids)
         {
             if (board.Figures.Find(figure => figure.Id == id) is { Defeated: false, IsWithdrawn: false } figure)
+            {
                 FigureDamage.AdjustFromStory(batch!, figure, action.Damage ?? 0, action.Strain ?? 0,
                     action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], audience);
+                if (action.MovementPoints.ValueKind != JsonValueKind.Undefined
+                    && board.Figures.Find(item => item.Id == id) is { } updated)
+                    AddMovementPoints(updated, action.MovementPoints);
+            }
         }
         var target = action.Index is { } number ? $"{group.Label} {number}" : group.Label;
-        return new(action.Type, $"调整 {target} 的伤害、体力或状态",
+        return new(action.Type, $"调整 {target} 的伤害、体力、状态或移动点",
             state.UnrevealedReserveGroups.ContainsKey(group.Id) ? "p1" : null);
+    }
+
+    private void AddMovementPoints(FigureView figure, JsonElement value)
+    {
+        var points = checked((int)Amount(value));
+        if (points == 0)
+            return;
+        if (board.Activation?.FigureId == figure.Id)
+        {
+            board.ActionState = board.ActionState with
+            {
+                MovementPoints = checked(board.ActionState.MovementPoints + points)
+            };
+        }
+        else if (figure.X is not null && figure.Y is not null)
+        {
+            board.StoredMovementPoints[figure.Id] = checked(board.StoredMovementPoints.GetValueOrDefault(figure.Id) + points);
+        }
     }
 
     private StoryLog SetActivated(string reference, bool active)

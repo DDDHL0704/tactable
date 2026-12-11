@@ -328,6 +328,8 @@ public sealed record StoryAction(string Type)
     public int? Index { get; init; }
     public int? Damage { get; init; }
     public int? Strain { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement MovementPoints { get; init; }
     public string[]? ConditionsAdd { get; init; }
     public string[]? ConditionsRemove { get; init; }
     public bool? Activated { get; init; }
