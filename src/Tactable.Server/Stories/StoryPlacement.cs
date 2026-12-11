@@ -17,6 +17,8 @@ public sealed record StoryPlacementDef(string Seat)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MinDistance { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Nearest { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AllowOccupied { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VisibleFromSeat { get; init; }
@@ -42,9 +44,10 @@ internal static class StoryPlacement
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
         var terrain = TableGeometry.Terrain(board, room.Package, figure, moving: true);
         var geometry = TableGeometry.For(board, room.Package, figure);
-        var distances = placement.Within is { } within
-            ? geometry.CellsByDistance(origins).TakeWhile(item => item.Distance <= within)
-                .Where(item => item.Distance >= (placement.MinDistance ?? 0)).Select(item => item.Cell).ToHashSet()
+        var distances = placement.Origin is not null
+            ? geometry.CellsByDistance(origins).TakeWhile(item => item.Distance <= (placement.Within ?? int.MaxValue))
+                .Where(item => item.Distance >= (placement.MinDistance ?? 0))
+                .ToDictionary(item => item.Cell, item => item.Distance)
             : null;
         var observers = board.Figures.Where(other => other.Owner == placement.VisibleFromSeat
                 && StatusDeployment.IsOnMap(other) && StoryVisibility.CanSeeGroup(board, other.GroupId, placement.Seat))
@@ -56,7 +59,7 @@ internal static class StoryPlacement
         for (var x = 0; x < map.Width; x++)
         {
             var cell = new Cell(x, y);
-            if ((area is not null && !area.Contains(cell)) || (distances is not null && !distances.Contains(cell)))
+            if ((area is not null && !area.Contains(cell)) || (distances is not null && !distances.ContainsKey(cell)))
                 continue;
             var footprint = Footprint(figure, cell).ToHashSet();
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
@@ -69,7 +72,12 @@ internal static class StoryPlacement
                 continue;
             candidates.Add(cell);
         }
-        return [.. candidates];
+        if (!placement.Nearest || distances is null || candidates.Count == 0)
+            return [.. candidates];
+
+        // 先排除占格和无法容纳底座的格，再从合法格中找最近的一圈。
+        var nearestDistance = candidates.Min(cell => distances[cell]);
+        return candidates.Where(cell => distances[cell] == nearestDistance).ToArray();
     }
 
     private static bool FitsAcrossEdges(BoardGeometry geometry, Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge,
