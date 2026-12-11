@@ -110,6 +110,57 @@ public sealed class StoryDeploymentTests
             deployed.Figures.Where(figure => figure.GroupId == groupId).Select(figure => (figure.X, figure.Y)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeploymentAreasRestrictFullBasesByUnitWithinTheSameSeat(bool anywhere)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        var unit = units.Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        unit["figures"] = 1;
+        units.Single(item => (string?)item!["id"] == "p1-unit-2")!["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = anywhere;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"gate","name":"大门","cells":[[0,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"yard","name":"货场","cells":[[0,0],[2,0],[3,0]],"deploymentUnitDefIds":["p1-unit-1"]},
+             {"id":"store","name":"仓库","cells":[[6,0],[7,0]],"deploymentUnitDefIds":["p1-unit-2"]}]
+            """);
+        script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":20}]""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"arrival","name":"预备队抵达","when":{"type":"round","timing":"end","rounds":[1]},
+              "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1",
+                "origin":{"kind":"cell","cell":[0,0]},"nearest":true}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await officer.Join(room, "守卫", "p1", token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Apply(new { type = "round.end" }, token);
+        var afterArrival = await officer.Apply(new { type = "round.statusDone" }, token);
+        var reserve = Assert.Single(afterArrival.Figures, figure => figure.UnitDefId == "p1-unit-1");
+        Assert.Equal((2, 0), (reserve.X, reserve.Y));
+
+        var staged = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var group = Assert.Single(staged.Groups, item => item.UnitDefId == "p1-unit-2");
+        var wrong = new[] { new { x = 0, y = 0 } };
+        await officer.Apply(new { type = "round.end" }, token);
+        Assert.False((await officer.Do(new { type = "status.deploy", groupId = group.Id, cells = wrong }, token)).Ok);
+        var right = new[] { new { x = 6, y = 0 } };
+        var deployed = await officer.Apply(new { type = "status.deploy", groupId = group.Id, cells = right }, token);
+        var second = Assert.Single(deployed.Figures, item => item.GroupId == group.Id);
+        Assert.Equal((6, 0), (second.X, second.Y));
+    }
+
     [Fact]
     public async Task RoundEndWindowSurvivesRestartDuringCostChoice()
     {

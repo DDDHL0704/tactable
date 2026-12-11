@@ -42,7 +42,7 @@ internal sealed partial class BoardActions
         while (selected.Length < placing.Length)
         {
             var figure = placing[selected.Length];
-            var candidates = StoryPlacement.Candidates(room, stepBoard, new("p1"), null, [], figure);
+            var candidates = StoryPlacement.Candidates(room, stepBoard, new("p1"), null, [], figure, deploy: true);
             Cell cell;
             if (explicitCells is not null)
             {
