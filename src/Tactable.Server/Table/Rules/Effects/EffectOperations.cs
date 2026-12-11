@@ -298,7 +298,10 @@ internal sealed partial class EffectExecution
         var points = Arg("points").ValueKind == JsonValueKind.Undefined ? (int?)null : Number("points", 1);
         var attack = Read<AttackDef>("attack");
         var surges = Read<SurgeDef[]>("surges");
-        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges));
+        var countsAsActionValue = Arg("countsAsAction");
+        var countsAsAction = (countsAsActionValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            && countsAsActionValue.GetBoolean();
+        rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction));
         state.Changed = true;
     }
 
