@@ -21,6 +21,7 @@ internal sealed partial class BoardActions
 {
     private const string InteractionChoice = "interact.choose";
     private const string DropChoice = "token.chooseDropCell";
+    internal const string DamageDropContinuation = "token.dropAfterDamage";
     private const string PickUp = "token.pickup";
     private const string InteractWithToken = "token.interact";
     private const string InteractWithFigure = "figure.interact";
@@ -489,6 +490,37 @@ internal sealed partial class BoardActions
 
     private static string[] CarriedTokens(BoardState board, string figureId) =>
         board.Interaction.Carriers.Where(item => item.Value == figureId).Select(item => item.Key).ToArray();
+
+    internal static void QueueDamageDrop(RuleBatchContext context, FigureView figure, int damage)
+    {
+        if (damage == 0)
+            return;
+        var carried = CarriedTokens(context.Board, figure.Id);
+        if (carried.Length == 0)
+            return;
+        var definitions = context.Room.Package.Tokens.Where(def =>
+            def.DropOnDamage is { } threshold && damage >= threshold).Select(def => def.Id).ToHashSet();
+        var ids = context.Board.Tokens.Where(token => carried.Contains(token.Id) &&
+            token.DefId is { } id && definitions.Contains(id)).Select(token => token.Id).ToArray();
+        if (ids.Length == 0 || OccupiedCells(context.Board, figure) is not { Length: > 0 } cells)
+            return;
+
+        // 用受伤时的占格。后续效果或击败可能挪走棋子。
+        context.EnqueueContinuation(DamageDropContinuation,
+            JsonSerializer.SerializeToElement(new DropSelection(figure.Id, ids, cells), Database.Json));
+    }
+
+    internal static void ResolveDamageDrop(RuleBatchContext context, RuleTrigger trigger)
+    {
+        var drop = trigger.Data!.Value.Deserialize<DropSelection>(Database.Json)!;
+        var ids = drop.TokenIds.Where(id => context.Board.Interaction.Carriers.GetValueOrDefault(id) == drop.FigureId)
+            .ToArray();
+        if (ids.Length > 0)
+        {
+            var carrier = context.Board.Figures.Single(figure => figure.Id == drop.FigureId);
+            DropOrAsk(context, carrier.Id, carrier.Owner, ids, drop.Cells);
+        }
+    }
 
     private static void DropOrAsk(RuleBatchContext context, string figureId, string owner, string[] ids, Cell[] cells)
     {

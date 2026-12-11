@@ -29,7 +29,7 @@ internal static class FigureDamage
             return figure;
 
         var suffered = SufferedDamage(figure, context.Room.Package, amount);
-        return ResolveDamage(context, figure with { Damage = checked(figure.Damage + suffered) }, audience);
+        return ResolveDamage(context, figure, figure with { Damage = checked(figure.Damage + suffered) }, audience);
     }
 
     internal static int SufferedDamage(FigureView figure, PackageDef package, int amount)
@@ -52,7 +52,7 @@ internal static class FigureDamage
             return figure;
         var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(figure, context.Room.Package, int.MaxValue) : (int?)null;
         var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity);
-        return changed.Damage > figure.Damage ? ResolveDamage(context, changed) : Store(context.Board, changed);
+        return changed.Damage > figure.Damage ? ResolveDamage(context, figure, changed) : Store(context.Board, changed);
     }
 
     // 手动修正保留待确认流程。规则效果走带批次的重载。
@@ -122,8 +122,10 @@ internal static class FigureDamage
     internal static string? Audience(BoardState board, string figureId) =>
         StoryVisibility.CanSeeFigure(board, figureId, null) ? null : "p1";
 
-    private static FigureView ResolveDamage(RuleBatchContext context, FigureView after, string? audience = null)
+    private static FigureView ResolveDamage(RuleBatchContext context, FigureView before, FigureView after,
+        string? audience = null)
     {
+        BoardActions.QueueDamageDrop(context, before, after.Damage - before.Damage);
         if (!CanConfirmDefeat(after, context.Room.Package) ||
             context.PendingDefeats.Contains(after.Id))
             return Store(context.Board, after);
