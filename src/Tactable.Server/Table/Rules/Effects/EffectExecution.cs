@@ -65,6 +65,13 @@ internal static partial class EffectRuntime
             {
                 values.TryAdd("attack.hit", JsonSerializer.SerializeToElement(hit));
                 values.TryAdd("attack.netDamage", JsonSerializer.SerializeToElement(roll.Tally.NetDamage));
+                values.TryAdd("attack.damage", JsonSerializer.SerializeToElement(roll.Tally.Damage));
+                values.TryAdd("attack.surge", JsonSerializer.SerializeToElement(roll.Tally.Surge));
+                values.TryAdd("attack.accuracy", JsonSerializer.SerializeToElement(roll.Tally.Accuracy));
+                values.TryAdd("attack.block", JsonSerializer.SerializeToElement(roll.Tally.Block));
+                values.TryAdd("attack.evade", JsonSerializer.SerializeToElement(roll.Tally.Evade));
+                values.TryAdd("attack.dodge", JsonSerializer.SerializeToElement(roll.Tally.Dodge));
+                values.TryAdd("attack.netSurge", JsonSerializer.SerializeToElement(roll.Tally.NetSurge));
             }
             var target = Field(data, "target");
             var targetId = Text(Field(target, "id")) ?? Text(Field(target, "figureId")) ?? Text(Field(target, "tokenId")) ?? Text(Field(target, "doorId"));

@@ -250,6 +250,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `hasTargets` 用 `target` 检查是否至少有一个符合筛选的对象。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。用 `compare` 将它与 `source.figure` 比较，可以限定只在来源棋子自己的激活时触发。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
+- 攻击结算后的效果可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次实际结果。`attack.damageSuffered` 读取目标实际承受的伤害。它们可作为数值参数的 `{"ref":"..."}`，也可用于 `compare`。
 - 范围中心 `anchor` 支持在场实例、`cell:x:y`、`choice.<id>` 和当前事件提供的位置。 `defeat.origin` 保留击败或退出前的占格，`interact.origin` 保留成功互动目标的位置。门以全部门边两侧的可用格为中心。读取 `interact.targetKind` 可区分 `door`、`token` 和 `figure`。棋子互动可直接用 `interact.target`。多格中心按最短距离筛选，视线满足任一占格即可。找不到指定中心时没有候选。
 - `context` 的 `selector` 可填 `mission.token.<ref>`、`mission.door.<id>` 或 `mission.group.<ref>`，分别查当前可见的标记物、门和组内在场棋子。单个门或标记物可直接用作中心。组里只有一枚在场棋子时也可直接用作中心。组里有多枚时，用 `choose` 选一枚，再用选择结果作为中心。 `objectKind: "token"` 或 `"door"` 可列出当前对象供筛选和待选。
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
