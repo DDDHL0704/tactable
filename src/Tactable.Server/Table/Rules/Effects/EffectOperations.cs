@@ -239,7 +239,8 @@ internal sealed partial class EffectExecution
     private void ModifyAttackSight()
     {
         var stateAttack = Board.Attack!;
-        var variants = BoardActions.AttackSightOptions(rules, state.Window.AttackId, AttackSightChange.Read(Step.Operation));
+        var change = AttackSightChange.Read(Step.Operation);
+        var variants = BoardActions.AttackSightOptions(rules, state.Window.AttackId, change);
         var options = variants.Select((sight, index) => new ChoiceOptionView(index.ToString(),
             sight.Origin is { } origin ? CellLabel.For(origin.X, origin.Y) : "忽略棋子遮挡")
             { Cell = sight.Origin }).ToArray();
@@ -248,6 +249,8 @@ internal sealed partial class EffectExecution
             return;
 
         Board.Attack = stateAttack with { Sight = variants[int.Parse(selected)] };
+        if (change.ForActivation && Board.Activation?.FigureId == state.Window.FigureId)
+            Board.ActionState = Board.ActionState with { IgnoreAttackFigureBlockers = true };
         state.Changed = true;
     }
 

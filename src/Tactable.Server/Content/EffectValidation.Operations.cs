@@ -87,10 +87,18 @@ internal sealed partial class EffectValidation
                     }
                     break;
                 case "modifyAttackSight":
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackTargeting)
-                        && (args.Has("ignoreFigures") || args.Has("originRange")), $"{position}需要攻击视线时点和至少一项修正");
+                    var activeSight = OnlyAt(scope.Timing, RuleTiming.AttackTargeting)
+                        && (args.Has("ignoreFigures") || args.Has("originRange"))
+                        && !args.Has("ignoreSourceFigure");
+                    var passiveSight = OnlyAt(scope.Timing, RuleTiming.AttackTargetCheck)
+                        && args.Has("ignoreSourceFigure") && !args.Has("ignoreFigures")
+                        && !args.Has("originRange") && !args.Has("forActivation");
+                    Require(activeSight && (!args.Has("forActivation") || args.Has("ignoreFigures")) || passiveSight,
+                        $"{position}需要攻击视线时点和有效的视线修正");
                     args.Check("ignoreFigures", value => value.ValueKind == JsonValueKind.True, optional: true);
                     args.Check("originRange", value => Integer(value, 1), optional: true);
+                    args.Check("ignoreSourceFigure", value => value.ValueKind == JsonValueKind.True, optional: true);
+                    args.Check("forActivation", value => value.ValueKind == JsonValueKind.True, optional: true);
                     break;
                 case "addSurge":
                     var ability = ReadObject<SurgeDef>(args["ability"], args.Label + "的 ability");

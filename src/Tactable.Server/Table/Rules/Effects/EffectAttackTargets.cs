@@ -5,11 +5,14 @@ using Tactable.Server.Storage;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
-internal sealed record AttackSightChange(bool IgnoreFigures, int? OriginRange)
+internal sealed record AttackSightChange(bool IgnoreFigures, int? OriginRange, bool IgnoreSourceFigure,
+    bool ForActivation)
 {
     internal static AttackSightChange Read(EffectOp operation) => new(
         operation.Arguments!.TryGetValue("ignoreFigures", out var ignore) && ignore.GetBoolean(),
-        operation.Arguments.TryGetValue("originRange", out var range) ? range.GetInt32() : null);
+        operation.Arguments.TryGetValue("originRange", out var range) ? range.GetInt32() : null,
+        operation.Arguments.TryGetValue("ignoreSourceFigure", out var source) && source.GetBoolean(),
+        operation.Arguments.TryGetValue("forActivation", out var duration) && duration.GetBoolean());
 }
 
 internal static partial class EffectRuntime
@@ -25,8 +28,10 @@ internal static partial class EffectRuntime
     {
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, weaponType, candidate, weapon,
             RuleTiming.AttackTargetCheck);
-        return Discover(rules, trigger).Any(effect => effect.FigureId == attacker.Id
-            && effect.Definition.Operations[0].Type == operation
+        var candidateFigureId = candidate.Target.Kind == "figure" ? candidate.Target.Id : null;
+        return Discover(rules, trigger).Any(effect => effect.Definition.Operations[0].Type == operation
+            && (effect.FigureId == attacker.Id
+                || operation == "blockAttackTarget" && effect.FigureId == candidateFigureId)
             && new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions));
     }
 
@@ -37,6 +42,19 @@ internal static partial class EffectRuntime
             RuleTiming.AttackTargeting);
         return Discover(rules, trigger, offerActivated: true).Where(source => !LimitReached(board, source)
             && new EffectExecution(rules, new(source, trigger, window)).CanPayPreviewCosts()).ToArray();
+    }
+
+    internal static string[] AttackSightBlockers(RoomState room, BoardState board, BoardGeometry geometry,
+        FigureView attacker, string weaponType, AttackCandidate candidate, AttackWeapon? weapon)
+    {
+        var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, weaponType, candidate, weapon,
+            RuleTiming.AttackTargetCheck);
+        return Discover(rules, trigger)
+            .Where(effect => effect.FigureId is not null && effect.Seat != attacker.Owner
+                && effect.Definition.Operations is [{ Type: "modifyAttackSight" }]
+                && AttackSightChange.Read(effect.Definition.Operations[0]).IgnoreSourceFigure
+                && new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions))
+            .Select(effect => effect.FigureId!).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     internal static bool MatchesAttackSightPreview(RoomState room, BoardState board, BoardGeometry geometry,
@@ -58,6 +76,9 @@ internal static partial class EffectRuntime
         var position = candidate.Positions.Length == 1 ? candidate.Positions[0] : null;
         var targetFigure = candidate.Target.Kind == "figure"
             ? board.Figures.Find(figure => figure.Id == candidate.Target.Id) : null;
+        bool? targetCanSeeAttacker = targetFigure is null ? null : geometry.HasSight(
+            MeasureTarget.ForFigure(targetFigure.Id), MeasureTarget.ForFigure(attacker.Id),
+            ignoreFigures: false);
         var distance = position?.Distance ?? (targetFigure is not null
             ? geometry.Distance(MeasureTarget.ForFigure(attacker.Id), MeasureTarget.ForFigure(targetFigure.Id))
             : candidate.Positions.Length == 0 ? null : candidate.Positions.Min(item => item.Distance));
@@ -66,6 +87,7 @@ internal static partial class EffectRuntime
             ("attack.attacker.seat", attacker.Owner), ("attack.target", candidate.Target.Id),
             ("attack.targetKind", candidate.Target.Kind), ("attack.target.owner", targetFigure?.Owner),
             ("attack.targetCell", position?.Cell), ("attack.seat", attacker.Owner),
+            ("attack.targetCanSeeAttacker", targetCanSeeAttacker),
             ("attack.weaponType", weaponType), ("attack.distance", distance),
             ("attack.weaponCardId", weapon?.CardId), ("attack.weaponOwnedCardId", weapon?.OwnedCardId)));
         var trigger = new RuleTrigger(timing, candidate.Target.Id,

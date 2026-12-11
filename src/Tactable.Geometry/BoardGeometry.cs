@@ -135,11 +135,11 @@ public sealed partial class BoardGeometry
     }
 
     public bool HasSight(MeasureTarget from, MeasureTarget to, Cell? sightOrigin = null, bool ignoreFigures = false,
-        bool ignoreTargetCellOccupants = false)
+        bool ignoreTargetCellOccupants = false, IReadOnlySet<string>? ignoredFigureIds = null)
     {
         IReadOnlyList<Cell> sources = sightOrigin is { } origin ? [origin] : Resolve(from);
         return FindSightLines(sources, Resolve(to), from.FigureId, to.FigureId, ignoreTargetCellOccupants,
-            ignoreFigures, ignoreSourceCellOccupants: sightOrigin.HasValue) is not null;
+            ignoreFigures, sightOrigin.HasValue, ignoredFigureIds) is not null;
     }
 
     private IReadOnlyList<Cell> Resolve(MeasureTarget target)

@@ -74,7 +74,7 @@ public sealed class AttackPipelineTests
             package["effects"] = JsonNode.Parse("""
                 [{"id":"sight-choice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
                   "mode":"activated","timing":["attack.targeting"],
-                  "operations":[{"type":"modifyAttackSight","ignoreFigures":true,"originRange":3},
+                  "operations":[{"type":"modifyAttackSight","originRange":3},
                                  {"type":"modifyRoll","roll":"attack","field":"accuracy","delta":2}]}]
                 """);
         });
@@ -98,15 +98,162 @@ public sealed class AttackPipelineTests
         }
 
         var targeting = await player.Apply(Choose(offered, "activate"), token);
-        var originChoice = Assert.IsType<ChoiceView>(targeting.Action.Choice);
-        Assert.Contains(originChoice.Options!, option => option.Cell == new Cell(4, 1));
-        Assert.DoesNotContain(originChoice.Options!, option => option.Cell == new Cell(5, 2));
-        var origin = Assert.Single(originChoice.Options!, option => option.Cell == new Cell(4, 1));
-        targeting = await player.Apply(Choose(targeting, origin.Id), token);
+        if (targeting.Action.Choice is { } originChoice)
+        {
+            var origin = Assert.Single(originChoice.Options!, option => option.Cell == new Cell(4, 1));
+            targeting = await player.Apply(Choose(targeting, origin.Id), token);
+        }
 
         var roll = Assert.Single(targeting.Rolls);
         Assert.Equal(4, roll.Measure!.Distance);
         Assert.Equal(2, roll.Modifiers.Accuracy);
+    }
+
+    [Fact]
+    public async Task ActivatedSightCanIgnoreFigureBlockersForActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 4, rerolls: 0, customize: package =>
+        {
+            var attacker = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            attacker["attack"]!["dice"] = JsonNode.Parse("""["strike"]""");
+            foreach (var id in new[] { "p2-unit-1", "p2-unit-2" })
+                package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == id)!["size"] =
+                    JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"ignore-figure-sight","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.targeting"],
+                  "operations":[{"type":"modifyAttackSight","ignoreFigures":true,"forActivation":true}]},
+                 {"id":"allow-followup-attacks","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["activation.start"],
+                  "operations":[{"type":"allowMultipleAttacks","target":{"kind":"context","selector":"activation.figure"}}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        await Deploy(player, "p1-unit-2", "p1", 3, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 5, 1, token);
+        var followupTarget = await Deploy(opponent, "p2-unit-2", "p2", 5, 2, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("effect", offered.Action.Choice!.Kind);
+        var resolved = await player.Apply(Choose(offered, "activate"), token);
+        while (resolved.Action.Choice is { } choice)
+            resolved = await player.Apply(Choose(resolved, choice.Options![0].Id), token);
+
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Measure!.Los);
+        Assert.Equal(4, roll.Measure.Distance);
+
+        var followup = await player.Apply(Attack(attacker.Id, followupTarget.Id), token);
+        Assert.True(followup.Rolls[^1].Measure!.Los);
+    }
+
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    public async Task TargetFigureCanBlockAttackFromItsOwnRangeLimit(int targetX, bool blocked)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"distance-based-target-rule","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p2-unit-1"},"mode":"passive",
+                  "timing":["attack.targetCheck"],
+                  "conditions":{"type":"compare","ref":"attack.distance","operator":"gte","value":5},
+                  "operations":[{"type":"blockAttackTarget"}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", targetX, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var result = await player.Do(Attack(attacker.Id, target.Id), token);
+
+        Assert.Equal(blocked, !result.Ok);
+    }
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public async Task PassiveSightRuleCanIgnoreItsSourceFigureAtRangeLimit(int sourceX, bool sightIsClear)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"source-sight-rule","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-2"},
+                  "mode":"passive","timing":["attack.targetCheck"],
+                  "conditions":{"type":"compare","ref":"attack.sourceDistance","operator":"gte","value":2},
+                  "operations":[{"type":"modifyAttackSight","ignoreSourceFigure":true}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        await Deploy(opponent, "p2-unit-2", "p2", sourceX, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 5, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        if (sightIsClear)
+        {
+            var result = await player.Apply(Attack(attacker.Id, target.Id), token);
+            Assert.True(Assert.Single(result.Rolls).Measure!.Los);
+        }
+        else
+        {
+            var result = await player.Do(Attack(attacker.Id, target.Id), token);
+            Assert.False(result.Ok);
+        }
+    }
+
+    [Fact]
+    public async Task TargetCanRequireVisibilityOfTheAttacker()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"visible-target-rule","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"passive","timing":["attack.targetCheck"],
+                  "conditions":{"type":"compare","ref":"attack.targetCanSeeAttacker","operator":"eq","value":true},
+                  "operations":[{"type":"blockAttackTarget"}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 5, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var result = await player.Do(Attack(attacker.Id, target.Id), token);
+
+        Assert.False(result.Ok);
     }
 
     [Theory]

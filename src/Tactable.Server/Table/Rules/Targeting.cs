@@ -9,10 +9,15 @@ internal sealed record TargetAssessment(string Id, int? Distance, string? Reason
     public bool IsLegal => Reason is null;
 }
 
-internal readonly record struct AttackSight(Cell? Origin, bool IgnoreFigures)
+internal readonly record struct AttackSight(Cell? Origin = null, bool IgnoreFigures = false,
+    string[]? IgnoredFigureIds = null)
 {
-    internal bool CanSee(BoardGeometry geometry, MeasureTarget from, MeasureTarget to, bool ignoreTargetOccupants = false) =>
-        geometry.HasSight(from, to, Origin, IgnoreFigures, ignoreTargetOccupants);
+    internal bool CanSee(BoardGeometry geometry, MeasureTarget from, MeasureTarget to, bool ignoreTargetOccupants = false)
+    {
+        IReadOnlySet<string>? ignoredFigures = IgnoredFigureIds is { Length: > 0 }
+            ? IgnoredFigureIds.ToHashSet(StringComparer.Ordinal) : null;
+        return geometry.HasSight(from, to, Origin, IgnoreFigures, ignoreTargetOccupants, ignoredFigures);
+    }
 }
 
 internal static class Targeting

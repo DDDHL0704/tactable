@@ -100,6 +100,7 @@ internal sealed partial class BoardActions
     {
         if (figuresOnly && target.Kind != "figure")
             return new(target, string.Empty, [], "徒手攻击只能指定敌对棋子");
+        sight = CurrentAttackSight(geometry, attacker, attack, target, weapon, sight);
         var candidate = AssessGeometry(geometry, attacker, attack, target, weapon, sight);
         if (previewSight && EffectRuntime.HasAttackTargeting(room))
             candidate = PreviewAttackSight(geometry, attacker, attack, candidate, weapon);
@@ -108,6 +109,20 @@ internal sealed partial class BoardActions
                 candidate, weapon, "blockAttackTarget")
             ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
             : candidate;
+    }
+
+    private AttackSight CurrentAttackSight(BoardGeometry geometry, FigureView attacker, AttackDef attack,
+        AttackTarget target, AttackWeapon? weapon, AttackSight sight)
+    {
+        var ignoredFigureIds = EffectRuntime.HasPassiveAttackTargets(room)
+            ? EffectRuntime.AttackSightBlockers(room, board, geometry, attacker, attack.Type,
+                new(target, string.Empty, [], null), weapon)
+            : [];
+        return sight with
+        {
+            IgnoreFigures = sight.IgnoreFigures || board.ActionState.IgnoreAttackFigureBlockers,
+            IgnoredFigureIds = ignoredFigureIds
+        };
     }
 
     private AttackCandidate AssessGeometry(BoardGeometry geometry, FigureView attacker, AttackDef attack,
