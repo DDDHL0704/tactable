@@ -718,6 +718,29 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task DeploymentGroupChoiceCanSelectAnOpenStagingGroup()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("choose-open-group", "scenario", "supplies", RuleTiming.ActivationStart, """
+            {"type":"choose","choiceId":"group","source":{"kind":"playerChoice",
+              "objectKind":"deploymentGroup","deploymentState":"open"},"required":false,"prompt":"选择开放组"}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var active = await Place(red, "p1", 1, 1, token);
+        var open = await red.Apply(new { type = "group.create", unitDefId = Unit, owner = "p1" }, token);
+        var openGroup = open.Groups.Single(group => group.Id != active.Id);
+
+        var choice = await red.Apply(new { type = "activation.start", groupId = active.Id }, token);
+
+        Assert.Equal([openGroup.Id, "@skip"], choice.Action.Choice!.Options!.Select(option => option.Id));
+    }
+
+    [Fact]
     public async Task ExtraActionCountsTowardRemainingActionsAndKeepsItsRestriction()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
