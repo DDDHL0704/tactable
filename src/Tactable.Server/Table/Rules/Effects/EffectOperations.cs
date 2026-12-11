@@ -21,6 +21,7 @@ internal sealed partial class EffectExecution
         ["readMarker"] = effect => effect.ReadMarker(),
         ["resource"] = effect => effect.Resource(),
         ["modifyStat"] = effect => effect.ModifyStat(),
+        ["ignoreMovementCost"] = effect => effect.IgnoreMovementCost(),
         ["move"] = effect => effect.Move(),
         ["place"] = effect => effect.Place(),
         ["extraMovement"] = effect => effect.ExtraMovement(),
