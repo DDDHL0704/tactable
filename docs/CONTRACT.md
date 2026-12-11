@@ -299,7 +299,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `extraMovement` | `target`、`points` ≥ 1 |
 | `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee` 或 `ranged`）、`storeAs?`（战果引用前缀） |
 | `extraAction` | `target`、`actionKind?` |
-| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`surges?`（临时攻击涌动能力）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
+| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`） |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
@@ -369,6 +369,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。事件直接结束任务时进入任务结算时点。
 - `move` 用 `TargetSpec` 选格时，先按规则筛选，再列出能沿合法路线抵达且能容纳完整底座的终点。没有候选时跳过操作。坐标数组从起点后的第一步开始。省略 `mode` 时按自愿移动处理，`points` 是可花的移动点。`push` 按走过的格数计算上限，困难地形和敌方占格均按一步计。推动仍受通行边、地形和占格限制，大底座只可正交平移。两种方式均逐步触发离格和进格，不扣激活的行动数和移动点。省略 `points` 时使用棋子的当前速度。
 - `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击标记。提供 `attack` 时，本次插入攻击临时使用该定义；`surges` 可覆盖单位当前面的涌动能力。只有存在合法攻击目标时才提供攻击选项。
+- `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。涌动能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。
 - `actionKind: "moveThenAttack"` 可先移动再攻击。`cell:x:y` 先结算移动及行动后效果，再按新位置和当时状态开始攻击。有合法目标时可选 `attack` 原地攻击，`pass` 跳过整段。移动后无合法目标时结束插入行动。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
 - 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
