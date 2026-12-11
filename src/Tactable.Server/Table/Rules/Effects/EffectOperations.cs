@@ -21,6 +21,7 @@ internal sealed partial class EffectExecution
         ["resource"] = effect => effect.Resource(),
         ["modifyStat"] = effect => effect.ModifyStat(),
         ["move"] = effect => effect.Move(),
+        ["place"] = effect => effect.Place(),
         ["extraMovement"] = effect => effect.ExtraMovement(),
         ["setActivationLimits"] = effect => effect.SetActivationLimits(incapacitate: false),
         ["incapacitate"] = effect => effect.SetActivationLimits(incapacitate: true),

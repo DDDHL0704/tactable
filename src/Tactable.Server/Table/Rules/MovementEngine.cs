@@ -108,6 +108,10 @@ internal sealed class MovementEngine
             .ToArray();
     }
 
+    // Placement effects skip route costs but still respect map terrain and occupied footprints.
+    public bool CanPlaceAt(Cell cell) => _offsets.Length > 0 && CanOccupy(Footprint(cell))
+        && !Footprint(cell).Any(_occupied.Contains);
+
     public MovementPathValidation ValidatePath(IReadOnlyList<Cell> path, int movementPoints, bool requireEnd = true)
     {
         if (_start is not { } from)

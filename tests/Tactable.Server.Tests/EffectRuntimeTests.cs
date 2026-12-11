@@ -168,6 +168,35 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task PlacementOffersOnlyConstrainedUnoccupiedSpaces()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("placement", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"place","target":{"kind":"self"},"destination":{"kind":"playerChoice","objectKind":"space","range":2,"anchor":"source.figure"}}""") with
+        {
+            Target = new("self")
+        };
+        var room = TestRoom(package with { Effects = [effect] });
+        var figure = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(figure);
+        room.Board.Figures.Add(NoticeFigure("blocker", "other", "p2", Enemy, 2, 1));
+        var batch = new RuleBatch("placement");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", figure.Id);
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "placement", null), new(Values: []));
+        state.Steps.Add(new(effect.Operations[0], null));
+
+        new EffectExecution(rules, state).Continue();
+
+        Assert.True(rules.IsPaused);
+        Assert.Equal((1, 1), (room.Board.Figures[0].X, room.Board.Figures[0].Y));
+        Assert.DoesNotContain(batch.Choice!.Options, option => option.Id == "cell:2:1");
+        Assert.Contains(batch.Choice.Options, option => option.Id.StartsWith("cell:", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task WindowRunsMissionThenSeatsAndSkipsFalseConditionsAndRemovedCards()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
