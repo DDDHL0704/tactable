@@ -232,7 +232,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置无费用的 `deploy.after` 触发效果。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。
 - 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
-- 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。 `target` 继续表示效果作用对象。
+- 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。 `target` 继续表示效果作用对象。主人单位效果的 `source.companion` 引用其绑定同伴在场棋子。
 
 **第二批时点**
 
@@ -347,6 +347,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
+| `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）。同伴部署在主人所在格，部署组记录主人棋子编号。主人单位效果可通过 `source.companion` 引用在场同伴 |
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
 | `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |

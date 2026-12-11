@@ -257,6 +257,37 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void DeployCompanion()
+    {
+        if (Target("owner") is not { Figure: { X: not null, Y: not null } owner }
+            || !EffectRuntime.InPlay(owner))
+            return;
+        var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == ArgText("unitDefId"));
+        if (unit is null || unit.Figures != 1 || unit.Mode is not null && unit.Mode != rules.Room.Mode
+            || unit.Side is not null && unit.Side != owner.Owner)
+            return;
+        if (Board.Story is not null
+            && rules.Room.Package.Scenarios.Single(scenario => scenario.Id == rules.Room.ScenarioId)
+                .Script?.RosterExclusions?.GetValueOrDefault(owner.Owner)?.Contains(unit.Id) == true)
+            return;
+        if (Board.Groups.Any(group => group.CompanionOfFigureId == owner.Id
+            && Board.Figures.Any(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure))))
+            return;
+
+        var label = ContentName.Display(unit.Name, unit.NameZh);
+        var group = BoardActions.AddGroup(Board, unit, owner.Owner, label, activationTokens: 0) with
+        {
+            CompanionOfFigureId = owner.Id
+        };
+        Board.Groups[Board.Groups.Count - 1] = group;
+        var figureId = group.FigureIds[0];
+        var figureIndex = Board.Figures.FindIndex(figure => figure.Id == figureId);
+        var figure = Board.Figures[figureIndex] with { X = owner.X, Y = owner.Y };
+        Board.Figures[figureIndex] = figure;
+        GroupAttachments.Deployed(rules, group);
+        state.Changed = true;
+    }
+
     private void ReturnGroup()
     {
         var story = Board.Story ?? throw new OperationError("当前房间没有剧本部署组");
