@@ -79,6 +79,9 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   // 补给牌堆不属于哪一方，补给牌都发给英雄，所以放在英雄方的牌堆旁边。
   const supply = seat === "p2" ? view.zones.find((z) => z.id === SUPPLY_DECK) : undefined;
   const mine = view.you === seat;
+  // 对手手牌里公开过的牌（撤销打出后回到手牌的议程，#310）服务器照给牌面，照公开牌画；其余只画牌背。
+  const shownHand = !mine && hand ? hand.cards.filter((c) => c.defId) : [];
+  const hiddenHand = hand ? hand.count - shownHand.length : 0;
 
   const row = (kind: Shown, z: Zone | undefined, hero?: boolean) => {
     // 附在组上的牌画在组卡旁边，场上区不再重复。
@@ -109,17 +112,21 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
           {row("play", z, true)}
         </div>
       ))}
-      {mine
-        ? row("hand", hand)
-        : hand &&
-          hand.count > 0 && (
-            <div className="card-backs" title={`对方手牌 ${hand.count} 张`}>
-              {Array.from({ length: Math.min(hand.count, 7) }, (_, i) => (
+      {mine ? (
+        row("hand", hand)
+      ) : (
+        <>
+          {row("hand", hand && { ...hand, cards: shownHand })}
+          {hiddenHand > 0 && (
+            <div className="card-backs" title={`对方手牌 ${hiddenHand} 张没公开`}>
+              {Array.from({ length: Math.min(hiddenHand, 7) }, (_, i) => (
                 <i key={i} className={`card-back ${seat}`} />
               ))}
-              <b>{hand.count}</b>
+              <b>{hiddenHand}</b>
             </div>
           )}
+        </>
+      )}
       <div className="piles">
         {supply && (
           <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取补给箱时从这里抽`}>
@@ -214,12 +221,12 @@ function CardRow(p: {
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect; manual: boolean } | null>(null);
   const { armed, press } = useArm();
   /**
-   * 按战役持有牌摆上的议程。秘密议程只会在自己手牌里（后端不让普通操作把它挪进公开区），
-   * 所以手牌里的给“公开”，别处的就是已公开的，给“移出”（从存档里去掉）。
-   * 议程不给普通的打出、弃掉和收回：已公开的回不到手牌，手牌里的就一定还是秘密的。
+   * 按战役持有牌摆上的议程。没翻开的是秘密议程，给“公开”；翻开的给“移出”（从存档里去掉）。
+   * 按牌面朝向分，不按区：撤销打出后议程回到手牌但保持公开（#310），这时服务器只认“移出”。
+   * 议程不给普通的打出、弃掉和收回。
    */
   const agendaTools = (c: CardInstance, id: string) =>
-    p.kind === "hand" ? (
+    !c.faceUp ? (
       <button title="公开后撤销这一步，牌也会保持公开" onClick={() => press(`reveal:${c.id}`, () => p.onAgenda!(id, "reveal"))}>
         {armed === `reveal:${c.id}` ? "确认公开" : "公开"}
       </button>
@@ -249,7 +256,7 @@ function CardRow(p: {
           return (
             <li
               key={c.id}
-              className={["mini-card", p.seat, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && p.kind === "hand" && "secret", off && "disabled"].filter(Boolean).join(" ")}
+              className={["mini-card", p.seat, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled"].filter(Boolean).join(" ")}
               onMouseEnter={(e) => def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect(), manual })}
               onMouseLeave={() => setPeek(null)}
             >
