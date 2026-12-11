@@ -85,7 +85,10 @@ public sealed record ChoiceView(int OptionCount,
     public PlacementChoiceView? Placement { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RollId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AgendaReturnCardView[]? AgendaReturnOrder { get; init; }
 }
+public sealed record AgendaReturnCardView(string CardDefId, string Label);
 public sealed record PlacementChoiceView(string FigureId, string FigureLabel, int Index, int Total, Cell[] SelectedCells);
 public sealed record ActionNoticeView(string Id, string Text);
 public sealed record ChoiceOptionView(string Id, string Label)

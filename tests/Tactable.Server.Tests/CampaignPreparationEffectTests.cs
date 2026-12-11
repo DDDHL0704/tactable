@@ -36,6 +36,7 @@ public sealed class CampaignPreparationEffectTests
         await SettleOpening(app, game);
 
         var payment = Choice(await game.Read(game.HeroHttp));
+        Assert.Null(payment["agendaReturnOrder"]);
         Assert.Null((await game.Read(game.OfficerHttp))["story"]!["choice"]);
         using var denied = await game.Post(game.HeroHttp, "finish");
         Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
@@ -49,19 +50,35 @@ public sealed class CampaignPreparationEffectTests
         Assert.True((bool)officer["preparation"]!["choiceRequired"]!);
         Assert.Null((await game.Read(game.HeroHttp))["story"]!["choice"]);
         var order = Choice(officer);
+        Assert.Empty(order["agendaReturnOrder"]!.AsArray());
         var keeps = OptionIds(order).Where(id => id.StartsWith("keep:", StringComparison.Ordinal)).ToArray();
         Assert.Equal(3, keeps.Length);
+        var labels = order["options"]!.AsArray().ToDictionary(
+            option => (string)option!["id"]!, option => (string)option!["label"]!);
         officer = await Choose(game, game.OfficerHttp, order, keeps[1]);
+        AssertReturnedOrder(Choice(officer), keeps[1]);
+        Assert.DoesNotContain(keeps[1], OptionIds(Choice(officer)));
         using var stale = await game.OfficerHttp.PostAsJsonAsync($"{game.Path}/story/choice",
             new { version = game.Version - 1, choiceId = (string?)order["id"], optionId = keeps[0] }, game.Token);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         officer = await Choose(game, game.OfficerHttp, Choice(officer), keeps[0]);
+        AssertReturnedOrder(Choice(officer), keeps[1], keeps[0]);
+        AssertReturnedOrder(Choice(await game.Read(game.OfficerHttp)), keeps[1], keeps[0]);
+        Assert.Null((await game.Read(game.HeroHttp))["story"]!["choice"]);
         officer = await Choose(game, game.OfficerHttp, Choice(officer), "done");
         Assert.Null(officer["preparation"]!["choiceRequired"]);
         var agenda = Choice(officer);
         Assert.Equal("campaign.agenda", (string?)agenda["kind"]);
+        Assert.Null(agenda["agendaReturnOrder"]);
         Assert.Equal(keeps.Take(2).Reverse().Take(draws).Select(id => $"agenda:{id["keep:".Length..]}").Append("finish"),
             OptionIds(agenda));
+
+        void AssertReturnedOrder(JsonNode choice, params string[] expected)
+        {
+            Assert.Equal(expected.Select(id => (id["keep:".Length..], labels[id])),
+                choice["agendaReturnOrder"]!.AsArray().Select(card =>
+                    ((string)card!["cardDefId"]!, (string)card["label"]!)));
+        }
     }
 
     [Fact]

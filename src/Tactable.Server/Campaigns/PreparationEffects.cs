@@ -90,7 +90,10 @@ internal static class PreparationEffects
         var optionsForOrder = candidates.Except(kept)
             .Select(id => new ChoiceOptionView($"keep:{id}", Name(campaign, id)))
             .Append(new("done", "完成并弃置其余牌"));
-        return View(campaign, $"为「{Name(campaign, source.Card.CardDefId)}」依次选择放回牌堆顶的牌", optionsForOrder);
+        return View(campaign, $"为「{Name(campaign, source.Card.CardDefId)}」依次选择放回牌堆顶的牌", optionsForOrder) with
+        {
+            AgendaReturnOrder = kept.Select(id => new AgendaReturnCardView(id, Name(campaign, id))).ToArray()
+        };
     }
 
     private static ChoiceView? TargetChoice(Campaign campaign, PreparationRound round, PreparationSelection selection)
