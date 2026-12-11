@@ -145,7 +145,8 @@ internal static class ActionEngine
                 board.ActionState.ActionsByKind.GetValueOrDefault(kind) >= maximum)
                 return "本次激活中这种行动已达任务规定的次数上限";
         }
-        if (kind == "attack" && board.ActionState.AttackActionUsed && !FigureDamage.IsHero(room, board, figure))
+        if (kind == "attack" && board.ActionState.AttackActionUsed && !FigureDamage.IsHero(room, board, figure)
+            && !board.ActionState.MultipleAttacksAllowed)
             return "非英雄每次激活只能花一个行动攻击";
         return null;
     }

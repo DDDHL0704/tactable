@@ -101,6 +101,7 @@ internal sealed partial class EffectExecution
             "defeated" => figure.Defeated,
             "deployed" or "inPlay" => EffectRuntime.InPlay(figure),
             "healthy" => !figure.IsWounded && !figure.Defeated,
+            "damaged" => figure.Damage > 0,
             _ => figure.Flags.GetValueOrDefault(status) || figure.Conditions.Contains(status)
         });
     }

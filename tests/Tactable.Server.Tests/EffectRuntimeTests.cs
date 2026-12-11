@@ -963,6 +963,46 @@ public sealed class EffectRuntimeTests
         Assert.Contains(after.Rolls, roll => roll.AttackerFigureId == group.FigureIds[0]);
     }
 
+    [Fact]
+    public async Task EffectCanAllowANonHeroToAttackMoreThanOnceDuringItsActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("assault", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"sequence","operations":[
+                    {"type":"damage","amount":1,"target":{"kind":"self"}},
+                    {"type":"if","condition":{"type":"figureState","ref":"source.figure","state":"damaged"},
+                     "then":[{"type":"allowMultipleAttacks","target":{"kind":"self"}}]}
+                ]}
+                """)
+        ]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var defender = (await Place(player, "p2", 2, 1, token)).FigureIds[0];
+        var attacker = group.FigureIds[0];
+        await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        var first = await player.Apply(new
+        {
+            type = "attack.roll", attackerFigureId = attacker, targetFigureId = defender,
+            attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+        }, token);
+        Assert.Equal(1, first.Action.ActionsLeft);
+        Assert.True(first.Action.Available.Single(option => option.Type == "attack").Enabled);
+
+        var second = await player.Apply(new
+        {
+            type = "attack.roll", attackerFigureId = attacker, targetFigureId = defender,
+            attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+        }, token);
+        Assert.Equal(0, second.Action.ActionsLeft);
+        Assert.Equal(2, second.Rolls.Count(roll => roll.AttackerFigureId == attacker));
+    }
+
     private static object Choose(TableView view, string optionId) => new
     {
         type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, seq = view.Seq,
