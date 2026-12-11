@@ -6,8 +6,12 @@ using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
-internal sealed record AttackWeapon(string CardId, string OwnedCardId, string Label, CardWeaponDef Profile);
-internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance);
+internal sealed record AttackWeapon(string CardId, string OwnedCardId, string Label, CardWeaponDef Profile, string? DefId = null)
+{
+    public bool Matches(string? selector) => selector is null || selector == Profile.Attack.Type
+        || selector == DefId || selector == CardId;
+}
+internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance, string? TargetInstanceId = null);
 internal sealed record AttackCandidate(AttackTarget Target, string Label, AttackPosition[] Positions, string? Reason);
 
 internal sealed partial class BoardActions
@@ -61,24 +65,29 @@ internal sealed partial class BoardActions
                 continue;
             var definition = room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
             if (definition?.Weapon is { } profile)
-                yield return new(card.Id, ownedId, ContentName.Display(definition.Name, definition.NameZh), profile);
+                yield return new(card.Id, ownedId, ContentName.Display(definition.Name, definition.NameZh), profile, definition.Id);
         }
     }
 
     internal (string[] Targets, AttackWeaponOption[]? Weapons) AttackOptions(
-        FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null)
+        FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null, string? weaponSelector = null)
     {
         if (!IsAttackFigure(attacker))
             return ([], null);
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var profile = ScenarioAttack(attacker);
         var weapons = effectAttack is null && profile is null
-            ? CarriedWeapons(attacker).Select(weapon => new AttackWeaponOption(weapon.CardId, weapon.Label,
-                Targets(weapon.Profile.Attack, weapon))).ToArray()
+            ? CarriedWeapons(attacker).ToArray()
             : [];
-        return weapons.Length > 0
-            ? (weapons.SelectMany(weapon => weapon.TargetIds).Distinct().ToArray(), weapons)
-            : (Targets(effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack), null);
+        if (weapons.Length > 0)
+        {
+            var options = weapons.Where(weapon => weapon.Matches(weaponSelector))
+                .Select(weapon => new AttackWeaponOption(weapon.CardId, weapon.Label,
+                    Targets(weapon.Profile.Attack, weapon))).ToArray();
+            return (options.SelectMany(weapon => weapon.TargetIds).Distinct().ToArray(), options);
+        }
+        var attack = effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack;
+        return (weaponSelector is null || weaponSelector == attack.Type ? Targets(attack) : [], null);
 
         string[] Targets(AttackDef attack, AttackWeapon? weapon = null) =>
             AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon)
@@ -143,7 +152,7 @@ internal sealed partial class BoardActions
             return new(target, label, [], "对门没有视线");
         if (!ranged && distance > reach)
             return new(target, label, [], reach == 1 ? "目标不相邻" : "目标超出近战范围");
-        return new(target, label, [new(target, null, distance)], null);
+        return new(target, label, [new(target, null, distance, state!.InstanceId)], null);
     }
 
     private IEnumerable<AttackCandidate> AvailableAttackTargets(BoardGeometry geometry, FigureView attacker,

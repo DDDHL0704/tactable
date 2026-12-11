@@ -7,7 +7,6 @@ namespace Tactable.Server.Table;
 internal sealed partial class BoardActions
 {
     private const int DiceLimit = 100;
-    private const int RollLimit = 20;
 
     private string CreateRoll(bool attack)
     {
@@ -79,15 +78,8 @@ internal sealed partial class BoardActions
         {
             Target = legacy ? null : target, TargetInstanceId = instanceId, TargetAudience = audience
         });
-        AddRoll(roll);
+        board.RecordRoll(roll);
         return $"掷骰{(label is null ? "" : $"（{label}）")}，{DiceText(dice)}";
-    }
-
-    private void AddRoll(RollView roll)
-    {
-        board.Rolls.Add(roll);
-        if (board.Rolls.Count > RollLimit)
-            board.Rolls.RemoveAt(0);
     }
 
     private string Reroll()

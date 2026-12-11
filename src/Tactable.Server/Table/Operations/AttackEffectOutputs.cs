@@ -18,7 +18,8 @@ internal sealed partial class BoardActions
         if (rules.Board.Attack is not { Position: { } position } state || attackId != state.Id)
             return [];
         var actions = ResumeAttack(rules);
-        var attacker = actions.RequireAttacker(state.AttackerId);
+        if (rules.Board.Figures.Find(figure => figure.Id == state.AttackerId && IsAttackFigure(figure)) is not { } attacker)
+            return [];
         var defender = position.Target.Kind == "figure"
             ? rules.Board.Figures.Find(figure => figure.Id == position.Target.Id && IsAttackFigure(figure))
             : null;

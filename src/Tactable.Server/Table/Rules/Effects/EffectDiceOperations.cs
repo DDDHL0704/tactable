@@ -54,10 +54,8 @@ internal sealed partial class EffectExecution
             return new RollDie(id, "test", face);
         }).ToArray();
         var audience = visibility switch { "all" => Audience, "p1" or "p2" => visibility, _ => Seat };
-        board.Rolls.Add(new(RoomState.NewId(), rules.Sequence, Seat, "dice", "效果掷骰", null, null, null,
-            rolls, new(0, 0, 0, 0, 0, 0, 0, []), null, false) { TargetAudience = audience });
-        if (board.Rolls.Count > 20)
-            board.Rolls.RemoveAt(0);
+        board.RecordRoll(new(RoomState.NewId(), rules.Sequence, Seat, "dice", "效果掷骰", null, null, null,
+            rolls, new(0, 0, 0, 0, 0, 0, 0, []), null, false) { TargetAudience = audience }, rules);
         state.Changed = true;
         return new()
         {

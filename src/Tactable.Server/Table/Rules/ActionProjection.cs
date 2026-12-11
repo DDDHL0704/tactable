@@ -48,12 +48,17 @@ internal static class ActionProjection
             }
         }
 
+        var choiceView = choice?.View(seat);
+        var choiceRollId = choice?.RollId ?? board.Attack?.Id;
+        if (choiceView?.Id is not null && choiceRollId is not null
+            && board.Rolls.Find(roll => roll.Id == choiceRollId) is { } roll && StoryVisibility.CanSeeRoll(board, roll, seat))
+            choiceView = choiceView with { RollId = roll.Id };
         var baseActions = activation?.FigureId is null ? 0 : board.ActionState.BaseActions;
         return new(phase, activeSeat, activation?.Id, activation?.GroupId, activation?.FigureId,
             activation?.FigureId is null ? 0 : baseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
             activation is null ? 0 : board.ActionState.MovementPoints,
             activation is null ? 0 : board.ActionState.StrainMoveUses,
-            available, seat == activeSeat ? null : activeSeat, choice?.View(seat)) { BaseActions = baseActions };
+            available, seat == activeSeat ? null : activeSeat, choiceView) { BaseActions = baseActions };
     }
 
     private static ActionOptionView[] ActivationOptions(RoomState room, string? seat, string? turnReason)
