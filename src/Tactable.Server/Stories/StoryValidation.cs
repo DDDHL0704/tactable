@@ -364,7 +364,8 @@ internal static class StoryValidation
         {
             if (!IsSeat(placement.Seat)
                 || placement.VisibleFromSeat is not null && !IsSeat(placement.VisibleFromSeat)
-                || (placement.Origin is null) != (placement.Within is null) || placement.Within < 0
+                || (placement.Origin is not null) != (placement.Within.HasValue || placement.Nearest)
+                || placement.Within < 0
                 || placement.MinDistance is { } min && (placement.Within is not { } max || min < 0 || min > max))
                 return false;
 

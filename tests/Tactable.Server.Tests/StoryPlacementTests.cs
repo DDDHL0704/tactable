@@ -211,6 +211,49 @@ public sealed class StoryPlacementTests
         Assert.Contains(placed.Action.Available, item => item.Type == "activation.start" && item.Enabled);
     }
 
+    [Fact]
+    public async Task ReservedGroupPlacesEachFigureInTheClosestLegalCellWithoutPayingThreat()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"yard","name":"货场","cells":[[0,0],[1,0],[0,1],[1,1],[3,0]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"arrival","name":"增援抵达","when":{"type":"round","timing":"end","rounds":[1]},
+              "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","regionId":"yard",
+                "origin":{"kind":"cell","cell":[0,0]},"nearest":true}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var guard = new TableSession(app);
+        await guard.Join(room, "守卫", "p1", token);
+        await hero.Connect(room, "运输队", token);
+        var status = await guard.Apply(new { type = "round.end" }, token);
+        var second = await guard.Apply(new { type = "round.statusDone" }, token);
+        var choice = Assert.IsType<PlacementChoiceView>(second.Action.Choice!.Placement);
+        Assert.Equal(2, choice.Index);
+        Assert.Equal(new Cell(0, 0), Assert.Single(choice.SelectedCells));
+        Assert.Equal(new[] { "1,0", "0,1", "1,1" }, second.Action.Choice.Options!.Select(option => option.Id));
+        Assert.False((await guard.Do(Resolve(second, "3,0"), token)).Ok);
+
+        var third = await guard.Apply(Resolve(second, "1,0"), token);
+        Assert.Equal(new[] { "0,1", "1,1" }, third.Action.Choice!.Options!.Select(option => option.Id));
+        var placed = await guard.Apply(Resolve(third, "0,1"), token);
+        Assert.Null(placed.Action.Choice);
+        Assert.Equal(new (int?, int?)[] { (0, 0), (1, 0), (0, 1) },
+            placed.Figures.Where(figure => figure.Owner == "p1").Select(figure => (figure.X, figure.Y)));
+        Assert.Equal(status.Trackers.Single(item => item.Id == "threat").Value,
+            placed.Trackers.Single(item => item.Id == "threat").Value);
+    }
+
     private static object Resolve(TableView view, string option) => new
     {
         type = "choice.resolve", choiceId = view.Action.Choice!.Id,
