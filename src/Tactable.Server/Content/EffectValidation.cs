@@ -17,12 +17,16 @@ internal sealed partial class EffectValidation
     private readonly HashSet<string> conditions;
     private readonly Dictionary<string, Storybook> storybooks;
     private readonly Dictionary<string, CardDef> cards;
+    private readonly EffectDef[] effects;
+    private readonly HashSet<string> effectIds;
 
     private EffectValidation(PackageDef package, HashSet<string> dice, HashSet<string> attackDice)
     {
         this.dice = dice;
         this.attackDice = attackDice;
+        effects = package.Effects ?? [];
         cards = package.Cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
+        effectIds = effects.Select(effect => effect.Id).ToHashSet(StringComparer.Ordinal);
         storybooks = package.Storybooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
         conditions = package.Conditions.Select(condition => condition.Id).ToHashSet(StringComparer.Ordinal);
     }

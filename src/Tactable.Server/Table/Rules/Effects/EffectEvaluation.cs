@@ -135,7 +135,7 @@ internal sealed partial class EffectExecution
     private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null)
     {
         var explicitSpec = Read<TargetSpec>(key);
-        var spec = explicitSpec ?? (Step.DefaultTarget is null ? Definition.Target : null);
+        var spec = explicitSpec ?? Step.TargetOverride ?? (Step.DefaultTarget is null ? Definition.Target : null);
         if (spec is null)
             return FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true
                 && (legal?.Invoke(target) ?? true) ? target : null;
