@@ -57,6 +57,8 @@ internal static partial class EffectRuntime
         {
             if (figure is not null)
                 values.TryAdd("attack.attacker", JsonSerializer.SerializeToElement(figure, Database.Json));
+            if (figure is not null && rules.Board.Figures.Find(item => item.Id == figure) is { } attacker)
+                values.TryAdd("attack.attacker.owner", JsonSerializer.SerializeToElement(attacker.Owner));
             values.TryAdd("attack.seat", JsonSerializer.SerializeToElement(raw.Seat ?? trigger.Seat ?? rules.Seat));
             values.TryAdd("attack.attacker.seat", values["attack.seat"]);
             var roll = rules.Board.Rolls.FindLast(item => item.Id == attackId);
@@ -76,6 +78,7 @@ internal static partial class EffectRuntime
             }
             var target = Field(data, "target");
             var targetId = Text(Field(target, "id")) ?? Text(Field(target, "figureId")) ?? Text(Field(target, "tokenId")) ?? Text(Field(target, "doorId"));
+            targetId ??= roll?.Target?.Id ?? Text(values.GetValueOrDefault("attack.target"));
             if (targetId is not null)
                 values.TryAdd("attack.target", JsonSerializer.SerializeToElement(targetId, Database.Json));
             var targetKind = Text(Field(target, "kind")) ?? roll?.Target?.Kind
@@ -83,6 +86,9 @@ internal static partial class EffectRuntime
             targetKind ??= Text(values.GetValueOrDefault("attack.targetKind"));
             if (targetKind is not null)
                 values.TryAdd("attack.targetKind", JsonSerializer.SerializeToElement(targetKind));
+            if (targetKind == "figure" && targetId is not null
+                && rules.Board.Figures.Find(item => item.Id == targetId) is { } defenderFigure)
+                values.TryAdd("attack.target.owner", JsonSerializer.SerializeToElement(defenderFigure.Owner));
             if (trigger.Timing == RuleTiming.AttackAfter && targetKind == "figure"
                 && Text(values.GetValueOrDefault("attack.target")) is { } defender)
                 values.TryAdd("attack.defeated", JsonSerializer.SerializeToElement(

@@ -1257,6 +1257,38 @@ public sealed class EffectRuntimeTests
         Assert.Equal(expected, room.Board.Trackers.Single().Value);
     }
 
+    [Fact]
+    public async Task AttackContextExposesParticipantSeatsForGenericConditions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var effect = Effect("ally-hit", "scenario", "supplies", RuleTiming.AttackAfter,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("compare")
+            {
+                Ref = "attack.target.owner", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("p2")
+            }
+        };
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Figures.AddRange([
+            NoticeFigure("attacker", "attackers", "p1", Unit, 1, 1),
+            NoticeFigure("defender", "defenders", "p2", Enemy, 2, 1)
+        ]);
+        room.Board.Rolls.Add(new("attack", 1, "p1", "attack", null, "attacker", null, null, [],
+            new(0, 0, 0, 0, 0, 0, 0, []), new(5, 0, 0, 0, 0, 0, 0, 5, true), Applied: true)
+        { Target = new("figure", "defender") });
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("attack"));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new(Seat: "p1", FigureId: "attacker", AttackId: "attack",
+            Values: EffectRuntime.Fields(("attack.target", "defender"), ("attack.targetKind", "figure"))));
+        rules.Drain();
+
+        Assert.Equal(1, room.Board.Trackers.Single().Value);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
