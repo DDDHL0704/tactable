@@ -352,6 +352,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `openDeploymentWindow` | `regionId?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
+| `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
 | `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）。同伴部署在主人所在格，部署组记录主人棋子编号。主人单位效果可通过 `source.companion` 引用在场同伴 |
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
@@ -537,6 +538,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 用 `removeDie.choose` 让效果所属座位逐颗选择要移除的骰，最多选择 `count` 颗。防御骰可在 `attack.declare` 或 `attack.dicePool` 选，攻击骰在 `attack.dicePool` 选。`selector` 可按骰子编号筛选。`optional` 可以提前结束并保留已经选中的移除。`required` 会继续选到指定颗数或候选耗尽。候选已应用前序骰池改动。对应时点可用 `compare` 读取 `attack.dicePool.attack` 或 `attack.dicePool.defense` 判断当前颗数。需要自愿付费移骰时，可先检查骰池非空，再用 `cost.optional` 和 `choose: "required"`。
 
 每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。涌动待选会列出费用为 `surge` 的当前攻击者效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的涌动预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
+
+`deployWithSurge` 只能在当前攻击的涌动窗口执行。它沿用状态阶段的部署或增援资格、部署区和落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余涌动扣除，已支付的涌动能力费用计入该费用，威胁计数器不变。一次操作只部署或增援一枚棋子。
 
 效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。主目标实际承受伤害后，涌动附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆破和顺劈在主目标承伤后结算。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 

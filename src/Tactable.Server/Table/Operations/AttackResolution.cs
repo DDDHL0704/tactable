@@ -275,11 +275,18 @@ internal sealed partial class BoardActions
     {
         var modifiers = roll.Modifiers;
         var measure = roll.Measure!;
+        var fundedSurges = closedSurges ?? CurrentAttack.ClosedSurges;
+        fundedSurges = fundedSurges is { } tally
+            ? tally with { Spent = checked(tally.Spent + CurrentAttack.SurgeFundedDeploymentSpent) }
+            : CurrentAttack.SurgeFundedDeploymentSpent > 0
+                ? new SurgeTally(0, 0, CurrentAttack.SurgeFundedDeploymentSpent)
+                : null;
         var result = AttackResolver.Resolve(roll.Dice.Where(die => die.Pool == "attack").Select(Face).ToArray(),
             roll.Dice.Where(die => die.Pool == "defense").Select(Face).ToArray(),
             new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade,
                 modifiers.Pierce, modifiers.Dodge),
-            abilities, purchases, measure.Distance!.Value, measure.Ranged, closedSurges: closedSurges ?? CurrentAttack.ClosedSurges);
+            abilities, purchases, measure.Distance!.Value, measure.Ranged,
+            closedSurges: fundedSurges);
         if (result.Rejection is { } rejection)
             throw new OperationError(rejection.Reason);
         if (CurrentAttack.TargetStillLegal)
