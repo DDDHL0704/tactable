@@ -110,6 +110,12 @@ internal sealed partial class EffectValidation
                     args.Check("destination", value => Text(String(value)) || Cell(value) || ArrayOf(value, Cell, 256));
                     args.Value("points", 0, optional: true);
                     break;
+                case "place":
+                    args.Target("target", scope.Target);
+                    args.Target("destination");
+                    Require(ReadObject<TargetSpec>(args["destination"], args.Label + "的 destination").ObjectKind == "space",
+                        args.Label + "的 destination 必须筛选格子");
+                    break;
                 case "extraMovement":
                     args.Target("target", scope.Target);
                     args.Value("points", 1);

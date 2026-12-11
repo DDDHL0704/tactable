@@ -164,6 +164,16 @@ public sealed class MovementEngineTests
         Assert.Contains(engine.Reach(4), entry => entry.Cost == 4 && entry.CanEnd);
     }
 
+    [Fact]
+    public void PlacementChecksTerrainFootprintAndOccupancyWithoutRequiringAPath()
+    {
+        var engine = Engine(["..x", ".~."], [new(0, 0)], figures: [new("友军", "p1", [new(1, 0)])]);
+
+        Assert.True(engine.CanPlaceAt(new(2, 1)));
+        Assert.False(engine.CanPlaceAt(new(1, 0)));
+        Assert.False(engine.CanPlaceAt(new(2, 0)));
+    }
+
     private static MovementEngine Engine(string[] terrain, Cell[] start, MapEdge[]? edges = null,
         Figure[]? figures = null, GeometrySettings? settings = null, int difficultTerrainCost = 2)
     {

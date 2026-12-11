@@ -29,6 +29,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         { """{"type":"cleave","amount":{"ref":"roll.damage"}}""", """{"type":"cleave","amount":{"ref":5}}""" },
         { """{"type":"move","destination":[{"x":0,"y":255}],"points":0}""",
             """{"type":"move","destination":[{"x":0,"y":256}]}""" },
+        { """{"type":"place","target":{"kind":"self"},"destination":{"kind":"playerChoice","objectKind":"space","range":2}}""",
+            """{"type":"place","target":{"kind":"self"},"destination":{"kind":"playerChoice","objectKind":"figure"}}""" },
         { """{"type":"extraMovement","points":2}""", """{"type":"extraMovement","points":0}""" },
         { """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"enemy"}}""",
             """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"range"}}""" },

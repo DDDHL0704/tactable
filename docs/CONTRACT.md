@@ -288,6 +288,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?` |
 | `move` | `target`、`destination`（格子引用、`{x,y}` 或同格式的坐标数组）、`points?` ≥ 0。坐标从 0 起，单轴小于 256 |
+| `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `extraMovement` | `target`、`points` ≥ 1 |
 | `extraAttack` | `attacker`、`target?`、`weapon?` |
 | `extraAction` | `target`、`actionKind?` |
