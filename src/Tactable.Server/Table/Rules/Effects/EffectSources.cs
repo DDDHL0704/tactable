@@ -54,9 +54,8 @@ internal static partial class EffectRuntime
         var participants = attackWindow ? board.Figures.Where(figure => figure.Id == attackerId
             || (targetKind is null or "figure" && figure.Id == targetId)).ToArray() : [];
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
-                trigger.Timing is RuleTiming.CardDraw or RuleTiming.DeployAfter && zone.Kind == "hand"))
-            .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null &&
-                (zone.Kind == "play" || trigger.Timing == RuleTiming.DeployAfter || card.Id == window.CardId))
+                zone.Kind == "hand"))
+            .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
         var definitions = package.Effects ?? [];
 
@@ -134,6 +133,13 @@ internal static partial class EffectRuntime
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
                             var label = def is null ? "场上牌" : ContentName.Display(def.Name, def.NameZh);
                             var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
+                            if (source.SecretAgenda)
+                            {
+                                if (rules.Story is not null && seat == "p1" && zone.Kind == "hand"
+                                    && card.OwnedCardId is not null && card.SecretOwner == seat)
+                                    yield return Entry(card.Id, label, seat, cardId: card.Id, hidden: true);
+                                continue;
+                            }
                             if (source.GroupAttachment == "available")
                             {
                                 if (card.AttachedToGroupId is null && zone.Owner == seat && seat == window.Seat
@@ -167,7 +173,7 @@ internal static partial class EffectRuntime
                                         hidden || !StoryVisibility.CanSeeGroup(board, groupId, Opponent(seat)));
                                 continue;
                             }
-                            if (zone.Kind == "hand" && trigger.Timing != RuleTiming.CardDraw)
+                            if (zone.Kind == "hand" && (trigger.Timing != RuleTiming.CardDraw || card.Id != window.CardId))
                                 continue;
                             var heroId = card.HeroId;
                             if (manual || onDeclaration || effect.Cost?.Type == "surge")

@@ -16,11 +16,13 @@ internal sealed partial class EffectValidation
     private readonly HashSet<string> attackDice;
     private readonly HashSet<string> conditions;
     private readonly Dictionary<string, Storybook> storybooks;
+    private readonly Dictionary<string, CardDef> cards;
 
     private EffectValidation(PackageDef package, HashSet<string> dice, HashSet<string> attackDice)
     {
         this.dice = dice;
         this.attackDice = attackDice;
+        cards = package.Cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
         storybooks = package.Storybooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
         conditions = package.Conditions.Select(condition => condition.Id).ToHashSet(StringComparer.Ordinal);
     }
@@ -80,6 +82,13 @@ internal sealed partial class EffectValidation
             Require(effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null
                 && effect.Fallback is null && OnlyAt(effect.Timing ?? [], RuleTiming.DeployAfter),
                 $"{label}的 available 只用于无费用的部署后触发效果");
+        if (effect.Source.SecretAgenda)
+            Require(effect.Source.Kind == "card" && effect.Source.GroupAttachment is null
+                && effect.Mode == "triggered" && effect.Fallback is null
+                && !(effect.Timing ?? []).Contains(RuleTiming.CampaignSettle)
+                && (effect.Cost is null or { Type: "influence", Marker: null, Actions: null, Strain: null })
+                && cards.TryGetValue(effect.Source.Ref, out var agenda) && agenda.Preparation?.AgendaKind == "secret",
+                $"{label}的 secretAgenda 需要秘密议程、触发模式和可选的影响力费用");
         if (effect.Source.AttackScope is { } attackScope)
         {
             Require(effect.Source.Kind is "unit" or "condition" or "card",
@@ -134,7 +143,9 @@ internal sealed partial class EffectValidation
         var scope = new OperationScope(effect.Target, manual,
             effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
             OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle),
-            effectTimings, effect.Source.GroupAttachment);
+            effectTimings, effect.Source.GroupAttachment,
+            effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var card)
+                && card.Preparation?.AgendaKind is "secret" or "ongoing");
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

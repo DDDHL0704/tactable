@@ -108,12 +108,9 @@ internal sealed partial class RoomService
             {
                 snapshots.Add(new(batchId, recorded.Seq, previous, audience,
                     agenda is { Action: "discard" } ? agenda.Card : null));
-                // 揭示后的公开信息也保留在更早的桌面快照中。
-                if (agenda is { Action: "reveal" })
-                    foreach (var step in snapshots)
-                        CampaignCards.Reveal(step.Board, agenda.Card, placeIfMissing: false);
                 if (snapshots.Count > UndoLimit)
                     snapshots.RemoveAt(0);
+                KeepAgendasPublic(previous, board, snapshots, agenda);
             }
             var result = new TableResult(true, Seq: recorded.Seq);
             recorded = WithReplay(recorded with { UndoSnapshots = snapshots }, requestId, client.PlayerId, result);
@@ -164,7 +161,10 @@ internal sealed partial class RoomService
         var storyActions = RuleLogs(rules);
         var result = new TableResult(true, Seq: room.Seq);
         // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
-        var resumed = room with { Board = board, PendingBatch = batch.Choice is null ? null : batch };
+        var snapshots = room.UndoSnapshots.ToList();
+        KeepAgendasPublic(room.Board, board, snapshots);
+        var resumed = room with { Board = board, PendingBatch = batch.Choice is null ? null : batch,
+            UndoSnapshots = snapshots };
         resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
             batchId: batch.Id, continuing: true);
         room = Save(WithReplay(resumed, requestId, player, result), storyActions: storyActions);
@@ -173,6 +173,27 @@ internal sealed partial class RoomService
             Log(room, seat, "map.switch");
         Broadcast(room);
         return result;
+    }
+
+    private static void KeepAgendasPublic(BoardState previous, BoardState board, List<UndoSnapshot> snapshots,
+        AgendaChange? agenda = null)
+    {
+        var revealed = board.AgendaEffects.Skip(previous.AgendaEffects.Count)
+            .Where(change => change.Action == "reveal").Select(change => change.Card).ToList();
+        if (agenda is { Action: "reveal" })
+            revealed.Add(agenda.Card);
+        if (revealed.Count == 0)
+            return;
+
+        // 只改待保存的快照。写入失败后，内存中原有的秘密牌仍然保密。
+        for (var index = 0; index < snapshots.Count; index++)
+        {
+            var snapshot = snapshots[index];
+            var copy = CopyBoard(snapshot.Board);
+            foreach (var card in revealed)
+                CampaignCards.Reveal(copy, card, placeIfMissing: false);
+            snapshots[index] = snapshot with { Board = copy };
+        }
     }
 
     private static BoardState CopyBoard(BoardState board) =>
@@ -218,7 +239,7 @@ internal sealed partial class RoomService
     private RuleBatchContext CreateRules(RoomState room, BoardState board, string seat, long seq, RuleBatch batch,
         bool preview = false)
     {
-        // 只有计算任务结局才需要读取整份战役存档。
+        // 结局计算和议程效果按需读取最新战役存档。
         var story = board.Story is null ? null : new StoryEngine(room, board, seq, () => campaigns.CampaignForRoom(room));
         return new(room, board, seat, story, ruleHooks, batch, seq, preview);
     }

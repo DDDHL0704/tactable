@@ -197,7 +197,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     private string? Audience => Stories.StoryVisibility.Intersect(
         EffectRuntime.EventAudience(state.Window),
-        Source.Hidden ? StoryVisibility.Only(Seat) : Definition.Visibility switch
+        Source.Hidden && !(Definition.Source.SecretAgenda && state.CostPaid) ? StoryVisibility.Only(Seat) : Definition.Visibility switch
         {
             "owner" => Seat,
             "p1" or "p2" => Definition.Visibility,
@@ -206,7 +206,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
-        if (!PayCost())
+        if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;
         while (state.Steps.Count > 0)
         {

@@ -1,0 +1,68 @@
+using Tactable.Server.Campaigns;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed partial class EffectExecution
+{
+    private bool PlaySecretAgenda()
+    {
+        if (state.CostPaid)
+            return true;
+        if (FindCard(null) is not { Card: { SecretOwner: "p1", OwnedCardId: { } id } }
+            || rules.Story?.ActiveCampaign() is not { Preparation: not null } campaign
+            || campaign.OwnedCards.FirstOrDefault(item => item.Id == id && item.Visibility == "owner") is not { } owned)
+            return false;
+
+        var influence = Definition.Cost?.Amount ?? 0;
+        // 开场期间先执行规则再保存。已写入战役的批次由存档余额直接反映。
+        var current = campaign.Sides.P1.Values.SingleOrDefault(value => value.Resource == "influence")?.Value ?? 0;
+        current -= Board.AgendaEffects.Skip(rules.Room.Board.AgendaEffects.Count).Sum(change => change.Influence);
+        if (current < influence)
+            return false;
+
+        var use = influence == 0 ? "打出" : $"支付 {influence} 点影响力并打出";
+        var prompt = $"是否打出议程「{Source.Label}」？";
+        if (Pick("playAgenda", [new("play", use)], prompt, optional: true) is null)
+            return false;
+
+        RevealAgenda(owned, influence);
+        state.CostPaid = true;
+        state.Selections.Clear();
+        state.SkipOption = null;
+        state.Changed = true;
+        var audience = EffectRuntime.EventAudience(state.Window);
+        if (influence > 0)
+            rules.Log("effect.cost", $"使用议程「{Source.Label}」，支付 {influence} 点影响力，{current} → {current - influence}。", audience);
+        return true;
+    }
+
+    private void RevealAgenda(OwnedCard owned, int influence = 0)
+    {
+        CampaignCards.Reveal(Board, owned, placeIfMissing: false);
+        Board.AgendaEffects.Add(new(owned, "reveal", influence));
+        rules.Log("agenda.reveal", $"公开议程「{Source.Label}」。");
+    }
+
+    private void FinishAgenda()
+    {
+        if (Seat != "p1" || FindCard(null) is not { Card: { SecretOwner: null, OwnedCardId: { } id } }
+            || rules.Story?.ActiveCampaign() is not { Preparation: not null } campaign
+            || campaign.OwnedCards.FirstOrDefault(item => item.Id == id && item.Seat == Seat) is not { } owned)
+            return;
+
+        var action = ArgText("action");
+        if (action == "choose")
+            action = Pick("finishAgenda", [new("discard", "弃置"), new("shuffle", "洗回议程牌堆")],
+                $"如何处理议程「{Source.Label}」？");
+        if (action is null)
+            return;
+
+        CampaignCards.Remove(Board, id);
+        Board.AgendaEffects.Add(new(owned with { Visibility = "all" }, action));
+        rules.Log("agenda.finish", action == "shuffle"
+            ? $"将议程「{Source.Label}」洗回议程牌堆。"
+            : $"弃置议程「{Source.Label}」。", Audience);
+        state.Changed = true;
+    }
+}

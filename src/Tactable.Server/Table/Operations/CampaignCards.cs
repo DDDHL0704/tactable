@@ -4,6 +4,8 @@ using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
+internal sealed record AgendaEffectChange(OwnedCard Card, string Action, int Influence = 0);
+
 internal sealed record AgendaChange(Guid Player, OwnedCard Card, string Action, int? Version);
 
 internal static class CampaignCards
