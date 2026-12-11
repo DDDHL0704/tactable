@@ -118,8 +118,8 @@ export function StoryLayer({
     return () => {
       live = false;
     };
-    // 结果、结算状态、预填内容变了才重读。
-  }, [result?.id, settled, view.campaignId, view.roomId, previewKey]);
+    // 结果、结算状态、预填内容或存档版本（#293：议程在桌面上扣了影响力）变了才重读。
+  }, [result?.id, settled, view.campaignId, view.roomId, previewKey, view.campaignVersion]);
 
   // 结局页上的奖励待选（campaign.reward：发给哪位英雄、现在领还是延后）。轮到自己选给选项，否则写在等谁。
   const choice = view.action?.choice ?? null;

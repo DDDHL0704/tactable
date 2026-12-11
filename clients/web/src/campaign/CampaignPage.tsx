@@ -8,6 +8,7 @@ import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
 import { sideName, type MissionLoadout } from "./story";
+import { onCampaignVersion } from "./versionPing";
 
 const SEATS: Seat[] = ["p1", "p2"];
 /** 两个人各开一页，对方开任务、结算、改资料都要自己冒出来；存档很小，几秒读一次就够。 */
@@ -110,11 +111,16 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     const wake = () => void tick();
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("focus", wake);
+    // 别的标签页里的任务桌面报了更新的存档版本（#293），马上重读，不等轮询。
+    const unsubscribe = onCampaignVersion((ping) => {
+      if (ping.campaignId === campaignId && ping.version > (now.current.campaign?.version ?? -1)) void tick();
+    });
     return () => {
       live = false;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("focus", wake);
+      unsubscribe();
     };
   }, [campaignId]);
 
