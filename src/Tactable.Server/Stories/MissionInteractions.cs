@@ -8,6 +8,12 @@ internal static class MissionInteractions
     private static StoryInteraction[] Rules(RoomState room, BoardState board) => board.Story is null ? []
         : room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.Interactions ?? [];
 
+    public static bool HasMovementCosts(RoomState room, BoardState board) =>
+        Rules(room, board).Any(rule => rule.MovementPointCost is not null);
+
+    public static bool HasFreeInteractions(RoomState room, BoardState board) =>
+        Rules(room, board).Any(rule => rule.MovementPointCost == 0);
+
     public static IEnumerable<StoryInteraction> For(RoomState room, BoardState board, string kind, string? reference,
         string? tokenId = null) => Rules(room, board).Where(rule => rule.Target.Kind == kind
             && (rule.Target.DefId is { } defId

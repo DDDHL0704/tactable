@@ -241,7 +241,7 @@ internal static class StoryValidation
                     { Kind: "figure", DefId: null } target => ValidGroup(target.Ref, null),
                     _ => false
                 };
-                Require(validTarget && ValidInteractionFigure(item.Actor)
+                Require(validTarget && item.MovementPointCost is null or >= 0 && ValidInteractionFigure(item.Actor)
                     && (item.Actors is null || item.Actor is null && item.Actors.Length > 0
                         && item.Actors.All(actor => actor is not null && ValidInteractionFigure(actor)))
                     && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
