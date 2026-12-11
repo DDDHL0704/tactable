@@ -73,6 +73,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackFrom":"defeat.figure","attack":{"type":"ranged","dice":["aim"]}}""" },
         { "mission.start", """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task"}}""",
             """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task","amount":2}}""" },
+        { "mission.start", """{"type":"modifyThreatLevel","delta":2,"duration":{"type":"round"}}""",
+            """{"type":"modifyThreatLevel","delta":2,"duration":{"type":"activation"}}""" },
         { "figure.beforeDefeat", """{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":1}]}""",
             """{"type":"replaceDefeat","operations":[{"type":"replaceDefeat","operations":[{"type":"damage","amount":1}]}]}""" },
         { "attack.resolve", """{"type":"forEachTarget","target":{"kind":"adjacent","anchor":"attack.target"},"limit":8,"operations":[{"type":"damage","amount":1}]}""",

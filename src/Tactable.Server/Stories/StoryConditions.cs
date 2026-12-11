@@ -1,6 +1,7 @@
 using Tactable.Geometry;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
 
@@ -20,8 +21,8 @@ internal sealed partial class StoryEngine
         "door" => MatchDoor(condition, includeSignals),
         "token" => MatchToken(condition, includeSignals),
         "figure" => MatchFigures(condition, includeSignals),
-        "tracker" => board.Trackers.Find(item => item.Id == condition.Id) is { } tracker
-            && Compare(tracker.Value, condition.Op, condition.Number),
+        "tracker" => board.Trackers.Any(item => item.Id == condition.Id)
+            && Compare(EffectRuntime.TrackerValue(board, condition.Id!), condition.Op, condition.Number),
         "objectDamage" => MatchObjectDamage(condition),
         "event" => condition.Timing == "now" ? includeSignals && TriggeredThisBatch(condition.EventId!)
             : state.LastTriggered.TryGetValue(condition.EventId!, out var round) && (condition.Timing != "thisRound" || round == board.Round),

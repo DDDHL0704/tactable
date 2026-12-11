@@ -4,6 +4,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 using Tactable.Server.Storage;
 
 namespace Tactable.Server.Campaigns;
@@ -118,7 +119,7 @@ internal static class CampaignRewards
             var multiplier = reward.Unit switch
             {
                 "perHero" => heroes.Length,
-                "perTrackerStep" => Math.Max(0, tracker?.Value ?? 0) / reward.Step!.Value,
+                "perTrackerStep" => Math.Max(0, tracker is null ? 0 : EffectRuntime.TrackerValue(board, tracker.Id)) / reward.Step!.Value,
                 _ => 1
             };
             var amount = checked((reward.Amount ?? 0) * multiplier);

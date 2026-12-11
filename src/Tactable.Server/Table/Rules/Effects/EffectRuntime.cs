@@ -57,6 +57,7 @@ internal sealed record RecordedActivation(int Round, string ActivationId, string
 }
 internal sealed record EffectMark(string EffectId, string Key, string Scope, string Period);
 internal sealed record EffectStat(string FigureId, string Stat, int Delta, string Scope, string Period);
+internal sealed record EffectTrackerModifier(string TrackerId, int Delta, string Scope, string Period);
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
 internal sealed record EffectChoiceMemory(string EffectId, string Seat, string Key, string Value,
     string Timing, int Round, string? ActivationId, string? AttackId, bool PersistForTask = false);
@@ -73,6 +74,7 @@ internal sealed record EffectRoomState
     public List<EffectChoiceMemory> Choices { get; init; } = [];
     public Dictionary<string, FigureActivationLimits> ActivationLimits { get; init; } = [];
     public List<EffectStat> Stats { get; init; } = [];
+    public List<EffectTrackerModifier> TrackerModifiers { get; init; } = [];
     public List<TimedEffectCondition> TimedConditions { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];
     public EffectRoute? Route { get; set; }

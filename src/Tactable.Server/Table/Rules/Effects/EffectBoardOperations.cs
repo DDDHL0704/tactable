@@ -8,6 +8,16 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private void ModifyThreatLevel()
+    {
+        var duration = Read<DurationSpec>("duration")!;
+        var delta = Number("delta", int.MinValue);
+        if (!Board.Trackers.Any(tracker => tracker.Id == "threat-level"))
+            throw new OperationError("当前房间没有威胁等级计数器");
+        Board.Effects.TrackerModifiers.Add(new("threat-level", delta, duration.Type, Period(duration.Type)));
+        state.Changed = true;
+    }
+
     private void ModifyStat()
     {
         if (Target() is not { Figure: { } figure })
@@ -307,6 +317,11 @@ internal sealed partial class EffectExecution
 
 internal static partial class EffectRuntime
 {
+    internal static int TrackerValue(BoardState board, string id) =>
+        (int)Math.Clamp((long)(board.Trackers.Find(tracker => tracker.Id == id)?.Value ?? 0)
+            + board.Effects.TrackerModifiers.Where(item => item.TrackerId == id).Sum(item => (long)item.Delta),
+            int.MinValue, int.MaxValue);
+
     internal static string? Period(BoardState board, string scope, string? attackId = null) => scope switch
     {
         "attack" => attackId ?? board.Attack?.Id,
@@ -358,6 +373,7 @@ internal static partial class EffectRuntime
             foreach (var id in expired.Where(stat => stat.Stat == "health").Select(stat => stat.FigureId).Distinct())
                 RefreshHealth(room, board, id);
         }
+        board.Effects.TrackerModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         ExpireConditions(board);
         board.Effects.Choices.RemoveAll(choice => !choice.PersistForTask
             && (choice.Round != board.Round || choice.ActivationId != board.Activation?.Id));

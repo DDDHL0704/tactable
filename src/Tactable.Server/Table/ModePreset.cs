@@ -1,4 +1,5 @@
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -48,7 +49,7 @@ internal static class ModePreset
 
     public static string StartStatus(RoomState room, BoardState board)
     {
-        var level = board.Trackers.Single(tracker => tracker.Id == ThreatLevel).Value;
+        var level = EffectRuntime.TrackerValue(board, ThreatLevel);
         var index = board.Trackers.FindIndex(tracker => tracker.Id == Threat);
         var threat = board.Trackers[index];
         var updated = SetTracker(room, board, index, (long)threat.Value + level);
