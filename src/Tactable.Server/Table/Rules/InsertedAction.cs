@@ -8,7 +8,7 @@ using Tactable.Server.Table.Rules.Effects;
 namespace Tactable.Server.Table.Rules;
 
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
-    AttackDef? Attack = null, SurgeDef[]? Surges = null)
+    AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -49,7 +49,16 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         }, Database.Json);
         if (kind == "attack")
         {
+            var inputData = new Dictionary<string, object?> { ["attackerFigureId"] = figure.Id };
+            if (order.Target is { } target)
+                inputData["target"] = target;
+            var input = new OperationInput(JsonSerializer.SerializeToElement(inputData, Database.Json));
+            var action = order.CountsAsAction
+                ? ActionEngine.BeginAction(rules, "attack.declare", input, payOnSelection: false)
+                : null;
             BoardActions.DeclareInsertedAttack(rules, figure, order.Target, order.Attack, order.Surges);
+            if (order.CountsAsAction)
+                ActionEngine.CompleteAction(rules, "attack.declare", input, action);
             rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);
             return;
         }
