@@ -36,7 +36,8 @@ internal static partial class PackageValidation
 
     internal static bool ValidSurges(SurgeDef[] surges, HashSet<string> conditions) =>
         surges.All(surge => surge is
-            { Accuracy: >= 0, RecoverDamage: >= 0, RecoverStrain: >= 0, Blast: >= 0, Cleave: >= 0 }
+            { Accuracy: >= 0, RecoverDamage: >= 0, RecoverStrain: >= 0, Blast: >= 0, Cleave: >= 0,
+                MaxUses: >= 1 }
             && (surge.Condition is null || conditions.Contains(surge.Condition))
             && (!surge.ConditionOnAttacker || surge.Condition is not null));
 

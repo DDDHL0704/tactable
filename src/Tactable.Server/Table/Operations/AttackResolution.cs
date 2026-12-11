@@ -180,7 +180,8 @@ internal sealed partial class BoardActions
         window.Values!.Add("attack.surgeCost", JsonSerializer.SerializeToElement(definition.Cost));
         window.Values.Add("attack.cleaveCandidates", JsonSerializer.SerializeToElement(CleaveCandidates()
             .Where(item => item.Target.Kind == "figure").Select(item => item.Target.Id).ToArray()));
-        EffectRuntime.Enqueue(rules, RuleTiming.AttackSurgeSpend, $"{CurrentAttack.Id}:surge:{option}", window);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackSurgeSpend,
+            $"{CurrentAttack.Id}:surge:{CurrentAttack.Purchases.Length}:{option}", window);
     }
 
     private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules)
@@ -264,7 +265,8 @@ internal sealed partial class BoardActions
             new(definition.Damage, definition.Pierce, definition.Accuracy,
                 definition.Condition is { } condition && (figureTarget || definition.ConditionOnAttacker)
                     ? new(condition, definition.ConditionOnAttacker ? AttackConditionTarget.Attacker : AttackConditionTarget.Defender) : null,
-                definition.RecoverDamage, definition.RecoverStrain, definition.Blast, definition.Cleave)))
+                definition.RecoverDamage, definition.RecoverStrain, definition.Blast, definition.Cleave),
+            checked(definition.MaxUses + CurrentAttack.SurgeUseBonus)))
             .Where(ability => ability.Effects != new SurgeEffects()
                 || CurrentAttack.ContentSurges?.ContainsKey(ability.Id) == true).ToArray();
 
@@ -275,7 +277,8 @@ internal sealed partial class BoardActions
         var measure = roll.Measure!;
         var result = AttackResolver.Resolve(roll.Dice.Where(die => die.Pool == "attack").Select(Face).ToArray(),
             roll.Dice.Where(die => die.Pool == "defense").Select(Face).ToArray(),
-            new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade, modifiers.Pierce),
+            new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade,
+                modifiers.Pierce, modifiers.Dodge),
             abilities, purchases, measure.Distance!.Value, measure.Ranged, closedSurges: closedSurges ?? CurrentAttack.ClosedSurges);
         if (result.Rejection is { } rejection)
             throw new OperationError(rejection.Reason);
@@ -340,7 +343,8 @@ internal sealed partial class BoardActions
             Modifiers = modifiers with { SurgeSpent = surges.Spent },
             Tally = new(checked(attack.Sum(face => face.Damage) + modifiers.Damage + effects.Sum(effect => effect.Damage)),
                 resolution.Surges.Total, outcome.Accuracy, checked(defense.Sum(face => face.Block) + modifiers.Block),
-                checked(defense.Sum(face => face.Evade) + modifiers.Evade), defense.Sum(face => face.Dodge),
+                checked(defense.Sum(face => face.Evade) + modifiers.Evade),
+                Math.Max(0, checked(defense.Sum(face => face.Dodge) + modifiers.Dodge)),
                 resolution.Surges.Remaining, outcome.Damage, outcome.Hit)
         };
     }
