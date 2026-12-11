@@ -71,6 +71,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"deploy","groupRef":"guard","regionId":1}""" },
         { "interact.after", """{"type":"returnGroup","groupRef":"guard"}""",
             """{"type":"returnGroup","groupRef":""}""" },
+        { "effect.activate", """{"type":"resolveAbility","effectId":"practice-linked","times":2,"range":1}""",
+            """{"type":"resolveAbility","effectId":"missing"}""" },
         { "round.end", """{"type":"extraActivation","action":"transfer","from":{"kind":"self"},"target":{"kind":"ally"}}""",
             """{"type":"extraActivation","action":"transfer","target":{"kind":"ally"}}""" },
         { "campaign.settle", """{"type":"missionRoute","storybookId":"depot","next":"choose","forced":["reinforce"]}""",
@@ -92,6 +94,13 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         if (timing == "figure.beforeDefeat")
             valid["mode"] = "replacement";
         package["effects"] = new JsonArray(valid);
+        if (legal.Contains("resolveAbility", StringComparison.Ordinal))
+        {
+            var linked = Effect("card", "p1-card-01", """{"type":"damage","amount":1}""");
+            linked["id"] = "practice-linked";
+            linked["timing"] = new JsonArray("effect.activate");
+            package["effects"]!.AsArray().Add(linked);
+        }
         using var success = await StoryDataTests.Import(http, package);
         Assert.True(success.IsSuccessStatusCode, await success.Content.ReadAsStringAsync());
 

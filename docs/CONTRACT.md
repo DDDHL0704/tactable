@@ -247,6 +247,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 **目标和条件**
 
 - `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags`，`region` 目标要填区域编号 `selector`。
+- `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
 - `hasTargets` 用 `target` 检查是否至少有一个符合筛选的对象。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。用 `compare` 将它与 `source.figure` 比较，可以限定只在来源棋子自己的激活时触发。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
@@ -293,6 +294,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt` |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
+| `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围） |
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、正整数 `limit` |
 | `exhaust`、`discard` | `card`（卡牌引用）。弃置时可加 `destination` 牌堆引用 |
 | `draw` | `deck`、`count` ≥ 1、`visibility` |

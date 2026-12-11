@@ -36,6 +36,43 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task AbilityReferenceRepeatsForFreeWithAnOverriddenTargetRange()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var calledAbility = Effect("called-ability", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"modifyStat","stat":"speed","delta":1,"duration":{"type":"round"}}""") with
+        {
+            Mode = "activated",
+            Cost = new("vp-p1", 1),
+            Target = new("range")
+            {
+                Anchor = "source.figure", Range = 3, Relation = "ally", ObjectKind = "figure", IncludeSelf = false
+            }
+        };
+        var parent = Effect("caller", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"resolveAbility","effectId":"called-ability","times":2,"range":1}""");
+        var room = TestRoom(package with { Effects = [parent, calledAbility] });
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1),
+            NoticeFigure("near", "near-group", "p1", Unit, 2, 1),
+            NoticeFigure("far", "far-group", "p1", Unit, 4, 1)
+        ]);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("ability-reference"));
+        var trigger = new RuleTrigger(RuleTiming.ActivationStart, "activation", null, "p1");
+        var source = new ActiveEffect(parent.Id, RuleHookScope.Mission, 0, parent, "演习效果", "p1", "actor");
+        var state = new EffectContinuation(source, trigger, new("p1", FigureId: "actor", Values: []));
+        state.Steps.Add(new(parent.Operations[0], null));
+
+        new EffectExecution(rules, state).Continue();
+
+        Assert.Equal(2, room.Board.Effects.Stats.Count(stat => stat.FigureId == "near"));
+        Assert.DoesNotContain(room.Board.Effects.Stats, stat => stat.FigureId == "far");
+        Assert.Equal(0, room.Board.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+    }
+
+    [Fact]
     public async Task ActionHistoryConditionsMatchFigureGroupAndSeatScopes()
     {
         await using var app = new TactableApp();

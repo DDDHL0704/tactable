@@ -5,7 +5,8 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
-internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget);
+internal sealed record EffectStep(EffectOp Operation, string? DefaultTarget, TargetSpec? TargetOverride = null,
+    int AbilityDepth = 0);
 internal sealed record EffectContinuation(ActiveEffect Source, RuleTrigger Trigger, EffectWindow Window)
 {
     public List<EffectStep> Steps { get; init; } = [];
@@ -327,5 +328,6 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     }
 
     private void Insert(IEnumerable<EffectOp> operations, string? target = null) =>
-        state.Steps.InsertRange(1, operations.Select(operation => new EffectStep(operation, target ?? Step.DefaultTarget)).ToArray());
+        state.Steps.InsertRange(1, operations.Select(operation => new EffectStep(operation,
+            target ?? Step.DefaultTarget, Step.TargetOverride, Step.AbilityDepth)).ToArray());
 }
