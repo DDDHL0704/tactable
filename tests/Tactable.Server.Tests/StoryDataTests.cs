@@ -11,6 +11,22 @@ namespace Tactable.Server.Tests;
 public sealed class StoryDataTests
 {
     [Fact]
+    public async Task ImportAcceptsPackageJsonAroundFourMiBAndRejectsOverEightMiB()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+
+        var package = await StoryPackage(http);
+        package["padding"] = new string('x', 4 * 1024 * 1024);
+        using var accepted = await Import(http, package);
+        accepted.EnsureSuccessStatusCode();
+
+        package["padding"] = new string('x', 8 * 1024 * 1024);
+        using var rejected = await Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+    }
+
+    [Fact]
     public async Task ZipRoundTripsScriptAndPublicEditPreservesIt()
     {
         await using var app = new TactableApp();
