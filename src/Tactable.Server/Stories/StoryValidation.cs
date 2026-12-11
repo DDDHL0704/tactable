@@ -333,7 +333,11 @@ internal static class StoryValidation
             Require((stage.Regions ?? []).All(region => (ValidCells(stage.Map, region.Cells)
                     || region.Cells is { Length: 0 } && region.TokenDefId is not null)
                 && (region.Deployment is null || IsSeat(region.Deployment.Seat))
-                && (region.TokenDefId is null || region.Deployment is not null && tokenDefs.Contains(region.TokenDefId))),
+                && (region.TokenDefId is null || region.Deployment is not null && tokenDefs.Contains(region.TokenDefId))
+                && (region.DeploymentUnitDefIds is null || region.TokenDefId is null
+                    && region.DeploymentUnitDefIds is { Length: > 0 } unitIds
+                    && unitIds.All(id => id is not null && units.ContainsKey(id))
+                    && unitIds.Distinct().Count() == unitIds.Length)),
                 $"场景 {scenario.Id} 的地图阶段 {stage.Id} 区域坐标或座位无效");
         }
 

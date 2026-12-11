@@ -144,11 +144,12 @@ internal sealed partial class StoryEngine
         var occupied = board.Figures.Where(figure => figure.GroupId != group.Id && IsDeployed(figure))
             .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
         var placements = new List<FigureView>();
+        var deploymentArea = StoryDeploymentCells.AllowedCells(CurrentStage, group.UnitDefId);
         foreach (var figure in figures)
         {
             var cell = cells.FirstOrDefault(cell => Footprint(figure, cell[0], cell[1]).All(point =>
                 PackageValidation.IsPlayableCell(board.Map, point.X, point.Y)
-                && !occupied.Contains(point)));
+                && !occupied.Contains(point) && deploymentArea?.Contains(new(point.X, point.Y)) != false));
             if (cell is null)
             {
                 var note = $"部署组 {group.Label} 无法完整放入{destination}，请手动摆放";

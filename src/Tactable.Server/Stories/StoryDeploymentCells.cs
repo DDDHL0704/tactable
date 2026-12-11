@@ -6,6 +6,18 @@ namespace Tactable.Server.Stories;
 
 internal static class StoryDeploymentCells
 {
+    public static StoryMapStage? CurrentStage(RoomState room, BoardState board) => board.Story is { } story
+        ? room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.FindMapStage(story.MapStageId, board.Map)
+        : null;
+
+    public static HashSet<Cell>? AllowedCells(StoryMapStage? stage, string unitDefId)
+    {
+        var areas = stage?.Regions?.Where(region => region.DeploymentUnitDefIds?.Contains(unitDefId) == true).ToArray();
+        return areas is { Length: > 0 }
+            ? areas.SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToHashSet()
+            : null;
+    }
+
     public static StoryRegion[] ResolveRegions(StoryMapStage? stage, BoardState board)
     {
         return (stage?.Regions ?? []).Select(region => region.TokenDefId is { } defId && board.Story is { } story

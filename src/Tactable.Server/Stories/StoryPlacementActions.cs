@@ -123,7 +123,7 @@ internal sealed partial class StoryEngine
             var points = PlacementArea(new(placement.Seat) { ActiveDeployment = true })!
                 .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
                 .Where(cell => StoryPlacement.Candidates(room, board, placement, area, [cell], figures[0],
-                    distanceToFootprint: true).Length > 0).ToArray();
+                    deploy: true).Length > 0).ToArray();
             if (points.Length == 0)
                 return new(action.Type, "当前没有可用的启用部署点", placement.Seat);
             if (points.Length > 1)
@@ -144,7 +144,7 @@ internal sealed partial class StoryEngine
         {
             var figure = figures.ElementAtOrDefault(selected.Length);
             var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken,
-                distanceToFootprint: action.Type == "deploy");
+                deploy: action.Type == "deploy");
             if (candidates.Length == 0)
                 return new(action.Type, "当前没有合法放置格", placement.Seat);
             if (candidates.Length > 1)

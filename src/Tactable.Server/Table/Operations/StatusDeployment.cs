@@ -128,7 +128,7 @@ internal sealed partial class BoardActions
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
         var story = board.Story;
         var stageId = story?.MapStageId ?? StoryMapStage.Initial;
-        var stage = story is null ? null : scenario.Script?.FindMapStage(stageId, board.Map);
+        var stage = StoryDeploymentCells.CurrentStage(room, board);
         var regions = StoryDeploymentCells.ResolveRegions(stage, board)
             .Where(region => region.Deployment?.Seat == "p1").ToArray();
         var region = regions.FirstOrDefault(region => story?.ActiveRegions.Contains(region.Id) == true
@@ -158,6 +158,7 @@ internal sealed partial class BoardActions
     {
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
             .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
+        var deploymentArea = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), placing[0].UnitDefId);
         using var candidates = cells.GetEnumerator();
         foreach (var figure in placing)
         {
@@ -165,7 +166,7 @@ internal sealed partial class BoardActions
             while (candidates.MoveNext())
             {
                 var cell = candidates.Current;
-                if (CanPlace(figure, cell, occupied, automatic))
+                if (CanPlace(figure, cell, occupied, deploymentArea, automatic))
                 {
                     selected = cell;
                     break;
@@ -179,7 +180,7 @@ internal sealed partial class BoardActions
             if (regionCells is not null)
             {
                 // 手选可在同距离的合法格之间挑选。已放下的同组棋子也占位。
-                var nearestDistance = regionCells.Where(item => CanPlace(figure, item.Cell, occupied, automatic: false))
+                var nearestDistance = regionCells.Where(item => CanPlace(figure, item.Cell, occupied, deploymentArea, automatic: false))
                     .Select(item => (int?)item.Distance).FirstOrDefault();
                 if (!regionCells.Any(item => item.Cell == target && item.Distance == nearestDistance))
                     throw new OperationError("指定的部署格必须在剧本部署区最近的可用格内");
@@ -198,10 +199,10 @@ internal sealed partial class BoardActions
         };
     }
 
-    private bool CanPlace(FigureView figure, Cell cell, HashSet<Cell> occupied, bool automatic) =>
+    private bool CanPlace(FigureView figure, Cell cell, HashSet<Cell> occupied, HashSet<Cell>? deploymentArea, bool automatic) =>
         PackageValidation.InMap(board.Map, cell.X, cell.Y)
         && figure.W <= board.Map.Width - cell.X && figure.H <= board.Map.Height - cell.Y
-        && Footprint(figure, cell).All(point => !occupied.Contains(point)
+        && Footprint(figure, cell).All(point => !occupied.Contains(point) && deploymentArea?.Contains(point) != false
             && (automatic ? board.Map.Terrain[point.Y][point.X] is '.' or '~'
                 : PackageValidation.IsPlayableCell(board.Map, point.X, point.Y)));
 

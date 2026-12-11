@@ -976,6 +976,8 @@ type StoryResultDef = {
 
 剧本部署窗口允许指挥官方分次为备战区的合法组选择部署区或逐枚指定落点，沿用 `status.deploy` 的落点、费用和威胁校验。可用 `group.create` 或 `plan.apply` 准备本方开放组。窗口期间暂停激活和换轮。开场窗口关闭后才触发首轮开始。轮末窗口关闭后才进入下一轮。关闭即恢复当前阶段的常规操作权限。窗口随房间保存，每次部署及关闭分别可撤销。
 
+剧本的静态区域可用 `deploymentUnitDefIds` 填有效单位定义 ID。同一地图阶段中，名单里的单位只可部署或增援到列出它的区域，完整底座都须在这些区域的并集内。区域无需写 `deployment`，启用状态只控制它能否充当部署点。剧本部署、状态阶段部署和从备战区直接摆上地图都执行此限制。地图上正常移动和带理由的手动修正不受限制。
+
 `placement` 可填 `{seat, regionId?, activeDeployment?, origin?, within?, minDistance?, nearest?, visibleFromSeat?, allowOccupied?}`。服务器在当前地图找合法格。格子须可站立且无其他棋子占用，多格棋子底座还须能跨过内部边。区域筛锚格。`activeDeployment: true` 只从该座位当前启用的部署区选锚格，可与 `regionId` 一起使用。省略区域和部署区限制时，在当前整张地图查找。标记物可和别的标记物共格。标记物使用 `allowOccupied: true` 时也可放在棋子占格。仅 `token.move` 的 `placement` 可填 `ignoreTerrain: true`。计距和落点均忽略格子地形、标记物地形和阻挡地形边。墙、关闭的门和地图空白仍阻挡计距。要允许留在原地，可把移动的标记物填为 `origin`，使 `minDistance` 为 0，并用 `allowOccupied: true`。
 
 距离用数格规则。填写 `origin` 时须填写非负整数 `within` 或启用 `nearest: true`。两项可一起使用。`minDistance` 和 `within` 一起填，默认 0，可填 1 来排除起点。`nearest: true` 只保留到最近起点距离最小的合法格。多枚棋子每次选格都重新计算。起点可以是 `{kind: "cell", cell: [x,y]}`、`{kind: "token", ref}`、`{kind: "openedDoor", ref?}` 或 `{kind: "defeatedGroup", ref}`。标记物须摆在桌面上并对选择方可见。开门起点取本批次刚打开的门两侧。击败组起点取本批次击败前的占格。`visibleFromSeat` 要求该座位至少一枚选择方可见的棋子对目标格有视线。
