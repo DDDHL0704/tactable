@@ -881,7 +881,19 @@ internal sealed partial class BoardActions
         var dice = (RollDie[])roll.Dice.Clone();
         var draw = dice.Length + dice.Count(candidate => candidate.Rerolled);
         dice[index] = CastAttackDie(die.DieId, die.Pool, Convert.FromHexString(state.Seed), draw) with { Rerolled = true };
-        board.Rolls[rollIndex] = roll with { Dice = dice };
+        var test = roll.Test!;
+        var result = EvaluateInteractionCheck(state.Candidate, dice, state.PriorRetained, test.AutomaticSuccesses);
+        board.Rolls[rollIndex] = roll with
+        {
+            Dice = dice,
+            Test = test with
+            {
+                Rolled = result.RolledSuccesses,
+                Total = result.TotalSuccesses,
+                Retained = result.RetainedSuccesses,
+                Passed = result.Passed
+            }
+        };
         InteractionBatch.Log(CheckRerollDieChoice,
             $"重掷检定的第 {index + 1} 颗骰", seat);
         AskInteractionDieReroll(state);
@@ -922,7 +934,7 @@ internal sealed partial class BoardActions
             ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";
         var adjustment = check.Penalty > 0 ? $"，本次扣 {check.Penalty} 点" : "";
         var successes = automatic is { } count ? $"自动取得 {count} 点" : $"掷出 {result.RolledSuccesses} 点";
-        context.Log("interact.test", $"{figure.Label} 检定「{check.Attribute}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat);
+        context.Log("interact.test", $"{figure.Label} 检定「{AttributeNames.Display(check.Attribute)}」{successes}{adjustment}，累计 {result.TotalSuccesses}/{check.RequiredSuccesses}，{outcome}", seat);
     }
 
     private void ResumeInteractionCheck(InteractionReroll state)

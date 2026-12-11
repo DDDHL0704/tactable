@@ -445,6 +445,62 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void InteractionTestUpdatesItsResultAfterEachReroll()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null,
+                new(["tech"], 2) { StrainReroll = 1 }));
+        var unit = room.Package.Units[0] with
+        {
+            Attributes = new() { ["tech"] = Enumerable.Repeat("test-die", 12).ToArray() }
+        };
+        var die = room.Package.Dice[0] with
+        {
+            Faces = Enumerable.Range(0, 6)
+                .Select(surge => new DieFace(0, surge, 0, 0, 0, 0, null)).ToArray()
+        };
+        room = room with { Package = room.Package with { Units = [unit], Dice = [die] } };
+        var board = room.Board;
+        board.Story!.HeroGroups.Add(board.Figures[0].GroupId);
+        var request = new
+        {
+            figureId = board.Figures[0].Id,
+            target = new { kind = "token", id = board.Tokens[0].Id }
+        };
+        var batch = new RuleBatch("检定重掷");
+        Apply(room, "interact", request, batch);
+        var initial = Assert.Single(board.Rolls);
+        var initialRolled = initial.Test!.Rolled;
+
+        Context(room, batch).Resolve("pay");
+        RuleBatchContext? finished = null;
+        var changed = false;
+        for (var index = 0; index < initial.Dice.Length; index++)
+        {
+            var reroll = Context(room, batch);
+            reroll.Resolve(index.ToString());
+            var roll = Assert.Single(board.Rolls);
+            var current = roll.Test!;
+            var expectedRolled = roll.Dice.Sum(item => die.Faces[item.Face].Surge);
+            Assert.False(roll.Applied);
+            Assert.Equal(expectedRolled, current.Rolled);
+            Assert.Equal(expectedRolled, current.Total);
+            Assert.Equal(expectedRolled >= current.Required, current.Passed);
+            if (current.Rolled != initialRolled)
+            {
+                changed = true;
+                finished = Context(room, batch);
+                finished.Resolve("finish");
+                break;
+            }
+        }
+
+        Assert.True(changed);
+        Assert.NotNull(finished);
+        Assert.Contains(finished!.Logs, log => log.Text.Contains("检定「技术」"));
+    }
+
+    [Fact]
     public void CombinedCheckCannotUseTokenSpecificChecks()
     {
         var room = WithMissionRules(NewRoom(surge: 1),
