@@ -236,7 +236,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 **第二批时点**
 
-- `attack.targetCheck` 用于列出和校验自动攻击候选。来源是攻击者自身的单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个无参数的 `blockAttackTarget`。条件成立时排除该候选。可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.seat` 和 `attack.weaponType`。棋子距离取双方占格间的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循该限制。手动掷骰由玩家判断目标。
+- `attack.targetCheck` 用于列出和校验自动攻击候选。来源可为攻击者自身的单位或状态，也可为附属卡牌，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个无参数的目标规则。`blockAttackTarget` 在条件成立时排除候选。`attackTargetAdjacentToVisibleSpace` 仅对远程攻击增加棋子目标：攻击者可指定一个与其视线内空格相邻的敌方棋子，不要求该棋子本身在射程或视线内。两种规则都可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.seat` 和 `attack.weaponType`。棋子距离取双方占格间的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循这些规则。手动掷骰由玩家判断目标。
 - `attack.beforeDeclare` 在确认攻击声明前。 `attack.dicePool` 在掷攻击和防御骰前。 `attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
 - `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
@@ -285,7 +285,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
-| `blockAttackTarget` | 无参数。单位或状态的被动目标限制 |
+| `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
+| `attackTargetAdjacentToVisibleSpace` | 无参数。`attack.targetCheck` 被动规则，使远程攻击可指定与攻击者视线内空格相邻的敌方棋子 |
 | `rerollDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `replaceDie` | `pool`、`from`（骰子选择器）、`to`（骰子编号或非空编号数组） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
