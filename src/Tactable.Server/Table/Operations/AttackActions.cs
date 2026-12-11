@@ -34,6 +34,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public SurgeDef[] Surges { get; init; } = [];
     public int SurgeUseBonus { get; init; }
     public string[] Purchases { get; init; } = [];
+    public Dictionary<string, int> PowerMarkerPayments { get; init; } = [];
     public RollModifiers? EffectModifiers { get; init; }
     public Dictionary<string, int> RollConversions { get; init; } = [];
     public Dictionary<string, string>? ContentSurges { get; init; }
@@ -52,6 +53,7 @@ internal sealed partial class BoardActions
 
     private const string WeaponChoice = "attack.weapon";
     private const string PrepareAttackAfterDefeat = "attack.pipeline.prepareAfterDefeat";
+    private const string PowerMarkerContinuation = "attack.pipeline.afterPowerMarker";
     private const string RollAttackAfterDefeat = "attack.pipeline.rollAfterDefeat";
     internal const string RevalidateAttackContinuation = "attack.pipeline.revalidateAfterInterrupt";
     private const string AttackTargetChoice = "attack.target";
@@ -72,6 +74,8 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareDeclaredAttack(rules));
         hooks.RegisterContinuation(PrepareAttackAfterDefeat,
             (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareDeclaredAttack(rules));
+        hooks.RegisterContinuation(PowerMarkerContinuation,
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterPowerMarker(rules, trigger));
         hooks.RegisterContinuation(RollAttackAfterDefeat,
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.RegisterContinuation(RevalidateAttackContinuation,
@@ -262,13 +266,16 @@ internal sealed partial class BoardActions
         var state = CurrentAttack;
         var position = state.Position!;
         var attacker = board.Figures.Find(figure => figure.Id == state.AttackerId);
-        return new(seat, state.AttackerId, AttackId: state.Id, Values: EffectRuntime.Fields(
+        var values = EffectRuntime.Fields(
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
             ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type),
             ("attack.unarmed", state.AttackOverride?.Unarmed == true),
             ("attack.weaponCardId", state.Weapon?.CardId),
-            ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId)));
+            ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId));
+        foreach (var payment in state.PowerMarkerPayments)
+            values[$"attack.powerMarker.{payment.Key}"] = JsonSerializer.SerializeToElement(payment.Value);
+        return new(seat, state.AttackerId, AttackId: state.Id, Values: values);
     }
 
     private void PrepareDeclaredAttack(RuleBatchContext rules)

@@ -216,6 +216,49 @@ public sealed class InstanceMarkerTests
         Assert.Equal(spendDefense ? 1 : 0, roll.Modifiers.Block);
     }
 
+    [Fact]
+    public async Task PowerMarkerPaymentRunsItsWindowAndExposesCumulativeValues()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+            Effect("grant", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+                "[{\"type\":\"changeMarker\",\"markerId\":\"power.damage\",\"delta\":1,\"target\":{\"kind\":\"self\"}}]"),
+            Effect("paid", "unit", "p1-unit-1", RuleTiming.AttackPowerMarker,
+                "[{\"type\":\"changeMarker\",\"markerId\":\"paid\",\"delta\":1,\"target\":{\"kind\":\"self\"}}]"),
+            Effect("after", "unit", "p1-unit-1", RuleTiming.AttackAfter,
+                "[{\"type\":\"changeMarker\",\"markerId\":\"seen\",\"delta\":{\"ref\":\"attack.powerMarker.total\"},\"target\":{\"kind\":\"self\"}}]") with
+            {
+                Conditions = new ConditionExpr("compare") { Ref = "attack.powerMarker.total", Operator = "gte", Value = JsonSerializer.SerializeToElement(1) }
+            });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, token);
+        var defender = (await Place(blue, "p2", 3, token)).FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var attacker = group.FigureIds[0];
+        var pending = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker,
+            target = new { kind = "figure", id = defender }
+        }, token);
+        Assert.Equal("attack.powerMarker", pending.Action.Choice?.Kind);
+        var paid = await Resolve(red, pending, "power.damage", token);
+        while (paid.Action.Choice is { } choice)
+        {
+            var option = choice.Kind is "surge" or "attack.powerMarker" ? "finish" : choice.Options!.First().Id;
+            paid = await Resolve(red, paid, option, token);
+        }
+
+        var figure = paid.Figures.Single(item => item.Id == attacker);
+        Assert.Equal(1, figure.Markers!.Single(marker => marker.Id == "paid").Count);
+        Assert.Equal(1, figure.Markers!.Single(marker => marker.Id == "seen").Count);
+    }
+
     private static Task<TableView> Resolve(TableSession player, TableView view, string option, CancellationToken token) =>
         player.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId = option,
             seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
