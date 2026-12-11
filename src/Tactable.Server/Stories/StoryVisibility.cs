@@ -4,8 +4,16 @@ namespace Tactable.Server.Stories;
 
 internal static class StoryVisibility
 {
-    public static bool Allows(string? audience, string? seat) =>
-        audience is null or "all" || seat == "p1" || seat == audience;
+    public static bool Allows(string? audience, string? seat) => audience switch
+    {
+        "none" => false,
+        "only:p1" => seat == "p1",
+        "only:p2" => seat == "p2",
+        _ => audience is null or "all" || seat == "p1" || seat == audience
+    };
+
+    // 暗牌只对该座位公开。剧本主持人权限不跨过暗牌的可见范围。
+    internal static string Only(string seat) => $"only:{seat}";
 
     public static string? Intersect(string? first, string? second)
     {
@@ -13,6 +21,12 @@ internal static class StoryVisibility
             return second;
         if (second is null or "all" || first == second)
             return first;
+        if (first == "none" || second == "none")
+            return "none";
+        if (first is "only:p1" or "only:p2")
+            return Allows(second, first[5..]) ? first : "none";
+        if (second is "only:p1" or "only:p2")
+            return Allows(first, second[5..]) ? second : "none";
         return "p1";
     }
 

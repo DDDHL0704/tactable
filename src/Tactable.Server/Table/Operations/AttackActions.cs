@@ -61,7 +61,7 @@ internal sealed partial class BoardActions
         hooks.Register(RuleTiming.AttackBeforeDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.declare",
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackDeclaration(rules));
         hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.prepare",
-            (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareAttackDice(rules));
+            (rules, trigger) => ResumeAttack(rules, trigger)?.OfferAttackPowerMarker(rules, defending: false));
         hooks.Register(RuleTiming.AttackDicePool, RuleHookScope.AfterSides, 0, "attack.pipeline.roll",
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
@@ -98,6 +98,8 @@ internal sealed partial class BoardActions
         hooks.RegisterChoice(RerollChoice, (rules, option, _) => ResumeAttack(rules).ResolveReroll(rules, option));
         hooks.RegisterChoice(EffectRerollChoice, (rules, option, data) => ResumeAttack(rules).ResolveEffectReroll(rules,
             option, data!.Value.Deserialize<EffectReroll>(Database.Json)!));
+        hooks.RegisterChoice(AttackPowerChoice, (rules, option, data) =>
+            ResumeAttack(rules).ResolveAttackPowerMarker(rules, option, data!.Value.GetBoolean()));
         hooks.RegisterChoice(SurgeChoice, (rules, option, _) => ResumeAttack(rules).ResolveSurge(rules, option));
         hooks.RegisterChoice(CleaveChoice, (rules, option, _) => ResumeAttack(rules).ResolveCleave(rules, option));
     }

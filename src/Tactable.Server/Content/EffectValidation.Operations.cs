@@ -169,6 +169,24 @@ internal sealed partial class EffectValidation
                     args.String("object");
                     args.Check("visibility", value => Visibility(String(value)));
                     break;
+                case "changeMarker":
+                case "transferMarker":
+                case "readMarker":
+                    args.Check("markerId", value => MarkerId(String(value)) ||
+                        operation.Type == "changeMarker" && String(value) == "power");
+                    ValidateMarkerHolder(args, "target", "card", scope.Target);
+                    if (operation.Type == "transferMarker")
+                        ValidateMarkerHolder(args, "destination", "destinationCard");
+                    if (operation.Type == "readMarker")
+                        args.String("storeAs");
+                    else if (operation.Type == "transferMarker")
+                        args.Value("amount", 1);
+                    else
+                    {
+                        args.String("label", optional: true);
+                        args.Value("delta", String(args["markerId"]) == "power" ? 1 : int.MinValue);
+                    }
+                    break;
                 case "resource":
                     args.String("resourceId");
                     args.Value("delta", int.MinValue);
@@ -221,6 +239,21 @@ internal sealed partial class EffectValidation
             throw new InvalidDataException($"{label}的字段「{exception.Path}」类型无效", exception);
         }
         ValidateOperations(operations, label, scope, depth + 1);
+    }
+
+    private static bool MarkerId(string? id) => Text(id) && id != "power"
+        && (!id!.StartsWith("power.", StringComparison.Ordinal)
+            || id is "power.damage" or "power.surge" or "power.block" or "power.evade");
+
+    private static void ValidateMarkerHolder(Arguments args, string target, string card, TargetSpec? inherited = null)
+    {
+        if (args.Has(card))
+        {
+            Require(!args.Has(target), $"{args.Label}只能指定「{target}」或「{card}」之一");
+            args.String(card);
+        }
+        else
+            args.Target(target, inherited);
     }
 
     private bool Die(JsonElement value) => String(value) is { } id && dice.Contains(id);

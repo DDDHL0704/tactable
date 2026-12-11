@@ -22,10 +22,15 @@ internal sealed partial class EffectExecution
         var active = Board.Activation;
         if (actions > 0 && (active is null || active.Seat != Seat || ActionEngine.UnrestrictedActions(Board, active) < actions))
             return false;
-        var resource = cost.Type is { } resourceId and not ("action" or "surge")
-            ? Board.Trackers.Find(item => item.Id == resourceId && (item.Owner is null || item.Owner == Seat)) : null;
-        if (cost.Type is not (null or "action" or "surge") && cost.Amount > 0
-            && (resource is null || resource.Value < cost.Amount))
+        var markerHolder = cost.Marker is { } marker ? MarkerPayer(marker) : null;
+        if (cost.Marker is { } markerCost && (markerHolder is null ||
+            InstanceMarkers.Count(markerHolder.Markers, markerCost.Id) < cost.Amount))
+            return false;
+        // 旧内容可以把 marker 当作普通计数器编号。
+        var paysResource = cost.Marker is null && cost.Type is not (null or "action" or "surge");
+        var resource = paysResource
+            ? Board.Trackers.Find(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat)) : null;
+        if (paysResource && cost.Amount > 0 && (resource is null || resource.Value < cost.Amount))
             return false;
         var payer = cost.Strain is { } strain ? StrainPayer(strain) : null;
         if (cost.Strain is not null && payer is null)
@@ -45,6 +50,12 @@ internal sealed partial class EffectExecution
         {
             var changed = FigureDamage.ChangeStrain(rules, payer.Id, StrainMode.Pay, paidStrain);
             LogFigureResult(payer, $"支付 {paidStrain} 点疲劳，{payer.Strain} → {changed.Strain}。", "effect.cost");
+        }
+        if (markerHolder is not null && cost.Marker is { } paidMarker)
+        {
+            var label = InstanceMarkers.Label(markerHolder.Markers, paidMarker.Id);
+            StoreMarkers(markerHolder, InstanceMarkers.Change(markerHolder.Markers, paidMarker.Id, label, -cost.Amount));
+            LogMarkerChange(markerHolder, paidMarker.Id, label, -cost.Amount, "effect.cost");
         }
         if (resource is not null)
         {
@@ -70,7 +81,10 @@ internal sealed partial class EffectExecution
         Pick(optionId, [new(optionId, label)],
             Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用 {Source.Label} 的效果？", optional: true) is not null;
 
-    internal bool CanPayStrainCost() => Definition.Cost?.Strain is not { } amount || StrainPayer(amount) is not null;
+    internal bool CanPayPreviewCosts() =>
+        (Definition.Cost?.Strain is not { } strain || StrainPayer(strain) is not null)
+        && (Definition.Cost is not { Marker: { } marker } cost ||
+            MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
 
     private FigureView? StrainPayer(int amount)
     {
