@@ -3,7 +3,7 @@ import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
-import { boughtItemsThisRound, cardIndex, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
+import { boughtItemsThisRound, cardIndex, discountedBuy, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
@@ -194,7 +194,14 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           : null;
   // 先卖后买（#237）：英雄方本轮买了物品就不能再卖，撤销完本轮买的物品才恢复。一轮从最近一次任务结束后算起。
   const lastEnded = campaign.tasks.reduce<string | null>((m, t) => (!m || Date.parse(t.endedAt) > Date.parse(m) ? t.endedAt : m), null);
-  const sellBlock = you === "p2" && prep?.status?.p2 === "inProgress" && boughtItemsThisRound(prep.log, lastEnded) ? "本轮已开始买物品，撤销买的物品后才能卖" : null;
+  const sellBlock =
+    you === "p2" && prep?.status?.p2 === "inProgress"
+      ? prep.choiceRequired
+        ? "先处理整备牌的选择"
+        : boughtItemsThisRound(prep.log, lastEnded)
+          ? "本轮已开始买物品，撤销买的物品后才能卖"
+          : null
+      : null;
   // 指挥官方整备时买了强制任务议程（#238）：整备暂停（服务器不再发整备轮次），先打这关，结算后回到原来的整备。
   // 打之前指挥官方还能撤销这笔购买，开房以后就不行了。
   const forcedNext = campaign.story?.forcedQueue?.[0];
@@ -373,6 +380,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   // 指挥官方的议程待选：整备时买议程、开局时选套组，都在 story.choice 里，按 kind 分。
   const storyChoice = campaign.story?.choice ?? null;
   const agendaChoice = storyChoice?.kind === "campaign.agenda" && storyChoice.id ? { id: storyChoice.id, options: storyChoice.options ?? [] } : null;
+  // 整备牌效果（#333）的待选：双方都可能有，轮到谁谁收到；必须先处理的会带 preparation.choiceRequired。
+  const effectChoice =
+    storyChoice?.kind === "campaign.preparation" && storyChoice.id ? { id: storyChoice.id, prompt: storyChoice.prompt ?? "", options: storyChoice.options ?? [] } : null;
   // 现在要做的那一步（开局设置、挑支线、整备买卖）排在书名下面、星图上面，打开页面第一眼就看到，不用往下翻。
   const current = (
     <>
@@ -407,6 +417,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           you={you}
           busy={busy}
           agenda={agendaChoice}
+          effect={effectChoice}
+          discounted={you === "p2" ? discountedBuy(prep.log, lastEnded, cards) : null}
+          onEffect={choose}
           onBuy={(cardDefId, heroId) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId })}
           onAgenda={choose}
           onUndo={() => void prepare("undo")}
