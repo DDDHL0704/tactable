@@ -35,11 +35,27 @@ internal sealed partial class BoardActions
         rules.Log($"status.{order.CostKind}", actions.DeployInStatus(order, finish: true));
     }
 
-    private string DeployInStatus(StatusDeploymentOrder order, bool finish)
+    internal static string DeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce,
+        int surgeCost, int alreadyPaid)
+    {
+        var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
+        var additional = checked(surgeCost - alreadyPaid);
+        if (additional < 0 || actions.FinalAttackResolution().Surges.Remaining < additional)
+            throw new OperationError("涌动不足以支付部署费用");
+        var log = actions.DeployInStatus(new StatusDeploymentOrder(groupId, reinforce, default, null),
+            finish: false, surgeFunded: true, surgeCost);
+        rules.Board.Attack = actions.CurrentAttack with
+        {
+            SurgeFundedDeploymentSpent = checked(actions.CurrentAttack.SurgeFundedDeploymentSpent + additional)
+        };
+        return log;
+    }
+
+    private string DeployInStatus(StatusDeploymentOrder order, bool finish, bool surgeFunded = false, int surgeCost = 0)
     {
         var reinforce = order.Reinforce;
         var storyWindow = board.Story?.DeploymentWindowOpen == true;
-        if (room.Mode != "campaign" || (storyWindow ? reinforce : board.Phase != BoardState.StatusPhase))
+        if (room.Mode != "campaign" || (!surgeFunded && (storyWindow ? reinforce : board.Phase != BoardState.StatusPhase)))
             throw new OperationError(reinforce ? "只能在战役的常规状态阶段增援" : "当前没有可用的部署窗口");
         if (seat != "p1")
             throw new OperationError("仅指挥官方可以部署或增援");
@@ -61,7 +77,7 @@ internal sealed partial class BoardActions
         var baseCost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
         var triggerKey = $"{order.CostKind}:{group.Id}";
         var targetId = placing[0].Id;
-        if (!finish && rules is not null)
+        if (!surgeFunded && !finish && rules is not null)
         {
             EffectRuntime.Enqueue(rules, RuleTiming.DeployCost, triggerKey, new(Seat: seat, FigureId: targetId,
                 Values: EffectRuntime.Fields(("deploy.figure", targetId), ("deploy.groupId", group.Id),
@@ -75,16 +91,18 @@ internal sealed partial class BoardActions
                 && EffectRuntime.Text(output.Arguments["targetId"]) == targetId
                 && EffectRuntime.Text(output.Arguments["costKind"]) == order.CostKind)
             .Sum(output => (long)output.Arguments["delta"].GetInt32()) : 0;
-        var cost = Math.Max(0, baseCost + delta);
+        var cost = surgeFunded ? baseCost : Math.Max(0, baseCost + delta);
+        if (surgeFunded && cost != surgeCost)
+            throw new OperationError("涌动不足以支付部署费用");
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         var threat = board.Trackers[index];
-        if (cost > threat.Value)
+        if (!surgeFunded && cost > threat.Value)
             throw new OperationError($"威胁值不足，需要 {cost}，当前 {threat.Value}");
 
         var requested = order.Cells;
         var regionId = order.RegionId;
         var script = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId).Script;
-        if (requiredRegion is null && board.Story is not null && script?.StatusPlacementAnywhere == true)
+        if (!surgeFunded && requiredRegion is null && board.Story is not null && script?.StatusPlacementAnywhere == true)
         {
             if (regionId is not null)
                 throw new OperationError("此任务的状态阶段部署请选择空格");
@@ -104,23 +122,27 @@ internal sealed partial class BoardActions
             PlaceStatusFigures(placing, cells, automatic: false, regionCells);
         }
 
-        return PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, delta);
+        return PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, delta,
+            payThreat: !surgeFunded);
     }
 
     private string PayForStatusPlacement(GroupView group, int count, bool reinforce, long cost, int index,
-        long baseCost, long delta)
+        long baseCost, long delta, bool payThreat = true)
     {
         var threat = board.Trackers[index];
         if (!reinforce)
             UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, 0);
-        ModePreset.SetTracker(room, board, index, threat.Value - cost);
+        if (payThreat)
+            ModePreset.SetTracker(room, board, index, threat.Value - cost);
         if (!reinforce && rules is not null && !rules.IsPreview)
             GroupAttachments.Deployed(rules, group);
         if (board.Story?.DeploymentWindow is { MaxGroups: not null } window)
             window.DeployedGroups++;
         var adjustment = delta == 0 ? "" : $"，费用修正 {delta:+0;-0;0}";
-        return $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，基础费用 {baseCost}{adjustment}。"
-            + $"花费 {cost} 点威胁，{threat.Value} → {board.Trackers[index].Value}。";
+        return payThreat
+            ? $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，基础费用 {baseCost}{adjustment}。"
+                + $"花费 {cost} 点威胁，{threat.Value} → {board.Trackers[index].Value}。"
+            : $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，使用 {cost} 点涌动支付费用。";
     }
 
     private IEnumerable<(Cell Cell, int Distance)> DeploymentCells(string? regionId)
