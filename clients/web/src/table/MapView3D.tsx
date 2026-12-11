@@ -8,7 +8,7 @@ import { IconRecenter } from "../ui/icons";
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { edgeSegment, extendRoute, hpBarColor, isVoid, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
+import { edgeSegment, extendRoute, hpBarColor, isVoid, nudge, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
 
 /*
@@ -30,6 +30,8 @@ function seatColors(el: Element): Record<Owner, string> {
 const ACCENT = 0xd8b169;
 /** 地形和通行例外的提示色，和 2D 的 .map-hint 一样是淡紫。 */
 const HINT = 0xb994f0;
+/** 待选格子的红框，和 2D 的 .choice-mark 同色。 */
+const CHOICE = 0xff4f45;
 /** 地块面的高度：板块贴图摆在这个高度，棋子底座从这里起。 */
 const FLOOR = 0.03;
 
@@ -417,6 +419,8 @@ class Board3D {
   private overlayLayer = new THREE.Group();
   private pieceLayer = new THREE.Group();
   private markLayer = new THREE.Group();
+  /** 待选里带坐标的格子（攻击目标、视线起点这类）：指着状态条上的选项时只重画这一层。 */
+  private choiceLayer = new THREE.Group();
   /** 地形和通行例外提示（#184）：淡紫虚线，透明的底接住悬停好显示说明。 */
   private hintLayer = new THREE.Group();
   /** 拖着正在行动的棋子时走过的路线。 */
@@ -471,7 +475,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -507,7 +511,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -939,6 +943,68 @@ class Board3D {
   }
 
   /**
+   * 待选里带坐标的格子和攻击目标（Table 给的 marks）：和 2D 一样画红色虚线框加淡底，指着的那项改成实线、底色加深。
+   * 框比底座顶面略高，棋子格上的框露在底座外圈，模型照常挡在前面。
+   */
+  setChoiceMarks(marks: MapViewProps["marks"]) {
+    clearGroup(this.choiceLayer);
+    const lift = 0.07;
+    for (const m of marks ?? []) {
+      const [x, y, s] = [m.x + 0.04, m.y + 0.04, 0.92];
+      this.choiceLayer.add(flatSquare(x, y, s, s, CHOICE, m.hot ? 0.28 : 0.1, lift));
+      // 线宽、虚线长短按 2D 的描边折成格子比例（一格 48 像素）；实线的横边两头各伸出半个线宽，补上四个角。
+      const t = m.hot ? 0.07 : 0.045;
+      const [dash, gap, o] = m.hot ? [2, 0, t / 2] : [0.21, 0.125, 0];
+      for (const [x1, y1, x2, y2] of [
+        [x - o, y, x + s + o, y],
+        [x + s + o, y + s, x - o, y + s],
+        [x + s, y, x + s, y + s],
+        [x, y + s, x, y],
+      ])
+        dashes(this.choiceLayer, x1, y1, x2, y2, t, dash, gap, lift + 0.002, false, CHOICE);
+    }
+  }
+
+  /**
+   * 待选要点的格子被状态条盖住或出了画面：平移镜头，挪最少的距离露出来。和 2D 一样只挪不缩放，
+   * 不算玩家动过镜头；这批格子在屏幕上大到放不下时不挪。topInset 是状态条下沿离地图顶的像素。
+   */
+  reveal(cells: { x: number; y: number }[], topInset: number) {
+    const { width, height } = this.box.getBoundingClientRect();
+    if (!width || !height || !cells.length) return;
+    // 透视下近处和远处挪得不一样多，按框中心算一次再复核一次就够准。
+    for (let pass = 0; pass < 2; pass++) {
+      this.camera.updateMatrixWorld();
+      const pts = cells.flatMap((c) => [
+        [c.x, c.y],
+        [c.x + 1, c.y],
+        [c.x, c.y + 1],
+        [c.x + 1, c.y + 1],
+      ]).map(([x, z]) => {
+        const v = new THREE.Vector3(x, 0, z).project(this.camera);
+        return [((v.x + 1) / 2) * width, ((1 - v.y) / 2) * height];
+      });
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const pad = 8;
+      const dx = nudge(Math.min(...xs), Math.max(...xs), pad, width - pad);
+      const dy = nudge(Math.min(...ys), Math.max(...ys), topInset + pad, height - pad);
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      // 镜头整体平移 a - b 后，原来在 a 的地面点就出现在原来 b 的屏幕位置。
+      const r = this.box.getBoundingClientRect();
+      const cx = r.left + (Math.min(...xs) + Math.max(...xs)) / 2;
+      const cy = r.top + (Math.min(...ys) + Math.max(...ys)) / 2;
+      const a = this.groundAt({ clientX: cx, clientY: cy });
+      const b = this.groundAt({ clientX: cx + dx, clientY: cy + dy });
+      if (!a || !b) return;
+      const shift = new THREE.Vector3(a[0] - b[0], 0, a[1] - b[1]);
+      this.camera.position.add(shift);
+      this.controls.target.add(shift);
+      this.controls.update();
+    }
+  }
+
+  /**
    * 大型棋子转向落点（#252），和 2D 一样：转向后的底座画一圈淡色框，转向钮摆在 (cx, cy)（新占的格子中间）。
    * 几个落点的框会叠在一起，只有钮能点；指着钮时那块底座加亮（hoverRotate）。
    */
@@ -1278,6 +1344,19 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setMarks(props.selectedId, props.reach, props.losLines, props.figures);
   }, [ready, props.selectedId, props.reach, props.losLines, props.figures]);
+
+  // 待选标记按内容比较：指着状态条上的选项时只有 hot 变，推送来同样的标记时不重建。
+  const marksKey = JSON.stringify(props.marks ?? null);
+  useEffect(() => {
+    if (ready) boardRef.current?.setChoiceMarks(latest.current.marks);
+  }, [ready, marksKey]);
+
+  // 待选格子被状态条盖住时挪镜头（和 2D 一样，状态条变高时再挪一次）。
+  const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
+  const topInset = props.topInset ?? 0;
+  useEffect(() => {
+    if (ready && focusKey) boardRef.current?.reveal(latest.current.focus ?? [], topInset);
+  }, [ready, focusKey, topInset]);
 
   // 转向落点按内容比较，推送来同样的落点时不重建。
   const rotationKey = JSON.stringify(props.rotations ?? null);
