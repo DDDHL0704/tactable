@@ -193,8 +193,10 @@ internal sealed partial class EffectValidation
         Require(TargetKinds.Contains(target.Kind), $"{label}的 kind 无效");
         Require(target.Relation is null || Relations.Contains(target.Relation), $"{label}的 relation 无效");
         Require(target.Seat is null or "p1" or "p2", $"{label}的 seat 无效");
-        Require(target.Range is null or >= 0 && target.Limit is null or > 0,
-            $"{label}的 range 必须是非负整数，limit 必须是正整数");
+        Require((target.Range is null || target.Range >= 0)
+            && (target.Limit is null || target.Limit > 0)
+            && (target.MinCount is null || target.MinCount > 0),
+            $"{label}的 range 必须是非负整数，limit 和 minCount 必须是正整数");
         Require(target.Tags is null || ValidStrings(target.Tags), $"{label}的 tags 需要非空且不重复的标签");
         Require(target.TagsAny is null || ValidStrings(target.TagsAny), $"{label}的 tagsAny 需要非空且不重复的标签");
         Require(target.Selector is null || Text(target.Selector), $"{label}的 selector 不能为空");
