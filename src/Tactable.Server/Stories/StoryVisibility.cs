@@ -78,7 +78,8 @@ internal static class StoryVisibility
             var current = room.Board.DoorObjects.GetValueOrDefault(door.Id);
             return door with { Attackable = default, Locked = current?.Locked == true ? true : null,
                 OpenSeats = DoorObjects.OpeningSeats(room.Board, door),
-                Health = current?.Health, Damage = current?.Health is not null ? current.Damage : null };
+                Health = current?.Health, Damage = current?.Health is not null ? current.Damage : null,
+                Incapacitated = current?.IsIncapacitated == true };
         }).ToArray())
         {
             MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,

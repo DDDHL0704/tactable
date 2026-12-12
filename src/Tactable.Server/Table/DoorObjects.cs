@@ -10,6 +10,8 @@ internal sealed record DoorObject(string InstanceId, int? Health, int Damage, bo
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ObjectAttackRules? AttackRules { get; init; }
+
+    internal bool IsIncapacitated => AttackableOptions.IsIncapacitated(AttackRules, Health, Damage);
 }
 
 internal static class DoorObjects
@@ -102,7 +104,8 @@ internal static class DoorObjects
             {
                 Attackable = null, Locked = state?.Locked == true ? true : null,
                 OpenSeats = group is null ? edge.OpenSeats : null,
-                Health = state?.Health, Damage = state?.Health is not null ? state.Damage : null
+                Health = state?.Health, Damage = state?.Health is not null ? state.Damage : null,
+                Incapacitated = state?.IsIncapacitated == true
             };
         }).ToArray()
     };

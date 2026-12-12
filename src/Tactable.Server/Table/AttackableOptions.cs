@@ -52,9 +52,10 @@ internal static class AttackableOptions
         if (Read(value, null) is not { } definition)
             return (null, null);
 
-        // 只改生命的动作会保留当前攻击限制和防御。
+        // 只改生命的动作会保留当前攻击规则。
         var updated = definition with
         {
+            RetainOnDefeat = value.TryGetProperty("retainOnDefeat", out _) ? definition.RetainOnDefeat : rules?.RetainOnDefeat == true,
             AttackerSeats = value.TryGetProperty("attackerSeats", out _) ? definition.AttackerSeats : rules?.AttackerSeats,
             Defense = value.TryGetProperty("defense", out _) ? definition.Defense : rules?.Defense
         };
@@ -63,6 +64,7 @@ internal static class AttackableOptions
 
     public static bool Same(AttackableDef? first, AttackableDef? second) =>
         first?.Health == second?.Health
+        && (first?.RetainOnDefeat == true) == (second?.RetainOnDefeat == true)
         && (first?.AttackerSeats is { } seats
             ? second?.AttackerSeats is { } other && seats.ToHashSet().SetEquals(other)
             : second?.AttackerSeats is null)
@@ -71,8 +73,11 @@ internal static class AttackableOptions
         && first?.Defense?.AdjacentBlock == second?.Defense?.AdjacentBlock;
 
     public static ObjectAttackRules? Rules(ObjectAttackRules? definition) =>
-        definition is null or { AttackerSeats: null, Defense: null } ? null
-            : new() { AttackerSeats = definition.AttackerSeats, Defense = definition.Defense };
+        definition is null or { AttackerSeats: null, Defense: null, RetainOnDefeat: false } ? null
+            : new() { AttackerSeats = definition.AttackerSeats, Defense = definition.Defense, RetainOnDefeat = definition.RetainOnDefeat };
+
+    public static bool IsIncapacitated(ObjectAttackRules? rules, int? health, int damage) =>
+        rules?.RetainOnDefeat == true && damage >= health;
 
     public static TokenView Initialize(TokenView token, AttackableDef? definition) =>
         token with { Health = definition?.Health, Damage = definition is null ? null : 0, AttackRules = Rules(definition) };

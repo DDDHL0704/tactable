@@ -105,6 +105,8 @@ public sealed record StoryDoor(string Id, string[] EdgeIds,
     public int? Health { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Damage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Incapacitated { get; init; }
 }
 public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, StoryInteractionFigure? Actor,
     StoryInteractionNearby? NoNearby, StoryInteractionCheck? Check)
