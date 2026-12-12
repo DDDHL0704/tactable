@@ -320,6 +320,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?` |
 | `move` | `target`、`destination`（格子引用、`{x,y}`、同格式的坐标数组或筛选 `objectKind: "space"` 的 `TargetSpec`）、`points?` ≥ 0、`mode?`（`voluntary`、`voluntarySpaces` 或 `push`）。坐标从 0 起，单轴小于 256 |
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
+| `placeToken` | `tokenDefId`（包内标记物定义编号）、`destination`（`TargetSpec`，筛选 `objectKind: "space"`，可指定范围等条件）、`count?`（正整数，默认 1）、`optional?`（默认 false）。依次选择不同的地图格，可与棋子同格。候选不足时按实际可用格数放置。设 `optional: true` 可提前结束选择。选完后一次放置全部公开标记物，随效果所在批次撤销。默认沿用定义的生命和防御。可用 `health?`（正整数或数值表达式，如 `{"ref":"threat-level"}`）给当批物件设初始生命，沿用定义中的攻击阵营和防御。 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1 |
 | `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、穿透、额外攻击骰、额外防御骰或涌动能力）、`storeAs?`（战果引用前缀） |

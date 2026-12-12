@@ -556,6 +556,66 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task DropAttackableMarkersInDistinctSpacesAndUndoTogether()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("placement", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"placeToken","tokenDefId":"practice-crate","count":2,"optional":true,
+             "destination":{"kind":"playerChoice","objectKind":"space","range":1},
+             "health":{"ref":"threat-level"}}
+            """);
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Tokens = [.. package.Tokens, new("practice-crate", "演习箱", null, null)
+            {
+                Attackable = new(1) { Defense = new() { Block = 1 } }
+            }],
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Attack = new("ranged", ["strike"]) } : unit)
+                .ToArray(),
+            Dice = package.Dice.Select(die => die.Id == "strike"
+                ? die with { Faces = Enumerable.Repeat(new DieFace(3, 0, 5, 0, 0, 0, null), 6).ToArray() } : die).ToArray()
+        }, mode: "campaign");
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await red.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 4 }, token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var first = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.DoesNotContain(first.Action.Choice!.Options!, option => option.Id == "cell:4:4");
+        Assert.Contains(first.Action.Choice.Options!, option => option.Id == "cell:1:1");
+
+        var second = await red.Apply(Choose(first, "cell:1:1"), token);
+        Assert.DoesNotContain(second.Tokens, item => item.DefId == "practice-crate");
+        Assert.DoesNotContain(second.Action.Choice!.Options!, option => option.Id == "cell:1:1");
+        Assert.Contains(second.Action.Choice.Options!, option => option.Id == "cell:1:2");
+        Assert.Contains(second.Action.Choice.Options!, option => option.Id == "@skip");
+
+        var placed = await red.Apply(Choose(second, "cell:1:2"), token);
+        var markers = placed.Tokens.Where(item => item.DefId == "practice-crate").ToArray();
+        Assert.Equal(new[] { (1, 1), (1, 2) }, markers.Select(item => (item.X, item.Y)));
+        Assert.NotEqual(markers[0].Id, markers[1].Id);
+        Assert.All(markers, item =>
+        {
+            Assert.True(item.FaceUp);
+            Assert.Equal(4, item.Health);
+            Assert.Equal(0, item.Damage);
+        });
+        var attacked = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = actor.FigureIds[0],
+            target = new { kind = "token", id = markers[1].Id }
+        }, token);
+        Assert.Equal(1, Assert.Single(attacked.Rolls).Tally!.Block);
+        Assert.Equal(2, attacked.Tokens.Single(item => item.Id == markers[1].Id).Damage);
+        Assert.Equal(0, attacked.Tokens.Single(item => item.Id == markers[0].Id).Damage);
+        await red.Apply(new { type = "undo" }, token);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(undone.Tokens, item => item.DefId == "practice-crate");
+    }
+
+    [Fact]
     public async Task PushOffersOnlyConstrainedReachableSpacesAndResumesWithTheChosenPath()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

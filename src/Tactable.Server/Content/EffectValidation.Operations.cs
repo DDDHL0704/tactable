@@ -216,6 +216,16 @@ internal sealed partial class EffectValidation
                     Require(ReadObject<TargetSpec>(args["destination"], args.Label + "的 destination").ObjectKind == "space",
                         args.Label + "的 destination 必须筛选格子");
                     break;
+                case "placeToken":
+                    args.Check("tokenDefId", value => String(value) is { } id && tokenIds.Contains(id));
+                    args.Target("destination");
+                    var placement = ReadObject<TargetSpec>(args["destination"], args.Label + "的 destination");
+                    Require(placement.ObjectKind == "space" && placement.Kind != "random",
+                        args.Label + "的 destination 必须筛选可选格子");
+                    args.Check("count", value => Integer(value, 1), optional: true);
+                    args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    args.Value("health", 1, optional: true);
+                    break;
                 case "extraMovement":
                     args.Target("target", scope.Target);
                     args.Value("points", 1);
