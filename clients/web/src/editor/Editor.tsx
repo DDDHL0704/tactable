@@ -108,18 +108,27 @@ export function Editor({ packageId }: { packageId: string }) {
 
   const save = async () => {
     setSaving(true);
+    setNotice(null);
     const next = { ...pkg, version: pkg.version + 1 };
     try {
       await api.savePackage(next);
-      const back = normalize(await api.package(pkg.id));
-      setPkg(back);
-      setSaved(snapshot(back));
-      setNotice({ text: "已保存" });
     } catch (e) {
       setNotice({ text: `保存失败：${e instanceof Error ? e.message : String(e)}`, bad: true });
-    } finally {
       setSaving(false);
+      return;
     }
+
+    // 写入已成功。回读失败时，用刚提交的版本判断还有哪些改动没保存。
+    let back = next;
+    try {
+      back = normalize(await api.package(pkg.id));
+    } catch {
+      setNotice({ text: "已保存，但刷新失败，请重新打开内容包", bad: true });
+    }
+    // 每次编辑都会换一个包对象。期间有新改动就只跟进版本号，按钮按草稿和已存版本的差异显示。
+    setPkg((current) => (current && current !== pkg ? { ...current, version: back.version } : back));
+    setSaved(snapshot(back));
+    setSaving(false);
   };
 
   const counts: Record<Tab, number> = {
@@ -161,7 +170,7 @@ export function Editor({ packageId }: { packageId: string }) {
           </span>
         )}
         <button className="primary" disabled={!dirty || saving || progress !== null} onClick={() => void save()}>
-          {dirty ? "保存" : "已保存"}
+          {saving ? "保存中…" : dirty ? "保存" : "已保存"}
         </button>
       </header>
       {tab === "units" && <UnitsTab {...common} />}
