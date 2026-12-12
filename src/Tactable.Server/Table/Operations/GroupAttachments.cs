@@ -1,5 +1,8 @@
 using System.Text.Json;
+using Tactable.Server.Campaigns;
+using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
@@ -15,9 +18,65 @@ internal static class GroupAttachments
         if (figure is null)
             return;
 
+        var window = new EffectWindow(Seat: group.Owner, FigureId: figure.Id,
+            Values: EffectRuntime.Fields(("deploy.groupId", group.Id), ("deploy.figure", figure.Id)));
+        ApplyPending(rules, group, window);
         EffectRuntime.Enqueue(rules, RuleTiming.DeployAfter, $"deploy:{group.Id}:{RoomState.NewId()}",
-            new(Seat: group.Owner, FigureId: figure.Id,
-                Values: EffectRuntime.Fields(("deploy.groupId", group.Id), ("deploy.figure", figure.Id))));
+            window);
+    }
+
+    private static void ApplyPending(RuleBatchContext rules, GroupView group, EffectWindow window)
+    {
+        var pending = rules.PendingGroupAttachments;
+        foreach (var item in pending.Where(item => item.GroupId == group.Id).ToArray())
+        {
+            pending.Remove(item);
+            var entry = rules.Board.Zones.Where(zone => zone.Owner == group.Owner && !zone.Disabled && zone.Kind is "play" or "hand")
+                .Select(zone => (Zone: zone, Index: zone.Cards.FindIndex(card =>
+                    card.Id == item.CardId && !card.Disabled && card.AttachedToGroupId is null)))
+                .FirstOrDefault(item => item.Index >= 0);
+            if (entry.Zone is null)
+                throw new OperationError("待部署组的附属牌已失效");
+
+            var card = entry.Zone.Cards[entry.Index];
+            var agenda = SecretAgenda(rules, card, group.Owner);
+            if (card.SecretOwner is { } secret && (secret != group.Owner || card.OwnedCardId is not null && agenda is null))
+                throw new OperationError("待部署组的附属牌已失效");
+            Attach(rules, group, (entry.Zone, entry.Index, card), agenda, window);
+        }
+    }
+
+    internal static OwnedCard? SecretAgenda(RuleBatchContext rules, CardView card, string seat) =>
+        card.SecretOwner == seat && card.OwnedCardId is { } id && rules.Story is { } story
+            ? story.ActiveCampaign().OwnedCards.FirstOrDefault(item => item.Id == id && item.Visibility == "owner")
+            : null;
+
+    internal static void Attach(RuleBatchContext rules, GroupView group, (ZoneState Zone, int Index, CardView Card) entry,
+        OwnedCard? agenda, EffectWindow window)
+    {
+        var attached = entry.Card with { AttachedToGroupId = group.Id, FaceUp = true, SecretOwner = null };
+        var play = rules.Board.Zones.Single(zone => zone.Id == $"{group.Owner}-play");
+        if (entry.Zone == play)
+            play.Cards[entry.Index] = attached;
+        else
+        {
+            rules.Board.Effects.CardOrigins.TryAdd(entry.Card.Id, new(entry.Zone.Id, entry.Index, entry.Card.SecretOwner));
+            entry.Zone.Cards.RemoveAt(entry.Index);
+            play.Cards.Add(attached);
+        }
+        var definition = rules.Room.Package.Cards.FirstOrDefault(card => card.Id == entry.Card.DefId);
+        var label = definition is null ? "场上牌" : ContentName.Display(definition.Name, definition.NameZh);
+        if (agenda is not null)
+        {
+            CampaignCards.Reveal(rules.Board, agenda, placeIfMissing: false);
+            rules.Board.AgendaEffects.Add(new(agenda, "reveal"));
+            rules.Log("agenda.reveal", $"公开议程「{label}」。");
+        }
+
+        var audience = StoryVisibility.CanSeeGroup(rules.Board, group.Id, null) ? null : group.Owner;
+        rules.Log("group.attached", $"「{label}」附到 {GroupDisplay.Group(rules.Board, group)}。", audience);
+        EffectRuntime.Enqueue(rules, RuleTiming.GroupAttached, $"attach:{group.Id}:{entry.Card.Id}:{RoomState.NewId()}",
+            window with { CardId = entry.Card.Id });
     }
 
     internal static bool LastDefeated(BoardState board, string groupId) =>

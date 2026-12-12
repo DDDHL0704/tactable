@@ -35,6 +35,7 @@ internal sealed class RuleBatchContext
     }
 
     internal List<EffectOutput> EffectOutputs => batch.EffectOutputs;
+    internal List<PendingGroupAttachment> PendingGroupAttachments => batch.PendingGroupAttachments;
     internal HashSet<string> PendingDefeats => batch.PendingDefeats;
     internal bool HasInterruptedAttack => batch.SuspendedAttacks is { Length: > 0 };
 

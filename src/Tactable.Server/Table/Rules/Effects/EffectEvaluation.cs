@@ -284,6 +284,10 @@ internal sealed partial class EffectExecution
         if (state.Trigger.Timing == RuleTiming.DeployCost && state.Steps.FirstOrDefault()?.Operation.Type == "modifyCost"
             && id == Reference("deploy.figure") && Board.Figures.Find(figure => figure.Id == id) is { } deployment)
             return new(id, deployment.Label, "figure", deployment.Owner, default, [], deployment);
+        if (state.Trigger.Timing == RuleTiming.FigureDefeated && state.Steps.FirstOrDefault()?.Operation is { Type: "modifyCost" }
+            && Arg("duration").ValueKind == JsonValueKind.Object && id == Reference("defeat.figure")
+            && Board.Figures.Find(figure => figure.Id == id && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat)) is { } defeated)
+            return new(id, defeated.Label, "figure", defeated.Owner, default, UnitTags(defeated.UnitDefId), defeated);
         foreach (var zone in Board.Zones)
         {
             var card = zone.Cards.Find(item => item.Id == id && CanSeeCard(zone, item));

@@ -222,8 +222,19 @@ internal sealed partial class EffectExecution
         if (Target() is not { } target)
             return;
         var limit = Number("limit");
-        Output("modifyCost", ("costKind", ArgText("costKind")), ("targetId", target.Id),
-            ("delta", Math.Clamp(Number("delta", int.MinValue), -limit, limit)));
+        var delta = Math.Clamp(Number("delta", int.MinValue), -limit, limit);
+        var costKind = ArgText("costKind")!;
+        if (Read<DurationSpec>("duration") is { } duration)
+        {
+            var groupId = target.Figure?.GroupId ?? (target.Kind == "deploymentGroup" ? target.Id : null);
+            if (groupId is not null)
+            {
+                Board.Effects.CostModifiers.Add(new(groupId, costKind, delta, duration.Type, Period(duration.Type)));
+                state.Changed = true;
+            }
+            return;
+        }
+        Output("modifyCost", ("costKind", costKind), ("targetId", target.Id), ("delta", delta));
     }
 
     private void Route()
