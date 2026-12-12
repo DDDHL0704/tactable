@@ -1343,8 +1343,8 @@ function ChoicePanel({
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
     const cells = choice.options.filter((o) => optionCell(choice.kind, o.id)).length;
-    // 选骰子的待选，选项都写成“第 N 颗，某某骰……”。
-    const dieOption = (label: string) => /^第 \d+ 颗，/.test(label);
+    // 选骰子的待选，选项都写成“第 N 颗，某某骰……”；检定付疲劳重掷（#349）写成“重掷第 N 颗骰”。
+    const dieOption = (label: string) => /^(重掷)?第 \d+ 颗[，骰]/.test(label);
     // 重掷（#200）：选项编号是这次攻击里骰子的序号，按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
     // 待选带了骰卡 ID（#330）就用那张，嵌套攻击时最近一次掷骰不一定是这次要重掷的。
     const roll = choice.prompt?.includes("重掷")
