@@ -78,14 +78,27 @@ internal static partial class EffectRuntime
 
     private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id)
     {
-        var window = new EffectWindow(rules.Seat, ActionEngine.CurrentFigure(rules.Board)?.Id, EffectId: id);
+        var figure = ActionEngine.CurrentFigure(rules.Board);
+        var window = new EffectWindow(rules.Seat, figure?.Id, EffectId: id);
+        if (figure is not null)
+        {
+            var group = rules.Board.Groups.Single(item => item.Id == figure.GroupId);
+            window = window with
+            {
+                Values = Fields(("activation.figure", figure.Id), ("activation.seat", figure.Owner),
+                    ("activation.groupId", group.Id), ("activation.hero", FigureDamage.IsHero(rules.Room, rules.Board, figure)),
+                    ("activation.damage", figure.Damage), ("activation.tokens", group.ActivationTokens))
+            };
+        }
         return new(RuleTiming.EffectActivate, $"effect:{rules.Sequence}",
             JsonSerializer.SerializeToElement(window, Database.Json), rules.Seat);
     }
 
     private static bool CanActivate(RuleBatchContext rules, ActiveEffect effect, RuleTrigger trigger)
     {
-        if (effect.Scope == RuleHookScope.Mission || effect.Definition.Mode != "activated" || effect.Seat != rules.Seat
+        if (effect.Definition.Mode != "activated" || effect.Seat != rules.Seat
+            || effect.Scope == RuleHookScope.Mission && (effect.Definition.Fallback == "manual"
+                || ActionEngine.CurrentFigure(rules.Board)?.Owner != rules.Seat)
             || LimitReached(rules.Board, effect))
             return false;
         var execution = new EffectExecution(rules, new(effect, trigger, ReadWindow(rules, trigger)));

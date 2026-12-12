@@ -50,6 +50,11 @@ internal sealed partial class EffectValidation
                     if (operation.Type == "damage")
                         args.String("damageType", optional: true);
                     break;
+                case "restoreHeroFace":
+                    args.Target("target", scope.Target);
+                    if (args.Has("remainingHealth"))
+                        args.Value("remainingHealth", 1);
+                    break;
                 case "setConditionImmunity":
                     args.Target("target", scope.Target);
                     args.Check("enabled", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);

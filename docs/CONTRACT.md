@@ -263,6 +263,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。激活时还提供 `activation.seat`、`activation.groupId` 和 `activation.hero`。`activation.seat` 是开始激活的一方，`activation.hero` 表示该组是否为战役英雄组。`activation.start` 另提供布尔值 `activation.firstFigure`，只在组内第一枚棋子开始激活时为真。`mode: "activated"` 配在 `activation.start` 时，效果所属方可选择发动或跳过，不论刚开始激活的是哪一方；可比较 `activation.seat` 和 `source.seat` 来区分自己的激活与敌方响应。`source.activationTokens` 返回来源棋子所在组的激活标记总数。用比较 `activation.figure` 和 `source.figure` 的条件，可以限定效果只在来源棋子自己的激活时触发。
 - `activation.start` 和 `activation.end` 的 `activation.strain` 和 `activation.conditionCount` 读取当前激活棋子的疲劳值和状态数。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
+- `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
 - `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
 - 攻击目标检查和结算窗口可读取 `attack.targetGroup.inPlayCount` 与 `attack.targetGroup.initialCount`，分别表示攻击目标所属部署组当前在场棋子数和该组创建时的棋子数。
@@ -293,6 +294,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。每张抵消 1 点疲劳，剩余疲劳转为伤害。待选只显示可弃张数，确认后公开弃置。没有可弃牌时直接结算。 |
 | `cleave` | `amount` ≥ 0、`target` |
 | `recover` | `resource`（`damage`、`strain` 或 `both`）、`amount` ≥ 0、`target` |
+| `restoreHeroFace` | `target` 可选取在场、未退出、身上没有伤害的负伤英雄。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，让英雄在翻面后承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项。只有一项时直接弃置，没有状态时跳过 |
 | `removeAllConditions` | `target`。移除目标棋子身上的全部状态 |
