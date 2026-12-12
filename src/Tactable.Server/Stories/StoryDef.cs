@@ -174,7 +174,11 @@ public sealed record StoryObjectTarget(string Kind, string? Ref, string? DoorId)
 public sealed record StoryCarrierStats(int SpeedBonus = 0, int BlockBonus = 0);
 public sealed record StorySetup(
     StoryGroup[] Groups, int? OpenGroupCount, int? Round, StoryTracker[]? Trackers,
-    StoryAction[]? Actions, StoryText? Instructions);
+    StoryAction[]? Actions, StoryText? Instructions)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryCardCount? RoundCardCount { get; init; }
+}
 public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool Reserve, string? RegionId, int[][]? Cells)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

@@ -2,6 +2,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
@@ -86,6 +88,79 @@ public sealed class StoryEngineTests
         Assert.False(Assert.Single(restored.Map.Edges, edge => edge.Id == "v:6,4").Open);
         Assert.Equal(2, restored.Action.ActionsLeft);
         Assert.DoesNotContain(restored.Story!.Events, entry => entry.Id == "open");
+    }
+
+    [Fact]
+    public async Task OpeningRoundCountsCarriedCardsBeforeStoryAndStatusEvents()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await CampaignPreparationTests.PreparationPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        var count = JsonNode.Parse("""{"zoneId":"p1-play","cardDefIds":["class-start"],"multiplier":2}""")!;
+        script["setup"]!["round"] = 3;
+        script["setup"]!["roundCardCount"] = count;
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [
+              {"type":"tracker.set","id":"threat-level","value":3},
+              {"type":"tracker.adjust","id":"threat-level"}
+            ]
+            """);
+        script["setup"]!["actions"]![1]!["cardCount"] = count.DeepClone();
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"start","name":"步兵就位","when":{"type":"round","timing":"start","rounds":[5]},
+                "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]},
+              {"id":"end","name":"升级警戒","when":{"type":"round","timing":"end","rounds":[5]},
+                "actions":[{"type":"tracker.adjust","id":"threat-level","delta":1}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var officer = new TableSession(app);
+        await using var hero = new TableSession(app);
+        http.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+        using var created = await http.PostAsJsonAsync("/api/campaigns", new
+        {
+            name = "补给路线", packageId = "story-test", storybookId = "depot", seat = "p1",
+            sides = new { p1 = side, p2 = side }, heroes = StoryDataTests.Heroes()
+        }, token);
+        created.EnsureSuccessStatusCode();
+        var campaignId = (string)(await created.Content.ReadFromJsonAsync<JsonObject>(token))!["id"]!;
+        var path = $"/api/campaigns/{campaignId}";
+        using var prepared = await http.PostAsJsonAsync($"{path}/preparation/setup",
+            new { version = 0, commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } }, token);
+        prepared.EnsureSuccessStatusCode();
+        var store = app.Services.GetRequiredService<CampaignStore>();
+        var campaign = store.Prepare(campaignId, Guid.Parse(officer.PlayerId), 1, "test.reward",
+            (state, _) => state with
+            {
+                OwnedCards = [.. state.OwnedCards, new("hidden", "class-start", "p1", null, "reward", "owner")]
+            });
+
+        using var room = await http.PostAsJsonAsync("/api/rooms", new
+        {
+            name = "补给任务", mode = "campaign", campaignId, missionId = "first", campaign.Version
+        }, token);
+        room.EnsureSuccessStatusCode();
+        var roomId = (string)(await room.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
+        var first = await officer.Connect(roomId, "守卫", token);
+        Assert.Equal("p1", first.You);
+        Assert.Equal(5, first.Round);
+        Assert.Equal(5, first.Trackers.Single(item => item.Id == "threat-level").Value);
+        Assert.Equal(1, first.Trackers.Single(item => item.Id == "threat").Value);
+
+        await hero.Join(roomId, "运输队", "p2", token);
+        var status = await hero.Apply(new { type = "round.end" }, token);
+        Assert.Equal(5, status.Round);
+        Assert.Equal(6, status.Trackers.Single(item => item.Id == "threat").Value);
+        var advanced = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(6, advanced.Round);
+        Assert.Equal(6, advanced.Trackers.Single(item => item.Id == "threat-level").Value);
     }
 
     [Fact]
