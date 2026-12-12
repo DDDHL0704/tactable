@@ -37,7 +37,7 @@ internal sealed partial class BoardActions
             ApplyAttackDamage(rules, cleave, sweep.DamagePerTarget, "顺劈", audience);
 
         // 击败替代可能暂停并在续跑时触发其他击败事件，先保存攻击的收尾数据。
-        rules.Story?.AfterOperation(room.Board, seat);
+        rules.Story?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat);
         var window = AttackWindow();
         window.Values!.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
         board.Attack = CurrentAttack with { Completion = new(damageSuffered, audience,

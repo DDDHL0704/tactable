@@ -102,8 +102,10 @@ public sealed class AttackableObjectsTests
         Assert.Empty(view.Story.Events);
     }
 
-    [Fact]
-    public async Task LethalAttackAutomaticallyRemovesTokenAsDestroyed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LethalAttackAutomaticallyRemovesTokenAsDestroyed(bool automatic)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -119,11 +121,14 @@ public sealed class AttackableObjectsTests
         scenario["script"]!["events"] = JsonNode.Parse("""
             [{"id":"destroyed","name":"标记物摧毁","when":{"type":"token","refs":["crate"],"state":"removed","reason":"destroyed"}}]
             """);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
         var die = package["dice"]!.AsArray().First(die => (string?)die!["id"] == "strike")!;
         foreach (var face in die["faces"]!.AsArray())
         {
             face!["damage"] = 3;
             face["accuracy"] = 8;
+            face["surge"] = 0;
         }
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
@@ -132,13 +137,22 @@ public sealed class AttackableObjectsTests
         var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
         var view = await hero.Connect(roomId, "英雄", token);
         view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
-        var attackerFigureId = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1").Id;
-        await hero.Apply(new { type = "figure.move", figureId = attackerFigureId, x = 5, y = 4 }, token);
-        var crate = view.Tokens.Single(item => item.DefId == "crate" && item.Health == 2);
+        var attacker = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1");
+        var crate = Assert.Single(view.Tokens, item => item.DefId == "crate" && item.Health == 2);
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = crate.X - 1, y = crate.Y }, token);
 
-        view = await hero.Apply(new { type = "attack.roll", attackerFigureId,
-            target = new { kind = "token", id = crate.Id }, attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
-        view = await hero.Apply(new { type = "attack.apply", rollId = Assert.Single(view.Rolls).Id }, token);
+        var target = new { kind = "token", id = crate.Id };
+        if (automatic)
+        {
+            await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+            view = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
+        }
+        else
+        {
+            view = await hero.Apply(new { type = "attack.roll", attackerFigureId = attacker.Id,
+                target, attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+            view = await hero.Apply(new { type = "attack.apply", rollId = Assert.Single(view.Rolls).Id }, token);
+        }
 
         Assert.DoesNotContain(view.Tokens, item => item.Id == crate.Id);
         Assert.Equal("destroyed", Assert.Single(view.Story!.Events).Id);
