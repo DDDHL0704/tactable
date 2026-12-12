@@ -428,7 +428,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         var dicePool = key switch
         {
             "attack.dicePool.attack" when state.Trigger.Timing == RuleTiming.AttackDicePool => "attack",
-            "attack.dicePool.defense" when state.Trigger.Timing is RuleTiming.AttackDeclare or RuleTiming.AttackDicePool => "defense",
+            "attack.dicePool.defense" when state.Trigger.Timing is
+                RuleTiming.AttackDeclare or RuleTiming.AttackPowerMarker or RuleTiming.AttackDicePool => "defense",
             _ => null
         };
         if (dicePool is not null)
