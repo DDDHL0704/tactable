@@ -263,12 +263,26 @@ internal sealed partial class EffectValidation
                     args.String("deck");
                     args.Value("count", 1);
                     args.Check("visibility", value => Visibility(String(value)));
+                    args.String("destination", optional: true);
                     break;
                 case "searchDeck":
                     args.String("deck");
                     args.Value("count", 1);
                     args.String("destination");
+                    args.Check("cardDefIds", value => ArrayOf(value, item => Text(String(item))), optional: true);
+                    args.Check("returnUnselected", value => String(value) == "bottom", optional: true);
+                    args.Check("shuffle", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     args.String("prompt", optional: true);
+                    args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
+                    break;
+                case "peekDeck":
+                    args.String("deck");
+                    args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
+                    break;
+                case "arrangeDeck":
+                    args.String("deck");
+                    args.Value("count", 1);
+                    args.String("destination", optional: true);
                     args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
                     break;
                 case "exhaust":
