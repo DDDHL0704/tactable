@@ -300,6 +300,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项。只有一项时直接弃置，没有状态时跳过 |
 | `removeAllConditions` | `target`。移除目标棋子身上的全部状态 |
 | `setConditionImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除状态免疫 |
+| `setDamageImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除伤害免疫，免疫期间伤害不增加，疲劳超出耐力也不会转为伤害 |
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |

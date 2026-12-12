@@ -17,6 +17,7 @@ internal sealed record FigureConditionState
 {
     public Dictionary<string, Dictionary<string, string>> Instances { get; init; } = [];
     public HashSet<string> ImmuneFigureIds { get; init; } = [];
+    public HashSet<string> DamageImmuneFigureIds { get; init; } = [];
 }
 
 internal static class FigureDamage
@@ -28,7 +29,8 @@ internal static class FigureDamage
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        if (amount == 0 || figure.IsIncapacitated || !fromInteractionCheck && !AllowsOrdinaryDamage(context.Board, figure))
+        if (amount == 0 || figure.IsIncapacitated || context.Board.FigureConditions.DamageImmuneFigureIds.Contains(figureId)
+            || !fromInteractionCheck && !AllowsOrdinaryDamage(context.Board, figure))
             return figure;
 
         var suffered = SufferedDamage(context.Board, figure, context.Room.Package, amount, fromInteractionCheck);
@@ -39,7 +41,8 @@ internal static class FigureDamage
         bool fromInteractionCheck = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
-        return figure.IsIncapacitated || !fromInteractionCheck && !AllowsOrdinaryDamage(board, figure)
+        return figure.IsIncapacitated || board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id)
+            || !fromInteractionCheck && !AllowsOrdinaryDamage(board, figure)
             ? 0 : Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage));
     }
 
@@ -86,6 +89,7 @@ internal static class FigureDamage
         var before = figure;
         if (!figure.IsIncapacitated)
         {
+            var damageImmune = board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id);
             // 同一次剧本调整的伤害与溢出疲劳在同一面结算，只检查一次击败。
             var adjustment = damage < 0
                 ? (AllowsDamageRecovery(board, figure) ? damage : 0)
@@ -93,7 +97,7 @@ internal static class FigureDamage
             figure = figure with { Damage = Math.Max(0, figure.Damage + adjustment) };
             if (strain > 0)
                 figure = ChangeStrain(room, board, figure, StrainMode.Suffer, strain,
-                    SufferedDamage(board, figure, room.Package, int.MaxValue));
+                    damageImmune ? 0 : SufferedDamage(board, figure, room.Package, int.MaxValue));
             else if (strain < 0)
                 figure = figure with { Strain = Endurance(room, board, figure) is { } limit
                     ? Math.Max(0, Math.Min(figure.Strain, limit) + strain) : 0 };
@@ -104,7 +108,8 @@ internal static class FigureDamage
             foreach (var id in added)
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
         figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)).ToArray());
-        if (figure.Damage > before.Damage || damage > 0 && AllowsOrdinaryDamage(board, figure))
+        if (figure.Damage > before.Damage || damage > 0 && AllowsOrdinaryDamage(board, figure)
+            && !board.FigureConditions.DamageImmuneFigureIds.Contains(figure.Id))
             ResolveDamage(context, before, figure, audience);
     }
 
