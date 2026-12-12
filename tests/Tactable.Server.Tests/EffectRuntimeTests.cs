@@ -1699,6 +1699,51 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(4, 0, 1)]
+    [InlineData(5, 1, 1)]
+    [InlineData(9, 1, 0)]
+    public async Task AttackEffectsCompareDamageOnTheirSourceFigure(int damage, int extraSurge, int extraDamage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("reserve-power", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"attack","field":"surge","delta":1}""") with
+            {
+                Conditions = new("compare")
+                {
+                    Ref = "source.damage", Operator = "gte", Value = JsonSerializer.SerializeToElement(5)
+                }
+            },
+            Effect("stable-output", "unit", Unit, RuleTiming.AttackRoll,
+                """{"type":"modifyRoll","roll":"attack","field":"damage","delta":1}""") with
+            {
+                Conditions = new("compare")
+                {
+                    Ref = "source.damage", Operator = "lt", Value = JsonSerializer.SerializeToElement(9)
+                }
+            }
+        ], package => NestedAttackPackage(package, redHealth: 12));
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var attackers = await Place(player, "p1", 1, 1, token);
+        var attackerId = attackers.FigureIds[0];
+        var defenderId = (await Place(player, "p2", 2, 1, token)).FigureIds[0];
+        await player.Apply(new { type = "figure.adjust", figureId = attackerId, damage }, token);
+        await player.Apply(new { type = "activation.start", groupId = attackers.Id }, token);
+
+        var view = await player.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attackerId, target = new { kind = "figure", id = defenderId }
+        }, token);
+        var roll = Assert.Single(view.Rolls);
+        Assert.Equal(extraSurge, roll.Modifiers.Surge);
+        Assert.Equal(extraDamage, roll.Modifiers.Damage);
+    }
+
+    [Theory]
     [InlineData(RuleTiming.AttackDeclare)]
     [InlineData(RuleTiming.AttackRoll)]
     public async Task NestedAttackCanDefeatOriginalAttackerWithoutRefundingAction(string timing)

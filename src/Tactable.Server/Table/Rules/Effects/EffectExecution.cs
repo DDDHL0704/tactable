@@ -391,6 +391,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return local;
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
+        if (key == "source.damage")
+            return Source.FigureId is { } damageSourceId
+                && Board.Figures.Find(figure => figure.Id == damageSourceId) is { } damageSource
+                ? JsonSerializer.SerializeToElement(damageSource.Damage)
+                : default;
         if (key == "source.companion" && Source.FigureId is { } ownerFigureId
             && Board.Groups.Find(group => group.CompanionOfFigureId == ownerFigureId
                 && Board.Figures.Any(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure))) is { } companion
