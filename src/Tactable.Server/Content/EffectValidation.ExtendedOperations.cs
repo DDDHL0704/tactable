@@ -112,7 +112,7 @@ internal sealed partial class EffectValidation
                     $"{args.Label}只能用于任务开场");
                 args.String("prompt");
                 args.Check("unitDefIds", value => ArrayOf(value,
-                    id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"))
+                    id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"), maximum: units.Length)
                     && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
                 if (type == "selectOpenDeploymentGroups")
                 {

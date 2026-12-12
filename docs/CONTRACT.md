@@ -1046,6 +1046,8 @@ type StoryResultDef = {
 
 ### 动作与撤销
 
+`selectOpenDeploymentGroups` 和 `reserveDeploymentGroups` 的 `unitDefIds` 可列出包内全部指挥官方单位定义。每项引用必须存在且不得重复。
+
 `selectOpenDeploymentGroups` 从指定的指挥官方单位中固定选 `count` 组。候选排除已给布置或阵容分配的单位、任务禁用单位及其他模式的单位。同一单位定义和同名唯一单位各只能选一次。配置须提供足量候选。选定的组进入可部署阵容，第一次有棋子落位才公开。后续秘密预留会排除已选的单位。启用此操作的任务选完后，指挥官方不能用 `group.create` 或 `plan.apply` 另加组。其他任务仍可手工组建阵容。
 
 `reserveDeploymentGroups` 的候选单位由内容指定，排除已给布置或阵容分配的单位、任务禁用单位和其他模式的单位。有候选时先选一组，之后可结束选择或继续选费用够付的其他组。每个单位定义只能选一次。选择结束后创建棋子并保存预留组，英雄方看不到组，普通部署候选也不包含预留组。`noReinforce: true` 禁止为这批组增援，`noRedeploy: true` 禁止这批组被全灭后再次部署。两项默认关闭，按组实例记录。
