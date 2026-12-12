@@ -169,6 +169,8 @@ internal static class StoryValidation
                         && (group.Reserve ? stages.Values.Any(stage => ValidPlacement(stage, group.RegionId, group.Cells))
                             : ValidPlacement(initial, group.RegionId, group.Cells))),
                     $"场景 {scenario.Id} 的开局设置或部署组无效");
+                Require(setup.RoundCardCount is not { } roundCards || ValidCardCount(roundCards),
+                    $"场景 {scenario.Id} 的开局轮次牌数无效");
                 groups = setup.Groups.ToDictionary(group => group.Ref);
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
                 Require(setup.Groups.All(group => group.Stats is not { } stats ||
