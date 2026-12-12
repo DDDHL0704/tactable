@@ -434,6 +434,97 @@ public sealed class InstanceMarkerTests
         Assert.Equal("guard", defense.DieId);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 2)]
+    [InlineData(2, 3)]
+    public async Task AttackMarkerBonusesResumePerPaymentAndUndoWithTheAttack(int defenseSpends, int attackSpends)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+            Effect("grant", "unit", "p1-unit-1", RuleTiming.ActivationStart, """
+                [
+                  {"type":"changeMarker","markerId":"charge","label":"充能标记","delta":3,"target":{"kind":"self"}},
+                  {"type":"changeMarker","markerId":"charge","label":"充能标记","delta":2,
+                    "target":{"kind":"enemy","objectKind":"figure"}}
+                ]
+                """),
+            Effect("defend", "card", "p2-card-01", RuleTiming.DefenseResolve, """
+                [{"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.target","fields":["block","evade"]}]
+                """) with { NameZh = "应急防护" },
+            Effect("offense", "unit", "p1-unit-1", RuleTiming.AttackResolve, """
+                [{"type":"spendMarkerForRoll","markerId":"charge","figure":"attack.attacker","fields":["damage"]}]
+                """));
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, token);
+        var attacker = group.FigureIds[0];
+        var defender = (await Place(blue, "p2", 3, token)).FigureIds[0];
+        await blue.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-01" }, token);
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        var waiting = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender }
+        }, token);
+        while (waiting.Action.Choice is { Kind: "surge" })
+            waiting = await Resolve(red, waiting, "finish", token);
+        var redChoice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+        Assert.Equal("p2", waiting.Action.WaitingFor);
+        Assert.Null(redChoice.Options);
+        var defending = await blue.View(view => view.Seq == waiting.Seq && view.Action.Choice?.Options is not null, token);
+        var fullChoice = defending.Action.Choice!;
+        Assert.Equal("effect", fullChoice.Kind);
+        Assert.Equal(Assert.Single(defending.Rolls).Id, fullChoice.RollId);
+        Assert.Equal(new[] { "block", "evade", "finish" }, fullChoice.Options!.Select(option => option.Id));
+        Assert.Contains("应急防护", fullChoice.Prompt);
+        if (defenseSpends > 0)
+        {
+            defending = await Resolve(blue, defending, "block", token);
+            Assert.Equal(1, MarkerCount(defending, defender));
+            Assert.Contains("剩余 1 枚", defending.Action.Choice!.Prompt);
+        }
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restoredBlue = new TableSession(restarted, blue.PlayerId);
+        var resumed = await restoredBlue.Connect(room, "蓝方", token);
+        Assert.Equal(defending.Action.Choice!.Id, resumed.Action.Choice!.Id);
+        await Resolve(restoredBlue, resumed, defenseSpends == 2 ? "evade" : "finish", token);
+
+        await using var restoredRed = new TableSession(restarted, red.PlayerId);
+        var current = await restoredRed.Connect(room, "红方", token);
+        for (var paid = 0; paid < attackSpends; paid++)
+        {
+            Assert.Equal(new[] { "damage", "finish" }, current.Action.Choice!.Options!.Select(option => option.Id));
+            current = await Resolve(restoredRed, current, "damage", token);
+            Assert.Equal(2 - paid, MarkerCount(current, attacker));
+        }
+        if (attackSpends < 3)
+            current = await Resolve(restoredRed, current, "finish", token);
+        Assert.Null(current.Action.Choice);
+        Assert.Equal(2 - defenseSpends, MarkerCount(current, defender));
+        var roll = Assert.Single(current.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(defenseSpends > 0 ? 1 : 0, roll.Modifiers.Block);
+        Assert.Equal(defenseSpends == 2 ? 1 : 0, roll.Modifiers.Evade);
+        Assert.Equal(attackSpends, roll.Modifiers.Damage);
+        Assert.Equal(defenseSpends + attackSpends, current.Log.Count(entry => entry.Text.Contains("花费 1 枚充能标记")));
+
+        var undone = await restoredRed.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(3, MarkerCount(undone, attacker));
+        Assert.Equal(2, MarkerCount(undone, defender));
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    private static int MarkerCount(TableView view, string figureId) =>
+        view.Figures.Single(figure => figure.Id == figureId).Markers?.Single().Count ?? 0;
+
     private static Task<TableView> Resolve(TableSession player, TableView view, string option, CancellationToken token) =>
         player.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId = option,
             seq = view.Seq, requestId = Guid.NewGuid().ToString("N") }, token);
