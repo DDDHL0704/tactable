@@ -14,6 +14,49 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Theory]
+    [InlineData(3, 1, 0)]
+    [InlineData(4, 2, 1)]
+    public async Task SpatialTargetsUseCellSelectedForMultiCellAttackTarget(int cellX, int cellY, int expectedDamage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 5, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":2,"h":2}""");
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-2")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"selected-cell-neighbor","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                  "timing":["attack.resolve"],
+                  "target":{"kind":"adjacent","anchor":"attack.targetCell","objectKind":"figure","seat":"p2"},
+                  "operations":[{"type":"damage","amount":1}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        var neighbor = await Deploy(opponent, "p2-unit-2", "p2", 4, 3, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var selecting = await player.Apply(Attack(attacker.Id, target.Id), token);
+        var cellChoice = selecting.Action.Choice!;
+        var selectedCell = Assert.Single(cellChoice.Options!, option =>
+            option.Label.Contains($"（{cellX}，{cellY}）", StringComparison.Ordinal));
+        var resolved = await player.Apply(Choose(selecting, selectedCell.Id), token);
+        while (resolved.Action.Choice?.Kind == "surge")
+            resolved = await player.Apply(Choose(resolved, "finish"), token);
+
+        Assert.Equal(expectedDamage, resolved.Figures.Single(figure => figure.Id == neighbor.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RangedAttackCanTargetFigureAdjacentToVisibleEmptySpace(bool allowTarget)
