@@ -504,6 +504,58 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void InteractionTestCompletesAfterOnePaidReroll()
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null,
+                new(["skill"], 2) { StrainReroll = 1, StrainRerollLimit = 1 }));
+        var board = room.Board;
+        var figure = board.Figures[0];
+        board.Story!.HeroGroups.Add(figure.GroupId);
+        var unit = room.Package.Units[0] with
+        {
+            Attributes = new() { ["skill"] = ["test-die", "test-die"] }
+        };
+        room = room with { Package = room.Package with { Units = [unit] } };
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+
+        var batch = new RuleBatch("检定批次");
+        Apply(room, "interact", new
+        {
+            figureId = figure.Id,
+            target = new { kind = "token", id = board.Tokens[0].Id }
+        }, batch);
+        Assert.Contains("最多 1 颗骰", batch.Choice!.Prompt);
+        batch = Restore(batch);
+        Context(room, batch).Resolve("pay");
+        Assert.Equal("interact.checkRerollDie", batch.Choice!.Kind);
+        batch = Restore(batch);
+        Context(room, batch).Resolve("0");
+
+        Assert.Null(batch.Choice);
+        var roll = Assert.Single(board.Rolls);
+        Assert.True(roll.Dice[0].Rerolled);
+        Assert.False(roll.Dice[1].Rerolled);
+        Assert.True(roll.Applied);
+        Assert.NotNull(roll.Seed);
+        Assert.True(roll.Test!.Passed);
+        Assert.Equal(1, board.Figures[0].Strain);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, null)]
+    public void InteractionTestRejectsInvalidStrainRerollLimit(int limit, int? cost)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null,
+                new(["skill"], 2) { StrainReroll = cost, StrainRerollLimit = limit }));
+
+        Assert.Throws<InvalidDataException>(() =>
+            StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id)));
+    }
+
+    [Fact]
     public void InteractionTestUpdatesItsResultAfterEachReroll()
     {
         var room = WithMissionRules(NewRoom(surge: 1),

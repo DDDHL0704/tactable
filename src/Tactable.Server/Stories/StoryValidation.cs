@@ -273,7 +273,8 @@ internal static class StoryValidation
                 || check.Penalty is { } penalty && (penalty.Distance < 0 || penalty.Successes <= 0
                     || penalty.Figure is null || !ValidInteractionFigure(penalty.Figure))
                 || check.ThreatResponse is { } response && (response.Cost <= 0 || response.Penalty <= 0)
-                || check.StrainReroll is <= 0)
+                || check.StrainReroll is <= 0
+                || check.StrainRerollLimit is { } limit && (limit <= 0 || check.StrainReroll is null))
                 return false;
             return check.ByTokenDef is { } options
                 ? token && !check.CombineAttributes && check.Attributes is null
