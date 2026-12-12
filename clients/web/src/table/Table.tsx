@@ -32,7 +32,7 @@ import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer
 import { useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
-import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow } from "./activation";
+import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { AttachedCards, CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, tokenLook, tokenName, zhName } from "./labels";
@@ -1023,7 +1023,8 @@ function StatusHud({
   // 战役分阶段（旧服务器没有 phase 就不显示）。状态阶段里指挥官方确认部署和增援完成才换轮；任务已有结局就不再给确认。
   const phased = view.mode === "campaign" && view.phase !== undefined;
   // 剧本部署窗口（#181）期间暂停激活和换轮，状态条只说在等指挥官方部署；它也可能开在轮末的状态阶段里。
-  const deployWindow = storyDeployWindow(view);
+  const deploySeat = storyDeploySeat(view);
+  const deployWindow = deploySeat !== null;
   const deployDone = option(view, "status.deployDone");
   const status = inStatusPhase(view) && !deployWindow;
   // 遭遇战也有状态阶段（A 包）：所有组激活完服务器自动进入，由本轮先手方确认进入下一回合。
@@ -1056,7 +1057,7 @@ function StatusHud({
       {deployWindow &&
         !ended &&
         (deployDone ? (
-          <span className="hud-phase status p1">
+          <span className={`hud-phase status ${deploySeat}`}>
             剧本部署
             {/* 直接点也行，等于跳过部署；部署和关窗都能撤销。 */}
             <button className="primary hud-end" disabled={!deployDone.enabled} title={deployDone.reason ?? undefined} onClick={() => void run({ type: "status.deployDone" })}>
@@ -1064,7 +1065,7 @@ function StatusHud({
             </button>
           </span>
         ) : (
-          <span className="hud-phase status p1">剧本部署：等{name("p1")}部署</span>
+          <span className={`hud-phase status ${deploySeat}`}>剧本部署：等{name(deploySeat)}部署</span>
         ))}
       {status &&
         (view.you === "p1" && !ended ? (

@@ -299,7 +299,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
                 <button onClick={() => setExpanded({ id: r.id, under: anchor.id })}>
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
-                  {r.tally && !settling(r) && <b>{r.tally.hit === false ? "未命中" : `${r.tally.netDamage} 伤害`}</b>}
+                  {r.tally && !settling(r) && <b>{r.tally.hit === false ? "未命中" : `${suffered(r) ?? r.tally.netDamage} 伤害`}</b>}
                   {r.test && !settling(r) && <b>{r.test.passed ? "通过" : "没过"}</b>}
                 </button>
               </li>
@@ -387,12 +387,23 @@ function settling(r: Roll) {
   return !r.applied && (r.kind === "test" || Boolean(r.automatic));
 }
 
+/**
+ * 自动攻击结算完主目标实际承受的伤害（#374）。效果可能把净伤害置零或改成疲劳，所以结论和历史摘要以它为准，
+ * 怎么替代的看结算明细；攻防明细照旧用 tally.netDamage。没结算完、手动攻击和旧记录没有这项，返回 undefined。
+ */
+function suffered(r: Roll) {
+  return r.automatic && r.applied && r.damageSuffered != null ? r.damageSuffered : undefined;
+}
+
 /** 攻击的结论，一句话。 */
 function verdictText(r: Roll) {
   const t = r.tally!;
   const d = r.measure?.distance;
   if (t.hit === false && t.dodge > 0) return "未命中：防御方闪避成功";
   if (t.hit === false) return d != null ? `未命中：精度差 ${d - t.accuracy} 格` : "未命中";
+  const real = suffered(r);
+  // 实际承伤和净伤害不同（被效果替代）时直接写实际的数，0 也写。
+  if (real !== undefined && real !== t.netDamage) return `造成 ${real} 点伤害`;
   if (t.netDamage > 0) return `造成 ${t.netDamage} 点伤害`;
   return t.damage > 0 ? "命中，但伤害被格挡完了" : "命中，没有伤害";
 }
@@ -647,12 +658,20 @@ function RollHints(p: { roll: Roll; view: TableView; pkg: ContentPackage; units:
  * 没过时服务器把这次的成功留给下次对同一目标的同一项检定。
  */
 function TestResult({ test: t, settling }: { test: RollTest; settling: boolean }) {
-  // 这次的有效成功 = 掷出的 + 固定的 - 扣分，最低到零；上次留下的另外加（契约第 8 节，服务器同样这么算）。
+  // 这次的有效成功 = 掷出的 + 固定的 - 扣分，最低到零；再加上次留下的和效果修正（#378，契约第 8 节，服务器同样这么算）。
+  // 新记录分开给这两项；旧记录没有，只能把总数里多出来的都当成上次留下的。总数一律用保存的 total。
   const penalty = t.penalty ?? 0;
   const fixed = t.automaticSuccesses;
   const own = t.rolled + (fixed ?? 0);
-  const carried = t.total - Math.max(0, own - penalty);
-  const notes = [penalty > 0 && `扣 ${penalty}`, carried > 0 && `加上次留下的 ${carried}`].filter(Boolean);
+  const split = t.priorRetained !== undefined || t.successModifier !== undefined;
+  const carried = split ? (t.priorRetained ?? 0) : t.total - Math.max(0, own - penalty);
+  const modifier = split ? (t.successModifier ?? 0) : 0;
+  const notes = [
+    penalty > 0 && `扣 ${penalty}`,
+    carried > 0 && `加上次留下的 ${carried}`,
+    modifier > 0 && `效果加 ${modifier}`,
+    modifier < 0 && `效果减 ${-modifier}`,
+  ].filter(Boolean);
   const why = [
     fixed !== undefined && "没有这项属性的骰子，不掷骰，按固定成功数算",
     penalty > 0 && "发起的棋子附近有剧本指定的棋子，这次的成功要扣掉一些",
