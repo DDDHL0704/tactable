@@ -28,12 +28,50 @@ internal sealed partial class EffectExecution
 
     private void SufferStrain()
     {
-        if (FigureTarget() is not { } figure)
+        if (FigureTarget() is not { IsIncapacitated: false } figure)
             return;
         var amount = Number("amount");
-        var changed = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount);
-        LogFigureResult(figure, $"结算 {amount} 点疲劳，疲劳 {figure.Strain} → {changed.Strain}，伤害 {figure.Damage} → {changed.Damage}。");
+        var prevented = rules.Room.Mode == "skirmish" ? PreventSkirmishStrain(figure, amount) : 0;
+        if (rules.IsPaused)
+            return;
+        var changed = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount - prevented,
+            out var damageSuffered, Audience);
+        LogFigureResult(figure, $"结算 {amount} 点疲劳，疲劳 {figure.Strain} → {changed.Strain}，实际承受 {damageSuffered} 点伤害。");
         state.Changed = true;
+    }
+
+    private int PreventSkirmishStrain(FigureView figure, int amount)
+    {
+        var deck = Board.Zones.Find(zone => zone.Id == $"{figure.Owner}-deck" && !zone.Disabled);
+        var discard = Board.Zones.Find(zone => zone.Id == $"{figure.Owner}-discard" && !zone.Disabled);
+        if (deck is null || discard is null || amount == 0)
+            return 0;
+
+        // 只展示张数。不能查看牌堆顶的牌，也不能跳过不符合条件的牌。
+        var commandCards = rules.Room.Package.Cards.Where(card => card.Deck == "command")
+            .Select(card => card.Id).ToHashSet();
+        var cards = deck.Cards.Take(amount)
+            .TakeWhile(card => !card.Disabled && card.DefId is { } defId && commandCards.Contains(defId)).ToArray();
+        if (cards.Length == 0)
+            return 0;
+
+        var options = Enumerable.Range(1, cards.Length)
+            .Select(count => new ChoiceOptionView(count.ToString(), $"弃置 {count} 张")).ToArray();
+        var option = Pick("preventStrain", options, $"{GroupDisplay.Figure(Board, figure)} 承受 {amount} 点疲劳。可从牌堆顶弃置指令牌抵消。",
+            optional: true, choosingSeat: figure.Owner);
+        if (option is null)
+            return 0;
+
+        var count = int.Parse(option);
+        for (var index = 0; index < count; index++)
+        {
+            var card = cards[index];
+            Remember(deck, index, card);
+            discard.Cards.Add(card with { FaceUp = true, SecretOwner = null, AttachedToGroupId = null });
+        }
+        deck.Cards.RemoveRange(0, count);
+        LogFigureResult(figure, $"从牌堆顶弃置 {count} 张指令牌，抵消 {count} 点疲劳。");
+        return count;
     }
 
     private void Recover()
