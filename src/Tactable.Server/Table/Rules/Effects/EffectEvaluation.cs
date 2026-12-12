@@ -148,14 +148,10 @@ internal sealed partial class EffectExecution
     private EffectTarget? Target(string key = "target", Func<EffectTarget, bool>? legal = null, string? prompt = null,
         bool optional = false)
     {
-        var explicitSpec = Read<TargetSpec>(key);
-        var spec = explicitSpec ?? Step.TargetOverride ?? (Step.DefaultTarget is null ? Definition.Target : null);
+        var spec = TargetSpecFor(key);
+        var candidates = TargetCandidates(spec, legal);
         if (spec is null)
-            return FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true
-                && (legal?.Invoke(target) ?? true) ? target : null;
-        var candidates = Candidates(spec, limit: false);
-        if (legal is not null)
-            candidates = candidates.Where(legal).ToArray();
+            return candidates.SingleOrDefault();
         if (spec.Kind == "random" && candidates.Length > 1)
         {
             if (rules.IsPreview)
@@ -168,6 +164,16 @@ internal sealed partial class EffectExecution
             prompt ?? (spec.ObjectKind == "space" ? "请选择效果目标位置" : "请选择效果目标"),
             always: spec.Kind == "playerChoice", optional: optional);
         return candidates.FirstOrDefault(item => item.Id == selected);
+    }
+
+    private TargetSpec? TargetSpecFor(string key) =>
+        Read<TargetSpec>(key) ?? Step.TargetOverride ?? (Step.DefaultTarget is null ? Definition.Target : null);
+
+    private EffectTarget[] TargetCandidates(TargetSpec? spec, Func<EffectTarget, bool>? legal = null)
+    {
+        var candidates = spec is not null ? Candidates(spec, limit: false)
+            : FindTarget(Step.DefaultTarget) is { } target && target.Figure?.IsIncapacitated != true ? [target] : [];
+        return legal is null ? candidates : candidates.Where(legal).ToArray();
     }
 
     internal bool MatchesAttackScope(TargetSpec scope, FigureView[] participants) =>

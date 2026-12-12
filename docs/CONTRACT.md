@@ -306,7 +306,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1 |
-| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`storeAs?`（战果引用前缀） |
+| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`storeAs?`（战果引用前缀） |
 | `extraAction` | `target`、`actionKind?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`surges?`（临时攻击涌动能力）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`） |
@@ -536,6 +536,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
+
+`extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的涌动能力。
 
 用 `storeAs` 保存子攻击战果，当前效果后续步骤可读取 `<前缀>.hit`、`<前缀>.netDamage`、`<前缀>.damageSuffered` 和 `<前缀>.defeated`。跳过攻击、没有对应战果或来源座位看不到战果时返回 false 或 0。插入的攻击不占激活内行动，整批共用撤销记录。需要在当前攻击完成后另发插入行动待选时用 `insertAction`。
 

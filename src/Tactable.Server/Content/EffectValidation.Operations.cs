@@ -177,6 +177,17 @@ internal sealed partial class EffectValidation
                     args.Target("attacker", scope.Target);
                     args.Target("target", optional: true);
                     args.String("weapon", optional: true);
+                    if (args.Has("attackFrom"))
+                    {
+                        args.Check("attackFrom", value => String(value) == "defeat.figure");
+                        Require(OnlyAt(scope.Timing, RuleTiming.FigureDefeated) && !args.Has("weapon"),
+                            args.Label + "的 attackFrom 仅用于 figure.defeated，且不能同时配置 weapon");
+                    }
+                    if (args.Has("surges"))
+                    {
+                        var surges = ReadArray<SurgeDef>(args["surges"], args.Label + "的 surges");
+                        Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击涌动能力无效");
+                    }
                     args.String("storeAs", optional: true);
                     break;
                 case "insertAction":
