@@ -493,6 +493,8 @@ internal static class StoryValidation
         private bool ValidAction(StoryAction action, IEnumerable<StoryMapStage> allowedStages) => action.Type switch
         {
             "deploy" => ValidDeploy(action, allowedStages),
+            "deploy.reserved" => !string.IsNullOrWhiteSpace(action.ReservationId)
+                && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
             "deploy.openWindow" => action.MaxGroups is null or > 0
                 && (action.UnitDefIds is null || action.UnitDefIds is { Length: > 0 } && action.UnitDefIds.All(units.ContainsKey))
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)
@@ -568,6 +570,9 @@ internal static class StoryValidation
                         ? action.Delta.ValueKind == JsonValueKind.Undefined && ValidCardCount(cards)
                         : ValidAmount(action.Delta)),
             "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
+            "figure.grantMovement" => ValidSelector(action.Selector) && action.Selector!.Match is null
+                && Has(regions, action.RegionId) && action.MovementPoints.ValueKind != JsonValueKind.Undefined
+                && ValidMovementPoints(action.MovementPoints),
             "figure.adjust" => action.ChooseSeat is not null
                 ? IsSeat(action.ChooseSeat) && action.Selector is { Match: null or "all" }
                     && ValidSelector(action.Selector) && action.GroupRef is null && action.Index is null
