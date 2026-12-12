@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
@@ -8,7 +9,10 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed partial class EffectExecution
 {
     private sealed record MarkerHolder(string Id, string Label, string? Owner, string? Audience,
-        InstanceMarkerView[]? Markers, int Index, ZoneState? Zone = null);
+        InstanceMarkerView[]? Markers, int Index, ZoneState? Zone = null, bool IsDeploymentGroup = false)
+    {
+        public bool IsFigure => Zone is null && !IsDeploymentGroup;
+    }
 
     private MarkerHolder? FindMarkerFigure(string? id)
     {
@@ -33,15 +37,30 @@ internal sealed partial class EffectExecution
         return new(entry.Card.Id, label, owner, audience, entry.Card.Markers, entry.Index, entry.Zone);
     }
 
-    private MarkerHolder? SelectMarkerHolder(string targetKey, string cardKey, Func<InstanceMarkerView[]?, bool>? legal = null)
+    private MarkerHolder? FindMarkerGroup(string? id)
+    {
+        var index = Board.Groups.FindIndex(group => group.Id == id && StoryVisibility.CanSeeGroup(Board, group.Id, Seat));
+        if (index < 0)
+            return null;
+        var group = Board.Groups[index];
+        var audience = StoryVisibility.CanSeeGroup(Board, group.Id, "p2") ? null : StoryVisibility.Only("p1");
+        return new(group.Id, GroupDisplay.Group(Board, group), group.Owner, audience, group.Markers, index,
+            IsDeploymentGroup: true);
+    }
+
+    private MarkerHolder? SelectMarkerHolder(string targetKey, string cardKey, Func<MarkerHolder, bool>? legal = null)
     {
         if (ArgText(cardKey) is { } card)
         {
             var holder = FindMarkerCard(card);
-            return holder is not null && (legal?.Invoke(holder.Markers) ?? true) ? holder : null;
+            return holder is not null && (legal?.Invoke(holder) ?? true) ? holder : null;
         }
-        var target = Target(targetKey, item => item.Figure is { } figure && (legal?.Invoke(figure.Markers) ?? true));
-        return FindMarkerFigure(target?.Id);
+        var target = Target(targetKey, item => Holder(item) is { } holder && (legal?.Invoke(holder) ?? true));
+        return target is null ? null : Holder(target);
+
+        MarkerHolder? Holder(EffectTarget item) => item.Kind == "deploymentGroup"
+            ? FindMarkerGroup(item.Id)
+            : FindMarkerFigure(item.Figure?.Id);
     }
 
     private MarkerHolder? MarkerPayer(MarkerCostSpec marker) => marker.Card is { } card
@@ -49,8 +68,9 @@ internal sealed partial class EffectExecution
 
     private bool MarkerCountMatches(ConditionExpr expression)
     {
+        var id = Reference(expression.Ref);
         var holder = expression.Card is { } card
-            ? FindMarkerCard(card) : FindMarkerFigure(Reference(expression.Ref));
+            ? FindMarkerCard(card) : FindMarkerFigure(id) ?? FindMarkerGroup(id);
         return holder is not null && Compare(
             JsonSerializer.SerializeToElement(InstanceMarkers.Count(holder.Markers, expression.MarkerId!)),
             expression.Operator!, expression.Value!.Value);
@@ -61,6 +81,8 @@ internal sealed partial class EffectExecution
         var saved = markers.Length == 0 ? null : markers;
         if (holder.Zone is { } zone)
             zone.Cards[holder.Index] = zone.Cards[holder.Index] with { Markers = saved };
+        else if (holder.IsDeploymentGroup)
+            Board.Groups[holder.Index] = Board.Groups[holder.Index] with { Markers = saved };
         else
             Board.Figures[holder.Index] = Board.Figures[holder.Index] with { Markers = saved };
     }
@@ -82,7 +104,7 @@ internal sealed partial class EffectExecution
     private void SpendMarker()
     {
         var id = ArgText("markerId")!;
-        var holder = SelectMarkerHolder("target", "card", markers => InstanceMarkers.Count(markers, id) > 0);
+        var holder = SelectMarkerHolder("target", "card", item => InstanceMarkers.Count(item.Markers, id) > 0);
         if (rules.IsPaused)
             return;
 
@@ -177,12 +199,12 @@ internal sealed partial class EffectExecution
             return;
         var label = InstanceMarkers.Label(holder.Markers, id, ArgText("label"));
         var updated = InstanceMarkers.Change(holder.Markers, id, label, delta);
-        if (holder.Zone is null && InstanceMarkers.IsPower(id))
+        if (holder.IsFigure && InstanceMarkers.IsPower(id))
             updated = LimitPower(holder, updated);
         if (rules.IsPaused)
             return;
         StoreMarkers(holder, updated);
-        var suffix = delta > 0 && holder.Zone is null && InstanceMarkers.IsPower(id)
+        var suffix = delta > 0 && holder.IsFigure && InstanceMarkers.IsPower(id)
             ? PowerSummary(updated) : null;
         if (suffix is null)
             LogMarkerChange(holder, id, label, delta);
@@ -194,27 +216,62 @@ internal sealed partial class EffectExecution
     private void TransferMarker()
     {
         var id = ArgText("markerId")!;
-        var amount = Number("amount", 1);
-        var from = SelectMarkerHolder("target", "card", markers => InstanceMarkers.Count(markers, id) >= amount);
+        var anyPower = id == "power";
+        var all = ArgText("amount") == "all";
+        var amount = all ? 1 : Number("amount", 1);
+        bool HasMarkers(InstanceMarkerView[]? markers) => anyPower
+            ? InstanceMarkers.Power.Any(marker => InstanceMarkers.Count(markers, marker.Id) >= amount)
+            : InstanceMarkers.Count(markers, id) >= amount;
+
+        var from = SelectMarkerHolder("target", "card", item => HasMarkers(item.Markers));
         if (from is null)
             return;
         var to = SelectMarkerHolder("destination", "destinationCard");
-        if (to is null || (from.Id == to.Id && from.Zone == to.Zone))
+        if (to is null || (from.Id == to.Id && from.Zone == to.Zone && from.IsDeploymentGroup == to.IsDeploymentGroup))
             return;
 
+        if (anyPower)
+        {
+            var options = InstanceMarkers.Power.Where(marker => InstanceMarkers.Count(from.Markers, marker.Id) >= amount)
+                .Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToArray();
+            var selected = Pick("transferMarker:power", options, $"从 {from.Label} 转交给 {to.Label} 的强化标记");
+            if (selected is null)
+                return;
+            id = selected;
+        }
         var label = InstanceMarkers.Label(from.Markers, id);
         var updated = InstanceMarkers.Change(to.Markers, id, label, amount);
-        if (to.Zone is null && InstanceMarkers.IsPower(id))
+        if (to.IsFigure && InstanceMarkers.IsPower(id))
             updated = LimitPower(to, updated);
         if (rules.IsPaused)
             return;
-        StoreMarkers(from, InstanceMarkers.Change(from.Markers, id, label, -amount));
+        var fromMarkers = InstanceMarkers.Change(from.Markers, id, label, -amount);
+        StoreMarkers(from, fromMarkers);
         StoreMarkers(to, updated);
         var remaining = InstanceMarkers.Count(updated, id);
-        var result = to.Zone is null && InstanceMarkers.IsPower(id) ? PowerSummary(updated) : $"余 {remaining} 枚{label}";
+        var result = to.IsFigure && InstanceMarkers.IsPower(id) ? PowerSummary(updated) : $"余 {remaining} 枚{label}";
         rules.Log("effect.result", $"{EffectLabel}，从 {from.Label} 给 {to.Label} 转交 {amount} 枚{label}。{to.Label} {result}。",
             StoryVisibility.Intersect(Audience, StoryVisibility.Intersect(from.Audience, to.Audience)));
         state.Changed = true;
+        if (all && HasMarkers(fromMarkers))
+        {
+            // 保留已选来源，每枚标记仍可另选接收者。下一步可与其他待选一起保存和续跑。
+            var operation = Step.Operation;
+            if (from.Zone is null)
+            {
+                var target = new TargetSpec("context")
+                {
+                    Selector = from.Id,
+                    ObjectKind = from.IsDeploymentGroup ? "deploymentGroup" : "figure"
+                };
+                var arguments = new Dictionary<string, JsonElement>(operation.Arguments!)
+                {
+                    ["target"] = JsonSerializer.SerializeToElement(target, Database.Json)
+                };
+                operation = operation with { Arguments = arguments };
+            }
+            state.Steps.Insert(1, Step with { Operation = operation });
+        }
     }
 
     private void ReadMarker()
@@ -239,7 +296,7 @@ internal sealed partial class EffectExecution
                 return;
             updated = InstanceMarkers.Change(updated, id, InstanceMarkers.Label(updated, id), 1);
         }
-        if (holder.Zone is null)
+        if (holder.IsFigure)
             updated = LimitPower(holder, updated);
         if (rules.IsPaused)
             return;
