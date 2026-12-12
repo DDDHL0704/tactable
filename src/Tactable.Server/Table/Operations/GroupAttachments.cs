@@ -31,7 +31,8 @@ internal static class GroupAttachments
         foreach (var item in pending.Where(item => item.GroupId == group.Id).ToArray())
         {
             pending.Remove(item);
-            var entry = rules.Board.Zones.Where(zone => zone.Owner == group.Owner && !zone.Disabled && zone.Kind is "play" or "hand")
+            var entry = rules.Board.Zones.Where(zone => !zone.Disabled && zone.Kind is "play" or "hand")
+                .Where(zone => item.CardOwner is null || zone.Owner == item.CardOwner)
                 .Select(zone => (Zone: zone, Index: zone.Cards.FindIndex(card =>
                     card.Id == item.CardId && !card.Disabled && card.AttachedToGroupId is null)))
                 .FirstOrDefault(item => item.Index >= 0);

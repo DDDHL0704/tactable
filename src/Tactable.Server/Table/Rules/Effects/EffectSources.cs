@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
 
@@ -62,6 +63,7 @@ internal static partial class EffectRuntime
                 zone.Kind == "hand"))
             .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
+        IReadOnlyList<OwnedCard> ownedCards = rules.Story is null ? [] : rules.Story.ActiveCampaign().OwnedCards;
         var definitions = package.Effects ?? [];
 
         for (var order = 0; order < definitions.Length; order++)
@@ -148,7 +150,9 @@ internal static partial class EffectRuntime
                     case "card":
                         foreach (var (zone, card) in cards[source.Ref])
                         {
-                            var seat = card.SecretOwner ?? zone.Owner;
+                            var seat = card.SecretOwner ?? (card.OwnedCardId is { } ownedId
+                                ? ownedCards.FirstOrDefault(item => item.Id == ownedId)?.Seat ?? zone.Owner
+                                : zone.Owner);
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
                             var def = package.Cards.FirstOrDefault(item => item.Id == card.DefId);
@@ -163,7 +167,8 @@ internal static partial class EffectRuntime
                             }
                             if (source.GroupAttachment == "available")
                             {
-                                if (card.AttachedToGroupId is null && zone.Owner == seat && seat == window.Seat
+                                if (card.AttachedToGroupId is null && zone.Owner == seat
+                                    && (source.GroupAttachmentSeat == "source" || seat == window.Seat)
                                     && (zone.Kind == "play" && card.FaceUp || zone.Kind == "hand"))
                                     yield return Entry(card.Id, label, seat, cardId: card.Id, hidden: hidden);
                                 continue;
@@ -176,7 +181,9 @@ internal static partial class EffectRuntime
                                         && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
                                     continue;
 
-                                var members = board.Figures.Where(item => item.GroupId == groupId && item.Owner == seat
+                                var groupOwner = board.Groups.Find(item => item.Id == groupId)?.Owner;
+                                var members = board.Figures.Where(item => item.GroupId == groupId
+                                    && (groupOwner is null || item.Owner == groupOwner)
                                     && (InPlay(item) || item.Id == departingFigure));
                                 if (attackWindow)
                                     members = members.Where(item => participants.Any(figure => figure.Id == item.Id));
