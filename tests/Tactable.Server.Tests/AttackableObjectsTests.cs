@@ -186,6 +186,88 @@ public sealed class AttackableObjectsTests
         Assert.Empty(view.Story!.Events);
     }
 
+    [Theory]
+    [InlineData("token", 2, "pay", 0, 1)]
+    [InlineData("token", 2, "skip", 2, 3)]
+    [InlineData("token", 1, null, 1, 3)]
+    [InlineData("door", 2, "pay", 0, 1)]
+    public async Task CommanderCanPayForObjectDefenseBeforeRolling(
+        string targetKind, int threat, string? option, int remainingThreat, int damage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var attackable = JsonNode.Parse("""{"health":7,"defense":{"threatResponse":{"cost":2,"block":2}}}""")!;
+        if (targetKind == "door")
+        {
+            var door = JsonNode.Parse("""{"id":"north","edgeIds":["v:6,4"]}""")!;
+            door["attackable"] = attackable;
+            scenario["script"]!["doors"] = new JsonArray(door);
+        }
+        else
+        {
+            var crateSetup = scenario["tokens"]!.AsArray()[1]!;
+            crateSetup["faceUp"] = true;
+            crateSetup["attackable"] = attackable;
+        }
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
+        unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
+        var die = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
+        foreach (var face in die["faces"]!.AsArray())
+        {
+            face!["damage"] = 3;
+            face["accuracy"] = 8;
+            face["surge"] = 0;
+        }
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(roomId, "英雄", token);
+        await commander.Join(roomId, "指挥官", "p1", token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = threat }, token);
+        var view = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var attacker = view.Figures.First(figure => figure.UnitDefId == "p2-unit-1");
+        var crate = view.Tokens.SingleOrDefault(item => item.Health == 7);
+        var target = new { kind = targetKind, id = crate?.Id ?? "north" };
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = crate?.X - 1 ?? 5, y = crate?.Y ?? 4 }, token);
+        await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        view = await hero.Apply(new { type = "attack.declare", attackerFigureId = attacker.Id, target }, token);
+        if (option is not null)
+        {
+            Assert.Empty(view.Rolls);
+            Assert.Null(view.Action.Choice!.Options);
+            await using var reconnected = new TableSession(app, commander.PlayerId);
+            var pending = await reconnected.Connect(roomId, "指挥官", token);
+            var choice = Assert.IsType<ChoiceView>(pending.Action.Choice);
+            Assert.Equal("attack.objectDefense", choice.Kind);
+            Assert.Equal(new[] { "skip", "pay" }, choice.Options!.Select(item => item.Id));
+            Assert.Equal(threat, pending.Trackers.Single(item => item.Id == "threat").Value);
+            var resolved = await reconnected.Do(new { type = "choice.resolve", choiceId = choice.Id, optionId = option,
+                seq = pending.Seq, requestId = "object-defense-response" }, token);
+            Assert.True(resolved.Ok, resolved.Error);
+            Assert.NotNull(resolved.Seq);
+            view = await hero.View(update => update.Seq == resolved.Seq && update.Action.Choice is null, token);
+        }
+
+        Assert.Null(view.Action.Choice);
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal("p2", roll.Seat);
+        Assert.Equal(damage, roll.DamageSuffered);
+        Assert.Equal(remainingThreat, view.Trackers.Single(item => item.Id == "threat").Value);
+        view = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(threat, view.Trackers.Single(item => item.Id == "threat").Value);
+        Assert.Empty(view.Rolls);
+        Assert.Equal(2, view.Action.ActionsLeft);
+        Assert.Equal(0, crate is null ? Assert.Single(view.Story!.Doors).Damage : view.Tokens.Single(item => item.Id == crate.Id).Damage);
+    }
+
     [Fact]
     public async Task SecretTokenDamageAndRollAreVisibleOnlyToCommander()
     {

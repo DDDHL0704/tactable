@@ -122,6 +122,8 @@ internal sealed partial class BoardActions
             option, data!.Value.Deserialize<EffectReroll>(Database.Json)!));
         hooks.RegisterChoice(AttackPowerChoice, (rules, option, data) =>
             ResumeAttack(rules).ResolveAttackPowerMarker(rules, option, data!.Value.GetBoolean()));
+        hooks.RegisterChoice(AttackObjectDefenseChoice, (rules, option, data) =>
+            ResumeAttack(rules).ResolveObjectDefense(rules, option, data!.Value.Deserialize<ObjectDefenseThreatResponse>(Database.Json)!));
         hooks.RegisterChoice(SurgeChoice, (rules, option, _) => ResumeAttack(rules).ResolveSurge(rules, option));
         hooks.RegisterChoice(CleaveChoice, (rules, option, _) => ResumeAttack(rules).ResolveCleave(rules, option));
     }
@@ -285,7 +287,7 @@ internal sealed partial class BoardActions
     private void PrepareDeclaredAttack(RuleBatchContext rules)
     {
         if (!FinishIfParticipantLeft(rules, PrepareAttackAfterDefeat))
-            OfferAttackPowerMarker(rules, defending: false);
+            OfferObjectDefense(rules);
     }
 
     private bool FinishIfParticipantLeft(RuleBatchContext rules, string continuation)
