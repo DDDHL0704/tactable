@@ -19,6 +19,7 @@ internal sealed partial class EffectExecution
         ["changeMarker"] = effect => effect.ChangeMarker(),
         ["transferMarker"] = effect => effect.TransferMarker(),
         ["readMarker"] = effect => effect.ReadMarker(),
+        ["spendMarkerForRoll"] = effect => effect.SpendMarkerForRoll(),
         ["resource"] = effect => effect.Resource(),
         ["modifyThreatLevel"] = effect => effect.ModifyThreatLevel(),
         ["modifyStat"] = effect => effect.ModifyStat(),
@@ -290,19 +291,21 @@ internal sealed partial class EffectExecution
         if (operation.Type == "modifyRoll")
         {
             var isTest = state.Trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve;
-            var field = ArgText("field") switch
-            {
-                "damage" => "伤害", "accuracy" => "精度", "block" => "格挡",
-                "surge" when isTest => "成功数",
-                "surge" => "涌动", "evade" => "闪避", "dodge" => "闪避成功", "successes" => "成功数",
-                _ => "掷骰结果"
-            };
+            var field = RollFieldLabel(ArgText("field"), isTest);
             var action = isTest ? "检定" : "攻击";
             state.Details.Add($"本次{action}的{field}{SignedDelta(arguments["delta"].GetInt32())}。");
         }
         if (operation.Type == "pierce")
             state.Details.Add($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
     }
+
+    private static string RollFieldLabel(string? field, bool isTest = false) => field switch
+    {
+        "damage" => "伤害", "accuracy" => "精度", "block" => "格挡",
+        "surge" when isTest => "成功数",
+        "surge" => "涌动", "evade" => "闪避", "dodge" => "闪避成功", "successes" => "成功数",
+        _ => "掷骰结果"
+    };
 
     private void ReplaceDamage()
     {

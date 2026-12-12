@@ -72,6 +72,44 @@ internal sealed partial class EffectExecution
             StoryVisibility.Intersect(Audience, holder.Audience));
     }
 
+    private void SpendMarkers(MarkerHolder holder, string id, string label, int amount)
+    {
+        StoreMarkers(holder, InstanceMarkers.Change(holder.Markers, id, label, -amount));
+        LogMarkerChange(holder, id, label, -amount, "effect.cost");
+    }
+
+    private void SpendMarkerForRoll()
+    {
+        const string choiceKey = "spendMarkerForRoll";
+        var figure = ArgText("figure");
+        if (state.Window.AttackId is null
+            || figure == "attack.target" && EffectRuntime.Text(Value("attack.targetKind")) != "figure"
+            || FindMarkerFigure(Reference(figure)) is not { } holder || holder.Owner != Seat)
+            return;
+        var id = ArgText("markerId")!;
+        var remaining = InstanceMarkers.Count(holder.Markers, id);
+        if (remaining == 0)
+            return;
+
+        var label = InstanceMarkers.Label(holder.Markers, id);
+        if (state.Selections.Remove(choiceKey, out var selected))
+        {
+            if (selected == "finish")
+                return;
+            SpendMarkers(holder, id, label, 1);
+            Output("modifyRoll", ("roll", "current"), ("field", selected), ("delta", 1));
+            state.Details.Add($"本次攻击的{RollFieldLabel(selected)} + 1。");
+            remaining--;
+        }
+        if (remaining == 0)
+            return;
+
+        // 每次续跑只扣已确认的一枚。保留当前步骤，按扣款后的余额再询问。
+        ChoiceOptionView[] options = [.. Read<string[]>("fields")!.Select(field => new ChoiceOptionView(field, $"{RollFieldLabel(field)} + 1")),
+            new("finish", "结束")];
+        Pick(choiceKey, options, $"{Source.PromptLabel}，{holder.Label}可花费{label}（剩余 {remaining} 枚）");
+    }
+
     private void ChangeMarker()
     {
         var holder = SelectMarkerHolder("target", "card");
