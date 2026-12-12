@@ -1,24 +1,38 @@
-import { lazy, Suspense, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { DieDef } from "../api/types";
 import { zhName } from "../table/labels";
 
 const ModelPreview = lazy(() => import("./ModelPreview"));
 
-/** 整数输入：清空时先不改值，离开输入框再恢复显示。 */
-export function Num(p: { value: number; onChange: (v: number) => void; min?: number; max?: number; title?: string; wide?: boolean }) {
+/**
+ * 整数输入：清空时先不改值，离开输入框再恢复显示。
+ * commitOnBlur：等输完（离开或回车）才交出去，地图尺寸用，免得输到一半就裁图。其他数字照旧随输随改。
+ */
+export function Num(p: { value: number; onChange: (v: number) => void; min?: number; max?: number; title?: string; wide?: boolean; commitOnBlur?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const change = (text: string) => {
+    const v = Math.trunc(Number(text));
+    if (text === "" || Number.isNaN(v)) return;
+    p.onChange(Math.min(p.max ?? Infinity, Math.max(p.min ?? 0, v)));
+  };
   return (
     <input
       className={p.wide ? "num wide" : "num"}
       type="number"
       title={p.title}
-      value={p.value}
+      value={draft ?? p.value}
       min={p.min ?? 0}
       max={p.max}
-      onChange={(e) => {
-        const v = Math.trunc(Number(e.target.value));
-        if (e.target.value === "" || Number.isNaN(v)) return;
-        p.onChange(Math.min(p.max ?? Infinity, Math.max(p.min ?? 0, v)));
+      onChange={(e) => (p.commitOnBlur ? setDraft(e.target.value) : change(e.target.value))}
+      onKeyDown={(e) => {
+        if (p.commitOnBlur && e.key === "Enter") e.currentTarget.blur();
+      }}
+      onBlur={() => {
+        if (draft === null) return;
+        // 清空或取消裁图时，重新显示外面传进来的原值。
+        setDraft(null);
+        change(draft);
       }}
     />
   );

@@ -132,6 +132,21 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
   const mapRef = useRef(map);
   mapRef.current = map;
 
+  const applySize = (width: number, height: number) => {
+    if (width === map.width && height === map.height) return;
+    const next = resize(map, width, height);
+    // 一边缩一边放（12×10 改成 6×30）也会裁掉格子，按两边各自留下多少算，不能只比总格数。
+    const cut = map.width * map.height - Math.min(width, map.width) * Math.min(height, map.height);
+    if (cut > 0) {
+      // 普通地面可以补回。标成“地图外”的格子也要算在会丢的地形里。
+      const marked = map.terrain.reduce((n, row, y) => n + row.slice(y < height ? width : 0).replaceAll(".", "").length, 0);
+      const edges = map.edges.length - next.edges.length;
+      const lost = [marked && `${marked} 格地形`, edges && `${edges} 段墙和门`].filter(Boolean);
+      if (lost.length && !confirm(`改小会裁掉 ${cut} 格，连同 ${lost.join("、")}。确定改？`)) return;
+    }
+    onChange(next);
+  };
+
   const setImages = (next: MapImage[]) => onChange({ ...mapRef.current, images: next });
   /** 板块左上角限制在地图里，至少有一格落在地图上。 */
   const clamp = (x: number, y: number, w: number, h: number) => ({
@@ -198,9 +213,9 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
         <input className="ed-title" value={map.name} onChange={(e) => onChange({ ...map, name: e.target.value })} />
         <ZhInput value={map.nameZh} onChange={(v) => onChange({ ...map, nameZh: v })} />
         <span className="me-size">
-          <Num value={map.width} min={1} max={256} onChange={(v) => onChange(resize(map, v, map.height))} />
+          <Num value={map.width} min={1} max={256} commitOnBlur onChange={(v) => applySize(v, map.height)} />
           <span className="muted">×</span>
-          <Num value={map.height} min={1} max={256} onChange={(v) => onChange(resize(map, map.width, v))} />
+          <Num value={map.height} min={1} max={256} commitOnBlur onChange={(v) => applySize(map.width, v)} />
         </span>
         <Seg value={tool} onChange={setTool} options={[["tile", "板块"], ["terrain", "地形"], ["edge", "墙和门"]]} />
         {tool === "terrain" && <Seg value={brush} onChange={setBrush} options={brushes.map(([b, l]) => [b, <span key={b} className={`brush b${".~#x_".indexOf(b)}`}>{l}</span>])} />}
