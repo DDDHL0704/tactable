@@ -137,8 +137,12 @@ internal sealed partial class BoardActions
             UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, 0);
         if (payThreat)
             ModePreset.SetTracker(room, board, index, threat.Value - cost);
-        if (!reinforce && rules is not null && !rules.IsPreview)
-            GroupAttachments.Deployed(rules, group);
+        if (!reinforce)
+        {
+            board.Story?.UnrevealedReserveGroups.Remove(group.Id);
+            if (rules is not null && !rules.IsPreview)
+                GroupAttachments.Deployed(rules, group);
+        }
         if (board.Story?.DeploymentWindow is { MaxGroups: not null } window)
             window.DeployedGroups++;
         var adjustment = delta == 0 ? "" : $"，费用修正 {delta:+0;-0;0}";
@@ -275,7 +279,8 @@ internal static class StatusDeployment
         FigureView[] figures)
     {
         if (group.Owner != "p1" || unit.Side == "p2" || figures.Length == 0
-            || board.Story?.UnrevealedReserveGroups.ContainsKey(group.Id) == true
+            || board.Story is { } story && story.UnrevealedReserveGroups.ContainsKey(group.Id)
+                && story.OpenDeploymentGroups?.Contains(group.Id) != true
             || unit.Unique && board.DefeatedUniqueUnits.Contains(unit.Name))
             return (false, false);
 

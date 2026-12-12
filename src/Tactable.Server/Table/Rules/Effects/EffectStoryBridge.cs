@@ -14,11 +14,12 @@ internal sealed partial class StoryEngine
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
         if (!StatusDeployment.Options(board, room.Package, group, unit, figures).Deploy)
             throw new OperationError("所选部署组当前不能预留");
-        state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+        state.OpenDeploymentGroups?.Remove(group.Id);
+        state.UnrevealedReserveGroups[group.Id] = group.FigureIds;
         return new("deploy.reserve", $"预留部署组 {group.Label}", "p1");
     }
 
-    internal List<UnitDef> DeploymentReservationUnits(string[] unitIds)
+    internal List<UnitDef> AvailableOpeningDeploymentUnits(string[] unitIds)
     {
         var unavailable = (script.Setup?.Groups ?? []).Select(group => group.UnitDefId)
             .Concat(board.Groups.Where(group => group.Owner == "p1").Select(group => group.UnitDefId)).ToHashSet();
@@ -47,6 +48,18 @@ internal sealed partial class StoryEngine
                 state.NoRedeployGroups.Add(group.Id);
         }
         return groups.Select(group => new StoryLog("deploy.reserve", $"预留部署组 {group.Label}", "p1")).ToArray();
+    }
+
+    internal StoryLog[] RegisterOpenDeploymentGroups(IReadOnlyList<UnitDef> units)
+    {
+        if (state.OpenDeploymentGroups is not null)
+            throw new OperationError("该任务的自选部署组已选定");
+        var groups = units.Select(unit => BoardActions.AddGroup(board, unit, "p1",
+            ContentName.Display(unit.Name, unit.NameZh))).ToArray();
+        state.OpenDeploymentGroups = groups.Select(group => group.Id).ToHashSet();
+        foreach (var group in groups)
+            state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+        return groups.Select(group => new StoryLog("deploy.selectOpen", $"选定自选部署组 {group.Label}", "p1")).ToArray();
     }
 
     internal StoryLog DeployFromEffect(string reference, string? regionId)
