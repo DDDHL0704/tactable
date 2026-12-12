@@ -79,6 +79,7 @@ internal sealed partial class EffectExecution
         ["convertRoll"] = effect => effect.AttackOutput(),
         ["modifySurgeUses"] = effect => effect.AttackOutput(),
         ["pierce"] = effect => effect.AttackOutput(),
+        ["replaceDamage"] = effect => effect.ReplaceDamage(),
         ["extraAttack"] = effect => effect.ExtraAttack()
     };
 
@@ -281,6 +282,19 @@ internal sealed partial class EffectExecution
         }
         if (operation.Type == "pierce")
             state.Details.Add($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
+    }
+
+    private void ReplaceDamage()
+    {
+        if (state.Trigger.Timing != RuleTiming.AttackDamage || state.Window.AttackId is null)
+            throw new OperationError("伤害替代需要 attack.damage 时点");
+        var resource = ArgText("resource");
+        if (resource is not ("strain" or "zero"))
+            throw new OperationError("伤害替代资源无效");
+        if (resource == "strain" && Board.Attack?.Position?.Target.Kind != "figure")
+            return;
+
+        Output("replaceDamage", ("resource", resource));
     }
 
     private static string SignedDelta(int delta) => delta < 0 ? $" - {-(long)delta}" : $" + {delta}";

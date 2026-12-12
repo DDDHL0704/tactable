@@ -136,6 +136,11 @@ internal sealed partial class EffectValidation
                     args.Value("amount", 0);
                     args.String("roll");
                     break;
+                case "replaceDamage":
+                    args.Check("resource", value => String(value) is "strain" or "zero");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDamage),
+                        $"{position}的伤害替代需要 attack.damage 时点");
+                    break;
                 case "blast":
                     args.Value("radius", 1);
                     args.Value("amount", 0);

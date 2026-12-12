@@ -191,7 +191,7 @@ type EffectDef = {
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "attack.targetCheck" | "attack.targeting" | "attack.beforeDeclare" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
-    "attack.resolve" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
+    "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
     "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" |
     "figure.leaveSpace" | "figure.enterSpace" | "condition.applied" | "condition.discarded")[];
@@ -240,7 +240,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `attack.targeting` 在攻击方选定目标和占格后、确认攻击前处理。单位、状态或附属卡牌可用主动效果在此时修改视线。操作以 `modifyAttackSight` 开始，后续可横置来源卡或修改本次攻击骰。攻击候选会包含该效果可能合法的目标，确认前再用所选视线复核。`ignoreFigures: true` 忽略挡线棋子，地图边缘、墙、门和阻挡边照常挡线。正整数 `originRange` 允许改从攻击棋子该距离内选定的格子检查视线，攻击距离仍按攻击棋子计算。`forActivation: true` 与 `ignoreFigures: true` 一起使用时，当前攻击及本次激活后续攻击都会忽略棋子遮挡。
 - `attack.beforeDeclare` 在确认攻击声明前。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。窗口提供 `attack.powerMarker.figure`、`attack.powerMarker.role`（`attacker` 或 `defender`）、`attack.powerMarker.id`、`attack.powerMarker.field` 和本次 `attack.powerMarker.count`。累计值用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。`attack.dicePool` 在掷攻击和防御骰前。`attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
 - `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
-- `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。需要等整次攻击结束的效果使用已有的 `attack.after`，此时可读取已发生的伤害和击败结果。爆炸、顺劈和施加于防守者且必须实际造成伤害的涌动效果，在涌动时登记，达到对应规则条件后再结算。
+- `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
@@ -256,7 +256,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `hasTargets` 用 `target` 检查符合筛选的对象。默认至少一个候选，可用 `target.minCount` 要求更多候选。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。激活时还提供 `activation.seat`、`activation.groupId` 和 `activation.hero`。`activation.seat` 是开始激活的一方，`activation.hero` 表示该组是否为战役英雄组。`mode: "activated"` 配在 `activation.start` 时，效果所属方可选择发动或跳过，不论刚开始激活的是哪一方；可比较 `activation.seat` 和 `source.seat` 来区分自己的激活与敌方响应。`source.activationTokens` 返回来源棋子所在组的激活标记总数。用比较 `activation.figure` 和 `source.figure` 的条件，可以限定效果只在来源棋子自己的激活时触发。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
-- 攻击结算后的效果可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次实际结果。`attack.damageSuffered` 读取目标实际承受的伤害。它们可作为数值参数的 `{"ref":"..."}`，也可用于 `compare`。
+- `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
 - 攻击目标检查和结算窗口可读取 `attack.targetGroup.inPlayCount` 与 `attack.targetGroup.initialCount`，分别表示攻击目标所属部署组当前在场棋子数和该组创建时的棋子数。
 - 范围中心 `anchor` 支持在场实例、`cell:x:y`、`choice.<id>` 和当前事件提供的位置。 `defeat.origin` 保留击败或退出前的占格，`interact.origin` 保留成功互动目标的位置。门以全部门边两侧的可用格为中心。读取 `interact.targetKind` 可区分 `door`、`token` 和 `figure`。棋子互动可直接用 `interact.target`。多格中心按最短距离筛选，视线满足任一占格即可。找不到指定中心时没有候选。
 - 标记物互动可用 `interact.targetRef` 读取目标的剧本引用。通过检定的互动可用 `interact.testSuccesses` 读取判定时的成功数，含累计并已扣除本次罚点。
@@ -347,6 +347,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setActivationLimits`、`incapacitate` | `target`、`actions?`（1 或 2）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象） |
 | `allowMultipleAttacks` | `target`（本次激活中的棋子） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
+| `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
@@ -519,13 +520,13 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 攻击骰取自本次使用的武器或攻击定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
 
-精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆破或顺劈时，各自加总。爆破按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。状态、爆破或顺劈要求主目标至少承受 1 点伤害。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。
+精度不足或完全闪避时未命中。服务器先从格挡中扣掉穿透，再计算净伤害。同一击购买多项爆破或顺劈时，各自加总。爆破按指定格查相邻棋子和有生命的可攻击物件；棋子与同格标记物视为相邻，门只与其共边的格相邻。顺劈有合法的其他目标时，攻击者可选择一个或跳过，即使只有一个候选。爆破和顺劈按命中且替代前净伤害大于 0 判定。涌动附带状态要求主目标实际受伤。战役英雄每次攻击可花 1 个涌动使用一次通用恢复，恢复 1 点疲劳。恢复伤害和疲劳可以在未命中时结算。
 
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
 宣告完成后、准备骰池前，持有强化标记的攻击者和防守棋子依次选择。每个参战棋子可花费一枚标记，给本次攻击结果增加一项对应数值。待选 `kind` 为 `attack.powerMarker`，选项使用标记编号，`finish` 表示不花费。选择随当前攻击批次保存，可重连和整批撤销。
 
-自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、涌动、`defense.resolve`、`attack.resolve`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
+自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
 
@@ -632,6 +633,7 @@ type Roll = {
            netSurge: number; netDamage: number; hit: boolean | null } | null;
   test?: { ruleId: string; required: number; rolled: number; penalty?: number; automaticSuccesses?: 0 | 1; total: number; retained: number; passed: boolean };
   attackDetails?: string[];
+  damageSuffered?: number;
   applied: boolean;
 };
 ```
@@ -639,6 +641,8 @@ type Roll = {
 涌动待选的 `options[].label` 只写花费和效果。`options[].preview` 可选，按当前骰面和修正估算选中这一项后的命中、伤害和涌动收支。内容效果在单个涌动时点直接执行固定数值的 `modifyRoll` 或 `pierce` 时，这些修正也计入估算。需要选择、额外支付或执行其他操作的内容效果可以省略估算。最终以结算日志为准。「结束花费」没有估算。旧房间可能保留先前生成的待选文字。
 
 `Roll.attackDetails` 是自动攻击的中文结算明细，跟随该掷骰记录的可见范围。关掉涌动选择后，涌动明细沿用花费时的骰面和修正。攻击完成后，最后一行是主目标实际受到的伤害。旧记录可以没有该字段。房间日志同时保留初掷和重掷的骰面效果以及最终明细。
+
+自动攻击完成时，`Roll.damageSuffered` 记录主目标实际承受的伤害，包括 0。`tally.netDamage` 记录伤害替代和生命上限生效前的净伤害。旧记录可能缺少 `damageSuffered`。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 

@@ -43,6 +43,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public string? SurgeSources { get; init; }
     public ConditionRollSnapshot? AttackConditions { get; init; }
     public AttackCompletion? Completion { get; init; }
+    public string? DamageReplacement { get; init; }
 }
 
 internal sealed partial class BoardActions
@@ -93,6 +94,8 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterDefense(rules));
         hooks.Register(RuleTiming.AttackResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.damage",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterAttackResolve(rules));
+        hooks.Register(RuleTiming.AttackDamage, RuleHookScope.AfterSides, 0, "attack.pipeline.applyDamage",
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterAttackDamage(rules));
         hooks.RegisterChoice(WeaponChoice, (rules, option, _) =>
         {
             var actions = ResumeAttack(rules);
@@ -363,7 +366,7 @@ internal sealed partial class BoardActions
             var tally = roll.Tally ?? WithTally(roll).Tally!;
             UpdateAttackRoll(roll with
             {
-                Applied = true, Seed = Convert.ToHexStringLower(state.Seed),
+                Applied = true, Seed = Convert.ToHexStringLower(state.Seed), DamageSuffered = 0,
                 Tally = tally with { Hit = false, NetDamage = 0 }, AttackDetails = [.. roll.AttackDetails ?? [], reason]
             });
         }

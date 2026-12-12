@@ -1476,13 +1476,24 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, next.Rolls.Count);
     }
 
-    [Fact]
-    public async Task BlastUsesTheSelectedCellAndCleaveAddsPurchasedEffects()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BlastUsesTheSelectedCellAndCleaveAddsPurchasedEffects(bool replaceDamage)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
         await using var app = new TactableApp();
-        var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, area: true);
+        var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, area: true, customize: package =>
+        {
+            if (replaceDamage)
+                package["effects"] = JsonNode.Parse("""
+                    [{"id":"practice-guard","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                      "mode":"triggered","timing":["attack.damage"],
+                      "conditions":{"type":"compare","ref":"attack.netDamage","operator":"eq","value":1},
+                      "operations":[{"type":"replaceDamage","resource":"zero"}]}]
+                    """);
+        });
         var stages = new List<string>();
         ObserveStages(app, stages);
         await using var player = new TableSession(app);
@@ -1517,16 +1528,77 @@ public sealed class AttackPipelineTests
         current = await player.Apply(Choose(current, "0"), token);
         Assert.Null(current.Action.Choice);
         Assert.Equal(RuleTiming.AfterAction, stages[^1]);
-        Assert.Equal(1, Damage(primary));
+        Assert.Equal(replaceDamage ? 0 : 1, Damage(primary));
         Assert.Equal(6, Damage(adjacent));
         Assert.Equal(0, Damage(distant));
         Assert.Equal(0, Damage(flank));
+        var roll = Assert.Single(current.Rolls);
+        Assert.Equal(1, roll.Tally!.NetDamage);
+        Assert.Equal(replaceDamage ? 0 : 1, roll.DamageSuffered);
+        if (replaceDamage)
+            Assert.Contains("主目标的 1 点攻击伤害改为 0。", roll.AttackDetails!);
 
         Assert.Null(current.Activation);
         Assert.Equal("p2", current.Action.ActiveSeat);
         Assert.Equal("请先开始激活", (await player.Do(Attack(attacker, primary), token)).Error);
 
         int Damage(string id) => current.Figures.Single(figure => figure.Id == id).Damage;
+    }
+
+    [Theory]
+    [InlineData(4, 10, 3, 0, false)]
+    [InlineData(2, 10, 2, 1, false)]
+    [InlineData(2, 1, 2, 1, true)]
+    public async Task DamageReplacedWithStrainReportsOverflowEvenAfterWounding(
+        int endurance, int health, int expectedStrain, int expectedDamage, bool wounded)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, mode: "campaign", customize: package =>
+        {
+            var defender = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["strain"] = endurance;
+            defender["health"] = health;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-fatigue","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.damage"],
+                  "conditions":{"type":"compare","ref":"attack.netDamage","operator":"eq","value":3},
+                  "operations":[{"type":"replaceDamage","resource":"strain"}]}]
+                """);
+        });
+
+        await using var commander = new TableSession(app);
+        await using var heroes = new TableSession(app);
+        await commander.Join(room, "巡逻队", "p1", token);
+        await heroes.Join(room, "运输队", "p2", token);
+        var attacker = await Deploy(commander, "p1-unit-1", "p1", 1, 1, token);
+        var defender = await Deploy(heroes, "p2-unit-1", "p2", 2, 1, token);
+        await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
+        await heroes.Apply(new { type = "activation.end" }, token);
+        await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        var observed = false;
+        hooks.Register(RuleTiming.AttackAfter, RuleHookScope.Mission, 0, "observe-actual-damage", (rules, trigger) =>
+        {
+            var values = EffectRuntime.ReadWindow(rules, trigger).Values!;
+            Assert.Equal(3, values["attack.netDamage"].GetInt32());
+            Assert.Equal(expectedDamage, values["attack.damageSuffered"].GetInt32());
+            observed = true;
+        });
+
+        var surge = await commander.Apply(Attack(attacker.Id, defender.Id), token);
+        surge = await commander.Apply(Choose(surge, "0"), token);
+        var settled = await commander.Apply(Choose(surge, "finish"), token);
+        var target = settled.Figures.Single(figure => figure.Id == defender.Id);
+        Assert.True(observed);
+        Assert.Equal(expectedDamage, Assert.Single(settled.Rolls).DamageSuffered);
+        Assert.Equal(expectedStrain, target.Strain);
+        Assert.Equal(wounded, target.IsWounded);
+        Assert.Equal(wounded ? 0 : expectedDamage, target.Damage);
+        if (!wounded)
+            Assert.Equal(expectedDamage > 0, target.Conditions.Contains("stun"));
     }
 
     [Theory]
@@ -1656,7 +1728,7 @@ public sealed class AttackPipelineTests
     private static async Task<string> CreateRoom(TactableApp app, CancellationToken token, int accuracy = 3,
         int dodge = 0, int rerolls = 2, bool melee = false, bool area = false, string? testConditionId = null,
         bool chooseDice = false, bool scenarioAttack = false, int? testSurge = null, bool blockAdjacent = false,
-        bool blastObjects = false, Action<JsonObject>? customize = null)
+        bool blastObjects = false, Action<JsonObject>? customize = null, string mode = "skirmish")
     {
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
@@ -1734,7 +1806,7 @@ public sealed class AttackPipelineTests
         customize?.Invoke(package);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
-        return await TableSession.Create(http, token, packageId: "attack-test");
+        return await TableSession.Create(http, token, mode: mode, packageId: "attack-test");
     }
 
     private static void SetFaces(JsonNode die, int damage = 0, int surge = 0, int accuracy = 0, int block = 0, int dodge = 0)
