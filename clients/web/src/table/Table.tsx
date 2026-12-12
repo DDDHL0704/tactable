@@ -1181,12 +1181,13 @@ function StatusHud({
           ))}
         </span>
       )}
+      {/* 有待选时服务器只收选择和撤销（choicePending），手动修正先收起，选完再开。 */}
       {view.you !== null && (
-        <button className={manual ? "hud-manual on" : "hud-manual"} aria-expanded={manual} onClick={() => setManual((v) => !v)}>
+        <button className={manual ? "hud-manual on" : "hud-manual"} aria-expanded={manual} disabled={Boolean(view.action?.choice)} onClick={() => setManual((v) => !v)}>
           手动修正
         </button>
       )}
-      {manual && (
+      {manual && !view.action?.choice && (
         <div className="hud-manual-row">
           {trackers.map((t) => (
             <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
@@ -1728,7 +1729,7 @@ function ActivationStatus({
             <button
               key={i}
               className={`pip${left ? " on" : ""}${extra ? " extra" : ""}`}
-              disabled={!mine}
+              disabled={!mine || Boolean(view.action?.choice)}
               title={
                 (extra ? "激活中追加的行动。" : "") + (mine ? (left ? "用掉一个行动" : "退回一个行动") : left ? "还能用的行动" : "用掉的行动")
               }
@@ -1972,7 +1973,7 @@ function SeatPanel(p: {
           )}
           {mine && (
             <div className="seat-actions">
-              <button className="ghost" title="从单位列表里挑一组放进备战区" aria-pressed={picking} onClick={() => setPicking((v) => !v)} disabled={roster.length === 0}>
+              <button className="ghost" title="从单位列表里挑一组放进备战区" aria-pressed={picking} onClick={() => setPicking((v) => !v)} disabled={roster.length === 0 || Boolean(view.action?.choice)}>
                 + 加部署组
               </button>
               {deck && view.mode !== "campaign" && (
@@ -2066,6 +2067,8 @@ function UnitCard(p: {
   const { group: g, unit, view } = p;
   const tokens = tokensOf(g);
   const used = usedOf(g);
+  // 有待选时服务器只收选择和撤销：激活标记、拖上场、删组先不让点，选完恢复。
+  const paused = Boolean(view.action?.choice);
   // 替换激活（#199）：原组和替代组都亮；逐枚行动的标记画在替代组的棋子上。
   const activating = view.activation?.groupId === g.id || view.activation?.actingGroupId === g.id;
   // 开始、结束激活都在状态条上（“现在”栏），组卡上不再放按钮。
@@ -2112,7 +2115,7 @@ function UnitCard(p: {
                   key={i}
                   className={spent ? "activate spent" : "activate"}
                   title={spent ? "已激活（点一下恢复）" : "未激活（激活完点一下标记）"}
-                  disabled={!p.mine}
+                  disabled={!p.mine || paused}
                   onClick={() => void p.run({ type: "group.setActivated", groupId: g.id, activated: !spent })}
                 />
               );
@@ -2160,7 +2163,7 @@ function UnitCard(p: {
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                draggable={p.mine && f.x === null && !f.defeated}
+                draggable={p.mine && !paused && f.x === null && !f.defeated}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/x-figure", id);
                   e.dataTransfer.effectAllowed = "move";
@@ -2177,7 +2180,7 @@ function UnitCard(p: {
           })}
         </div>
       </div>
-      {p.mine && (
+      {p.mine && !paused && (
         <button className="remove-group" title="删掉这个部署组（棋子一起拿走）" onClick={() => void p.run({ type: "group.remove", groupId: g.id })}>
           ×
         </button>
@@ -2511,7 +2514,10 @@ function Inspector(p: {
   const wounded = Boolean(figure.flags.wounded);
   const withdrawn = Boolean(figure.flags.withdrawn);
   const unitPeek = useUnitPeek();
-  const [manual, setManual] = useState(false);
+  // 有待选时服务器只收选择和撤销（choicePending）：手动修正的按钮先收起，选完自动回来。
+  const paused = Boolean(view.action?.choice);
+  const [manualOn, setManual] = useState(false);
+  const manual = manualOn && !paused;
   const seated = view.you !== null;
   return (
     <section className={`inspector ${figure.owner}${manual ? " manual" : ""}`}>
@@ -2683,7 +2689,9 @@ function Inspector(p: {
               {view.activation?.figureId ? "换它行动" : "让它激活"}
             </SwitchButton>
           )}
-          {p.onAttack && !acting && (
+          {/* 服务器管行动时，正常攻击在状态条上由正在行动的棋子发起；别的棋子出手（卡牌、能力给的额外攻击）算手动修正。
+              旧服务器按组激活、没有“正在行动的棋子”，照旧从这里发起。 */}
+          {p.onAttack && !acting && (manual || !view.action) && (
             <button className={p.targeting ? "primary" : ""} title="点了以后再到地图上点要攻击的目标" onClick={p.onAttack} disabled={figure.x === null || figure.defeated}>
               发起攻击
             </button>
@@ -2711,7 +2719,7 @@ function Inspector(p: {
               </button>
             ))}
           {seated && (
-            <button className={manual ? "manual-toggle on" : "manual-toggle"} aria-expanded={manual} onClick={() => setManual((v) => !v)}>
+            <button className={manual ? "manual-toggle on" : "manual-toggle"} aria-expanded={manual} disabled={paused} onClick={() => setManual((v) => !v)}>
               手动修正
             </button>
           )}
@@ -2885,6 +2893,7 @@ function SwitchButton(p: { view: TableView; className: string; title: string; on
     <button
       className={armed ? `danger ${p.className.replace("primary", "").trim()}` : p.className}
       title={lose ? `${p.title}；正在行动的棋子还剩 ${lose}，换过去就作废` : p.title}
+      disabled={Boolean(p.view.action?.choice)}
       onClick={() => {
         if (lose && !armed) return setArmed(true);
         p.onSwitch();
