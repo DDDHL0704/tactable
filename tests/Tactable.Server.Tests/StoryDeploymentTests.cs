@@ -69,7 +69,7 @@ public sealed class StoryDeploymentTests
             """[{"type":"tracker.set","id":"threat","value":10}]""");
         package["effects"] = JsonNode.Parse("""
             [{"id":"opening-deployment","schemaVersion":1,
-              "source":{"kind":"mission","ref":"crate-run"},"mode":"script",
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"triggered",
               "timing":["mission.start"],"operations":[
                 {"type":"createDeploymentGroup","unitDefId":"p1-unit-2","owner":"p1","label":"临时支援"},
                 {"type":"openDeploymentWindow","regionId":"depot","unitDefIds":["p1-unit-2"],"maxGroups":1}]}]
@@ -93,6 +93,46 @@ public sealed class StoryDeploymentTests
         Assert.Equal(cells.Select(cell => ((int?)cell.x, (int?)cell.y)),
             deployed.Figures.Where(figure => figure.GroupId == group.Id).Select(figure => (figure.X, figure.Y)));
         Assert.Contains(deployed.Action.Available, option => option.Type == "status.deployDone");
+    }
+
+    [Fact]
+    public async Task PublicOpenDeploymentGroupCanBeChosenByTheOtherSeat()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["actions"] = JsonNode.Parse(
+            """[{"type":"tracker.set","id":"threat","value":10}]""");
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-deployment","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"triggered",
+              "timing":["mission.start"],"operations":[
+                {"type":"createDeploymentGroup","unitDefId":"p1-unit-2","owner":"p1","label":"临时支援"}]},
+             {"id":"choose-public-deployment","schemaVersion":1,
+              "source":{"kind":"unit","ref":"p2-unit-3"},"mode":"triggered",
+              "timing":["activation.start"],"conditions":{"type":"hasTargets","target":{"kind":"playerChoice",
+                "objectKind":"deploymentGroup","deploymentState":"open"}},"operations":[
+                {"type":"choose","choiceId":"group","source":{"kind":"playerChoice","objectKind":"deploymentGroup",
+                  "deploymentState":"open"},"required":true,"prompt":"选择备战组"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var waiting = await officer.Join(room, "守卫", "p1", token);
+        var openGroup = Assert.Single(waiting.Groups, group => group.Owner == "p1" && group.UnitDefId == "p1-unit-2");
+        var publicView = await hero.View(view => view.Seq == waiting.Seq, token);
+        Assert.Contains(publicView.Groups, group => group.Id == openGroup.Id);
+
+        var heroGroup = publicView.Groups.First(group => group.Owner == "p2");
+        Assert.Equal("p2-unit-3", heroGroup.UnitDefId);
+        var activation = await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        Assert.Equal(openGroup.Id, Assert.Single(activation.Action.Choice!.Options!).Id);
     }
 
     [Fact]
