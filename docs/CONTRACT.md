@@ -31,7 +31,8 @@
 
 - `wall` 墙、`blocking` 阻挡边和关闭的 `door` 门都挡移动、数格和视线。`door` 的 `open` 为 `true` 时放行。`impassable` 不可通行边只挡移动和推动，数格、相邻和视线可跨过。
 - 地图可加 `terrainOverrides: [{cells, terrain, seat?, unitDefIds?, trackerId?, minValue?, movementOnly?}]`。每格写 `[x,y]`，须在地图内且原地形可用。覆盖值可用 `.`、`~`、`x`、`#`。同格有多个匹配项时取最后一项。开启 `movementOnly` 时只影响移动。后续阶段地图同样支持。
-- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- 边可加 `passThrough: [{seat?, unitDefIds?, trackerId?, minValue?, adjacent?, tokenDefIds?}]`。任一条匹配时可穿过该边，门的开关状态仍按原字段记录。`adjacent: true` 要求发起棋子占据该边任一侧的格子。移动按每一步出发前的占格检查，数格和视线按发起棋子当前占格检查。
+- `tokenDefIds` 是非空的标记物定义 ID 数组。边两侧的格子须各有一枚同定义的公开正面标记，且该定义在数组中。两方都能看见、正面朝上的标记才生效。标记的移动、翻面和移除会即时更新条件，同时控制移动、推动、数格、相邻和视线。
 - 两种例外里的 `seat` 和 `unitDefIds` 限定发起棋子的座位和单位定义 ID，可同时使用。用 `trackerId` 时要一起给整数 `minValue`，规则仅在该公开计数器达到阈值时启用。从坐标发起的测量只使用无棋子限制的规则。
 - 门边可写 `openSeats`，值是由 `"p1"` 和 `"p2"` 组成的数组。只允许列出的座位用互动打开，空数组允许零个座位。写了 `openSeats` 时以它判定开门权限。省略时两方都有开门资格，仍受 `locked` 限制。关着的门无论谁能开，几何阻挡都相同。
 

@@ -122,7 +122,7 @@ internal static partial class PackageValidation
         foreach (var map in package.Maps)
         {
             ValidateMap(map, $"地图 {map.Id}", dice);
-            ValidateGeometryUnits(map, units);
+            ValidateGeometryReferences(map, units, tokens);
         }
 
         var maps = package.Maps.ToDictionary(map => map.Id);
@@ -159,7 +159,7 @@ internal static partial class PackageValidation
         StoryValidation.Validate(package, maps);
         foreach (var scenario in package.Scenarios)
             foreach (var stage in scenario.Script?.MapStages ?? [])
-                ValidateGeometryUnits(stage.Map, units);
+                ValidateGeometryReferences(stage.Map, units, tokens);
         EffectValidation.Validate(package, dice, attackDice);
     }
 
