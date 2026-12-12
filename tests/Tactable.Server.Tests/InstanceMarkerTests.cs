@@ -88,6 +88,7 @@ public sealed class InstanceMarkerTests
                 """) with
             {
                 Mode = "activated",
+                NameZh = "消耗充能",
                 Cost = new("marker", 2) { Marker = new("charge", Card: "source.card") }
             });
         await using var red = new TableSession(app);
@@ -103,7 +104,9 @@ public sealed class InstanceMarkerTests
         Assert.Equal(2, figure.Damage);
         Assert.Equal(2, Assert.Single(cards.Single(card => card.DefId == "p1-card-01").Markers!).Count);
         Assert.Null(cards.Single(card => card.DefId == "p1-card-02").Markers);
-        var effectId = Assert.Single(view.Action.Available, option => option.Type == "effect.activate").Id;
+        var option = Assert.Single(view.Action.Available, item => item.Type == "effect.activate");
+        Assert.Equal("消耗充能", option.Label);
+        var effectId = option.Id;
 
         var paid = await red.Apply(new { type = "effect.activate", effectId }, token);
         Assert.Equal(2, Assert.Single(paid.Figures.Single(figure => figure.Id == group.FigureIds[0]).Markers!).Count);

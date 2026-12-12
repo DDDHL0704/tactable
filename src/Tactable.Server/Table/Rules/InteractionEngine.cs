@@ -65,14 +65,15 @@ internal static class InteractionEngine
     // 房间层生成并保存骰面及种子。这里只读骰面，避免重放时再掷骰。
     public static InteractionCheckResult ResolveCheck(IReadOnlyList<string> pool, IReadOnlyList<RollDie> dice,
         IReadOnlyDictionary<string, DieDef> definitions, int requiredSuccesses, string resultActionId,
-        int retainedSuccesses = 0, int penalty = 0, int automaticSuccesses = 0)
+        int retainedSuccesses = 0, int penalty = 0, int automaticSuccesses = 0, int successModifier = 0)
     {
         if (!pool.SequenceEqual(dice.Select(die => die.DieId)))
             throw new ArgumentException("检定结果须与属性骰池一致", nameof(dice));
 
         // 每个涌动符号计一次成功，同一骰面可以有多个。未达标的成功留给同一目标的下次检定。
         var rolled = dice.Sum(die => definitions[die.DieId].Faces[die.Face].Surge);
-        var total = Math.Max(0, rolled + automaticSuccesses - penalty) + retainedSuccesses;
+        var total = Math.Max(0, checked(Math.Max(0, rolled + automaticSuccesses - penalty)
+            + retainedSuccesses + successModifier));
         return total >= requiredSuccesses
             ? new(rolled, total, 0, resultActionId)
             : new(rolled, total, total, null);

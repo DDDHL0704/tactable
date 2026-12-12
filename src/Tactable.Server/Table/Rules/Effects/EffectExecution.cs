@@ -185,7 +185,7 @@ internal static partial class EffectRuntime
                 && BoardActions.AttackSightOptions(rules, window.AttackId, AttackSightChange.Read(effect.Operations[0])).Length == 0)
                 return;
             state.Awaiting = "$response";
-            rules.Ask(source.Seat, "effect", effect.Hint?.TextZh ?? effect.Hint?.Text ?? source.Label,
+            rules.Ask(source.Seat, "effect", source.PromptLabel,
                 [new("activate", "发动"), new(Skip, "跳过")], ChoiceHandlerId,
                 JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId);
             return;
