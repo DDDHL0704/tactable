@@ -46,7 +46,8 @@ export type MapViewProps = {
   overlay: boolean;
   /** 给了就把玩家拖动、缩放过的 2D 视角按它和地图存在本标签页，刷新后恢复（传房间号）。 */
   viewKey?: string;
-  onSelectFigure: (figureId: string | null, e: { altKey: boolean; shiftKey: boolean }) => void;
+  /** at 是点中的那一格：大型棋子占几格，待选按格区分时要知道点的是哪一格。 */
+  onSelectFigure: (figureId: string | null, e: { altKey: boolean; shiftKey: boolean }, at?: { x: number; y: number }) => void;
   onCellClick: (x: number, y: number, e: { altKey: boolean; shiftKey: boolean }) => void;
   /** route 是拖着 routeFigureId 走过的每一步（不含起点，最后一步是落点），见 routeFigureId。 */
   onFigureDrop: (figureId: string, x: number, y: number, route?: [number, number][]) => void;
@@ -299,7 +300,10 @@ export function MapView(props: MapViewProps) {
       return;
     }
     if (!d.moved) {
-      if (d.kind === "figure") props.onSelectFigure(d.id, mods);
+      if (d.kind === "figure") {
+        const cell = cellAt(e.clientX, e.clientY);
+        props.onSelectFigure(d.id, mods, cell ? { x: cell[0], y: cell[1] } : undefined);
+      }
       else props.onSelectToken?.(d.id, mods);
       return;
     }
