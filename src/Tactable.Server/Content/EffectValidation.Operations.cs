@@ -229,6 +229,8 @@ internal sealed partial class EffectValidation
                 case "extraMovement":
                     args.Target("target", scope.Target);
                     args.Value("points", 1);
+                    args.Check("immediateOutsideActivation", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
                     break;
                 case "extraAttack":
                     args.Target("attacker", scope.Target);

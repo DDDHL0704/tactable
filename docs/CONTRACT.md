@@ -322,7 +322,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `placeToken` | `tokenDefId`（包内标记物定义编号）、`destination`（`TargetSpec`，筛选 `objectKind: "space"`，可指定范围等条件）、`count?`（正整数，默认 1）、`optional?`（默认 false）。依次选择不同的地图格，可与棋子同格。候选不足时按实际可用格数放置。设 `optional: true` 可提前结束选择。选完后一次放置全部公开标记物，随效果所在批次撤销。默认沿用定义的生命和防御。可用 `health?`（正整数或数值表达式，如 `{"ref":"threat-level"}`）给当批物件设初始生命，沿用定义中的攻击阵营和防御。 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
-| `extraMovement` | `target`、`points` ≥ 1 |
+| `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
 | `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、穿透、额外攻击骰、额外防御骰或涌动能力）、`storeAs?`（战果引用前缀） |
 | `extraAction` | `target`、`actionKind?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、穿透、额外攻击骰、额外防御骰或涌动能力）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
@@ -419,6 +419,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。放置标记时只记账。
 - `extraAction` 增加当前激活的剩余行动数。带 `actionKind` 时只能用于对应的行动类型（如 `move`、`attack`、`interact` 或 `rest`），同类操作会优先花掉限类行动。行动费用从通用行动中扣除。
 - `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。事件直接结束任务时进入任务结算时点。
+- `extraMovement` 给正在激活的棋子增加移动点。给其他棋子时，默认存到该棋子的下次激活。填写 `immediateOutsideActivation: true` 时，激活外由控制方在当前批次选择合法终点或跳过。按地形、占格和状态计算合法路线，沿途触发移动及区域钩子，落点要能容纳完整底座。未用完的点数立即丢弃。棋子无法移动或没有合法终点时，效果直接继续。
 - `move` 用 `TargetSpec` 选格时，先按规则筛选，再列出能沿合法路线抵达且能容纳完整底座的终点。没有候选时跳过操作。坐标数组从起点后的第一步开始。省略 `mode` 时按自愿移动处理，`points` 是可花的移动点。`voluntarySpaces` 按经过的格数计算上限，忽略困难地形和敌方占格的额外移动点费用，`destination` 为玩家待选时可用 `@skip` 走零格。它仍受通行边、地形和占格限制，眩晕或本次激活已被推离时继续后续效果而不移动。`push` 按走过的格数计算上限，困难地形和敌方占格均按一步计。推动仍受通行边、地形和占格限制，大底座只可正交平移。两种方式均逐步触发离格和进格，不扣激活的行动数和移动点。省略 `points` 时使用棋子的当前速度。
 - `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击标记。提供 `attack` 时，本次插入攻击临时使用该定义；`weapon` 可筛选携带武器的近战或远程类型、定义编号、桌面实例或当前攻击的 `attack.weapon`，且只能用于没有临时攻击定义的 `attack`。`surges` 可覆盖单位当前面的涌动能力。只有存在合法攻击目标时才提供攻击选项。
 - `insertAction` 和 `extraAttack` 可带 `attackModifiers`。其中 `accuracy`、`pierce` 是可选的非负整数，`damage` 是可选整数，其余字段为非空列表。`attackDice` 和 `defenseDice` 分别把列出的骰加到本次攻击的骰池。`surges` 将列出的涌动能力附加到本次攻击，不替换武器或单位面的能力。精度和伤害修正参与本次攻击结果，穿透修正参与伤害结算。这些修正只作用于该次攻击，纯移动的 `insertAction` 不可带此字段。两种操作沿用现有攻击待选。

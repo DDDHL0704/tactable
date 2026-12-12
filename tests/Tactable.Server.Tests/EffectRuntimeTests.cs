@@ -453,6 +453,76 @@ public sealed class EffectRuntimeTests
         Assert.DoesNotContain(recipient.Id, room.Board.StoredMovementPoints.Keys);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AttackAfterMovementOutsideActivationResumesTheEffectAndCanBeUndone(bool move)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var counter = Effect("counter", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"extraAttack","attacker":{"kind":"enemy","objectKind":"figure"},"target":{"kind":"self"}}
+            """);
+        var advance = Effect("advance", "unit", Enemy, RuleTiming.AttackAfter,
+            """{"type":"extraMovement","target":{"kind":"self"},"points":1,"immediateOutsideActivation":true}""");
+        advance = advance with
+        {
+            Operations = [.. advance.Operations, JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""", Database.Json)!]
+        };
+        var room = await Create(http, token, [counter, advance], package => NestedAttackPackage(package, redHealth: 20));
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var paused = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        var choosing = await blue.View(view => view.Seq == paused.Seq && view.Action.Choice?.Kind == "effect", token);
+        Assert.True(Assert.Single(choosing.Rolls).Applied);
+        Assert.Equal(0, choosing.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
+        Assert.DoesNotContain(choosing.Action.Choice!.Options!, option => option.Id is "cell:1:1" or "cell:4:1");
+        Assert.Contains(choosing.Action.Choice.Options!, option => option.Id == "cell:3:1");
+        Assert.Equal("choiceSeat", (await red.Do(Choose(choosing, "cell:3:1"), token)).Code);
+
+        var complete = await blue.Apply(Choose(choosing, move ? "cell:3:1" : "@skip"), token);
+        Assert.Null(complete.Action.Choice);
+        Assert.Equal(redGroup.FigureIds[0], complete.Activation!.FigureId);
+        Assert.Equal(0, complete.Action.MovementPoints);
+        Assert.Equal(move ? 3 : 2, complete.Figures.Single(figure => figure.Id == blueId).X);
+        Assert.Equal(1, complete.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, undone.Figures.Single(figure => figure.Id == blueId).X);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
+    }
+
+    [Fact]
+    public async Task ImmediateExtraMovementStillAddsToTheRecipientsCurrentActivation()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("movement", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"extraMovement","target":{"kind":"self"},"points":2,"immediateOutsideActivation":true}""");
+        var room = TestRoom(package with { Effects = [effect] });
+        var recipient = NoticeFigure("recipient", "recipient-group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(recipient);
+        room.Board.Activation = ActionEngine.StartFigure(room.Board, new("recipient-group", "p1", recipient.Id, 2, []), recipient);
+
+        var batch = new RuleBatch("movement");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        rules.Enqueue(RuleTiming.ActivationStart, "movement");
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        Assert.Equal(2, room.Board.ActionState.MovementPoints);
+        Assert.Empty(room.Board.StoredMovementPoints);
+    }
+
     [Fact]
     public async Task PlacementOffersOnlyConstrainedUnoccupiedSpaces()
     {
