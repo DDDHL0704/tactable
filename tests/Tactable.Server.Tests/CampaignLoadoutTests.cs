@@ -158,14 +158,16 @@ public sealed class CampaignLoadoutTests
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task SelectedWeaponControlsDiceSurgesAndCardEffects(bool chooseRifle, bool insertedAttack)
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    public async Task SelectedWeaponControlsDiceSurgesAndCardEffects(bool chooseRifle, bool insertedAttack, bool retypeWeapon)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
-        await game.Setup(configure: package => ConfigureWeapons(package, insertedAttack));
+        await game.Setup(configure: package => ConfigureWeapons(package, insertedAttack,
+            insertedAttackType: retypeWeapon ? "ranged" : null));
         var campaign = await JoinHeroes(game);
         var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
         var staff = (string)Owned(campaign, "guide-start", "guide")["id"]!;
@@ -226,7 +228,8 @@ public sealed class CampaignLoadoutTests
             Assert.True(inserted.Applied);
             Assert.Equal(staffCard.Id, inserted.WeaponCardId);
             Assert.Equal("strike", Assert.Single(inserted.Dice, die => die.Pool == "attack").DieId);
-            Assert.False(inserted.Measure!.Ranged);
+            Assert.Equal(retypeWeapon, inserted.Measure!.Ranged);
+            Assert.Equal(4, inserted.Modifiers.Damage);
             Assert.Equal(2, table.Action.ActionsLeft);
             return;
         }
@@ -364,7 +367,8 @@ public sealed class CampaignLoadoutTests
         Assert.Contains(reason, (string?)error!["error"]);
     }
 
-    private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false, bool addNestedAttack = false)
+    private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false, bool addNestedAttack = false,
+        string? insertedAttackType = null)
     {
         Card(package, "hero-start")["itemCategory"] = "weapon";
         Card(package, "hero-start")["weapon"] = JsonNode.Parse("""
@@ -399,6 +403,12 @@ public sealed class CampaignLoadoutTests
                 })
             });
         if (addInsertedAttack)
+        {
+            var operation = JsonNode.Parse("""
+                {"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","weapon":"melee"}
+                """)!.AsObject();
+            if (insertedAttackType is not null)
+                operation["attackType"] = insertedAttackType;
             effects.Add(new JsonObject
             {
                 ["id"] = "insert-melee",
@@ -406,10 +416,9 @@ public sealed class CampaignLoadoutTests
                 ["source"] = new JsonObject { ["kind"] = "unit", ["ref"] = "p2-unit-3" },
                 ["mode"] = "triggered",
                 ["timing"] = new JsonArray("activation.start"),
-                ["operations"] = new JsonArray(JsonNode.Parse("""
-                    {"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","weapon":"melee"}
-                    """))
+                ["operations"] = new JsonArray(operation)
             });
+        }
         if (addNestedAttack)
             effects.Add(new JsonObject
             {

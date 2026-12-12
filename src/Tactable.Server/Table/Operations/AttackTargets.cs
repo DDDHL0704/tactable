@@ -49,7 +49,9 @@ internal sealed partial class BoardActions
 
     private AttackDef CurrentAttackDefinition(FigureView attacker) =>
         CurrentAttack.EffectAttack ?? CurrentAttack.AttackOverride?.Attack
-        ?? CurrentAttack.Weapon?.Profile.Attack ?? AttackFace(attacker).Attack;
+        ?? (CurrentAttack.Weapon is { } weapon
+            ? weapon.Profile.Attack with { Type = CurrentAttack.WeaponAttackType ?? weapon.Profile.Attack.Type }
+            : AttackFace(attacker).Attack);
 
     internal string AttackLabel(FigureView attacker) => ScenarioAttack(attacker)?.Unarmed == true ? "徒手攻击" : "攻击";
 
@@ -74,7 +76,8 @@ internal sealed partial class BoardActions
     }
 
     internal (string[] Targets, AttackWeaponOption[]? Weapons) AttackOptions(
-        FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null, string? weaponSelector = null)
+        FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null,
+        string? weaponSelector = null, string? weaponAttackType = null)
     {
         if (!IsAttackFigure(attacker))
             return ([], null);
@@ -83,13 +86,17 @@ internal sealed partial class BoardActions
         var weapons = effectAttack is null && profile is null
             ? CarriedWeapons(attacker).ToArray()
             : [];
+        if (weaponAttackType is not null && weapons.Length == 0)
+            return ([], null);
         if (weapons.Length > 0)
         {
             var options = weapons.Where(weapon => MatchesWeapon(weapon, weaponSelector))
                 .Select(weapon => new AttackWeaponOption(weapon.CardId, weapon.Label,
-                    Targets(weapon.Profile.Attack, weapon))).ToArray();
+                    Targets(WeaponAttack(weapon), weapon))).ToArray();
             return (options.SelectMany(weapon => weapon.TargetIds).Distinct().ToArray(), options);
         }
+        if (weaponAttackType is not null)
+            return ([], null);
         var attack = effectAttack ?? profile?.Attack ?? AttackFace(attacker).Attack;
         return (weaponSelector is null || weaponSelector == attack.Type ? Targets(attack) : [], null);
 
@@ -97,6 +104,9 @@ internal sealed partial class BoardActions
             AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon, previewSight: true)
                 .Where(candidate => candidate.Positions.Length > 0 && (required is null || candidate.Target == required))
                 .Select(candidate => candidate.Target.Id).ToArray();
+
+        AttackDef WeaponAttack(AttackWeapon weapon) => weaponAttackType is null ? weapon.Profile.Attack
+            : weapon.Profile.Attack with { Type = weaponAttackType };
     }
 
     private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target,

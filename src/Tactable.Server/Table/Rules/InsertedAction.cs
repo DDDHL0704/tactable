@@ -11,7 +11,7 @@ internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Pierce = 0)
 
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
     AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
-    string? Weapon = null, InsertedAttackModifiers? Modifiers = null)
+    string? Weapon = null, string? WeaponAttackType = null, InsertedAttackModifiers? Modifiers = null)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -26,7 +26,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var options = new List<ChoiceOptionView>();
         var canAttack = ActionKind != "move" && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
             && new BoardActions(rules.Room, rules.Board, figure.Owner, default)
-                .AttackOptions(figure, Target, Attack, weaponSelector: Weapon).Targets.Length > 0;
+                .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
+                    weaponAttackType: WeaponAttackType).Targets.Length > 0;
         if (FollowUpAttack)
         {
             if (canAttack)
@@ -78,7 +79,7 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             inputData["target"] = target;
         var input = new OperationInput(JsonSerializer.SerializeToElement(inputData, Database.Json));
         var action = CountsAsAction ? ActionEngine.BeginAction(rules, "attack.declare", input, payOnSelection: false) : null;
-        BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges, Weapon, Modifiers);
+        BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges, Weapon, WeaponAttackType, Modifiers);
         if (CountsAsAction)
             ActionEngine.CompleteInsertedAttack(rules, input, action);
         rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);
