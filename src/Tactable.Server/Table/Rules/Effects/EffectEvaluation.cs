@@ -372,10 +372,12 @@ internal sealed partial class EffectExecution
             foreach (var group in ReadyDeploymentGroups())
                 yield return new(group.Id, group.Label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId));
 
-        if (stateFilter is "open" or "all" && Seat == "p1")
+        if (stateFilter is "open" or "all")
         {
             foreach (var group in Board.Groups.Where(group => group.Owner == "p1"))
             {
+                if (!StoryVisibility.CanSeeGroup(Board, group.Id, Seat))
+                    continue;
                 var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == group.UnitDefId);
                 var figures = Board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
                 if (unit is null || !StatusDeployment.Options(Board, rules.Room.Package, group, unit, figures).Deploy
