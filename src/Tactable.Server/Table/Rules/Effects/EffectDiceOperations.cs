@@ -9,6 +9,7 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed partial class EffectExecution
 {
     internal const string TestRollContinuationId = "content.effect.continueTestRoll";
+    internal const string TestBeforeRollContinuationId = "content.effect.continueTestBeforeRoll";
     internal const string TestResolveContinuationId = "content.effect.finishTest";
 
     private sealed record EffectTest(string Seat, string FigureId, string AttackId, string? Seed, EffectContinuation Effect);
@@ -75,9 +76,17 @@ internal sealed partial class EffectExecution
 
         // 检定出现在其他效果中时，须先完成响应和分支，再继续原时点的队列。
         var test = new EffectTest(figure.Owner, figure.Id, rollId, seedText, state);
-        rules.EnqueueNext(RuleTiming.TestRoll, rollId, JsonSerializer.SerializeToElement(test, Database.Json),
-            TestRollContinuationId);
+        rules.EnqueueNext(RuleTiming.TestBeforeRoll, rollId, JsonSerializer.SerializeToElement(test, Database.Json),
+            TestBeforeRollContinuationId);
         testStarted = true;
+    }
+
+    internal static void ContinueTestBeforeRoll(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var test = trigger.Data!.Value.Deserialize<EffectTest>(Database.Json)!;
+        var actions = new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules);
+        actions.ApplyTestDicePool(rules, test.AttackId, test.Seed, trigger.Key);
+        rules.EnqueueNext(RuleTiming.TestRoll, trigger.Key, trigger.Data.Value, TestRollContinuationId);
     }
 
     internal static void ContinueTestRoll(RuleBatchContext rules, RuleTrigger trigger)

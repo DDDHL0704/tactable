@@ -81,7 +81,12 @@ internal sealed partial class EffectValidation
                     if (operation.Type != "replaceDie")
                         args.Value("count", 1);
                     if (operation.Type == "addDie")
+                    {
                         args.Check("die", Die);
+                        if (String(args["pool"]) == "test")
+                            Require(OnlyAt(scope.Timing, RuleTiming.TestBeforeRoll),
+                                $"{args.Label}只能在 test.beforeRoll 增加检定骰");
+                    }
                     else if (operation.Type == "replaceDie")
                     {
                         args.String("from");

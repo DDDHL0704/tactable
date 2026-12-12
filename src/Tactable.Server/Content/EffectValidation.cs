@@ -110,7 +110,7 @@ internal sealed partial class EffectValidation
         {
             Require(effect.Source.Kind is "unit" or "condition" or "card",
                 $"{label}的 source.testScope 只用于单位、状态或卡牌来源");
-            Require((effect.Timing ?? []).Any(timing => timing is RuleTiming.TestRoll or RuleTiming.TestResolve),
+            Require((effect.Timing ?? []).Any(timing => timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve),
                 $"{label}的 source.testScope 只用于检定时点");
             ValidateTarget(testScope, $"{label}的 source.testScope");
         }

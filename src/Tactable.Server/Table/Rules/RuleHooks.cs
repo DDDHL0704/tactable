@@ -23,6 +23,7 @@ internal sealed class RuleHooks
         RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
         RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
         RegisterContinuation(EffectExecution.TestRollContinuationId, EffectExecution.ContinueTestRoll);
+        RegisterContinuation(EffectExecution.TestBeforeRollContinuationId, EffectExecution.ContinueTestBeforeRoll);
         RegisterContinuation(EffectExecution.TestResolveContinuationId, EffectExecution.FinishTest);
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         BoardActions.RegisterStatusPlacement(this);
@@ -56,7 +57,7 @@ internal sealed class RuleHooks
             .Select(item => (item.Scope, item.Order, item.EffectId));
         var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || trigger.Timing == RuleTiming.DefenseResolve;
-        var testWindow = trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve;
+        var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var p2Attacks = (attackWindow || testWindow) && EffectRuntime.ReadWindow(context, trigger).Seat == "p2";
         var activationStart = trigger.Timing == RuleTiming.ActivationStart;
         var activationSeat = activationStart ? EffectRuntime.ReadWindow(context, trigger).Seat : null;
