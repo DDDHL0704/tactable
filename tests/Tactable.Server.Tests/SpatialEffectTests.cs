@@ -198,6 +198,48 @@ public sealed class SpatialEffectTests
         Assert.Equal([1, 3], board.Figures.Select(figure => figure.Damage));
     }
 
+    [Fact]
+    public async Task ChosenSpaceBlastDamagesNearbyFigureAndObjectButExcludesSource()
+    {
+        var room = await Create("""
+            {
+              "id":"parting-burst","schemaVersion":1,
+              "source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["round.end"],
+              "operations":[
+                {"type":"roll","dice":["training"],"storeAs":"burst","visibility":"all"},
+                {"type":"choose","choiceId":"center","required":true,"prompt":"选择中心格",
+                 "source":{"kind":"range","objectKind":"space","anchor":"source.figure","range":3}},
+                {"type":"blast","target":{"kind":"context","selector":"choice.center","objectKind":"space"},
+                 "radius":1,"amount":{"ref":"burst.damage"},"excludeRef":"source.figure"}
+              ]
+            }
+            """);
+        room.Board.Figures.AddRange([
+            Figure("source", 0, 0),
+            Figure("nearby", 1, 0, "p2")
+        ]);
+        room.Board.Tokens.Add(new("crate", "crate", "补给箱", null, 1, 1, true, null)
+        {
+            Health = 3,
+            Damage = 0
+        });
+        var batch = new RuleBatch("parting-burst");
+        var rules = Batch(room, batch);
+
+        EffectRuntime.Enqueue(rules, RuleTiming.RoundEnd, "round-end", new(Seat: "p1", FigureId: "source"));
+        rules.Drain();
+
+        Assert.NotNull(batch.Choice);
+        var center = Assert.Single(batch.Choice!.Options!, option => option.Id == "cell:0:0");
+        rules.Resolve(center.Id);
+        rules.Drain();
+
+        Assert.Equal(0, room.Board.Figures.Single(figure => figure.Id == "source").Damage);
+        Assert.Equal(2, room.Board.Figures.Single(figure => figure.Id == "nearby").Damage);
+        Assert.Equal(2, Assert.Single(room.Board.Tokens).Damage);
+    }
+
     [Theory]
     [InlineData("second", 1)]
     [InlineData("@skip", 3)]

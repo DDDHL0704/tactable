@@ -546,8 +546,9 @@ internal sealed partial class EffectExecution
             Cell? centerCell = target.Figure is { X: { } x, Y: { } y }
                 ? new Cell(x, y)
                 : target.Kind is "space" or "damageable" or "door" ? target.Point.Cell : null;
+            var excludedId = ArgText("excludeRef") is { } excludeRef ? Reference(excludeRef) : null;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
-                center, centerCell, Number("radius", 1), Number("amount"), Audience);
+                center, centerCell, Number("radius", 1), Number("amount"), Audience, excludedId);
             state.Changed = true;
             return;
         }

@@ -112,7 +112,7 @@ internal sealed partial class BoardActions
         board.Attack = null;
     }
 
-    private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius)
+    private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius, string? excludedId = null)
     {
         if (cell is null)
             yield break;
@@ -121,7 +121,7 @@ internal sealed partial class BoardActions
         var geometry = TableGeometry.For(board, room.Package, ignoredTokenId: centerTokenId);
         var origin = MeasureTarget.At(cell.Value);
         foreach (var figure in board.Figures)
-            if ((center.Kind != "figure" || figure.Id != center.Id) && CanBeAttacked(figure)
+            if (figure.Id != excludedId && (center.Kind != "figure" || figure.Id != center.Id) && CanBeAttacked(figure)
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
                 && (centerTokenId is not null && Occupies(figure, cell.Value)
                     || InRange(geometry, MeasureTarget.ForFigure(figure.Id))))
@@ -154,11 +154,12 @@ internal sealed partial class BoardActions
             && geometry.Distance(origin, MeasureTarget.At(doorCell)) is { } distance && distance < radius;
     }
 
-    internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience)
+    internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience,
+        string? excludedId = null)
     {
         if (cell is null || damage <= 0)
             return;
-        foreach (var target in BlastTargets(center, cell, radius).ToArray())
+        foreach (var target in BlastTargets(center, cell, radius, excludedId).ToArray())
         {
             if (target.Kind == "figure")
             {

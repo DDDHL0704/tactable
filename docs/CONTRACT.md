@@ -312,7 +312,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifySurgeUses` | `amount`（正整数）。在 `attack.beforeDeclare` 给本次攻击的每项涌动能力增加可购买次数。 |
 | `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `reducePierce` | `amount?`（正整数或数值引用），`convertTo?: "damage"`。在 `defense.resolve` 或 `attack.resolve` 扣减本次攻击穿透。省略 `amount` 时扣完，最低扣到 0。可把实际扣减量加为伤害 |
-| `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?` |
+| `blast` | `radius` ≥ 1、`amount` ≥ 0、`target`（中心）、`damageType?`、`excludeRef?` |
 | `move` | `target`、`destination`（格子引用、`{x,y}`、同格式的坐标数组或筛选 `objectKind: "space"` 的 `TargetSpec`）、`points?` ≥ 0、`mode?`（`voluntary`、`voluntarySpaces` 或 `push`）。坐标从 0 起，单轴小于 256 |
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
@@ -346,7 +346,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `attachToGroup` | `tags?`（部署组必须同时具备的单位 `notes` 标签）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区 |
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
 
-`blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆破从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。
+`blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆破从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。`excludeRef` 可引用来源或上下文棋子，使该棋子不受此次非攻击爆破影响。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
