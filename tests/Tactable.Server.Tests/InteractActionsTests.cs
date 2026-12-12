@@ -7,6 +7,7 @@ using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
@@ -451,6 +452,34 @@ public sealed class InteractActionsTests
         resumed.Resolve("activate");
         resumed.Drain();
         Assert.True(Assert.Single(room.Board.Rolls).Test!.Passed);
+    }
+
+    [Fact]
+    public void NearbyAllyCanRespondToTest()
+    {
+        var room = WithMissionRules(NewRoom(surge: 0),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 1)));
+        var tester = room.Board.Figures[0];
+        var supporter = room.Package.Units[0] with { Id = "supporter", NameZh = "支援兵" };
+        var effect = new EffectDef("nearby-test-response", 1, new("unit", supporter.Id), "activated",
+            [RuleTiming.TestResolve],
+            [JsonSerializer.Deserialize<EffectOp>("""{"type":"modifyRoll","roll":"current","field":"successes","delta":1}""", Database.Json)!])
+        {
+            NameZh = "鼓舞",
+            Source = new("unit", supporter.Id)
+            {
+                TestScope = new("range") { Relation = "ally", ObjectKind = "figure", Range = 1 }
+            }
+        };
+        BoardActions.AddGroup(room.Board, supporter, "p2", "支援组");
+        room.Board.Figures[^1] = room.Board.Figures[^1] with { X = tester.X, Y = tester.Y + 1 };
+        room = room with { Package = room.Package with { Effects = [effect] } };
+        var context = Context(room, new RuleBatch("检定批次"));
+        var window = new EffectWindow(Seat: "p2", FigureId: tester.Id, AttackId: "检定记录");
+        var trigger = new RuleTrigger(RuleTiming.TestResolve, "检定记录",
+            JsonSerializer.SerializeToElement(window, Database.Json));
+        var discovered = EffectRuntime.Discover(context, trigger, offerActivated: true).ToArray();
+        Assert.Contains(discovered, source => source.FigureId == room.Board.Figures[^1].Id);
     }
 
     [Fact]
