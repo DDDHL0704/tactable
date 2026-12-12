@@ -284,30 +284,35 @@ internal sealed partial class BoardActions
 
     private void PrepareDeclaredAttack(RuleBatchContext rules)
     {
-        if (!FinishIfTargetLeft(rules, PrepareAttackAfterDefeat))
+        if (!FinishIfParticipantLeft(rules, PrepareAttackAfterDefeat))
             OfferAttackPowerMarker(rules, defending: false);
     }
 
-    private bool FinishIfTargetLeft(RuleBatchContext rules, string continuation)
+    private bool FinishIfParticipantLeft(RuleBatchContext rules, string continuation)
     {
         var state = CurrentAttack;
         var target = state.Position!.Target;
-        if (target.Kind != "figure")
-            return false;
 
         // 宣告或改骰效果可能先排入击败替代窗口。等窗口决定棋子是否真的离场。
-        if (rules.ShouldWaitForDefeat(target.Id))
+        if (rules.ShouldWaitForDefeat(state.AttackerId)
+            || target.Kind == "figure" && rules.ShouldWaitForDefeat(target.Id))
         {
             rules.EnqueueContinuation(continuation, JsonSerializer.SerializeToElement(
                 new EffectWindow(AttackId: state.Id), Database.Json));
             return true;
         }
 
-        if (board.Figures.Any(figure => figure.Id == target.Id && IsAttackFigure(figure)))
-            return false;
-
-        EndAttackWithoutDamage(rules, "目标棋子已离场，攻击结束");
-        return true;
+        if (!board.Figures.Any(figure => figure.Id == state.AttackerId && IsAttackFigure(figure)))
+        {
+            EndAttackWithoutDamage(rules, "攻击棋子已离场，攻击结束");
+            return true;
+        }
+        if (target.Kind == "figure" && !board.Figures.Any(figure => figure.Id == target.Id && IsAttackFigure(figure)))
+        {
+            EndAttackWithoutDamage(rules, "目标棋子已离场，攻击结束");
+            return true;
+        }
+        return false;
     }
 
     private void RevalidateInterruptedAttack(RuleBatchContext rules)
@@ -388,7 +393,7 @@ internal sealed partial class BoardActions
 
     private void RollAttack(RuleBatchContext rules)
     {
-        if (FinishIfTargetLeft(rules, RollAttackAfterDefeat))
+        if (FinishIfParticipantLeft(rules, RollAttackAfterDefeat))
             return;
         var state = CurrentAttack;
         var attacker = RequireAttacker(state.AttackerId);
