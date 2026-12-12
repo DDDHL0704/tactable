@@ -181,6 +181,9 @@ internal sealed partial class EffectExecution
         Candidates(scope, limit: false).Any(target => target.Figure is not null
             && participants.Any(figure => figure.Id == target.Id));
 
+    internal bool MatchesTestScope(TargetSpec scope, string testerId) =>
+        Candidates(scope, limit: false).Any(target => target.Figure is not null && target.Id == testerId);
+
     private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null)
     {
         string? groupId = null;
