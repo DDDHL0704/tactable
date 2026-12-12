@@ -84,6 +84,9 @@ internal sealed partial class EffectValidation
         Require(effect.Source.GroupAttachment is null
             || effect.Source.Kind == "card" && effect.Source.GroupAttachment is "available" or "attached",
             $"{label}的 source.groupAttachment 只用于卡牌来源，可填 available 或 attached");
+        Require(effect.Source.GroupAttachmentSeat is null
+            || effect.Source.GroupAttachment == "available" && effect.Source.GroupAttachmentSeat == "source",
+            $"{label}的 source.groupAttachmentSeat 只用于 available 附属牌来源，可填 source");
         if (effect.Source.GroupAttachment == "available")
             Require(effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null
                 && effect.Fallback is null && OnlyAt(effect.Timing ?? [], RuleTiming.DeployCost, RuleTiming.DeployAfter),

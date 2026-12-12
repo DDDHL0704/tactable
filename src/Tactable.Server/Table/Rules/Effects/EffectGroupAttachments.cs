@@ -13,8 +13,11 @@ internal sealed partial class EffectExecution
         var groupId = Reference("deploy.groupId");
         var beforePlacement = state.Trigger.Timing == RuleTiming.DeployCost;
         if (FindCard(null) is not { } entry || entry.Card.AttachedToGroupId is not null
-            || entry.Zone.Owner != Seat || entry.Zone.Kind is not ("play" or "hand")
-            || Board.Groups.Find(item => item.Id == groupId && item.Owner == Seat) is not { } group
+            || entry.Zone.Kind is not ("play" or "hand")
+            || !string.Equals(Definition.Source.GroupAttachmentSeat, "source", StringComparison.Ordinal)
+                && entry.Zone.Owner != Seat
+            || Board.Groups.Find(item => item.Id == groupId
+                && (Definition.Source.GroupAttachmentSeat == "source" || item.Owner == Seat)) is not { } group
             || rules.PendingGroupAttachments.Any(item => item.CardId == entry.Card.Id)
             || (beforePlacement
                 ? Reference("deploy.costKind") != "deploy"
@@ -37,7 +40,7 @@ internal sealed partial class EffectExecution
         if (beforePlacement)
         {
             // 费用和落点仍可失败。等整组实际落位后再公开并移动来源牌。
-            rules.PendingGroupAttachments.Add(new(group.Id, entry.Card.Id));
+            rules.PendingGroupAttachments.Add(new(group.Id, entry.Card.Id, entry.Zone.Owner));
             state.Changed = true;
             return;
         }

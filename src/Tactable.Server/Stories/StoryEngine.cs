@@ -558,6 +558,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public Campaign ActiveCampaign() => loadCampaign?.Invoke() ?? throw new OperationError("找不到任务存档");
 
+    internal Campaign? TryActiveCampaign() => loadCampaign?.Invoke();
+
     private StoryLog EndMission(StoryResultDef result, bool manual = false)
     {
         state.ResultId = result.Id;

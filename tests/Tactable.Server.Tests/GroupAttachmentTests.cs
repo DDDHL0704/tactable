@@ -70,6 +70,53 @@ public sealed class GroupAttachmentTests
         Assert.Equal(threat, undone.Trackers.Single(tracker => tracker.Id == "threat").Value);
     }
 
+    [Fact]
+    public async Task SourceOwnerCanAttachCardToTheOtherSeatDeploymentGroup()
+    {
+        await using var app = new TactableApp();
+        using var game = new CampaignAgendaTests.PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            package["units"]![0]!["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["statusPlacementAnywhere"] = true;
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                "{\"id\":\"cross-seat-award\",\"name\":\"跨席奖励\",\"deck\":\"英雄职业\",\"cost\":0,\"side\":\"p2\"}"));
+            var guideDeck = package["storybooks"]![0]!["preparation"]!["decks"]!.AsArray()
+                .Single(deck => (string?)deck!["id"] == "guide-class");
+            guideDeck!["cardIds"]!.AsArray().Add("cross-seat-award");
+            guideDeck["startingCardIds"]!.AsArray().Add("cross-seat-award");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"cross-seat-attachment","schemaVersion":1,
+                  "source":{"kind":"card","ref":"cross-seat-award","groupAttachment":"available","groupAttachmentSeat":"source"},
+                  "mode":"triggered","timing":["deploy.cost"],"limits":{"perTask":1},
+                  "operations":[{"type":"attachToGroup","storeAs":"attached"}]},
+                 {"id":"cross-seat-attached","schemaVersion":1,
+                  "source":{"kind":"card","ref":"cross-seat-award","groupAttachment":"attached"},
+                  "mode":"triggered","timing":["group.attached"],
+                  "operations":[{"type":"modifyStat","stat":"health","delta":1,"target":{"kind":"self"},"duration":{"type":"attachment"}}]}]
+                """);
+        });
+        var room = await game.Open("first");
+        await using var commander = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await commander.Connect(room, "指挥员", token);
+        await hero.Join(room, "运输队", "p2", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = staging.Groups.Last(item => item.Owner == "p1");
+        await commander.Apply(new { type = "round.end" }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 5 }, token);
+        var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        var heroWaiting = await hero.View(view => view.Action.Choice is not null, token);
+        Assert.Equal(group.Id, AttachmentOption(heroWaiting));
+        await Resolve(hero, heroWaiting, group.Id, token);
+        var placement = await commander.View(view => view.Action.Choice is not null, token);
+        var deployed = await Resolve(commander, placement, placement.Action.Choice!.Options![0].Id, token);
+        Assert.Equal(group.Id, Assert.Single(deployed.Zones.SelectMany(zone => zone.Cards), card =>
+            card.DefId == "cross-seat-award").AttachedToGroupId);
+        Assert.Equal(4, deployed.Figures.Single(figure => figure.Id == group.FigureIds[0]).Health);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
