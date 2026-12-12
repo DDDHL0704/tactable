@@ -334,6 +334,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子 `target` 或牌实例引用 `card` |
 | `transferMarker` | `markerId`、正整数 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子目标）或 `destinationCard`（牌实例引用） |
 | `readMarker` | `markerId`、`storeAs`，以及棋子 `target` 或牌实例引用 `card` |
+| `spendMarker` | `markerId`、`storeAs`，以及棋子 `target` 或牌实例引用 `card`。由效果所属座位从 0 到余额选择数量并支付 |
 | `spendMarkerForRoll` | `markerId`、参战棋子引用 `figure`（`attack.attacker` 或 `attack.target`）、非空且不重复的 `fields`（`damage`、`accuracy`、`block`、`evade`） |
 | `attachToGroup` | `tags?`（部署组必须同时具备的单位 `notes` 标签）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区 |
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
@@ -343,6 +344,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
 棋子和牌的标记按房间实例记录，可用 `source.card` 引用来源牌。加标记时可用 `label` 指定中文名。已有同类标记时沿用原名。减到零时移除记录。转交需要来源持有足够数量，数量不足时不转交。`readMarker` 把数量存入当前效果，后续数值参数可用 `{"ref":"<storeAs>"}` 读取。没有该标记时读到 0。
+
+`spendMarker` 将实际支付的数量存入 `storeAs`，后续操作可以引用该数量。没有可用标记时直接存 0。余额较大时先选数量范围，再选具体数量。确定数量后才扣标记，选择与扣款可以随同一批次续跑或撤销。
 
 `spendMarkerForRoll` 用在 `defense.resolve` 或 `attack.resolve`。常用 `triggered`，按参战角色和武器类型设置条件。指定棋子须归效果所属座位控制且持有该标记，才会询问。每选一个字段就扣一枚标记，并给本次攻击的该字段加 1。用尽余额自动续跑，也可随时选择 `finish` 结束。同一窗口的每次选择沿用 `effect` 待选，重连和撤销沿用普通攻击批次。
 
