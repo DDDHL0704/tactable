@@ -437,7 +437,6 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |
 | `figure.move` | `figureId, x, y, path?, reason?` | 校验并扣除移动点。省略 `path` 时取可落脚的省点路线。指定路线时传每一步 `{x,y,rotate?}`，从起点后的第一步开始，最后一步是目标格。长方形两格和六格底座可在一步里给 `rotate: true`，坐标是转向后的左上格。转向花 1 点，交换宽高，至少保留一半原占格，检查地形、墙、关门和棋子。其余步按当前朝向平移。手动修正须填 `reason`，回备战区时给两个 null。两次激活之间可把备战区棋子放上地图 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
-| `figure.grantMovement` | `selector, regionId, movementPoints`。给区域内符合筛选条件的每枚在场棋子增加移动点。金额和记录方式沿用 `figure.adjust`。 |
 | `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | 手动修正，不花行动。`amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
 | `figure.rest` | `figureId` | 休息行动。当前行动的本方战役英雄花 1 个行动，以当前面的耐力为恢复量。先清疲劳，余量按任务设置治伤 |
 | `figure.conditionDiscard` | `figureId, conditionId` | 特殊行动。当前行动的本方棋子花 1 个行动，弃置身上的眩晕或流血 |
@@ -1020,6 +1019,7 @@ type StoryResultDef = {
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。`tracker.adjust` 也可用 `figureCount: {where, weightBy?}` 或 `cardCount: {zoneId?, decks?, cardDefIds?, side?, multiplier?}` 代替 `delta`。`figureCount` 按棋盘上的符合条件棋子数增加计数器。`where` 使用棋子条件。`weightBy: "heroActivationTokens"` 时，每名战役英雄按其部署组的激活标记数计入，其他棋子各计 1。`cardCount` 按当前启用牌区中符合定义筛选的牌数增加计数器，未指定 `zoneId` 时统计所有牌区。`decks`、`cardDefIds` 和 `side` 是定义筛选，`multiplier` 默认为 1。停用牌和没有定义的牌不计入。 |
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, movementPoints?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。`movementPoints` 可填非负整数或 `{trackerId, multiplier}`，给目标棋子增加可保存的移动点。正在激活的棋子立即增加当前移动点，其他在场棋子在下次激活时获得。也可填写 `chooseSeat`、`selector`，由指定座位从符合条件且可见的在场棋子中选择一枚并应用调整。没有候选时跳过，只有一枚时自动选中，多枚时使用可恢复和撤销的剧情待选。选择模式不能同时填写 `groupRef` 或 `index`。 |
+| `figure.grantMovement` | `selector, regionId, movementPoints`。给区域内符合筛选条件的每枚在场棋子指定数额的移动点。当前激活的棋子直接加点。其他棋子按顺序通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。可填 `selector.match: "entered"` 和 `regionId` 或 `refs`，并可填 `within`。位置字段沿用 `figure` 入格条件。 |
 | `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。让当前占格符合出口条件的在场棋子撤离。`movementCost` 省略时不扣移动点，配置时从每枚实际撤离的棋子扣除对应移动点。当前激活的棋子用当前余额，其他棋子用各自已存的移动点。任一枚余额不足时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
 | `figure.replace` | `groupRef, sourceGroupRef?`。用目标单棋子部署组替换在场的单棋子剧情组。省略来源时取本次互动的发起者。已在场的目标留在原位，待部署的目标使用来源落点。来源组离场，携带的标记交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |

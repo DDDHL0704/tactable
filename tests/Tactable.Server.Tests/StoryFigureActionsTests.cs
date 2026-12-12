@@ -5,7 +5,7 @@ namespace Tactable.Server.Tests;
 public sealed class StoryFigureActionsTests
 {
     [Fact]
-    public async Task StoryAdjustmentAddsMovementPointsToStoredAndActiveFigures()
+    public async Task StoryMovementGrantsOfferImmediateMovementAndPreserveStoredPoints()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -20,6 +20,7 @@ public sealed class StoryFigureActionsTests
             """);
         script["setup"]!["actions"] = JsonNode.Parse("""
             [{"type":"tracker.set","id":"threat-level","value":2},
+             {"type":"figure.adjust","groupRef":"guard","movementPoints":1},
              {"type":"figure.grantMovement","selector":{"seat":"p1"},"regionId":"depot",
               "movementPoints":{"trackerId":"threat-level","multiplier":2}}]
             """);
@@ -34,9 +35,17 @@ public sealed class StoryFigureActionsTests
         await using var hero = new TableSession(app);
         await using var officer = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
-        var initial = await hero.Connect(room, "运输队", token);
-        await officer.Join(room, "守卫", "p1", token);
-        var figure = initial.Figures.First(item => item.UnitDefId == "p1-unit-1");
+        var waiting = await hero.Connect(room, "运输队", token);
+        Assert.Null(waiting.Action.Choice?.Options);
+        var officerView = await officer.Join(room, "守卫", "p1", token);
+        var move = Assert.IsType<ChoiceView>(officerView.Action.Choice);
+        Assert.Contains(move.Options!, option => option.Id == "pass");
+        var destination = move.Options!.First(option => option.Id.StartsWith("cell:")).Id;
+        var moved = await officer.Apply(new { type = "choice.resolve", choiceId = move.Id, optionId = destination,
+            seq = officerView.Seq, requestId = "move-guard" }, token);
+        var figure = moved.Figures.Single(item => item.UnitDefId == "p1-unit-1");
+        Assert.Equal(destination, $"cell:{figure.X}:{figure.Y}");
+        var initial = await hero.View(view => view.Seq == moved.Seq && view.Action.Choice is null, token);
         Assert.Contains(initial.Action.Available, option => option.Type == "activation.start");
 
         var heroGroup = initial.Groups.First(item => item.Owner == "p2");
@@ -45,12 +54,12 @@ public sealed class StoryFigureActionsTests
         var p1Ready = await officer.View(view => view.Seq == ready.Seq, token);
         Assert.Contains(p1Ready.Action.Available, option => option.Type == "activation.start");
         var active = await officer.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
-        Assert.Equal(4, active.Action.MovementPoints);
+        Assert.Equal(1, active.Action.MovementPoints);
         var adjusted = await officer.Apply(new { type = "story.trigger", eventId = "bonus" }, token);
-        Assert.Equal(7, adjusted.Action.MovementPoints);
+        Assert.Equal(4, adjusted.Action.MovementPoints);
 
         var undone = await officer.Apply(new { type = "undo" }, token);
-        Assert.Equal(4, undone.Action.MovementPoints);
+        Assert.Equal(1, undone.Action.MovementPoints);
     }
 
     [Theory]

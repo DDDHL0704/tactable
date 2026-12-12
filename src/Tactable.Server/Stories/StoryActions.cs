@@ -512,13 +512,28 @@ internal sealed partial class StoryEngine
 
     private StoryLog? GrantRegionMovement(StoryAction action)
     {
+        var points = checked((int)Amount(action.MovementPoints));
+        if (points == 0)
+            return null;
+
         var cells = PositionCells(action.RegionId, null, 0);
         var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
             && IsAtPosition(figure, cells)).ToArray();
         foreach (var figure in figures)
-            AddMovementPoints(figure, action.MovementPoints);
-        return figures.Length == 0 ? null : new(action.Type, $"区域内 {figures.Length} 枚棋子获得移动点");
+        {
+            if (board.Activation?.FigureId == figure.Id)
+                AddActiveMovementPoints(points);
+            else
+                batch!.InsertAction(new(figure.Id, "move", points, null));
+        }
+        return figures.Length == 0 ? null : new(action.Type, $"区域内 {figures.Length} 枚棋子各获得 {points} 点移动点");
     }
+
+    private void AddActiveMovementPoints(int points) =>
+        board.ActionState = board.ActionState with
+        {
+            MovementPoints = checked(board.ActionState.MovementPoints + points)
+        };
 
     private void AddMovementPoints(FigureView figure, JsonElement value)
     {
@@ -526,12 +541,7 @@ internal sealed partial class StoryEngine
         if (points == 0)
             return;
         if (board.Activation?.FigureId == figure.Id)
-        {
-            board.ActionState = board.ActionState with
-            {
-                MovementPoints = checked(board.ActionState.MovementPoints + points)
-            };
-        }
+            AddActiveMovementPoints(points);
         else if (figure.X is not null && figure.Y is not null)
         {
             board.StoredMovementPoints[figure.Id] = checked(board.StoredMovementPoints.GetValueOrDefault(figure.Id) + points);
