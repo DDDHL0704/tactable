@@ -29,10 +29,13 @@ internal sealed partial class EffectValidation
                     ValidateTarget(ReadObject<TargetSpec>(args["target"], args.Label + "的 target"), args.Label + "的 target");
                 break;
             case "modifyStat":
-                args.Check("stat", value => String(value) is "health" or "speed" or "strain");
-                args.Value("delta", int.MinValue);
+                args.Check("stat", value => String(value) is "health" or "speed" or "strain" or "powerLimit");
+                var raisesPowerLimit = String(args["stat"]) == "powerLimit";
+                args.Value("delta", raisesPowerLimit ? 1 : int.MinValue);
                 args.Target("target", scope.Target);
                 var duration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
+                if (raisesPowerLimit)
+                    Require(duration.Type == "task", $"{args.Label}的强化标记上限只能在任务期间提高");
                 Require(duration.Amount is null && (duration.Type is "attack" or "activation" or "round" or "task"
                     || duration.Type == "attachment" && scope.GroupAttachment == "attached"
                         && OnlyAt(scope.Timing, RuleTiming.GroupAttached)),

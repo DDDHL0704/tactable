@@ -241,7 +241,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `attack.beforeDeclare` 在确认攻击声明前。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。窗口提供 `attack.powerMarker.figure`、`attack.powerMarker.role`（`attacker` 或 `defender`）、`attack.powerMarker.id`、`attack.powerMarker.field` 和本次 `attack.powerMarker.count`。累计值用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。`attack.dicePool` 在掷攻击和防御骰前。`attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
 - `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
-- `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。
+- `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`rest.figure` 指本次休息的棋子，可与 `source.figure` 比较以限定为持牌者自己休息。
 - 互动属性检定掷骰后触发 `test.roll`，可用 `rerollDie` 重掷 `test` 骰池。结算前触发 `test.resolve`，可用 `modifyRoll` 修正成功数。单位、状态和绑定棋子的卡牌只为实际检定棋子响应。未绑定棋子的卡牌按检定方匹配。任务来源仍可响应。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
@@ -272,6 +272,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`counter` 只接收整数。
+- `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `tag` 需要 `tag`，`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref`。
 
@@ -339,13 +340,13 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 标记费用填写 `{"type":"marker","amount":1,"marker":{"id":"charge","card":"source.card"}}`。付款实例可改用 `figure: "source.figure"` 或其他棋子引用。`figure` 和 `card` 二选一。存量不足时不能使用效果。只填 `type: "marker"` 和 `amount` 的旧定义仍读取编号为 `marker` 的计数器。
 
-强化标记使用 `power.damage`、`power.surge`、`power.block`、`power.evade`。发放任意强化标记时，用 `changeMarker` 和 `markerId: "power"`。控制方在 `effect` 待选里逐枚选类别，一次最多选 32 枚。棋子最多同时持有两枚强化标记，超出时再发 `effect` 待选，请控制方选择保留的两枚。
+强化标记使用 `power.damage`、`power.surge`、`power.block`、`power.evade`。发放任意强化标记时，用 `changeMarker` 和 `markerId: "power"`。控制方在 `effect` 待选里逐枚选类别，一次最多选 32 枚。棋子默认最多同时持有两枚强化标记。任务期间可用 `modifyStat` 提高指定棋子的上限，叠加后最多 32 枚。发放或转入时若超出上限，控制方通过 `effect` 待选决定保留哪些标记。上限高于两枚时按类别选择保留数量，只有一种合法选法时自动选。
 
 **第二批操作**
 
 | `type` | 参数 |
 |---|---|
-| `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力）、有符号 `delta`、`target`、`duration: {type}`（附属牌在 `group.attached` 可填 `attachment`） |
+| `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力、`powerLimit` 强化标记持有上限）、`delta`、`target`、`duration: {type}`（附属牌在 `group.attached` 可填 `attachment`）。`powerLimit` 要求正整数 `delta` 和 `duration: {type: "task"}`。其他属性接受有符号 `delta` |
 | `modifyThreatLevel` | 有符号 `delta`、`duration: {type}`（`round` 本轮或 `task` 本任务）。临时修正战役威胁等级，并影响状态阶段的威胁增长和其他威胁等级引用 |
 | `ignoreMovementCost` | `cost`（`difficultTerrain` 或 `hostileFigure`）、`target`、`duration: {type}`。在有效期内，目标棋子忽略进入困难地形的额外移动点，或忽略进入敌方占格的额外移动点 |
 | `grantMobile` | `target`（棋子）或 `groupRef`（部署组实例引用，涵盖增援棋子），以及 `duration: {type}`。有效期支持 `attack`、`activation`、`round`、`task`，附属牌在 `group.attached` 可填 `attachment`。机动忽略困难地形和敌方占格的额外移动点，可穿过阻挡边和不可通行边，也可进入及停在 `#` 和 `x`。墙、关闭的门、地图外和其他棋子的落点限制照常生效。阻挡地形中的机动棋子可作为视线和数格端点 |

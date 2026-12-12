@@ -46,6 +46,15 @@ internal sealed partial class EffectExecution
     private MarkerHolder? MarkerPayer(MarkerCostSpec marker) => marker.Card is { } card
         ? FindMarkerCard(card) : FindMarkerFigure(Reference(marker.Figure));
 
+    private bool MarkerCountMatches(ConditionExpr expression)
+    {
+        var holder = expression.Card is { } card
+            ? FindMarkerCard(card) : FindMarkerFigure(Reference(expression.Ref));
+        return holder is not null && Compare(
+            JsonSerializer.SerializeToElement(InstanceMarkers.Count(holder.Markers, expression.MarkerId!)),
+            expression.Operator!, expression.Value!.Value);
+    }
+
     private void StoreMarkers(MarkerHolder holder, InstanceMarkerView[] markers)
     {
         var saved = markers.Length == 0 ? null : markers;
@@ -154,8 +163,12 @@ internal sealed partial class EffectExecution
     private InstanceMarkerView[] LimitPower(MarkerHolder holder, InstanceMarkerView[] updated)
     {
         var power = updated.Where(marker => InstanceMarkers.IsPower(marker.Id)).ToArray();
-        if (power.Sum(marker => (long)marker.Count) <= InstanceMarkers.PowerLimit)
+        var limit = Math.Min(EffectRuntime.AdjustStat(Board, holder.Id, "powerLimit", InstanceMarkers.PowerLimit),
+            InstanceMarkers.MaximumPowerLimit);
+        if (power.Sum(marker => (long)marker.Count) <= limit)
             return updated;
+        if (limit != InstanceMarkers.PowerLimit)
+            return KeepPowerByType(holder, updated, power, limit);
         // 直接选保留的两枚。同类标记只生成一个选项，避免逐枚弃置时反复询问。
         var pairs = (from first in power
                      from second in power
@@ -172,6 +185,33 @@ internal sealed partial class EffectExecution
         return firstKept.Id == secondKept.Id
             ? [.. other, firstKept with { Count = 2 }]
             : [.. other, firstKept with { Count = 1 }, secondKept with { Count = 1 }];
+    }
+
+    private InstanceMarkerView[] KeepPowerByType(MarkerHolder holder, InstanceMarkerView[] updated,
+        InstanceMarkerView[] power, int limit)
+    {
+        var remaining = limit;
+        var unprocessed = power.Sum(marker => (long)marker.Count);
+        var kept = updated.Where(marker => !InstanceMarkers.IsPower(marker.Id)).ToList();
+        // 按类别选保留数量，最多询问四次，避免列出所有组合。
+        foreach (var marker in power)
+        {
+            unprocessed -= marker.Count;
+            var minimum = (int)Math.Max(0, remaining - unprocessed);
+            var maximum = Math.Min(remaining, marker.Count);
+            var options = Enumerable.Range(minimum, maximum - minimum + 1)
+                .Select(count => new ChoiceOptionView(count.ToString(), $"保留 {count} 枚{marker.Label}")).ToArray();
+            var selected = Pick($"power.keep.{marker.Id}", options,
+                $"{holder.Label} 最多持有 {limit} 枚强化标记，还可保留 {remaining} 枚",
+                choosingSeat: holder.Owner ?? Seat);
+            if (selected is null)
+                return updated;
+            var count = int.Parse(selected);
+            if (count > 0)
+                kept.Add(marker with { Count = count });
+            remaining -= count;
+        }
+        return [.. kept];
     }
 
     private void LogPowerGain(MarkerHolder holder, string gain, string result) =>

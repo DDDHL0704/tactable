@@ -238,6 +238,9 @@ internal sealed partial class EffectValidation
             "any" => expression.Any is { Length: > 0 },
             "not" => expression.Not is not null,
             "hasTargets" => expression.Target is not null,
+            "markerCount" => MarkerId(expression.MarkerId)
+                && (Text(expression.Ref) && expression.Card is null || expression.Ref is null && Text(expression.Card))
+                && ValidComparison(expression.Operator, expression.Value, numeric: true),
             "compare" => Text(expression.Ref) && (ValidComparison(expression.Operator, expression.Value)
                 || expression.Operator is "eq" or "neq" && expression.Value is { ValueKind: JsonValueKind.Object } reference
                     && reference.EnumerateObject().Count() == 1 && reference.TryGetProperty("ref", out var key)
@@ -259,6 +262,8 @@ internal sealed partial class EffectValidation
             _ => false
         };
         Require(valid, $"{label}的「{expression.Type}」类型或必填字段无效");
+        Require((expression.MarkerId is null && expression.Card is null) || expression.Type == "markerCount",
+            $"{label}的 markerId 和 card 仅用于 markerCount");
         Require((expression.All is null || expression.Type == "all")
             && (expression.Any is null || expression.Type == "any")
             && (expression.Not is null || expression.Type == "not"), $"{label}的逻辑分支与 type 不符");

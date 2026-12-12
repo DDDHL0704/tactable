@@ -22,6 +22,7 @@ internal sealed partial class EffectExecution
             "any" => expression.Any!.Any(Matches),
             "not" => !Matches(expression.Not),
             "hasTargets" => Candidates(expression.Target!, limit: false).Length >= (expression.Target!.MinCount ?? 1),
+            "markerCount" => MarkerCountMatches(expression),
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
             "tag" => HasTag(expression.Ref, expression.Tag!),

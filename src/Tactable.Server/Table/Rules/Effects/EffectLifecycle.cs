@@ -19,7 +19,8 @@ internal static partial class EffectRuntime
                 rules.Board.ActionState = rules.Board.ActionState with { GrantedActions = 0, RestrictedActions = [] };
                 break;
             case "figure.rest":
-                Enqueue(rules, RuleTiming.RestAfter, $"rest:{rules.Sequence}", new(rules.Seat, actor));
+                Enqueue(rules, RuleTiming.RestAfter, $"rest:{rules.Sequence}",
+                    new(rules.Seat, actor, Values: Fields(("rest.figure", actor))));
                 break;
             case "token.interact":
             case "token.claimSupply":
