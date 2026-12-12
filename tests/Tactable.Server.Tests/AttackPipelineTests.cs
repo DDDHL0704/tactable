@@ -889,6 +889,7 @@ public sealed class AttackPipelineTests
                 Assert.True(values["attack.defeated"].GetBoolean());
                 Assert.False(values["attack.hit"].GetBoolean());
                 Assert.Equal(0, values["attack.damageSuffered"].GetInt32());
+                Assert.Equal(0, values["attack.damagedFigures"].GetArrayLength());
             });
 
         await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
@@ -1589,13 +1590,21 @@ public sealed class AttackPipelineTests
         await using var app = new TactableApp();
         var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, area: true, customize: package =>
         {
+            var scenarioId = package["scenarios"]!.AsArray()[0]!["id"]!.GetValue<string>();
+            var effects = JsonNode.Parse($$"""
+                [{"id":"follow-up-damage","schemaVersion":1,"source":{"kind":"scenario","ref":"{{scenarioId}}"},
+                  "mode":"triggered","timing":["attack.after"],"operations":[
+                    {"type":"forEachTarget","target":{"kind":"context","selector":"attack.damagedFigures"},"limit":8,
+                     "operations":[{"type":"damage","amount":1}]}]}]
+                """)!.AsArray();
             if (replaceDamage)
-                package["effects"] = JsonNode.Parse("""
-                    [{"id":"practice-guard","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                effects.Add(JsonNode.Parse("""
+                    {"id":"practice-guard","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
                       "mode":"triggered","timing":["attack.damage"],
                       "conditions":{"type":"compare","ref":"attack.netDamage","operator":"eq","value":1},
-                      "operations":[{"type":"replaceDamage","resource":"zero"}]}]
-                    """);
+                     "operations":[{"type":"replaceDamage","resource":"zero"}]}
+                    """));
+            package["effects"] = effects;
         });
         var stages = new List<string>();
         ObserveStages(app, stages);
@@ -1631,8 +1640,8 @@ public sealed class AttackPipelineTests
         current = await player.Apply(Choose(current, "0"), token);
         Assert.Null(current.Action.Choice);
         Assert.Equal(RuleTiming.AfterAction, stages[^1]);
-        Assert.Equal(replaceDamage ? 0 : 1, Damage(primary));
-        Assert.Equal(6, Damage(adjacent));
+        Assert.Equal(replaceDamage ? 0 : 2, Damage(primary));
+        Assert.Equal(7, Damage(adjacent));
         Assert.Equal(0, Damage(distant));
         Assert.Equal(0, Damage(flank));
         var roll = Assert.Single(current.Rolls);
@@ -1688,6 +1697,11 @@ public sealed class AttackPipelineTests
             var values = EffectRuntime.ReadWindow(rules, trigger).Values!;
             Assert.Equal(3, values["attack.netDamage"].GetInt32());
             Assert.Equal(expectedDamage, values["attack.damageSuffered"].GetInt32());
+            var damagedFigures = values["attack.damagedFigures"];
+            if (expectedDamage == 0)
+                Assert.Equal(0, damagedFigures.GetArrayLength());
+            else
+                Assert.Equal(defender.Id, Assert.Single(damagedFigures.EnumerateArray()).GetString());
             observed = true;
         });
 
