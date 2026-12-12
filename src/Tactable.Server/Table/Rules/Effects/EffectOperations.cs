@@ -388,7 +388,7 @@ internal sealed partial class EffectExecution
         var countsAsAction = (countsAsActionValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
             && countsAsActionValue.GetBoolean();
         rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction,
-            Weapon: ResolveAttackWeapon(ArgText("weapon"))));
+            Weapon: ResolveAttackWeapon(ArgText("weapon")), Modifiers: Read<InsertedAttackModifiers>("attackModifiers")));
         state.Changed = true;
     }
 
@@ -451,9 +451,10 @@ internal sealed partial class EffectExecution
         state.Changed = true;
         RecordUse();
         var surges = Read<SurgeDef[]>("surges");
+        var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
         CompleteStep();
         rules.InterruptWithAttack(attacker.Owner, state, storeAs);
-        BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon);
+        BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, modifiers);
         attackStarted = true;
     }
 

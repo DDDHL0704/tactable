@@ -188,6 +188,7 @@ internal sealed partial class EffectValidation
                         var surges = ReadArray<SurgeDef>(args["surges"], args.Label + "的 surges");
                         Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击涌动能力无效");
                     }
+                    ValidateInsertedAttackModifiers(args);
                     args.String("storeAs", optional: true);
                     break;
                 case "insertAction":
@@ -223,6 +224,11 @@ internal sealed partial class EffectValidation
                     {
                         var surges = ReadArray<SurgeDef>(args["surges"], args.Label + "的 surges");
                         Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击涌动能力无效");
+                    }
+                    if (args.Has("attackModifiers"))
+                    {
+                        Require(String(args["actionKind"]) != "move", args.Label + "的纯移动不能配置攻击修正");
+                        ValidateInsertedAttackModifiers(args);
                     }
                     break;
                 case "extraAction":
@@ -399,6 +405,11 @@ internal sealed partial class EffectValidation
         value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Count() == 2
         && value.TryGetProperty("x", out var x) && Integer(x, 0) && x.GetInt32() < 256
         && value.TryGetProperty("y", out var y) && Integer(y, 0) && y.GetInt32() < 256;
+
+    private static void ValidateInsertedAttackModifiers(Arguments args) =>
+        args.Check("attackModifiers", value => value.ValueKind == JsonValueKind.Object
+            && value.EnumerateObject().All(field => (field.Name is "accuracy" or "pierce") && Integer(field.Value, 0)),
+            optional: true);
 
     private sealed class Arguments(Dictionary<string, JsonElement> fields, string label)
     {

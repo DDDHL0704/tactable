@@ -1930,7 +1930,8 @@ public sealed class EffectRuntimeTests
         using var http = app.CreateClient();
         var reaction = Effect("cover", "unit", Unit, RuleTiming.FigureDefeated, """
             {"type":"insertAction","target":{"kind":"self"},"actionKind":"moveThenAttack","points":1,
-                "attack":{"type":"ranged","dice":["aim"],"rerolls":0},"surges":[]}
+                "attack":{"type":"ranged","dice":["aim"],"rerolls":0},"surges":[],
+                "attackModifiers":{"accuracy":3,"pierce":2}}
             """) with
         {
             Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
@@ -1954,7 +1955,21 @@ public sealed class EffectRuntimeTests
         };
         var room = await Create(http, token, [reaction, exercise], package => package with
         {
-            Units = package.Units.Select(unit => unit.Id is Unit or Enemy ? unit with { Notes = "scout" } : unit).ToArray()
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Notes = "scout" },
+                Enemy => unit with { Notes = "scout", Defense = ["guard"] },
+                _ => unit
+            }).ToArray(),
+            Dice = package.Dice.Select(die => die with
+            {
+                Faces = Enumerable.Repeat(die.Id switch
+                {
+                    "aim" => new DieFace(2, 0, 0, 0, 0, 0, null),
+                    "guard" => new DieFace(0, 0, 0, 2, 0, 0, null),
+                    _ => new DieFace(0, 0, 0, 0, 0, 0, null)
+                }, 6).ToArray()
+            }).ToArray()
         });
         await using var player = new TableSession(app);
         await using var opponent = new TableSession(app, Guid.NewGuid().ToString());
@@ -1982,7 +1997,16 @@ public sealed class EffectRuntimeTests
         Assert.Equal(expectedX, view.Figures.Single(figure => figure.Id == actorId).X);
         Assert.Equal(2, view.Activation!.ActionsLeft);
         if (option is "attack" or "cell:2:1")
-            Assert.Contains(view.Rolls, roll => roll.Applied && roll.AttackerFigureId == actorId && roll.Target?.Id == enemy.FigureIds[0]);
+        {
+            var roll = Assert.Single(view.Rolls);
+            Assert.True(roll.Applied);
+            Assert.Equal(actorId, roll.AttackerFigureId);
+            Assert.Equal(enemy.FigureIds[0], roll.Target?.Id);
+            Assert.Equal(3, roll.Modifiers.Accuracy);
+            Assert.Equal(2, roll.Modifiers.Pierce);
+            Assert.True(roll.Tally!.Hit);
+            Assert.Equal(2, roll.Tally.NetDamage);
+        }
         else
             Assert.Empty(view.Rolls);
 
@@ -2079,6 +2103,7 @@ public sealed class EffectRuntimeTests
             : "";
         var reaction = Effect("borrow-attack", "unit", Enemy, RuleTiming.FigureDefeated, $$"""
             {"type":"extraAttack","attacker":{"kind":"self"},"attackFrom":"defeat.figure",
+             "attackModifiers":{"accuracy":3,"pierce":1},
              "surges":[{"cost":1,"damage":2,"textZh":"校准射击"}]{{target}}}
             """) with
         {
@@ -2145,6 +2170,11 @@ public sealed class EffectRuntimeTests
             var roll = Assert.Single(view.Rolls, roll => roll.Target?.Id == survivor);
             Assert.True(roll.Applied);
             Assert.True(roll.Measure!.Ranged);
+            Assert.Equal(3, roll.Modifiers.Accuracy);
+            Assert.Equal(1, roll.Modifiers.Pierce);
+            var original = Assert.Single(view.Rolls, roll => roll.Target?.Id == casualty);
+            Assert.Equal(0, original.Modifiers.Accuracy);
+            Assert.Equal(0, original.Modifiers.Pierce);
             Assert.Equal(["aim", "aim"], roll.Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
             Assert.Equal(2, view.Figures.Single(figure => figure.Id == survivor).Damage);
         }

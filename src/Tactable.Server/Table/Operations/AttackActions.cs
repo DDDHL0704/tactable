@@ -137,9 +137,10 @@ internal sealed partial class BoardActions
     private AttackState CurrentAttack => board.Attack!;
 
     internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
-        AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null) =>
+        AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null,
+        InsertedAttackModifiers? modifiers = null) =>
         new BoardActions(rules.Room, rules.Board, figure.Owner, default)
-            .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon);
+            .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon, initialModifiers: modifiers);
 
     private string DeclareAttack(RuleBatchContext rules)
     {
@@ -152,7 +153,7 @@ internal sealed partial class BoardActions
 
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
         AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null,
-        string? weaponSelector = null)
+        string? weaponSelector = null, InsertedAttackModifiers? initialModifiers = null)
     {
         var profile = ScenarioAttack(attacker);
         var weapons = effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : [];
@@ -171,7 +172,9 @@ internal sealed partial class BoardActions
         {
             AttackOverride = profile,
             EffectAttack = effectAttack,
-            EffectSurges = effectSurges
+            EffectSurges = effectSurges,
+            EffectModifiers = initialModifiers is null ? null
+                : new RollModifiers(0, 0, initialModifiers.Accuracy, 0, 0, initialModifiers.Pierce, 0, [])
         };
         if (weapons.Length <= 1)
         {
@@ -419,7 +422,9 @@ internal sealed partial class BoardActions
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
-        var modifiers = new RollModifiers(0, offense.Modifier.Surge, defense.Accuracy, fixedBlock, defense.Evade, 0, 0, []);
+        var accuracy = checked(defense.Accuracy + (state.EffectModifiers?.Accuracy ?? 0));
+        var modifiers = new RollModifiers(0, offense.Modifier.Surge, accuracy, fixedBlock, defense.Evade,
+            state.EffectModifiers?.Pierce ?? 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
         var attackLabel = state.Weapon is { } used ? $"用「{used.Label}」攻击" : AttackLabel(attacker);
         var label = $"{GroupDisplay.Figure(board, attacker)} {attackLabel} {assessed.Label}";
