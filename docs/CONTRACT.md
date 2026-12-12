@@ -355,6 +355,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `transferMarker.amount: "all"` 从已选来源逐枚转交，直到余额为零或没有合法去向。每枚可另选接收者。配合 `markerId: "power"` 可逐枚分配各种强化标记。选择过程可重连续跑，整批一起撤销。
 
+`figure.defeated` 在棋子离场时保留离场前的标记余额。同一击败事件的响应共享余额，转交后立即扣减，响应结束后未转出的标记随事件结束。棋子留在地图上的负伤事件继续读取棋子当前余额。`markerCount` 用 `ref: "defeat.figure"` 检查余额，`readMarker` 和 `transferMarker` 可用 `{"kind":"context","selector":"defeat.figure"}` 作为读取或转出的来源。接收棋子可用 `anchor: "defeat.origin"` 按离场前的占格筛选。
+
 `spendMarker` 将实际支付的数量存入 `storeAs`，后续操作可以引用该数量。没有可用标记时直接存 0。余额较大时先选数量范围，再选具体数量。确定数量后才扣标记，选择与扣款可以随同一批次续跑或撤销。
 
 `spendMarkerForRoll` 用在 `defense.resolve` 或 `attack.resolve`。常用 `triggered`，按参战角色和武器类型设置条件。指定棋子须归效果所属座位控制且持有该标记，才会询问。每选一个字段就扣一枚标记，并给本次攻击的该字段加 1。用尽余额自动续跑，也可随时选择 `finish` 结束。同一窗口的每次选择沿用 `effect` 待选，重连和撤销沿用普通攻击批次。

@@ -53,6 +53,7 @@ internal sealed record RuleBatch(string Id)
     public SuspendedAttack[]? SuspendedAttacks { get; set; }
     public bool InsertedAttack { get; set; }
     public HashSet<string> PendingDefeats { get; init; } = [];
+    public Dictionary<string, InstanceMarkerView[]> DefeatedMarkers { get; init; } = [];
     public bool RoundEndPending { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RegionMovement? RegionMovement { get; set; }
@@ -62,6 +63,6 @@ internal sealed record RuleBatch(string Id)
     {
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions],
-        PendingGroupAttachments = [.. PendingGroupAttachments]
+        PendingGroupAttachments = [.. PendingGroupAttachments], DefeatedMarkers = new(DefeatedMarkers)
     };
 }
