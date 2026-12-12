@@ -1,4 +1,4 @@
-import type { ActionOption, Activation, Figure, Group, TableView, UnitDef } from "../api/types";
+import type { ActionOption, Activation, Figure, Group, Seat, TableView, UnitDef } from "../api/types";
 
 /**
  * 激活标记（契约第 8 节）。部署组默认 1 个标记，两名英雄的战役每位英雄 2 个，三名英雄时全队轮转 1 个额外的。
@@ -74,16 +74,20 @@ export function nextFigures(view: TableView): Figure[] {
 export const inStatusPhase = (view: TableView) => view.mode === "campaign" && view.phase === "status";
 
 /**
- * 剧本部署窗口开着（#181）：指挥官方从 available 拿到“完成剧本部署”。效果也能在激活途中打开窗口（#365），
- * 所以先看这一项，不管有没有激活。别的座位没有单独的标志，看服务器的投影：不在激活和待选里、
- * 没有任何可选操作、等的是 p1（平时至少有开始激活或状态阶段确认这一项）；激活途中开的窗口这一方暂时认不出。
+ * 剧本部署窗口开着（#181）时由哪一方部署，没开窗返回 null。效果也能在激活途中打开窗口（#365）。
+ * 服务器给 deploymentWindowSeat（#373）时以它为准，双方和旁观者都有。旧服务器没有这项：部署方从 available 拿到
+ * “完成剧本部署”；别的座位看投影猜：不在激活和待选里、没有任何可选操作、等的是 p1，激活途中开的窗口认不出。
+ * 有待选（比如部署费用）时走通用待选区，这里当作没开。
  */
-export function storyDeployWindow(view: TableView): boolean {
+export function storyDeploySeat(view: TableView): Seat | null {
   const a = view.action;
-  if (!a || a.choice || a.phase === "ended") return false;
-  if (option(view, "status.deployDone")) return true;
-  return !view.activation && view.you !== "p1" && a.available.length === 0 && a.activeSeat === "p1";
+  if (!a || a.choice || a.phase === "ended") return null;
+  if (a.deploymentWindowSeat !== undefined) return a.deploymentWindowSeat;
+  if (option(view, "status.deployDone")) return "p1";
+  return !view.activation && view.you !== "p1" && a.available.length === 0 && a.activeSeat === "p1" ? "p1" : null;
 }
+
+export const storyDeployWindow = (view: TableView) => storyDeploySeat(view) !== null;
 
 /**
  * 棋子当前这一面的单位数据：负伤的英雄用单位的 wounded 覆盖健康面（填了的字段整项替换），其余照原样。
