@@ -6,5 +6,6 @@ public sealed record ActionContext(
     ActionOptionView[] Available, string? WaitingFor, ChoiceView? Choice)
 {
     public int BaseActions { get; init; }
+    public string? DeploymentWindowSeat { get; init; }
     public ActionNoticeView[] Notices { get; init; } = [];
 }

@@ -53,8 +53,8 @@ internal static partial class EffectRuntime
 
     internal static IEnumerable<ActionOptionView> Options(RoomState room, string? seat, ActionContext action)
     {
-        if (seat is null || action.ActiveSeat != seat || action.Choice is not null ||
-            action.Phase != BoardState.ActivationPhase || room.Package.Effects is not { Length: > 0 })
+        if (seat is null || action.ActiveSeat != seat || action.Choice is not null || action.DeploymentWindowSeat is not null
+            || action.Phase != BoardState.ActivationPhase || room.Package.Effects is not { Length: > 0 })
             return [];
         var rules = new RuleBatchContext(room, room.Board, seat, null, ProjectedHooks, new("view"));
         var trigger = ActivationTrigger(rules, null);
