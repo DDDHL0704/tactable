@@ -1,7 +1,10 @@
+using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -34,9 +37,58 @@ internal sealed partial class BoardActions
 
     private const string ObjectAttackerBlocked = "该阵营不能攻击此物件";
     private const string ObjectIncapacitated = "物件已失去行动能力";
+    private const string AttackObjectDefenseChoice = "attack.objectDefense";
 
     private static bool CanAttackObject(ObjectAttackRules? rules, string attackerSeat) =>
         rules?.AttackerSeats?.Contains(attackerSeat) != false;
+
+    private void OfferObjectDefense(RuleBatchContext rules)
+    {
+        var attack = CurrentAttack;
+        if (attack.Seat == "p2" && ObjectDefenseResponse(attack.Position!) is { } response
+            && board.Trackers.Any(tracker => tracker.Id == ModePreset.Threat && tracker.Value >= response.Cost))
+        {
+            rules.Ask("p1", AttackObjectDefenseChoice, "是否花费威胁提高本次攻击的格挡？",
+                [new("skip", "跳过"), new("pay", $"花费 {response.Cost} 威胁，增加 {response.Block} 格挡")],
+                AttackObjectDefenseChoice, JsonSerializer.SerializeToElement(response, Database.Json), resumeSeat: attack.Seat);
+            return;
+        }
+        OfferAttackPowerMarker(rules, defending: false);
+    }
+
+    private ObjectDefenseThreatResponse? ObjectDefenseResponse(AttackPosition position)
+    {
+        var target = position.Target;
+        return target.Kind switch
+        {
+            "token" when board.Tokens.Find(token => token.Id == target.Id) is { Health: not null, IsIncapacitated: false } token
+                => token.AttackRules?.Defense?.ThreatResponse,
+            "door" when board.DoorObjects.GetValueOrDefault(target.Id) is { Health: not null, IsIncapacitated: false } state
+                && state.InstanceId == position.TargetInstanceId && state.AttackRules?.Defense?.ThreatResponse is { } response
+                && DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id) is { } door && !DoorObjects.IsOpen(board, door)
+                => response,
+            _ => null
+        };
+    }
+
+    private void ResolveObjectDefense(RuleBatchContext rules, string option, ObjectDefenseThreatResponse response)
+    {
+        if (option == "pay")
+        {
+            var index = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat && tracker.Value >= response.Cost);
+            if (index < 0)
+                throw new OperationError("没有足够的威胁进行响应");
+            var previous = board.Trackers[index].Value;
+            var updated = ModePreset.SetTracker(room, board, index, previous - response.Cost);
+            var attack = CurrentAttack;
+            rules.EffectOutputs.Add(new(attack.Id, "modifyRoll",
+                EffectRuntime.Fields(("roll", "current"), ("field", "block"), ("delta", response.Block)), attack.Id, "p1"));
+            rules.Log(AttackObjectDefenseChoice,
+                $"花费 {response.Cost} 威胁，{previous} → {updated.Value}，本次攻击 +{response.Block}【格挡】。",
+                AttackAudience(attack.AttackerId, attack.Position!.Target));
+        }
+        OfferAttackPowerMarker(rules, defending: false);
+    }
 
     private (int Block, string[] Dice) ObjectDefense(BoardGeometry geometry, AttackTarget target)
     {

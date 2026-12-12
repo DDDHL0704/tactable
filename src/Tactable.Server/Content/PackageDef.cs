@@ -221,7 +221,11 @@ public sealed record ObjectDefenseDef
     public string[]? Dice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AdjacentBlockDef? AdjacentBlock { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ObjectDefenseThreatResponse? ThreatResponse { get; init; }
 }
+
+public sealed record ObjectDefenseThreatResponse(int Cost, int Block);
 
 public sealed record AdjacentBlockDef(string Seat, int Block)
 {
