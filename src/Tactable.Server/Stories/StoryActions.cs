@@ -13,6 +13,7 @@ internal sealed partial class StoryEngine
         "map.switch" => SwitchMap(action, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
         "deploy.reserved" => DeployReservedGroups(action.ReservationId!, action.RegionId!),
+        "deploy.addOpen" => AddOpenStoryGroup(action.GroupRef!),
         "deploy.openWindow" => OpenDeploymentWindow(action),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
@@ -146,6 +147,16 @@ internal sealed partial class StoryEngine
                 EffectRuntime.RefreshHealth(room, board, id);
         }
         return group;
+    }
+
+    private StoryLog? AddOpenStoryGroup(string reference)
+    {
+        var definition = script.Setup!.Groups.Single(group => group.Ref == reference);
+        var group = GetOrCreateStoryGroup(definition);
+        // 固定追加的组公开进入备战区，实际落点和费用仍由部署流程决定。
+        if (!state.UnrevealedReserveGroups.Remove(group.Id))
+            return null;
+        return new("deploy.addOpen", $"将 {group.Label} 加入开放部署组");
     }
 
     private StoryLog PlaceGroup(GroupView group, int[][] cells, string destination)
