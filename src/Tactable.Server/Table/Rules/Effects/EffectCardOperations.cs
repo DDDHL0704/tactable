@@ -124,6 +124,8 @@ internal sealed partial class EffectExecution
         Remember(entry.Zone, entry.Index, entry.Card);
         entry.Zone.Cards.RemoveAt(entry.Index);
         destination.Cards.Add(entry.Card with { FaceUp = destination.Visibility == "all", AttachedToGroupId = null });
+        if (destination.Kind == "discard")
+            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, entry.Card.Id, entry.Zone.Id);
         state.Changed = true;
     }
 
@@ -137,7 +139,10 @@ internal sealed partial class EffectExecution
             throw new OperationError("牌堆没有足够可抽取的牌");
         var visibility = ArgText("visibility");
         var owner = visibility is "p1" or "p2" ? visibility : deck.Owner ?? Seat;
-        var destination = Board.Zones.Single(zone => zone.Id == $"{owner}-{(visibility == "all" ? "play" : "hand")}");
+        var destinationId = ArgText("destination") is { } destinationReference
+            ? Reference(destinationReference) ?? destinationReference
+            : $"{owner}-{(visibility == "all" ? "play" : "hand")}";
+        var destination = Board.Zones.Single(zone => zone.Id == destinationId && !zone.Disabled);
         var cards = deck.Cards.Take(number).ToArray();
         for (var i = 0; i < cards.Length; i++)
             Remember(deck, i, cards[i]);
@@ -158,7 +163,11 @@ internal sealed partial class EffectExecution
         var deck = Board.Zones.Find(zone => zone.Id == deckId && zone.Kind == "deck" && !zone.Disabled)
             ?? throw new OperationError("找不到效果的牌堆");
         var count = Number("count", 1);
-        if (count > deck.Cards.Count || deck.Cards.Take(count).Any(card => card.Disabled))
+        var definitionIds = Read<string[]>("cardDefIds");
+        var candidates = definitionIds is { Length: > 0 }
+            ? deck.Cards.Where(card => definitionIds.Contains(card.DefId)).ToArray()
+            : deck.Cards.Take(count).ToArray();
+        if (candidates.Length < count || candidates.Take(count).Any(card => card.Disabled))
             throw new OperationError("牌堆没有足够可查看的牌");
 
         var destination = Board.Zones.Find(zone => zone.Id == Reference(ArgText("destination")) && !zone.Disabled)
@@ -172,7 +181,7 @@ internal sealed partial class EffectExecution
             "p2" => "p2",
             _ => deck.Owner ?? Seat
         };
-        var cards = deck.Cards.Take(count).ToArray();
+        var cards = candidates.Take(count).ToArray();
         var options = cards.Select(card =>
         {
             var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
@@ -196,7 +205,118 @@ internal sealed partial class EffectExecution
             SecretOwner = destination.Visibility == "owner" ? destination.Owner : null,
             AttachedToGroupId = null
         });
+        if (ArgText("returnUnselected") == "bottom")
+        {
+            var returned = cards.Where(item => item.Id != selected).ToArray();
+            foreach (var returnedCard in returned)
+            {
+                deck.Cards.Remove(returnedCard);
+                deck.Cards.Add(returnedCard);
+            }
+        }
+        if (Arg("shuffle").ValueKind == JsonValueKind.True)
+        {
+            var shuffled = deck.Cards.ToArray();
+            Random.Shared.Shuffle(shuffled);
+            deck.Cards.Clear();
+            deck.Cards.AddRange(shuffled);
+        }
         state.Changed = true;
+    }
+
+    private void PeekDeck()
+    {
+        var deck = Board.Zones.Find(zone => zone.Id == Reference(ArgText("deck"))
+            && zone.Kind == "deck" && !zone.Disabled)
+            ?? throw new OperationError("找不到效果的牌堆");
+        if (deck.Cards.Count == 0 || deck.Cards[0].Disabled)
+            throw new OperationError("牌堆没有可查看的牌");
+        var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == deck.Cards[0].DefId);
+        var label = definition is null ? "演习牌" : ContentName.Display(definition.Name, definition.NameZh);
+        var chooser = ArgText("chooser") switch
+        {
+            "p1" => "p1",
+            "p2" => "p2",
+            _ => deck.Owner ?? Seat
+        };
+        if (Pick("peekDeck.card", [new(deck.Cards[0].Id, label)], "查看牌堆顶牌", always: true,
+                choosingSeat: chooser) is null || rules.IsPaused)
+            return;
+        var position = Pick("peekDeck.position", [new("top", "放回牌堆顶"), new("bottom", "放回牌堆底")],
+            "选择牌放回位置", always: true, choosingSeat: chooser);
+        if (position is null || rules.IsPaused)
+            return;
+        if (position == "bottom")
+        {
+            var card = deck.Cards[0];
+            deck.Cards.RemoveAt(0);
+            deck.Cards.Add(card);
+            state.Changed = true;
+        }
+    }
+
+    private void ArrangeDeck()
+    {
+        var deck = Board.Zones.Find(zone => zone.Id == Reference(ArgText("deck"))
+            && zone.Kind == "deck" && !zone.Disabled)
+            ?? throw new OperationError("找不到效果的牌堆");
+        var count = Number("count", 1);
+        if (count > deck.Cards.Count || deck.Cards.Take(count).Any(card => card.Disabled))
+            throw new OperationError("牌堆没有足够可处理的牌");
+        var viewed = deck.Cards.Take(count).ToArray();
+        var discarded = state.Selections
+            .Where(item => item.Key.StartsWith("arrange.discard.") && item.Value != "@arrange.done")
+            .Select(item => viewed.FirstOrDefault(card => card.Id == item.Value))
+            .Where(card => card is not null).Cast<CardView>().DistinctBy(card => card.Id).ToArray();
+        if (!state.Selections.ContainsKey("arrange.discard.done"))
+        {
+            var options = viewed.Where(card => !discarded.Any(item => item.Id == card.Id))
+                .Select(CardOption).Append(new("@arrange.done", "完成弃牌选择")).ToArray();
+            var selected = Pick($"arrange.discard.{discarded.Length}", options, "选择要弃置的牌，或完成选择",
+                always: true, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
+            if (selected is null || rules.IsPaused)
+                return;
+            if (selected == "@arrange.done")
+                state.Selections["arrange.discard.done"] = "1";
+            else
+                return;
+        }
+
+        var remaining = viewed.Where(card => !discarded.Any(item => item.Id == card.Id)).ToArray();
+        var ordered = state.Selections
+            .Where(item => item.Key.StartsWith("arrange.order."))
+            .Select(item => remaining.FirstOrDefault(card => card.Id == item.Value))
+            .Where(card => card is not null).Cast<CardView>().DistinctBy(card => card.Id).ToList();
+        while (ordered.Count < remaining.Length)
+        {
+            var options = remaining.Where(card => !ordered.Any(item => item.Id == card.Id))
+                .Select(CardOption).ToArray();
+            var selected = Pick($"arrange.order.{ordered.Count}", options, "选择下一张放在牌堆顶的牌",
+                always: true, choosingSeat: ArgText("chooser") is "p1" or "p2" ? ArgText("chooser") : Seat);
+            if (selected is null || rules.IsPaused)
+                return;
+            ordered.Add(remaining.Single(card => card.Id == selected));
+        }
+
+        var destinationId = Reference(ArgText("destination")) ?? $"{deck.Owner ?? Seat}-discard";
+        var destination = Board.Zones.Find(zone => zone.Id == destinationId
+            && zone.Kind == "discard" && !zone.Disabled);
+        if (destination is null && discarded.Length > 0)
+            throw new OperationError("找不到效果的弃牌区");
+        deck.Cards.RemoveRange(0, count);
+        deck.Cards.InsertRange(0, ordered);
+        foreach (var card in discarded)
+        {
+            destination!.Cards.Add(card with { FaceUp = destination.Visibility == "all", AttachedToGroupId = null });
+            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, card.Id, deck.Id);
+        }
+        state.Changed = true;
+    }
+
+    private ChoiceOptionView CardOption(CardView card)
+    {
+        var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+        return new(card.Id, definition is null ? "演习牌" : ContentName.Display(definition.Name, definition.NameZh));
     }
 
     private void Reveal()

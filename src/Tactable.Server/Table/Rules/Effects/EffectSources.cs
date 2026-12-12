@@ -194,7 +194,8 @@ internal static partial class EffectRuntime
                                         hidden || !StoryVisibility.CanSeeGroup(board, groupId, Opponent(seat)));
                                 continue;
                             }
-                            if (zone.Kind == "hand" && (trigger.Timing != RuleTiming.CardDraw || card.Id != window.CardId))
+                            if (zone.Kind is "hand" or "discard" &&
+                                (trigger.Timing is not (RuleTiming.CardDraw or RuleTiming.CardDiscard) || card.Id != window.CardId))
                                 continue;
                             var checkCard = manual || selectingSight || checkingTarget || onDeclaration || effect.Cost?.Type == "surge";
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
