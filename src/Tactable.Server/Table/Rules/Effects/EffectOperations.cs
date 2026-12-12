@@ -28,6 +28,7 @@ internal sealed partial class EffectExecution
         ["grantMobile"] = effect => effect.GrantMobile(),
         ["move"] = effect => effect.Move(),
         ["place"] = effect => effect.Place(),
+        ["placeToken"] = effect => effect.PlaceToken(),
         ["placeGroupNearDeployment"] = effect => effect.PlaceGroupNearDeployment(),
         ["extraMovement"] = effect => effect.ExtraMovement(),
         ["setActivationLimits"] = effect => effect.SetActivationLimits(incapacitate: false),
