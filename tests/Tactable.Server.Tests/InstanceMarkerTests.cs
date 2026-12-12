@@ -307,6 +307,59 @@ public sealed class InstanceMarkerTests
         Assert.Equal(card.Markers, Assert.Single(moved.Zones.Single(zone => zone.Id == $"{seat}-play").Cards).Markers);
     }
 
+    [Fact]
+    public async Task AttackCanBorrowSurgeAbilityFromNearbyAllyAfterSpendingPower()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var donor = demo.Units.Single(unit => unit.Id == "p1-unit-2") with
+        {
+            Surges = [new(1, 3, 0, "校准打击")]
+        };
+        var dice = demo.Dice.Select(die => die.Id == "strike"
+            ? die with { Faces = [.. die.Faces.Select(face => face with { Surge = 2 })] }
+            : die).ToArray();
+        var effects = new[]
+        {
+            Effect("grant-marker", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+                """[{"type":"changeMarker","markerId":"power.damage","delta":1,"target":{"kind":"self"}}]"""),
+            Effect("borrow-surge", "unit", "p1-unit-1", RuleTiming.AttackPowerMarker,
+                """[{"type":"addSurgeFromFigure","target":{"kind":"range","relation":"ally","objectKind":"figure","range":3,"anchor":"attack.powerMarker.figure"}}]""")
+                with { Conditions = new("compare") { Ref = "attack.powerMarker.field", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement("damage") } }
+        };
+        const string packageId = "borrow-surge-test";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}",
+            demo with { Id = packageId, Effects = effects,
+                Units = [.. demo.Units.Where(unit => unit.Id != donor.Id), donor], Dice = dice }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, token);
+        var donorFigure = (await Place(red, "p1", 4, token, "p1-unit-2")).FigureIds[0];
+        var defender = (await Place(blue, "p2", 3, token)).FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        var pending = await red.Apply(new { type = "attack.declare", attackerFigureId = group.FigureIds[0],
+            target = new { kind = "figure", id = defender } }, token);
+        Assert.Equal("attack.powerMarker", pending.Action.Choice?.Kind);
+        var selectingFigure = await Resolve(red, pending, "power.damage", token);
+        Assert.Equal("effect", selectingFigure.Action.Choice?.Kind);
+        Assert.Equal(donorFigure, Assert.Single(selectingFigure.Action.Choice!.Options!).Id);
+        var selectingAbility = await Resolve(red, selectingFigure, donorFigure, token);
+        Assert.Equal("effect", selectingAbility.Action.Choice?.Kind);
+        Assert.Contains("校准打击", Assert.Single(selectingAbility.Action.Choice!.Options!).Label);
+        var rolling = await Resolve(red, selectingAbility, "0", token);
+        Assert.Equal("surge", rolling.Action.Choice?.Kind);
+        Assert.Contains(rolling.Action.Choice!.Options!, option => option.Label.Contains("校准打击"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
