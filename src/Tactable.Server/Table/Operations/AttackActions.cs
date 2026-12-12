@@ -32,6 +32,8 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public string[] DefenseDice { get; init; } = [];
     public string[] AttackDice { get; init; } = [];
     public string[] ChosenDice { get; init; } = [];
+    public bool RemoveAttackDie { get; init; }
+    public int? RemovedAttackDieIndex { get; init; }
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
     public int Rerolls { get; init; }
@@ -124,6 +126,8 @@ internal sealed partial class BoardActions
             ResumeAttack(rules).ResolveAttackRedirect(rules, option));
         hooks.RegisterChoice(AttackDiceChoiceKind, (rules, option, _) =>
             ResumeAttack(rules).ChooseAttackDie(rules, option));
+        hooks.RegisterChoice(RemoveAttackDieChoice, (rules, option, _) =>
+            ResumeAttack(rules).ChooseAttackDieRemoval(rules, option));
         hooks.RegisterChoice(RerollChoice, (rules, option, _) => ResumeAttack(rules).ResolveReroll(rules, option));
         hooks.RegisterChoice(EffectRerollChoice, (rules, option, data) => ResumeAttack(rules).ResolveEffectReroll(rules,
             option, data!.Value.Deserialize<EffectReroll>(Database.Json)!));
@@ -188,6 +192,7 @@ internal sealed partial class BoardActions
                 : new RollModifiers(initialModifiers.Damage, 0, initialModifiers.Accuracy, 0, 0, initialModifiers.Pierce, 0, []),
             AttackDice = initialModifiers?.AttackDice ?? [],
             DefenseDice = initialModifiers?.DefenseDice ?? [],
+            RemoveAttackDie = initialModifiers?.RemoveAttackDie ?? false,
             AddedSurges = initialModifiers?.Surges
         };
         if (weapons.Length <= 1)
@@ -430,8 +435,22 @@ internal sealed partial class BoardActions
         var defender = target.Kind == "figure" ? board.Figures.Single(figure => figure.Id == target.Id) : null;
         var defense = AttackResultModifier(rules, defender?.Id, ConditionRollRole.Defense);
         var (attackDice, defenseDice, fixedBlock, offense) = AttackDicePools(rules, attacker, attack, defender, target);
-        ApplyAttackDicePool(attackDice, defenseDice, TakeAttackOutputs(rules, DicePoolOutputs));
-        CheckDiceCount(attackDice.Count + defenseDice.Count);
+        // 待选可能跨请求。保留骰池效果，恢复时按相同顺序重建候选。
+        var dicePoolOutputs = rules.EffectOutputs.Where(output => MatchesAttackOutput(output, DicePoolOutputs)).ToArray();
+        ApplyAttackDicePool(attackDice, defenseDice, dicePoolOutputs);
+        if (state.RemoveAttackDie && attackDice.Count > 0)
+        {
+            if (state.RemovedAttackDieIndex is not { } index)
+            {
+                OfferAttackDieRemoval(rules, attackDice);
+                return;
+            }
+            attackDice.RemoveAt(index);
+        }
+        rules.EffectOutputs.RemoveAll(dicePoolOutputs.Contains);
+        var diceCount = attackDice.Count + defenseDice.Count;
+        if (diceCount > 0 || !state.RemoveAttackDie)
+            CheckDiceCount(diceCount);
         var extraSurges = TakeAttackOutputs(rules, "addSurge");
         var surgeUseBonus = TakeAttackOutputs(rules, "modifySurgeUses")
             .Sum(output => output.Arguments["amount"].GetInt32());

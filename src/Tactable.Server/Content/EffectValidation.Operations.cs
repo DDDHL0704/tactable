@@ -526,6 +526,7 @@ internal sealed partial class EffectValidation
             {
                 "accuracy" or "pierce" => Integer(field.Value, 0),
                 "damage" => Integer(field.Value, int.MinValue),
+                "removeAttackDie" => field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                 "attackDice" => ArrayOf(field.Value, die => Text(String(die)) && attackDice.Contains(String(die)!)),
                 "defenseDice" => ArrayOf(field.Value, die => Text(String(die)) && defenseDice.Contains(String(die)!)),
                 "surges" => ArrayOf(field.Value, surge => ValidSurges(

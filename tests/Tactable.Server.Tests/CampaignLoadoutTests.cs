@@ -275,12 +275,25 @@ public sealed class CampaignLoadoutTests
         }, game.Token);
     }
 
-    [Fact]
-    public async Task NestedAttackReusesSelectedWeaponAndItsModification()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NestedAttackReusesWeaponAndLetsAttackerRemoveOneDie(bool addDice)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
-        await game.Setup(configure: package => ConfigureWeapons(package, addNestedAttack: true));
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package, addNestedAttack: true);
+            if (addDice)
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"weapon-add-die","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                     "mode":"triggered","timing":["attack.dicePool"],
+                     "operations":[{"type":"addDie","pool":"attack","die":"strike","count":1}]}
+                    """));
+            else
+                package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["defense"] = new JsonArray();
+        });
         var campaign = await JoinHeroes(game);
         var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
         var sight = (string)Owned(campaign, "reward", "scout")["id"]!;
@@ -312,8 +325,18 @@ public sealed class CampaignLoadoutTests
         if (table.Action.Choice?.Kind == "attack.weapon")
             table = await hero.Apply(ResolveChoice(table, rifleCardId), game.Token);
 
+        var choseDie = false;
         for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
         {
+            if (choice.Prompt == "请选择要移除的攻击骰")
+            {
+                Assert.False(choseDie);
+                Assert.Single(table.Rolls);
+                Assert.Equal(addDice ? new[] { "0", "1" } : ["0"], choice.Options!.Select(item => item.Id));
+                choseDie = true;
+                table = await hero.Apply(ResolveChoice(table, "0"), game.Token);
+                continue;
+            }
             var option = choice.Options!.FirstOrDefault(item => item.Id == "finish")
                 ?? choice.Options!.FirstOrDefault(item => item.Id == guard.Id)
                 ?? choice.Options!.First();
@@ -321,13 +344,17 @@ public sealed class CampaignLoadoutTests
         }
 
         Assert.Null(table.Action.Choice);
+        Assert.True(choseDie);
         Assert.Equal(2, table.Rolls.Count);
         Assert.All(table.Rolls, roll =>
         {
             Assert.Equal(rifleCardId, roll.WeaponCardId);
+            Assert.Equal(guard.Id, roll.TargetFigureId);
             Assert.True(roll.Modifiers.Damage >= 2);
+            Assert.True(roll.Applied);
         });
-        Assert.Contains(table.Rolls[^1].Dice, die => die.Pool == "defense" && die.DieId == "guard");
+        Assert.Equal(addDice ? new[] { "aim", "strike", "guard" } : ["aim"], table.Rolls[0].Dice.Select(die => die.DieId));
+        Assert.Equal(addDice ? new[] { "strike", "guard" } : [], table.Rolls[1].Dice.Select(die => die.DieId));
 
         object ResolveChoice(TableView current, string optionId) => new
         {
@@ -430,7 +457,7 @@ public sealed class CampaignLoadoutTests
                 ["timing"] = new JsonArray("attack.after"),
                 ["conditions"] = JsonNode.Parse("{\"type\":\"cardState\",\"ref\":\"self\",\"state\":\"ready\"}"),
                 ["operations"] = new JsonArray(JsonNode.Parse("""
-                    {"type":"sequence","operations":[{"type":"exhaust","card":"self"},{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"target"},"weapon":"attack.weapon","attackModifiers":{"defenseDice":["guard"]}}]}
+                    {"type":"sequence","operations":[{"type":"exhaust","card":"self"},{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"target"},"weapon":"attack.weapon","attackModifiers":{"removeAttackDie":true}}]}
                     """))
             });
     }
