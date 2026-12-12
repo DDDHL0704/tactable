@@ -225,6 +225,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setTokenId(null);
     setDoorId(null);
     setTargeting(null);
+    setInteracting(null);
   }, [view.map.id]);
 
   /**
@@ -399,22 +400,24 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+  // 攻击选目标和互动选目标互斥：进一个就退出另一个，免得画面写着选攻击目标，点下去却按互动走。
+  const aimAt = (id: string) => {
+    setInteracting(null);
+    setTargeting(id);
+  };
   const nowAttack = (f: Figure) => {
     select(f.id);
-    setTargeting(f.id);
+    aimAt(f.id);
   };
   const nowInteract = (f: Figure) => {
     select(f.id);
     setTargeting(null);
     setInteracting(f.id);
   };
-  /**
-   * 互动行动（D 包）：交给服务器判断能不能互动（距离、门锁、标记有没有人带着），不能就把原因报出来。
-   * 不带目标时服务器列出附近能做的互动：只有一项直接做，多项在待选区里选。
-   */
-  const interactWith = (figureId: string, target?: AttackTarget) => {
+  /** 互动行动（D 包）：交给服务器判断能不能互动（距离、门锁、标记有没有人带着），不能就把原因报出来。 */
+  const interactWith = (figureId: string, target: AttackTarget) => {
     setInteracting(null);
-    void run({ type: "interact", figureId, ...(target ? { target } : {}) });
+    void run({ type: "interact", figureId, target });
   };
   // 自己正在行动的棋子（服务器管行动时）：点关着的门就是用它互动开门。
   const myActor = view.action && view.you !== null && view.activation?.seat === view.you ? (view.action.figureId ?? null) : null;
@@ -451,6 +454,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     [...choiceMarks, ...choiceCells].find((m) => cells.some((c) => c.x === m.x && c.y === m.y))?.key;
   const figureCells = (f: Figure) =>
     f.x === null || f.y === null ? [] : Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
+  /**
+   * 点中棋子时选哪个待选项：大型目标的几个占格各是一个选项，按点中的那一格选。
+   * 点中的格上没有选项时，这枚棋子只对应一个选项（选携带者这类，准星只画在左上格）才选它；对应几个就不猜，等玩家点准星或待选区的按钮。
+   */
+  const choiceOnFigure = (f: Figure, at?: { x: number; y: number }) => {
+    const cells = figureCells(f);
+    const hits = [...choiceMarks, ...choiceCells].filter((m) => cells.some((c) => c.x === m.x && c.y === m.y));
+    const exact = at && hits.find((m) => m.x === at.x && m.y === at.y);
+    if (exact) return exact.key;
+    return new Set(hits.map((m) => m.key)).size === 1 ? hits[0].key : undefined;
+  };
   // 选攻击目标时：服务器给的合法目标（攻击选项的 targetIds）画准星，点别的就当取消。
   // 选互动目标时同样标出服务器给的棋子和标记物（门有自己的门标，不再画准星）；只有正在行动的棋子才有这份目标。
   const attackOption = targeting && view.action ? option(view, "attack") : undefined;
@@ -461,6 +475,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     : interacting && interacting === view.action?.figureId
       ? (option(view, "interact")?.targetIds ?? [])
       : [];
+  // 合法目标逐个列在提示条里（不再让服务器列出：只有一个目标时服务器会直接出手）。点哪个才对哪个出手，和在地图上点它一样。
+  const targetList = pickTargets.flatMap((id): { target: AttackTarget; label: string }[] => {
+    const f = view.figures.find((x) => x.id === id);
+    if (f) return [{ target: { kind: "figure", id }, label: figureName(f, units) }];
+    const t = view.tokens.find((x) => x.id === id);
+    if (t) return [{ target: { kind: "token", id }, label: tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined) }];
+    const d = doors.find((x) => x.id === id);
+    return d ? [{ target: { kind: "door", id }, label: d.name ?? "门" }] : [];
+  });
   const targetMarks = pickTargets.flatMap((id) => {
     const f = view.figures.find((x) => x.id === id);
     if (f) return figureCells(f).map((c, i) => ({ ...c, key: `${id}:${i}` }));
@@ -535,7 +558,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             conditions,
             groupsActivated: activated,
             selectedId,
-            reach: choiceCells.length ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true })) : (moveCells ?? reach),
+            // 选攻击、互动目标时不标可落格：这时点空格是取消，不是走过去。
+            reach: choiceCells.length
+              ? choiceCells.map((c) => ({ x: c.x, y: c.y, cost: -1, canEnd: true }))
+              : targeting || interacting
+                ? null
+                : (moveCells ?? reach),
             marks,
             // 待选要点的格子（落点、准星）被状态条盖住时，地图往下让，免得要先拖地图才看得见。
             focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : undefined,
@@ -556,9 +584,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             viewKey: live.roomId,
             zonesPinned: storyZones !== null,
             overlay,
-            onSelectFigure: (id, e) => {
+            onSelectFigure: (id, e, at) => {
               const f = id ? view.figures.find((x) => x.id === id) : undefined;
-              const picked = f && !e.altKey && !e.shiftKey ? choiceAt(figureCells(f)) : undefined;
+              const picked = f && !e.altKey && !e.shiftKey ? choiceOnFigure(f, at) : undefined;
               // 巨型棋子能停进失去行动能力的棋子的格子（#253）：移动中点到站在可停格上的别的棋子，当作点那一格。
               const stepOnto =
                 movingId && f && id !== movingId && !e.altKey && !e.shiftKey
@@ -581,7 +609,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
               else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
-              else if (movingId && moveCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
+              else if (targeting || interacting) {
+                setTargeting(null);
+                setInteracting(null);
+              } else if (movingId && moveCells?.some((c) => c.x === x && c.y === y)) void run({ type: "figure.move", figureId: movingId, x, y });
               else select(null);
             },
             onFigureDrop: (figureId, x, y, route) => {
@@ -726,17 +757,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 ))}
               </span>
             )}
-            {view.action && targeting === view.action.figureId && (
-              <button
-                className="hud-end"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setTargeting(null);
-                  void run({ type: "attack.declare", attackerFigureId: targeting, ...(weapon ? { weaponCardId: weapon } : {}) });
-                }}
-              >
-                让服务器列出
-              </button>
+            {view.action && targeting === view.action.figureId && targetList.length > 0 && (
+              <span className="weapon-pick" onClick={(e) => e.stopPropagation()}>
+                {targetList.map((t) => (
+                  <button key={t.target.id} onClick={() => attack(targeting, t.target)}>
+                    {t.label}
+                  </button>
+                ))}
+              </span>
             )}
             · Esc 取消
           </div>
@@ -755,16 +783,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {interacting && !targeting && !placing && (
           <div className="targeting" onClick={() => setInteracting(null)}>
             点要互动的门、标记物或棋子
-            <button
-              className="hud-end"
-              title="服务器列出附近能做的互动"
-              onClick={(e) => {
-                e.stopPropagation();
-                interactWith(interacting);
-              }}
-            >
-              让服务器列出
-            </button>
+            {targetList.length > 0 && (
+              <span className="weapon-pick" onClick={(e) => e.stopPropagation()}>
+                {targetList.map((t) => (
+                  <button key={t.target.id} onClick={() => interactWith(interacting, t.target)}>
+                    {t.label}
+                  </button>
+                ))}
+              </span>
+            )}
             · Esc 取消
           </div>
         )}
@@ -789,7 +816,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               measure={measure}
               onReach={() => void showReach(selected)}
               onClose={() => select(null)}
-              onAttack={view.you ? () => setTargeting(selected.id) : undefined}
+              onAttack={view.you ? () => aimAt(selected.id) : undefined}
               targeting={targeting === selected.id}
               run={run}
               askReason={askReason}
@@ -1654,7 +1681,7 @@ function ActivationStatus({
     move: "花 1 个行动拿到移动点，再点地图上标出的格子走过去",
     "action.strainMove": "英雄受 1 点疲劳，多 1 点移动（一次激活最多两次）",
     attack: "再到地图上点要攻击的目标",
-    interact: "再到地图上点要互动的门、标记物或棋子，或者让服务器列出附近能做的",
+    interact: "再到地图上点要互动的门、标记物或棋子，或者在提示条里点它的名字",
     rest: "花 1 个行动休息：按耐力恢复疲劳，多出来的治伤",
     // 组内逐枚激活：结束的只是这一枚，组里还有没激活的就接着选下一枚。
     endActivation: nexts.length > 0 ? "这一枚到此为止（剩下的行动和移动点作废），再选组里下一枚" : "这一组激活完，轮到下一组",
@@ -1733,13 +1760,15 @@ function ActivationStatus({
           );
         })}
       {mine && nexts.length > 0 && !view.action?.choice && (
-        <button
+        <SwitchButton
+          key={view.seq}
+          view={view}
           className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
-          title={`${current ? figureName(current, units) : ""}到此为止（剩下的行动和移动点作废），换 ${figureName(nexts[0], units)}；要换别的就点组卡上它的编号`}
-          onClick={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
+          title={`${current ? figureName(current, units) : ""}到此为止，换 ${figureName(nexts[0], units)}；要换别的就在它的详情里点“换它行动”`}
+          onSwitch={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
         >
           换下一个
-        </button>
+        </SwitchButton>
       )}
       {showButtons && ending && (
         <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end"} disabled={!ending.enabled} title={(view.action?.movementPoints ?? 0) > 0 && actionsLeft === 0 ? "还剩移动点也可以就此结束；走完移动点会自动结束" : ending.title} onClick={handlers.endActivation}>
@@ -2045,7 +2074,7 @@ function UnitCard(p: {
   // 英雄一组只有一个棋子：负伤后卡上的数值换成负伤面，退出后整张卡变暗。
   const face = faceOf(unit, first);
   const withdrawn = Boolean(first?.flags.withdrawn);
-  // 按棋子记行动时：正在行动的、这次已行动完的棋子各有标记；还没轮到的，自己点一下就换它行动。
+  // 按棋子记行动时：正在行动的、这次已行动完的、还没轮到的棋子各有标记。编号只管选中查看，换棋子行动在状态条和棋子详情里（会放弃余点，要确认）。
   const act = activating && perFigure(view.activation) ? view.activation! : null;
   const waiting = act ? new Set(nextFigures(view).map((f) => f.id)) : new Set<string>();
   return (
@@ -2120,15 +2149,11 @@ function UnitCard(p: {
               <button
                 key={id}
                 className={cls}
-                onClick={() => {
-                  if (p.mine && waiting.has(id)) void p.run({ type: "activation.figure", figureId: id });
-                  p.onSelect(id);
-                }}
+                onClick={() => p.onSelect(id)}
                 title={[
                   `${figureNo(f, unit)} 号`,
                   act?.figureId === id && "正在行动",
                   act?.doneFigureIds?.includes(id) && "这次已行动",
-                  p.mine && waiting.has(id) && "点一下换它行动",
                   unit && !f.defeated && `生命 ${Math.max(0, max - f.damage)}/${max}`,
                   f.flags.incapacitated && "失去行动能力",
                   f.flags.withdrawn ? "已退出任务" : f.defeated ? "已击败" : f.x === null && "在备战区，拖到地图上部署",
@@ -2648,13 +2673,15 @@ function Inspector(p: {
             </span>
           )}
           {canSwitch && (
-            <button
+            <SwitchButton
+              key={view.seq}
+              view={view}
               className="primary"
-              title={view.activation?.figureId ? "正在行动的棋子到此为止（剩下的行动和移动点作废），换这个棋子行动" : "组里下一枚由它激活"}
-              onClick={() => void p.run({ type: "activation.figure", figureId: figure.id })}
+              title={view.activation?.figureId ? "正在行动的棋子到此为止，换这个棋子行动" : "组里下一枚由它激活"}
+              onSwitch={() => void p.run({ type: "activation.figure", figureId: figure.id })}
             >
               {view.activation?.figureId ? "换它行动" : "让它激活"}
-            </button>
+            </SwitchButton>
           )}
           {p.onAttack && !acting && (
             <button className={p.targeting ? "primary" : ""} title="点了以后再到地图上点要攻击的目标" onClick={p.onAttack} disabled={figure.x === null || figure.defeated}>
@@ -2841,5 +2868,29 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
         <input value={text} maxLength={300} placeholder="聊天" onChange={(e) => setText(e.target.value)} />
       </form>
     </div>
+  );
+}
+
+/**
+ * 换组里另一枚棋子行动（activation.figure）：正在行动的棋子还有行动或移动点时，换过去这些点就作废。
+ * 这时第一下只把按钮换成“放弃几个行动、几点移动”，再点一下才换；没有余点时一下就换。桌面状态一变（key 换成新的 seq）就恢复原样。
+ */
+function SwitchButton(p: { view: TableView; className: string; title: string; onSwitch: () => void; children: ReactNode }) {
+  const [armed, setArmed] = useState(false);
+  const acting = p.view.activation?.figureId ? p.view.action : undefined;
+  const actions = acting?.actionsLeft ?? 0;
+  const moves = acting?.movementPoints ?? 0;
+  const lose = [actions > 0 && `${actions} 个行动`, moves > 0 && `${moves} 点移动`].filter(Boolean).join("、");
+  return (
+    <button
+      className={armed ? `danger ${p.className.replace("primary", "").trim()}` : p.className}
+      title={lose ? `${p.title}；正在行动的棋子还剩 ${lose}，换过去就作废` : p.title}
+      onClick={() => {
+        if (lose && !armed) return setArmed(true);
+        p.onSwitch();
+      }}
+    >
+      {armed ? `放弃 ${lose}` : p.children}
+    </button>
   );
 }
