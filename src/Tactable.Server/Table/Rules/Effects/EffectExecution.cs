@@ -74,7 +74,7 @@ internal static partial class EffectRuntime
                 values["attack.distance"] = JsonSerializer.SerializeToElement(position.Distance);
             else if (roll?.Measure?.Distance is { } distance)
                 values.TryAdd("attack.distance", JsonSerializer.SerializeToElement(distance));
-            if (roll is { Applied: true, Tally.Hit: { } hit })
+            if (roll is { Tally.Hit: { } hit } && (roll.Applied || trigger.Timing == RuleTiming.AttackDamage))
             {
                 values.TryAdd("attack.hit", JsonSerializer.SerializeToElement(hit));
                 values.TryAdd("attack.netDamage", JsonSerializer.SerializeToElement(roll.Tally.NetDamage));

@@ -91,6 +91,10 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"convertRoll","pool":"defense","from":"dodge","to":"dodge","count":2}""" },
         { "attack.resolve", """{"type":"convertRoll","pool":"defense","from":"evade","to":"block","count":1}""",
             """{"type":"convertRoll","pool":"defense","from":"evade","to":"block","count":0}""" },
+        { "attack.damage", """{"type":"replaceDamage","resource":"zero"}""",
+            """{"type":"replaceDamage","resource":"health"}""" },
+        { "attack.damage", """{"type":"replaceDamage","resource":"strain"}""",
+            """{"type":"replaceDamage"}""" },
         { "attack.beforeDeclare", """{"type":"addSurge","ability":{"cost":1,"damage":1,"maxUses":2}}""",
             """{"type":"addSurge","ability":{"cost":1,"damage":1,"maxUses":0}}""" },
         { "attack.beforeDeclare", """{"type":"modifySurgeUses","amount":1}""",
@@ -150,6 +154,12 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             valid["operations"] = new JsonArray(JsonNode.Parse(legal));
             valid["timing"] = new JsonArray("attack.roll");
             Assert.Contains("需要 attack.dicePool 时点", await Error(http, package));
+        }
+        if (timing == "attack.damage")
+        {
+            valid["operations"] = new JsonArray(JsonNode.Parse(legal));
+            valid["timing"] = new JsonArray("attack.resolve");
+            Assert.Contains("需要 attack.damage 时点", await Error(http, package));
         }
         if (timing == "attack.roll" || legal.Contains("\"type\":\"modifySurgeUses\""))
         {

@@ -25,9 +25,29 @@ internal sealed partial class BoardActions
 
         if (attacker is not null && IsAttackFigure(attacker))
             RecoverFromAttack(rules, attacker.Id, outcome, audience);
-        var damageSuffered = outcome.Damage > 0
-            ? ApplyAttackDamage(rules, target, outcome.Damage, "攻击", audience)
-            : 0;
+        var damageSuffered = 0;
+        var summary = resolution.SummaryZh;
+        if (outcome.Damage > 0)
+        {
+            damageSuffered = state.DamageReplacement switch
+            {
+                "zero" => 0,
+                "strain" => ApplyAttackStrain(rules, target, outcome.Damage, audience),
+                _ => ApplyAttackDamage(rules, target, outcome.Damage, "攻击", audience)
+            };
+            if (state.DamageReplacement is { } replacement)
+            {
+                var detail = replacement == "zero"
+                    ? $"主目标的 {outcome.Damage} 点攻击伤害改为 0。"
+                    : $"主目标的 {outcome.Damage} 点攻击伤害改为疲劳。";
+                UpdateAttackRoll(roll with { AttackDetails = [.. roll.AttackDetails ?? [], detail] });
+                summary = AttackResolver.Describe(outcome with
+                {
+                    Damage = damageSuffered,
+                    Conditions = damageSuffered > 0 ? outcome.Conditions : []
+                }, resolution.Surges, roll.Measure!.Distance!.Value);
+            }
+        }
         if (outcome.Damage > 0)
             ApplyEffectAreaDamage(rules, audience);
         if (outcome.Blast is { } explosion)
@@ -41,7 +61,7 @@ internal sealed partial class BoardActions
         var window = AttackWindow();
         window.Values!.Add("attack.damageSuffered", JsonSerializer.SerializeToElement(damageSuffered));
         board.Attack = CurrentAttack with { Completion = new(damageSuffered, audience,
-            outcome.Conditions.ToArray(), window, resolution.SummaryZh) };
+            outcome.Conditions.ToArray(), window, summary) };
     }
 
     internal static bool CompleteAttack(RuleBatchContext rules)
@@ -72,7 +92,11 @@ internal sealed partial class BoardActions
 
         var actual = $"主目标实际受到 {completion.DamageSuffered} 点伤害。";
         string[] details = [.. roll.AttackDetails ?? [], actual];
-        UpdateAttackRoll(roll with { Applied = true, Seed = Convert.ToHexStringLower(state.Seed), AttackDetails = details });
+        UpdateAttackRoll(roll with
+        {
+            Applied = true, Seed = Convert.ToHexStringLower(state.Seed), AttackDetails = details,
+            DamageSuffered = completion.DamageSuffered
+        });
         rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience);
         FinishAttackWindow(rules, state.Id, completion.Window, audience);
 
@@ -213,6 +237,16 @@ internal sealed partial class BoardActions
             next = FigureDamage.ChangeStrain(rules, attackerId, StrainMode.Recover, outcome.RecoverStrain);
         if (next.Damage != figure.Damage || next.Strain != figure.Strain)
             rules.Log("attack.recover", $"{GroupDisplay.Figure(board, figure)} 恢复 {figure.Damage - next.Damage} 点伤害和 {figure.Strain - next.Strain} 点疲劳", audience);
+    }
+
+    private int ApplyAttackStrain(RuleBatchContext rules, AttackTarget target, int amount, string? audience)
+    {
+        if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
+            return 0;
+
+        audience = StoryVisibility.Intersect(audience, AttackAudience(CurrentAttack.AttackerId, target));
+        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount, out var damageSuffered, audience);
+        return damageSuffered;
     }
 
     private int ApplyAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
