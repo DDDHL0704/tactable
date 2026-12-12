@@ -1021,7 +1021,7 @@ type StoryResultDef = {
 | `round` | `timing: "start" \| "end" \| "statusStart"`。可用 `rounds: number[]` 指定轮号，或用 `eventId, roundOffset` 指定距事件上次触发的轮数。两种都省略表示每轮。 |
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed" \| "rest.after"`。只匹配对应的批次时点。 |
 | `door` | `doorId, state: "opened" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。可用 `count` 指定同一任务第几扇不同的门第一次打开。 |
-| `token` | `refs`，`state: "interacted" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
+| `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
@@ -1036,6 +1036,8 @@ type StoryResultDef = {
 `lineOfSight` 用 `refs` 指定观察标记。按当前地图的视线规则检查这些未被携带的在场标记所在格到棋子占格的视线。任一标记能看到在场棋子即匹配，多枚标记看到同一棋子也只计一次。没有可用标记时匹配零枚。
 
 `present`、`faceUp` 或 `interacted` 可省略 `refs` 并填写 `defId`。`minCount` 按匹配的在场实例计数，`interacted` 只匹配本批次实际成功互动的标记物。要判断同类标记物已清空，用 `not` 包住按定义匹配的 `present`。
+
+`checked` 在标记物互动检定最终结算后匹配，含完成重掷及成功数修正后的结果。用 `refs` 指定目标，可用 `passed: true | false` 选结果，用 `seat` 和 `selector` 筛选实际检定者。省略 `passed` 时通过和失败都匹配。用 `token.remove` 配 `byActor: true` 可移除该标记并记为检定者所为。失败仍不会触发成功互动的 `interacted` 和 `interact.after`。
 
 `pickedUp` 只在玩家成功拾取时成立。`seat` 和 `selector` 筛选实际拾取者。首次拾取用默认的一次性事件，可用 `token.flip` 翻开标记。暗面任务标记可通过 `script.interactions` 配置拾取资格，翻面前仍只显示暗面。
 
@@ -1073,7 +1075,7 @@ type StoryResultDef = {
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
-| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。翻面用 `ref`。 |
+| `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。可省略 `ref` 并加 `byActor: true`，移除检定目标（或无检定时的成功互动目标），并记录实际发起者的座位。翻面用 `ref`。 |
 | `token.assign` | `refs, defIds, shuffle?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。 |
 | `token.reveal` | `ref?`。翻开指定标记，省略时用当前互动目标。已翻开的标记保持正面。结果沿用标记的可见范围。 |
 | `token.carry` | 用 `ref, groupRef, index?` 绑定或转交一枚现有任务标记。用 `ref, byActor: true` 把指定标记交给本批次实际发起互动的棋子，此时省略 `refs`、`groupRef` 和 `index`。也可用 `refs` 转交发起棋子携带的第一枚匹配标记，按 `refs` 顺序选。用 `refs` 时接收者默认是本次互动的棋子目标，也可指定 `groupRef, index?`。写组时省略 `index` 表示组内第一枚棋子。剧本负责配置互动或距离等前置条件。`audience` 设置当前可见范围，`dropAudience` 设置首次掉落时的新可见范围。 |

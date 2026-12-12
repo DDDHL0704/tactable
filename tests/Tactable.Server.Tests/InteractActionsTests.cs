@@ -919,6 +919,83 @@ public sealed class InteractActionsTests
         Assert.Throws<OperationError>(() => InteractInStory(room, payload));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void FinalTokenCheckResumesStoryChoiceAndIdentifiesTheTester(bool passed, bool hero)
+    {
+        var room = WithMissionRules(NewRoom(surge: passed ? 1 : 0),
+            new("inspect", new("token", "controls"), null, null,
+                new(["skill"], 1) { StrainReroll = hero ? 1 : null, StrainRerollLimit = hero ? 1 : null }));
+        var actor = room.Board.Figures[0];
+        if (hero)
+            room.Board.Story!.HeroGroups.Add(actor.GroupId);
+        var token = Assert.Single(room.Board.Tokens);
+        var scene = Assert.Single(room.Package.Scenarios);
+        var check = new StoryCondition("token") { Refs = ["controls"], State = "checked", Seat = "p2" };
+        var choose = new StoryEventDef("choose", "查看读数", null, check, null, null, null, null, null, [])
+        {
+            Choice = new("p2", ["continue"])
+        };
+        var confirm = new StoryEventDef("continue", "确认", null, new("manual"), null, "manual", null, null,
+            new("确认读数", null), []);
+        var claim = new StoryEventDef("claim", "拿取", null, check with { Passed = true }, "eachMatch", null, null, null, null,
+            [new("token.remove") { ByActor = true, Reason = "claimed" }]);
+        var discard = claim with
+        {
+            Id = "discard", Name = "弃置", When = check with { Passed = false },
+            Actions = [new("token.remove") { ByActor = true, Reason = "removed" }]
+        };
+        var heroCheck = new StoryEventDef("hero-check", "英雄操作", null,
+            check with { Selector = new(null, null, null, null, true, null) },
+            null, null, null, null, null, []);
+        var success = new StoryEventDef("interacted", "互动成功", null, check with { State = "interacted" },
+            null, null, null, null, null, []);
+        var script = scene.Script! with { Events = [choose, confirm, claim, discard, heroCheck, success] };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        StoryBatch.Register(hooks);
+        var afterInteraction = 0;
+        hooks.Register(RuleTiming.InteractAfter, RuleHookScope.Mission, 0, "test.interact", (_, _) => afterInteraction++);
+        var batch = new RuleBatch("检定批次");
+        var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, 1), hooks, batch);
+        var input = new OperationInput(JsonSerializer.SerializeToElement(new
+        {
+            figureId = actor.Id, target = new { kind = "token", id = token.Id }
+        }, Database.Json));
+        new BoardActions(room, room.Board, "p2", input, context).Apply("interact");
+        if (hero)
+        {
+            Assert.Equal("interact.checkStrainReroll", batch.Choice?.Kind);
+            Assert.Empty(room.Board.Story!.Events);
+            context.Resolve("pay");
+            context.Resolve("0");
+        }
+        context.Drain();
+
+        Assert.Equal("story.event", batch.Choice?.Kind);
+        Assert.Equal(passed, Assert.Single(room.Board.Rolls).Test!.Passed);
+        Assert.Single(room.Board.Tokens);
+
+        room = Restore(room);
+        var restored = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, 1), hooks, Restore(batch));
+        restored.Resolve("continue");
+        restored.Drain();
+
+        Assert.Empty(room.Board.Tokens);
+        var story = room.Board.Story!;
+        Assert.Equal(new StoryTokenRemoval(passed ? "claimed" : "removed", "p2"), story.RemovedTokens["controls"]);
+        Assert.Single(story.Events, entry => entry.Id == (passed ? "claim" : "discard"));
+        Assert.DoesNotContain(story.Events, entry => entry.Id == (passed ? "discard" : "claim"));
+        Assert.Equal(hero, story.Events.Any(entry => entry.Id == "hero-check"));
+        Assert.Equal(passed, story.Events.Any(entry => entry.Id == "interacted"));
+        Assert.Equal(passed ? 1 : 0, afterInteraction);
+    }
+
     [Fact]
     public void DynamicallyPlacedTokensShareARuleButRetainAndResolveChecksPerInstance()
     {

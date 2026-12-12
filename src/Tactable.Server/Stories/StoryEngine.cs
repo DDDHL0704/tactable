@@ -25,6 +25,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private string? interactionSeat;
     private string? interactingFigureId;
     private string? pickedUp;
+    private sealed record TokenCheckSignal(string TokenId, string FigureId, string Seat, bool Passed);
+    private TokenCheckSignal? tokenCheck;
     private string? InteractingGroupId => board.Figures.Find(figure => figure.Id == interactingFigureId)?.GroupId;
 
     public IReadOnlyList<StoryLog> Logs => logs;
@@ -309,6 +311,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         interactionSeat = null;
         interactingFigureId = null;
         pickedUp = null;
+        tokenCheck = null;
     }
 
     public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
@@ -364,6 +367,14 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var label = token.FaceUp ? token.Label : "暗面标记";
         CheckOutsideBatch();
         return pickup ? $"{figure.Label} 拾取 {label}" : $"{figure.Label} 与 {label} 互动";
+    }
+
+    public void RecordTokenCheck(string tokenId, string figureId, string seat, bool passed)
+    {
+        tokenCheck = new(tokenId, figureId, seat, passed);
+        // 成功时沿用互动动作的剧情检查。失败时没有后续互动动作。
+        if (!passed)
+            CheckOutsideBatch();
     }
 
     public void InteractWithFigure(string targetId, FigureView actor, string seat)

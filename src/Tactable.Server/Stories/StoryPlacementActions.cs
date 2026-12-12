@@ -182,7 +182,7 @@ internal sealed partial class StoryEngine
         var options = candidates.Select(cell => new ChoiceOptionView(PlacementOptionId(cell),
             CellLabel.For(cell.X, cell.Y))).ToArray();
         var data = new PlacementChoice([.. placementFrames], new(timing, opened, firstOpenCounts, flipped,
-            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp), figures, selected, candidates, selectedOrigin);
+            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp, tokenCheck), figures, selected, candidates, selectedOrigin);
         batch!.Ask(seat, PlacementChoiceKind, prompt, options, PlacementChoiceKind,
             JsonSerializer.SerializeToElement(data, Database.Json), figurePlacement);
     }
