@@ -63,7 +63,7 @@ internal static partial class EffectRuntime
                 zone.Kind == "hand"))
             .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
-        IReadOnlyList<OwnedCard> ownedCards = rules.Story is null ? [] : rules.Story.ActiveCampaign().OwnedCards;
+        IReadOnlyList<OwnedCard> ownedCards = rules.Story?.TryActiveCampaign()?.OwnedCards ?? [];
         var definitions = package.Effects ?? [];
 
         for (var order = 0; order < definitions.Length; order++)
