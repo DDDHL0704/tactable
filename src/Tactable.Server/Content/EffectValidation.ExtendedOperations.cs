@@ -126,6 +126,8 @@ internal sealed partial class EffectValidation
                 args.Check("noRedeploy", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 break;
             case "openDeploymentWindow":
+                args.Check("allowInactiveRegion", value => value.ValueKind == JsonValueKind.False
+                    || value.ValueKind == JsonValueKind.True && args.Has("regionId"), optional: true);
                 args.String("regionId", optional: true);
                 args.Check("unitDefIds", value => ArrayOf(value,
                     item => String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);

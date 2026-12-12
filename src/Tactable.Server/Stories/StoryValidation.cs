@@ -520,6 +520,7 @@ internal static class StoryValidation
                         && ValidDynamicPlacement(placement, allowedStages, deploy: true)
                     : allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true)),
             "deploy.openWindow" => action.MaxGroups is null or > 0
+                && (!action.AllowInactiveRegion || action.RegionId is not null)
                 && (action.UnitDefIds is null || action.UnitDefIds is { Length: > 0 } && action.UnitDefIds.All(units.ContainsKey))
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)
                 && (action.RegionId is null || allowedStages.Any(stage => stage.Regions?.Any(region =>
