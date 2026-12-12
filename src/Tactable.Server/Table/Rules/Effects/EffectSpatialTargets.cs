@@ -13,6 +13,11 @@ internal sealed partial class EffectExecution
 
         // 事件可以保留离场前的整块底座，也可以引用还在桌上的对象。
         var value = Value(reference);
+        if (value.ValueKind == JsonValueKind.Object
+            && value.TryGetProperty("x", out var x) && x.TryGetInt32(out var cellX)
+            && value.TryGetProperty("y", out var y) && y.TryGetInt32(out var cellY))
+            return Space(cellX, cellY);
+
         if (value.ValueKind == JsonValueKind.Array)
         {
             var cells = value.EnumerateArray().SelectMany(item => Single(EffectRuntime.Text(item)))
