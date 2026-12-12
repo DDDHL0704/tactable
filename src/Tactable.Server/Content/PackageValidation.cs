@@ -61,6 +61,8 @@ internal static partial class PackageValidation
                     && ValidAttack(weapon.Attack, attackDice, attackDice)
                     && (weapon.Attack.Dice.Length > 0 || weapon.Attack.DiceChoice is not null)
                     && weapon.ModificationSlots >= 0
+                    && (weapon.Traits is null || weapon.Traits.All(trait => !string.IsNullOrWhiteSpace(trait))
+                        && weapon.Traits.Distinct(StringComparer.Ordinal).Count() == weapon.Traits.Length)
                     && (weapon.Surges is null || ValidSurges(weapon.Surges, conditions)
                         && weapon.Surges.All(surge => surge.Cost > 0)),
                     $"物品牌「{ContentName.Display(card.Name, card.NameZh)}」的武器定义无效");
