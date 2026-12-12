@@ -568,6 +568,53 @@ public sealed class StoryEngineTests
             - status.Trackers.Single(tracker => tracker.Id == "threat").Value);
     }
 
+    [Fact]
+    public async Task TrackerAdjustmentCountsEnabledMatchingCardsInTheSelectedZone()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var json = await StoryDataTests.StoryPackage(http);
+        json["cards"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"boon-p2","name":"增益","deck":"奖励","cost":0,"side":"p2"}
+            """));
+        json["cards"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"boon-p1","name":"减益","deck":"奖励","cost":0,"side":"p1"}
+            """));
+        json["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"count","name":"清点","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"清点并更新计数器。"},
+              "actions":[{"type":"tracker.adjust","id":"threat","cardCount":
+                {"zoneId":"p2-play","decks":["奖励"],"side":"p2","multiplier":2}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, json);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+
+        var package = json.Deserialize<PackageDef>(Database.Json)!;
+        var scene = package.Scenarios[0];
+        var map = package.Maps.Single(item => item.Id == scene.MapId);
+        var board = new BoardState(map, 1, "p2")
+        {
+            Story = new("depot", "crate-run", 1),
+            Trackers = [new("threat", "威胁", null, 0)],
+            Zones = RoomState.CreateZones()
+        };
+        var heroPlay = board.Zones.Single(zone => zone.Id == "p2-play");
+        heroPlay.Cards.Add(new("valid-1", "boon-p2", true, false));
+        heroPlay.Cards.Add(new("valid-2", "boon-p2", true, false));
+        heroPlay.Cards.Add(new("disabled", "boon-p2", true, false) { Disabled = true });
+        heroPlay.Cards.Add(new("unknown", "not-in-package", true, false));
+        board.Zones.Single(zone => zone.Id == "p2-deck").Cards.Add(new("deck", "boon-p2", true, false));
+        board.Zones.Single(zone => zone.Id == "p2-discard").Cards.Add(new("discard", "boon-p2", true, false));
+        board.Zones.Single(zone => zone.Id == "p1-play").Cards.Add(new("wrong-zone", "boon-p2", true, false));
+        board.Zones.Single(zone => zone.Id == "p2-play").Cards.Add(new("wrong-side", "boon-p1", true, false));
+
+        var room = new RoomState("room", "code", "补给点", "campaign", package, scene.Id,
+            DateTimeOffset.UtcNow, [], board);
+        new StoryEngine(room, board, 1).Trigger("count", default);
+
+        Assert.Equal(4, board.Trackers.Single(tracker => tracker.Id == "threat").Value);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

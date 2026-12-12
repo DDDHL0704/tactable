@@ -27,7 +27,8 @@ internal sealed partial class StoryEngine
         "door.restore" => RestoreDoors(action),
         "map.edge.set" => SetMapEdge(action.EdgeId!, action.State!),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
-        "tracker.adjust" => SetTracker(action.Id!, action.FigureCount is { } count ? FigureCount(count) : Amount(action.Delta), true),
+        "tracker.adjust" => SetTracker(action.Id!, action.FigureCount is { } count
+            ? FigureCount(count) : action.CardCount is { } cards ? CardCount(cards) : Amount(action.Delta), true),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action, item?.Audience),
         "figure.test" => TestFigure(action, timing, item),
@@ -387,6 +388,21 @@ internal sealed partial class StoryEngine
         return figures.Sum(figure => state.HeroGroups.Contains(figure.GroupId)
             ? (long)(board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens ?? 1)
             : 1L);
+    }
+
+    private long CardCount(StoryCardCount count)
+    {
+        var definitions = room.Package.Cards.Where(definition =>
+                (count.Decks is null || count.Decks.Contains(definition.Deck))
+                && (count.CardDefIds is null || count.CardDefIds.Contains(definition.Id))
+                && (count.Side is null || count.Side == definition.Side))
+            .Select(definition => definition.Id).ToHashSet();
+        var zones = count.ZoneId is { } zoneId
+            ? board.Zones.Where(zone => zone.Id == zoneId)
+            : board.Zones;
+        var cards = zones.Where(zone => !zone.Disabled).SelectMany(zone => zone.Cards)
+            .LongCount(card => !card.Disabled && card.DefId is { } id && definitions.Contains(id));
+        return checked(cards * count.Multiplier);
     }
 
     private TrackerView Tracker(string id) => board.Trackers.Find(tracker => tracker.Id == id) is { } tracker

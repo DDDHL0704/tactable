@@ -253,6 +253,9 @@ public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDe
 
 public sealed record StoryFigureCount(StoryCondition Where, string? WeightBy);
 
+public sealed record StoryCardCount(string? ZoneId, string[]? Decks, string[]? CardDefIds, string? Side,
+    int Multiplier = 1);
+
 public sealed record StoryAction(string Type)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -334,6 +337,8 @@ public sealed record StoryAction(string Type)
     public JsonElement Delta { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryFigureCount? FigureCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryCardCount? CardCount { get; init; }
     public int? Index { get; init; }
     public int? Damage { get; init; }
     public int? Strain { get; init; }
