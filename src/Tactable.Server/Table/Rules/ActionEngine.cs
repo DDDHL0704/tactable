@@ -190,8 +190,14 @@ internal static class ActionEngine
         if (kind == "attack" && board.ActionState.AttackActionUsed && !FigureDamage.IsHero(room, board, figure)
             && !board.ActionState.MultipleAttacksAllowed)
             return "非英雄每次激活只能花一个行动攻击";
+        if (kind == "rest" && RestCost(room, board) is { } cost
+            && !board.Trackers.Any(tracker => tracker.Id == cost.TrackerId && tracker.Value >= cost.Amount))
+            return "休息所需的计数器余额不足";
         return null;
     }
+
+    internal static StoryRestCost? RestCost(RoomState room, BoardState board) => board.Story is null ? null
+        : room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.RestCost;
 
     public static void Drain(RuleBatchContext rules, Func<bool> isPaused, string operation)
     {
