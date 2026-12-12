@@ -329,7 +329,8 @@ internal sealed partial class EffectExecution
         }
         if (selected.Count == 0)
             return;
-        foreach (var entry in story.ReserveDeploymentGroups(ArgText("reservationId")!, selected))
+        foreach (var entry in story.ReserveDeploymentGroups(ArgText("reservationId")!, selected,
+            Arg("noReinforce").ValueKind == JsonValueKind.True, Arg("noRedeploy").ValueKind == JsonValueKind.True))
             rules.Log(entry.Type, entry.Text, entry.Audience);
         state.Changed = true;
     }

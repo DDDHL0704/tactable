@@ -287,7 +287,8 @@ internal static class StatusDeployment
                 return (false, false);
         }
         else if (onMap > 0)
-            return (false, unit.ReinforceCost is not null && defeated > 0);
+            return (false, unit.ReinforceCost is not null && defeated > 0
+                && board.Story?.NoReinforceGroups.Contains(group.Id) != true);
 
         var anotherUniqueInPlay = unit.Unique && board.Groups.Any(other => other.Id != group.Id && other.Owner == "p1"
             && package.Units.Any(definition => definition.Id == other.UnitDefId && definition.Unique && definition.Name == unit.Name)

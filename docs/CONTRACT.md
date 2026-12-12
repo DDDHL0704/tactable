@@ -382,7 +382,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
-| `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
+| `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `openDeploymentWindow` | `regionId?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
@@ -925,7 +925,7 @@ type StoryRoute = {
 - `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
 - `script.interactions[]` 使用 `{id, target: {kind, ref?, defId?}, actor?, noNearby?, check?, when?}`。门和棋子目标用 `ref` 引用门组、独立门边或部署组。标记物目标填 `ref` 或 `defId`，两者只能填一个。按定义指定时，所有匹配的明面标记物都可使用这条规则，包括动态放置的实例。累计成功数和通过记录按实例保存。暗面标记物用 `ref` 配置规则，避免互动选项暴露身份。棋子目标须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
 - `movementPointCost` 可设为非负整数。省略时花一次互动行动，填 0 时免费。配置该字段的场景在选中互动方式时扣费，只列出当前激活棋子付得起的选项。移动点互动不耗行动，也不触发行动后时点。行动和移动点用尽时，若仍有免费互动，可先互动再结束激活。
-- `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?, carries?, carriesNoneOf?}`，须同时满足已填条件。`carries` 是任务标记 `ref` 的列表。棋子携带其中任一枚即满足。`carriesNoneOf` 也用任务标记 `ref` 的列表。棋子未携带其中任何一枚时满足。多条规则可放行不同棋子。需要共用累计检定时，用非空的 `actors` 数组代替 `actor`。数组每项与 `actor` 写法相同，满足任一项即可。检定进度和通过后停用状态由这些棋子共用。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。
+- `actor` 可写 `{seat?, groupRef?, unitDefId?, hero?, wounded?, carries?, carriesNoneOf?, reservationIds?}`，须同时满足已填条件。`reservationIds` 是非空的预留批次 ID 列表。棋子所在部署组属于其中任一批即满足，按部署组实例匹配。`carries` 是任务标记 `ref` 的列表。棋子携带其中任一枚即满足。`carriesNoneOf` 也用任务标记 `ref` 的列表。棋子未携带其中任何一枚时满足。多条规则可放行不同棋子。需要共用累计检定时，用非空的 `actors` 数组代替 `actor`。数组每项与 `actor` 写法相同，满足任一项即可。检定进度和通过后停用状态由这些棋子共用。可加 `noNearby: {distance, figure}`，`figure` 用同样的筛选写法。目标任一占格到任一符合条件的在场棋子距离不超过 `distance` 时，该规则不可用。按普通数格规则计算。
 - `when` 可加当前桌面的剧本条件，例如区域内某阵营的棋子不超过两枚。标记物可用 `type: "token"` 和 `state: "inside"` 检查指定区域内未被携带的标记物，按 `refs` 或 `defId` 筛选，最少数量用 `minCount`。服务器在投影互动候选和提交时都检查。轮次时点、进入区域等瞬时条件用于剧本事件。
 - 目标配置了规则后，互动候选与提交都按这些规则检查，门的 `locked` 和 `openSeats` 在未配置规则的门上继续生效。标记物的旧互动和拾取操作也检查资格。互动扣一个行动，检定失败也扣。可加 `check: {attributes, requiredSuccesses}`。当前棋子有多项可用属性时，由座位选择。未达标的成功数按目标实例和规则保留，同一规则列出的属性共用累计数。通过后执行目标的常规互动，开门仍触发开门事件。基础门槛可设为 0，此时掷出 0 个成功也算通过。
 - `check.combineAttributes: true` 把 `attributes` 的骰池按列出顺序合成一次检定。当前单位面须具备全部骰池。缺任一骰池时使用单位的固定成功数一次，未配置固定成功数时不能互动。专注等加骰效果只处理一次。骰卡标题以 ` + ` 连接属性编号。该项与 `byTokenDef` 互斥。
@@ -1044,13 +1044,13 @@ type StoryResultDef = {
 
 ### 动作与撤销
 
-`reserveDeploymentGroups` 的候选单位由内容指定，排除已给布置或阵容分配的单位、任务禁用单位和其他模式的单位。有候选时先选一组，之后可结束选择或继续选费用够付的其他组。每个单位定义只能选一次。选择结束后创建棋子并保存预留组，英雄方看不到组，普通部署候选也不包含预留组。
+`reserveDeploymentGroups` 的候选单位由内容指定，排除已给布置或阵容分配的单位、任务禁用单位和其他模式的单位。有候选时先选一组，之后可结束选择或继续选费用够付的其他组。每个单位定义只能选一次。选择结束后创建棋子并保存预留组，英雄方看不到组，普通部署候选也不包含预留组。`noReinforce: true` 禁止为这批组增援，`noRedeploy: true` 禁止这批组被全灭后再次部署。两项默认关闭，按组实例记录。
 
 | 动作 `type` | 字段与效果 |
 |---|---|
 | `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.openWindow` | `regionId?, unitDefIds?, excludeUnitDefIds?, maxGroups?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
-| `deploy.reserved` | `reservationId, regionId`。按选择顺序把同一批预留组部署到当前地图的指定区域。已成功部署的组公开，本批动作完成后再检查后续剧情。 |
+| `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
@@ -1099,6 +1099,8 @@ type StoryResultDef = {
 一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
 剧本 `deploy` 可用 `origin: {kind: "activeDeployment"}` 和 `nearest: true`。服务器从该座位当前启用的部署区和有效部署标记取起点。每组先选一个起点，整组依次围绕同一个起点找最近的合法落点。起点多于一个时沿用 `story.placeCell`，省略待选的 `placement` 字段。剧本 `deploy` 的距离取棋子底座任一占格到起点的最短距离。区域仍按锚格筛选。
+
+剧本 `deploy` 和 `deploy.reserved` 也可用 `origin: {kind: "deploymentRegions", regionIds: [...]}` 和 `nearest: true`。服务器从当前地图上指定座位的这些部署区各取第一个格作起点，允许部署区暂未启用。多个起点时沿用 `story.placeCell`，选项 ID 为 `"x,y"`，省略 `placement` 字段。选好起点后，同一动作的所有棋子围绕它逐枚找最近合法落点。最近格并列时由同一座位选择。空的预留批次直接跳过，后续剧情照常执行。
 
 窗口的 `regionId` 指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署扣一个名额。达到上限后仍由 p1 确认关闭。窗口内只开放部署。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。
 
