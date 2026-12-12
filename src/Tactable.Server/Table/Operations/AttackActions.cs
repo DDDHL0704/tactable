@@ -27,8 +27,10 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public ScenarioAttackOverride? AttackOverride { get; init; }
     public AttackDef? EffectAttack { get; init; }
     public SurgeDef[]? EffectSurges { get; init; }
+    public SurgeDef[]? AddedSurges { get; init; }
     public string? WeaponAttackType { get; init; }
     public string[] DefenseDice { get; init; } = [];
+    public string[] AttackDice { get; init; } = [];
     public string[] ChosenDice { get; init; } = [];
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
@@ -183,8 +185,10 @@ internal sealed partial class BoardActions
             EffectSurges = effectSurges,
             WeaponAttackType = weaponAttackType,
             EffectModifiers = initialModifiers is null ? null
-                : new RollModifiers(0, 0, initialModifiers.Accuracy, 0, 0, initialModifiers.Pierce, 0, []),
-            DefenseDice = initialModifiers?.DefenseDice ?? []
+                : new RollModifiers(initialModifiers.Damage, 0, initialModifiers.Accuracy, 0, 0, initialModifiers.Pierce, 0, []),
+            AttackDice = initialModifiers?.AttackDice ?? [],
+            DefenseDice = initialModifiers?.DefenseDice ?? [],
+            AddedSurges = initialModifiers?.Surges
         };
         if (weapons.Length <= 1)
         {
@@ -433,13 +437,13 @@ internal sealed partial class BoardActions
         var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
             ?? (state.Weapon is { } weapon ? weapon.Profile.Surges ?? []
                 : state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
-        SurgeDef[] surges = [.. baseSurges,
+        SurgeDef[] surges = [.. baseSurges, .. (state.AddedSurges ?? []),
             .. extraSurges.Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!)];
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
         var accuracy = checked(defense.Accuracy + (state.EffectModifiers?.Accuracy ?? 0));
-        var modifiers = new RollModifiers(0, offense.Modifier.Surge, accuracy, fixedBlock, defense.Evade,
+        var modifiers = new RollModifiers(state.EffectModifiers?.Damage ?? 0, offense.Modifier.Surge, accuracy, fixedBlock, defense.Evade,
             state.EffectModifiers?.Pierce ?? 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);
         var attackLabel = state.Weapon is { } used ? $"用「{used.Label}」攻击" : AttackLabel(attacker);

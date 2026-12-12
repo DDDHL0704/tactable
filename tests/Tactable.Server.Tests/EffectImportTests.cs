@@ -54,6 +54,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"extraAttack","attacker":{"kind":"self"},"attackModifiers":{"pierce":-1}}""" },
         { """{"type":"extraAttack","attacker":{"kind":"self"},"attackModifiers":{"defenseDice":["guard"]}}""",
             """{"type":"extraAttack","attacker":{"kind":"self"},"attackModifiers":{"defenseDice":["strike"]}}""" },
+        { """{"type":"extraAttack","attacker":{"kind":"self"},"attackModifiers":{"attackDice":["aim"],"damage":-1,"surges":[{"cost":1,"damage":1,"textZh":"占位涌动"}]}}""",
+            """{"type":"extraAttack","attacker":{"kind":"self"},"attackModifiers":{"attackDice":["guard"]}}""" },
         { """{"type":"extraAction","actionKind":"rest"}""", """{"type":"extraAction","actionKind":true}""" },
         { """{"type":"choose","choiceId":"pick","source":["left","right"],"required":true,"prompt":"选一个"}""",
             """{"type":"choose","choiceId":"pick","source":["left","right"],"required":1,"prompt":"选一个"}""" },

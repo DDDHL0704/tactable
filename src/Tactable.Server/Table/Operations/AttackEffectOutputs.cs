@@ -41,7 +41,8 @@ internal sealed partial class BoardActions
         var (fixedBlock, baseDefenseDice) = defender is null
             ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
             : (MissionValues.CarrierBlock(board, defender.Id), AttackFace(defender).Defense);
-        return ([.. baseDice, .. offense.Modifier.AddedDice], [.. baseDefenseDice, .. CurrentAttack.DefenseDice], fixedBlock, offense);
+        return ([.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice],
+            [.. baseDefenseDice, .. CurrentAttack.DefenseDice], fixedBlock, offense);
     }
 
     private static void ApplyAttackDicePool(List<string> attack, List<string> defense, IEnumerable<EffectOutput> outputs)
