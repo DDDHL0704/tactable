@@ -13,6 +13,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public HashSet<string> HeroGroups { get; init; } = [];
     public HashSet<string> DeployedFigures { get; init; } = [];
     public HashSet<string> ReservedDeploymentGroups { get; init; } = [];
+    public Dictionary<string, string[]> DeploymentReservations { get; init; } = [];
     public HashSet<string> EvacuatedFigures { get; init; } = [];
     public Dictionary<string, string> HeroIdsByGroup { get; init; } = [];
     public string? RotatingExtraGroupId { get; set; }

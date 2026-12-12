@@ -276,6 +276,35 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void ReserveDeploymentGroups()
+    {
+        var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
+        var available = story.DeploymentReservationUnits(Read<string[]>("unitDefIds")!);
+        var remaining = Number("maxTotalCost");
+        var selected = new List<UnitDef>();
+        while (true)
+        {
+            var options = available.Where(unit => unit.Cost <= remaining)
+                .Select(unit => new ChoiceOptionView($"unit:{unit.Id}",
+                    $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
+            var choice = Pick($"reserve:{selected.Count}", options, ArgText("prompt")!,
+                always: true, optional: selected.Count > 0);
+            if (rules.IsPaused)
+                return;
+            if (choice is null)
+                break;
+            var unit = available.Single(item => item.Id == choice[5..]);
+            selected.Add(unit);
+            remaining -= unit.Cost;
+            available.RemoveAll(item => item.Id == unit.Id || unit.Unique && item.Unique && item.Name == unit.Name);
+        }
+        if (selected.Count == 0)
+            return;
+        foreach (var entry in story.ReserveDeploymentGroups(ArgText("reservationId")!, selected))
+            rules.Log(entry.Type, entry.Text, entry.Audience);
+        state.Changed = true;
+    }
+
     private void OpenDeploymentWindow()
     {
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");

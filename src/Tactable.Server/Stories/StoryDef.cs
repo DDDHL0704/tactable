@@ -259,6 +259,8 @@ public sealed record StoryCardCount(string? ZoneId, string[]? Decks, string[]? C
 public sealed record StoryAction(string Type)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReservationId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? UnitDefIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ExcludeUnitDefIds { get; init; }

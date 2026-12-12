@@ -20,7 +20,7 @@ public sealed class StoryFigureActionsTests
             """);
         script["setup"]!["actions"] = JsonNode.Parse("""
             [{"type":"tracker.set","id":"threat-level","value":2},
-             {"type":"figure.adjust","groupRef":"guard",
+             {"type":"figure.grantMovement","selector":{"seat":"p1"},"regionId":"depot",
               "movementPoints":{"trackerId":"threat-level","multiplier":2}}]
             """);
         script["events"] = JsonNode.Parse("""

@@ -353,6 +353,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
+| `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `openDeploymentWindow` | `regionId?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
@@ -436,6 +437,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |
 | `figure.move` | `figureId, x, y, path?, reason?` | 校验并扣除移动点。省略 `path` 时取可落脚的省点路线。指定路线时传每一步 `{x,y,rotate?}`，从起点后的第一步开始，最后一步是目标格。长方形两格和六格底座可在一步里给 `rotate: true`，坐标是转向后的左上格。转向花 1 点，交换宽高，至少保留一半原占格，检查地形、墙、关门和棋子。其余步按当前朝向平移。手动修正须填 `reason`，回备战区时给两个 null。两次激活之间可把备战区棋子放上地图 |
 | `figure.adjust` | `figureId, damage?, strain?, conditionsAdd?, conditionsRemove?, flags?` | 手动修正。伤害、疲劳是增减量。`flags` 如 `{wounded: true}` |
+| `figure.grantMovement` | `selector, regionId, movementPoints`。给区域内符合筛选条件的每枚在场棋子增加移动点。金额和记录方式沿用 `figure.adjust`。 |
 | `figure.strain` | `figureId, amount, mode: "pay" \| "suffer" \| "recover"` | 手动修正，不花行动。`amount` 为正整数。支付只能由战役英雄承担且不能超过耐力。承受时，英雄超出耐力的部分转为伤害，其他棋子全转为伤害。战役英雄恢复时，先清疲劳，余量治伤 |
 | `figure.rest` | `figureId` | 休息行动。当前行动的本方战役英雄花 1 个行动，以当前面的耐力为恢复量。先清疲劳，余量按任务设置治伤 |
 | `figure.conditionDiscard` | `figureId, conditionId` | 特殊行动。当前行动的本方棋子花 1 个行动，弃置身上的眩晕或流血 |
@@ -993,10 +995,13 @@ type StoryResultDef = {
 
 ### 动作与撤销
 
+`reserveDeploymentGroups` 的候选单位由内容指定，排除已给布置或阵容分配的单位、任务禁用单位和其他模式的单位。有候选时先选一组，之后可结束选择或继续选费用够付的其他组。每个单位定义只能选一次。选择结束后创建棋子并保存预留组，英雄方看不到组，普通部署候选也不包含预留组。
+
 | 动作 `type` | 字段与效果 |
 |---|---|
 | `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.openWindow` | `regionId?, unitDefIds?, excludeUnitDefIds?, maxGroups?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
+| `deploy.reserved` | `reservationId, regionId`。按选择顺序把同一批预留组部署到当前地图的指定区域。已成功部署的组公开，本批动作完成后再检查后续剧情。 |
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |

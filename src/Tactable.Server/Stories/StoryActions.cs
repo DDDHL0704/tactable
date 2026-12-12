@@ -8,10 +8,11 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
-    private StoryLog Apply(StoryAction action, JsonElement mapMoves, string? timing, StoryEventDef? item) => action.Type switch
+    private StoryLog? Apply(StoryAction action, JsonElement mapMoves, string? timing, StoryEventDef? item) => action.Type switch
     {
         "map.switch" => SwitchMap(action, mapMoves),
         "deploy" => Deploy(action.GroupRef!, action.RegionId, action.Cells),
+        "deploy.reserved" => DeployReservedGroups(action.ReservationId!, action.RegionId!),
         "deploy.openWindow" => OpenDeploymentWindow(action),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
@@ -31,6 +32,7 @@ internal sealed partial class StoryEngine
             ? FigureCount(count) : action.CardCount is { } cards ? CardCount(cards) : Amount(action.Delta), true),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action, item?.Audience),
+        "figure.grantMovement" => GrantRegionMovement(action),
         "figure.test" => TestFigure(action, timing, item),
         "figure.evacuate" => EvacuateFigures(action),
         "figure.replace" => ReplaceFigure(action),
@@ -173,6 +175,25 @@ internal sealed partial class StoryEngine
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
         return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");
+    }
+
+    private StoryLog? DeployReservedGroups(string id, string regionId)
+    {
+        if (!state.DeploymentReservations.TryGetValue(id, out var groupIds))
+            return null;
+        var region = Regions.FirstOrDefault(item => item.Id == regionId)
+            ?? throw new OperationError("当前地图找不到指定的部署区");
+        var destination = ContentName.Display(region.Name, region.NameZh);
+        var publicLogs = new List<string>();
+        foreach (var groupId in groupIds.Where(state.ReservedDeploymentGroups.Contains))
+        {
+            if (board.Groups.Find(group => group.Id == groupId) is not { } group)
+                continue;
+            var entry = PlaceGroup(group, region.Cells, destination);
+            if (entry.Audience is null)
+                publicLogs.Add(entry.Text);
+        }
+        return publicLogs.Count == 0 ? null : new("deploy.reserved", string.Join("。", publicLogs));
     }
 
     private static IEnumerable<(int X, int Y)> Footprint(FigureView figure, int x, int y)
@@ -488,6 +509,16 @@ internal sealed partial class StoryEngine
         var target = action.Index is { } number ? $"{group.Label} {number}" : group.Label;
         return new(action.Type, $"调整 {target} 的伤害、体力、状态或移动点",
             state.UnrevealedReserveGroups.ContainsKey(group.Id) ? "p1" : null);
+    }
+
+    private StoryLog? GrantRegionMovement(StoryAction action)
+    {
+        var cells = PositionCells(action.RegionId, null, 0);
+        var figures = board.Figures.Where(figure => SelectsFigure(action.Selector!, figure)
+            && IsAtPosition(figure, cells)).ToArray();
+        foreach (var figure in figures)
+            AddMovementPoints(figure, action.MovementPoints);
+        return figures.Length == 0 ? null : new(action.Type, $"区域内 {figures.Length} 枚棋子获得移动点");
     }
 
     private void AddMovementPoints(FigureView figure, JsonElement value)

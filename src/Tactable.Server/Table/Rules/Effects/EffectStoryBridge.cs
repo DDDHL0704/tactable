@@ -19,6 +19,30 @@ internal sealed partial class StoryEngine
         return new("deploy.reserve", $"预留部署组 {group.Label}", "p1");
     }
 
+    internal List<UnitDef> DeploymentReservationUnits(string[] unitIds)
+    {
+        var unavailable = (script.Setup?.Groups ?? []).Select(group => group.UnitDefId)
+            .Concat(board.Groups.Where(group => group.Owner == "p1").Select(group => group.UnitDefId)).ToHashSet();
+        unavailable.UnionWith(script.RosterExclusions?.GetValueOrDefault("p1") ?? []);
+        var occupiedUniqueNames = room.Package.Units.Where(unit => unit.Unique && unavailable.Contains(unit.Id))
+            .Select(unit => unit.Name).ToHashSet();
+        var units = room.Package.Units.ToDictionary(unit => unit.Id);
+        return unitIds.Select(id => units[id]).Where(unit => !unavailable.Contains(unit.Id)
+            && (unit.Mode is null || unit.Mode == room.Mode)
+            && (!unit.Unique || !occupiedUniqueNames.Contains(unit.Name))).ToList();
+    }
+
+    internal StoryLog[] ReserveDeploymentGroups(string id, IReadOnlyList<UnitDef> units)
+    {
+        if (state.DeploymentReservations.ContainsKey(id))
+            throw new OperationError("该任务的部署预留已存在");
+        var groups = units.Select(unit => BoardActions.AddGroup(board, unit, "p1",
+            ContentName.Display(unit.Name, unit.NameZh))).ToArray();
+        state.DeploymentReservations.Add(id, groups.Select(group => group.Id).ToArray());
+        state.ReservedDeploymentGroups.UnionWith(state.DeploymentReservations[id]);
+        return groups.Select(group => new StoryLog("deploy.reserve", $"预留部署组 {group.Label}", "p1")).ToArray();
+    }
+
     internal StoryLog DeployFromEffect(string reference, string? regionId)
     {
         if (script.Setup?.Groups.Any(group => group.Ref == reference) == true)

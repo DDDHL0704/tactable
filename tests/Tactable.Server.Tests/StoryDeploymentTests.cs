@@ -163,6 +163,71 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task OpeningReservationSharesBudgetAndDeploysBeforeTheNextEvent()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!["cost"] = 2;
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-3")!["cost"] = 3;
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-4")!["cost"] = 5;
+        foreach (var unit in units.Where(unit => (string?)unit!["side"] == "p1"))
+            unit!["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0],[1,0],[2,0],[3,0]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"deploy-guard","name":"守卫抵达",
+              "when":{"type":"figure","selector":{"heroes":true},"state":"inside","regionId":"depot"},
+              "actions":[{"type":"deploy.reserved","reservationId":"patrol","regionId":"depot"}]},
+             {"id":"empty-depot","name":"仓库无人防守","when":{"type":"all","conditions":[
+              {"type":"figure","selector":{"heroes":true},"state":"inside","regionId":"depot"},
+              {"type":"not","condition":{"type":"figure","selector":{"seat":"p1"},"state":"inside","regionId":"depot"}}]}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-reservation","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script","visibility":"owner",
+              "timing":["mission.start"],"operations":[
+                {"type":"reserveDeploymentGroups","reservationId":"patrol","prompt":"选择巡逻队",
+                  "unitDefIds":["p1-unit-1","p1-unit-2","p1-unit-3","p1-unit-4"],"maxTotalCost":5}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var heroView = await hero.Connect(room, "运输队", token);
+        Assert.Null(heroView.Action.Choice?.Options);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        var first = Assert.IsType<ChoiceView>(initial.Action.Choice);
+        Assert.Equal(new[] { "unit:p1-unit-2", "unit:p1-unit-3", "unit:p1-unit-4" },
+            first.Options!.Select(option => option.Id));
+        var choosing = await officer.Apply(new { type = "choice.resolve", choiceId = first.Id,
+            optionId = "unit:p1-unit-2", seq = initial.Seq, requestId = "reserve-first" }, token);
+        var second = Assert.IsType<ChoiceView>(choosing.Action.Choice);
+        Assert.Equal("unit:p1-unit-3", Assert.Single(second.Options!, option => option.Id.StartsWith("unit:")).Id);
+        var reserved = await officer.Apply(new { type = "choice.resolve", choiceId = second.Id,
+            optionId = "unit:p1-unit-3", seq = choosing.Seq, requestId = "reserve-second" }, token);
+        var groups = reserved.Groups.Where(group => group.Owner == "p1").ToArray();
+        Assert.Equal(2, groups.Length);
+        Assert.All(reserved.Figures.Where(figure => figure.Owner == "p1"), figure => Assert.Null(figure.X));
+        var hidden = await hero.View(view => view.Seq == reserved.Seq, token);
+        Assert.DoesNotContain(hidden.Groups, group => group.Owner == "p1");
+
+        var heroId = hidden.Figures.First(figure => figure.Owner == "p2").Id;
+        var deployed = await hero.Apply(new { type = "figure.move", figureId = heroId, x = 0, y = 0,
+            reason = "演练登船" }, token);
+        Assert.Contains(deployed.Story!.Events, item => item.Id == "deploy-guard");
+        Assert.DoesNotContain(deployed.Story.Events, item => item.Id == "empty-depot");
+        Assert.Equal(new[] { 1, 2 }, deployed.Figures.Where(figure => figure.Owner == "p1")
+            .Select(figure => figure.X!.Value));
+    }
+
+    [Fact]
     public async Task OpeningWindowDeploysAtSpecifiedCellsAndCanBeSkippedAfterUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
