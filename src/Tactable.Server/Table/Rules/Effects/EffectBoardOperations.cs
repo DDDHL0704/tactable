@@ -405,7 +405,8 @@ internal sealed partial class EffectExecution
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
         var result = story.OpenDeploymentWindow(ArgText("regionId"), Read<string[]>("unitDefIds"),
             Read<string[]>("excludeUnitDefIds"), Arg("maxGroups").ValueKind == JsonValueKind.Undefined
-                ? null : Number("maxGroups", minimum: 1));
+                ? null : Number("maxGroups", minimum: 1),
+            Arg("allowInactiveRegion").ValueKind == JsonValueKind.True);
         rules.Log(result.Type, result.Text, "p1");
         state.Changed = true;
     }

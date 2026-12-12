@@ -83,19 +83,21 @@ internal sealed partial class StoryEngine
     }
 
     private StoryLog OpenDeploymentWindow(StoryAction action) =>
-        OpenDeploymentWindow(action.RegionId, action.UnitDefIds, action.ExcludeUnitDefIds, action.MaxGroups);
+        OpenDeploymentWindow(action.RegionId, action.UnitDefIds, action.ExcludeUnitDefIds,
+            action.MaxGroups, action.AllowInactiveRegion);
 
     public StoryLog OpenDeploymentWindow(string? regionId, string[]? unitDefIds, string[]? excludeUnitDefIds,
-        int? maxGroups)
+        int? maxGroups, bool allowInactiveRegion)
     {
         if (state.DeploymentWindowOpen)
             return new("deploy.openWindow", "剧本部署窗口已打开");
 
         if (regionId is { } id && !Regions.Any(region => region.Id == id
-                && region.Deployment?.Seat == "p1" && state.ActiveRegions.Contains(id)))
+                && region.Deployment?.Seat == "p1" && (allowInactiveRegion || state.ActiveRegions.Contains(id))))
             throw new OperationError("当前地图没有启用该部署区");
 
-        state.DeploymentWindow = new(regionId, unitDefIds, excludeUnitDefIds, maxGroups);
+        // 临时部署点只存进窗口，其他规则仍按地图的启用状态判断。
+        state.DeploymentWindow = new(regionId, unitDefIds, excludeUnitDefIds, maxGroups, allowInactiveRegion);
         state.DeploymentWindowOpen = true;
         return new("deploy.openWindow", "指挥官方可以花费威胁部署");
     }
