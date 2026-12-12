@@ -1,3 +1,4 @@
+using System.Globalization;
 using Tactable.Server.Content;
 using Tactable.Server.Table.Rules;
 
@@ -6,6 +7,7 @@ namespace Tactable.Server.Table;
 internal sealed partial class BoardActions
 {
     private const string AttackDiceChoiceKind = "attack.dice";
+    private const string RemoveAttackDieChoice = "attack.removeDie";
 
     private void OfferAttackDie(RuleBatchContext rules, AttackDiceChoice choice)
     {
@@ -32,5 +34,22 @@ internal sealed partial class BoardActions
     {
         board.Attack = CurrentAttack with { ChosenDice = [.. CurrentAttack.ChosenDice, die] };
         PrepareAttackDice(rules);
+    }
+
+    private void OfferAttackDieRemoval(RuleBatchContext rules, List<string> attackDice)
+    {
+        var options = attackDice.Select((id, index) =>
+        {
+            var die = Definition(id);
+            return new ChoiceOptionView(index.ToString(CultureInfo.InvariantCulture),
+                $"第 {index + 1} 颗，{ContentName.Display(die.Name, die.NameZh)}");
+        }).ToArray();
+        rules.Ask(seat, "effect", "请选择要移除的攻击骰", options, RemoveAttackDieChoice);
+    }
+
+    private void ChooseAttackDieRemoval(RuleBatchContext rules, string option)
+    {
+        board.Attack = CurrentAttack with { RemovedAttackDieIndex = ChoiceIndex(option) };
+        RollAttack(rules);
     }
 }
