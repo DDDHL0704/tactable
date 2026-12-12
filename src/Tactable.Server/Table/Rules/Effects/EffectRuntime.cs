@@ -62,7 +62,7 @@ internal sealed record EffectStat(string FigureId, string Stat, int Delta, strin
 }
 internal sealed record EffectTrackerModifier(string TrackerId, int Delta, string Scope, string Period);
 internal sealed record EffectCostModifier(string GroupId, string CostKind, int Delta, string Scope, string Period);
-internal sealed record PendingGroupAttachment(string GroupId, string CardId);
+internal sealed record PendingGroupAttachment(string GroupId, string CardId, string? CardOwner = null);
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
 internal sealed record EffectChoiceMemory(string EffectId, string Seat, string Key, string Value,
     string Timing, int Round, string? ActivationId, string? AttackId, bool PersistForTask = false);
