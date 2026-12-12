@@ -218,7 +218,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         var effect = Effect("card", "p1-card-01", """{"type":"damage","amount":1}""");
         effect["timing"] = JsonNode.Parse("""
             ["attack.beforeDeclare","attack.dicePool","attack.surgeSpend","attack.surgeResolve",
-             "test.roll","test.resolve","attack.resolve","defense.resolve","figure.beforeDefeat","interact.after",
+             "test.beforeRoll","test.roll","test.resolve","attack.resolve","defense.resolve","figure.beforeDefeat","interact.after",
              "rest.after","mission.start","effect.activate","deploy.cost","card.draw"]
             """);
         effect["fallbackReason"] = "等候玩家确认补给箱位置";

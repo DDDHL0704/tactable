@@ -431,6 +431,29 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void TestBeforeRollAddsDiceToAnInteractionPool()
+    {
+        var room = WithMissionRules(NewRoom(surge: 0),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 1)));
+        var extraDie = room.Package.Dice[0].Id;
+        var effect = new EffectDef("add-test-die", 1, new("unit", room.Package.Units[0].Id), "passive",
+            [RuleTiming.TestBeforeRoll],
+            [JsonSerializer.Deserialize<EffectOp>(
+                $$"""{"type":"addDie","pool":"test","die":"{{extraDie}}","count":1}""", Database.Json)!]);
+        room = room with { Package = room.Package with { Effects = [effect] } };
+
+        Apply(room, "interact", new
+        {
+            figureId = room.Board.Figures[0].Id,
+            target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        });
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal(2, roll.Dice.Length);
+        Assert.All(roll.Dice, die => Assert.Equal("test", die.Pool));
+    }
+
+    [Fact]
     public void TestResponseWithoutHintUsesTheEffectName()
     {
         var room = WithMissionRules(NewRoom(surge: 0),

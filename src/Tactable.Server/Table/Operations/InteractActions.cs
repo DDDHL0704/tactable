@@ -71,6 +71,8 @@ internal sealed partial class BoardActions
         });
         hooks.RegisterChoice(CheckStrainRerollChoice, ResolveInteractionStrainReroll);
         hooks.RegisterChoice(CheckRerollDieChoice, ResolveInteractionDieReroll);
+        hooks.Register(RuleTiming.TestBeforeRoll, RuleHookScope.AfterSides, 0, "test.pipeline.beforeRoll",
+            (context, trigger) => ContinueInteractionBeforeRoll(context, trigger));
         hooks.Register(RuleTiming.TestRoll, RuleHookScope.AfterSides, 0, InteractionTestRollHook,
             (context, trigger) => ContinueInteractionTest(context, trigger, RuleTiming.TestResolve));
         hooks.Register(RuleTiming.TestResolve, RuleHookScope.AfterSides, 0, InteractionTestResolveHook,
@@ -854,8 +856,8 @@ internal sealed partial class BoardActions
                 .. conditions.Modifier.AddedDice];
             CheckDiceCount(pool.Length);
             var seed = RandomNumberGenerator.GetBytes(32);
-            dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
             seedText = Convert.ToHexStringLower(seed);
+            dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         }
         var targetId = candidate.Target.Id;
         var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
@@ -889,7 +891,7 @@ internal sealed partial class BoardActions
 
         var trigger = new InteractionTestTrigger(seat, figure.Id, id, selected, candidate, priorRetained, automatic,
             seedText, canReroll ? rerollCost : 0, action);
-        var queued = context.Enqueue(RuleTiming.TestRoll, id, JsonSerializer.SerializeToElement(trigger, Database.Json));
+        var queued = context.Enqueue(RuleTiming.TestBeforeRoll, id, JsonSerializer.SerializeToElement(trigger, Database.Json));
         if (!queued)
         {
             // 旧的无规则批次只提供基础互动，直接完成检定。
@@ -907,7 +909,7 @@ internal sealed partial class BoardActions
     private const string InteractionTestResolveHook = "test.pipeline.resolve";
 
     internal static bool IsInteractionTestHook(string effectId) =>
-        effectId is InteractionTestRollHook or InteractionTestResolveHook;
+        effectId is "test.pipeline.beforeRoll" or InteractionTestRollHook or InteractionTestResolveHook;
 
     private static void ContinueInteractionTest(RuleBatchContext context, RuleTrigger trigger, string nextTiming)
     {
@@ -931,6 +933,16 @@ internal sealed partial class BoardActions
             return;
         }
         context.Enqueue(nextTiming, trigger.Key, trigger.Data);
+    }
+
+    private static void ContinueInteractionBeforeRoll(RuleBatchContext context, RuleTrigger trigger)
+    {
+        var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
+            ?? throw new OperationError("检定窗口数据无效");
+        var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
+        var seed = actions.ApplyTestDicePool(context, state.AttackId, state.Seed, trigger.Key);
+        state = state with { Seed = seed };
+        context.Enqueue(RuleTiming.TestRoll, trigger.Key, JsonSerializer.SerializeToElement(state, Database.Json));
     }
 
     private static void FinishInteractionTest(RuleBatchContext context, RuleTrigger trigger)
@@ -971,6 +983,35 @@ internal sealed partial class BoardActions
             }
         }
         board.Rolls[index] = roll with { Dice = dice };
+    }
+
+    internal string? ApplyTestDicePool(RuleBatchContext context, string rollId, string? seedText, string triggerKey)
+    {
+        var outputs = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "addDie").ToArray();
+        context.EffectOutputs.RemoveAll(outputs.Contains);
+        var index = board.Rolls.FindIndex(roll => roll.Id == rollId);
+        if (outputs.Length == 0 || index < 0)
+            return seedText;
+        var seed = seedText is null ? RandomNumberGenerator.GetBytes(32) : Convert.FromHexString(seedText);
+        seedText ??= Convert.ToHexStringLower(seed);
+        var roll = board.Rolls[index];
+        var dice = roll.Dice.ToList();
+        var draw = dice.Count + dice.Count(die => die.Rerolled);
+        foreach (var output in outputs)
+        {
+            var args = output.Arguments;
+            if (args.GetValueOrDefault("pool").GetString() != "test")
+                continue;
+            var count = args.GetValueOrDefault("count").TryGetInt32(out var value) ? value : 1;
+            var die = args.GetValueOrDefault("die").GetString();
+            if (die is null)
+                continue;
+            CheckDiceCount(checked(dice.Count + count));
+            for (var i = 0; i < count; i++)
+                dice.Add(CastAttackDie(die, "test", seed, draw++));
+        }
+        board.Rolls[index] = roll with { Dice = dice.ToArray() };
+        return seedText;
     }
 
     internal ChoiceOptionView[] TestRerollOptions(string rollId, string? selector)
