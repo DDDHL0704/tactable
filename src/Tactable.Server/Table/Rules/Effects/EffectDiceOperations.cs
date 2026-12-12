@@ -157,7 +157,8 @@ internal sealed partial class EffectExecution
             while (selected.Count < count && options.Count > 0)
             {
                 var choice = Pick($"rerollTestDie.{selected.Count}", [.. options], "请选择要重掷的检定骰",
-                    always: true, optional: mode == "optional");
+                    always: true, optional: mode == "optional",
+                    choosingSeat: Board.Figures.Find(figure => figure.Id == state.Window.FigureId)?.Owner);
                 if (rules.IsPaused)
                     return;
                 if (choice is null)

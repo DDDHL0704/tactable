@@ -56,7 +56,19 @@ internal static partial class EffectRuntime
             if (figure is not null)
                 values.TryAdd("test.figure", JsonSerializer.SerializeToElement(figure));
             if (EffectExecution.IsEffectTest(trigger))
+            {
                 values.TryAdd("test.audience", JsonSerializer.SerializeToElement(roll?.TargetAudience));
+                if (Text(Field(Field(Field(Field(data, "effect"), "source"), "definition"), "id")) is { } effectId)
+                {
+                    values.TryAdd("test.kind", JsonSerializer.SerializeToElement("effect"));
+                    values.TryAdd("test.source", JsonSerializer.SerializeToElement(effectId));
+                }
+            }
+            else if (Text(Field(Field(Field(data, "candidate"), "rule"), "id")) is { } interactionId)
+            {
+                values.TryAdd("test.kind", JsonSerializer.SerializeToElement("interaction"));
+                values.TryAdd("test.source", JsonSerializer.SerializeToElement(interactionId));
+            }
             raw = raw with { TestSeed = raw.TestSeed ?? Text(Field(data, "seed")) };
         }
         if (trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd
