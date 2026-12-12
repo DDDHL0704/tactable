@@ -1,11 +1,23 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    internal const string TestRollContinuationId = "content.effect.continueTestRoll";
+    internal const string TestResolveContinuationId = "content.effect.finishTest";
+
+    private sealed record EffectTest(string Seat, string FigureId, string AttackId, string? Seed, EffectContinuation Effect);
+
+    private bool testStarted;
+
+    internal static bool IsEffectTest(RuleTrigger trigger) =>
+        EffectRuntime.Field(trigger.Data, "effect").ValueKind == JsonValueKind.Object;
+
     private void Roll()
     {
         var store = ArgText("storeAs")!;
@@ -21,23 +33,130 @@ internal sealed partial class EffectExecution
             return;
         var unit = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
         var attribute = ArgText("attribute")!;
-        int successes;
-        if (unit.Attributes?.GetValueOrDefault(attribute) is { } dice)
+        var pool = unit.Attributes?.GetValueOrDefault(attribute);
+        var automatic = pool is null ? unit.FixedAttributeSuccesses
+            ?? throw new OperationError("棋子缺少效果所需的检定属性") : (int?)null;
+        var difficulty = Number("difficulty", 1);
+        if (rules.IsPreview)
         {
-            var conditions = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
-            successes = Cast([.. dice, .. conditions.Modifier.AddedDice], "owner")["surge"];
-            FigureConditionHooks.ResolveRoll(rules, figure.Id, conditions, Seat);
-        }
-        else
-        {
-            successes = unit.FixedAttributeSuccesses ?? throw new OperationError("棋子缺少效果所需的检定属性");
-            rules.Log("effect.test", $"{figure.Label} 检定「{AttributeNames.Display(attribute)}」自动取得 {successes} 点", Seat);
+            if (automatic is not { } fixedSuccesses)
+                throw new OperationError("费用窗口需要掷骰");
+            ApplyTestResult(figure.Id, fixedSuccesses, fixedSuccesses >= difficulty);
+            return;
         }
 
+        RollDie[] dice = [];
+        string? seedText = null;
+        ConditionRollSnapshot? conditions = null;
+        if (pool is not null)
+        {
+            conditions = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
+            var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
+            var seed = RandomNumberGenerator.GetBytes(32);
+            dice = pool.Concat(conditions.Modifier.AddedDice)
+                .Select((id, index) => actions.CastAttackDie(id, "test", seed, index)).ToArray();
+            seedText = Convert.ToHexStringLower(seed);
+        }
+
+        var rollId = RoomState.NewId();
+        var rolled = RolledSuccesses(rules, dice);
+        var successes = automatic ?? rolled;
+        Board.RecordRoll(new(rollId, rules.Sequence, Seat, "test", attribute, figure.Id, null, null,
+            dice, new(0, 0, 0, 0, 0, 0, 0, []), null, false)
+        {
+            TargetAudience = Seat,
+            Test = new(Definition.Id, difficulty, rolled, successes, 0, successes >= difficulty)
+            {
+                AutomaticSuccesses = automatic
+            }
+        }, rules);
+        if (conditions is not null)
+            FigureConditionHooks.ResolveRoll(rules, figure.Id, conditions, Seat);
+
+        // 检定出现在其他效果中时，须先完成响应和分支，再继续原时点的队列。
+        var test = new EffectTest(figure.Owner, figure.Id, rollId, seedText, state);
+        rules.EnqueueNext(RuleTiming.TestRoll, rollId, JsonSerializer.SerializeToElement(test, Database.Json),
+            TestRollContinuationId);
+        testStarted = true;
+    }
+
+    internal static void ContinueTestRoll(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var test = trigger.Data!.Value.Deserialize<EffectTest>(Database.Json)!;
+        var actions = new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules);
+        actions.ApplyTestRerolls(rules, test.AttackId, test.Seed, trigger.Key);
+        rules.EnqueueNext(RuleTiming.TestResolve, trigger.Key, trigger.Data.Value, TestResolveContinuationId);
+    }
+
+    internal static void FinishTest(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var test = trigger.Data!.Value.Deserialize<EffectTest>(Database.Json)!;
+        var index = rules.Board.Rolls.FindIndex(roll => roll.Id == test.AttackId);
+        var roll = rules.Board.Rolls[index];
+        var result = roll.Test!;
+        var modifier = BoardActions.TakeTestSuccessModifiers(rules, trigger.Key);
+        var rolled = RolledSuccesses(rules, roll.Dice);
+        var successes = Math.Max(0, checked(rolled + (result.AutomaticSuccesses ?? 0) + modifier));
+        var passed = successes >= result.Required;
+        rules.Board.Rolls[index] = roll with
+        {
+            Applied = true,
+            Seed = test.Seed,
+            Test = result with { Rolled = rolled, Total = successes, Passed = passed, SuccessModifier = modifier }
+        };
+
+        rules.Log("effect.test", $"「{AttributeNames.Display(roll.Label!)}」检定取得 {successes} 点，所需 {result.Required} 点。",
+            roll.TargetAudience);
+        test.Effect.Changed = true;
+        var execution = new EffectExecution(rules, test.Effect);
+        execution.ApplyTestResult(test.FigureId, successes, passed);
+        execution.CompleteStep();
+        execution.Continue();
+    }
+
+    private static int RolledSuccesses(RuleBatchContext rules, RollDie[] dice) =>
+        dice.Sum(die => rules.Room.Package.Dice.Single(definition => definition.Id == die.DieId).Faces[die.Face].Surge);
+
+    private void ApplyTestResult(string figureId, int successes, bool passed)
+    {
         if (ArgText("storeAs") is { } store)
             state.Values[store] = JsonSerializer.SerializeToElement(successes);
 
-        Insert(Read<EffectOp[]>(successes >= Number("difficulty", 1) ? "onSuccess" : "onFailure") ?? [], figure.Id);
+        Insert(Read<EffectOp[]>(passed ? "onSuccess" : "onFailure") ?? [], figureId);
+    }
+
+    private void RerollDice()
+    {
+        if (state.Trigger.Timing != RuleTiming.TestRoll || ArgText("pool") != "test"
+            || state.Window is not { AttackId: { } rollId, TestSeed: { } seed })
+        {
+            AttackOutput();
+            return;
+        }
+
+        var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
+        if (ArgText("choose") is not { } mode)
+            AttackOutput();
+        else
+        {
+            var options = actions.TestRerollOptions(rollId, ArgText("selector")).ToList();
+            var count = Number("count", 1);
+            var selected = new List<int>();
+            while (selected.Count < count && options.Count > 0)
+            {
+                var choice = Pick($"rerollTestDie.{selected.Count}", [.. options], "请选择要重掷的检定骰",
+                    always: true, optional: mode == "optional");
+                if (rules.IsPaused)
+                    return;
+                if (choice is null)
+                    break;
+                selected.Add(int.Parse(choice, CultureInfo.InvariantCulture));
+                options.RemoveAll(option => option.Id == choice);
+            }
+            foreach (var index in selected)
+                Output("rerollDie", ("pool", "test"), ("count", 1), ("index", index));
+        }
+        actions.ApplyTestRerolls(rules, rollId, seed, state.Trigger.Key);
     }
 
     private Dictionary<string, int> Cast(string[] dice, string? visibility)

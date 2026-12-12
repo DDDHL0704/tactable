@@ -7,7 +7,8 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed record EffectWindow(
     string? Seat = null, string? FigureId = null, string? CardId = null,
     string? AttackId = null, string? EffectId = null,
-    Dictionary<string, JsonElement>? Values = null, string? DrawEvent = null, string? PurchasedEffectId = null);
+    Dictionary<string, JsonElement>? Values = null, string? DrawEvent = null, string? PurchasedEffectId = null,
+    string? TestSeed = null);
 
 internal sealed record EffectRoute(string StorybookId, string? Next, string[]? Forced);
 
