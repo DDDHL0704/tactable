@@ -14,6 +14,7 @@ internal sealed partial class EffectValidation
 
     private readonly HashSet<string> dice;
     private readonly HashSet<string> attackDice;
+    private readonly HashSet<string> defenseDice;
     private readonly HashSet<string> conditions;
     private readonly Dictionary<string, Storybook> storybooks;
     private readonly Dictionary<string, CardDef> cards;
@@ -25,6 +26,7 @@ internal sealed partial class EffectValidation
     {
         this.dice = dice;
         this.attackDice = attackDice;
+        defenseDice = package.Dice.Where(die => die.Pool == "defense").Select(die => die.Id).ToHashSet(StringComparer.Ordinal);
         effects = package.Effects ?? [];
         cards = package.Cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
         units = package.Units;

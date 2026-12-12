@@ -2013,6 +2013,72 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, finished.Action.ActionsLeft);
     }
 
+    [Fact]
+    public async Task ExtraAttackCanUseThePreviousTargetCellAndAddDefenseDice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("follow-up", "unit", Unit, RuleTiming.AttackAfter,
+            """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"enemy","objectKind":"figure","range":3,"anchor":"attack.targetCell"},"attackModifiers":{"defenseDice":["guard"]}}""")
+            with { Limits = new(PerActivation: 1) };
+        var room = await Create(http, token, [effect], package => NestedAttackPackage(package));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var redId = redGroup.FigureIds[0];
+        var originalTarget = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var nearGroup = await red.Apply(new { type = "group.create", unitDefId = "p2-unit-2", owner = "p2" }, token);
+        var nearId = nearGroup.Groups[^1].FigureIds[0];
+        await red.Apply(new { type = "figure.move", figureId = nearId, x = 0, y = 2 }, token);
+        var farGroup = await red.Apply(new { type = "group.create", unitDefId = "p2-unit-3", owner = "p2" }, token);
+        var farId = farGroup.Groups[^1].FigureIds[0];
+        var positioned = await red.Apply(new { type = "figure.move", figureId = farId, x = 0, y = 5 }, token);
+        Assert.Equal((0, 2), (positioned.Figures.Single(figure => figure.Id == nearId).X,
+            positioned.Figures.Single(figure => figure.Id == nearId).Y));
+        Assert.Equal((0, 5), (positioned.Figures.Single(figure => figure.Id == farId).X,
+            positioned.Figures.Single(figure => figure.Id == farId).Y));
+        await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        var table = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = redId,
+            target = new { kind = "figure", id = originalTarget }
+        }, token);
+
+        for (var step = 0; table.Action.Choice is { } choice && !choice.Options!.Any(option => option.Id == nearId) && step < 12; step++)
+        {
+            var options = choice.Options!;
+            var option = options.FirstOrDefault(item => item.Id == "finish") ?? options[0];
+            table = await red.Apply(Choose(table, option.Id), token);
+        }
+
+        if (table.Action.Choice is { } targetChoice)
+        {
+            var options = targetChoice.Options!;
+            Assert.Contains(options, option => option.Id == nearId);
+            Assert.DoesNotContain(options, option => option.Id == farId);
+            table = await red.Apply(Choose(table, nearId), token);
+        }
+        for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
+        {
+            var options = choice.Options!;
+            var option = options.FirstOrDefault(item => item.Id == "finish") ?? options[0];
+            table = await red.Apply(Choose(table, option.Id), token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(2, table.Rolls.Count);
+        var followUp = Assert.Single(table.Rolls, roll => roll.Target?.Id == nearId);
+        Assert.Contains(followUp.Dice, die => die.Pool == "defense" && die.DieId == "guard");
+
+        static object Choose(TableView current, string optionId) => new
+        {
+            type = "choice.resolve", choiceId = current.Action.Choice!.Id, optionId,
+            seq = current.Seq, requestId = Guid.NewGuid()
+        };
+    }
+
     private static PackageDef NestedAttackPackage(PackageDef package, int redHealth = 8, int blueHealth = 8) => package with
     {
         Dice = package.Dice.Select(die => die with
@@ -2112,7 +2178,7 @@ public sealed class EffectRuntimeTests
         var reaction = Effect("cover", "unit", Unit, RuleTiming.FigureDefeated, """
             {"type":"insertAction","target":{"kind":"self"},"actionKind":"moveThenAttack","points":1,
                 "attack":{"type":"ranged","dice":["aim"],"rerolls":0},"surges":[],
-                "attackModifiers":{"accuracy":3,"pierce":2}}
+                "attackModifiers":{"accuracy":3,"pierce":2,"defenseDice":["guard"]}}
             """) with
         {
             Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
@@ -2185,8 +2251,9 @@ public sealed class EffectRuntimeTests
             Assert.Equal(enemy.FigureIds[0], roll.Target?.Id);
             Assert.Equal(3, roll.Modifiers.Accuracy);
             Assert.Equal(2, roll.Modifiers.Pierce);
+            Assert.Equal(2, roll.Dice.Count(die => die.Pool == "defense" && die.DieId == "guard"));
             Assert.True(roll.Tally!.Hit);
-            Assert.Equal(2, roll.Tally.NetDamage);
+            Assert.Equal(0, roll.Tally.NetDamage);
         }
         else
             Assert.Empty(view.Rolls);

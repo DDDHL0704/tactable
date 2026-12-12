@@ -327,6 +327,7 @@ public sealed class CampaignLoadoutTests
             Assert.Equal(rifleCardId, roll.WeaponCardId);
             Assert.True(roll.Modifiers.Damage >= 2);
         });
+        Assert.Contains(table.Rolls[^1].Dice, die => die.Pool == "defense" && die.DieId == "guard");
 
         object ResolveChoice(TableView current, string optionId) => new
         {
@@ -429,7 +430,7 @@ public sealed class CampaignLoadoutTests
                 ["timing"] = new JsonArray("attack.after"),
                 ["conditions"] = JsonNode.Parse("{\"type\":\"cardState\",\"ref\":\"self\",\"state\":\"ready\"}"),
                 ["operations"] = new JsonArray(JsonNode.Parse("""
-                    {"type":"sequence","operations":[{"type":"exhaust","card":"self"},{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"target"},"weapon":"attack.weapon"}]}
+                    {"type":"sequence","operations":[{"type":"exhaust","card":"self"},{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"target"},"weapon":"attack.weapon","attackModifiers":{"defenseDice":["guard"]}}]}
                     """))
             });
     }
