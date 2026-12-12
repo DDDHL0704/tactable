@@ -90,8 +90,9 @@ internal sealed partial class EffectValidation
                             : String(value) is "attack" or "defense");
                         if (operation.Type == "removeDie")
                             Require(OnlyAt(scope.Timing, RuleTiming.AttackDicePool)
-                                || String(args["pool"]) == "defense" && OnlyAt(scope.Timing, RuleTiming.AttackDeclare, RuleTiming.AttackDicePool),
-                                $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 时选择");
+                                || String(args["pool"]) == "defense" && OnlyAt(scope.Timing,
+                                    RuleTiming.AttackDeclare, RuleTiming.AttackPowerMarker, RuleTiming.AttackDicePool),
+                                $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 或 attack.powerMarker 时选择");
                     }
                     if (operation.Type == "rerollDie" && String(args["pool"]) == "attackOrDefense")
                         Require(args.Has("choose"), $"{args.Label}的 attackOrDefense 重掷需要 choose");

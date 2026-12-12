@@ -384,10 +384,18 @@ public sealed class InstanceMarkerTests
         var room = await Create(http, token,
             Effect("grant", "unit", "p1-unit-1", RuleTiming.ActivationStart,
                 "[{\"type\":\"changeMarker\",\"markerId\":\"power.damage\",\"delta\":1,\"target\":{\"kind\":\"self\"}}]"),
+            Effect("add-defense", "unit", "p1-unit-1", RuleTiming.AttackDeclare,
+                """[{"type":"addDie","pool":"defense","die":"aim","count":1}]"""),
             Effect("paid", "unit", "p1-unit-1", RuleTiming.AttackPowerMarker,
                 "[{\"type\":\"changeMarker\",\"markerId\":\"paid\",\"delta\":1,\"target\":{\"kind\":\"self\"}}]"),
             Effect("remove-defense", "unit", "p1-unit-1", RuleTiming.AttackPowerMarker,
-                "[{\"type\":\"removeDie\",\"pool\":\"defense\",\"count\":1}]"),
+                """[{"type":"removeDie","pool":"defense","count":1,"choose":"required"}]""") with
+            {
+                Conditions = new ConditionExpr("compare")
+                {
+                    Ref = "attack.dicePool.defense", Operator = "eq", Value = JsonSerializer.SerializeToElement(2)
+                }
+            },
             Effect("after", "unit", "p1-unit-1", RuleTiming.AttackAfter,
                 "[{\"type\":\"changeMarker\",\"markerId\":\"seen\",\"delta\":{\"ref\":\"attack.powerMarker.total\"},\"target\":{\"kind\":\"self\"}}]") with
             {
@@ -408,6 +416,11 @@ public sealed class InstanceMarkerTests
         }, token);
         Assert.Equal("attack.powerMarker", pending.Action.Choice?.Kind);
         var paid = await Resolve(red, pending, "power.damage", token);
+        Assert.Empty(paid.Rolls);
+        var remove = Assert.IsType<ChoiceView>(paid.Action.Choice);
+        Assert.Equal("effect", remove.Kind);
+        Assert.Equal(new[] { "0", "1" }, remove.Options!.Select(option => option.Id));
+        paid = await Resolve(red, paid, "1", token);
         while (paid.Action.Choice is { } choice)
         {
             var option = choice.Kind is "surge" or "attack.powerMarker" ? "finish" : choice.Options!.First().Id;
@@ -417,7 +430,8 @@ public sealed class InstanceMarkerTests
         var figure = paid.Figures.Single(item => item.Id == attacker);
         Assert.Equal(1, figure.Markers!.Single(marker => marker.Id == "paid").Count);
         Assert.Equal(1, figure.Markers!.Single(marker => marker.Id == "seen").Count);
-        Assert.DoesNotContain(paid.Rolls.Single().Dice, die => die.Pool == "defense");
+        var defense = Assert.Single(Assert.Single(paid.Rolls).Dice, die => die.Pool == "defense");
+        Assert.Equal("guard", defense.DieId);
     }
 
     private static Task<TableView> Resolve(TableSession player, TableView view, string option, CancellationToken token) =>
