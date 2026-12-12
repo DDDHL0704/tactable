@@ -505,6 +505,38 @@ public sealed class InteractActionsTests
         Assert.Contains(discovered, source => source.FigureId == room.Board.Figures[^1].Id);
     }
 
+    [Theory]
+    [InlineData(false, "interaction", "inspect")]
+    [InlineData(true, "effect", "skill-check")]
+    public void TestWindowExposesItsSource(bool effectTest, string kind, string source)
+    {
+        var room = NewRoom(surge: 0);
+        var tester = room.Board.Figures[0];
+        var data = effectTest
+            ? JsonSerializer.SerializeToElement(new
+            {
+                seat = tester.Owner,
+                figureId = tester.Id,
+                rollId = "test-roll",
+                seed = "seed",
+                effect = new { source = new { definition = new { id = source } } }
+            }, Database.Json)
+            : JsonSerializer.SerializeToElement(new
+            {
+                seat = tester.Owner,
+                figureId = tester.Id,
+                rollId = "test-roll",
+                candidate = new { rule = new { id = source } }
+            }, Database.Json);
+        var context = Context(room, new RuleBatch("检定批次"));
+        var trigger = new RuleTrigger(RuleTiming.TestResolve, "test-roll", data);
+
+        var window = EffectRuntime.ReadWindow(context, trigger);
+
+        Assert.Equal(kind, EffectRuntime.Text(window.Values!["test.kind"]));
+        Assert.Equal(source, EffectRuntime.Text(window.Values["test.source"]));
+    }
+
     [Fact]
     public void NearbyAllyCanAddTestDieBeforeRolling()
     {

@@ -239,6 +239,41 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task RerollSelectionForAnotherFiguresTestBelongsToTheTester()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var tester = NoticeFigure("tester", "tester-group", "p1", Unit, 1, 1);
+        var sourceFigure = NoticeFigure("source", "source-group", "p2", Enemy, 2, 1);
+        room.Board.Figures.AddRange([tester, sourceFigure]);
+        var rollId = "test-roll";
+        room.Board.Rolls.Add(new(rollId, 1, "p1", "test", "strength", tester.Id, null, null,
+            [new(package.Dice[0].Id, "test", 0)], new(0, 0, 0, 0, 0, 0, 0, []), null, false));
+
+        var reroll = Effect("reroll-test", "unit", Enemy, RuleTiming.TestRoll,
+            """{"type":"rerollDie","pool":"test","count":1,"choose":"required"}""") with
+        {
+            Mode = "triggered"
+        };
+        var source = new ActiveEffect("reroll-instance", RuleHookScope.P2, 0, reroll,
+            "支援效果", "p2", sourceFigure.Id);
+        var trigger = new RuleTrigger(RuleTiming.TestRoll, rollId, null, "p2");
+        var window = new EffectWindow(Seat: "p2", FigureId: tester.Id, AttackId: rollId,
+            TestSeed: new string('0', 64));
+        var state = new EffectContinuation(source, trigger, window);
+        state.Steps.Add(new(reroll.Operations[0], null));
+        var batch = new RuleBatch("reroll-test");
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), batch);
+
+        new EffectExecution(rules, state).Continue();
+
+        Assert.Equal("p1", batch.Choice!.Seat);
+        Assert.Equal("0", Assert.Single(batch.Choice.Options).Id);
+    }
+
+    [Fact]
     public async Task NumericEffectArgumentsCanCalculateFromMultipleContextReferences()
     {
         await using var app = new TactableApp();
