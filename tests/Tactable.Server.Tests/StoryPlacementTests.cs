@@ -360,6 +360,10 @@ public sealed class StoryPlacementTests
         Assert.Equal(new (int?, int?)[] { (3, 1), (4, 1) }, Positions(next));
         var landing = next.Action.Choice!.Options![0];
         Assert.NotEqual(new Cell(11, 0), landing.Cell);
+        var placement = Assert.IsType<PlacementChoiceView>(next.Action.Choice.Placement);
+        Assert.Equal(2, placement.Index);
+        Assert.Equal(2, placement.Total);
+        Assert.Equal([new Cell(11, 0)], placement.SelectedCells);
         var placed = await officer.Apply(Resolve(next, landing.Id), token);
         Assert.Null(placed.Action.Choice);
         Assert.Equal(new (int?, int?)[] { (11, 0), (landing.Cell!.Value.X, landing.Cell.Value.Y) }, Positions(placed));

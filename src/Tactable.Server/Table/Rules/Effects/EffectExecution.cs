@@ -455,7 +455,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         _ => key
     });
 
-    private string? Pick(string key, ChoiceOptionView[] options, string prompt, bool always = false,
+    private string? Pick(string key, ChoiceOptionView[] options, string prompt, PlacementChoiceView? placement = null, bool always = false,
         bool optional = false, string? choosingSeat = null)
     {
         if (state.Selections.TryGetValue(key, out var selected))
@@ -478,7 +478,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
         state.Awaiting = key;
         rules.Ask(choosingSeat ?? Seat, "effect", prompt, options, EffectRuntime.ChoiceHandlerId,
-            JsonSerializer.SerializeToElement(state, Database.Json), rollId: state.Window.AttackId);
+            JsonSerializer.SerializeToElement(state, Database.Json), placement, rollId: state.Window.AttackId);
         return null;
     }
 
