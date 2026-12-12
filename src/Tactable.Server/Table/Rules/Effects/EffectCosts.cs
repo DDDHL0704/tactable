@@ -1,3 +1,5 @@
+using Tactable.Server.Content;
+
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
@@ -18,9 +20,9 @@ internal sealed partial class EffectExecution
         // 涨落与每次选购次数由攻击流水线核算。只接收已购买的涌动效果。
         if (cost.Type == "surge" && state.Window.PurchasedEffectId != Source.Id)
             return false;
-        var actions = checked((cost.Actions ?? 0) + (cost.Type == "action" ? cost.Amount : 0));
+        var actions = ActionCost(cost);
         var active = Board.Activation;
-        if (actions > 0 && (active is null || active.Seat != Seat || ActionEngine.UnrestrictedActions(Board, active) < actions))
+        if (!CanPayActionCost(actions))
             return false;
         var markerHolder = cost.Marker is { } marker ? MarkerPayer(marker) : null;
         if (cost.Marker is { } markerCost && (markerHolder is null ||
@@ -81,9 +83,24 @@ internal sealed partial class EffectExecution
             Definition.Hint?.TextZh ?? Definition.Hint?.Text ?? $"是否使用{EffectLabel}？", optional: true) is not null;
 
     internal bool CanPayPreviewCosts() =>
-        (Definition.Cost?.Strain is not { } strain || StrainPayer(strain) is not null)
+        CanPayActionCost(ActionCost(Definition.Cost))
+        && (Definition.Cost?.Strain is not { } strain || StrainPayer(strain) is not null)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
+
+    private static int ActionCost(CostSpec? cost) => cost is null
+        ? 0 : checked((cost.Actions ?? 0) + (cost.Type == "action" ? cost.Amount : 0));
+
+    private bool CanPayActionCost(int actions)
+    {
+        if (actions <= 0)
+            return true;
+        if (Board.Activation is not { } active || active.Seat != Seat || ActionEngine.UnrestrictedActions(Board, active) < actions)
+            return false;
+        if (active.FigureId is not { } actor || Board.Effects.ActivationLimits.GetValueOrDefault(actor)?.AllowedEffects is not { } allowed)
+            return true;
+        return allowed.Contains(Definition.Id) && (Source.FigureId is null || Source.FigureId == actor);
+    }
 
     private FigureView? StrainPayer(int amount)
     {

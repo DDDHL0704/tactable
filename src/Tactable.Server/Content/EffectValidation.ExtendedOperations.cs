@@ -8,6 +8,8 @@ internal sealed partial class EffectValidation
 {
     private static bool IsActionKind(string? kind) => kind is "move" or "attack" or "interact" or "rest" or "special";
 
+    private static bool EmptyArray(JsonElement value) => value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 0;
+
     private bool ValidateExtendedOperation(string type, Arguments args, OperationScope scope, int depth)
     {
         switch (type)
@@ -62,9 +64,12 @@ internal sealed partial class EffectValidation
             case "incapacitate":
                 args.Target("target", scope.Target);
                 args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 2, optional: true);
-                args.Check("allowedKinds", value => ArrayOf(value, item => IsActionKind(String(item))), optional: true);
+                args.Check("allowedKinds", value => EmptyArray(value)
+                    || ArrayOf(value, item => IsActionKind(String(item))), optional: true);
                 args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
                     value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
+                args.Check("allowedEffects", value => EmptyArray(value)
+                    || ArrayOf(value, item => !string.IsNullOrWhiteSpace(String(item))), optional: true);
                 break;
             case "allowMultipleAttacks":
                 args.Target("target", scope.Target);
