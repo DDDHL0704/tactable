@@ -13,6 +13,46 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignAgendaTests
 {
     [Fact]
+    public async Task ConsumingCampaignRewardRemovesItFromBoardAndCampaignAndUndoRestoresIt()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"supply-token","name":"补给凭条","deck":"奖励","cost":0,"side":"p1"}""")!);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"consume-supply-token","schemaVersion":1,
+                 "source":{"kind":"card","ref":"supply-token"},
+                 "mode":"triggered","timing":["round.end"],
+                 "conditions":{"type":"round","round":1},
+                 "operations":[{"type":"consumeCampaignReward"}]}
+                """)!);
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记奖励牌",
+            addCards = new[] { new { cardDefId = "supply-token" } }
+        });
+        var cardId = OwnedId(adjusted, "supply-token");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        await hero.Join(room, "运输队", "p2", game.Token);
+
+        await hero.Apply(new { type = "round.end" }, game.Token);
+        var consumed = await officer.Apply(new { type = "round.statusDone" }, game.Token);
+        Assert.DoesNotContain(Cards(consumed, "p1-play"), card => card.OwnedCardId == cardId);
+        Assert.DoesNotContain((await game.Read(game.HeroHttp))["ownedCards"]!.AsArray(),
+            card => (string?)card!["id"] == cardId);
+
+        var restored = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Contains(Cards(restored, "p1-play"), card => card.OwnedCardId == cardId);
+        Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "supply-token"));
+    }
+
+    [Fact]
     public async Task AttachingSecretAgendaAtDeploymentRevealsTheHeldCard()
     {
         await using var app = new TactableApp();

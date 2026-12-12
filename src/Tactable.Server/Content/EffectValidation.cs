@@ -165,7 +165,7 @@ internal sealed partial class EffectValidation
                 }, $"{label}的 attack.targetCheck 只接受单位、状态或场上卡牌的被动目标规则");
             if (sightOperation)
                 ValidateOperations(effect.Operations!, label, new(effect.Target, manual, false, false,
-                    effectTimings, effect.Source.GroupAttachment, false), 0);
+                    effectTimings, effect.Source.GroupAttachment, false, false), 0);
             return;
         }
         if (effectTimings.Contains(RuleTiming.AttackTargeting))
@@ -183,7 +183,9 @@ internal sealed partial class EffectValidation
             OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle),
             effectTimings, effect.Source.GroupAttachment,
             effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var card)
-                && card.Preparation?.AgendaKind is "secret" or "ongoing");
+                && card.Preparation?.AgendaKind is "secret" or "ongoing",
+            effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var reward)
+                && reward.Deck == "奖励");
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

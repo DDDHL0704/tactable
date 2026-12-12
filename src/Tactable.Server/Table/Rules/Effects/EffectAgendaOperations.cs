@@ -5,6 +5,20 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private void ConsumeCampaignReward()
+    {
+        if (FindCard(null) is not { Card: { OwnedCardId: { } id } }
+            || rules.Story?.TryActiveCampaign() is not { Preparation: not null } campaign
+            || campaign.OwnedCards.FirstOrDefault(item => item.Id == id && item.Seat == Seat) is not { } owned
+            || rules.Room.Package.Cards.FirstOrDefault(card => card.Id == owned.CardDefId)?.Deck != "奖励")
+            return;
+
+        CampaignCards.Remove(Board, id);
+        Board.AgendaEffects.Add(new(owned, "consumeReward"));
+        rules.Log("campaign.reward.consume", $"消耗奖励牌「{Source.Label}」。");
+        state.Changed = true;
+    }
+
     private bool PlaySecretAgenda()
     {
         if (state.CostPaid)

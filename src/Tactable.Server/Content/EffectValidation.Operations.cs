@@ -8,7 +8,7 @@ namespace Tactable.Server.Content;
 internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
-        string[] Timing, string? GroupAttachment, bool Agenda);
+        string[] Timing, string? GroupAttachment, bool Agenda, bool CampaignReward);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -29,6 +29,10 @@ internal sealed partial class EffectValidation
                     args.Check("action", value => String(value) is "discard" or "shuffle" or "choose");
                     Require(scope.Agenda && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需要以秘密或持续议程为来源，并在任务结算前处理");
+                    break;
+                case "consumeCampaignReward":
+                    Require(scope.CampaignReward && !scope.Timing.Contains(RuleTiming.CampaignSettle),
+                        $"{args.Label}需要以奖励牌为来源，并在当前任务结算前执行");
                     break;
                 case "attachToGroup":
                     Require(scope.GroupAttachment == "available", $"{args.Label}需要 source.groupAttachment 为 available");
