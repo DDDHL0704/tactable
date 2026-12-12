@@ -360,28 +360,57 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         var value = Arg(key);
         if (value.ValueKind == JsonValueKind.Undefined && fallback is { } defaultValue)
             return defaultValue;
-        var multiplier = 1;
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            if (value.TryGetProperty("multiplier", out var factor))
-                multiplier = factor.GetInt32();
-            value = Value(EffectRuntime.Text(EffectRuntime.Field(value, "ref")));
-        }
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number))
-        {
-            var result = (long)number * multiplier;
-            if (result >= minimum && result <= int.MaxValue)
-                return (int)result;
-        }
-        if (value.ValueKind == JsonValueKind.String
-            && int.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out number))
-        {
-            var result = (long)number * multiplier;
-            if (result >= minimum && result <= int.MaxValue)
-                return (int)result;
-        }
+        var result = NumberValue(value, 0);
+        if (result >= minimum && result <= int.MaxValue)
+            return (int)result;
         throw new OperationError($"效果的「{key}」缺少有效数值");
     }
+
+    private long NumberValue(JsonElement value, int depth)
+    {
+        if (depth > 16)
+            throw new OperationError("效果数值表达式嵌套过深");
+        if (IntegerValue(value) is { } number)
+            return number;
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new OperationError("效果数值表达式缺少有效数值");
+
+        if (value.TryGetProperty("ref", out var reference))
+        {
+            var referenced = Value(EffectRuntime.Text(reference));
+            var factor = value.TryGetProperty("multiplier", out var multiplier) ? multiplier.GetInt32() : 1;
+            if (IntegerValue(referenced) is not { } referencedNumber)
+                throw new OperationError("效果数值引用缺少有效上下文值");
+            return CheckNumber((long)referencedNumber * factor);
+        }
+        if (value.TryGetProperty("sum", out var sum))
+        {
+            long total = 0;
+            foreach (var item in sum.EnumerateArray())
+                total = CheckNumber(total + NumberValue(item, depth + 1));
+            return total;
+        }
+        if (value.TryGetProperty("subtract", out var subtract))
+        {
+            var operands = subtract.EnumerateArray().ToArray();
+            var result = NumberValue(operands[0], depth + 1) - NumberValue(operands[1], depth + 1);
+            return CheckNumber(result);
+        }
+        throw new OperationError("效果数值表达式缺少有效数值");
+    }
+
+    private static int? IntegerValue(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number))
+            return number;
+        if (value.ValueKind == JsonValueKind.String
+            && int.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out number))
+            return number;
+        return null;
+    }
+
+    private static long CheckNumber(long value) => value is >= int.MinValue and <= int.MaxValue
+        ? value : throw new OperationError("效果数值表达式超出整数范围");
 
     private JsonElement Value(string? key)
     {

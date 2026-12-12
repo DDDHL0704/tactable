@@ -20,7 +20,10 @@ public sealed class EffectRuntimeTests
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
-        var room = TestRoom(package);
+        var effect = Effect("attack-result-reward", "scenario", "supplies", RuleTiming.AttackAfter,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":{"ref":"attack.netDamage"}}""");
+        var room = TestRoom(package with { Effects = [effect] });
+        PackageValidation.Validate(room.Package);
         room.Board.Rolls.Add(new RollView("attack-1", 1, "p1", "attack", "演习攻击", null, null,
             null, [], new(0, 0, 0, 0, 0, 0, 0, []),
             new(4, 3, 5, 2, 1, 0, 2, 3, true), true));
@@ -33,6 +36,11 @@ public sealed class EffectRuntimeTests
         Assert.Equal(3, window.Values["attack.netDamage"].GetInt32());
         Assert.Equal(2, window.Values["attack.netSurge"].GetInt32());
         Assert.True(window.Values["attack.hit"].GetBoolean());
+
+        EffectRuntime.Enqueue(context, RuleTiming.AttackAfter, "attack-1", new(AttackId: "attack-1"));
+        context.Drain();
+
+        Assert.Equal(3, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
     }
 
     [Fact]
@@ -97,6 +105,39 @@ public sealed class EffectRuntimeTests
 
         Assert.Equal(2, Assert.Single(room.Board.Trackers).Value);
         Assert.Equal(usesDice ? 1 : 0, room.Board.Rolls.Count);
+    }
+
+    [Fact]
+    public async Task NumericEffectArgumentsCanCalculateFromMultipleContextReferences()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("calculated-reward", "unit", Unit, RuleTiming.ActivationStart, """
+            {
+              "type":"test", "attribute":"strength", "target":{"kind":"self"},
+              "difficulty":1, "storeAs":"successes",
+              "onSuccess":[{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{
+                "subtract":[{"ref":"threat-level"},{"ref":"successes"}]
+              }}]
+            }
+            """);
+        var room = TestRoom(package with
+        {
+            Effects = [effect],
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { FixedAttributeSuccesses = 1 } : unit).ToArray()
+        });
+        PackageValidation.Validate(room.Package);
+        room.Board.Trackers.Add(new("threat-level", "威胁等级", "p1", 5));
+        var actor = NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        room.Board.Activation = new(actor.GroupId, "p1", actor.Id, 2, []);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("calculated-reward"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, actor.Id, new(FigureId: actor.Id));
+
+        rules.Drain();
+
+        Assert.Equal(4, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
     }
 
     [Fact]

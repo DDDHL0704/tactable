@@ -281,7 +281,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 **冻结的操作参数**
 
-操作参数与 `type` 同级。下表中带 `?` 的字段可省略。目标参数使用 `TargetSpec`。必填目标参数缺省时从效果的 `target` 继承。`delta` 是有符号整数，其他数值按表校验。`amount`、`count`、`delta`、`difficulty`、`radius`、`points` 及费用变动的 `limit` 也可填 `{"ref":"上下文键","multiplier":2}`。 `multiplier` 为整数，省略时取 1。执行器读取引用并检查乘积。骰子编号必须已在内容包定义。
+操作参数与 `type` 同级。下表中带 `?` 的字段可省略。目标参数使用 `TargetSpec`。必填目标参数缺省时从效果的 `target` 继承。`delta` 是有符号整数，其他数值按表校验。`amount`、`count`、`delta`、`difficulty`、`radius`、`points` 及费用变动的 `limit` 可用 `{"ref":"上下文键","multiplier":2}` 引用数值，也可用 `{"sum":[数值项...]}` 求和或 `{"subtract":[被减数,减数]}` 求差。数值项可继续嵌套，最多 16 层，单个求和最多 16 项。数值项可以是整数或带可选整数 `multiplier` 的引用。执行时检查中间值和结果是否在整数范围内，并按该参数原有的最小值限制结果。骰子编号必须已在内容包定义。
 
 | `type` | 参数 |
 |---|---|
