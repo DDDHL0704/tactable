@@ -303,6 +303,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
+        // 借来的攻击要先有合法目标，才询问或扣除本效果的费用。
+        if (!state.CostPaid && (Definition.Cost is not null || Definition.Source.SecretAgenda)
+            && state.Steps.FirstOrDefault()?.Operation.Type == "extraAttack" && ArgText("attackFrom") == "defeat.figure"
+            && (DefeatedAttack() is not { } attack || !TargetCandidates(TargetSpecFor("attacker"))
+                .Any(candidate => CanStartExtraAttack(candidate, attack, null))))
+            return;
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;
         while (state.Steps.Count > 0)
