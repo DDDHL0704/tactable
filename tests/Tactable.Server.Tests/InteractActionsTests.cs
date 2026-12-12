@@ -506,6 +506,46 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void NearbyAllyCanAddTestDieBeforeRolling()
+    {
+        var room = WithMissionRules(NewRoom(surge: 0),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 1)));
+        var tester = room.Board.Figures[0];
+        var supporter = room.Package.Units[0] with { Id = "supporter", NameZh = "支援兵" };
+        var extraDie = room.Package.Dice[0].Id;
+        var response = new EffectDef("nearby-test-die", 1, new("unit", supporter.Id), "activated",
+            [RuleTiming.TestBeforeRoll],
+            [JsonSerializer.Deserialize<EffectOp>(
+                $$"""{"type":"addDie","pool":"test","die":"{{extraDie}}","count":1}""", Database.Json)!])
+        {
+            NameZh = "鼓舞",
+            Source = new("unit", supporter.Id)
+            {
+                TestScope = new("range") { Relation = "ally", ObjectKind = "figure", Range = 1 }
+            }
+        };
+        BoardActions.AddGroup(room.Board, supporter, "p2", "支援组");
+        room.Board.Figures[^1] = room.Board.Figures[^1] with { X = tester.X, Y = tester.Y + 1 };
+        room = room with { Package = room.Package with { Effects = [response] } };
+        var batch = new RuleBatch("检定批次");
+        Apply(room, "interact", new
+        {
+            figureId = tester.Id,
+            target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        }, batch);
+
+        Assert.Equal("鼓舞", batch.Choice!.Prompt);
+        batch = Restore(batch);
+        var resumed = Context(room, batch);
+        resumed.Resolve("activate");
+        resumed.Drain();
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal(2, roll.Dice.Length);
+        Assert.All(roll.Dice, die => Assert.Equal("test", die.Pool));
+    }
+
+    [Fact]
     public void InteractionTestCanSufferStrainAndRerollMultipleDiceOnceEach()
     {
         var room = WithMissionRules(NewRoom(surge: 1),
