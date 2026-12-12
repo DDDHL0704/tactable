@@ -77,28 +77,35 @@ internal static class FigureConditionHooks
             NotifyConditionChange(context, figure, id, applied: false);
     }
 
-    internal static void NotifyMovement(RuleBatchContext? context, FigureView figure, Cell from, Cell to, int step)
+    internal static void NotifyMovementPath(RuleBatchContext? context, FigureView figure, IReadOnlyList<Cell> steps,
+        string mode = "voluntary", IReadOnlyList<MovementFootprint>? footprints = null)
     {
         if (context is null)
             return;
-        var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
-            ("movement.fromX", from.X), ("movement.fromY", from.Y), ("movement.toX", to.X), ("movement.toY", to.Y),
-            ("movement.fromSpace", $"cell:{from.X}:{from.Y}"), ("movement.toSpace", $"cell:{to.X}:{to.Y}"));
-        EffectRuntime.Enqueue(context, RuleTiming.FigureLeaveSpace,
-            $"movement:{context.Sequence}:{figure.Id}:{step}:leave", new(figure.Owner, figure.Id, Values: values));
-        EffectRuntime.Enqueue(context, RuleTiming.FigureEnterSpace,
-            $"movement:{context.Sequence}:{figure.Id}:{step}:enter", new(figure.Owner, figure.Id, Values: values));
-    }
-
-    internal static void NotifyMovementPath(RuleBatchContext? context, FigureView figure, Cell from,
-        IReadOnlyList<Cell> steps)
-    {
+        var previous = MovementFootprint.Of(figure);
         for (var step = 0; step < steps.Count; step++)
         {
-            NotifyMovement(context, figure, from, steps[step], step);
-            from = steps[step];
+            var next = footprints?[step] ?? (previous with { Cell = steps[step] });
+            var from = previous.Cells();
+            var to = next.Cells();
+            // 路线已在棋盘上落到终点。逐步保留真实底座及占格差异，供后续响应读取。
+            var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
+                ("movement.mode", mode),
+                ("movement.fromX", previous.Cell.X), ("movement.fromY", previous.Cell.Y),
+                ("movement.toX", next.Cell.X), ("movement.toY", next.Cell.Y),
+                ("movement.fromSpace", SpaceId(previous.Cell)), ("movement.toSpace", SpaceId(next.Cell)),
+                ("movement.fromSpaces", from.Select(SpaceId).ToArray()), ("movement.toSpaces", to.Select(SpaceId).ToArray()),
+                ("movement.leftSpaces", from.Except(to).Select(SpaceId).ToArray()),
+                ("movement.enteredSpaces", to.Except(from).Select(SpaceId).ToArray()));
+            EffectRuntime.Enqueue(context, RuleTiming.FigureLeaveSpace,
+                $"movement:{context.Sequence}:{figure.Id}:{step}:leave", new(figure.Owner, figure.Id, Values: values));
+            EffectRuntime.Enqueue(context, RuleTiming.FigureEnterSpace,
+                $"movement:{context.Sequence}:{figure.Id}:{step}:enter", new(figure.Owner, figure.Id, Values: values));
+            previous = next;
         }
     }
+
+    private static string SpaceId(Cell cell) => $"cell:{cell.X}:{cell.Y}";
 
     internal static FigureView Discard(BoardState board, PackageDef package, FigureView figure, string conditionId)
     {

@@ -124,7 +124,7 @@ internal sealed partial class EffectExecution
         var start = new Cell(figure.X!.Value, figure.Y!.Value);
         if (voluntarySpaces && rules.Story is not null)
             rules.RegionMovement = new(Board.Map.Id, figure.Id, start, path);
-        FigureConditionHooks.NotifyMovementPath(rules, figure, start, path);
+        FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary");
         state.Changed = true;
     }
 
