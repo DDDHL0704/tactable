@@ -316,9 +316,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1 |
-| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度与穿透修正）、`storeAs?`（战果引用前缀） |
+| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、穿透和额外防御骰）、`storeAs?`（战果引用前缀） |
 | `extraAction` | `target`、`actionKind?` |
-| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度与穿透修正）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
+| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、穿透和额外防御骰）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`） |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |

@@ -28,6 +28,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackDef? EffectAttack { get; init; }
     public SurgeDef[]? EffectSurges { get; init; }
     public string? WeaponAttackType { get; init; }
+    public string[] DefenseDice { get; init; } = [];
     public string[] ChosenDice { get; init; } = [];
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
@@ -182,7 +183,8 @@ internal sealed partial class BoardActions
             EffectSurges = effectSurges,
             WeaponAttackType = weaponAttackType,
             EffectModifiers = initialModifiers is null ? null
-                : new RollModifiers(0, 0, initialModifiers.Accuracy, 0, 0, initialModifiers.Pierce, 0, [])
+                : new RollModifiers(0, 0, initialModifiers.Accuracy, 0, 0, initialModifiers.Pierce, 0, []),
+            DefenseDice = initialModifiers?.DefenseDice ?? []
         };
         if (weapons.Length <= 1)
         {

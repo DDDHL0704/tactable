@@ -462,9 +462,14 @@ internal sealed partial class EffectValidation
         && value.TryGetProperty("x", out var x) && Integer(x, 0) && x.GetInt32() < 256
         && value.TryGetProperty("y", out var y) && Integer(y, 0) && y.GetInt32() < 256;
 
-    private static void ValidateInsertedAttackModifiers(Arguments args) =>
+    private void ValidateInsertedAttackModifiers(Arguments args) =>
         args.Check("attackModifiers", value => value.ValueKind == JsonValueKind.Object
-            && value.EnumerateObject().All(field => (field.Name is "accuracy" or "pierce") && Integer(field.Value, 0)),
+            && value.EnumerateObject().All(field => field.Name switch
+            {
+                "accuracy" or "pierce" => Integer(field.Value, 0),
+                "defenseDice" => ArrayOf(field.Value, die => Text(String(die)) && defenseDice.Contains(String(die)!)),
+                _ => false
+            }),
             optional: true);
 
     private sealed class Arguments(Dictionary<string, JsonElement> fields, string label)
