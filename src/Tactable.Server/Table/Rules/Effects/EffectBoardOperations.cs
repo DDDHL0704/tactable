@@ -175,8 +175,18 @@ internal sealed partial class EffectExecution
     {
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure)
             return;
-        Board.Effects.ActivationLimits[figure.Id] = new(Number("actions", 1, incapacitate ? 1 : 2),
+        var actions = Number("actions", 1, incapacitate ? 1 : 2);
+        Board.Effects.ActivationLimits[figure.Id] = new(actions,
             Read<string[]>("allowedKinds"), Read<Dictionary<string, int>>("limits"), Read<string[]>("allowedEffects"));
+        if (Board.Activation?.FigureId == figure.Id)
+        {
+            var previous = Board.ActionState.BaseActions;
+            Board.ActionState = Board.ActionState with { BaseActions = actions };
+            Board.Activation = Board.Activation with
+            {
+                ActionsLeft = Math.Max(0, checked(Board.Activation.ActionsLeft + actions - previous))
+            };
+        }
         if (incapacitate)
         {
             var flags = new Dictionary<string, bool>(figure.Flags) { ["incapacitated"] = true };
