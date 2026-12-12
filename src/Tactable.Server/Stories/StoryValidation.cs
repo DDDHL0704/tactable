@@ -528,8 +528,16 @@ internal static class StoryValidation
                 && action.Test is { RequiredSuccesses: > 0 } test && !string.IsNullOrWhiteSpace(test.Attribute)
                 && (test.OnSuccessEventId is not null || test.OnFailureEventId is not null)
                 && ValidFollowEvent(test.OnSuccessEventId) && ValidFollowEvent(test.OnFailureEventId),
-            "figure.replace" => ValidSingleFigureGroup(action.GroupRef) && action.GroupRef != action.SourceGroupRef
-                && (action.SourceGroupRef is null || ValidSingleFigureGroup(action.SourceGroupRef)),
+            "figure.replace" => action.DefId is { } tokenDefinition
+                ? Has(tokenDefs, tokenDefinition) && Has(tokenRefs, action.Ref)
+                    && (action.GroupRef is null || action.SourceGroupRef is null)
+                    && (action.SourceGroupRef is null || ValidSingleFigureGroup(action.SourceGroupRef))
+                    && (action.Audience is null || IsAudience(action.Audience))
+                : ValidSingleFigureGroup(action.GroupRef) && action.GroupRef != action.SourceGroupRef
+                    && (action.SourceTokenRef is null
+                        ? action.SourceGroupRef is null || ValidSingleFigureGroup(action.SourceGroupRef)
+                        : Has(tokenRefs, action.SourceTokenRef) && action.SourceGroupRef is null)
+                    && (action.Owner is null || IsGroupOwner(action.Owner)),
             "group.setOwner" => ValidGroup(action.GroupRef, null) && IsGroupOwner(action.Owner),
             "figure.evacuate" => ValidSelector(action.Selector) && action.Selector!.Match is null
                 && (action.MovementCost is null or > 0)
