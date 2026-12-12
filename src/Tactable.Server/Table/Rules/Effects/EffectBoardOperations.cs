@@ -171,6 +171,50 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void PlaceToken()
+    {
+        var definition = rules.Room.Package.Tokens.Single(token => token.Id == ArgText("tokenDefId"));
+        var label = ContentName.Display(definition.Name, definition.NameZh);
+        var destination = Read<TargetSpec>("destination")!;
+        var candidates = TargetCandidates(destination).ToList();
+        var selected = new List<EffectTarget>();
+        var count = Math.Min(Number("count", 1, 1), candidates.Count);
+        // 收齐落点后再放置，重连时从已经保存的选择恢复。
+        for (var index = 0; index < count; index++)
+        {
+            var id = Pick($"destination:{index}", candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
+                $"选择放置 {label} 的格子", always: destination.Kind == "playerChoice", optional: Read<bool>("optional"));
+            if (rules.IsPaused)
+                return;
+            if (id is null)
+                break;
+            var target = candidates.Single(item => item.Id == id);
+            selected.Add(target);
+            candidates.Remove(target);
+        }
+        if (selected.Count == 0)
+            return;
+
+        var attackable = definition.Attackable;
+        if (Arg("health").ValueKind != JsonValueKind.Undefined)
+        {
+            var health = Number("health", 1);
+            attackable = attackable is null ? new(health) : attackable with { Health = health };
+        }
+        foreach (var target in selected)
+        {
+            var cell = target.Point.Cell;
+            var token = new TokenView(RoomState.NewId(), definition.Id, label, definition.Color, cell.X, cell.Y, true, null)
+            {
+                BackImage = definition.BackImage,
+                BackColor = definition.BackColor
+            };
+            Board.Tokens.Add(AttackableOptions.Initialize(token, attackable));
+        }
+        state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
+        state.Changed = true;
+    }
+
     private void SetActivationLimits(bool incapacitate)
     {
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure)
