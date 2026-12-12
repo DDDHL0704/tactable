@@ -54,8 +54,7 @@ internal sealed partial class EffectExecution
         if (markerHolder is not null && cost.Marker is { } paidMarker)
         {
             var label = InstanceMarkers.Label(markerHolder.Markers, paidMarker.Id);
-            StoreMarkers(markerHolder, InstanceMarkers.Change(markerHolder.Markers, paidMarker.Id, label, -cost.Amount));
-            LogMarkerChange(markerHolder, paidMarker.Id, label, -cost.Amount, "effect.cost");
+            SpendMarkers(markerHolder, paidMarker.Id, label, cost.Amount);
         }
         if (resource is not null)
         {
