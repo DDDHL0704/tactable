@@ -229,7 +229,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 `fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。效果执行成功后记中文日志，带发动者和能力名，说明优先使用 `logZh`。能力名优先读 `nameZh`，其次读 `name`。旧效果可沿用 `textZh` 或 `text` 里唯一的「能力名：说明」标题。取不到标题时，单位效果用效果编号，其余效果用来源名。同批费用和数值明细也用这个名称。费用、攻击数值修正、计数和棋子状态变化按实际结算追加明细，沿用来源、对象和计数器的可见范围。有时点的人工效果触发后写入「需手动处理」日志，并向控制座位发提醒。提醒不会暂停批次。
 
 - 单位效果可用 `source.face` 指定健康面或负伤面。一般省略时两面都可用。旧版人工效果的 `draft-序号-单位编号` 和 `draft-序号-单位编号-wounded` 仍按各自的面处理。
-- 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置无费用的 `deploy.after` 触发效果。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。
+- 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置无费用的 `deploy.cost` 或 `deploy.after` 触发效果。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。
 - 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
 - 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。 `target` 继续表示效果作用对象。主人单位效果的 `source.companion` 引用其绑定同伴在场棋子。
@@ -245,8 +245,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
-- `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.costKind` 和 `deploy.baseCost`。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost`，费用最低为零。待选、摆放和扣款共用同一批次。
-- `deploy.after` 在整组成功摆放后提供 `deploy.groupId` 和第一枚在场棋子 `deploy.figure`。开局部署的附属牌待选先于 `mission.start`。增援时沿用该组已有的附属牌。 `group.attached` 在附上成功后为本次附属牌和该组各在场棋子结算，可用 `modifyStat` 和 `duration: {"type":"attachment"}` 持续增减属性。牌脱离该组时结束属性修正。
+- `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.costKind` 和 `deploy.baseCost`。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
+- 在 `deploy.cost` 或 `figure.defeated` 给 `modifyCost` 加 `duration: {"type":"task"}`，按目标所属组保存修正，到本任务结束为止。击败窗口可用 `context` 目标的 `selector: "defeat.figure"` 引用刚被击败的棋子。修正计入该组同类的威胁费用，含当前费用窗口。
+- `deploy.after` 在整组成功摆放后提供 `deploy.groupId` 和第一枚在场棋子 `deploy.figure`。开局部署的附属牌待选先于 `mission.start`。增援时沿用该组已有的附属牌。 `group.attached` 在附上成功后为本次附属牌和该组各在场棋子结算，可用 `modifyStat` 和 `duration: {"type":"attachment"}` 持续增减属性。牌脱离该组时结束属性修正。整组部署的 `deploy.cost` 中确认附牌后，等该组成功落位再把牌附到场上并触发 `group.attached`。
 - 服务端按当前在场实例调度效果。通常按任务、p1、p2 排序。攻击时点（`attack.*` 和 `defense.resolve`）按任务、攻击方、防守方排序。同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
 
 **目标和条件**
@@ -320,11 +321,11 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?` |
 | `test` | `attribute`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存本次成功数的引用名，分支及同一效果的后续操作可读取） |
-| `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限） |
+| `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正） |
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子 `target` 或牌实例引用 `card` |
 | `transferMarker` | `markerId`、正整数 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子目标）或 `destinationCard`（牌实例引用） |
 | `readMarker` | `markerId`、`storeAs`，以及棋子 `target` 或牌实例引用 `card` |
-| `attachToGroup` | `tags?`（部署组必须同时具备的单位 `notes` 标签）。在 `deploy.after` 用通用待选询问是否附上来源牌。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区 |
+| `attachToGroup` | `tags?`（部署组必须同时具备的单位 `notes` 标签）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区 |
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
 
 `blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆破从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。

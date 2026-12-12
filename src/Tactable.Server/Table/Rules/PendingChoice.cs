@@ -42,6 +42,7 @@ internal sealed record RuleBatch(string Id)
     public List<QueuedRuleHook> Queue { get; set; } = [];
     public List<RuleHookKey> Scheduled { get; init; } = [];
     public StatusDeploymentOrder? PendingDeployment { get; set; }
+    public List<PendingGroupAttachment> PendingGroupAttachments { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RuleTrigger? PendingMissionStart { get; set; }
     [JsonPropertyName("afterAttackAction")]
@@ -60,6 +61,7 @@ internal sealed record RuleBatch(string Id)
     public RuleBatch Copy() => this with
     {
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
-        PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions]
+        PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions],
+        PendingGroupAttachments = [.. PendingGroupAttachments]
     };
 }

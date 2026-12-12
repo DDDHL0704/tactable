@@ -33,6 +33,7 @@ internal sealed partial class EffectValidation
                 case "attachToGroup":
                     Require(scope.GroupAttachment == "available", $"{args.Label}需要 source.groupAttachment 为 available");
                     args.Check("tags", value => ArrayOf(value, tag => Text(String(tag))), optional: true);
+                    args.String("storeAs", optional: true);
                     break;
                 case "damage":
                 case "strain":
@@ -326,6 +327,13 @@ internal sealed partial class EffectValidation
                     args.Target("target", scope.Target);
                     args.Value("delta", int.MinValue);
                     args.Value("limit", 0);
+                    if (args.Has("duration"))
+                    {
+                        var duration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
+                        Require(OnlyAt(scope.Timing, RuleTiming.DeployCost, RuleTiming.FigureDefeated) && duration.Amount is null
+                            && duration.Type == "task", args.Label + "的 duration 只能在 deploy.cost 或 figure.defeated 填 task");
+                        args.Check("costKind", value => String(value) is "deploy" or "reinforce");
+                    }
                     break;
                 default:
                     if (ValidateExtendedOperation(operation.Type, args, scope, depth))

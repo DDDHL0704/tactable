@@ -8,6 +8,71 @@ public sealed class GroupAttachmentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task DeploymentDiscountFollowsAttachmentChoiceAndWaitsForPlacement(bool attach)
+    {
+        await using var app = new TactableApp();
+        using var game = new CampaignAgendaTests.PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            package["units"]![0]!["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["statusPlacementAnywhere"] = true;
+            package["effects"] = JsonNode.Parse("""
+                [
+                  {"id":"attach-plan","schemaVersion":1,
+                   "source":{"kind":"card","ref":"class-start","groupAttachment":"available"},"mode":"triggered",
+                   "timing":["deploy.cost"],"limits":{"perTask":1},"operations":[
+                     {"type":"attachToGroup","storeAs":"attached"},
+                     {"type":"if","condition":{"type":"compare","ref":"attached","operator":"eq","value":true},
+                      "then":[{"type":"modifyCost","costKind":"deploy","delta":-3,"limit":3,
+                               "target":{"kind":"context","selector":"deploy.figure"}}]}
+                   ]},
+                  {"id":"equip-patrol","schemaVersion":1,
+                   "source":{"kind":"card","ref":"class-start","groupAttachment":"attached"},"mode":"triggered",
+                   "timing":["group.attached"],"operations":[
+                     {"type":"modifyStat","stat":"health","delta":1,"target":{"kind":"self"},"duration":{"type":"attachment"}}
+                   ]}
+                ]
+                """);
+        });
+        var room = await game.Open("first");
+        await using var commander = new TableSession(app, game.OfficerId);
+        await commander.Connect(room, "指挥员", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = staging.Groups.Last(item => item.Owner == "p1");
+        await commander.Apply(new { type = "round.end" }, token);
+        var threat = attach ? 2 : 5;
+        var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = threat }, token);
+        Assert.Contains(group.Id, funded.StatusDeployment!.DeployableGroupIds);
+        var waiting = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        Assert.Equal(group.Id, AttachmentOption(waiting));
+        var placement = await Resolve(commander, waiting, attach ? group.Id : "@skip", token);
+        Assert.NotNull(placement.Action.Choice?.Placement);
+        Assert.Null(Attachment(placement).AttachedToGroupId);
+        Assert.Null(placement.Figures.Single(figure => figure.Id == group.FigureIds[0]).X);
+        Assert.Equal(threat, placement.Trackers.Single(tracker => tracker.Id == "threat").Value);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, commander.PlayerId);
+        var resumed = await restored.Connect(room, "指挥员", token);
+        Assert.Equal(placement.Action.Choice!.Id, resumed.Action.Choice!.Id);
+        var deployed = await Resolve(restored, resumed, resumed.Action.Choice.Options![0].Id, token);
+        Assert.Null(deployed.Action.Choice);
+        Assert.Equal(0, deployed.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Equal(attach ? group.Id : null, Attachment(deployed).AttachedToGroupId);
+        var deployedFigure = deployed.Figures.Single(figure => figure.Id == group.FigureIds[0]);
+        Assert.NotNull(deployedFigure.X);
+        Assert.Equal(attach ? 4 : (int?)null, deployedFigure.Health);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Null(Attachment(undone).AttachedToGroupId);
+        Assert.Null(undone.Figures.Single(figure => figure.Id == group.FigureIds[0]).X);
+        Assert.Equal(threat, undone.Trackers.Single(tracker => tracker.Id == "threat").Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task OpeningAttachmentSurvivesRestartAndCanReturnAfterLastDefeat(bool skipFirst)
     {
         await using var app = new TactableApp();
