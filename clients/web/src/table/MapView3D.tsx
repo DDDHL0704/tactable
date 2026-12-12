@@ -284,6 +284,44 @@ function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1)
   return s;
 }
 
+/**
+ * 地图上一小块屏幕上固定大小的字：已选落点的序号（pill 给底色）、倒下棋子的名字（白字描黑边，和 2D 一样）。
+ * 画布按 2 倍分辨率画；不做深度测试，模型挡不住。
+ */
+function textSprite(text: string, pill?: string) {
+  const H = 40;
+  const font = "bold 24px -apple-system, 'PingFang SC', sans-serif";
+  const c = document.createElement("canvas");
+  let g = c.getContext("2d")!;
+  g.font = font;
+  const W = Math.max(H, Math.ceil(g.measureText(text).width) + 16);
+  c.width = W;
+  c.height = H;
+  // 改了画布尺寸，上下文的设置会清空，重拿一次。
+  g = c.getContext("2d")!;
+  g.font = font;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  if (pill) {
+    g.fillStyle = pill;
+    g.beginPath();
+    g.roundRect(0, 0, W, H, H / 2);
+    g.fill();
+  } else {
+    g.lineWidth = 6;
+    g.lineJoin = "round";
+    g.strokeStyle = "rgba(0,0,0,0.85)";
+    g.strokeText(text, W / 2, H / 2 + 1);
+  }
+  g.fillStyle = "#fff";
+  g.fillText(text, W / 2, H / 2 + 1);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false }));
+  s.userData.px = [W / 2, H / 2];
+  sizeBadge(s);
+  s.renderOrder = 11;
+  return s;
+}
+
 function flatSquare(x: number, y: number, w: number, h: number, color: THREE.ColorRepresentation, opacity: number, lift: number) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
   m.rotation.x = -Math.PI / 2;
@@ -421,6 +459,9 @@ class Board3D {
   private markLayer = new THREE.Group();
   /** 待选里带坐标的格子（攻击目标、视线起点这类）：指着状态条上的选项时只重画这一层。 */
   private choiceLayer = new THREE.Group();
+  /** 逐枚放置已选的落点（带序号）和刚倒下的棋子（红叉加名字），各自一层，和待选框互不清掉。 */
+  private pickLayer = new THREE.Group();
+  private fallenLayer = new THREE.Group();
   /** 地形和通行例外提示（#184）：淡紫虚线，透明的底接住悬停好显示说明。 */
   private hintLayer = new THREE.Group();
   /** 拖着正在行动的棋子时走过的路线。 */
@@ -475,7 +516,7 @@ class Board3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.mapLayer.add(this.doorLayer);
-    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer);
+    this.scene.add(this.sun, this.sun.target, this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer);
 
     this.ghost = flatSquare(0, 0, 1, 1, ACCENT, 0.4, 0.06);
     this.ghost.visible = false;
@@ -511,7 +552,7 @@ class Board3D {
     this.box.removeEventListener("pointermove", this.onMove);
     this.box.removeEventListener("pointerup", this.onUp);
     this.box.removeEventListener("contextmenu", this.onContext);
-    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer])
+    for (const layer of [this.mapLayer, this.overlayLayer, this.zoneLayer, this.pieceLayer, this.doorBadgeLayer, this.markLayer, this.choiceLayer, this.pickLayer, this.fallenLayer, this.rotateLayer, this.pingLayer, this.hintLayer, this.trailLayer])
       clearGroup(layer);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -822,7 +863,11 @@ class Board3D {
     const face = unit?.model ? null : unit ? faceOf(unit) : glyph("?");
     const rim = new THREE.MeshStandardMaterial({ color: seat, roughness: 0.4, metalness: 0.25 });
     const top = new THREE.MeshStandardMaterial({ color: face ? 0xffffff : 0x1b2028, roughness: 0.8, map: face });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.03, 0.06, 48), [rim, top, rim]);
+    // 单格棋子：p1（战役的指挥官方）底座是八角形、p2 是圆形，和 2D 一样只看形状也分得出两边。
+    // 八条边从 π/8 起分，转完 90° 平边仍然朝东西南北；略放大一点，看上去和圆形一样大。
+    const octagon = f.w === 1 && f.h === 1 && f.owner === "p1";
+    const [k, sides, start] = octagon ? [1.06, 8, Math.PI / 8] : [1, 48, 0];
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(k, 1.03 * k, 0.06, sides, 1, false, start), [rim, top, rim]);
     // 圆柱顶面贴图默认朝右，转 90° 让图朝北（和 2D 一致）。缩放先于旋转生效，
     // 所以本地 z 轴才是转完后的东西方向：宽放 z、高放 x。
     base.scale.set(f.h * 0.46, 1, f.w * 0.46);
@@ -830,7 +875,7 @@ class Board3D {
     base.position.y = 0.03;
     base.castShadow = true;
     g.add(base);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 48), new THREE.MeshBasicMaterial({ color: seat }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.88 * k, k, sides, 1, start), new THREE.MeshBasicMaterial({ color: seat }));
     ring.rotation.x = -Math.PI / 2;
     ring.scale.set(f.w * 0.46, f.h * 0.46, 1);
     ring.position.y = 0.062;
@@ -962,6 +1007,43 @@ class Board3D {
         [x, y + s, x, y],
       ])
         dashes(this.choiceLayer, x1, y1, x2, y2, t, dash, gap, lift + 0.002, false, CHOICE);
+    }
+  }
+
+  /** 逐枚放置已选的格子：和 2D 一样红色实线框加淡底，上面写第几枚。框比待选框略小，两种同时出现时都看得见。 */
+  setPicked(picked: MapViewProps["picked"]) {
+    clearGroup(this.pickLayer);
+    const lift = 0.075;
+    const t = 0.045;
+    for (const p of picked ?? []) {
+      const [x, y, s] = [p.x + 0.08, p.y + 0.08, 0.84];
+      this.pickLayer.add(flatSquare(x, y, s, s, CHOICE, 0.22, lift));
+      for (const [x1, y1, x2, y2] of [
+        [x - t / 2, y, x + s + t / 2, y],
+        [x + s + t / 2, y + s, x - t / 2, y + s],
+        [x + s, y, x + s, y + s],
+        [x, y + s, x, y],
+      ])
+        dashes(this.pickLayer, x1, y1, x2, y2, t, 9, 0, lift + 0.002, false, CHOICE);
+      const n = textSprite(String(p.n), "rgba(255,79,69,0.92)");
+      n.position.set(p.x + 0.5, lift + 0.01, p.y + 0.5);
+      this.pickLayer.add(n);
+    }
+  }
+
+  /** 刚被击败的棋子：原地画红叉、下面写名字，和 2D 一样；Table 两秒多后撤掉。叉画在模型上面，倒下的位置不会被挡住。 */
+  setFallen(fallen: MapViewProps["fallen"]) {
+    clearGroup(this.fallenLayer);
+    const lift = 0.09;
+    const e = 10 / 48;
+    for (const m of fallen ?? []) {
+      const [x1, y1, x2, y2] = [m.x + e, m.y + e, m.x + m.w - e, m.y + m.h - e];
+      dashes(this.fallenLayer, x1, y1, x2, y2, 0.08, 9, 0, lift, true, CHOICE);
+      dashes(this.fallenLayer, x2, y1, x1, y2, 0.08, 9, 0, lift, true, CHOICE);
+      const label = textSprite(m.label);
+      label.center.set(0.5, 1);
+      label.position.set(m.x + m.w / 2, lift, m.y + m.h);
+      this.fallenLayer.add(label);
     }
   }
 
@@ -1366,6 +1448,16 @@ export function MapView3D(props: MapViewProps) {
   useEffect(() => {
     if (ready) boardRef.current?.setChoiceMarks(latest.current.marks);
   }, [ready, marksKey]);
+
+  // 已选落点和倒下的红叉也按内容比较，和 2D 画同一份数据。
+  const pickedKey = JSON.stringify(props.picked ?? null);
+  useEffect(() => {
+    if (ready) boardRef.current?.setPicked(latest.current.picked);
+  }, [ready, pickedKey]);
+  const fallenKey = JSON.stringify(props.fallen ?? null);
+  useEffect(() => {
+    if (ready) boardRef.current?.setFallen(latest.current.fallen);
+  }, [ready, fallenKey]);
 
   // 待选格子被状态条盖住时挪镜头（和 2D 一样，状态条变高时再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
