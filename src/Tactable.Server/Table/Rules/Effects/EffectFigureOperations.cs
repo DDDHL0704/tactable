@@ -27,6 +27,21 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void RestoreHeroFace()
+    {
+        if (Target(legal: item => item.Figure is { IsWounded: true, IsIncapacitated: false, Damage: 0 } candidate
+            && FigureDamage.IsHero(rules.Room, Board, candidate))?.Figure is not { } figure)
+            return;
+
+        var remainingHealth = Arg("remainingHealth").ValueKind != System.Text.Json.JsonValueKind.Undefined
+            ? Number("remainingHealth", minimum: 1)
+            : (int?)null;
+
+        var restored = FigureDamage.RestoreHeroFace(rules, figure, remainingHealth, Audience);
+        LogFigureResult(restored, $"翻回健康面，承受 {restored.Damage} 点伤害。");
+        state.Changed = true;
+    }
+
     private void SufferStrain()
     {
         if (FigureTarget() is not { IsIncapacitated: false } figure)
