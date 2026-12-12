@@ -19,6 +19,7 @@ internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, i
     public string[]? CombinedAttributes { get; init; }
     public StoryCheckThreatResponse? ThreatResponse { get; init; }
     public StoryCheckStrainBonus? StrainBonus { get; init; }
+    public bool OncePerTarget { get; init; }
     public bool OncePerActivation { get; init; }
     public int? StrainReroll { get; init; }
     public int? StrainRerollLimit { get; init; }

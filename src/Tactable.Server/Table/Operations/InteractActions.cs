@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
@@ -14,7 +15,9 @@ internal sealed record InteractionState
     public Dictionary<string, string> Carriers { get; init; } = [];
     public HashSet<string> ExhaustedCardIds { get; init; } = [];
     public Dictionary<string, Dictionary<string, int>> RetainedSuccesses { get; init; } = [];
-    public Dictionary<string, HashSet<string>> PassedChecks { get; init; } = [];
+    // 沿用旧快照的字段名，保留已通过的互动记录。
+    [JsonPropertyName("passedChecks")]
+    public Dictionary<string, HashSet<string>> UsedChecks { get; init; } = [];
     public Dictionary<string, string> ActivationCheckUses { get; init; } = [];
 }
 
@@ -277,7 +280,7 @@ internal sealed partial class BoardActions
                 choices.Add((rule, label));
                 continue;
             }
-            if (check.OncePassed && board.Interaction.PassedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
+            if ((check.OncePassed || check.OncePerTarget) && board.Interaction.UsedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
                 continue;
             var activationId = board.Activation is { Id: { } id, FigureId: var figureId }
                 && figureId == actor.Id ? id : null;
@@ -292,10 +295,11 @@ internal sealed partial class BoardActions
                 && geometry.Distance(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(figure.Id))
                     is { } distance && distance <= modifier.Distance) ? modifier.Successes : 0;
             AttributeCheck Test(string attribute, int required) => new(attribute, required, penalty,
-                check.RetainSuccesses ?? true, check.Reveal, check.OncePassed)
+                !check.OncePerTarget && (check.RetainSuccesses ?? true), check.Reveal, check.OncePassed)
             {
                 ThreatResponse = check.ThreatResponse,
                 StrainBonus = check.StrainBonus,
+                OncePerTarget = check.OncePerTarget,
                 OncePerActivation = check.OncePerActivation,
                 StrainReroll = check.StrainReroll,
                 StrainRerollLimit = check.StrainRerollLimit
@@ -740,7 +744,7 @@ internal sealed partial class BoardActions
             {
                 board.Interaction.Carriers.Remove(tokenId);
                 board.Interaction.RetainedSuccesses.Remove(tokenId);
-                board.Interaction.PassedChecks.Remove(tokenId);
+                board.Interaction.UsedChecks.Remove(tokenId);
                 continue;
             }
             var figure = board.Figures.Find(item => item.Id == figureId);
@@ -1092,11 +1096,11 @@ internal sealed partial class BoardActions
         }
         else if (retainedByRule.Remove(progressId) && retainedByRule.Count == 0)
             ledger.Remove(targetId);
-        if (result.Passed && check.OncePassed)
+        if (check.OncePerTarget || (check.OncePassed && result.Passed))
         {
-            if (!board.Interaction.PassedChecks.TryGetValue(targetId, out var passed))
-                board.Interaction.PassedChecks[targetId] = passed = [];
-            passed.Add(progressId);
+            if (!board.Interaction.UsedChecks.TryGetValue(targetId, out var used))
+                board.Interaction.UsedChecks[targetId] = used = [];
+            used.Add(progressId);
         }
         var outcome = result.Passed ? "成功" : result.RetainedSuccesses > 0
             ? $"部分成功，保留 {result.RetainedSuccesses} 点" : "失败";

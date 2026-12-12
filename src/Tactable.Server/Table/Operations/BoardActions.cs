@@ -309,7 +309,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         board.Tokens.Remove(token);
         board.Interaction.Carriers.Remove(token.Id);
         board.Interaction.RetainedSuccesses.Remove(token.Id);
-        board.Interaction.PassedChecks.Remove(token.Id);
+        board.Interaction.UsedChecks.Remove(token.Id);
     }
 
     internal static string TokenRemovalVerb(string? reason) => reason switch
