@@ -75,14 +75,21 @@ internal static class FigureDamage
             ResolveDamage(context, before, figure, audience);
     }
 
-    internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount)
+    internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount) =>
+        ChangeStrain(context, figureId, mode, amount, out _);
+
+    internal static FigureView ChangeStrain(RuleBatchContext context, string figureId, StrainMode mode, int amount,
+        out int damageSuffered, string? audience = null)
     {
         var figure = RequireFigure(context.Board, figureId);
+        damageSuffered = 0;
         if (figure.IsIncapacitated)
             return figure;
         var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(figure, context.Room.Package, int.MaxValue) : (int?)null;
         var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity);
-        return changed.Damage > figure.Damage ? ResolveDamage(context, figure, changed) : Store(context.Board, changed);
+        // 负伤或击败会重置棋子的伤害，先保留本次实际承受量。
+        damageSuffered = Math.Max(0, changed.Damage - figure.Damage);
+        return damageSuffered > 0 ? ResolveDamage(context, figure, changed, audience) : Store(context.Board, changed);
     }
 
     // 手动修正保留待确认流程。规则效果走带批次的重载。

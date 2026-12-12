@@ -250,7 +250,15 @@ internal sealed partial class BoardActions
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
         UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
-        OfferCleave(rules, resolution);
+        EnqueueAttackWindow(rules, RuleTiming.AttackDamage);
+    }
+
+    private void ContinueAfterAttackDamage(RuleBatchContext rules)
+    {
+        var replacement = TakeAttackOutputs(rules, "replaceDamage").FirstOrDefault();
+        if (replacement is not null)
+            board.Attack = CurrentAttack with { DamageReplacement = replacement.Arguments["resource"].GetString() };
+        OfferCleave(rules, FinalAttackResolution());
     }
 
     private AttackResolution FinalAttackResolution()
