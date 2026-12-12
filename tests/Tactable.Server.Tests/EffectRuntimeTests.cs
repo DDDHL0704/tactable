@@ -283,6 +283,54 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("spot-movement", "unit", Unit, RuleTiming.FigureEnterSpace, """
+                {"type":"changeMarker","markerId":"spotted","delta":1,
+                 "target":{"kind":"self","objectKind":"figure","anchor":"movement.toSpace","range":1}}
+                """) with
+            {
+                Conditions = new("compare") { Ref = "movement.figure.owner", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement("p2") }
+            }
+        ], package =>
+        {
+            var map = package.Maps[0];
+            return package with
+            {
+                Units = package.Units.Select(unit => unit with { Figures = 1 }).ToArray(),
+                Maps = [map with { Edges = [],
+                    Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() },
+                    .. package.Maps.Skip(1)]
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        await blue.Join(room, "运输队", "p2", token);
+        var observer = await Place(red, "p1", 2, 2, token);
+        var mover = await Place(blue, "p2", 1, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = observer.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        await blue.Apply(new { type = "action.move" }, token);
+
+        var moved = await blue.Apply(new
+        {
+            type = "figure.move", figureId = mover.FigureIds[0], x = 4, y = 1,
+            path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 }, new { x = 4, y = 1 } }
+        }, token);
+        var sentry = moved.Figures.Single(figure => figure.Id == observer.FigureIds[0]);
+        var marker = Assert.Single(sentry.Markers!);
+        Assert.Equal(("spotted", 2), (marker.Id, marker.Count));
+    }
+
+    [Fact]
     public async Task PushOffersOnlyConstrainedReachableSpacesAndResumesWithTheChosenPath()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

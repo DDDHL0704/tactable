@@ -1,0 +1,55 @@
+using Tactable.Geometry;
+using Tactable.Server.Stories;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal sealed partial class EffectExecution
+{
+    private void PlaceGroupNearDeployment()
+    {
+        var groupId = Reference(ArgText("groupRef"));
+        if (Board.Groups.Find(group => group.Id == groupId && group.Owner == Seat
+            && StoryVisibility.CanSeeGroup(Board, group.Id, Seat)) is not { } group)
+            return;
+        var figures = Board.Figures.Where(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure)).ToArray();
+        if (figures.Length == 0)
+            return;
+
+        // 组内棋子的原位置不占用候选格。等整组确认后，再一起更新桌面。
+        var movingIds = figures.Select(figure => figure.Id).ToHashSet();
+        var planned = Board with { Figures = Board.Figures.Where(figure => !movingIds.Contains(figure.Id)).ToList() };
+        var placement = new StoryPlacementDef(Seat) { Origin = new("activeDeployment") };
+        var minimumCells = figures.All(figure => figure is { W: 1, H: 1 }) ? figures.Length : 1;
+        var points = StoryDeploymentCells.ActivePoints(rules.Room, Board, Seat)
+            .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+            .Where(point => StoryPlacement.Candidates(rules.Room, planned, placement, null, [point], figures[0],
+                measureFootprint: true).Length >= minimumCells)
+            .ToArray();
+        if (PickCell("deploymentPoint", points, "选择整组共用的部署点") is not { } origin)
+            return;
+
+        var nearest = placement with { Nearest = true };
+        var placed = new List<FigureView>();
+        foreach (var figure in figures)
+        {
+            var candidates = StoryPlacement.Candidates(rules.Room, planned, nearest, null, [origin], figure,
+                measureFootprint: true);
+            if (PickCell($"place:{figure.Id}", candidates, $"选择 {GroupDisplay.Figure(Board, figure)} 的落点") is not { } cell)
+                return;
+            var moved = figure with { X = cell.X, Y = cell.Y };
+            planned.Figures.Add(moved);
+            placed.Add(moved);
+        }
+
+        foreach (var figure in placed)
+            ReplaceFigure(figure);
+        state.Changed = true;
+    }
+
+    private Cell? PickCell(string key, Cell[] candidates, string prompt)
+    {
+        var options = candidates.Select(cell => new ChoiceOptionView(
+            $"cell:{cell.X}:{cell.Y}", CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
+        return Pick(key, options, prompt) is { } id && TryCell(id, out var cell) ? cell : null;
+    }
+}

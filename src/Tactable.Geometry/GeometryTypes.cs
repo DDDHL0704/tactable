@@ -7,6 +7,7 @@ public record MapEdge(string Id, string Kind, bool Open = false);
 public record Figure(string Id, string Owner, IReadOnlyList<Cell> Cells)
 {
     public bool Incapacitated { get; init; }
+    public bool Mobile { get; init; }
 }
 
 public record GeometrySettings(

@@ -214,13 +214,12 @@ internal sealed partial class StoryEngine
     {
         if (placement.RegionId is null && placement.ActiveDeployment != true)
             return null;
-        var area = Regions.Where(region => (placement.RegionId is null || region.Id == placement.RegionId)
+        if (placement.RegionId is null && placement.ActiveDeployment == true)
+            return StoryDeploymentCells.ActivePoints(room, board, placement.Seat);
+        return Regions.Where(region => (placement.RegionId is null || region.Id == placement.RegionId)
                 && (placement.ActiveDeployment != true || region.Deployment?.Seat == placement.Seat
                     && state.ActiveRegions.Contains(region.Id)))
             .SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
-        if (placement.RegionId is null && placement.ActiveDeployment == true)
-            area.UnionWith(StoryDeploymentCells.FromTokens(board, room.Package, placement.Seat));
-        return area;
     }
 
     private Cell[] PlacementOrigins(StoryPlacementDef placement) => placement.Origin switch

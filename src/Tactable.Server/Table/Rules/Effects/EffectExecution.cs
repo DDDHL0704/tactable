@@ -55,6 +55,9 @@ internal static partial class EffectRuntime
             var activationGroup = rules.Board.Groups.Find(group => group.Id == groupId);
             values["activation.groupId"] = JsonSerializer.SerializeToElement(groupId);
             values["activation.seat"] = JsonSerializer.SerializeToElement(raw.Seat);
+            if (trigger.Timing == RuleTiming.ActivationStart)
+                values["activation.firstFigure"] = JsonSerializer.SerializeToElement(
+                    Field(data, "firstFigure").ValueKind == JsonValueKind.True);
             values["activation.hero"] = JsonSerializer.SerializeToElement(
                 story?.HeroGroups.Contains(groupId) == true || activationGroup?.HeroId is not null);
             if (story?.Groups.FirstOrDefault(pair => pair.Value == groupId).Key is { } groupRef)
