@@ -433,6 +433,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return local;
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
+        if (key is "activation.strain" or "activation.conditionCount"
+            && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("activation.figure")) is { } activeId
+            && Board.Figures.Find(figure => figure.Id == activeId && Stories.StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } active)
+            return JsonSerializer.SerializeToElement(key == "activation.strain"
+                ? active.Strain : FigureDamage.Conditions(Board, active).Length);
         if (key == "source.damage")
             return Source.FigureId is { } damageSourceId
                 && Board.Figures.Find(figure => figure.Id == damageSourceId) is { } damageSource

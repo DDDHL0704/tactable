@@ -59,7 +59,8 @@ internal sealed partial class EffectValidation
                     break;
                 case "applyCondition":
                 case "removeCondition":
-                    args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id));
+                    args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id),
+                        optional: operation.Type == "removeCondition");
                     args.Target("target", scope.Target);
                     if (operation.Type == "applyCondition" && args.Has("duration"))
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
@@ -288,7 +289,7 @@ internal sealed partial class EffectValidation
                     if (args["source"].ValueKind == JsonValueKind.Object)
                         args.Target("source");
                     else
-                        args.Check("source", value => ArrayOf(value, item => Text(String(item))));
+                        ValidateChoiceOptions(args);
                     args.Check("required", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
                     args.Check("remember", value => String(value) is "task", optional: true);
                     args.Value("maxCost", 0, optional: true);
@@ -472,6 +473,25 @@ internal sealed partial class EffectValidation
     private static bool PowerMarkerId(JsonElement value) => String(value) is { } id && InstanceMarkers.IsPower(id);
 
     private bool Die(JsonElement value) => String(value) is { } id && dice.Contains(id);
+
+    private static void ValidateChoiceOptions(Arguments args)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        args.Check("source", value => ArrayOf(value, option =>
+        {
+            if (String(option) is { } id)
+                return Text(id) && ids.Add(id);
+            if (option.ValueKind != JsonValueKind.Object
+                || !option.TryGetProperty("id", out var rawId) || String(rawId) is not { } optionId
+                || !Text(optionId) || !ids.Add(optionId)
+                || !option.TryGetProperty("label", out var label) || !Text(String(label)))
+                return false;
+            if (option.TryGetProperty("condition", out var condition))
+                ValidateCondition(ReadObject<ConditionExpr>(condition, args.Label + "的选项条件"),
+                    args.Label + "的选项条件", 0);
+            return true;
+        }));
+    }
 
     private static bool ArrayOf(JsonElement value, Func<JsonElement, bool> valid, int maximum = 32) =>
         value.ValueKind == JsonValueKind.Array && value.GetArrayLength() > 0
