@@ -27,7 +27,7 @@ internal sealed partial class StoryEngine
         var action = actions![frame.NextAction - 1];
         var selected = pending.Selected;
         var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option);
-        var entry = action.Placement!.Origin?.Kind == "activeDeployment" && pending.SelectedOrigin is null
+        var entry = ChoosesDeploymentOrigin(action.Placement!) && pending.SelectedOrigin is null
             ? ContinuePlacement(action, pending.Figures, selected, frame.Timing, cell)
             : SelectPlacement(action, pending.Figures, cell, ref selected)
                 ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing, pending.SelectedOrigin);
@@ -83,6 +83,10 @@ internal sealed partial class StoryEngine
         FigureView[] figures = action.Type switch
         {
             "deploy" => PlacementFigures(action.GroupRef!),
+            "deploy.reserved" => ReservedGroups(action.ReservationId!).SelectMany(group => group.FigureIds
+                .Select(id => board.Figures.Find(figure => figure.Id == id))
+                .OfType<FigureView>().Where(figure => !figure.Defeated && !figure.IsWithdrawn
+                    && !state.EvacuatedFigures.Contains(figure.Id))).ToArray(),
             "figure.place" => board.Figures.Where(figure => IsDeployed(figure)
                 && (action.Selector is { } selector ? SelectsFigure(selector, figure)
                     : figure.Id == interactingFigureId)).ToArray(),
@@ -95,7 +99,7 @@ internal sealed partial class StoryEngine
             _ => []
         };
         if (action.Type is not ("token.place" or "token.move") && figures.Length == 0)
-            return new(action.Type, "当前没有可放置的棋子", placement.Seat);
+            return action.Type == "deploy.reserved" ? null : new(action.Type, "当前没有可放置的棋子", placement.Seat);
 
         return ContinuePlacement(action, figures, [], timing);
     }
@@ -118,14 +122,21 @@ internal sealed partial class StoryEngine
             return new(action.Type, "当前没有可移动的标记物", placement.Seat);
 
         var area = PlacementArea(placement);
-        if (placement.Origin?.Kind == "activeDeployment" && selectedOrigin is null)
+        var deploy = action.Type is "deploy" or "deploy.reserved";
+        if (ChoosesDeploymentOrigin(placement) && selectedOrigin is null)
         {
-            var points = PlacementArea(new(placement.Seat) { ActiveDeployment = true })!
+            var originsForChoice = placement.Origin!.RegionIds is { } regions
+                ? Regions.Where(region => regions.Contains(region.Id) && region.Deployment?.Seat == placement.Seat
+                        && region.Cells.Length > 0)
+                    .Select(region => new Cell(region.Cells[0][0], region.Cells[0][1]))
+                : StoryDeploymentCells.ActivePoints(room, board, placement.Seat);
+            var points = originsForChoice.Distinct()
                 .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
                 .Where(cell => StoryPlacement.Candidates(room, board, placement, area, [cell], figures[0],
                     deploy: true).Length > 0).ToArray();
             if (points.Length == 0)
-                return new(action.Type, "当前没有可用的启用部署点", placement.Seat);
+                return new(action.Type, placement.Origin.RegionIds is null
+                    ? "当前没有可用的启用部署点" : "当前没有可用的指定部署点", placement.Seat);
             if (points.Length > 1)
             {
                 AskPlacement(placement.Seat, $"选择{GroupDisplay.Figure(board, figures[0])}的部署点",
@@ -144,7 +155,7 @@ internal sealed partial class StoryEngine
         {
             var figure = figures.ElementAtOrDefault(selected.Length);
             var candidates = StoryPlacement.Candidates(room, stepBoard, placement, area, origins, figure, movingToken,
-                deploy: action.Type == "deploy");
+                deploy: deploy);
             if (candidates.Length == 0)
                 return new(action.Type, "当前没有合法放置格", placement.Seat);
             if (candidates.Length > 1)
@@ -161,6 +172,9 @@ internal sealed partial class StoryEngine
             WritePlacement(stepBoard, figure!, candidates[0]);
         }
     }
+
+    private static bool ChoosesDeploymentOrigin(StoryPlacementDef placement) =>
+        placement.Origin?.Kind is "activeDeployment" or "deploymentRegions";
 
     private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
         string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null)
@@ -189,15 +203,17 @@ internal sealed partial class StoryEngine
         selected = [.. selected, cell];
         if (selected.Length < figures.Length)
             return null;
-        var group = action.Type == "deploy" ? board.Groups.Find(item => item.Id == figures[0].GroupId) : null;
-        var newlyDeployed = group is not null && !board.Figures.Any(figure => figure.GroupId == group.Id && IsDeployed(figure));
+        var groupIds = figures.Select(figure => figure.GroupId).Distinct();
+        var newlyDeployed = action.Type is "deploy" or "deploy.reserved"
+            ? groupIds.Where(id => !board.Figures.Any(figure => figure.GroupId == id && IsDeployed(figure))).ToHashSet()
+            : [];
         for (var i = 0; i < figures.Length; i++)
         {
             WritePlacement(board, figures[i], selected[i]);
             state.UnrevealedReserveGroups.Remove(figures[i].GroupId);
         }
-        if (newlyDeployed)
-            GroupAttachments.Deployed(batch!, group!);
+        foreach (var group in board.Groups.Where(group => newlyDeployed.Contains(group.Id)).ToArray())
+            GroupAttachments.Deployed(batch!, group);
         if (action.Type == "hero.place" && action.Damage is > 0)
             foreach (var figure in figures)
                 FigureDamage.ApplyDamage(batch!, figure.Id, action.Damage.Value);

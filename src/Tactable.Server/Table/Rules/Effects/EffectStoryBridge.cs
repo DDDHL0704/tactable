@@ -31,7 +31,7 @@ internal sealed partial class StoryEngine
             && (!unit.Unique || !occupiedUniqueNames.Contains(unit.Name))).ToList();
     }
 
-    internal StoryLog[] ReserveDeploymentGroups(string id, IReadOnlyList<UnitDef> units)
+    internal StoryLog[] ReserveDeploymentGroups(string id, IReadOnlyList<UnitDef> units, bool noReinforce, bool noRedeploy)
     {
         if (state.DeploymentReservations.ContainsKey(id))
             throw new OperationError("该任务的部署预留已存在");
@@ -39,7 +39,13 @@ internal sealed partial class StoryEngine
             ContentName.Display(unit.Name, unit.NameZh))).ToArray();
         state.DeploymentReservations.Add(id, groups.Select(group => group.Id).ToArray());
         foreach (var group in groups)
+        {
             state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+            if (noReinforce)
+                state.NoReinforceGroups.Add(group.Id);
+            if (noRedeploy)
+                state.NoRedeployGroups.Add(group.Id);
+        }
         return groups.Select(group => new StoryLog("deploy.reserve", $"预留部署组 {group.Label}", "p1")).ToArray();
     }
 

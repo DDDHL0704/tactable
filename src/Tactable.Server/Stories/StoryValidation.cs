@@ -294,6 +294,7 @@ internal static class StoryValidation
         private bool ValidInteractionFigure(StoryInteractionFigure? figure) => figure is null
             || (figure.Seat is null || IsSeat(figure.Seat))
                 && (figure.GroupRef is null || ValidGroup(figure.GroupRef, null))
+                && (figure.ReservationIds is null || ValidNonEmptyIds(figure.ReservationIds))
                 && (figure.UnitDefId is null || units.ContainsKey(figure.UnitDefId))
                 && (figure.Carries is null || ValidTokenRefs(figure.Carries))
                 && (figure.CarriesNoneOf is null || ValidTokenRefs(figure.CarriesNoneOf));
@@ -351,7 +352,8 @@ internal static class StoryValidation
         private void ValidateActions(StoryAction[]? actions, IEnumerable<StoryMapStage> allowedStages, string label)
         {
             foreach (var action in actions ?? [])
-                Require((action.Placement is null || action.Type is "deploy" or "hero.place" or "figure.place" or "token.place" or "token.move")
+                Require((action.Placement is null || action.Type is "deploy" or "deploy.reserved" or "hero.place"
+                        or "figure.place" or "token.place" or "token.move")
                     && (action.Placement?.IgnoreTerrain != true || action.Type == "token.move")
                     && ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
         }
@@ -382,6 +384,7 @@ internal static class StoryValidation
                 || placement.VisibleFromSeat is not null && !IsSeat(placement.VisibleFromSeat)
                 || (placement.Origin is not null) != (placement.Within.HasValue || placement.Nearest)
                 || placement.Within < 0
+                || (placement.Origin?.Kind == "deploymentRegions") != (placement.Origin?.RegionIds is not null)
                 || placement.MinDistance is { } min && (placement.Within is not { } max || min < 0 || min > max))
                 return false;
 
@@ -393,12 +396,19 @@ internal static class StoryValidation
                     null => true,
                     { Kind: "cell", Ref: null, Cell: [var x, var y] } => IsPlayableCell(stage.Map, x, y),
                     { Kind: "activeDeployment", Ref: null, Cell: null } => deploy && placement.Nearest,
+                    { Kind: "deploymentRegions", Ref: null, Cell: null, RegionIds: { Length: > 0 } regionIds } =>
+                        deploy && placement.Nearest && ValidNonEmptyIds(regionIds)
+                        && regionIds.All(id => stage.Regions?.Any(region => region.Id == id
+                            && region.Deployment?.Seat == placement.Seat && region.Cells.Length > 0) == true),
                     { Kind: "token", Cell: null } source => Has(tokenRefs, source.Ref),
                     { Kind: "openedDoor", Cell: null } source => source.Ref is null || HasDoor(stage, source.Ref),
                     { Kind: "defeatedGroup", Cell: null } source => source.Ref is not null && groups.ContainsKey(source.Ref),
                     _ => false
                 }));
         }
+
+        private static bool ValidNonEmptyIds(string[] ids) => ids.Length > 0
+            && ids.All(id => !string.IsNullOrWhiteSpace(id)) && ids.Distinct().Count() == ids.Length;
 
         private static bool ValidObjective(Objective? objective) => objective is not null && IsSeat(objective.Seat)
             && IsAudience(objective.Audience) && !string.IsNullOrWhiteSpace(objective.Id) && !string.IsNullOrWhiteSpace(objective.Text);
@@ -498,7 +508,10 @@ internal static class StoryValidation
         {
             "deploy" => ValidDeploy(action, allowedStages),
             "deploy.reserved" => !string.IsNullOrWhiteSpace(action.ReservationId)
-                && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true),
+                && action.Cells is null && (action.Placement is { } placement
+                    ? action.RegionId is null && placement is { Seat: "p1", AllowOccupied: false }
+                        && ValidDynamicPlacement(placement, allowedStages, deploy: true)
+                    : allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == action.RegionId) == true)),
             "deploy.openWindow" => action.MaxGroups is null or > 0
                 && (action.UnitDefIds is null || action.UnitDefIds is { Length: > 0 } && action.UnitDefIds.All(units.ContainsKey))
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)

@@ -32,6 +32,8 @@ internal static class MissionInteractions
     public static bool Matches(BoardState board, FigureView figure, StoryInteractionFigure? selector) => selector is null
         || (selector.Seat is null || selector.Seat == figure.Owner)
         && (selector.GroupRef is null || board.Story?.Groups.GetValueOrDefault(selector.GroupRef) == figure.GroupId)
+        && (selector.ReservationIds is null || board.Story is { } story && selector.ReservationIds.Any(id =>
+            story.DeploymentReservations.GetValueOrDefault(id)?.Contains(figure.GroupId) == true))
         && (selector.UnitDefId is null || selector.UnitDefId == figure.UnitDefId)
         && (selector.Hero is null || selector.Hero == IsHero(board, figure.GroupId))
         && (selector.Wounded is null || selector.Wounded == figure.IsWounded)

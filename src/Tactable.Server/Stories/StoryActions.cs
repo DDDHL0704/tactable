@@ -180,22 +180,25 @@ internal sealed partial class StoryEngine
 
     private StoryLog? DeployReservedGroups(string id, string regionId)
     {
-        if (!state.DeploymentReservations.TryGetValue(id, out var groupIds))
+        var groups = ReservedGroups(id).ToArray();
+        if (groups.Length == 0)
             return null;
         var region = Regions.FirstOrDefault(item => item.Id == regionId)
             ?? throw new OperationError("当前地图找不到指定的部署区");
         var destination = ContentName.Display(region.Name, region.NameZh);
         var publicLogs = new List<string>();
-        foreach (var groupId in groupIds.Where(state.UnrevealedReserveGroups.ContainsKey))
+        foreach (var group in groups)
         {
-            if (board.Groups.Find(group => group.Id == groupId) is not { } group)
-                continue;
             var entry = PlaceGroup(group, region.Cells, destination);
             if (entry.Audience is null)
                 publicLogs.Add(entry.Text);
         }
         return publicLogs.Count == 0 ? null : new("deploy.reserved", string.Join("。", publicLogs));
     }
+
+    private IEnumerable<GroupView> ReservedGroups(string id) =>
+        (state.DeploymentReservations.GetValueOrDefault(id) ?? []).Where(state.UnrevealedReserveGroups.ContainsKey)
+            .Select(groupId => board.Groups.Find(group => group.Id == groupId)).OfType<GroupView>();
 
     private static IEnumerable<(int X, int Y)> Footprint(FigureView figure, int x, int y)
     {

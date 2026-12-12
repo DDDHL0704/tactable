@@ -228,6 +228,103 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task ReservedBatchUsesOnePointAndRetainsItsInteractionAndDeploymentRestrictions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        var scouts = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+        scouts["cost"] = 2;
+        scouts["figures"] = 2;
+        scouts["reinforceCost"] = 1;
+        var technician = units.Single(unit => (string?)unit!["id"] == "p1-unit-3")!;
+        technician["cost"] = 3;
+        technician["figures"] = 1;
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""[{"defId":"crate","ref":"crate","x":8,"y":1}]""");
+        var script = scenario["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"west","name":"西门","cells":[[2,0],[3,0]],"deployment":{"seat":"p1","active":false}},
+             {"id":"east","name":"东门","cells":[[8,0],[9,0]],"deployment":{"seat":"p1","active":false}},
+             {"id":"yard","name":"货场","cells":[[2,0],[3,0],[4,0],[8,0],[9,0],[10,0]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"arrival","name":"队伍抵达","mode":"manual","audience":"p1","when":{"type":"manual"},
+              "hint":{"text":"选择抵达地点"},"actions":[{"type":"deploy.reserved","reservationId":"scout-team","placement":{"seat":"p1",
+               "regionId":"yard","origin":{"kind":"deploymentRegions","regionIds":["west","east"]},"nearest":true}},
+               {"type":"region.setActive","regionId":"east","active":true}]}]
+            """);
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"take-crate","target":{"kind":"token","ref":"crate"},"actor":{"seat":"p2"},
+              "noNearby":{"distance":4,"figure":{"reservationIds":["scout-team","backup-team"]}}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"choose-teams","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+               {"type":"reserveDeploymentGroups","reservationId":"scout-team","prompt":"选择侦察队",
+                "unitDefIds":["p1-unit-2","p1-unit-3"],"maxTotalCost":5,"noReinforce":true,"noRedeploy":true},
+               {"type":"reserveDeploymentGroups","reservationId":"backup-team","prompt":"选择支援队",
+                "unitDefIds":["p1-unit-2","p1-unit-4"],"maxTotalCost":20}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var waiting = await officer.Join(room, "指挥员", "p1", token);
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-2"), token);
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-3"), token);
+        Assert.Equal("unit:p1-unit-4", Assert.Single(waiting.Action.Choice!.Options!).Id);
+        var reserved = await officer.Apply(Resolve(waiting, "unit:p1-unit-4"), token);
+        var scoutGroup = Assert.Single(reserved.Groups, group => group.UnitDefId == "p1-unit-2");
+        var techGroup = Assert.Single(reserved.Groups, group => group.UnitDefId == "p1-unit-3");
+        var backup = Assert.Single(reserved.Groups, group => group.UnitDefId == "p1-unit-4");
+
+        var point = await officer.Apply(new { type = "story.trigger", eventId = "arrival" }, token);
+        Assert.Equal("story.placeCell", point.Action.Choice!.Kind);
+        Assert.Equal(new[] { "2,0", "8,0" }, point.Action.Choice.Options!.Select(option => option.Id));
+        var hidden = await hero.View(view => view.Seq == point.Seq, token);
+        Assert.DoesNotContain(hidden.Groups, group => group.Owner == "p1");
+        Assert.Null(hidden.Action.Choice?.Options);
+        Assert.False((await hero.Do(Resolve(point, "8,0"), token)).Ok);
+        var placed = await officer.Apply(Resolve(point, "8,0"), token);
+        Assert.Null(placed.Action.Choice);
+        Assert.Contains("east", placed.Story!.ActiveRegions!);
+        Assert.Equal(new[] { 8, 9, 10 }, placed.Figures.Where(figure =>
+            figure.GroupId == scoutGroup.Id || figure.GroupId == techGroup.Id).Select(figure => figure.X!.Value));
+        Assert.All(placed.Figures.Where(figure => figure.GroupId == backup.Id), figure => Assert.Null(figure.X));
+
+        var visible = await hero.View(view => view.Seq == placed.Seq && view.Groups.Any(group => group.Id == scoutGroup.Id), token);
+        Assert.DoesNotContain(visible.Groups, group => group.Id == backup.Id);
+        var actor = visible.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 7, y = 1, reason = "检查货物" }, token);
+        var interact = new { type = "token.interact", tokenId = Assert.Single(visible.Tokens).Id, figureId = actor.Id };
+        Assert.False((await hero.Do(interact, token)).Ok);
+
+        await officer.Apply(new { type = "round.end" }, token);
+        await officer.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 10 }, token);
+        var partial = await officer.Apply(new { type = "figure.defeat", figureId = scoutGroup.FigureIds[0] }, token);
+        Assert.DoesNotContain(scoutGroup.Id, partial.StatusDeployment!.ReinforceableGroupIds);
+        Assert.False((await officer.Do(new { type = "status.reinforce", groupId = scoutGroup.Id }, token)).Ok);
+        var defeated = await officer.Apply(new { type = "figure.defeat", figureId = scoutGroup.FigureIds[1] }, token);
+        Assert.DoesNotContain(scoutGroup.Id, defeated.StatusDeployment!.DeployableGroupIds);
+        Assert.False((await officer.Do(new { type = "status.deploy", groupId = scoutGroup.Id }, token)).Ok);
+        await officer.Apply(new { type = "figure.defeat", figureId = techGroup.FigureIds[0] }, token);
+        await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.True((await hero.Do(interact, token)).Ok);
+
+        static object Resolve(TableView view, string option) => new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId = option,
+            seq = view.Seq, requestId = $"reserve-{view.Action.Choice.Id}-{option}"
+        };
+    }
+
+    [Fact]
     public async Task OpeningWindowDeploysAtSpecifiedCellsAndCanBeSkippedAfterUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

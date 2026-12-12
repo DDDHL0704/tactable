@@ -112,6 +112,8 @@ internal sealed partial class EffectValidation
                 args.String("reservationId");
                 args.String("prompt");
                 args.Value("maxTotalCost", 0);
+                args.Check("noReinforce", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                args.Check("noRedeploy", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("unitDefIds", value => ArrayOf(value,
                     id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"))
                     && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
