@@ -379,7 +379,7 @@ internal sealed partial class EffectExecution
         var attack = Read<AttackDef>("attack");
         if (ArgText("attackFrom") == "defeat.figure")
         {
-            attack = state.Trigger.Data?.Deserialize<FigureDefeatEvent>(Database.Json)?.Attack;
+            attack = DefeatedAttack();
             if (attack is null)
                 return;
         }
@@ -396,13 +396,33 @@ internal sealed partial class EffectExecution
         ? EffectRuntime.Text(state.Window.Values?.GetValueOrDefault("attack.weaponCardId") ?? default)
         : selector;
 
+    private AttackDef? DefeatedAttack() =>
+        state.Trigger.Data?.Deserialize<FigureDefeatEvent>(Database.Json)?.Attack;
+
+    private bool CanStartExtraAttack(EffectTarget candidate, AttackDef? attack, string? weapon)
+    {
+        if (candidate.Figure is not { IsIncapacitated: false } attacker
+            || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
+            return false;
+        var actions = new BoardActions(rules.Room, Board, attacker.Owner, default);
+        if (attack is null || Arg("target").ValueKind == JsonValueKind.Undefined)
+            return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon).Targets.Length > 0;
+        return TargetCandidates(TargetSpecFor("target")).Any(item => AsAttackTarget(item) is { } target
+            && actions.AttackOptions(attacker, target, attack).Targets.Length > 0);
+    }
+
     private void ExtraAttack()
     {
         var storeAs = ArgText("storeAs");
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
-        var selected = Target("attacker", candidate => candidate.Figure is { IsIncapacitated: false } figure
-            && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
-            && new BoardActions(rules.Room, Board, figure.Owner, default).AttackOptions(figure, weaponSelector: weapon).Targets.Length > 0);
+        var borrowed = ArgText("attackFrom") == "defeat.figure";
+        var attack = borrowed ? DefeatedAttack() : null;
+        if (borrowed && attack is null)
+        {
+            EffectRuntime.StoreNestedAttackResult(state, storeAs);
+            return;
+        }
+        var selected = Target("attacker", candidate => CanStartExtraAttack(candidate, attack, weapon));
         if (rules.IsPaused)
             return;
         if (selected?.Figure is not { } attacker)
@@ -416,7 +436,7 @@ internal sealed partial class EffectExecution
         if (Arg("target").ValueKind != JsonValueKind.Undefined)
         {
             var candidate = Target(legal: item => AsAttackTarget(item) is { } required
-                && actions.AttackOptions(attacker, required, weaponSelector: weapon).Targets.Length > 0);
+                && actions.AttackOptions(attacker, required, attack, weaponSelector: weapon).Targets.Length > 0);
             if (rules.IsPaused)
                 return;
             if (candidate is null)
@@ -430,19 +450,20 @@ internal sealed partial class EffectExecution
         // 同一个限次效果不能在子攻击里再次使用尚未登记的次数。
         state.Changed = true;
         RecordUse();
+        var surges = Read<SurgeDef[]>("surges");
         CompleteStep();
         rules.InterruptWithAttack(attacker.Owner, state, storeAs);
-        actions.DeclareNestedAttack(rules, attacker, target, weapon);
+        BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon);
         attackStarted = true;
-
-        static AttackTarget? AsAttackTarget(EffectTarget candidate) => candidate switch
-        {
-            { Figure: not null } => new("figure", candidate.Id),
-            { Kind: "damageable" or "token" } => new("token", candidate.Id),
-            { Kind: "door" } => new("door", candidate.Id),
-            _ => null
-        };
     }
+
+    private static AttackTarget? AsAttackTarget(EffectTarget candidate) => candidate switch
+    {
+        { Figure: not null } => new("figure", candidate.Id),
+        { Kind: "damageable" or "token" } => new("token", candidate.Id),
+        { Kind: "door" } => new("door", candidate.Id),
+        _ => null
+    };
 
     private void AreaDamageOutput()
     {

@@ -2062,6 +2062,107 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(null, false, null)]
+    [InlineData("melee", false, null)]
+    [InlineData("ranged", true, null)]
+    [InlineData("ranged", false, "@skip")]
+    [InlineData("ranged", false, "pay")]
+    public async Task BorrowedAttackChecksLegalityBeforePayingAndResumesParentAttack(
+        string? attackType, bool restrictTarget, string? decision)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var target = restrictTarget
+            ? ""","target":{"kind":"range","range":1,"objectKind":"figure","relation":"enemy"}"""
+            : "";
+        var reaction = Effect("borrow-attack", "unit", Enemy, RuleTiming.FigureDefeated, $$"""
+            {"type":"extraAttack","attacker":{"kind":"self"},"attackFrom":"defeat.figure",
+             "surges":[{"cost":1,"damage":2,"textZh":"校准射击"}]{{target}}}
+            """) with
+        {
+            Cost = new(null, 0) { Strain = 2, Optional = true },
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
+                {"type":"all","all":[
+                    {"type":"compare","ref":"defeat.figure.owner","operator":"neq","value":{"ref":"source.seat"}},
+                    {"type":"hasTargets","target":{"kind":"self","anchor":"defeat.origin","range":1}}
+                ]}
+                """, Database.Json)
+        };
+        var onAction = Effect("finish-action", "scenario", "supplies", RuleTiming.AfterAction,
+            """{"type":"resource","target":"p1","resourceId":"threat","delta":1}""");
+        var room = await Create(http, token, [reaction, onAction], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Enemy => unit with { Figures = 1, Strain = 4, Attack = new("melee", ["strike"]) },
+                Unit => unit with { Health = 3, Attack = new(attackType ?? "ranged", attackType is null ? [] : ["aim", "aim"]) },
+                _ => unit
+            }).ToArray(),
+            Dice = package.Dice.Select(die => die with
+            {
+                Faces = Enumerable.Repeat(die.Id switch
+                {
+                    "strike" => new DieFace(3, 0, 0, 0, 0, 0, null),
+                    "aim" => new DieFace(0, 1, 4, 0, 0, 0, null),
+                    _ => new DieFace(0, 0, 0, 0, 0, 0, null)
+                }, 6).ToArray()
+            }).ToArray()
+        }, mode: "campaign");
+        await using var hero = new TableSession(app, Guid.NewGuid().ToString());
+        await using var guard = new TableSession(app);
+        await guard.Join(room, "守卫", "p1", token);
+        await hero.Join(room, "巡线员", "p2", token);
+        var actor = await Place(hero, "p2", 1, 1, token);
+        var attacker = actor.FigureIds[0];
+        var casualty = (await Place(guard, "p1", 1, 2, token)).FigureIds[0];
+        var survivor = (await Place(guard, "p1", 3, 1, token)).FigureIds[0];
+        await hero.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+
+        var view = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = casualty }
+        }, token);
+        Assert.True(view.Figures.Single(figure => figure.Id == casualty).Defeated);
+        Assert.Equal(0, Strain(view));
+        if (decision is not null)
+        {
+            Assert.Equal("effect", view.Action.Choice?.Kind);
+            Assert.Equal(0, Threat(view));
+            view = await hero.Apply(Choose(view, decision), token);
+        }
+
+        if (decision == "pay")
+        {
+            Assert.Equal(2, Strain(view));
+            Assert.Equal(0, Threat(view));
+            var surge = Assert.IsType<ChoiceView>(view.Action.Choice);
+            Assert.Equal("surge", surge.Kind);
+            view = await hero.Apply(Choose(view, Assert.Single(surge.Options!, option => option.Label.Contains("校准射击")).Id), token);
+            if (view.Action.Choice is { Kind: "surge" })
+                view = await hero.Apply(Choose(view, "finish"), token);
+            var roll = Assert.Single(view.Rolls, roll => roll.Target?.Id == survivor);
+            Assert.True(roll.Applied);
+            Assert.True(roll.Measure!.Ranged);
+            Assert.Equal(["aim", "aim"], roll.Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
+            Assert.Equal(2, view.Figures.Single(figure => figure.Id == survivor).Damage);
+        }
+        else
+        {
+            Assert.Equal(0, Strain(view));
+            Assert.Equal(casualty, Assert.Single(view.Rolls).Target?.Id);
+        }
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(1, Threat(view));
+        Assert.Equal(1, view.Activation!.ActionsLeft);
+
+        int Strain(TableView table) => table.Figures.Single(figure => figure.Id == attacker).Strain;
+        static int Threat(TableView table) => table.Trackers.Single(tracker => tracker.Id == "threat").Value;
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -2961,13 +3062,13 @@ public sealed class EffectRuntimeTests
             $$"""{"type":"resource","target":"{{seat}}","resourceId":"vp-{{seat}}","delta":1}""") with { LogZh = label };
 
     private static async Task<string> Create(HttpClient http, CancellationToken token, EffectDef[] effects,
-        Func<PackageDef, PackageDef>? configure = null)
+        Func<PackageDef, PackageDef>? configure = null, string mode = "skirmish")
     {
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
         var package = demo with { Id = "effect-test", Effects = effects };
         using var result = await http.PutAsJsonAsync("/api/packages/effect-test", configure?.Invoke(package) ?? package, token);
         Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
-        return await TableSession.Create(http, token, packageId: "effect-test");
+        return await TableSession.Create(http, token, mode, packageId: "effect-test");
     }
 
     private static async Task<GroupView> Place(TableSession player, string seat, int x, int y, CancellationToken token)
