@@ -299,8 +299,8 @@ export function DicePanel({ view, pkg, units, run }: Props) {
                 <button onClick={() => setExpanded({ id: r.id, under: anchor.id })}>
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
-                  {r.tally && <b>{r.tally.hit === false ? "未命中" : `${r.tally.netDamage} 伤害`}</b>}
-                  {r.test && <b>{r.test.passed ? "通过" : "没过"}</b>}
+                  {r.tally && !settling(r) && <b>{r.tally.hit === false ? "未命中" : `${r.tally.netDamage} 伤害`}</b>}
+                  {r.test && !settling(r) && <b>{r.test.passed ? "通过" : "没过"}</b>}
                 </button>
               </li>
             ))}
@@ -376,6 +376,15 @@ function Stat({ k, n, note, warn }: { k: keyof typeof symName; n?: number; note?
       {note && <small>（{note}）</small>}
     </span>
   );
+}
+
+/**
+ * 服务器还在结算这次掷骰：检定和自动攻击的效果待选（重掷、修正、花涌动）没处理完，骰面和数字还会变。
+ * 这时照常显示骰面和汇总，只是先不写结论。检定结算完一定是 applied（旧记录也是）。
+ * 手动攻击要玩家自己点结算，结论按当前骰面算给玩家参考，照常显示。
+ */
+function settling(r: Roll) {
+  return !r.applied && (r.kind === "test" || Boolean(r.automatic));
 }
 
 /** 攻击的结论，一句话。 */
@@ -514,10 +523,12 @@ function RollCard(p: {
             {t.evade > 0 && <Stat k="evade" n={t.evade} note="抵掉涌动" />}
             {t.dodge > 0 && <Stat k="dodge" />}
           </div>
-          <div className={t.hit === false ? "verdict miss" : "verdict"}>
-            {verdictText(r)}
-            {t.hit === null && <small>距离未知，自己确认够不够得到</small>}
-          </div>
+          {!settling(r) && (
+            <div className={t.hit === false ? "verdict miss" : "verdict"}>
+              {verdictText(r)}
+              {t.hit === null && <small>距离未知，自己确认够不够得到</small>}
+            </div>
+          )}
         </Reveal>
       )}
       {/* 花涌动和结算按钮带着结果（够不够花、伤害几点），也跟汇总一起落定后淡入。 */}
@@ -546,7 +557,7 @@ function RollCard(p: {
       )}
       {r.test ? (
         <Reveal after={settled} token={anim?.token} className="roll-result">
-          <TestResult test={r.test} />
+          <TestResult test={r.test} settling={settling(r)} />
         </Reveal>
       ) : (
         !t && (
@@ -635,7 +646,7 @@ function RollHints(p: { roll: Roll; view: TableView; pkg: ContentPackage; units:
  * 属性检定的结论：骰面上每个涌动符号算 1 个成功，加上同一目标上次没过时留下的，够数就通过。
  * 没过时服务器把这次的成功留给下次对同一目标的同一项检定。
  */
-function TestResult({ test: t }: { test: RollTest }) {
+function TestResult({ test: t, settling }: { test: RollTest; settling: boolean }) {
   // 这次的有效成功 = 掷出的 + 固定的 - 扣分，最低到零；上次留下的另外加（契约第 8 节，服务器同样这么算）。
   const penalty = t.penalty ?? 0;
   const fixed = t.automaticSuccesses;
@@ -660,7 +671,9 @@ function TestResult({ test: t }: { test: RollTest }) {
           需要<b>{t.required}</b>
         </span>
       </div>
-      <div className={t.passed ? "verdict" : "verdict miss"}>{t.passed ? "检定通过" : t.retained > 0 ? `没过，${t.retained} 个成功留到下次` : "没过"}</div>
+      {!settling && (
+        <div className={t.passed ? "verdict" : "verdict miss"}>{t.passed ? "检定通过" : t.retained > 0 ? `没过，${t.retained} 个成功留到下次` : "没过"}</div>
+      )}
     </>
   );
 }
