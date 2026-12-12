@@ -422,7 +422,8 @@ function RollCard(p: {
   const { roll: r, dice, units, anim } = p;
   const [adjusting, setAdjusting] = useState(false);
   // 自动攻击（B 包）由服务器结算：骰面、重掷、涌动都已定，只展示结果，不给加骰、改值和结算按钮；要选的在状态条下的待选区。
-  const locked = !p.seated || r.applied || Boolean(r.automatic);
+  // 有待选时（检定付疲劳逐颗重掷、攻击重掷等）也锁住：只在状态条上选，免得边选边改骰。等对方选时同样锁。
+  const locked = !p.seated || r.applied || Boolean(r.automatic) || Boolean(p.view.action?.choice);
   const op = (o: Omit<Op, "type"> & { type: string }) => void p.run({ rollId: r.id, ...o });
   const attacker = p.view.figures.find((f) => f.id === r.attackerFigureId);
   // 负伤的英雄用负伤面的涌动效果。
