@@ -205,6 +205,8 @@ public sealed record AttackableDef(int Health) : ObjectAttackRules;
 
 public record ObjectAttackRules
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RetainOnDefeat { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? AttackerSeats { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -289,6 +291,8 @@ public sealed record EdgeDef(string Id, string Kind, bool Open)
     public int? Health { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Damage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Incapacitated { get; init; }
 }
 public sealed record BackgroundDef(string AssetId, double X, double Y, double W, double H, double Opacity);
 public sealed record ScenarioDef(

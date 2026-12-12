@@ -152,6 +152,10 @@ public sealed record TokenView(
     public int? Health { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Damage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Incapacitated { get; init; }
+
+    internal bool IsIncapacitated => AttackableOptions.IsIncapacitated(AttackRules, Health, Damage ?? 0);
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CarrierFigureId { get; init; }
