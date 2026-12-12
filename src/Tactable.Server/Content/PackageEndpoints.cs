@@ -104,10 +104,12 @@ internal static class PackageEndpoints
     internal static PackageDef PublicPackage(PackageDef package) => package with
     {
         Storybooks = package.Storybooks.Select(book => book with { Flow = null, Opening = null }).ToArray(),
-        Scenarios = package.Scenarios.Select(scenario => scenario.Script is null ? scenario : scenario with
+        Scenarios = package.Scenarios.Select(scenario => scenario with
         {
+            HasScript = scenario.Script is not null,
             Script = null,
-            Tokens = scenario.Tokens.Where(token => token.Audience is null or "all")
+            Tokens = scenario.Script is null ? scenario.Tokens : scenario.Tokens
+                .Where(token => token.Audience is null or "all")
                 .Select(token => token.FaceUp == false
                     ? token with { DefId = null!, Ref = null, Attackable = default }
                     : token with { Ref = null }).ToArray()

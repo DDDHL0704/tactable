@@ -150,6 +150,7 @@
 ```
 
 - 内容包本身和 `dice[]`、`conditions[]`、`units[]`、`cards[]`、`tokens[]`、`maps[]`、`scenarios[]` 可带 `nameZh`。前端有 `nameZh` 时优先显示中文名，悬停提示原名。服务器从定义生成标签和日志时也优先用去掉首尾空白的中文名，中文名为空时用原名。
+- `GET /api/packages/{id}` 的每个 `scenarios[]` 项都返回 `hasScript: boolean`，表示场景是否关联剧本定义；剧本正文仍不随该接口返回。
 - `conditions[]`、`units[]`、`units[].surges[]` 和 `cards[]` 可带 `textZh`，分别填写状态说明、单位能力说明、涌动效果说明和整张卡的中文文字。前端在放大预览里显示 `textZh`。
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。

@@ -32,6 +32,10 @@ public sealed class StoryDataTests
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = await StoryPackage(http);
+        var plainScenario = package["scenarios"]![0]!.DeepClone().AsObject();
+        plainScenario["id"] = "practice";
+        plainScenario.AsObject().Remove("script");
+        package["scenarios"]!.AsArray().Add(plainScenario);
         package["storybooks"]![0]!["sides"]!["p1"]!["emblem"] = "assets/guard.png";
         package["scenarios"]![0]!["tokens"]![0]!["attackable"] = JsonNode.Parse("""
             {"health":4,"attackerSeats":["p2"],"defense":{"block":1}}
@@ -45,6 +49,8 @@ public sealed class StoryDataTests
         Assert.False(book.ContainsKey("opening"));
         var scenario = visible["scenarios"]![0]!.AsObject();
         Assert.False(scenario.ContainsKey("script"));
+        Assert.True((bool)scenario["hasScript"]!);
+        Assert.False((bool)visible["scenarios"]![1]!["hasScript"]!);
         Assert.Equal(2, scenario["tokens"]!.AsArray().Count);
         Assert.Null(scenario["tokens"]?[0]?["ref"]);
         Assert.Null(scenario["tokens"]?[0]?["defId"]);
