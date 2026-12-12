@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
 import type { Campaign, CampaignSide, CampaignSides, CardDef, Seat } from "../api/types";
-import { cardIndex, GrantList, ledgerSide, plainSide, withLedger } from "./Preparation";
+import { cardIndex, GrantList, ledgerSide, needsHero, plainSide, withLedger } from "./Preparation";
 import { campaignSeatLabel, cleanSides, SideEditor } from "./SideEditor";
 import { RewardMath } from "./StoryParts";
 import type { CampaignHero, ResourceAmount, ResourceGrant, RewardPreview, RewardRecipient } from "./story";
@@ -17,7 +17,7 @@ function withEdits(side: CampaignSide, seat: Seat, grants: ResourceGrant[], amou
   let values = side.values;
   for (const g of grants) {
     const edited = amounts[g.id];
-    if (g.seat !== seat || g.chooseHero || edited === undefined || edited === g.amount) continue;
+    if (g.seat !== seat || g.deferred || g.chooseHero || edited === undefined || edited === g.amount) continue;
     values = values.map((v) => (v.resource === g.resource && (v.heroId ?? null) === (g.heroId ?? null) ? { ...v, value: v.value + edited - g.amount } : v));
   }
   return { ...side, values };
@@ -34,7 +34,7 @@ function withEdits(side: CampaignSide, seat: Seat, grants: ResourceGrant[], amou
  * 两人都开着结算、对方先交了（settled）：这一局已经结算完，弹窗换成存下的结果，草稿只读留着对照，不能再交。
  *
  * 启用整备的存档：余额行由服务器按奖励记账，弹窗里只读；预填带的发牌、加余额逐项列出，
- * 带 chooseHero 的要提交的人选一位英雄，选齐了才能交。
+ * 只给本次领取的个人奖励选英雄，选齐了才能交。
  */
 export function SettleModal({ campaignId, version: openedAt, preview, seatNames, settled, cards: cardDefs, perCrate, onSettle, onClose }: {
   campaignId: string;
@@ -63,12 +63,12 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   const [amounts, setAmounts] = useState<Record<string, number>>({});
   // 选英雄、显示发给哪位英雄要英雄名单，桌面上没有，读一次存档拿；只有团队奖励（比如补给箱）时用不着。
   const [heroes, setHeroes] = useState<CampaignHero[] | null>(null);
-  const needHeroes = [...cardGrants, ...resourceGrants].some((g) => g.chooseHero || g.heroId);
+  const grants = [...cardGrants, ...resourceGrants];
+  const needHeroes = grants.some((g) => needsHero(g) || (!g.deferred && g.heroId));
   useEffect(() => {
     if (needHeroes) api.campaign(campaignId).then((c) => setHeroes(c.story?.heroes ?? []), (e) => setFailure(e.message));
   }, [needHeroes, campaignId]);
-  const choosing = [...cardGrants, ...resourceGrants].filter((g) => g.chooseHero);
-  const unpicked = choosing.some((g) => !picks[g.id]);
+  const unpicked = grants.some((g) => needsHero(g) && !picks[g.id]);
 
   useEffect(() => {
     if (preview) setSides(structuredClone(preview.sides));
@@ -90,10 +90,11 @@ export function SettleModal({ campaignId, version: openedAt, preview, seatNames,
   const submit = async () => {
     if (!sides || !confirm("结算后这一局桌面就不能再操作了，确定结算？")) return;
     setBusy(true);
-    const to = (ids: string[]) => ids.filter((id) => picks[id]).map((grantId) => ({ grantId, heroId: picks[grantId] }));
-    const cardRecipients = to(cardGrants.filter((g) => g.chooseHero).map((g) => g.id));
-    const resourceRecipients = to(resourceGrants.filter((g) => g.chooseHero).map((g) => g.id));
-    const resourceAmounts = resourceGrants.filter((g) => g.editable && amounts[g.id] !== undefined && amounts[g.id] !== g.amount).map((g) => ({ grantId: g.id, amount: amounts[g.id] }));
+    // 预填更新后，已延后的奖励即使之前选过人，也不随这次结算提交。
+    const to = (items: typeof grants) => items.filter(needsHero).map((g) => ({ grantId: g.id, heroId: picks[g.id] }));
+    const cardRecipients = to(cardGrants);
+    const resourceRecipients = to(resourceGrants);
+    const resourceAmounts = resourceGrants.filter((g) => !g.deferred && g.editable && amounts[g.id] !== undefined && amounts[g.id] !== g.amount).map((g) => ({ grantId: g.id, amount: amounts[g.id] }));
     const r = await onSettle(cleanSides(sides), notes.trim() || null, version, {
       ...(cardRecipients.length ? { cardRecipients } : {}),
       ...(resourceRecipients.length ? { resourceRecipients } : {}),

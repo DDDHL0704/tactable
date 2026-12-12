@@ -463,23 +463,10 @@ function EffectChoice(props: {
 const CATEGORY_NAME: Record<ItemCategory, string> = { armor: "护甲", weapon: "武器", equipment: "装备" };
 const CATEGORIES: ItemCategory[] = ["armor", "weapon", "equipment"];
 
-/**
- * 关前整理物品（#245）：英雄方开任务前，把物品在英雄之间转交，选这一关带哪些。
- * 一名英雄一列，列头写各类“已带/上限”，超了标红；每件物品左边勾带不带，右边交给别人（奖励牌不能转交）。
- * 改装（#274）在自己那一行选装在哪件武器上：只列同一名英雄手里、类型对得上、还有空槽的武器；特性重复由服务器拦。
- * 武器转交或留下，装在上面的改装跟着拆开或留下。
- * 改动先是草稿，点保存才提交；上限以服务器为准，超了照它的原话提示。不整理也能直接开任务，用现在的持有和全部物品。
- * 父组件按已存方案给 key：方案变了（保存、清除、被买卖作废）草稿就重来。
- */
-export function LoadoutPanel(props: {
-  loadout: MissionLoadoutView;
-  owned: OwnedCard[];
-  heroes: CampaignHero[];
-  cards: CardIndex;
-  busy: boolean;
-  onSave: (plan: MissionLoadout) => Promise<boolean>;
-}) {
-  const { loadout, owned, heroes, cards, busy, onSave } = props;
+export type LoadoutDraft = { to: Record<string, string>; left: string[]; attach: Record<string, string> };
+
+// 草稿放在战役页。面板、顶部保存和开任务用同一份方案，没改过时直接跟着存档走。
+export function editLoadout(loadout: MissionLoadoutView, owned: OwnedCard[], cards: CardIndex, changes: LoadoutDraft | null) {
   const plan = loadout.plan;
   const items = loadout.items.flatMap((i) => {
     const o = owned.find((x) => x.id === i.ownedCardId);
@@ -493,13 +480,12 @@ export function LoadoutPanel(props: {
   const saved: WeaponAttachment[] =
     plan?.weaponAttachments ??
     items.flatMap((i) => (i.card.attachedToOwnedCardId ? [{ modificationOwnedCardId: i.ownedCardId, weaponOwnedCardId: i.card.attachedToOwnedCardId }] : []));
-  const initial = () => ({
-    to: Object.fromEntries((plan?.transfers ?? []).map((t) => [t.ownedCardId, t.heroId])) as Record<string, string>,
+  const draft = changes ?? {
+    to: Object.fromEntries((plan?.transfers ?? []).map((t) => [t.ownedCardId, t.heroId])),
     left: plan?.leftBehindCardIds ?? [],
     // 改装 → 武器的持有实例，"" 是不装。
-    attach: Object.fromEntries(saved.map((a) => [a.modificationOwnedCardId, a.weaponOwnedCardId])) as Record<string, string>,
-  });
-  const [draft, setDraft] = useState(initial);
+    attach: Object.fromEntries(saved.map((a) => [a.modificationOwnedCardId, a.weaponOwnedCardId])),
+  };
   const holder = (i: Item) => draft.to[i.ownedCardId] ?? i.from;
   // 改装实际装在哪：选的武器还是同一名英雄拿着才算，转交拆开了就当没装。
   const mountedOn = (i: Item) => {
@@ -516,7 +502,7 @@ export function LoadoutPanel(props: {
   // 要提交的方案：只列真换了人的转交；改装每次送完整列表。
   const next: MissionLoadout = {
     transfers: items.filter((i) => holder(i) !== i.from).map((i) => ({ ownedCardId: i.ownedCardId, heroId: holder(i) })),
-    leftBehindCardIds: draft.left.filter((id) => items.some((i) => i.ownedCardId === id)),
+    leftBehindCardIds: draft.left.filter((id) => byId.has(id)),
     weaponAttachments: mods.flatMap((m) => {
       const w = mountedOn(m);
       return w ? [{ modificationOwnedCardId: m.ownedCardId, weaponOwnedCardId: w.ownedCardId }] : [];
@@ -528,8 +514,7 @@ export function LoadoutPanel(props: {
       [...(p?.leftBehindCardIds ?? [])].sort(),
       attachments.map((a) => `${a.modificationOwnedCardId}>${a.weaponOwnedCardId}`).sort(),
     ]);
-  const dirty = key(next, next.weaponAttachments ?? []) !== key(plan, saved);
-  const mount = (id: string, weaponId: string) => setDraft((d) => ({ ...d, attach: { ...d.attach, [id]: weaponId } }));
+  const dirty = changes !== null && key(next, next.weaponAttachments ?? []) !== key(plan, saved);
   // 这件改装能装的武器：同一名英雄手里、类型一样、槽没被别的改装占满（它自己现在装着的那件也算）。
   const fits = (m: Item) =>
     items.filter((w) => {
@@ -538,8 +523,29 @@ export function LoadoutPanel(props: {
       const used = mods.filter((x) => x !== m && mountedOn(x) === w).length;
       return used < (profile.modificationSlots ?? 0);
     });
-  const give = (id: string, heroId: string) => setDraft((d) => ({ ...d, to: { ...d.to, [id]: heroId } }));
-  const toggle = (id: string) => setDraft((d) => ({ ...d, left: d.left.includes(id) ? d.left.filter((x) => x !== id) : [...d.left, id] }));
+  return { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, next: dirty ? next : null };
+}
+
+/**
+ * 关前整理物品（#245）：英雄方开任务前，把物品在英雄之间转交，选这一关带哪些。
+ * 一名英雄一列，列头写各类“已带/上限”，超了标红；每件物品左边勾带不带，右边交给别人（奖励牌不能转交）。
+ * 改装（#274）在自己那一行选装在哪件武器上：只列同一名英雄手里、类型对得上、还有空槽的武器；特性重复由服务器拦。
+ * 武器转交或留下，装在上面的改装跟着拆开或留下。
+ */
+export function LoadoutPanel(props: {
+  edit: ReturnType<typeof editLoadout>;
+  heroes: CampaignHero[];
+  cards: CardIndex;
+  busy: boolean;
+  onChange: (draft: LoadoutDraft | null) => void;
+  onSave: (plan: MissionLoadout) => void;
+}) {
+  const { edit, heroes, cards, busy, onChange, onSave } = props;
+  const { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, next } = edit;
+  const plan = loadout.plan;
+  const mount = (id: string, weaponId: string) => onChange({ ...draft, attach: { ...draft.attach, [id]: weaponId } });
+  const give = (id: string, heroId: string) => onChange({ ...draft, to: { ...draft.to, [id]: heroId } });
+  const toggle = (id: string) => onChange({ ...draft, left: draft.left.includes(id) ? draft.left.filter((x) => x !== id) : [...draft.left, id] });
   const name = (heroId: string) => {
     const h = heroes.find((x) => x.id === heroId);
     return h ? heroName(h) : heroId;
@@ -549,9 +555,9 @@ export function LoadoutPanel(props: {
     <details className="prep-panel prep-loadout" open={Boolean(plan) || undefined}>
       <summary>
         <h3>关前整理物品</h3>
-        {plan && !dirty && <small>开任务时按已存的方案</small>}
+        {plan && !next && <small>开任务时按已存的方案</small>}
       </summary>
-      <div className="ld-heroes">
+      <div className="ld-heroes" inert={busy}>
         {heroes.map((h) => {
           const mine = items.filter((i) => holder(i) === h.id);
           return (
@@ -574,9 +580,9 @@ export function LoadoutPanel(props: {
                 {mine.map((i) => {
                   const others = heroes.filter((x) => x.id !== h.id);
                   const lock = i.transferable ? undefined : "奖励牌不能转交";
-                  const profile = weaponOf(i);
-                  const slots = profile?.modificationSlots ?? 0;
-                  const mod = modOf(i);
+                  const card = cards.get(i.card.cardDefId);
+                  const slots = card?.weapon?.modificationSlots ?? 0;
+                  const mod = card?.modification;
                   const on = mod ? mountedOn(i) : undefined;
                   const options = mod ? fits(i) : [];
                   const follow = !withWeapon(i);
@@ -632,18 +638,18 @@ export function LoadoutPanel(props: {
         })}
       </div>
       <footer>
-        {dirty ? (
+        {next ? (
           <>
-            <button className="ghost" disabled={busy} onClick={() => setDraft(initial)}>
+            <button className="ghost" disabled={busy} onClick={() => onChange(null)}>
               还原
             </button>
-            <button className="primary" disabled={busy} onClick={() => void onSave(next)}>
+            <button className="primary" disabled={busy} onClick={() => onSave(next)}>
               保存方案
             </button>
           </>
         ) : (
           plan && (
-            <button className="ghost" disabled={busy} title="回到各自现在的持有，全部带上" onClick={() => void onSave({ transfers: [], leftBehindCardIds: [] })}>
+            <button className="ghost" disabled={busy} title="回到各自现在的持有，全部带上" onClick={() => onSave({ transfers: [], leftBehindCardIds: [] })}>
               清除方案
             </button>
           )
@@ -860,10 +866,9 @@ export function Holdings(props: {
   );
 }
 
-/**
- * 结算时的奖励去向：发牌和加余额逐项列出，去向已定的写给谁，带 chooseHero 的让提交结算的人点一位英雄。
- * picks 是 grantId → heroId。
- */
+// 延后的奖励还带着 chooseHero，但要到下次任务才选人。列表和提交都按这一条判断。
+export const needsHero = (g: CardGrant | ResourceGrant) => Boolean(g.chooseHero && !g.deferred);
+
 /**
  * 加余额那一行：有叫法的写在前面（“补给箱 信用点 +100”）。可改金额的项给一个数字框，填非负整数，
  * 按规则算好的数（比如领了几箱乘每箱金额）预填在里面，玩家对照实际情况改。
@@ -873,6 +878,7 @@ function resourceLabel(g: ResourceGrant, edited: number | undefined, onChange?: 
   // 补给箱：预填是领到的箱数乘每箱的信用点，写出几箱、每箱多少，对得上桌面上领了几次。
   const crates = g.id === "supply-crates" && perCrate ? Math.round(g.amount / perCrate) : null;
   const head = crates !== null ? `${g.label ?? "补给箱"} ${crates} 个，每个 ${perCrate} ${name}` : g.label ? `${g.label} ${name}` : name;
+  if (g.deferred) return `${head} +${g.amount}`;
   if (!g.editable || !onChange) return `${head} +${edited ?? g.amount}`;
   return (
     <label className="grant-amount">
@@ -936,6 +942,6 @@ export function GrantList(props: {
   const rows = [
     ...cardGrants.map((g) => ({ g, el: row(g.id, g.seat, g.count > 1 ? `${cardName(cards, g.cardDefId)} ×${g.count}` : cardName(cards, g.cardDefId), g.chooseHero, g.heroId, cardTip(cards, g.cardDefId), g.deferred) })),
     ...resourceGrants.map((g) => ({ g, el: row(g.id, g.seat, resourceLabel(g, amounts?.[g.id], readOnly || !onAmount ? undefined : (n) => onAmount(g.id, n), perCrate), g.chooseHero, g.heroId, undefined, g.deferred) })),
-  ].sort((a, b) => Number(!a.g.chooseHero) - Number(!b.g.chooseHero));
+  ].sort((a, b) => Number(needsHero(b.g)) - Number(needsHero(a.g)));
   return <ul className="settle-grants">{rows.map((r) => r.el)}</ul>;
 }

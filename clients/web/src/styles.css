@@ -277,6 +277,16 @@ select {
   font: 400 40px/1.1 var(--font-display);
   color: var(--text);
 }
+/* 战役名点进战役页：任务进行中时“继续”直接进房间，这里是回存档的路。 */
+.lobby .lobby-continue h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+.lobby .lobby-continue h2 a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
 .lobby-continue p {
   margin: 0;
   display: flex;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/rest";
-import type { CampaignSummary, ContentPackage, Mode, PackageSummary, RoomSummary, ScenarioDef, Seat } from "../api/types";
+import type { CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef, Seat } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { BookPicker, BookSetup } from "../campaign/StoryCampaign";
 import type { CampaignHero, Storybook } from "../campaign/story";
@@ -10,31 +10,48 @@ import { MapThumb } from "../table/MapThumb";
 
 const modeText: Record<Mode, string> = { skirmish: "遭遇战", campaign: "战役" };
 
+// 内容包和战役列表分开重试。没读到战役时不能当成一个存档都没有。
+function useLobbyList<T>(read: () => Promise<T[]>) {
+  const [items, setItems] = useState<T[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    read().then(
+      (list) => {
+        if (live) setItems(list);
+      },
+      (e) => {
+        if (live) setError(e.message);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [read, attempt]);
+  return { items, error, retry: () => setAttempt((n) => n + 1) };
+}
+
 export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   const [nickname, setNick] = useState(getIdentity().nickname);
-  const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
-  const [packages, setPackages] = useState<PackageSummary[]>([]);
+  const { items: rooms, error: roomError } = useLobbyList(api.rooms);
+  const packageList = useLobbyList(api.packages);
+  const campaignList = useLobbyList(api.campaigns);
+  const packages = packageList.items ?? [];
   const packageName = (id: string) => {
     const p = packages.find((x) => x.id === id);
     return p ? zhName(p) : id;
   };
-  const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [contentOpen, setContentOpen] = useState(false);
 
-  const reload = () => {
-    api.rooms().then(setRooms, (e) => setFailure(`连不上服务器：${e.message}`));
-    api.packages().then(setPackages, () => undefined);
-    api.campaigns().then(setCampaigns, () => undefined);
-  };
-  useEffect(reload, []);
-
   // 最显眼的是“继续”：正在打任务的战役优先，其次最近动过的。别的战役和房间排在下面。
-  const sorted = [...campaigns].sort((a, b) => Number(Boolean(b.activeRoomId)) - Number(Boolean(a.activeRoomId)) || b.updatedAt.localeCompare(a.updatedAt));
+  const sorted = [...(campaignList.items ?? [])].sort((a, b) => Number(Boolean(b.activeRoomId)) - Number(Boolean(a.activeRoomId)) || b.updatedAt.localeCompare(a.updatedAt));
   const hero = sorted[0];
   const others = sorted.slice(1);
-  const empty = rooms !== null && rooms.length === 0 && campaigns.length === 0;
+  const empty = rooms?.length === 0 && campaignList.items?.length === 0;
   const showNew = creating || empty;
 
   return (
@@ -57,12 +74,18 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
           </button>
         )}
       </header>
+      {roomError && <p className="error">连不上服务器：{roomError}</p>}
       {failure && <p className="error">{failure}</p>}
       {showNew && packages.length > 0 && (
         <section className="lobby-new">
           <NewCampaign packages={packages} preferred={hero?.packageId} onFailure={setFailure} />
           <CreateRoom packages={packages} onCreated={onEnter} />
         </section>
+      )}
+      {campaignList.error && (
+        <p className="error">
+          读不到战役列表：{campaignList.error} <button className="ghost" onClick={campaignList.retry}>重试</button>
+        </p>
       )}
       {hero && <Continue campaign={hero} packageName={packageName(hero.packageId)} />}
       {others.length > 0 && (
@@ -102,6 +125,11 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
         <button className="ghost" aria-expanded={contentOpen} onClick={() => setContentOpen((v) => !v)}>
           内容包
         </button>
+        {packageList.error && (
+          <p className="error">
+            读不到内容包列表：{packageList.error} <button className="ghost" onClick={packageList.retry}>重试</button>
+          </p>
+        )}
         {contentOpen && (
           <>
             <ul className="packages">
@@ -124,13 +152,16 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   );
 }
 
-/** 最近的一场战役：大字战役名、内容包和状态，一个“继续”。正在打任务就直接进房间。 */
+/** 顶部这场不在下面的列表里，点战役名总能回存档。“继续”在任务进行中仍直接进房间。 */
 function Continue({ campaign: c, packageName }: { campaign: CampaignSummary; packageName: string }) {
-  const href = c.activeRoomId ? `#/room/${encodeURIComponent(c.activeRoomId)}` : `#/campaign/${encodeURIComponent(c.id)}`;
+  const campaignHref = `#/campaign/${encodeURIComponent(c.id)}`;
+  const href = c.activeRoomId ? `#/room/${encodeURIComponent(c.activeRoomId)}` : campaignHref;
   return (
     <section className="lobby-continue">
       <div className="lc-text">
-        <h2>{c.name}</h2>
+        <h2>
+          <a href={campaignHref}>{c.name}</a>
+        </h2>
         <p>
           <span>{packageName}</span>
           {c.activeRoomId ? <span className="lc-live">任务进行中</span> : <span>{when(c.updatedAt)}</span>}
@@ -182,22 +213,42 @@ function StoryVeil(props: { pkg: ContentPackage; books: Storybook[]; initial?: S
   );
 }
 
+// 书架和遭遇战都要读整包。换包时马上撤掉旧内容，迟到的结果和报错都不再接收。
+function useLobbyPackage(initialId: string) {
+  const [packageId, setPackageId] = useState(initialId);
+  const [pkg, setPkg] = useState<ContentPackage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const select = (id: string) => {
+    setPkg(null);
+    setError(null);
+    setPackageId(id);
+  };
+  useEffect(() => {
+    let live = true;
+    api.package(packageId).then(
+      (p) => {
+        if (live) setPkg(p);
+      },
+      (e) => {
+        if (live) setError(e.message);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [packageId]);
+  return { packageId, pkg, error, select };
+}
+
 /**
  * 新战役先用默认名字建出来，进战役页再改名、填资料。内容包多于一个时先选。
  * 内容包里有故事书时先选一本（也可以不按故事书），再选自己扮演哪一方、带哪些英雄；战役名默认用书名。
  */
 function NewCampaign({ packages, preferred, onFailure }: { packages: PackageSummary[]; preferred?: string; onFailure: (text: string) => void }) {
   // 默认选最近那场战役用的内容包（多半就是要接着开新战役的那一个）。
-  const [packageId, setPackageId] = useState(() => packages.find((p) => p.id === preferred)?.id ?? packages[0].id);
+  const { packageId, pkg, error, select } = useLobbyPackage(packages.find((p) => p.id === preferred)?.id ?? packages[0].id);
   const [busy, setBusy] = useState(false);
-  const [pkg, setPkg] = useState<ContentPackage | null>(null);
   const [book, setBook] = useState<Storybook | null>(null);
-  // 列表里的内容包摘要不带故事书：选中哪个就读哪个整包，书架直接摆在这里。
-  useEffect(() => {
-    setPkg(null);
-    api.package(packageId).then(setPkg, (e) => onFailure(`读不到内容包：${e.message}`));
-    // onFailure 每次渲染都是新函数，只按内容包重读。
-  }, [packageId]);
   const create = (story?: StoryChoice) => {
     setBusy(true);
     createCampaign(packageId, story).catch((e) => {
@@ -209,7 +260,14 @@ function NewCampaign({ packages, preferred, onFailure }: { packages: PackageSumm
   return (
     <div className="new-campaign">
       {packages.length > 1 && (
-        <select value={packageId} onChange={(e) => setPackageId(e.target.value)}>
+        <select
+          value={packageId}
+          disabled={busy}
+          onChange={(e) => {
+            setBook(null);
+            select(e.target.value);
+          }}
+        >
           {packages.map((p) => (
             <option key={p.id} value={p.id} title={origName(p)}>
               {zhName(p)}
@@ -217,6 +275,7 @@ function NewCampaign({ packages, preferred, onFailure }: { packages: PackageSumm
           ))}
         </select>
       )}
+      {error && <p className="error">读不到内容包：{error}</p>}
       {books.length > 0 ? (
         <BookPicker books={books} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={() => create()} />
       ) : (
@@ -269,24 +328,21 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
   const [name, setName] = useState("");
   // 战役统一从旁边的“建战役”进书架，这里只开遭遇战。
   const mode: Mode = "skirmish";
-  const [packageId, setPackageId] = useState(packages[0].id);
-  const [pkg, setPkg] = useState<ContentPackage | null>(null);
-  const [scenarioId, setScenarioId] = useState("");
+  const { packageId, pkg, error, select } = useLobbyPackage(packages[0].id);
+  const [picked, setPicked] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
-  useEffect(() => {
-    api.package(packageId).then(setPkg, (e) => setFailure(e.message));
-  }, [packageId]);
-  // 换内容包或切模式都重选默认场景：取这个模式下排第一的。
+  // 默认场景只从当前包取。换包时清掉手选项，加载期间就没有能开局的场景。
   const list = pkg ? scenariosFor(pkg, mode) : [];
-  const first = list[0]?.id ?? "";
-  useEffect(() => setScenarioId(first), [first, mode, pkg]);
+  const scenario = picked ? list.find((s) => s.id === picked) : list[0];
+  const map = pkg?.maps.find((m) => m.id === scenario?.mapId);
 
   const create = async () => {
+    if (!scenario) return;
     setBusy(true);
     try {
-      const r = await api.createRoom({ name: name.trim() || "新对局", mode, packageId, scenarioId });
+      const r = await api.createRoom({ name: name.trim() || "新对局", mode, packageId, scenarioId: scenario.id });
       onCreated(r.roomId);
     } catch (e) {
       setFailure(e instanceof Error ? e.message : String(e));
@@ -294,14 +350,20 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
     }
   };
 
-  const scenario = pkg?.scenarios.find((s) => s.id === scenarioId);
-  const map = pkg?.maps.find((m) => m.id === scenario?.mapId);
   return (
     <section className="create">
       <div className="create-preview">{map && <MapThumb map={map} />}</div>
       <input placeholder="对局名称" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />
       {packages.length > 1 && (
-        <select value={packageId} onChange={(e) => setPackageId(e.target.value)}>
+        <select
+          value={packageId}
+          disabled={busy}
+          onChange={(e) => {
+            setPicked("");
+            setFailure(null);
+            select(e.target.value);
+          }}
+        >
           {packages.map((p) => (
             <option key={p.id} value={p.id} title={origName(p)}>
               {zhName(p)}
@@ -310,7 +372,7 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
         </select>
       )}
       {pkg && (
-        <select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)}>
+        <select value={scenario?.id ?? ""} onChange={(e) => setPicked(e.target.value)}>
           {list.map((s) => (
             <option key={s.id} value={s.id} title={origName(s)}>
               {zhName(s)}
@@ -318,8 +380,9 @@ function CreateRoom({ packages, onCreated }: { packages: PackageSummary[]; onCre
           ))}
         </select>
       )}
+      {error && <p className="error">读不到内容包：{error}</p>}
       {failure && <p className="error">{failure}</p>}
-      <button disabled={busy || !scenarioId} onClick={() => void create()}>
+      <button disabled={busy || !scenario} onClick={() => void create()}>
         开遭遇战
       </button>
     </section>
