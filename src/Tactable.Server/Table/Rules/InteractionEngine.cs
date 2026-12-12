@@ -20,6 +20,7 @@ internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, i
     public StoryCheckThreatResponse? ThreatResponse { get; init; }
     public bool OncePerActivation { get; init; }
     public int? StrainReroll { get; init; }
+    public int? StrainRerollLimit { get; init; }
 }
 
 internal sealed record InteractionOption(string TargetId, InteractionRule Rule, int Distance);

@@ -35,7 +35,7 @@ internal sealed partial class BoardActions
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId, string? Operation = null);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label);
     private sealed record InteractionReroll(InteractionSelection Selection, InteractionCandidate Candidate,
-        string RollId, string Seed, int Cost, int PriorRetained, ActivationView? Action = null);
+        string RollId, string Seed, int Cost, int PriorRetained, ActivationView? Action = null, int RerollsUsed = 0);
     private sealed record InteractionTestTrigger(string? Seat, string FigureId, string AttackId,
         InteractionSelection Selection, InteractionCandidate Candidate, int PriorRetained,
         int? AutomaticSuccesses, string? Seed, int RerollCost, ActivationView? Action = null);
@@ -287,7 +287,8 @@ internal sealed partial class BoardActions
             {
                 ThreatResponse = check.ThreatResponse,
                 OncePerActivation = check.OncePerActivation,
-                StrainReroll = check.StrainReroll
+                StrainReroll = check.StrainReroll,
+                StrainRerollLimit = check.StrainRerollLimit
             };
             if (check.ByTokenDef is { } cases)
             {
@@ -850,8 +851,10 @@ internal sealed partial class BoardActions
         {
             var reroll = new InteractionReroll(state.Selection, state.Candidate, state.AttackId, state.Seed,
                 state.RerollCost, state.PriorRetained, state.Action);
+            var diceCount = state.Candidate.Rule.Check!.StrainRerollLimit is { } limit
+                ? $"最多 {limit} 颗骰" : "任意数量的骰";
             context.Ask(state.Seat ?? context.Seat, CheckStrainRerollChoice,
-                $"是否承受 {state.RerollCost} 点疲劳并重掷任意数量的骰？",
+                $"是否承受 {state.RerollCost} 点疲劳并重掷{diceCount}？",
                 [new("skip", "不重掷"), new("pay", $"承受 {state.RerollCost} 点疲劳并重掷")],
                 CheckStrainRerollChoice, JsonSerializer.SerializeToElement(reroll, Database.Json), resumeSeat: state.Seat,
                 rollId: state.AttackId);
@@ -1006,7 +1009,12 @@ internal sealed partial class BoardActions
         };
         InteractionBatch.Log(CheckRerollDieChoice,
             $"重掷检定的第 {index + 1} 颗骰", seat);
-        AskInteractionDieReroll(state);
+        // 其他效果已重掷的骰仍不可选，但不占这次付费的次数。
+        state = state with { RerollsUsed = state.RerollsUsed + 1 };
+        if (state.Candidate.Rule.Check!.StrainRerollLimit is { } limit && state.RerollsUsed >= limit)
+            ResumeInteractionCheck(state);
+        else
+            AskInteractionDieReroll(state);
     }
 
     private InteractionCheckResult EvaluateInteractionCheck(InteractionCandidate candidate, RollDie[] dice,
