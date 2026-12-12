@@ -9,7 +9,8 @@ internal static class MissionInteractions
         : room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.Interactions ?? [];
 
     public static bool PaysOnSelection(RoomState room, BoardState board) =>
-        Rules(room, board).Any(rule => rule.MovementPointCost is not null || rule.Check?.ThreatResponse is not null);
+        Rules(room, board).Any(rule => rule.MovementPointCost is not null
+            || rule.Check?.ThreatResponse is not null || rule.Check?.StrainBonus is not null);
 
     public static bool HasMovementCosts(RoomState room, BoardState board) =>
         Rules(room, board).Any(rule => rule.MovementPointCost is not null);
