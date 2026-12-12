@@ -77,6 +77,19 @@ internal sealed partial class EffectValidation
                 args.String("groupRef");
                 args.String("regionId", optional: true);
                 break;
+            case "reserveDeploymentGroup":
+                args.String("groupRef");
+                break;
+            case "reserveDeploymentGroups":
+                Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),
+                    $"{args.Label}只能用于任务开场");
+                args.String("reservationId");
+                args.String("prompt");
+                args.Value("maxTotalCost", 0);
+                args.Check("unitDefIds", value => ArrayOf(value,
+                    id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"))
+                    && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
+                break;
             case "openDeploymentWindow":
                 args.String("regionId", optional: true);
                 args.Check("unitDefIds", value => ArrayOf(value,
