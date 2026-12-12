@@ -291,8 +291,12 @@ internal static class FigureDamage
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
             result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience,
             activationTokens, release, attack);
-        var queued = context.Enqueue(RuleTiming.FigureDefeated, $"defeat:{before.Id}:{RoomState.NewId()}",
+        var key = $"defeat:{before.Id}:{RoomState.NewId()}";
+        var queued = context.Enqueue(RuleTiming.FigureDefeated, key,
             JsonSerializer.SerializeToElement(data, Database.Json), release ? GroupAttachments.ReturnContinuation : null);
+        // 离场已清空棋子的标记。剩余标记只在本次击败响应内周转。
+        if (queued && result.Kind != FigureDefeatKind.Wounded)
+            context.DefeatedMarkers[key] = before.Markers ?? [];
         if (release && !queued)
             GroupAttachments.Return(context.Board, before.GroupId);
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),
