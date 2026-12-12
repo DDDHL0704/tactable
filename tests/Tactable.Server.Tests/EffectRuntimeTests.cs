@@ -410,11 +410,15 @@ public sealed class EffectRuntimeTests
         var room = await Create(http, token, [
             Effect("spot-movement", "unit", Unit, RuleTiming.FigureEnterSpace, """
                 {"type":"changeMarker","markerId":"spotted","delta":1,
-                 "target":{"kind":"self","objectKind":"figure","anchor":"movement.toSpace","range":1}}
+                 "target":{"kind":"self","objectKind":"figure","anchor":"movement.enteredSpaces","range":1}}
                 """) with
             {
-                Conditions = new("compare") { Ref = "movement.figure.owner", Operator = "eq",
-                    Value = JsonSerializer.SerializeToElement("p2") }
+                Conditions = new("all") { All = [
+                    new("compare") { Ref = "movement.figure.owner", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement("p2") },
+                    new("compare") { Ref = "movement.mode", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement("voluntary") }
+                ] }
             }
         ], package =>
         {
@@ -462,8 +466,20 @@ public sealed class EffectRuntimeTests
                  "destination":{"kind":"playerChoice","objectKind":"space","anchor":"source.figure","range":2}}
                 """),
             Reward("enter-space", "scenario", "supplies", "p1", "演习棋子进格")
-                with { Timing = [RuleTiming.FigureEnterSpace] }
-        ]);
+                with { Timing = [RuleTiming.FigureEnterSpace],
+                    Conditions = new("compare") { Ref = "movement.mode", Operator = "eq",
+                        Value = JsonSerializer.SerializeToElement("push") } },
+            Effect("destroy-on-entry", "scenario", "supplies", RuleTiming.FigureEnterSpace, """
+                {"type":"destroyToken","target":{"kind":"range","objectKind":"token",
+                 "anchor":"movement.enteredSpaces","range":0}}
+                """) with { Conditions = new("compare") { Ref = "movement.mode", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement("push") } }
+        ], package => package with
+        {
+            Tokens = [.. package.Tokens, new("practice-crate", "演习箱", null, null)],
+            Scenarios = package.Scenarios.Select(scenario => scenario.Id == "supplies"
+                ? scenario with { Tokens = [.. scenario.Tokens, new("practice-crate", 5, 1)] } : scenario).ToArray()
+        });
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p1", token);
         var actor = await Place(red, "p1", 3, 0, token);
@@ -493,11 +509,13 @@ public sealed class EffectRuntimeTests
         Assert.Equal(2, moved.Action.ActionsLeft);
         var initialScore = before.Trackers.Single(item => item.Id == "vp-p1").Value;
         Assert.Equal(initialScore + 2, moved.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.DoesNotContain(moved.Tokens, token => token.DefId == "practice-crate");
 
         var undone = await restored.Apply(new { type = "undo" }, token);
         var reset = Assert.Single(undone.Figures, figure => figure.Id == target);
         Assert.Equal((3, 1), (reset.X, reset.Y));
         Assert.Equal(initialScore, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Contains(undone.Tokens, token => token.DefId == "practice-crate");
     }
 
     [Theory]

@@ -50,6 +50,9 @@ internal sealed partial class EffectValidation
                     args.Target("target", scope.Target);
                     args.Check("enabled", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
                     break;
+                case "destroyToken":
+                    args.Target("target", scope.Target);
+                    break;
                 case "applyCondition":
                 case "removeCondition":
                     args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id));

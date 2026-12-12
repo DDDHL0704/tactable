@@ -1,4 +1,5 @@
 using Tactable.Server.Content;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
@@ -37,6 +38,22 @@ internal sealed partial class EffectExecution
         var changed = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount - prevented,
             out var damageSuffered, Audience);
         LogFigureResult(figure, $"结算 {amount} 点疲劳，疲劳 {figure.Strain} → {changed.Strain}，实际承受 {damageSuffered} 点伤害。");
+        state.Changed = true;
+    }
+
+    private void DestroyToken()
+    {
+        if (Target(legal: item => (item.Kind is "token" or "damageable") && Board.Tokens.Any(token => token.Id == item.Id))
+            is not { } target)
+            return;
+        var token = Board.Tokens.Single(item => item.Id == target.Id);
+        var audience = StoryVisibility.Intersect(Audience,
+            Board.Story is { } storyState && !StoryVisibility.CanSeeToken(storyState, token.Id, null) ? StoryVisibility.Only(Seat) : null);
+        if (rules.Story is { } story)
+            story.RemoveStoryToken(token, "destroyed", Seat);
+        else
+            new BoardActions(rules.Room, Board, Seat, default).RemoveBoardToken(token);
+        rules.Log("token.remove", $"摧毁标记物 {target.Label}", audience);
         state.Changed = true;
     }
 
