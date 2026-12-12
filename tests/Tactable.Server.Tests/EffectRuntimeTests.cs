@@ -1095,6 +1095,58 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ActivationCountsCanBeReadFromSourceAndIterationTargetGroups()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package);
+        var sourceFigure = NoticeFigure("source", "source-group", "p1", Unit, 1, 1);
+        var targetFigure = NoticeFigure("target", "target-group", "p1", Unit, 2, 1);
+        room.Board.Figures.AddRange([sourceFigure, targetFigure]);
+        room.Board.Groups.AddRange([
+            new("source-group", "p1", Unit, "演习来源组", false, [sourceFigure.Id])
+            { ActivationTokens = 3, ActivationsUsed = 1 },
+            new("target-group", "p1", Unit, "演习目标组", false, [targetFigure.Id])
+            { ActivationTokens = 2, ActivationsUsed = 2 }
+        ]);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("activation-counts"));
+        var effect = Effect("activation-counts", "unit", Unit, RuleTiming.ActivationStart,
+            "{\"type\":\"extraMovement\",\"target\":{\"kind\":\"self\"},\"points\":1}");
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", sourceFigure.Id);
+        var state = new EffectContinuation(source,
+            new(RuleTiming.ActivationStart, "activation", null, "p1"),
+            new(FigureId: sourceFigure.Id, Values: []));
+        state.Steps.Add(new(effect.Operations[0], targetFigure.Id));
+        var execution = new EffectExecution(rules, state);
+
+        Assert.True(execution.Matches(new("compare")
+        {
+            Ref = "source.activationTokens", Operator = "eq", Value = JsonSerializer.SerializeToElement(3)
+        }));
+        Assert.True(execution.Matches(new("compare")
+        {
+            Ref = "source.activationsUsed", Operator = "eq", Value = JsonSerializer.SerializeToElement(1)
+        }));
+        Assert.True(execution.Matches(new("compare")
+        {
+            Ref = "source.availableActivationTokens", Operator = "eq", Value = JsonSerializer.SerializeToElement(2)
+        }));
+        Assert.True(execution.Matches(new("compare")
+        {
+            Ref = "iteration.target.activationTokens", Operator = "eq", Value = JsonSerializer.SerializeToElement(2)
+        }));
+        Assert.True(execution.Matches(new("compare")
+        {
+            Ref = "iteration.target.activationsUsed", Operator = "eq", Value = JsonSerializer.SerializeToElement(2)
+        }));
+        Assert.True(execution.Matches(new("compare")
+        {
+            Ref = "iteration.target.availableActivationTokens", Operator = "eq", Value = JsonSerializer.SerializeToElement(0)
+        }));
+    }
+
+    [Fact]
     public async Task AttackEffectsRunMissionThenAttackerThenDefenderBeforeRolling()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
