@@ -451,7 +451,7 @@ internal sealed partial class BoardActions
         EnqueueAttackWindow(rules, RuleTiming.AttackRoll);
     }
 
-    private RollDie CastAttackDie(string id, string pool, byte[] seed, int draw)
+    internal RollDie CastAttackDie(string id, string pool, byte[] seed, int draw)
     {
         // 同一种子和抽取序号总是给出同一个骰面。种子只在结算后公开。
         Span<byte> counter = stackalloc byte[sizeof(int)];

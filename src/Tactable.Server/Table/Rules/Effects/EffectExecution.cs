@@ -48,6 +48,17 @@ internal static partial class EffectRuntime
         values["window.timing"] = JsonSerializer.SerializeToElement(trigger.Timing);
         if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
             values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
+        if (trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve)
+        {
+            var roll = rules.Board.Rolls.Find(item => item.Id == attackId);
+            if (roll?.Label is { } attribute)
+                values.TryAdd("test.attribute", JsonSerializer.SerializeToElement(attribute));
+            if (figure is not null)
+                values.TryAdd("test.figure", JsonSerializer.SerializeToElement(figure));
+            if (EffectExecution.IsEffectTest(trigger))
+                values.TryAdd("test.audience", JsonSerializer.SerializeToElement(roll?.TargetAudience));
+            raw = raw with { TestSeed = raw.TestSeed ?? Text(Field(data, "seed")) };
+        }
         if (trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd
             && Text(Field(data, "groupId")) is { } groupId)
         {
@@ -198,6 +209,7 @@ internal static partial class EffectRuntime
 
     internal static string? EventAudience(EffectWindow window) =>
         Text(window.Values!.GetValueOrDefault("defeat.audience"))
+        ?? Text(window.Values!.GetValueOrDefault("test.audience"))
         ?? Text(window.Values!.GetValueOrDefault("interact.audience"))
         ?? Text(window.Values!.GetValueOrDefault("mission.eventAudience"));
 
@@ -319,7 +331,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
             execute(this);
-            if (rules.IsPaused || attackStarted)
+            if (rules.IsPaused || attackStarted || testStarted)
                 return;
             CompleteStep();
         }
@@ -438,6 +450,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         {
             "attack.rerollable.attack" when state.Trigger.Timing == RuleTiming.AttackRoll => "attack",
             "attack.rerollable.defense" when state.Trigger.Timing == RuleTiming.AttackRoll => "defense",
+            "test.rerollable" when state.Trigger.Timing == RuleTiming.TestRoll => "test",
             _ => null
         };
         if (rerollPool is not null)

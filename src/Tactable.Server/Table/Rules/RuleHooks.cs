@@ -22,6 +22,8 @@ internal sealed class RuleHooks
     {
         RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
         RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
+        RegisterContinuation(EffectExecution.TestRollContinuationId, EffectExecution.ContinueTestRoll);
+        RegisterContinuation(EffectExecution.TestResolveContinuationId, EffectExecution.FinishTest);
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         BoardActions.RegisterStatusPlacement(this);
         continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);
@@ -58,6 +60,8 @@ internal sealed class RuleHooks
         var p2Attacks = (attackWindow || testWindow) && EffectRuntime.ReadWindow(context, trigger).Seat == "p2";
         var activationStart = trigger.Timing == RuleTiming.ActivationStart;
         var activationSeat = activationStart ? EffectRuntime.ReadWindow(context, trigger).Seat : null;
+        if (testWindow && EffectExecution.IsEffectTest(trigger))
+            registered = registered.Where(item => !BoardActions.IsInteractionTestHook(item.EffectId));
         return registered.Concat(EffectRuntime.Discover(context, trigger)
                 .Concat(attackWindow || testWindow ? EffectRuntime.Discover(context, trigger, offerActivated: true)
                     .Where(effect => effect.Definition.Mode == "activated"
