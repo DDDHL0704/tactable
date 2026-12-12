@@ -839,6 +839,44 @@ public sealed class InteractActionsTests
         Assert.Contains(room.Board.Story!.Events, item => item.Id == "clear");
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void CheckCanBeAttemptedOnlyOncePerTargetInstance(int successes, bool passes)
+    {
+        var room = WithMissionRules(NewRoom(surge: successes),
+            new("inspect", new("token", null) { DefId = "terminal" }, null, null,
+                new(["skill"], 2) { OncePerTarget = true }) { MovementPointCost = 1 });
+        var first = Assert.Single(room.Board.Tokens);
+        var second = first with { Id = "second-controls", X = 1 };
+        room.Board.Tokens.Add(second);
+        room.Board.Story!.Tokens.Add(second.Id, new("second", null));
+        var actor = room.Board.Figures[0];
+        BoardActions.AddGroup(room.Board, room.Package.Units[0], "p2", "同伴");
+        var companion = room.Board.Figures[1] = room.Board.Figures[1] with { X = 0, Y = 1 };
+        room.Board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        room.Board.ActionState = new() { BaseActions = 2, MovementPoints = 2 };
+        object Request(TokenView target) => new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = target.Id } };
+
+        InteractInStory(room, Request(first));
+        var test = Assert.Single(room.Board.Rolls).Test!;
+        Assert.Equal(passes, test.Passed);
+        Assert.Equal(0, test.Retained);
+
+        room = Restore(room);
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        Assert.DoesNotContain(first.Id, actions.InteractionTargetIds(actor));
+        Assert.DoesNotContain(first.Id, actions.InteractionTargetIds(companion));
+        Assert.Contains(second.Id, actions.InteractionTargetIds(actor));
+        Assert.Throws<OperationError>(() => InteractInStory(room, Request(first), seq: 2));
+        Assert.Equal(1, room.Board.ActionState!.MovementPoints);
+
+        InteractInStory(room, Request(second), seq: 3);
+        Assert.Equal(2, room.Board.Rolls.Count);
+        Assert.Equal(0, room.Board.ActionState!.MovementPoints);
+        Assert.Equal(2, room.Board.Activation!.ActionsLeft);
+    }
+
     [Fact]
     public void NearbyGuardReducesOnlyTheCurrentAttemptWithoutRetainingSuccesses()
     {
