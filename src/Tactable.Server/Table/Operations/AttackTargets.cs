@@ -16,6 +16,10 @@ internal sealed record AttackCandidate(AttackTarget Target, string Label, Attack
 
 internal sealed partial class BoardActions
 {
+    private bool MatchesWeapon(AttackWeapon weapon, string? selector) => selector == "attack.weapon"
+        ? board.Attack?.Weapon?.CardId == weapon.CardId
+        : weapon.Matches(selector);
+
     private FigureView RequireAttacker(string id)
     {
         var attacker = Find(board.Figures.Where(figure => StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)),
@@ -81,7 +85,7 @@ internal sealed partial class BoardActions
             : [];
         if (weapons.Length > 0)
         {
-            var options = weapons.Where(weapon => weapon.Matches(weaponSelector))
+            var options = weapons.Where(weapon => MatchesWeapon(weapon, weaponSelector))
                 .Select(weapon => new AttackWeaponOption(weapon.CardId, weapon.Label,
                     Targets(weapon.Profile.Attack, weapon))).ToArray();
             return (options.SelectMany(weapon => weapon.TargetIds).Distinct().ToArray(), options);

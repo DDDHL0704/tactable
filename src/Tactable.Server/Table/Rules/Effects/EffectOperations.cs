@@ -356,14 +356,18 @@ internal sealed partial class EffectExecution
         var countsAsAction = (countsAsActionValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
             && countsAsActionValue.GetBoolean();
         rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction,
-            Weapon: ArgText("weapon")));
+            Weapon: ResolveAttackWeapon(ArgText("weapon"))));
         state.Changed = true;
     }
+
+    private string? ResolveAttackWeapon(string? selector) => selector == "attack.weapon"
+        ? EffectRuntime.Text(state.Window.Values?.GetValueOrDefault("attack.weaponCardId") ?? default)
+        : selector;
 
     private void ExtraAttack()
     {
         var storeAs = ArgText("storeAs");
-        var weapon = ArgText("weapon");
+        var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var selected = Target("attacker", candidate => candidate.Figure is { IsIncapacitated: false } figure
             && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
             && new BoardActions(rules.Room, Board, figure.Owner, default).AttackOptions(figure, weaponSelector: weapon).Targets.Length > 0);

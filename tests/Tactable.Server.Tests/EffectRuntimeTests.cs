@@ -2779,6 +2779,59 @@ public sealed class EffectRuntimeTests
         static CardView Card(string id) => new(id, cardDefId, true, false);
     }
 
+    [Fact]
+    public async Task AttachedModificationCanRespondWhenItsHolderIsDefending()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        const string weaponDefId = "test-weapon";
+        const string modificationDefId = "test-modification";
+        var weaponDef = package.Cards[0] with
+        {
+            Id = weaponDefId,
+            Weapon = new CardWeaponDef(new AttackDef("melee", ["strike"]), ModificationSlots: 1)
+        };
+        var modificationDef = package.Cards[1] with
+        {
+            Id = modificationDefId,
+            Modification = new WeaponModificationDef("melee", ["guard"])
+        };
+        var effect = Effect("defender-modification", "card", modificationDefId, RuleTiming.DefenseResolve,
+            """{"type":"modifyRoll","roll":"current","field":"damage","delta":1}""") with
+        {
+            Fallback = "manual",
+            TextZh = "防守改装"
+        };
+        var room = TestRoom(package with
+        {
+            Cards = [weaponDef, modificationDef, .. package.Cards.Skip(2)],
+            Effects = [effect]
+        });
+        room.Board.Groups.Add(new("defender-group", "p2", Enemy, "演习英雄组", false, ["defender"]) { HeroId = "defender-hero" });
+        room.Board.Figures.AddRange([
+            NoticeFigure("attacker", "attacker-group", "p1", Unit, 1, 1),
+            NoticeFigure("defender", "defender-group", "p2", Enemy, 2, 1)
+        ]);
+        room.Board.Zones.Add(new("p2-hero-defender-hero", "p2", "play", "英雄牌区", "all", [
+            new CardView("weapon-instance", weaponDefId, true, false) { OwnedCardId = "weapon-owned" },
+            new CardView("modification-instance", modificationDefId, true, false)
+            {
+                OwnedCardId = "modification-owned", AttachedToOwnedCardId = "weapon-owned"
+            }
+        ]));
+
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("defender-modification"));
+        EffectRuntime.Enqueue(rules, RuleTiming.DefenseResolve, "attack", new(
+            FigureId: "attacker", AttackId: "attack", Values: EffectRuntime.Fields(
+                ("attack.attacker", "attacker"), ("attack.target", "defender"),
+                ("attack.targetKind", "figure"), ("attack.weaponCardId", "attacking-weapon"),
+                ("attack.weaponOwnedCardId", "attacking-owned"))));
+        rules.Drain();
+
+        Assert.Contains(room.Board.Effects.Notices, notice => notice.Seat == "p2" && notice.Text == "需手动处理：防守改装");
+    }
+
     private static FigureView NoticeFigure(string id, string groupId, string seat, string unit, int x, int y) =>
         new(id, groupId, seat, unit, "演习棋子", x, y, 1, 1, 0, 0, [], [], false);
 

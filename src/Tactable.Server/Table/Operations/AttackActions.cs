@@ -163,7 +163,7 @@ internal sealed partial class BoardActions
             weapons = [selected];
         }
         if (weaponSelector is not null)
-            weapons = weapons.Where(weapon => weapon.Matches(weaponSelector)).ToArray();
+            weapons = weapons.Where(weapon => MatchesWeapon(weapon, weaponSelector)).ToArray();
 
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var unarmed = profile?.Unarmed == true;
