@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
@@ -196,6 +197,82 @@ public sealed class InstanceMarkerTests
         Assert.Equal(3, undone.Groups.Single(group => group.Id == first.Id).Markers!.Sum(marker => marker.Count));
         Assert.Null(undone.Figures.Single(item => item.Id == figure.Id).Markers);
         Assert.Null(undone.Figures.Single(item => item.Id == figure.Id).X);
+    }
+
+    [Fact]
+    public async Task DefeatedFigureSharesItsRemainingMarkersAcrossResponsesAndRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+            Effect("stock", "card", "p1-card-01", RuleTiming.ActivationStart, """
+                [
+                  {"type":"changeMarker","markerId":"power.damage","delta":1,"target":{"kind":"self"}},
+                  {"type":"changeMarker","markerId":"power.block","delta":1,"target":{"kind":"self"}},
+                  {"type":"changeMarker","markerId":"charge","delta":2,"target":{"kind":"self"}}
+                ]
+                """),
+            Effect("pass-power", "card", "p1-card-01", RuleTiming.FigureDefeated, """
+                [{"type":"transferMarker","markerId":"power","amount":"all",
+                  "target":{"kind":"context","selector":"defeat.figure","relation":"self"},
+                  "destination":{"kind":"playerChoice","relation":"ally","anchor":"defeat.origin","range":3}}]
+                """) with
+            {
+                Conditions = new("markerCount") { Ref = "defeat.figure", MarkerId = "power.damage", Operator = "gte",
+                    Value = JsonSerializer.SerializeToElement(1) }
+            },
+            Effect("read-remainder", "card", "p1-card-01", RuleTiming.FigureDefeated, """
+                [
+                  {"type":"readMarker","markerId":"charge","storeAs":"remaining",
+                    "target":{"kind":"context","selector":"defeat.figure"}},
+                  {"type":"transferMarker","markerId":"charge","amount":{"ref":"remaining"},
+                    "target":{"kind":"context","selector":"defeat.figure"},"destinationCard":"source.card"}
+                ]
+                """) with
+            {
+                Conditions = new("markerCount") { Ref = "defeat.figure", MarkerId = "power.damage", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(0) }
+            });
+        await using var player = new TableSession(app);
+        await player.Join(room, "指挥员", "p1", token);
+        var group = await Place(player, "p1", 1, token);
+        var defeatedId = group.FigureIds[0];
+        var firstId = (await Place(player, "p1", 2, token)).FigureIds[0];
+        var secondId = (await Place(player, "p1", 3, token)).FigureIds[0];
+        await Place(player, "p1", 8, token);
+        await player.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        await player.Apply(new { type = "activation.end" }, token);
+        app.Services.GetRequiredService<RuleHooks>().Register(RuleTiming.RoundEnd, RuleHookScope.Mission, 0,
+            "test.lethalDamage", (rules, _) => FigureDamage.ApplyDamage(rules, defeatedId, 8));
+
+        var picking = await player.Apply(new { type = "round.end" }, token);
+        Assert.True(picking.Figures.Single(figure => figure.Id == defeatedId).Defeated);
+        Assert.Null(picking.Figures.Single(figure => figure.Id == defeatedId).Markers);
+        Assert.Equal(new[] { firstId, secondId }.Order(), picking.Action.Choice!.Options!.Select(item => item.Id).Order());
+        var selectingPower = await Resolve(player, picking, firstId, token);
+        Assert.Equal(new[] { "power.damage", "power.block" }, selectingPower.Action.Choice!.Options!.Select(item => item.Id));
+        var transferred = await Resolve(player, selectingPower, "power.damage", token);
+        Assert.Equal("power.damage", Assert.Single(transferred.Figures.Single(figure => figure.Id == firstId).Markers!).Id);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, player.PlayerId);
+        var resumed = await restored.Connect(room, "指挥员", token);
+        Assert.Equal(transferred.Action.Choice!.Id, resumed.Action.Choice!.Id);
+        var finished = await Resolve(restored, resumed, secondId, token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal("power.block", Assert.Single(finished.Figures.Single(figure => figure.Id == secondId).Markers!).Id);
+        Assert.Null(finished.Figures.Single(figure => figure.Id == defeatedId).Markers);
+        Assert.Equal(2, Assert.Single(Assert.Single(finished.Zones.Single(zone => zone.Id == "p1-play").Cards).Markers!).Count);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        var original = undone.Figures.Single(figure => figure.Id == defeatedId);
+        Assert.False(original.Defeated);
+        Assert.Equal(4, original.Markers!.Sum(marker => marker.Count));
+        Assert.All(undone.Figures.Where(figure => figure.Id != defeatedId), figure => Assert.Null(figure.Markers));
+        Assert.Null(Assert.Single(undone.Zones.Single(zone => zone.Id == "p1-play").Cards).Markers);
     }
 
     [Theory]

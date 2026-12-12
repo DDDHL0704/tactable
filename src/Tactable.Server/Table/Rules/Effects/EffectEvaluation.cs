@@ -181,7 +181,7 @@ internal sealed partial class EffectExecution
         Candidates(scope, limit: false).Any(target => target.Figure is not null
             && participants.Any(figure => figure.Id == target.Id));
 
-    private EffectTarget[] Candidates(TargetSpec spec, bool limit)
+    private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null)
     {
         string? groupId = null;
         if (spec.SameGroupAs is { } groupReference)
@@ -217,7 +217,7 @@ internal sealed partial class EffectExecution
             "self" => Single(Source.FigureId ?? state.Window.FigureId),
             "attacker" => Single(Reference("attack.attacker")),
             "target" => Single(Reference("attack.target")),
-            "context" => ContextTargets(spec.Selector, spec.ObjectKind),
+            "context" => contextTarget is null ? ContextTargets(spec.Selector, spec.ObjectKind) : [contextTarget],
             "playerChoice" when spec.Selector is not null => ContextTargets(spec.Selector, spec.ObjectKind),
             _ => spec.ObjectKind == "deploymentGroup"
                 ? DeploymentGroupTargets(spec.DeploymentState ?? "ready")

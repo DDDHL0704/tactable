@@ -42,7 +42,8 @@ internal sealed partial class EffectExecution
     }
 
     private sealed record MarkerHolder(string Id, string Label, string? Owner, string? Audience,
-        InstanceMarkerView[]? Markers, int Index, ZoneState? Zone = null, bool IsDeploymentGroup = false)
+        InstanceMarkerView[]? Markers, int Index, ZoneState? Zone = null, bool IsDeploymentGroup = false,
+        bool IsDefeatSnapshot = false)
     {
         public bool IsFigure => Zone is null && !IsDeploymentGroup;
     }
@@ -70,6 +71,19 @@ internal sealed partial class EffectExecution
         return new(entry.Card.Id, label, owner, audience, entry.Card.Markers, entry.Index, entry.Zone);
     }
 
+    private MarkerHolder? FindDefeatedMarkers(string? id)
+    {
+        if (state.Trigger.Timing != RuleTiming.FigureDefeated || id != Reference("defeat.figure")
+            || !rules.DefeatedMarkers.TryGetValue(state.Trigger.Key, out var markers))
+            return null;
+        var index = Board.Figures.FindIndex(item => item.Id == id && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat));
+        if (index < 0)
+            return null;
+        var figure = Board.Figures[index];
+        return new(figure.Id, GroupDisplay.Figure(Board, figure), Reference("defeat.figure.owner"),
+            FigureDamage.Audience(Board, figure.Id), markers, index, IsDefeatSnapshot: true);
+    }
+
     private MarkerHolder? FindMarkerGroup(string? id)
     {
         var index = Board.Groups.FindIndex(group => group.Id == id && StoryVisibility.CanSeeGroup(Board, group.Id, Seat));
@@ -81,12 +95,26 @@ internal sealed partial class EffectExecution
             IsDeploymentGroup: true);
     }
 
-    private MarkerHolder? SelectMarkerHolder(string targetKey, string cardKey, Func<MarkerHolder, bool>? legal = null)
+    private MarkerHolder? SelectMarkerHolder(string targetKey, string cardKey, Func<MarkerHolder, bool>? legal = null,
+        bool allowDefeatedSource = false)
     {
         if (ArgText(cardKey) is { } card)
         {
             var holder = FindMarkerCard(card);
             return holder is not null && (legal?.Invoke(holder) ?? true) ? holder : null;
+        }
+        if (allowDefeatedSource
+            && TargetSpecFor(targetKey) is { Kind: "context", Selector: "defeat.figure" } spec
+            && FindDefeatedMarkers(Reference("defeat.figure")) is { } defeated)
+        {
+            if (legal?.Invoke(defeated) == false)
+                return null;
+            var figure = Board.Figures[defeated.Index];
+            var origin = SpatialAnchor("defeat.origin");
+            var kind = Reference("defeat.kind") == "withdrawn" ? "hero" : "figure";
+            var source = new EffectTarget(defeated.Id, defeated.Label, kind, defeated.Owner, default,
+                UnitTags(figure.UnitDefId), figure, origin?.Cells ?? []);
+            return Candidates(spec, limit: false, contextTarget: source).Length == 1 ? defeated : null;
         }
         var target = Target(targetKey, item => Holder(item) is { } holder && (legal?.Invoke(holder) ?? true));
         return target is null ? null : Holder(target);
@@ -103,7 +131,7 @@ internal sealed partial class EffectExecution
     {
         var id = Reference(expression.Ref);
         var holder = expression.Card is { } card
-            ? FindMarkerCard(card) : FindMarkerFigure(id) ?? FindMarkerGroup(id);
+            ? FindMarkerCard(card) : FindDefeatedMarkers(id) ?? FindMarkerFigure(id) ?? FindMarkerGroup(id);
         return holder is not null && Compare(
             JsonSerializer.SerializeToElement(InstanceMarkers.Count(holder.Markers, expression.MarkerId!)),
             expression.Operator!, expression.Value!.Value);
@@ -112,7 +140,9 @@ internal sealed partial class EffectExecution
     private void StoreMarkers(MarkerHolder holder, InstanceMarkerView[] markers)
     {
         var saved = markers.Length == 0 ? null : markers;
-        if (holder.Zone is { } zone)
+        if (holder.IsDefeatSnapshot)
+            rules.DefeatedMarkers[state.Trigger.Key] = markers;
+        else if (holder.Zone is { } zone)
             zone.Cards[holder.Index] = zone.Cards[holder.Index] with { Markers = saved };
         else if (holder.IsDeploymentGroup)
             Board.Groups[holder.Index] = Board.Groups[holder.Index] with { Markers = saved };
@@ -256,7 +286,7 @@ internal sealed partial class EffectExecution
             ? InstanceMarkers.Power.Any(marker => InstanceMarkers.Count(markers, marker.Id) >= amount)
             : InstanceMarkers.Count(markers, id) >= amount;
 
-        var from = SelectMarkerHolder("target", "card", item => HasMarkers(item.Markers));
+        var from = SelectMarkerHolder("target", "card", item => HasMarkers(item.Markers), allowDefeatedSource: true);
         if (from is null)
             return;
         var to = SelectMarkerHolder("destination", "destinationCard");
@@ -290,7 +320,7 @@ internal sealed partial class EffectExecution
         {
             // 保留已选来源，每枚标记仍可另选接收者。下一步可与其他待选一起保存和续跑。
             var operation = Step.Operation;
-            if (from.Zone is null)
+            if (from.Zone is null && !from.IsDefeatSnapshot)
             {
                 var target = new TargetSpec("context")
                 {
@@ -309,7 +339,7 @@ internal sealed partial class EffectExecution
 
     private void ReadMarker()
     {
-        var holder = SelectMarkerHolder("target", "card");
+        var holder = SelectMarkerHolder("target", "card", allowDefeatedSource: true);
         if (!rules.IsPaused)
             state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(
                 InstanceMarkers.Count(holder?.Markers, ArgText("markerId")!));
