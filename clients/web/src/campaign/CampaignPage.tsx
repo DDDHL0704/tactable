@@ -3,7 +3,7 @@ import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
 import { campaignSeatLabel, cleanSides, SideEditor, sideChanges } from "./SideEditor";
-import { boughtItemsThisRound, cardIndex, discountedBuy, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody } from "./Preparation";
+import { boughtItemsThisRound, cardIndex, discountedBuy, editLoadout, Holdings, LoadoutPanel, plainSide, PrepRound, PrepSetup, withLedger, type AdjustBody, type LoadoutDraft } from "./Preparation";
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
@@ -57,6 +57,7 @@ function rebase(e: Edit, c: Campaign): { edit: Edit; clash: Clash } {
 export function CampaignPage({ campaignId, invite }: { campaignId: string; invite?: boolean }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
+  const [loadoutDraft, setLoadoutDraft] = useState<LoadoutDraft | null>(null);
   const [clash, setClash] = useState<Clash>({});
   // 读存档被挡住时是这个战役正开着的房间（可能还没有），否则是 null。
   const [waiting, setWaiting] = useState<RoomSummary[] | null>(null);
@@ -139,6 +140,18 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const book = campaign?.story ? (pkg?.storybooks?.find((b) => b.id === campaign.story!.storybookId) ?? null) : null;
   useSeatPalette(book);
 
+  const you = campaign?.story?.you ?? null;
+  const prep = campaign?.preparation ?? null;
+  const config = book?.preparation ?? null;
+  const cards = cardIndex(pkg?.cards);
+  const owned = campaign?.ownedCards ?? [];
+  const loadout = config && prep?.loadout && you === "p2" ? editLoadout(prep.loadout, owned, cards, loadoutDraft) : null;
+  const loadoutDirty = Boolean(loadout?.next);
+  // 手动改回原样或这关已经开了，就不再拿旧草稿覆盖轮询读到的方案。
+  useEffect(() => {
+    if (!loadoutDirty) setLoadoutDraft(null);
+  }, [loadoutDirty]);
+
   /** 打开入席邀请的一方：入席成功就直接收下存档，地址换回普通的战役页。 */
   const join = async () => {
     setJoining(true);
@@ -160,16 +173,11 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   if (!campaign || !edit) return <div className="campaign-page">{notice ? <p className="error">{notice.text}</p> : <p className="muted">载入中…</p>}</div>;
 
   const active = campaign.activeRoomId !== null;
-  // 故事书战役两方各是一个人，只改自己这一方；对方那一方跟着存档走。
-  const you = campaign.story?.you ?? null;
   const seatName = (seat: Seat) => (book ? sideName(book, seat) : campaignSeatLabel[seat]);
-  const dirty = edit.name !== edit.base.name || SEATS.some((seat) => sideDirty(edit, seat));
+  const profileDirty = edit.name !== edit.base.name || SEATS.some((seat) => sideDirty(edit, seat));
+  const dirty = profileDirty || loadoutDirty;
   // 整备：有配置的书才有。开局没设置完、或整备没做完时星图上不给开任务。
-  const prep = campaign.preparation ?? null;
-  const config = book?.preparation ?? null;
-  const cards = cardIndex(pkg?.cards);
   const heroes = campaign.story?.heroes ?? [];
-  const owned = campaign.ownedCards ?? [];
   const foe: Seat = you === "p1" ? "p2" : "p1";
   const deck = prep?.sideDeck ?? null;
   const hold =
@@ -223,7 +231,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     return s ? zhName(s) : id;
   };
 
-  const guard = async (f: () => Promise<void>) => {
+  const guard = async (f: () => Promise<unknown>) => {
     if (lock.current) return;
     lock.current = true;
     epoch.current++;
@@ -267,29 +275,37 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     }
     throw new Error("存档一直在变，稍后再存");
   };
-  const saved = (c: Campaign) => {
-    setCampaign(c);
-    setEdit(fresh(c));
-    setClash({});
+  // 面板单独保存方案时，资料可能还没存。沿用 adopt 保留那份草稿。
+  const saveLoadout = async (c: Campaign, plan: MissionLoadout) => {
+    const latest = await api.loadout(c.id, { ...plan, version: c.version });
+    adopt(latest);
+    setLoadoutDraft(null);
     setNotice(null);
+    return latest;
   };
-  const save = () =>
-    guard(async () => {
+  // 顶部保存和所有开任务入口共用。每步成功就收下新版本，下一步失败时只需重试没存的部分。
+  const saveChanges = async () => {
+    let latest = campaign;
+    if (profileDirty) {
       const c = await persist();
-      if (c) saved(c);
-    });
+      if (!c) return null;
+      latest = c;
+      // 紧跟着存方案时，adopt 也要以刚存好的资料为准。
+      const clean = fresh(c);
+      now.current = { campaign: c, edit: clean };
+      setCampaign(c);
+      setEdit(clean);
+      setClash({});
+      setNotice(null);
+    }
+    return loadout?.next ? saveLoadout(latest, loadout.next) : latest;
+  };
   const start = (sid: string, missionId?: string) =>
     guard(async () => {
-      // 没保存的资料先存上，任务开始时后端会记下这一刻的资料。
-      let version = campaign.version;
-      if (dirty) {
-        const c = await persist();
-        if (!c) return;
-        saved(c);
-        version = c.version;
-      }
-      const name = `${edit.name.trim() || campaign.name} · ${scenarioName(sid)}`;
-      const r = await api.createRoom({ name, mode: "campaign", packageId: campaign.packageId, scenarioId: sid, campaignId: campaign.id, missionId, version });
+      const c = await saveChanges();
+      if (!c) return;
+      const name = `${c.name} · ${scenarioName(sid)}`;
+      const r = await api.createRoom({ name, mode: "campaign", packageId: c.packageId, scenarioId: sid, campaignId: c.id, missionId, version: c.version });
       location.hash = `#/room/${encodeURIComponent(r.roomId)}`;
     });
   /**
@@ -298,10 +314,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
    */
   const choose = (optionId: string) =>
     void guard(async () => {
-      const c = campaign.story?.choice;
-      if (!c?.id) return;
+      // 只有选任务会开房。保存后待选编号也会变，不能沿用点击时的编号。
+      const latest = optionId.startsWith("mission:") ? await saveChanges() : campaign;
+      if (!latest) return;
+      const choice = latest.story?.choice;
+      if (!choice?.id || !choice.options?.some((o) => o.id === optionId)) throw new Error("选项已变，请重新选择");
       try {
-        const r = await api.storyChoice(campaign.id, campaign.version, c.id, optionId);
+        const r = await api.storyChoice(latest.id, latest.version, choice.id, optionId);
         if ("roomId" in r) {
           location.hash = `#/room/${encodeURIComponent(r.roomId)}`;
           return;
@@ -309,7 +328,11 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         adopt(r);
         setNotice(null);
       } catch (e) {
-        if (!conflictCampaign(e)) adopt(await api.campaign(campaign.id));
+        // 补读也失败时，仍显示选关失败的原因。存档等下一轮轮询再读。
+        if (e instanceof ApiError && !conflictCampaign(e)) {
+          const current = await api.campaign(campaign.id).catch(() => null);
+          if (current) adopt(current);
+        }
         throw e;
       }
     });
@@ -345,16 +368,6 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     let ok = false;
     await guard(async () => {
       adopt(await api.prepare(campaign.id, action, { ...body, version: campaign.version }));
-      setNotice(null);
-      ok = true;
-    });
-    return ok;
-  };
-  // 关前整理物品（#245）：存的是整份方案；成功后存档版本和选关待选编号都换新，收下返回的存档。
-  const saveLoadout = async (plan: MissionLoadout) => {
-    let ok = false;
-    await guard(async () => {
-      adopt(await api.loadout(campaign.id, { ...plan, version: campaign.version }));
       setNotice(null);
       ok = true;
     });
@@ -405,8 +418,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           )}
         </section>
       )}
-      {config && prep?.loadout && you === "p2" && (
-        <LoadoutPanel key={JSON.stringify(prep.loadout.plan)} loadout={prep.loadout} owned={owned} heroes={heroes} cards={cards} busy={busy} onSave={saveLoadout} />
+      {loadout && (
+        <LoadoutPanel edit={loadout} heroes={heroes} cards={cards} busy={busy} onChange={setLoadoutDraft} onSave={(plan) => void guard(() => saveLoadout(campaign, plan))} />
       )}
       {book && config && prep?.status && you && (
         <PrepRound
@@ -438,11 +451,11 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         <a className="ed-back" href="#/" title="回大厅" onClick={(e) => dirty && !confirm("还有没保存的改动，确定离开？") && e.preventDefault()}>
           ←
         </a>
-        <input className="ed-title" value={edit.name} maxLength={40} disabled={active} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+        <input className="ed-title" value={edit.name} maxLength={40} disabled={active || busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
         <span className="spacer" />
         {notice && <span className={notice.bad ? "cp-notice bad" : "cp-notice"}>{notice.text}</span>}
         {!active && (
-          <button className="primary" disabled={!dirty || busy} onClick={() => void save()}>
+          <button className="primary" disabled={!dirty || busy} onClick={() => void guard(saveChanges)}>
             {dirty ? "保存" : "已保存"}
           </button>
         )}
@@ -508,7 +521,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         </section>
       )}
 
-      <div className="cp-sides">
+      {/* 写入期间先不让继续改，免得返回的存档盖掉刚输入的内容。 */}
+      <div className="cp-sides" inert={busy}>
         {SEATS.map((seat) => {
           // 自己改着的这一方在存档里也被改了：写出改了什么，草稿照留，可以换回现在存的。
           const changed = clash[seat] && sideDirty(edit, seat) ? clash[seat] : null;

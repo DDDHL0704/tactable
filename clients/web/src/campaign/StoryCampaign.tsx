@@ -79,7 +79,12 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
   const rank = (source: string | null) => (source === null ? 2 : source === book.source?.trim() ? 0 : 1);
   groups.sort((a, b) => rank(a.source) - rank(b.source));
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-  const why = picked.length < HEROES_MIN ? `至少选 ${HEROES_MIN} 名英雄` : picked.length > HEROES_MAX ? `最多 ${HEROES_MAX} 名英雄` : null;
+  // 收回到只看英雄时，隐藏的单位也要移出阵容，免得建档时一起送出。
+  const togglePool = () => {
+    if (everyone) setPicked((cur) => cur.filter((id) => heroes.some((h) => h.id === id)));
+    setEveryone(!everyone);
+  };
+  const why = picked.length < HEROES_MIN ? `至少选 ${HEROES_MIN} 名英雄` : null;
   const create = () =>
     onCreate(
       seat,
@@ -120,7 +125,7 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
           <ul className="bs-heroes">
             {g.units.map((u) => (
               <li key={u.id}>
-                <button aria-pressed={picked.includes(u.id)} title={origName(u)} onClick={() => toggle(u.id)}>
+                <button aria-pressed={picked.includes(u.id)} disabled={picked.length >= HEROES_MAX && !picked.includes(u.id)} title={origName(u)} onClick={() => toggle(u.id)}>
                   {u.image ? <img src={assetUrl(u.image)} alt="" draggable={false} /> : <i />}
                   <span>{zhName(u)}</span>
                 </button>
@@ -130,7 +135,7 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
         </section>
       ))}
       {!classes && heroes.length > 0 && heroes.length < eligible.length && (
-        <button className="story-quiet bs-more" onClick={() => setEveryone((v) => !v)}>
+        <button className="story-quiet bs-more" onClick={togglePool}>
           {everyone ? "只看英雄" : "列出全部单位"}
         </button>
       )}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/rest";
 import type { ContentPackage, Seat, TableView } from "../api/types";
 import type { TableActions } from "../table/Table";
-import { cardIndex, GrantList } from "./Preparation";
+import { cardIndex, GrantList, needsHero } from "./Preparation";
 import { rewardLines, sideName, storyZh, type CampaignHero } from "./story";
 import { mapSwitchOf, MapSwitchPlan, type MapMoves } from "./MapSwitch";
 import { Briefing, MissionEnd, RoundBanner, StoryCommand, StoryComm, type RewardLines } from "./StoryParts";
@@ -98,28 +98,34 @@ export function StoryLayer({
 
   // 揭晓上的奖励：没结算时是预填比存档多出来的，结算后是这一局实际记下的变化。都要读一次存档。
   const preview = result?.rewardPreview ?? null;
-  const [lines, setLines] = useState<RewardLines | null>(null);
-  const [heroes, setHeroes] = useState<CampaignHero[] | null>(null);
-  // 奖励待选每选一项，同一个 seq 会再推一次桌面、预填跟着变：按预填内容重算，结局页上的奖励跟着刷新。
-  const previewKey = JSON.stringify(preview?.sides ?? null);
+  const [attempt, setAttempt] = useState(0);
+  const [rewards, setRewards] = useState<{ key: string; lines?: RewardLines; heroes?: CampaignHero[]; error?: string } | null>(null);
+  // 同一个 seq 下选奖励也会改预填。换了预填或存档版本就重读；读完之前上一份明细照旧摆着（免得每选一项闪一下），
+  // 但不能拿它确认结算（ready）。读失败才撤掉明细、写原因。
+  const rewardKey = result && view.campaignId && (preview || settled)
+    ? JSON.stringify([result.id, settled, view.campaignId, view.roomId, preview?.sides, view.campaignVersion, attempt])
+    : null;
+  const ready = rewards?.key === rewardKey && Boolean(rewards.lines);
   useEffect(() => {
-    if (!result || !view.campaignId) return;
+    if (!rewardKey || !view.campaignId) return;
     let live = true;
     api.campaign(view.campaignId).then(
       (c) => {
         if (!live) return;
-        setHeroes(c.story?.heroes ?? []);
         const task = c.tasks.find((t) => t.roomId === view.roomId && t.status === "settled");
         const [before, after] = task ? [task.before, task.after] : preview ? [c.sides, preview.sides] : [null, null];
-        if (before && after) setLines({ p1: rewardLines(before.p1, after.p1), p2: rewardLines(before.p2, after.p2) });
+        if (!before || !after) return setRewards({ key: rewardKey, error: "找不到这次任务的结算记录" });
+        const lines = { p1: rewardLines(before.p1, after.p1), p2: rewardLines(before.p2, after.p2) };
+        setRewards({ key: rewardKey, lines, heroes: c.story?.heroes ?? [] });
       },
-      () => undefined,
+      (e) => {
+        if (live) setRewards({ key: rewardKey, error: e.message });
+      },
     );
     return () => {
       live = false;
     };
-    // 结果、结算状态、预填内容或存档版本（#293：议程在桌面上扣了影响力）变了才重读。
-  }, [result?.id, settled, view.campaignId, view.roomId, previewKey, view.campaignVersion]);
+  }, [rewardKey]);
 
   // 结局页上的奖励待选（campaign.reward：发给哪位英雄、现在领还是延后）。轮到自己选给选项，否则写在等谁。
   const choice = view.action?.choice ?? null;
@@ -149,7 +155,7 @@ export function StoryLayer({
       <GrantList
         cardGrants={cardGrants}
         resourceGrants={shownResources}
-        heroes={heroes}
+        heroes={rewards?.heroes ?? null}
         cards={cardIndex(pkg.cards)}
         seatName={(s: Seat) => sideName(book, s)}
         picks={{}}
@@ -159,7 +165,7 @@ export function StoryLayer({
       />
     ) : null;
   // 还有要手选英雄的条目（手动结束的任务）：走结算弹窗；都定了才能在结局页直接确认。
-  const needsPick = [...cardGrants, ...resourceGrants].some((g) => g.chooseHero && !g.deferred);
+  const needsPick = [...cardGrants, ...resourceGrants].some(needsHero);
 
   useEffect(() => {
     if (ask?.what === "brief") setBrief(true);
@@ -180,7 +186,10 @@ export function StoryLayer({
           scenario={scenario}
           seat={seat}
           settled={settled}
-          lines={lines}
+          lines={rewards?.lines}
+          rewardReady={ready}
+          rewardError={rewards?.key === rewardKey ? rewards.error : undefined}
+          onRetryRewards={rewardKey ? () => setAttempt((n) => n + 1) : undefined}
           notes={preview?.notes}
           calculations={preview?.calculations}
           campaignHref={view.campaignId ? `#/campaign/${encodeURIComponent(view.campaignId)}` : undefined}
