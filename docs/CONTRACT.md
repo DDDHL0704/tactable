@@ -193,7 +193,7 @@ type EffectDef = {
   timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.status" | "round.end" | "mission.end" | "campaign.settle" |
-    "attack.targetCheck" | "attack.targeting" | "attack.beforeDeclare" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
+    "attack.targetCheck" | "attack.targeting" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" | "test.roll" | "test.resolve" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
     "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
@@ -241,7 +241,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 - `attack.targetCheck` 用于列出和校验自动攻击候选。来源可为攻击者自身的单位或状态，也可为附属卡牌，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个目标规则。`blockAttackTarget` 在条件成立时排除候选，也可由本次候选棋子自身提供。`attackTargetAdjacentToVisibleSpace` 仅对远程攻击增加棋子目标：攻击者可指定一个与其视线内空格相邻的敌方棋子，不要求该棋子本身在射程或视线内。两种规则都可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.targetCanSeeAttacker`、`attack.seat` 和 `attack.weaponType`。`attack.targetCanSeeAttacker` 表示目标按当前地图视线规则能否看到攻击者。棋子距离取双方占格间的最短数格距离。单位或状态来源的 `modifyAttackSight` 也可作为被动规则使用，且只填 `ignoreSourceFigure: true`，使符合条件的来源棋子不再遮挡本次攻击视线。`attack.sourceDistance` 表示来源棋子到攻击者的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循这些规则。手动掷骰由玩家判断目标。
 - `attack.targeting` 在攻击方选定目标和占格后、确认攻击前处理。单位、状态或附属卡牌可用主动效果在此时修改视线。操作以 `modifyAttackSight` 开始，后续可横置来源卡或修改本次攻击骰。攻击候选会包含该效果可能合法的目标，确认前再用所选视线复核。`ignoreFigures: true` 忽略挡线棋子，地图边缘、墙、门和阻挡边照常挡线。正整数 `originRange` 允许改从攻击棋子该距离内选定的格子检查视线，攻击距离仍按攻击棋子计算。`forActivation: true` 与 `ignoreFigures: true` 一起使用时，当前攻击及本次激活后续攻击都会忽略棋子遮挡。
-- `attack.beforeDeclare` 在确认攻击声明前。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。窗口提供 `attack.powerMarker.figure`、`attack.powerMarker.role`（`attacker` 或 `defender`）、`attack.powerMarker.id`、`attack.powerMarker.field` 和本次 `attack.powerMarker.count`。累计值用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。`attack.dicePool` 在掷攻击和防御骰前。`attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
+- `attack.beforeDeclare` 在确认攻击声明前。`attack.beforePowerMarker` 在每个参战棋子的强化选择前触发。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。两个窗口均提供 `attack.powerMarker.figure`（使用标记的参战棋子）和 `attack.powerMarker.role`（`attacker` 或 `defender`）。花费后可读 `attack.powerMarker.source`（扣除标记的棋子）、`attack.powerMarker.id`（实际扣除的标记）、`attack.powerMarker.field`（本次加值的字段）和 `attack.powerMarker.count`。累计值按扣除的标记编号计，用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。`attack.dicePool` 在掷攻击和防御骰前。`attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
 - `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`rest.figure` 指本次休息的棋子，可与 `source.figure` 比较以限定为持牌者自己休息。
@@ -304,6 +304,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
 | `modifyRoll` | `field`（攻击时为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，检定时为 `successes`）、`delta`、`roll`（`"current"`、`"attack"` 或本次掷骰 ID） |
 | `convertRoll` | `pool`（`attack` 或 `defense`）、`from`、`to`（骰面图标）、`count`（正整数或数值引用）。不能转换为相同图标。配合 `choose` 的数值选项引用，可由玩家决定转换数量。 |
+| `allowPowerMarker` | `target` 筛选可借出强化的友军棋子，`markerIds?` 限定可借用的强化类别。只在 `attack.beforePowerMarker` 生效。 |
+| `convertPowerMarker` | `markerId?` 限定原强化类别，`as` 是支付时视作的强化编号。只在 `attack.beforePowerMarker` 生效。 |
 | `modifySurgeUses` | `amount`（正整数）。在 `attack.beforeDeclare` 给本次攻击的每项涌动能力增加可购买次数。 |
 | `pierce` | `amount` ≥ 0、`roll`（同 `modifyRoll`） |
 | `reducePierce` | `amount?`（正整数或数值引用），`convertTo?: "damage"`。在 `defense.resolve` 或 `attack.resolve` 扣减本次攻击穿透。省略 `amount` 时扣完，最低扣到 0。可把实际扣减量加为伤害 |
@@ -550,7 +552,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 待选沿用 `choice.resolve`。客户端按 `action.choice.kind` 展示目标（`attack.target`）、占格（`attack.cell`）、重掷（`attack.reroll`）、花涌动（`surge`）或顺劈（`attack.cleave`）。重连会收到当前待选和保存的骰面。整批撤销会撤回掷骰、花费、伤害和状态。自动攻击的骰面结果由服务器结算。
 
-宣告完成后、准备骰池前，持有强化标记的攻击者和防守棋子依次选择。每个参战棋子可花费一枚标记，给本次攻击结果增加一项对应数值。待选 `kind` 为 `attack.powerMarker`，选项使用标记编号，`finish` 表示不花费。选择随当前攻击批次保存，可重连和整批撤销。
+宣告完成后、准备骰池前，持有强化标记的攻击者和防守棋子依次选择。每个参战棋子可花费一枚标记，给本次攻击结果增加一项对应数值。待选 `kind` 为 `attack.powerMarker`。提交服务器给出的选项编号。自身原样花费的选项编号仍为标记编号，`finish` 表示不花费。选择随当前攻击批次保存，可重连和整批撤销。
+
+`allowPowerMarker` 将符合 `target` 的在场友军加入当前参战棋子的付款候选。距离可用 `anchor: "attack.powerMarker.figure"`。省略 `markerIds` 时可借任何强化标记。主动效果的第一个操作填 `allowPowerMarker`，有符合条件且持有相应标记的友军时才询问是否发动。
+
+`convertPowerMarker` 为符合条件的强化添加一种支付方式，借来的强化也可以转换。省略 `markerId` 时适用于所有强化种类。可同时提供多种转换方式。确认后从选中的棋子扣除一枚实际标记，只将选中的图标加入本次攻击。
 
 自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
 

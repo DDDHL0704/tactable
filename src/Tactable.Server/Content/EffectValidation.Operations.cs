@@ -129,6 +129,18 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
                         $"{position}的图标转换需要 attack.roll、defense.resolve 或 attack.resolve 时点");
                     break;
+                case "allowPowerMarker":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforePowerMarker),
+                        $"{position}的强化标记授权需要 attack.beforePowerMarker 时点");
+                    args.Check("markerIds", value => ArrayOf(value, PowerMarkerId, InstanceMarkers.Power.Length), optional: true);
+                    args.Target("target", scope.Target);
+                    break;
+                case "convertPowerMarker":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforePowerMarker),
+                        $"{position}的强化标记转换需要 attack.beforePowerMarker 时点");
+                    args.Check("markerId", PowerMarkerId, optional: true);
+                    args.Check("as", value => PowerMarkerId(value) && String(value) != String(args["markerId"]));
+                    break;
                 case "modifySurgeUses":
                     args.Value("amount", 1);
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare),
@@ -427,6 +439,8 @@ internal sealed partial class EffectValidation
         else
             args.Target(target, inherited);
     }
+
+    private static bool PowerMarkerId(JsonElement value) => String(value) is { } id && InstanceMarkers.IsPower(id);
 
     private bool Die(JsonElement value) => String(value) is { } id && dice.Contains(id);
 

@@ -85,6 +85,8 @@ internal sealed partial class EffectExecution
         ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
         ["convertRoll"] = effect => effect.AttackOutput(),
+        ["allowPowerMarker"] = effect => effect.PowerMarkerPermission(),
+        ["convertPowerMarker"] = effect => effect.PowerMarkerPermission(),
         ["modifySurgeUses"] = effect => effect.AttackOutput(),
         ["pierce"] = effect => effect.AttackOutput(),
         ["reducePierce"] = effect => effect.AttackOutput(),

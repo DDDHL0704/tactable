@@ -55,6 +55,7 @@ internal sealed partial class BoardActions
 
     private const string WeaponChoice = "attack.weapon";
     private const string PrepareAttackAfterDefeat = "attack.pipeline.prepareAfterDefeat";
+    private const string OfferPowerMarkerContinuation = "attack.pipeline.offerPowerMarker";
     private const string PowerMarkerContinuation = "attack.pipeline.afterPowerMarker";
     private const string RollAttackAfterDefeat = "attack.pipeline.rollAfterDefeat";
     internal const string RevalidateAttackContinuation = "attack.pipeline.revalidateAfterInterrupt";
@@ -76,6 +77,8 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareDeclaredAttack(rules));
         hooks.RegisterContinuation(PrepareAttackAfterDefeat,
             (rules, trigger) => ResumeAttack(rules, trigger)?.PrepareDeclaredAttack(rules));
+        hooks.RegisterContinuation(OfferPowerMarkerContinuation,
+            (rules, trigger) => ResumeAttack(rules, trigger)?.ShowAttackPowerMarker(rules, trigger));
         hooks.RegisterContinuation(PowerMarkerContinuation,
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterPowerMarker(rules, trigger));
         hooks.RegisterContinuation(RollAttackAfterDefeat,
@@ -121,7 +124,7 @@ internal sealed partial class BoardActions
         hooks.RegisterChoice(EffectRerollChoice, (rules, option, data) => ResumeAttack(rules).ResolveEffectReroll(rules,
             option, data!.Value.Deserialize<EffectReroll>(Database.Json)!));
         hooks.RegisterChoice(AttackPowerChoice, (rules, option, data) =>
-            ResumeAttack(rules).ResolveAttackPowerMarker(rules, option, data!.Value.GetBoolean()));
+            ResumeAttack(rules).ResolveAttackPowerMarker(rules, option, data!.Value));
         hooks.RegisterChoice(AttackObjectDefenseChoice, (rules, option, data) =>
             ResumeAttack(rules).ResolveObjectDefense(rules, option, data!.Value.Deserialize<ObjectDefenseThreatResponse>(Database.Json)!));
         hooks.RegisterChoice(SurgeChoice, (rules, option, _) => ResumeAttack(rules).ResolveSurge(rules, option));
@@ -290,7 +293,7 @@ internal sealed partial class BoardActions
             OfferObjectDefense(rules);
     }
 
-    private bool FinishIfParticipantLeft(RuleBatchContext rules, string continuation)
+    private bool FinishIfParticipantLeft(RuleBatchContext rules, string continuation, EffectWindow? window = null)
     {
         var state = CurrentAttack;
         var target = state.Position!.Target;
@@ -300,7 +303,7 @@ internal sealed partial class BoardActions
             || target.Kind == "figure" && rules.ShouldWaitForDefeat(target.Id))
         {
             rules.EnqueueContinuation(continuation, JsonSerializer.SerializeToElement(
-                new EffectWindow(AttackId: state.Id), Database.Json));
+                window ?? new EffectWindow(AttackId: state.Id), Database.Json));
             return true;
         }
 

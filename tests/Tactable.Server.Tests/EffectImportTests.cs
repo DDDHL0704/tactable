@@ -91,6 +91,10 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"forEachTarget","limit":257,"operations":[{"type":"damage","amount":1}]}""" },
         { "attack.dicePool", """{"type":"removeDie","pool":"defense","count":1,"choose":"required"}""",
             """{"type":"removeDie","pool":"test","count":1,"choose":"required"}""" },
+        { "attack.beforePowerMarker", """{"type":"allowPowerMarker","markerIds":["power.block","power.evade"],"target":{"kind":"ally"}}""",
+            """{"type":"allowPowerMarker","markerIds":["charge"],"target":{"kind":"ally"}}""" },
+        { "attack.beforePowerMarker", """{"type":"convertPowerMarker","markerId":"power.surge","as":"power.damage"}""",
+            """{"type":"convertPowerMarker","markerId":"power.surge","as":"power.surge"}""" },
         { "attack.powerMarker", """{"type":"removeDie","pool":"defense","count":1,"choose":"required"}""",
             """{"type":"removeDie","pool":"attack","count":1,"choose":"required"}""" },
         { "attack.roll", """{"type":"convertRoll","pool":"attack","from":"damage","to":"surge","count":1}""",
@@ -178,6 +182,12 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             valid["operations"] = new JsonArray(JsonNode.Parse(legal));
             valid["timing"] = new JsonArray("attack.roll");
             Assert.Contains("需要 attack.dicePool 时点", await Error(http, package));
+        }
+        if (timing == "attack.beforePowerMarker")
+        {
+            valid["operations"] = new JsonArray(JsonNode.Parse(legal));
+            valid["timing"] = new JsonArray("attack.powerMarker");
+            Assert.Contains("需要 attack.beforePowerMarker 时点", await Error(http, package));
         }
         if (timing == "attack.damage")
         {
