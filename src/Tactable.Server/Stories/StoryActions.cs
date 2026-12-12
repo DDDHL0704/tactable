@@ -135,6 +135,8 @@ internal sealed partial class StoryEngine
         state.Groups[definition.Ref] = group.Id;
         if (definition.Reserve)
             state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+        if (definition.NoReinforce)
+            state.NoReinforceGroups.Add(group.Id);
         if (definition.NoRedeploy)
             state.NoRedeployGroups.Add(group.Id);
         if (definition.Stats is { } stats)

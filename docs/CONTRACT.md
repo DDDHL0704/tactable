@@ -946,7 +946,7 @@ type StoryRoute = {
 - `script.setup` 写 `{groups, openGroupCount?, round?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - `stats` 支持 `health`（覆盖基础生命）、`healthBonus` 和 `speedBonus`（增减量）。每项可写整数或 `{trackerId, multiplier}`。只影响这个部署组的实例。计数变化立即刷新棋子生命和击败阈值，累计伤害保留。移动行动发点时按当前速度计算。
 - `stats.interactionDamageOnly: true` 只允许棋子承受 `check.damagePerSuccess` 的伤害。攻击、效果、剧本伤害调整和溢出疲劳造成的伤害均为 0。`stats.noDamageRecovery: true` 保留已受伤害，仍可正常恢复疲劳。两项分别按部署组实例生效。玩家用于裁定的 `figure.adjust` 和手动击败入口仍可修正桌面。
-- `noRedeploy: true` 使该剧本部署组全灭后不能重新部署。常规状态阶段和剧本部署窗口都会移除该组的部署候选。组内还有棋子在场时，照常判断能否增援。同定义的其他组各自按配置判断。省略时沿用普通部署规则。
+- `noReinforce: true` 禁止该剧本部署组增援。`noRedeploy: true` 禁止该组全灭后重新部署。两项可以独立配置。同定义的其他组各自按配置判断。省略时沿用普通部署规则。
 - `script.carrierStats` 以任务标记物的 `ref` 为键，每项可填整数 `speedBonus`、`blockBonus`。修正只在棋子持有该标记物时生效。多个标记物的修正相加，格挡修正计入自动攻击的防御掷骰。
 - 初始布置在第一个房间快照提交前完成。正文指定选兵、随机藏标记、付费部署、特殊初始位置时，可在 `instructions` 给指挥官方操作提示。若全组放不下，留下待处理说明及所在区域，由指挥官方摆放。已有场景的地图、门和标记物仍可作为默认布置。
 

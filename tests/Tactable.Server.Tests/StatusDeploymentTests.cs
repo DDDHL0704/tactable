@@ -373,6 +373,44 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task StoryGroupCanBeExcludedFromReinforcement()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 2;
+        package["units"]![0]!["reinforceCost"] = 2;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"east-guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[4,1],[5,1]],"noReinforce":true},
+             {"ref":"west-guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[6,1],[7,1]]}]
+            """);
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        var east = Assert.Single(initial.Figures, item => item.Owner == "p1" && item.X == 4);
+        var west = Assert.Single(initial.Figures, item => item.Owner == "p1" && item.X == 6);
+        var eastSurvivor = Assert.Single(initial.Figures, item => item.GroupId == east.GroupId && item.Id != east.Id);
+        await commander.Apply(new { type = "figure.defeat", figureId = east.Id }, token);
+        await commander.Apply(new { type = "figure.defeat", figureId = west.Id }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+        var status = await commander.Apply(new { type = "round.end" }, token);
+
+        Assert.Equal(west.GroupId, Assert.Single(status.StatusDeployment!.ReinforceableGroupIds));
+        Assert.False((await commander.Do(new { type = "status.reinforce", groupId = east.GroupId }, token)).Ok);
+        var defeated = await commander.Apply(new { type = "figure.defeat", figureId = eastSurvivor.Id }, token);
+        Assert.Contains(east.GroupId, defeated.StatusDeployment!.DeployableGroupIds);
+    }
+
+    [Fact]
     public async Task TaskCostModifierAppliesToLaterDeploymentOfOnlyTheDefeatedGroup()
     {
         await using var app = new TactableApp();
