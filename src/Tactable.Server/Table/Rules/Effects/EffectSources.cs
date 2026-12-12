@@ -9,6 +9,7 @@ internal sealed record ActiveEffect(string Id, RuleHookScope Scope, int Order, E
 {
     internal string? AbilityName => Named(Definition.NameZh) ?? Named(Definition.Name)
         ?? Heading(Definition.TextZh) ?? Heading(Definition.Text);
+    internal string PromptLabel => Named(Definition.Hint?.TextZh) ?? Named(Definition.Hint?.Text) ?? AbilityName ?? Label;
 
     private static string? Named(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim();
 
@@ -57,8 +58,6 @@ internal static partial class EffectRuntime
         var targetKind = Text(values.GetValueOrDefault("attack.targetKind"));
         var participants = attackWindow ? board.Figures.Where(figure => figure.Id == attackerId
             || (targetKind is null or "figure" && figure.Id == targetId)).ToArray() : [];
-        if (testWindow && window.FigureId is { } testFigureId)
-            participants = board.Figures.Where(figure => figure.Id == testFigureId).ToArray();
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
                 zone.Kind == "hand"))
             .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
@@ -88,6 +87,10 @@ internal static partial class EffectRuntime
                 if (selectingSight && (source.Seat != window.Seat
                     || source.FigureId is { } holder && holder != attackerId))
                     continue;
+                // 检定归掷骰的棋子。同组的其他棋子及其牌不会重复响应。
+                if (testWindow && source.Scope != RuleHookScope.Mission && !(source.FigureId is { } tester
+                    ? tester == window.FigureId : source.Seat == window.Seat))
+                    continue;
                 if (attackWindow && effect.Source.AttackScope is { } attackScope)
                 {
                     if (!new EffectExecution(rules, new(source, trigger, window))
@@ -107,7 +110,7 @@ internal static partial class EffectRuntime
                         || window.FigureId is not null && source.FigureId is not null && source.FigureId != window.FigureId)
                         continue;
                 }
-                else if (effect.Mode == "activated" && (attackWindow || testWindow) && offerActivated
+                else if (effect.Mode == "activated" && attackWindow && offerActivated
                     && !(source.FigureId is { } figureId
                         ? participants.Any(figure => figure.Id == figureId)
                         : participants.Any(figure => figure.Owner == source.Seat)))
@@ -193,24 +196,26 @@ internal static partial class EffectRuntime
                             }
                             if (zone.Kind == "hand" && (trigger.Timing != RuleTiming.CardDraw || card.Id != window.CardId))
                                 continue;
+                            var checkCard = manual || selectingSight || checkingTarget || onDeclaration || effect.Cost?.Type == "surge";
+                            // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
+                            const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
-                            if (manual || selectingSight || checkingTarget || onDeclaration || effect.Cost?.Type == "surge")
+                            if ((testWindow || checkCard) && zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
+                                heroId ??= zone.Id[heroZonePrefix.Length..];
+                            if (checkCard)
                             {
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
                                     || !checkingTarget && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
                                     continue;
 
-                                // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
-                                const string heroZonePrefix = "p2-hero-";
-                                if (zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
-                                    heroId ??= zone.Id[heroZonePrefix.Length..];
                                 if (heroId is not null && zone.Id != heroZonePrefix + heroId)
                                     continue;
                             }
                             var hero = heroId is null ? null : board.Groups.Find(group =>
                                 (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId);
                             var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && InPlay(item));
-                            if (figure is null && (hero is not null || (manual || selectingSight || checkingTarget || onDeclaration) && heroId is not null))
+                            if (figure is null && (hero is not null
+                                || (testWindow || manual || selectingSight || checkingTarget || onDeclaration) && heroId is not null))
                                 continue;
                             if (def?.Weapon is not null && attackWindow && card.Id != weaponCardId
                                 || def?.Modification is not null && (!attackWindow || figure is null

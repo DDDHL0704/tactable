@@ -394,29 +394,63 @@ public sealed class InteractActionsTests
         Assert.Equal((1, 1, false), (check.Total, check.Retained, check.Passed));
     }
 
-    [Fact]
-    public void TestWindowsRerollDiceAndModifySuccesses()
+    [Theory]
+    [InlineData(2, 4, 0, true)]
+    [InlineData(-1, 1, 1, false)]
+    [InlineData(-4, 0, 0, false)]
+    public void TestWindowsRerollAndUseOnlyTheTestersSuccessModifier(int delta, int total, int retained, bool passed)
     {
-        var room = WithMissionRules(NewRoom(surge: 0),
-            new("inspect", new("token", "controls"), null, null, new(["skill"], 1)));
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 4)));
+        var tester = room.Board.Figures[0];
+        room.Board.Figures.Add(tester with { Id = "其他棋子", X = 1 });
+        var request = new { figureId = tester.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id } };
+        Apply(room, "interact", request);
+        Assert.Equal(1, Assert.Single(room.Board.Rolls).Test!.Retained);
+
         var reroll = new EffectDef("test-roll-effect", 1,
             new("unit", room.Package.Units[0].Id), "passive", [RuleTiming.TestRoll],
             [JsonSerializer.Deserialize<EffectOp>("""{"type":"rerollDie","pool":"test","count":1}""", Database.Json)!]);
         var modify = new EffectDef("test-resolve-effect", 1,
             new("unit", room.Package.Units[0].Id), "passive", [RuleTiming.TestResolve],
-            [JsonSerializer.Deserialize<EffectOp>("""{"type":"modifyRoll","roll":"current","field":"successes","delta":1}""", Database.Json)!]);
+            [JsonSerializer.Deserialize<EffectOp>($$"""{"type":"modifyRoll","roll":"current","field":"successes","delta":{{delta}}}""", Database.Json)!]);
         room = room with { Package = room.Package with { Effects = [reroll, modify] } };
 
-        InteractInStory(room, new
+        var context = Apply(room, "interact", request);
+
+        var roll = Restore(room).Board.Rolls[^1];
+        Assert.True(Assert.Single(roll.Dice).Rerolled);
+        var result = Assert.IsType<InteractionTestView>(roll.Test);
+        Assert.Equal((1, 1, delta, total, retained, passed),
+            (result.Rolled, result.PriorRetained, result.SuccessModifier, result.Total, result.Retained, result.Passed));
+        var log = Assert.Single(context.Logs, entry => entry.Text.Contains("成功数"));
+        Assert.Contains("本次检定的成功数", log.Text);
+        Assert.Equal(retained, room.Board.Interaction.RetainedSuccesses.GetValueOrDefault(room.Board.Tokens[0].Id)
+            ?.Values.Sum() ?? 0);
+    }
+
+    [Fact]
+    public void TestResponseWithoutHintUsesTheEffectName()
+    {
+        var room = WithMissionRules(NewRoom(surge: 0),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 1)));
+        var response = new EffectDef("test-response", 1, new("unit", room.Package.Units[0].Id), "activated", [RuleTiming.TestResolve],
+            [JsonSerializer.Deserialize<EffectOp>("""{"type":"modifyRoll","roll":"current","field":"successes","delta":1}""", Database.Json)!])
+            { NameZh = "集中注意" };
+        room = room with { Package = room.Package with { Effects = [response] } };
+        var batch = new RuleBatch("检定批次");
+        Apply(room, "interact", new
         {
             figureId = room.Board.Figures[0].Id,
             target = new { kind = "token", id = room.Board.Tokens[0].Id }
-        });
+        }, batch);
 
-        var roll = Assert.Single(room.Board.Rolls);
-        Assert.True(roll.Dice[0].Rerolled);
-        Assert.Equal(1, roll.Test!.Total);
-        Assert.True(roll.Test.Passed);
+        Assert.Equal("集中注意", batch.Choice!.Prompt);
+        batch = Restore(batch);
+        var resumed = Context(room, batch);
+        resumed.Resolve("activate");
+        resumed.Drain();
+        Assert.True(Assert.Single(room.Board.Rolls).Test!.Passed);
     }
 
     [Fact]

@@ -283,13 +283,16 @@ internal sealed partial class EffectExecution
         RecordOutput(operation.Type, arguments);
         if (operation.Type == "modifyRoll")
         {
+            var isTest = state.Trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve;
             var field = ArgText("field") switch
             {
                 "damage" => "伤害", "accuracy" => "精度", "block" => "格挡",
+                "surge" when isTest => "成功数",
                 "surge" => "涌动", "evade" => "闪避", "dodge" => "闪避成功", "successes" => "成功数",
                 _ => "掷骰结果"
             };
-            state.Details.Add($"本次攻击的{field}{SignedDelta(arguments["delta"].GetInt32())}。");
+            var action = isTest ? "检定" : "攻击";
+            state.Details.Add($"本次{action}的{field}{SignedDelta(arguments["delta"].GetInt32())}。");
         }
         if (operation.Type == "pierce")
             state.Details.Add($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
