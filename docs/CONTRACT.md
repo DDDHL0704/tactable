@@ -373,7 +373,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifyThreatLevel` | 有符号 `delta`、`duration: {type}`（`round` 本轮或 `task` 本任务）。临时修正战役威胁等级，并影响状态阶段的威胁增长和其他威胁等级引用 |
 | `ignoreMovementCost` | `cost`（`difficultTerrain` 或 `hostileFigure`）、`target`、`duration: {type}`。在有效期内，目标棋子忽略进入困难地形的额外移动点，或忽略进入敌方占格的额外移动点 |
 | `grantMobile` | `target`（棋子）或 `groupRef`（部署组实例引用，涵盖增援棋子），以及 `duration: {type}`。有效期支持 `attack`、`activation`、`round`、`task`，附属牌在 `group.attached` 可填 `attachment`。机动忽略困难地形和敌方占格的额外移动点，可穿过阻挡边和不可通行边，也可进入及停在 `#` 和 `x`。墙、关闭的门、地图外和其他棋子的落点限制照常生效。阻挡地形中的机动棋子可作为视线和数格端点 |
-| `setActivationLimits`、`incapacitate` | `target`、`actions?`（1 或 2）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象）、`allowedEffects?`（可花行动的效果定义 ID 数组） |
+| `setActivationLimits`、`incapacitate` | `target`、`actions?`（`setActivationLimits` 可填 1 至 3，`incapacitate` 可填 1）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象）、`allowedEffects?`（可花行动的效果定义 ID 数组） |
 | `allowMultipleAttacks` | `target`（本次激活中的棋子） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
