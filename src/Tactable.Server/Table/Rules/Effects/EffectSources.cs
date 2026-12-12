@@ -50,7 +50,7 @@ internal static partial class EffectRuntime
         var checkingTarget = trigger.Timing == RuleTiming.AttackTargetCheck;
         var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || trigger.Timing == RuleTiming.DefenseResolve;
-        var testWindow = trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve;
+        var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var values = window.Values!;
         var attackerId = Text(values.GetValueOrDefault("attack.attacker"));
         var weaponCardId = Text(values.GetValueOrDefault("attack.weaponCardId"));

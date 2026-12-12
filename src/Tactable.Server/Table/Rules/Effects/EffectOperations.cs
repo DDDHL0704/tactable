@@ -313,7 +313,7 @@ internal sealed partial class EffectExecution
         RecordOutput(operation.Type, arguments);
         if (operation.Type == "modifyRoll")
         {
-            var isTest = state.Trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve;
+            var isTest = state.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
             var field = RollFieldLabel(ArgText("field"), isTest);
             var action = isTest ? "检定" : "攻击";
             state.Details.Add($"本次{action}的{field}{SignedDelta(arguments["delta"].GetInt32())}。");

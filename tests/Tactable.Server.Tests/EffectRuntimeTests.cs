@@ -135,10 +135,13 @@ public sealed class EffectRuntimeTests
               "onFailure": [{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"successes","multiplier":2}}]
             }
             """);
+        var extraDie = Effect("extra-test-die", "unit", Unit, RuleTiming.TestBeforeRoll,
+            """{"type":"addDie","pool":"test","die":"training-bonus","count":1}""");
         var room = TestRoom(package with
         {
-            Effects = [effect],
-            Dice = [.. package.Dice, new("training", "检定骰", "#555555", "attack", [new(0, successes, 0, 0, 0, 0, null)])],
+            Effects = [effect, extraDie],
+            Dice = [.. package.Dice, new("training", "检定骰", "#555555", "attack", [new(0, successes, 0, 0, 0, 0, null)]),
+                new("training-bonus", "追加检定骰", "#777777", "attack", [new(0, 0, 0, 0, 0, 0, null)])],
             Units = package.Units.Select(unit => unit.Id == Unit ? unit with
             {
                 Attributes = usesDice ? new() { ["strength"] = ["training"] } : null,
@@ -158,6 +161,7 @@ public sealed class EffectRuntimeTests
         Assert.True(roll.Applied);
         Assert.Equal(successes, roll.Test!.Total);
         Assert.Equal(usesDice ? null : successes, roll.Test.AutomaticSuccesses);
+        Assert.Equal(usesDice ? 2 : 1, roll.Dice.Length);
     }
 
     [Fact]
