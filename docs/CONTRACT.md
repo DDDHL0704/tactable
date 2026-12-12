@@ -324,7 +324,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围） |
-| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、正整数 `limit` |
+| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认，或 `group`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；不同组独立计数。 |
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区可用 `source.cardZone` 指来源牌当前所在区。按牌区待选时可填 `deck?`、`cost?`（费用精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`）。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
 | `draw` | `deck`、`count` ≥ 1、`visibility`、`destination?`（指定牌区，常用于直接发给英雄） |

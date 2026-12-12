@@ -195,13 +195,27 @@ internal sealed partial class EffectExecution
         var scope = ArgText("scope")!;
         var period = Period(scope);
         var key = ArgText("key")!;
+        string? groupId = null;
+        var effectId = Source.Id;
+        if (ArgText("per") == "group")
+        {
+            groupId = Source.FigureId is { } figureId
+                ? Board.Figures.Find(figure => figure.Id == figureId)?.GroupId
+                : null;
+            if (groupId is null)
+                throw new OperationError("按部署组限制的效果需要棋子来源");
+
+            // 组内不同棋子的效果实例 ID 不同，组范围改用稳定的效果定义 ID。
+            effectId = Definition.Id;
+        }
         var marks = Board.Effects.Marks;
-        if (marks.Count(item => item.EffectId == Source.Id && item.Key == key && item.Scope == scope && item.Period == period) >= Number("limit", 1))
+        if (marks.Count(item => item.EffectId == effectId && item.Key == key && item.Scope == scope
+            && item.Period == period && item.GroupId == groupId) >= Number("limit", 1))
         {
             state.Steps.RemoveRange(1, state.Steps.Count - 1);
             return;
         }
-        marks.Add(new(Source.Id, key, scope, period));
+        marks.Add(new(effectId, key, scope, period, groupId));
         state.Changed = true;
     }
 

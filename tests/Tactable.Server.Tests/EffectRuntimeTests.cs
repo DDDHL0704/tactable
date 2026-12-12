@@ -44,6 +44,56 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task MarkOnceCanBeSharedByGroupAndExpiresAtRoundEnd()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("group-round-limit", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"sequence","operations":[
+              {"type":"markOnce","key":"special","scope":"round","per":"group","limit":1},
+              {"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}
+            ]}
+            """);
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Figures.AddRange([
+            NoticeFigure("first", "group-a", "p1", Unit, 1, 1),
+            NoticeFigure("second", "group-a", "p1", Unit, 2, 1),
+            NoticeFigure("other-group", "group-b", "p1", Unit, 3, 1)
+        ]);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("group-round-limit"));
+
+        void RunFrom(string figureId)
+        {
+            var source = new ActiveEffect($"instance:{figureId}", RuleHookScope.P1, 0, effect,
+                "演习能力", "p1", figureId);
+            var state = new EffectContinuation(source,
+                new(RuleTiming.ActivationStart, $"activation:{figureId}:{room.Board.Round}", null, "p1"),
+                new("p1", FigureId: figureId, Values: []));
+            state.Steps.Add(new(effect.Operations[0], null));
+            new EffectExecution(rules, state).Continue();
+        }
+
+        RunFrom("first");
+        RunFrom("second");
+
+        Assert.Equal(1, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+
+        RunFrom("other-group");
+
+        Assert.Equal(2, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(2, room.Board.Effects.Marks.Count);
+
+        room.Board.Round++;
+        EffectRuntime.Expire(room, room.Board);
+        Assert.Empty(room.Board.Effects.Marks);
+        RunFrom("second");
+
+        Assert.Equal(3, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Single(room.Board.Effects.Marks);
+    }
+
+    [Fact]
     public async Task TemporaryThreatLevelModifierAffectsStatusGrowthAndExpires()
     {
         await using var app = new TactableApp();
