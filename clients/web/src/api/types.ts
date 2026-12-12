@@ -301,11 +301,23 @@ export type AttackTarget = { kind: "figure" | "token" | "door"; id: string };
 export type RollDie = { dieId: string; pool: "attack" | "defense" | "free" | "test"; face: number; rerolled: boolean; rerollCount?: 0 | 1 };
 /**
  * 属性检定（互动时按剧本要求掷属性骰）：每个涌动符号算 1 个成功。required 要几个，rolled 这次掷出几个（扣分前），
- * penalty 这次被扣掉几个（发起棋子附近有剧本指定的棋子，#201），total 扣分后再加上同一目标上次留下的，
+ * penalty 这次被扣掉几个（发起棋子附近有剧本指定的棋子，#201），total 扣分后再加上同一目标上次留下的和效果修正，
  * retained 没过时留给下次的，passed 过没过。automaticSuccesses 是固定检定（#213，没有这项属性的骰子，不掷骰）的固定成功数，
  * 有这个字段时骰子为空、rolled 为 0，包括固定 0 个。
+ * priorRetained 是这次计入的上次累计，successModifier 是效果修正成功数的净值（可正可负，#378）；旧记录没有这两项，以保存的 total 为准。
  */
-export type RollTest = { ruleId: string; required: number; rolled: number; penalty?: number; automaticSuccesses?: 0 | 1; total: number; retained: number; passed: boolean };
+export type RollTest = {
+  ruleId: string;
+  required: number;
+  rolled: number;
+  penalty?: number;
+  automaticSuccesses?: 0 | 1;
+  priorRetained?: number;
+  successModifier?: number;
+  total: number;
+  retained: number;
+  passed: boolean;
+};
 export type Roll = {
   id: string;
   seq: number;
@@ -353,6 +365,8 @@ export type Roll = {
   test?: RollTest | null;
   /** 自动攻击的中文结算明细，一句一行（#259）。没结算完是按当前骰面的估算，结算完最后一行是主目标实际受到的伤害。 */
   attackDetails?: string[] | null;
+  /** 自动攻击结算完主目标实际承受的伤害（#374），包括 0；效果把伤害置零或改成疲劳时和 tally.netDamage 不同。旧记录没有。 */
+  damageSuffered?: number | null;
   applied: boolean;
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
@@ -514,6 +528,8 @@ export type ActionContext = {
   strainMoveUses: number;
   available: ActionOption[];
   waitingFor: Seat | null;
+  /** 剧本部署窗口开着时由哪一方部署（#373，目前总是 p1），关窗时为 null；激活途中开的窗口也有。旧服务器没有。 */
+  deploymentWindowSeat?: Seat | null;
   choice?: ChoiceView | null;
   /** 效果运行时发给控制方的提醒（如“需手动处理：……”），按 id 去重；只提醒，不挡操作。 */
   notices?: { id: string; text: string }[] | null;
