@@ -308,31 +308,52 @@ internal sealed partial class EffectExecution
     private void ReserveDeploymentGroups()
     {
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
-        var available = story.DeploymentReservationUnits(Read<string[]>("unitDefIds")!);
-        var remaining = Number("maxTotalCost");
-        var selected = new List<UnitDef>();
-        while (true)
-        {
-            var options = available.Where(unit => unit.Cost <= remaining)
-                .Select(unit => new ChoiceOptionView($"unit:{unit.Id}",
-                    $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
-            var choice = Pick($"reserve:{selected.Count}", options, ArgText("prompt")!,
-                always: true, optional: selected.Count > 0, choosingSeat: "p1");
-            if (rules.IsPaused)
-                return;
-            if (choice is null)
-                break;
-            var unit = available.Single(item => item.Id == choice[5..]);
-            selected.Add(unit);
-            remaining -= unit.Cost;
-            available.RemoveAll(item => item.Id == unit.Id || unit.Unique && item.Unique && item.Name == unit.Name);
-        }
-        if (selected.Count == 0)
+        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!);
+        var selected = ChooseOpeningDeploymentGroups(available, Number("maxTotalCost"));
+        if (rules.IsPaused || selected.Count == 0)
             return;
         foreach (var entry in story.ReserveDeploymentGroups(ArgText("reservationId")!, selected,
             Arg("noReinforce").ValueKind == JsonValueKind.True, Arg("noRedeploy").ValueKind == JsonValueKind.True))
             rules.Log(entry.Type, entry.Text, entry.Audience);
         state.Changed = true;
+    }
+
+    private void SelectOpenDeploymentGroups()
+    {
+        var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
+        var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!);
+        var count = Number("count", minimum: 1);
+        var distinct = available.Count(unit => !unit.Unique)
+            + available.Where(unit => unit.Unique).Select(unit => unit.Name).Distinct().Count();
+        if (distinct < count)
+            throw new OperationError("自选部署组的可用候选不足");
+        var selected = ChooseOpeningDeploymentGroups(available, budget: null, count);
+        if (rules.IsPaused)
+            return;
+        foreach (var entry in story.RegisterOpenDeploymentGroups(selected))
+            rules.Log(entry.Type, entry.Text, entry.Audience);
+        state.Changed = true;
+    }
+
+    private List<UnitDef> ChooseOpeningDeploymentGroups(List<UnitDef> available, int? budget, int? count = null)
+    {
+        var selected = new List<UnitDef>();
+        while (count is null || selected.Count < count)
+        {
+            var options = available.Where(unit => budget is null || unit.Cost <= budget)
+                .Select(unit => new ChoiceOptionView($"unit:{unit.Id}",
+                    $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
+            // 保留预留待选的键，旧房间可以恢复尚未完成的选择。
+            var choice = Pick($"reserve:{selected.Count}", options, ArgText("prompt")!,
+                always: true, optional: count is null && selected.Count > 0, choosingSeat: "p1");
+            if (choice is null)
+                break;
+            var unit = available.Single(item => item.Id == choice[5..]);
+            selected.Add(unit);
+            budget -= unit.Cost;
+            available.RemoveAll(item => item.Id == unit.Id || unit.Unique && item.Unique && item.Name == unit.Name);
+        }
+        return selected;
     }
 
     private void OpenDeploymentWindow()

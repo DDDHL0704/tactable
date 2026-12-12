@@ -382,6 +382,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
+| `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`。在 `mission.start` 由 p1 私下选固定数量的自选部署组。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `openDeploymentWindow` | `regionId?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
@@ -1043,6 +1044,8 @@ type StoryResultDef = {
 `script.rosterExclusions` 按座位列出本任务不能自行加入阵容的单位定义编号。服务器在 `group.create` 按目标座位校验，在 `plan.apply` 按提交座位校验。方案含受限单位时整份拒绝。剧本布置、剧情部署和存档已登记英雄沿用各自入口。各座位从 `story.rosterExclusions` 读取自己的限制，用于筛选加组和载入方案。省略字段时沿用原操作权限。
 
 ### 动作与撤销
+
+`selectOpenDeploymentGroups` 从指定的指挥官方单位中固定选 `count` 组。候选排除已给布置或阵容分配的单位、任务禁用单位及其他模式的单位。同一单位定义和同名唯一单位各只能选一次。配置须提供足量候选。选定的组进入可部署阵容，第一次有棋子落位才公开。后续秘密预留会排除已选的单位。启用此操作的任务选完后，指挥官方不能用 `group.create` 或 `plan.apply` 另加组。其他任务仍可手工组建阵容。
 
 `reserveDeploymentGroups` 的候选单位由内容指定，排除已给布置或阵容分配的单位、任务禁用单位和其他模式的单位。有候选时先选一组，之后可结束选择或继续选费用够付的其他组。每个单位定义只能选一次。选择结束后创建棋子并保存预留组，英雄方看不到组，普通部署候选也不包含预留组。`noReinforce: true` 禁止为这批组增援，`noRedeploy: true` 禁止这批组被全灭后再次部署。两项默认关闭，按组实例记录。
 

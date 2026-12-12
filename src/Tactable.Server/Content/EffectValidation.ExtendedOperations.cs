@@ -107,16 +107,23 @@ internal sealed partial class EffectValidation
                 args.String("groupRef");
                 break;
             case "reserveDeploymentGroups":
+            case "selectOpenDeploymentGroups":
                 Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),
                     $"{args.Label}只能用于任务开场");
-                args.String("reservationId");
                 args.String("prompt");
-                args.Value("maxTotalCost", 0);
-                args.Check("noReinforce", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
-                args.Check("noRedeploy", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("unitDefIds", value => ArrayOf(value,
                     id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"))
                     && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
+                if (type == "selectOpenDeploymentGroups")
+                {
+                    args.Check("count", value => Integer(value, 1)
+                        && value.GetInt32() <= args["unitDefIds"].GetArrayLength());
+                    break;
+                }
+                args.String("reservationId");
+                args.Value("maxTotalCost", 0);
+                args.Check("noReinforce", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                args.Check("noRedeploy", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 break;
             case "openDeploymentWindow":
                 args.String("regionId", optional: true);
