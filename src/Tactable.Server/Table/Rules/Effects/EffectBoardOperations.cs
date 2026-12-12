@@ -42,6 +42,24 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void GrantMobile()
+    {
+        var group = ArgText("groupRef") is { } groupRef
+            ? Board.Groups.Find(item => item.Id == Reference(groupRef)
+                && StoryVisibility.CanSeeGroup(Board, item.Id, Seat))
+            : null;
+        var figure = ArgText("groupRef") is null ? FigureTarget() : null;
+        if (group is null && figure is null)
+            return;
+        var duration = Read<DurationSpec>("duration")!.Type;
+        var period = duration == "attachment" ? Source.CardId! : Period(duration);
+        var modifier = new EffectStat(figure?.Id ?? "", "mobile", 1, duration, period) { GroupId = group?.Id };
+        if (Board.Effects.Stats.Contains(modifier))
+            return;
+        Board.Effects.Stats.Add(modifier);
+        state.Changed = true;
+    }
+
     private void Move()
     {
         if (Target() is not { Figure: { X: not null, Y: not null } figure })
@@ -425,6 +443,10 @@ internal static partial class EffectRuntime
 
     internal static bool HasModifier(BoardState board, string figureId, string stat) =>
         board.Effects.Stats.Any(item => item.FigureId == figureId && item.Stat == stat && item.Delta > 0);
+
+    internal static bool IsMobile(BoardState board, FigureView figure) =>
+        board.Effects.Stats.Any(item => item.Stat == "mobile"
+            && (item.FigureId == figure.Id || item.GroupId == figure.GroupId));
 
     internal static void RefreshHealth(RoomState room, BoardState board, string id)
     {

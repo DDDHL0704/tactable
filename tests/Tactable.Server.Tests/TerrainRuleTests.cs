@@ -75,6 +75,76 @@ public sealed class TerrainRuleTests
     }
 
     [Fact]
+    public async Task MobileGroupSharesMovementAndMeasurementRulesUntilTheEffectExpires()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var effect = JsonSerializer.Deserialize<EffectDef>("""
+            {"id":"cross-rough-ground","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+             "mode":"triggered","timing":["activation.start"],"operations":[
+               {"type":"grantMobile","groupRef":"activation.groupId","duration":{"type":"activation"}}]}
+            """, Database.Json)!;
+        var map = demo.Maps[0];
+        var terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray();
+        terrain[1] = ".~x#" + terrain[1][4..];
+        const string packageId = "mobile-movement";
+        var package = demo with
+        {
+            Id = packageId,
+            Maps = [map with { Terrain = terrain,
+                Edges = [new("v:2,1", "impassable", false), new("v:3,1", "blocking", false), new("v:4,1", "door", false)] },
+                .. demo.Maps.Skip(1)],
+            Effects = [effect]
+        };
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}", package, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var team = new TableSession(app);
+        await using var guards = new TableSession(app);
+        await team.Join(room, "运输队", "p1", token);
+        await guards.Join(room, "守卫", "p2", token);
+        var deployed = await team.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = deployed.Groups.Last();
+        var figureId = group.FigureIds[0];
+        var guardView = await guards.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        var guard = guardView.Groups.Last().FigureIds[0];
+        await guards.Apply(new { type = "figure.move", figureId = guard, x = 3, y = 2 }, token);
+        var obstacle = await guards.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token);
+        await guards.Apply(new { type = "figure.move", figureId = obstacle.Groups.Last().FigureIds[0], x = 1, y = 1 }, token);
+        await team.Apply(new { type = "figure.move", figureId, x = 0, y = 1 }, token);
+
+        var before = await team.Invoke<ReachView>("QueryReach", [figureId, 4], token);
+        Assert.DoesNotContain(before.Cells, cell => cell is { X: 3, Y: 1 });
+        await team.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var ready = await team.Apply(new { type = "action.move" }, token);
+        var reach = await team.Invoke<ReachView>("QueryReach", [figureId, 3], token);
+        Assert.Contains(reach.Cells, cell => cell is { X: 1, Y: 1, Cost: 1, CanEnd: false });
+        Assert.Contains(reach.Cells, cell => cell is { X: 2, Y: 1, Cost: 2, CanEnd: true });
+        Assert.Contains(reach.Cells, cell => cell is { X: 3, Y: 1, Cost: 3, CanEnd: true });
+        var moved = await team.Apply(new
+        {
+            type = "figure.move", figureId, x = 3, y = 1,
+            path = new[] { new { x = 1, y = 1 }, new { x = 2, y = 1 }, new { x = 3, y = 1 } }
+        }, token);
+        Assert.Equal(ready.Action.MovementPoints - 3, moved.Action.MovementPoints);
+        Assert.DoesNotContain((await team.Invoke<ReachView>("QueryReach", [figureId, 1], token)).Cells,
+            cell => cell is { X: 4, Y: 1 });
+        var target = await guards.Invoke<MeasureResult>("QueryMeasure", [new { figureId = guard }, new { figureId }], token);
+        Assert.Equal(1, target.Distance);
+        Assert.True(target.Los);
+        var terrainCell = await guards.Invoke<MeasureResult>("QueryMeasure", [new { figureId = guard }, new { x = 3, y = 1 }], token);
+        Assert.Null(terrainCell.Distance);
+
+        await team.Apply(new { type = "activation.end" }, token);
+        var after = await team.Invoke<ReachView>("QueryReach", [figureId, 1], token);
+        Assert.DoesNotContain(after.Cells, cell => cell is { X: 3, Y: 1, CanEnd: true });
+        Assert.Contains(after.Cells, cell => cell is { X: 3, Y: 0, CanEnd: true });
+    }
+
+    [Fact]
     public async Task MovementChecksDoorAtEachStepAndTriggersPassedRegion()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

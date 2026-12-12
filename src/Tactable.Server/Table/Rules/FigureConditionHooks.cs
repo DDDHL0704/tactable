@@ -81,8 +81,9 @@ internal static class FigureConditionHooks
     {
         if (context is null)
             return;
-        var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.fromX", from.X),
-            ("movement.fromY", from.Y), ("movement.toX", to.X), ("movement.toY", to.Y));
+        var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
+            ("movement.fromX", from.X), ("movement.fromY", from.Y), ("movement.toX", to.X), ("movement.toY", to.Y),
+            ("movement.fromSpace", $"cell:{from.X}:{from.Y}"), ("movement.toSpace", $"cell:{to.X}:{to.Y}"));
         EffectRuntime.Enqueue(context, RuleTiming.FigureLeaveSpace,
             $"movement:{context.Sequence}:{figure.Id}:{step}:leave", new(figure.Owner, figure.Id, Values: values));
         EffectRuntime.Enqueue(context, RuleTiming.FigureEnterSpace,
