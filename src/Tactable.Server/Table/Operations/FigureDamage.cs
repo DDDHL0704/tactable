@@ -57,6 +57,27 @@ internal static class FigureDamage
             ? Store(context.Board, figure with { Damage = Math.Max(0, figure.Damage - amount) }) : figure;
     }
 
+    internal static FigureView RestoreHeroFace(RuleBatchContext context, FigureView figure, int? remainingHealth,
+        string? audience)
+    {
+        var unit = Unit(context.Room.Package, figure);
+        // 保留负伤前随棋子携带的生命加成，换回健康面的基础生命。
+        var bonus = checked(FigureRules.CurrentHealth(figure, unit) - FigureRules.CurrentFace(unit, true).Health);
+        var health = checked(unit.Health + bonus);
+        if (health <= 0)
+            throw new OperationError("英雄健康面生命上限必须大于零");
+
+        var restored = Store(context.Board, figure with
+        {
+            Health = figure.Health is null ? null : health,
+            Strain = unit.Strain is { } limit ? Math.Min(figure.Strain, limit) : figure.Strain,
+            Flags = new Dictionary<string, bool>(figure.Flags) { ["wounded"] = false }
+        });
+        return remainingHealth is { } limitHealth && limitHealth < health
+            ? ApplyDamage(context, restored.Id, health - limitHealth, audience)
+            : restored;
+    }
+
     internal static void AdjustFromStory(RuleBatchContext context, FigureView figure, int damage, int strain,
         string[] added, string[] removed, string? audience)
     {

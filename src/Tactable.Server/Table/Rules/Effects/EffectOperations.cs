@@ -73,6 +73,7 @@ internal sealed partial class EffectExecution
         ["destroyToken"] = effect => effect.DestroyToken(),
         ["strain"] = effect => effect.SufferStrain(),
         ["recover"] = effect => effect.Recover(),
+        ["restoreHeroFace"] = effect => effect.RestoreHeroFace(),
         ["setConditionImmunity"] = effect => effect.SetConditionImmunity(),
         ["applyCondition"] = effect => effect.ApplyCondition(),
         ["removeCondition"] = effect => effect.RemoveCondition(),
