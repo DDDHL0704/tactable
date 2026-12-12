@@ -105,9 +105,24 @@ internal sealed partial class BoardActions
 
     // 场景有不同费用时，先选规则再付费。沿用旧场景在发出待选前扣行动的顺序。
     internal bool PaysInteractionOnSelection(string? operation) =>
+        IsMarkedCrateInteraction(operation) || operation == "interact" && board.Activation is not null
+            && board.Figures.Find(item => item.Id == input.OptionalText("figureId")) is { } figure
+            && InteractionTargets().Any(target => IsMarkedCrate(figure, target)) ||
         operation is "interact" or "token.interact" or "token.claimSupply" or "token.pickup"
-        && MissionInteractions.PaysOnSelection(room, board)
-        && (operation == "interact" || HasMissionTokenInteraction(input.Text("tokenId")));
+            && MissionInteractions.PaysOnSelection(room, board)
+            && (operation == "interact" || HasMissionTokenInteraction(input.Text("tokenId")));
+
+    private bool IsMarkedCrateInteraction(string? operation)
+    {
+        if (operation != "interact" || input.Property("target").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            return false;
+        var target = AttackTarget.Read(input);
+        var actor = board.Figures.Find(figure => figure.Id == input.OptionalText("figureId"));
+        var token = board.Tokens.Find(item => item.Id == target.Id);
+        return target.Kind == "token" && actor is not null && FigureDamage.IsHero(room, board, actor)
+            && token is not null && CampaignSupply.IsCrate(room.Package, token)
+            && InstanceMarkers.Count(token.Markers, "recon") > 0;
+    }
 
     internal bool HasMissionTokenInteraction(string tokenId) =>
         MissionInteractions.For(room, board, "token", MissionInteractions.TokenRef(board, tokenId), tokenId).Any();
@@ -137,7 +152,7 @@ internal sealed partial class BoardActions
         }
 
         var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, candidate.Target,
-            candidate.Rule.Id, payOnSelection ? operation : null)).ToArray();
+            candidate.Rule.Id, IsMarkedCrate(figure, candidate.Target) ? null : payOnSelection ? operation : null)).ToArray();
         if (choices.Length == 1)
         {
             ResolveInteraction(choices[0]);
@@ -158,11 +173,18 @@ internal sealed partial class BoardActions
 
     internal bool HasFreeInteraction(FigureView figure) =>
         InteractionOptions(figure, InteractionTargets(), strict: false)
-            .Any(candidate => candidate.Rule.MovementPointCost == 0);
+            .Any(candidate => candidate.Rule.MovementPointCost == 0 || IsMarkedCrate(figure, candidate.Target));
+
+    private bool IsMarkedCrate(FigureView figure, AttackTarget target) => target.Kind == "token"
+        && FigureDamage.IsHero(room, board, figure)
+        && board.Tokens.Find(item => item.Id == target.Id) is { } token
+        && CampaignSupply.IsCrate(room.Package, token)
+        && InstanceMarkers.Count(token.Markers, "recon") > 0;
 
     private string? InteractionCostReason(FigureView figure, InteractionRule rule) =>
         rule.MovementPointCost is { } points
             ? points > board.ActionState.MovementPoints ? "没有足够的移动点进行互动" : null
+            : rule.TargetId is { } targetId && IsMarkedCrate(figure, new("token", targetId)) ? null
             : board.Activation is { } active ? ActionEngine.ActionReason(room, board, active, figure, "interact") : null;
 
     private IEnumerable<InteractionCandidate> InteractionOptions(FigureView figure, AttackTarget[] targets, bool strict)
@@ -274,7 +296,8 @@ internal sealed partial class BoardActions
             if (!MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition))
                 continue;
             var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
-            var rule = new InteractionRule(ruleId, position.Kind, result, MovementPointCost: definition.MovementPointCost);
+            var rule = new InteractionRule(ruleId, position.Kind, result, target.Id,
+                MovementPointCost: definition.MovementPointCost);
             if (definition.Check is not { } check)
             {
                 choices.Add((rule, label));

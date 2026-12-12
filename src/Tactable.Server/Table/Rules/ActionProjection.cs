@@ -89,10 +89,12 @@ internal static class ActionProjection
                 .Select(cell => new[] { cell.Cell.X, cell.Cell.Y }).ToArray()
             : [];
         var actions = new BoardActions(room, board, active.Seat, default);
+        var freeInteraction = figure is not null && actions.HasFreeInteraction(figure);
         var attackReason = ActionReason("attack") ?? attackBlocked;
         var (attacks, weapons) = attackReason is null ? actions.AttackOptions(figure!) : ([], null);
         var interactReason = ActionReason("interact");
-        var interactions = actorReason is null && (interactReason is null || MissionInteractions.HasMovementCosts(room, board))
+        var interactions = actorReason is null && (interactReason is null || MissionInteractions.HasMovementCosts(room, board)
+                || freeInteraction)
             ? actions.InteractionTargetIds(figure!) : [];
         var visible = figure is not null && StoryVisibility.CanSeeFigure(board, figure.Id, seat);
         var rest = visible && FigureDamage.IsHero(room, board, figure!)
@@ -110,7 +112,8 @@ internal static class ActionProjection
                 actorReason ?? ActionEngine.StrainMoveReason(room, board, figure!)),
             Option("attack", figure is null ? "攻击" : actions.AttackLabel(figure),
                 attackReason ?? (attacks.Length == 0 ? "没有合法目标" : null), attacks) with { Weapons = weapons },
-            Option("interact", "互动", interactions.Length == 0 ? interactReason ?? "没有合法目标" : null, interactions),
+            Option("interact", "互动", interactions.Length == 0 ? interactReason ?? "没有合法目标"
+                : freeInteraction ? null : interactReason, interactions),
             .. rest,
             .. discardable.Length > 0
                 ? new[] { Option("figure.conditionDiscard", "解除状态", ActionReason("special"), discardable) } : [],

@@ -122,6 +122,31 @@ public sealed class CampaignSupplyTests
     }
 
     [Fact]
+    public async Task ReconMarkerOnCrateMakesTheHeroInteractionFree()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var opened = await game.Open(markCrate: true);
+        var crate = opened.Tokens[0];
+        var scout = Hero(opened, "scout");
+        await game.Hero.Apply(new
+        {
+            type = "figure.move", figureId = scout.Id, x = crate.X, y = crate.Y, reason = "布置互动桌面"
+        }, token);
+
+        var active = await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        Assert.Equal(1, Assert.Single(active.Tokens.Single(item => item.Id == crate.Id).Markers!).Count);
+        var claimed = await game.Hero.Apply(new
+        {
+            type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id }
+        }, token);
+
+        Assert.Equal(2, claimed.Action.ActionsLeft);
+        Assert.DoesNotContain(claimed.Tokens, item => item.Id == crate.Id);
+    }
+
+    [Fact]
     public async Task TaskExhaustionSurvivesRestartAndCanBeUndone()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -330,7 +355,7 @@ public sealed class CampaignSupplyTests
         public TableSession Hero { get; private set; } = null!;
         public TableView? OfficerStart { get; private set; }
 
-        public async Task<TableView> Open(bool configured = true)
+        public async Task<TableView> Open(bool configured = true, bool markCrate = false)
         {
             Officer = new TableSession(app);
             Hero = new TableSession(app);
@@ -344,6 +369,13 @@ public sealed class CampaignSupplyTests
                 package["storybooks"]![0]!["preparation"]!["supply"] =
                     JsonNode.Parse("""{"cardIds":["field-kit"],"creditsPerCrate":50}""");
             }
+            if (markCrate)
+                package["effects"] = JsonNode.Parse("""
+                    [{"id":"mark-token","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                      "mode":"triggered","timing":["mission.start"],"operations":[
+                        {"type":"changeMarker","markerId":"recon","label":"侦察标记","delta":1,
+                         "target":{"kind":"context","selector":"mission.token.crate","objectKind":"token"}}]}]
+                    """);
             var scenario = package["scenarios"]![0]!;
             scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"beacon","x":6,"y":2}"""));
             var script = scenario["script"]!;
