@@ -903,6 +903,7 @@ type StoryRoute = {
 - `check.threatResponse: {cost, penalty}` 允许指挥官方在选定互动和属性后、揭示标记及掷骰前花费威胁。两项均为正整数。威胁充足时，p1 收到 `interact.checkThreat` 通用待选，可选择 `pay` 或 `skip`。威胁不足时直接检定。付款扣除威胁，将 `penalty` 加到本次成功数的扣分值。后续检定和互动仍归发起座位。付款、检定和行动费用属于同一个可续跑、可撤销的批次。
 - `check.strainReroll` 可设为正整数。英雄掷骰后，若剩余耐力足够，会收到 `interact.checkStrainReroll` 待选，可用 `pay` 承受疲劳或用 `skip` 保留原结果。付款后用 `interact.checkRerollDie` 逐颗选择尚未重掷的骰，或用 `finish` 结束。骰子不可重复重掷。待选通过 `rollId` 关联骰卡。选择结束时才记入本次检定进度并公开随机种子。断线恢复和批次续跑沿用同一检定，整批可撤销。
 - 同时填写正整数 `check.strainRerollLimit` 可限定一次付费最多重掷几颗。达到上限时自动完成选骰并继续检定。其他效果已重掷的骰不可再选，也不计入这次付费的上限。省略上限时使用原有选骰流程。
+- `check.strainBonus: {cost, successes}` 允许检定英雄在选定互动和属性后、揭示标记及掷骰前承受疲劳，增加本次成功数。两项均为正整数。剩余耐力足够时，发起座位收到 `interact.checkStrainBonus` 通用待选，可用 `pay` 支付或用 `skip` 跳过。同时配置威胁响应时，先选疲劳，再选威胁。掷骰前从实际检定的英雄扣费，成功数计入 `test.successModifier`，失败时随规则累计。费用、检定和互动属于同一个可续跑、可撤销的批次。
 - `check.requiredSuccessesDelta` 可用整数或 `{trackerId, multiplier}`，按提交时计数器值调整基础门槛。基础门槛为 0 时最低为 0，其余最低为 1。累计成功数按原规则保留。
 - 标记物的检定可用 `byTokenDef: { [defId]: {attribute, requiredSuccesses} }` 代替 `attributes, requiredSuccesses`。须列出该标记可能使用的定义。服务器用实际定义选骰池。暗面未揭示时，棋子须具备各候选属性，待选只显示暗面标记。
 - 标记物检定可写 `reveal: "before"`，发起座位开始检定时可见正面。`reveal: "beforePublic"` 在掷骰前翻到正面并产生 `flipped` 信号，检定失败也保持正面。标记物原有可见范围仍生效。`reveal: "passed"` 会在通过时公开翻面并产生 `flipped` 信号，标记物原有可见范围仍生效。通过后仍产生常规互动信号。
