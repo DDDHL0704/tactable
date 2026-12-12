@@ -129,7 +129,12 @@ internal sealed partial class EffectExecution
         var excluded = ArgText("excludeChoiceId") is { } excludeChoiceId
             ? EffectRuntime.Text(Value("choice." + excludeChoiceId)) : null;
         var options = value.ValueKind == JsonValueKind.Array
-            ? value.EnumerateArray().Select(item => new ChoiceOptionView(item.GetString()!, item.GetString()!))
+            ? value.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.String ||
+                    !item.TryGetProperty("condition", out var condition) || Matches(condition.Deserialize<ConditionExpr>(Database.Json)))
+                .Select(item => item.ValueKind == JsonValueKind.String
+                    ? new ChoiceOptionView(item.GetString()!, item.GetString()!)
+                    : new ChoiceOptionView(item.GetProperty("id").GetString()!, item.GetProperty("label").GetString()!))
                 .Where(option => option.Id != excluded).ToArray()
             : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, excluded);
         var key = "choice." + ArgText("choiceId");

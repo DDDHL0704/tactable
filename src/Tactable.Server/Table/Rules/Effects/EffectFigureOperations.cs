@@ -152,7 +152,12 @@ internal sealed partial class EffectExecution
     {
         if (FigureTarget() is not { } figure)
             return;
-        var id = ArgText("conditionId")!;
+        var id = ArgText("conditionId") ?? Pick("removeCondition",
+            FigureDamage.Conditions(Board, figure).Select(condition =>
+                new ChoiceOptionView(condition.Id, FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id))).ToArray(),
+            $"选择要弃置的状态（{GroupDisplay.Figure(Board, figure)}）");
+        if (id is null)
+            return;
         var changed = FigureDamage.RemoveCondition(rules, figure.Id, id);
         if (!ReferenceEquals(changed, figure))
         {

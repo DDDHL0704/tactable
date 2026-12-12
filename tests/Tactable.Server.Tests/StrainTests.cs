@@ -5,6 +5,97 @@ namespace Tactable.Server.Tests;
 
 public sealed class StrainTests
 {
+    [Theory]
+    [InlineData(2, 3, "recover")]
+    [InlineData(2, 0, "discard")]
+    [InlineData(2, 3, "skip")]
+    [InlineData(2, 0, null)]
+    [InlineData(0, 3, null)]
+    public async Task ActivationRecoveryOptionsUseStockOnlyWhenSelected(int stock, int strain, string? decision)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["script"]!["setup"]!["trackers"] = JsonNode.Parse($$"""[{"id":"stock","name":"Stock","value":{{stock}}}]""");
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
+        unit["strain"] = 4;
+        package["conditions"]!.AsArray().Add(JsonNode.Parse("""{"id":"rattled","name":"慌乱","color":"#555555"}"""));
+        package["effects"] = JsonNode.Parse("""
+            [{
+                "id":"training-recovery","schemaVersion":1,"source":{"kind":"scenario","ref":"placeholder"},
+                "mode":"script","timing":["activation.start"],
+                "conditions":{"type":"all","all":[
+                    {"type":"compare","ref":"activation.hero","operator":"eq","value":true},
+                    {"type":"counter","ref":"stock","operator":"gt","value":0}
+                ]},
+                "operations":[
+                    {"type":"choose","choiceId":"recovery","required":false,"prompt":"选择补给用途","source":[
+                        {"id":"recover","label":"恢复疲劳","condition":{"type":"compare","ref":"activation.strain","operator":"gt","value":0}},
+                        {"id":"discard","label":"弃置状态","condition":{"type":"compare","ref":"activation.conditionCount","operator":"gt","value":0}}
+                    ]},
+                    {"type":"if","condition":{"type":"compare","ref":"choice.recovery","operator":"eq","value":"recover"},"then":[
+                        {"type":"resource","resourceId":"stock","target":"owner","delta":-1},
+                        {"type":"recover","resource":"strain","amount":2,"target":{"kind":"self"}}
+                    ]},
+                    {"type":"if","condition":{"type":"compare","ref":"choice.recovery","operator":"eq","value":"discard"},"then":[
+                        {"type":"removeCondition","target":{"kind":"self"}},
+                        {"type":"resource","resourceId":"stock","target":"owner","delta":-1}
+                    ]}
+                ]
+            }]
+            """);
+        package["effects"]![0]!["source"]!["ref"] = (string?)scenario["id"];
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "运输队", token);
+        var figure = view.Figures.First(item => item.Owner == "p2");
+        var figureId = figure.Id;
+        await hero.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置测试棋子" }, token);
+        var conditions = decision is "discard" or "skip" ? new[] { "stalled", "rattled" } : [];
+        await hero.Apply(new { type = "figure.adjust", figureId, strain, conditionsAdd = conditions }, token);
+        view = await hero.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
+        if (decision is null)
+            Assert.Null(view.Action.Choice);
+        else
+        {
+            var pending = Assert.IsType<ChoiceView>(view.Action.Choice);
+            var skip = pending.Options!.Single(option => option.Label == "跳过").Id;
+            Assert.Equal(strain > 0, pending.Options!.Any(option => option.Id == "recover"));
+            Assert.Equal(conditions.Length > 0, pending.Options!.Any(option => option.Id == "discard"));
+            view = await Resolve(view, decision == "skip" ? skip : decision);
+            if (decision == "discard")
+            {
+                Assert.Equal(stock, view.Trackers.Single(item => item.Id == "stock").Value);
+                Assert.Equal(conditions, view.Action.Choice!.Options!.Select(option => option.Id));
+                view = await Resolve(view, "rattled");
+            }
+        }
+        Assert.Null(view.Action.Choice);
+        var result = view.Figures.Single(item => item.Id == figureId);
+        Assert.Equal(decision == "recover" ? 1 : strain, result.Strain);
+        Assert.Equal(decision == "discard" ? ["stalled"] : conditions, result.Conditions);
+        Assert.Equal(stock - (decision is "recover" or "discard" ? 1 : 0), view.Trackers.Single(item => item.Id == "stock").Value);
+
+        if (decision is "recover" or "discard")
+        {
+            var restored = await hero.Apply(new { type = "undo" }, token);
+            var restoredFigure = restored.Figures.Single(item => item.Id == figureId);
+            Assert.Equal(strain, restoredFigure.Strain);
+            Assert.Equal(conditions, restoredFigure.Conditions);
+            Assert.Equal(stock, restored.Trackers.Single(item => item.Id == "stock").Value);
+        }
+
+        Task<TableView> Resolve(TableView current, string optionId) =>
+            hero.Apply(new { type = "choice.resolve", choiceId = current.Action.Choice!.Id, optionId, current.Seq,
+                requestId = $"training-recovery-{optionId}" }, token);
+    }
+
     [Fact]
     public async Task MissionRestChargesTrackerAndUndoRestoresTheCostAndRecovery()
     {
