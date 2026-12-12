@@ -63,6 +63,9 @@ public sealed record MissionScript(
     public int? RestDamageRecoveryThroughRound { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryRestCost? RestCost { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryInteraction[]? Interactions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -169,6 +172,7 @@ public sealed record StoryTokenCheck(string Attribute, int RequiredSuccesses);
 public sealed record StoryCheckPenalty(int Distance, StoryInteractionFigure Figure, int Successes);
 public sealed record StoryCheckThreatResponse(int Cost, int Penalty);
 public sealed record StoryCheckStrainBonus(int Cost, int Successes);
+public sealed record StoryRestCost(string TrackerId, int Amount);
 
 public sealed record StoryObjectTarget(string Kind, string? Ref, string? DoorId);
 public sealed record StoryCarrierStats(int SpeedBonus = 0, int BlockBonus = 0);

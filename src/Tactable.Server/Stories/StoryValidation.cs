@@ -182,6 +182,9 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的计数器座位无效");
             }
 
+            Require(script.RestCost is not { } rest || rest.Amount > 0 && Has(trackers, rest.TrackerId),
+                $"场景 {scenario.Id} 的休息费用或计数器无效");
+
             foreach (var token in scenario.Tokens)
             {
                 Require(IsAudience(token.Audience), $"场景 {scenario.Id} 的标记物可见范围无效");

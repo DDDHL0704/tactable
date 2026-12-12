@@ -30,7 +30,15 @@ internal sealed partial class BoardActions
             throw new OperationError("只能让本方英雄休息");
 
         var changed = FigureDamage.Rest(room, board, figure, rules?.Story?.RestRecoversDamage ?? true);
-        return StrainDescription(figure, changed, "休息（花费 1 个行动）");
+        var description = StrainDescription(figure, changed, "休息（花费 1 个行动）");
+        if (ActionEngine.RestCost(room, board) is not { } cost)
+            return description;
+
+        // 行动入口已经校验余额。扣款与恢复同批，休息后效果读到扣款后的余额。
+        var index = board.Trackers.FindIndex(tracker => tracker.Id == cost.TrackerId);
+        var tracker = board.Trackers[index];
+        var updated = ModePreset.SetTracker(room, board, index, tracker.Value - cost.Amount);
+        return $"{description}，{tracker.Name} {tracker.Value} → {updated.Value}";
     }
 
     private string DiscardFigureCondition()

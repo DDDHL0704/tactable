@@ -6,6 +6,66 @@ namespace Tactable.Server.Tests;
 public sealed class StrainTests
 {
     [Fact]
+    public async Task MissionRestChargesTrackerAndUndoRestoresTheCostAndRecovery()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package.Remove("effects");
+        var definition = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+        definition["strain"] = 4;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["trackers"] = JsonNode.Parse("""[{"id":"stock","name":"Stock","value":2}]""");
+        script["restCost"] = JsonNode.Parse("""{"trackerId":"stock","amount":2}""");
+        script["events"] = JsonNode.Parse("""
+            [{
+              "id":"rest-watch","name":"记录休息","repeat":"eachMatch",
+              "when":{"type":"all","conditions":[
+                {"type":"timing","timing":"rest.after"},
+                {"type":"tracker","id":"stock","op":"eq","value":0}
+              ]},
+              "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]
+            }]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(roomId, "运输队", token);
+        var figure = view.Figures.First(item => item.Owner == "p2");
+        var figureId = figure.Id;
+        var rest = new { type = "figure.rest", figureId };
+        await hero.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置测试棋子" }, token);
+        await hero.Apply(new { type = "figure.adjust", figureId, strain = 2, damage = 3 }, token);
+        await hero.Apply(new { type = "activation.start", groupId = figure.GroupId, figureId }, token);
+
+        var rested = await hero.Apply(rest, token);
+        AssertState(rested, actions: 1, strain: 0, damage: 1, stock: 0, threat: 1);
+        var option = Assert.Single(rested.Action.Available, item => item.Type == "rest");
+        Assert.False(option.Enabled);
+        var denied = await hero.Do(rest, token);
+        Assert.False(denied.Ok);
+        Assert.Equal(option.Reason, denied.Error);
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        AssertState(undone, actions: 2, strain: 2, damage: 3, stock: 2, threat: 0);
+        Assert.True(Assert.Single(undone.Action.Available, item => item.Type == "rest").Enabled);
+
+        void AssertState(TableView table, int actions, int strain, int damage, int stock, int threat)
+        {
+            var current = table.Figures.Single(item => item.Id == figureId);
+            Assert.Equal(actions, table.Action.ActionsLeft);
+            Assert.Equal(strain, current.Strain);
+            Assert.Equal(damage, current.Damage);
+            Assert.Equal(stock, table.Trackers.Single(item => item.Id == "stock").Value);
+            Assert.Equal(threat, table.Trackers.Single(item => item.Id == "threat").Value);
+        }
+    }
+
+    [Fact]
     public async Task MissionRestEventsRepeatAndDamageRecoveryStopsAfterConfiguredRound()
     {
         await using var app = new TactableApp();
