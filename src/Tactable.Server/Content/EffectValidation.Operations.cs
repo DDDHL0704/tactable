@@ -182,6 +182,7 @@ internal sealed partial class EffectValidation
                     args.Value("amount", 0);
                     args.Target("target", scope.Target);
                     args.String("damageType", optional: true);
+                    args.String("excludeRef", optional: true);
                     break;
                 case "move":
                     args.Target("target", scope.Target);
