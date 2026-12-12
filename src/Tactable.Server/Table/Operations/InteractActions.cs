@@ -845,8 +845,7 @@ internal sealed partial class BoardActions
         var automatic = hasDice ? null : face.FixedAttributeSuccesses;
         ConditionRollSnapshot? conditions = null;
         RollDie[] dice = [];
-        var seed = RandomNumberGenerator.GetBytes(32);
-        var seedText = Convert.ToHexStringLower(seed);
+        string? seedText = null;
         if (automatic is null)
         {
             if (!hasDice)
@@ -856,6 +855,8 @@ internal sealed partial class BoardActions
             string[] pool = [.. attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)),
                 .. conditions.Modifier.AddedDice];
             CheckDiceCount(pool.Length);
+            var seed = RandomNumberGenerator.GetBytes(32);
+            seedText = Convert.ToHexStringLower(seed);
             dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         }
         var targetId = candidate.Target.Id;
@@ -939,8 +940,9 @@ internal sealed partial class BoardActions
         var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
             ?? throw new OperationError("检定窗口数据无效");
         var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
-        actions.ApplyTestDicePool(context, state.AttackId, state.Seed, trigger.Key);
-        context.Enqueue(RuleTiming.TestRoll, trigger.Key, trigger.Data);
+        var seed = actions.ApplyTestDicePool(context, state.AttackId, state.Seed, trigger.Key);
+        state = state with { Seed = seed };
+        context.Enqueue(RuleTiming.TestRoll, trigger.Key, JsonSerializer.SerializeToElement(state, Database.Json));
     }
 
     private static void FinishInteractionTest(RuleBatchContext context, RuleTrigger trigger)
@@ -983,14 +985,15 @@ internal sealed partial class BoardActions
         board.Rolls[index] = roll with { Dice = dice };
     }
 
-    internal void ApplyTestDicePool(RuleBatchContext context, string rollId, string? seedText, string triggerKey)
+    internal string? ApplyTestDicePool(RuleBatchContext context, string rollId, string? seedText, string triggerKey)
     {
         var outputs = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "addDie").ToArray();
         context.EffectOutputs.RemoveAll(outputs.Contains);
         var index = board.Rolls.FindIndex(roll => roll.Id == rollId);
-        if (outputs.Length == 0 || index < 0 || seedText is null)
-            return;
-        var seed = Convert.FromHexString(seedText);
+        if (outputs.Length == 0 || index < 0)
+            return seedText;
+        var seed = seedText is null ? RandomNumberGenerator.GetBytes(32) : Convert.FromHexString(seedText);
+        seedText ??= Convert.ToHexStringLower(seed);
         var roll = board.Rolls[index];
         var dice = roll.Dice.ToList();
         var draw = dice.Count + dice.Count(die => die.Rerolled);
@@ -1008,6 +1011,7 @@ internal sealed partial class BoardActions
                 dice.Add(CastAttackDie(die, "test", seed, draw++));
         }
         board.Rolls[index] = roll with { Dice = dice.ToArray() };
+        return seedText;
     }
 
     internal ChoiceOptionView[] TestRerollOptions(string rollId, string? selector)

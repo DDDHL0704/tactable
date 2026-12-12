@@ -47,11 +47,13 @@ internal sealed partial class EffectExecution
         }
 
         RollDie[] dice = [];
-        var seed = RandomNumberGenerator.GetBytes(32);
-        var seedText = Convert.ToHexStringLower(seed);
+        byte[]? seed = null;
+        string? seedText = null;
         ConditionRollSnapshot? conditions = null;
         if (pool is not null)
         {
+            seed = RandomNumberGenerator.GetBytes(32);
+            seedText = Convert.ToHexStringLower(seed);
             conditions = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
             var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
             dice = pool.Concat(conditions.Modifier.AddedDice)
@@ -84,8 +86,10 @@ internal sealed partial class EffectExecution
     {
         var test = trigger.Data!.Value.Deserialize<EffectTest>(Database.Json)!;
         var actions = new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules);
-        actions.ApplyTestDicePool(rules, test.AttackId, test.Seed, trigger.Key);
-        rules.EnqueueNext(RuleTiming.TestRoll, trigger.Key, trigger.Data.Value, TestRollContinuationId);
+        var seed = actions.ApplyTestDicePool(rules, test.AttackId, test.Seed, trigger.Key);
+        test = test with { Seed = seed };
+        rules.EnqueueNext(RuleTiming.TestRoll, trigger.Key, JsonSerializer.SerializeToElement(test, Database.Json),
+            TestRollContinuationId);
     }
 
     internal static void ContinueTestRoll(RuleBatchContext rules, RuleTrigger trigger)
