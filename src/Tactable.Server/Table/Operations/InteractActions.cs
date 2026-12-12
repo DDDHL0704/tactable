@@ -813,8 +813,11 @@ internal sealed partial class BoardActions
             // 选骰期间种子留在批次内部，避免提前公开后续骰面。
             Seed = null,
             Test = new(candidate.Rule.Id, check.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses,
-                result.RetainedSuccesses, result.Passed) { Penalty = check.Penalty, AutomaticSuccesses = automatic,
-                Operation = selected.Operation }
+                result.RetainedSuccesses, result.Passed)
+            {
+                Penalty = check.Penalty, AutomaticSuccesses = automatic, PriorRetained = priorRetained,
+                SuccessModifier = 0, Operation = selected.Operation
+            }
         }, context);
         if (conditions is not null)
             FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
@@ -910,6 +913,8 @@ internal sealed partial class BoardActions
             Rolled = result.RolledSuccesses,
             Total = result.TotalSuccesses,
             Retained = result.RetainedSuccesses,
+            PriorRetained = state.PriorRetained,
+            SuccessModifier = modifiers,
             Passed = result.Passed
         };
         board.Rolls[index] = roll with { Test = test, Applied = true, Seed = state.Seed };
@@ -1005,15 +1010,12 @@ internal sealed partial class BoardActions
     }
 
     private InteractionCheckResult EvaluateInteractionCheck(InteractionCandidate candidate, RollDie[] dice,
-        int priorRetained, int? automatic, int successDelta = 0)
+        int priorRetained, int? automatic, int successModifier = 0)
     {
         var check = candidate.Rule.Check!;
         var pool = dice.Select(die => die.DieId).ToArray();
         var result = InteractionEngine.ResolveCheck(pool, dice, room.Package.Dice.ToDictionary(die => die.Id),
-            check.RequiredSuccesses, candidate.Rule.ResultActionId, priorRetained, check.Penalty, automatic ?? 0);
-        var total = checked(result.TotalSuccesses + successDelta);
-        var passed = total >= check.RequiredSuccesses;
-        result = result with { TotalSuccesses = total, ResultActionId = passed ? candidate.Rule.ResultActionId : null };
+            check.RequiredSuccesses, candidate.Rule.ResultActionId, priorRetained, check.Penalty, automatic ?? 0, successModifier);
         return check.RetainSuccesses ? result : result with { RetainedSuccesses = 0 };
     }
 

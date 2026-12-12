@@ -60,8 +60,7 @@ internal static partial class EffectRuntime
         var trigger = ActivationTrigger(rules, null);
         return Discover(rules, trigger, offerActivated: true)
             .Where(effect => CanActivate(rules, effect, trigger))
-            .Select(effect => new ActionOptionView(effect.Id, "effect.activate",
-                effect.Definition.Hint?.TextZh ?? effect.Definition.Hint?.Text ?? effect.Label, true));
+            .Select(effect => new ActionOptionView(effect.Id, "effect.activate", effect.PromptLabel, true));
     }
 
     private static RuleTrigger ActivationTrigger(RuleBatchContext rules, string? id)
