@@ -83,6 +83,7 @@ internal sealed partial class EffectExecution
         ["rerollDie"] = effect => effect.RerollDice(),
         ["replaceDie"] = effect => effect.AttackOutput(),
         ["addSurge"] = effect => effect.AttackOutput(),
+        ["addSurgeFromFigure"] = effect => effect.AddSurgeFromFigure(),
         ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
         ["convertRoll"] = effect => effect.AttackOutput(),
@@ -303,6 +304,36 @@ internal sealed partial class EffectExecution
         }
         if (operation.Type == "pierce")
             state.Details.Add($"本次攻击增加 {arguments["amount"].GetInt32()} 点穿透。");
+    }
+
+    private void AddSurgeFromFigure()
+    {
+        if (state.Trigger.Timing != RuleTiming.AttackPowerMarker || state.Window.AttackId is null)
+            throw new OperationError("引用友方涌动能力需要 attack.powerMarker 时点");
+
+        var spec = Read<TargetSpec>("target") ?? throw new OperationError("引用涌动能力需要指定棋子范围");
+        var figures = Candidates(spec with { IncludeSelf = true }, limit: false)
+            .Where(candidate => candidate.Figure is not null && candidate.Id != state.Window.FigureId
+                && FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, candidate.Figure), candidate.Figure.IsWounded)
+                    .Surges.Length > 0)
+            .ToArray();
+        var figureOptions = figures.Select(candidate => new ChoiceOptionView(candidate.Id, candidate.Label)).ToArray();
+        var figureId = Pick("borrowSurgeFigure", figureOptions, "请选择提供涌动能力的友方棋子", always: true);
+        if (rules.IsPaused || figureId is null)
+            return;
+
+        var figure = Board.Figures.Find(item => item.Id == figureId)
+            ?? throw new OperationError("所选棋子已离场");
+        var face = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
+        var surges = face.Surges;
+        var options = surges.Select((surge, index) => new ChoiceOptionView(index.ToString(CultureInfo.InvariantCulture),
+            $"花费 {surge.Cost} 涌动：{surge.Text ?? "涌动能力"}")).ToArray();
+        var selected = Pick("borrowSurgeAbility", options, "请选择一项涌动能力", always: true);
+        if (rules.IsPaused || selected is null)
+            return;
+
+        var ability = surges[int.Parse(selected, CultureInfo.InvariantCulture)];
+        RecordOutput("addSurge", EffectRuntime.Fields(("ability", ability)));
     }
 
     private static string RollFieldLabel(string? field, bool isTest = false) => field switch

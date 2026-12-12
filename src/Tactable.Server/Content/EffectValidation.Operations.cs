@@ -118,6 +118,15 @@ internal sealed partial class EffectValidation
                     var ability = ReadObject<SurgeDef>(args["ability"], args.Label + "的 ability");
                     Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的涌动能力无效");
                     break;
+                case "addSurgeFromFigure":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackPowerMarker),
+                        $"{position}需要 attack.powerMarker 时点");
+                    args.Target("target", scope.Target);
+                    var surgeSource = ReadObject<TargetSpec>(args["target"], args.Label + "的 target");
+                    Require(surgeSource.ObjectKind == "figure" && surgeSource.Relation == "ally"
+                        && surgeSource.Range is not null,
+                        $"{args.Label}的 target 须限定范围内的友方棋子");
+                    break;
                 case "modifyRoll":
                     args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge" or "successes");
                     args.Value("delta", int.MinValue);
