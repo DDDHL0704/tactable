@@ -515,6 +515,135 @@ public sealed class InstanceMarkerTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AttackCanBorrowAndConvertPowerMarkers(bool defenseDonorInRange)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+            Effect("grant-surge", "unit", "p1-unit-2", RuleTiming.ActivationStart,
+                """[{"type":"changeMarker","markerId":"power.surge","delta":1,"target":{"kind":"self"}}]"""),
+            Effect("grant-block", "unit", "p2-unit-2", RuleTiming.ActivationStart,
+                """
+                [
+                  {"type":"changeMarker","markerId":"power.block","delta":1,"target":{"kind":"self"}},
+                  {"type":"changeMarker","markerId":"power.damage","delta":1,"target":{"kind":"self"}}
+                ]
+                """),
+            Effect("borrow-offense", "unit", "p1-unit-1", RuleTiming.AttackBeforePowerMarker,
+                """
+                [
+                  {"type":"allowPowerMarker","target":{"kind":"range","objectKind":"figure","range":1,"anchor":"attack.powerMarker.figure"}},
+                  {"type":"convertPowerMarker","markerId":"power.surge","as":"power.damage"}
+                ]
+                """) with { Conditions = Compare("attack.powerMarker.role", "attacker") },
+            Effect("borrow-defense", "card", "p2-card-01", RuleTiming.AttackBeforePowerMarker,
+                """
+                [
+                  {"type":"allowPowerMarker","markerIds":["power.block","power.evade"],
+                    "target":{"kind":"range","objectKind":"figure","range":1,"anchor":"attack.powerMarker.figure"}},
+                  {"type":"exhaust","card":"self"}
+                ]
+                """) with { Mode = "activated", Conditions = Compare("attack.powerMarker.role", "defender") },
+            Effect("receipt", "unit", "p1-unit-1", RuleTiming.AttackPowerMarker,
+                """
+                [
+                  {"type":"changeMarker","markerId":"used","delta":1,
+                    "target":{"kind":"context","selector":"attack.powerMarker.figure"}},
+                  {"type":"changeMarker","markerId":"lent","delta":1,
+                    "target":{"kind":"context","selector":"attack.powerMarker.source"}}
+                ]
+                """) with
+            {
+                Conditions = new ConditionExpr("any")
+                {
+                    Any =
+                    [
+                        new("all") { All = [Compare("attack.powerMarker.id", "power.surge"),
+                            Compare("attack.powerMarker.field", "damage")] },
+                        Compare("attack.powerMarker.id", "power.block")
+                    ]
+                }
+            });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 2, token);
+        var attacker = group.FigureIds[0];
+        var near = (await Place(red, "p1", 1, token, "p1-unit-2")).FigureIds[0];
+        var far = (await Place(red, "p1", 8, token, "p1-unit-2")).FigureIds[0];
+        var defender = (await Place(blue, "p2", 3, token)).FigureIds[0];
+        var defenseDonor = (await Place(blue, "p2", defenseDonorInRange ? 4 : 5, token, "p2-unit-2")).FigureIds[0];
+        await blue.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-01" }, token);
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        var pending = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender }
+        }, token);
+        Assert.Equal("attack.powerMarker", pending.Action.Choice?.Kind);
+        var offers = pending.Action.Choice!.Options!;
+        Assert.Equal(3, offers.Length);
+        Assert.All(offers.Where(option => option.Id != "finish"),
+            option => Assert.Contains("借用巡线员", option.Label));
+        var converted = Assert.Single(offers, option => option.Label.EndsWith("+1【伤害】"));
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restoredRed = new TableSession(restarted, red.PlayerId);
+        await using var restoredBlue = new TableSession(restarted, blue.PlayerId);
+        var resumed = await restoredRed.Connect(room, "红方", token);
+        Assert.Equal(offers, resumed.Action.Choice!.Options);
+        var settled = await Resolve(restoredRed, resumed, converted.Id, token);
+        if (defenseDonorInRange)
+        {
+            Assert.Equal("p2", settled.Action.WaitingFor);
+            Assert.Null(settled.Action.Choice!.Options);
+            var response = await restoredBlue.Connect(room, "蓝方", token);
+            Assert.Equal("effect", response.Action.Choice?.Kind);
+            var defense = await Resolve(restoredBlue, response, "activate", token);
+            Assert.Equal("attack.powerMarker", defense.Action.Choice?.Kind);
+            var block = Assert.Single(defense.Action.Choice!.Options!, option => option.Id != "finish");
+            Assert.Contains("借用测绘员", block.Label);
+            Assert.EndsWith("+1【格挡】", block.Label);
+            var paid = await Resolve(restoredBlue, defense, block.Id, token);
+            settled = await restoredRed.View(view => view.Seq == paid.Seq && view.Rolls.Count == 1, token);
+        }
+        if (settled.Action.Choice is { Kind: "surge" })
+            settled = await Resolve(restoredRed, settled, "finish", token);
+
+        var roll = Assert.Single(settled.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(1, roll.Modifiers.Damage);
+        Assert.Equal(0, roll.Modifiers.Surge);
+        Assert.Equal(defenseDonorInRange ? 1 : 0, roll.Modifiers.Block);
+        Assert.Equal(1, Count(settled, attacker, "used"));
+        Assert.Equal(1, Count(settled, near, "lent"));
+        Assert.Equal(0, Count(settled, near, "power.surge"));
+        Assert.Equal(1, Count(settled, far, "power.surge"));
+        Assert.Equal(defenseDonorInRange ? 1 : 0, Count(settled, defender, "used"));
+        Assert.Equal(defenseDonorInRange ? 1 : 0, Count(settled, defenseDonor, "lent"));
+        Assert.Equal(defenseDonorInRange ? 0 : 1, Count(settled, defenseDonor, "power.block"));
+        Assert.Equal(1, Count(settled, defenseDonor, "power.damage"));
+        Assert.Equal(defenseDonorInRange, Assert.Single(settled.Zones.Single(zone => zone.Id == "p2-play").Cards).Exhausted);
+
+        var undone = await restoredRed.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(1, Count(undone, near, "power.surge"));
+        Assert.Equal(1, Count(undone, defenseDonor, "power.block"));
+        Assert.Equal(0, Count(undone, attacker, "used"));
+        Assert.False(Assert.Single(undone.Zones.Single(zone => zone.Id == "p2-play").Cards).Exhausted);
+
+        static int Count(TableView view, string figureId, string markerId) =>
+            InstanceMarkers.Count(view.Figures.Single(figure => figure.Id == figureId).Markers, markerId);
+
+        static ConditionExpr Compare(string reference, string value) =>
+            new("compare") { Ref = reference, Operator = "eq", Value = JsonSerializer.SerializeToElement(value) };
+    }
+
+    [Theory]
     [InlineData(0, 0)]
     [InlineData(1, 2)]
     [InlineData(2, 3)]
@@ -697,9 +826,9 @@ public sealed class InstanceMarkerTests
         return await TableSession.Create(http, token, mode, packageId);
     }
 
-    private static async Task<GroupView> Place(TableSession player, string seat, int x, CancellationToken token)
+    private static async Task<GroupView> Place(TableSession player, string seat, int x, CancellationToken token, string? unitDefId = null)
     {
-        var created = await player.Apply(new { type = "group.create", unitDefId = seat + "-unit-1", owner = seat }, token);
+        var created = await player.Apply(new { type = "group.create", unitDefId = unitDefId ?? seat + "-unit-1", owner = seat }, token);
         var group = created.Groups[^1];
         await player.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y = 1 }, token);
         return group;
