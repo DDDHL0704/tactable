@@ -1162,6 +1162,22 @@ class Board3D {
     return null;
   }
 
+  /**
+   * 点中的棋子底座落在哪一格：射线打在棋子的点击柱上，取那一点的平面位置，再收进它的占格。
+   * 不用桌面平面求交：模型有高度，斜着看时平面上的那一格常常在棋子后面。
+   */
+  private figureCellAt(e: { clientX: number; clientY: number }, id: string): { x: number; y: number } | undefined {
+    const f = this.latest.current.figures.find((x) => x.id === id);
+    const piece = this.pieceLayer.children.find((g) => (g.userData.pick as Pick | undefined)?.id === id);
+    const box = piece?.userData.hit as THREE.Object3D | undefined;
+    if (!f || f.x === null || f.y === null || !box) return undefined;
+    this.ray.setFromCamera(this.ndc(e), this.camera);
+    const hit = this.ray.intersectObject(box, false)[0];
+    if (!hit) return undefined;
+    const clamp = (v: number, from: number, n: number) => Math.min(from + n - 1, Math.max(from, Math.floor(v)));
+    return { x: clamp(hit.point.x, f.x, f.w), y: clamp(hit.point.z, f.y, f.h) };
+  }
+
   /** 屏幕坐标落在桌面上的位置（以格为单位，带小数）。 */
   private groundAt(e: { clientX: number; clientY: number }): [number, number] | null {
     this.ray.setFromCamera(this.ndc(e), this.camera);
@@ -1267,7 +1283,7 @@ class Board3D {
       return;
     }
     if (!d.moved) {
-      if (d.pick.kind === "figure") p.onSelectFigure(d.pick.id, mods);
+      if (d.pick.kind === "figure") p.onSelectFigure(d.pick.id, mods, this.figureCellAt(e, d.pick.id));
       else p.onSelectToken?.(d.pick.id, mods);
       return;
     }
