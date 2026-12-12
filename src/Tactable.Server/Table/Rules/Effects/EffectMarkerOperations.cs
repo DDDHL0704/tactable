@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
@@ -76,6 +77,55 @@ internal sealed partial class EffectExecution
     {
         StoreMarkers(holder, InstanceMarkers.Change(holder.Markers, id, label, -amount));
         LogMarkerChange(holder, id, label, -amount, "effect.cost");
+    }
+
+    private void SpendMarker()
+    {
+        var id = ArgText("markerId")!;
+        var holder = SelectMarkerHolder("target", "card", markers => InstanceMarkers.Count(markers, id) > 0);
+        if (rules.IsPaused)
+            return;
+
+        var amount = 0;
+        if (holder is not null)
+        {
+            var label = InstanceMarkers.Label(holder.Markers, id);
+            var prompt = $"{Source.PromptLabel}，{holder.Label}要花费几枚{label}？";
+            var selected = PickMarkerAmount(InstanceMarkers.Count(holder.Markers, id), prompt);
+            if (selected is null)
+                return;
+            amount = selected.Value;
+            if (amount > 0)
+            {
+                SpendMarkers(holder, id, label, amount);
+                state.Changed = true;
+            }
+        }
+        state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(amount);
+    }
+
+    private int? PickMarkerAmount(int balance, string prompt)
+    {
+        const int optionsPerChoice = 16;
+        long first = 0;
+        long last = balance;
+        while (first < last)
+        {
+            // 大余额先选范围。每一步以范围起点和终点续跑，确认具体数量后才扣款。
+            var width = (last - first) / optionsPerChoice + 1;
+            var options = new List<ChoiceOptionView>();
+            for (var start = first; start <= last; start += width)
+            {
+                var end = Math.Min(last, start + width - 1);
+                var label = start == end ? $"{start} 枚" : $"{start}–{end} 枚";
+                options.Add(new(start.ToString(CultureInfo.InvariantCulture), label));
+            }
+            if (Pick($"spendMarker:{first}:{last}", [.. options], prompt) is not { } selected)
+                return null;
+            first = int.Parse(selected, CultureInfo.InvariantCulture);
+            last = Math.Min(last, first + width - 1);
+        }
+        return (int)first;
     }
 
     private void SpendMarkerForRoll()

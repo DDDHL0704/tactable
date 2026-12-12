@@ -19,6 +19,7 @@ internal sealed partial class EffectExecution
         ["changeMarker"] = effect => effect.ChangeMarker(),
         ["transferMarker"] = effect => effect.TransferMarker(),
         ["readMarker"] = effect => effect.ReadMarker(),
+        ["spendMarker"] = effect => effect.SpendMarker(),
         ["spendMarkerForRoll"] = effect => effect.SpendMarkerForRoll(),
         ["resource"] = effect => effect.Resource(),
         ["modifyThreatLevel"] = effect => effect.ModifyThreatLevel(),

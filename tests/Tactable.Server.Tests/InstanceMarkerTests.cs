@@ -522,6 +522,74 @@ public sealed class InstanceMarkerTests
         Assert.Equal(2, undone.Action.ActionsLeft);
     }
 
+    [Theory]
+    [InlineData(false, 3, 2)]
+    [InlineData(true, 3, 0)]
+    [InlineData(true, 0, 0)]
+    [InlineData(true, 3, 3)]
+    [InlineData(false, 40, 37)]
+    public async Task MarkerPaymentStoresTheAmountAndCanBeUndone(bool onCard, int balance, int amount)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var holder = onCard ? "\"card\":\"source.card\"" : "\"target\":{\"kind\":\"self\"}";
+        var room = await Create(http, token,
+            Effect("pay", "card", "p1-card-01", RuleTiming.ActivationStart, $$$"""
+                [
+                  {"type":"changeMarker","markerId":"charge","label":"充能标记","delta":{{{balance}}},{{{holder}}}},
+                  {"type":"spendMarker","markerId":"charge","storeAs":"paid",{{{holder}}}},
+                  {"type":"changeMarker","markerId":"receipt","delta":{"ref":"paid"},"target":{"kind":"self"}}
+                ]
+                """));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+
+        var waiting = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (balance == 0)
+        {
+            Assert.Null(waiting.Action.Choice);
+        }
+        else
+        {
+            Assert.Equal(balance, Count(waiting, "charge", onCard));
+            if (balance == 40)
+            {
+                Assert.Contains(waiting.Action.Choice!.Options!, option => option.Id == "36" && option.Label == "36–38 枚");
+                waiting = await Resolve(red, waiting, "36", token);
+                Assert.Equal(balance, Count(waiting, "charge", onCard));
+                Assert.Equal(new[] { "36", "37", "38" }, waiting.Action.Choice!.Options!.Select(option => option.Id));
+            }
+            else
+                Assert.Equal(new[] { "0", "1", "2", "3" }, waiting.Action.Choice!.Options!.Select(option => option.Id));
+        }
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, red.PlayerId);
+        var current = await restored.Connect(room, "红方", token);
+        Assert.Equal(waiting.Action.Choice?.Id, current.Action.Choice?.Id);
+        if (current.Action.Choice is not null)
+            current = await Resolve(restored, current, amount.ToString(System.Globalization.CultureInfo.InvariantCulture), token);
+        Assert.Null(current.Action.Choice);
+        Assert.Equal(balance - amount, Count(current, "charge", onCard));
+        Assert.Equal(amount, Count(current, "receipt", onCard: false));
+        Assert.Equal(amount > 0 ? 1 : 0, current.Log.Count(entry => entry.Text.Contains($"花费 {amount} 枚充能标记")));
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, Count(undone, "charge", onCard));
+        Assert.Equal(0, Count(undone, "receipt", onCard: false));
+
+        int Count(TableView view, string id, bool onCard)
+        {
+            var markers = onCard ? view.Zones.Single(zone => zone.Id == "p1-play").Cards.Single().Markers
+                : view.Figures.Single(figure => figure.Id == group.FigureIds[0]).Markers;
+            return markers?.SingleOrDefault(marker => marker.Id == id)?.Count ?? 0;
+        }
+    }
+
     private static int MarkerCount(TableView view, string figureId) =>
         view.Figures.Single(figure => figure.Id == figureId).Markers?.Single().Count ?? 0;
 
