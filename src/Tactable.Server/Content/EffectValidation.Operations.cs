@@ -138,6 +138,12 @@ internal sealed partial class EffectValidation
                     args.Value("amount", 0);
                     args.String("roll");
                     break;
+                case "reducePierce":
+                    args.Value("amount", 1, optional: true);
+                    args.Check("convertTo", value => String(value) == "damage", optional: true);
+                    Require(OnlyAt(scope.Timing, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
+                        $"{position}的穿透扣减需要 defense.resolve 或 attack.resolve 时点");
+                    break;
                 case "replaceDamage":
                     args.Check("resource", value => String(value) is "strain" or "zero");
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackDamage),

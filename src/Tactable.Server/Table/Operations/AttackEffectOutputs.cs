@@ -197,7 +197,7 @@ internal sealed partial class BoardActions
 
     private void ApplyAttackResultModifiers(RuleBatchContext rules)
     {
-        var outputs = TakeAttackOutputs(rules, "modifyRoll", "pierce", "convertRoll");
+        var outputs = TakeAttackOutputs(rules, "modifyRoll", "pierce", "reducePierce", "convertRoll");
         if (outputs.Length == 0)
             return;
 
@@ -206,9 +206,26 @@ internal sealed partial class BoardActions
         var effects = CurrentAttack.EffectModifiers ?? new RollModifiers(0, 0, 0, 0, 0, 0, 0, []);
         // 转换修正随攻击存档，后续窗口只能消费仍然存在的骰面图标。
         var conversions = new Dictionary<string, int>(CurrentAttack.RollConversions);
+        int? purchasedPierce = null;
         foreach (var output in outputs)
         {
             var args = output.Arguments;
+            if (output.Type == "reducePierce")
+            {
+                // 已买的涌动仍保留。用修正抵消它提供的穿透，避免改动其他结算结果。
+                purchasedPierce ??= PurchasedPierce(roll);
+                var remaining = Math.Max(0, checked(modifiers.Pierce + purchasedPierce.Value));
+                var amount = args.TryGetValue("amount", out var limit) ? Math.Min(remaining, limit.GetInt32()) : remaining;
+                if (amount == 0)
+                    continue;
+
+                var damage = args.ContainsKey("convertTo") ? amount : 0;
+                modifiers = modifiers with { Pierce = checked(modifiers.Pierce - amount), Damage = checked(modifiers.Damage + damage) };
+                effects = effects with { Pierce = checked(effects.Pierce - amount), Damage = checked(effects.Damage + damage) };
+                rules.Log("attack.pierce", damage > 0 ? $"本次攻击的 {amount} 点穿透改为伤害。"
+                    : $"本次攻击减少 {amount} 点穿透。", roll.TargetAudience);
+                continue;
+            }
             if (output.Type == "convertRoll")
             {
                 var pool = args["pool"].GetString()!;
@@ -243,6 +260,14 @@ internal sealed partial class BoardActions
         }
         board.Attack = CurrentAttack with { EffectModifiers = effects, RollConversions = conversions };
         UpdateAttackRoll(roll with { Modifiers = modifiers });
+    }
+
+    private int PurchasedPierce(RollView roll)
+    {
+        if (CurrentAttack.Purchases.Length == 0)
+            return 0;
+        var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
+        return CurrentAttack.Purchases.Sum(id => abilities.Single(ability => ability.Id == id).Effects.Pierce);
     }
 
     private static bool IsCurrentAttackRoll(string? reference, string rollId) =>
