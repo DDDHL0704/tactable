@@ -146,7 +146,7 @@ internal static partial class EffectRuntime
         // 入队后可能先执行弃牌或移除棋子的效果。
         var attackWindow = hook.Trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
-        var testWindow = hook.Trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve;
+        var testWindow = hook.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
         var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow, offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId);
