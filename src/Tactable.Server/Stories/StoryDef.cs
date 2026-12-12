@@ -160,6 +160,8 @@ public sealed record StoryInteractionCheck(string[]? Attributes,
     public int? StrainReroll { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? StrainRerollLimit { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DamagePerSuccess { get; init; }
 }
 public sealed record StoryTokenCheck(string Attribute, int RequiredSuccesses);
 public sealed record StoryCheckPenalty(int Distance, StoryInteractionFigure Figure, int Successes);
@@ -186,6 +188,10 @@ public sealed record StoryGroupStats
     public JsonElement HealthBonus { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement SpeedBonus { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InteractionDamageOnly { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NoDamageRecovery { get; init; }
 }
 public sealed record StoryTracker(string Id, string Name, string? NameZh, string? Owner, int Value);
 public sealed record StoryEventDef(

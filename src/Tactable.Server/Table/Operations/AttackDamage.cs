@@ -164,7 +164,7 @@ internal sealed partial class BoardActions
             {
                 if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
                     continue;
-                var suffered = FigureDamage.SufferedDamage(figure, room.Package, damage);
+                var suffered = FigureDamage.SufferedDamage(board, figure, room.Package, damage);
                 if (suffered == 0)
                     continue;
                 var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
@@ -259,7 +259,7 @@ internal sealed partial class BoardActions
         if (board.Figures.Find(figure => figure.Id == target.Id) is not { } figure || !CanBeAttacked(figure))
             return 0;
 
-        var suffered = FigureDamage.SufferedDamage(figure, room.Package, damage);
+        var suffered = FigureDamage.SufferedDamage(board, figure, room.Package, damage);
         if (suffered == 0)
             return 0;
 

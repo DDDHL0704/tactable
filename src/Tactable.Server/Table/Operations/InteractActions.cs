@@ -295,14 +295,15 @@ internal sealed partial class BoardActions
                 && geometry.Distance(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(figure.Id))
                     is { } distance && distance <= modifier.Distance) ? modifier.Successes : 0;
             AttributeCheck Test(string attribute, int required) => new(attribute, required, penalty,
-                !check.OncePerTarget && (check.RetainSuccesses ?? true), check.Reveal, check.OncePassed)
+                !check.OncePerTarget && check.DamagePerSuccess is null && (check.RetainSuccesses ?? true), check.Reveal, check.OncePassed)
             {
                 ThreatResponse = check.ThreatResponse,
                 StrainBonus = check.StrainBonus,
                 OncePerTarget = check.OncePerTarget,
                 OncePerActivation = check.OncePerActivation,
                 StrainReroll = check.StrainReroll,
-                StrainRerollLimit = check.StrainRerollLimit
+                StrainRerollLimit = check.StrainRerollLimit,
+                DamagePerSuccess = check.DamagePerSuccess
             };
             if (check.ByTokenDef is { } cases)
             {
@@ -532,8 +533,18 @@ internal sealed partial class BoardActions
         {
             var other = board.Figures.Find(item => item.Id == selected.Target.Id)!;
             context.Story?.InteractWithFigure(other.Id, figure, seat);
-            context.Log("interact", $"{figure.Label} 与 {other.Label} 互动",
-                StoryVisibility.CanSeeGroup(board, other.GroupId, "p2") ? null : "p1");
+            var figureAudience = FigureDamage.Audience(board, other.Id);
+            context.Log("interact", $"{figure.Label} 与 {other.Label} 互动", figureAudience);
+            if (candidate.Rule.Check?.DamagePerSuccess is { } perSuccess && testSuccesses is > 0)
+            {
+                var amount = (int)Math.Min((long)perSuccess * testSuccesses.Value, int.MaxValue);
+                var damage = FigureDamage.SufferedDamage(board, other, room.Package, amount, fromInteractionCheck: true);
+                if (damage > 0)
+                {
+                    context.Log("interact.damage", $"{other.Label} 受到 {damage} 点检定伤害", figureAudience);
+                    FigureDamage.ApplyDamage(context, other.Id, damage, figureAudience, fromInteractionCheck: true);
+                }
+            }
         }
         else
         {
