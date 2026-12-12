@@ -25,6 +25,10 @@ public sealed record TerrainOverride(int[][] Cells, string Terrain) : TerrainSco
 
 public sealed record EdgePassage : TerrainScope
 {
+    // 需要在边两侧各有一个指定定义的公开标记物时，才放行整条边。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TokenDefIds { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Adjacent { get; init; }
 }
@@ -44,11 +48,14 @@ internal static partial class PackageValidation
     private static bool ValidTerrainScope(TerrainScope rule) =>
         rule.Seat is null or "p1" or "p2"
         && (rule.UnitDefIds is null || rule.UnitDefIds.Length > 0 && rule.UnitDefIds.All(id => !string.IsNullOrWhiteSpace(id)))
+        && (rule is not EdgePassage edge || edge.TokenDefIds is null
+            || edge.TokenDefIds.Length > 0 && edge.TokenDefIds.All(id => !string.IsNullOrWhiteSpace(id)))
         && (rule.TrackerId is null ? rule.MinValue is null : !string.IsNullOrWhiteSpace(rule.TrackerId) && rule.MinValue.HasValue);
 
-    private static void ValidateGeometryUnits(MapDef map, HashSet<string> units) =>
+    private static void ValidateGeometryReferences(MapDef map, HashSet<string> units, HashSet<string> tokens) =>
         Require((map.TerrainOverrides ?? []).Cast<TerrainScope>()
             .Concat(map.Edges.SelectMany(edge => edge.PassThrough ?? []))
-            .All(rule => rule.UnitDefIds?.All(units.Contains) != false),
-            $"地图 {map.Id} 的地形规则引用了不存在的单位");
+            .All(rule => rule.UnitDefIds?.All(units.Contains) != false
+                && (rule is not EdgePassage edge || edge.TokenDefIds?.All(tokens.Contains) != false)),
+            $"地图 {map.Id} 的地形规则引用了不存在的单位或标记物");
 }

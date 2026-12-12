@@ -55,7 +55,8 @@ internal static partial class TableGeometry
         var passages = new Dictionary<string, Cell[]?>(StringComparer.Ordinal);
         foreach (var edge in board.Map.Edges)
         {
-            var rules = (edge.PassThrough ?? []).Where(rule => Matches(board, actor, rule)).ToArray();
+            var rules = (edge.PassThrough ?? []).Where(rule => Matches(board, actor, rule)
+                && (rule.TokenDefIds is null || HasMatchingEdgeTokens(board, edge.Id, rule.TokenDefIds))).ToArray();
             if (rules.Length == 0)
                 continue;
             passages[edge.Id] = rules.Any(rule => !rule.Adjacent) ? null : EdgeCells(edge.Id);
@@ -70,6 +71,15 @@ internal static partial class TableGeometry
         && (rule.UnitDefIds is null || actor is not null && rule.UnitDefIds.Contains(actor.UnitDefId))
         && (rule.TrackerId is null || board.Trackers.Any(tracker =>
             tracker.Id == rule.TrackerId && tracker.Owner is null && tracker.Value >= rule.MinValue));
+
+    private static bool HasMatchingEdgeTokens(BoardState board, string edgeId, string[] tokenDefIds)
+    {
+        // 双方共用地图边。暗置标记不能通过测量或寻路暴露。
+        var cells = EdgeCells(edgeId);
+        return tokenDefIds.Any(defId => cells.All(cell => board.Tokens.Any(token =>
+            token.DefId == defId && token.X == cell.X && token.Y == cell.Y && token.FaceUp
+            && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null)))));
+    }
 
     private static Cell[] EdgeCells(string id)
     {

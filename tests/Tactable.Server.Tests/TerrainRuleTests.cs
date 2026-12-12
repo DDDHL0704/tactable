@@ -11,6 +11,60 @@ namespace Tactable.Server.Tests;
 
 public sealed class TerrainRuleTests
 {
+    [Fact]
+    public async Task EdgePassageRequiresMatchingPublicFaceUpTokensOnBothSidesForAllGeometry()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var tokens = package["tokens"]!.AsArray();
+        tokens.Add(JsonNode.Parse("""{"id":"blue-marker","name":"蓝标记"}"""));
+        tokens.Add(JsonNode.Parse("""{"id":"green-marker","name":"绿标记"}"""));
+        var edge = package["maps"]![0]!["edges"]!.AsArray().Single(item => (string?)item!["id"] == "v:6,4")!;
+        edge["passThrough"] = JsonNode.Parse("""[{"tokenDefIds":["blue-marker","green-marker"]}]""");
+        package["scenarios"]![0]!["tokens"] = JsonNode.Parse("""
+            [
+              {"defId":"blue-marker","x":5,"y":4},
+              {"defId":"blue-marker","x":6,"y":4,"audience":"p1"}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        var mover = view.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 5, y = 4, reason = "起点" }, token);
+
+        await AssertPassage(false);
+        view = await hero.Apply(new { type = "token.place", defId = "blue-marker", x = 6, y = 4 }, token);
+        var markerId = view.Tokens.Single(item => item is { X: 6, Y: 4, FaceUp: true, DefId: "blue-marker" }).Id;
+        await AssertPassage(true);
+        await hero.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
+        await hero.Apply(new { type = "action.move" }, token);
+        view = await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 6, y = 4 }, token);
+        Assert.Equal(6, view.Figures.Single(figure => figure.Id == mover.Id).X);
+        Assert.False(view.Map.Edges.Single(item => item.Id == "v:6,4").Open);
+
+        await hero.Apply(new { type = "undo" }, token);
+        await hero.Apply(new { type = "token.remove", tokenId = markerId }, token);
+        await AssertPassage(false);
+
+        async Task AssertPassage(bool pass)
+        {
+            var reach = await hero.Invoke<ReachView>("QueryReach", [mover.Id, 1], token);
+            Assert.Equal(pass, reach.Cells.Any(cell => cell is { X: 6, Y: 4, Cost: 1, CanEnd: true }));
+            var measure = await hero.Invoke<MeasureResult>("QueryMeasure",
+                [new { x = 5, y = 4 }, new { x = 6, y = 4 }], token);
+            Assert.Equal(pass, measure.Distance == 1);
+            Assert.Equal(pass, measure.Adjacent);
+            Assert.Equal(pass, measure.Los);
+        }
+    }
+
     [Theory]
     [InlineData("difficultTerrain")]
     [InlineData("hostileFigure")]
