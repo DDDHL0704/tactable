@@ -169,6 +169,14 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         if (script.Setup is { } setup)
         {
             board.Round = setup.Round ?? board.Round;
+            if (setup.RoundCardCount is { } count)
+            {
+                // 保留下一轮可用的编号。开房事务会回滚超出范围的布置。
+                var round = board.Round + CardCount(count);
+                if (round >= int.MaxValue)
+                    throw new OperationError("开局轮次超出范围");
+                board.Round = (int)round;
+            }
             foreach (var tracker in setup.Trackers ?? [])
             {
                 board.Trackers.RemoveAll(item => item.Id == tracker.Id);
