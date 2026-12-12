@@ -1088,7 +1088,7 @@ type StoryResultDef = {
 | `figure.grantMovement` | `selector, regionId, movementPoints`。给区域内符合筛选条件的每枚在场棋子指定数额的移动点。当前激活的棋子直接加点。其他棋子按顺序通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。可填 `selector.match: "entered"` 和 `regionId` 或 `refs`，并可填 `within`。位置字段沿用 `figure` 入格条件。 |
 | `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。让当前占格符合出口条件的在场棋子撤离。`movementCost` 省略时不扣移动点，配置时从每枚实际撤离的棋子扣除对应移动点。当前激活的棋子用当前余额，其他棋子用各自已存的移动点。任一枚余额不足时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
-| `figure.replace` | `groupRef, sourceGroupRef?`。用目标单棋子部署组替换在场的单棋子剧情组。省略来源时取本次互动的发起者。已在场的目标留在原位，待部署的目标使用来源落点。来源组离场，携带的标记交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
+| `figure.replace` | 用 `groupRef, sourceGroupRef?` 将在场的单棋子剧情组替换成目标单棋子组。省略来源时取本次互动的发起者。可改用 `sourceTokenRef` 从场上剧情标记替换成目标棋子，并用 `owner?` 指定目标控制方。或用 `sourceGroupRef?, ref, defId` 将来源剧情棋子替换成剧情标记，可选 `audience?`、`faceUp?`。待部署目标使用来源落点，标记和棋子之间替换时保留位置。来源离场，携带的标记随单位替换交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |
 | `group.setOwner` | `groupRef, owner: "p1" \| "p2" \| "neutral"`。改变已建立的剧情组和组内棋子控制方，保留位置、伤害和已用激活标记。变更当前激活组的控制方前须结束其激活。 |
 | `group.setActivated` | `groupRef, activated`。 |
 | `heroCards.hold` | `decks?: string[]`、`cardDefIds?: string[]`（至少填一项）。将各英雄个人区内、来自指定牌堆或指定定义 ID 的可用正面牌翻至暗面并停用，可同时填写两者。 |
