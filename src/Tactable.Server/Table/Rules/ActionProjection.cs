@@ -11,18 +11,18 @@ internal static class ActionProjection
         var ended = board.Story?.ResultId is not null || room.CampaignTaskStatus == RoomState.SettledTask;
         var phase = ended ? "ended" : board.Phase;
         var choice = room.PendingBatch?.Choice;
-        var storyWindow = !ended && board.Story?.DeploymentWindowOpen == true;
+        var deploymentWindowSeat = !ended && board.Story?.DeploymentWindowOpen == true ? "p1" : null;
         var activeSeat = choice?.Seat ?? (ended ? null
-            : storyWindow ? "p1" : phase == BoardState.StatusPhase ? room.Mode == "campaign" ? "p1" : board.Initiative
-            : activation?.Seat ?? BoardActions.ActivationTurn(board));
+            : deploymentWindowSeat ?? (phase == BoardState.StatusPhase ? room.Mode == "campaign" ? "p1" : board.Initiative
+            : activation?.Seat ?? BoardActions.ActivationTurn(board)));
         var reason = activeSeat is not null && seat != activeSeat
             ? $"当前轮到{room.Seats[activeSeat].Label}" : null;
         ActionOptionView[] available = [];
         if (choice is null && !ended)
         {
-            if (storyWindow)
+            if (deploymentWindowSeat is not null)
             {
-                if (seat == "p1")
+                if (seat == deploymentWindowSeat)
                 {
                     var groups = StatusDeployment.View(room).DeployableGroupIds;
                     var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
@@ -58,7 +58,11 @@ internal static class ActionProjection
             activation?.FigureId is null ? 0 : baseActions + board.ActionState.GrantedActions - activation.ActionsLeft, activation?.ActionsLeft ?? 0,
             activation is null ? 0 : board.ActionState.MovementPoints,
             activation is null ? 0 : board.ActionState.StrainMoveUses,
-            available, seat == activeSeat ? null : activeSeat, choiceView) { BaseActions = baseActions };
+            available, seat == activeSeat ? null : activeSeat, choiceView)
+        {
+            BaseActions = baseActions,
+            DeploymentWindowSeat = deploymentWindowSeat
+        };
     }
 
     private static ActionOptionView[] ActivationOptions(RoomState room, string? seat, string? turnReason)
