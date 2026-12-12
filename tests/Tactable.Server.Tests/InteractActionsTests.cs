@@ -681,6 +681,75 @@ public sealed class InteractActionsTests
     }
 
     [Theory]
+    [InlineData(1, true, "pay", 1)]
+    [InlineData(1, true, "skip", 0)]
+    [InlineData(2, true, null, 0)]
+    [InlineData(0, false, null, 0)]
+    public void CheckOffersStrainBonusBeforeDiceAndKeepsItOnResume(
+        int strain, bool hero, string? option, int bonus)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 2)
+            {
+                StrainBonus = new(2, 1),
+                ThreatResponse = option is null ? null : new(1, 1)
+            }));
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+        var board = room.Board;
+        var figure = board.Figures[0] with { Strain = strain };
+        board.Figures[0] = figure;
+        if (hero)
+            board.Story!.HeroGroups.Add(figure.GroupId);
+        var threatIndex = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat);
+        board.Trackers[threatIndex] = board.Trackers[threatIndex] with { Value = 1 };
+        board.Activation = new(figure.GroupId, "p2", figure.Id, 2, []);
+        var batch = new RuleBatch("互动批次");
+        var context = Apply(room, "interact", new
+        {
+            type = "interact", figureId = figure.Id, target = new { kind = "token", id = board.Tokens[0].Id }
+        }, batch);
+
+        if (option is not null)
+        {
+            var pending = Assert.IsType<PendingChoice>(batch.Choice);
+            Assert.Equal("interact.checkStrainBonus", pending.Kind);
+            Assert.Equal("p2", pending.Seat);
+            Assert.Null(pending.View("p1").Options);
+            Assert.Empty(board.Rolls);
+            Assert.Equal(strain, board.Figures[0].Strain);
+            Assert.Equal(2, board.Activation.ActionsLeft);
+
+            room = Restore(room);
+            board = room.Board;
+            batch = Restore(batch);
+            Context(room, batch).Resolve(option);
+            Assert.Equal("interact.checkThreat", batch.Choice!.Kind);
+            Assert.Empty(board.Rolls);
+            Assert.Equal(strain, board.Figures[0].Strain);
+
+            room = Restore(room);
+            board = room.Board;
+            batch = Restore(batch);
+            var hooks = new RuleHooks();
+            BoardActions.RegisterInteractionHooks(hooks);
+            context = new(room, board, "p1", new StoryEngine(room, board, 1), hooks, batch);
+            context.Resolve("skip");
+        }
+
+        Assert.Null(batch.Choice);
+        Assert.Equal("p2", context.Seat);
+        Assert.Equal(strain + 2 * bonus, board.Figures[0].Strain);
+        Assert.Equal(1, board.Activation!.ActionsLeft);
+        var roll = Assert.Single(board.Rolls);
+        Assert.Equal("p2", roll.Seat);
+        var check = Assert.IsType<InteractionTestView>(roll.Test);
+        Assert.Equal(1, check.Rolled);
+        Assert.Equal(bonus, check.SuccessModifier);
+        Assert.Equal(1 + bonus, check.Total);
+        Assert.Equal(bonus == 1, check.Passed);
+    }
+
+    [Theory]
     [InlineData("before")]
     [InlineData("beforePublic")]
     [InlineData("passed")]

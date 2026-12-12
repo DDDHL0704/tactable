@@ -22,6 +22,7 @@ internal sealed partial class BoardActions
 {
     private const string InteractionChoice = "interact.choose";
     private const string CheckThreatChoice = "interact.checkThreat";
+    private const string CheckStrainBonusChoice = "interact.checkStrainBonus";
     private const string CheckStrainRerollChoice = "interact.checkStrainReroll";
     private const string CheckRerollDieChoice = "interact.checkRerollDie";
     private const string DropChoice = "token.chooseDropCell";
@@ -32,8 +33,10 @@ internal sealed partial class BoardActions
     private const string ClaimSupply = "token.claimSupply";
     private const string OpenDoor = "door.open";
 
-    private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId, string? Operation = null);
-    private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label);
+    private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId,
+        string? Operation = null, bool? PayStrainBonus = null);
+    private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label,
+        int PaidSuccesses = 0);
     private sealed record InteractionReroll(InteractionSelection Selection, InteractionCandidate Candidate,
         string RollId, string Seed, int Cost, int PriorRetained, ActivationView? Action = null, int RerollsUsed = 0);
     private sealed record InteractionTestTrigger(string? Seat, string FigureId, string AttackId,
@@ -56,6 +59,12 @@ internal sealed partial class BoardActions
             var selected = data!.Value.Deserialize<InteractionSelection>(Database.Json)!;
             var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
             actions.ResolveInteraction(selected, payThreat: option == "pay");
+        });
+        hooks.RegisterChoice(CheckStrainBonusChoice, (context, option, data) =>
+        {
+            var selected = data!.Value.Deserialize<InteractionSelection>(Database.Json)!;
+            var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
+            actions.ResolveInteraction(selected with { PayStrainBonus = option == "pay" });
         });
         hooks.RegisterChoice(CheckStrainRerollChoice, ResolveInteractionStrainReroll);
         hooks.RegisterChoice(CheckRerollDieChoice, ResolveInteractionDieReroll);
@@ -286,6 +295,7 @@ internal sealed partial class BoardActions
                 check.RetainSuccesses ?? true, check.Reveal, check.OncePassed)
             {
                 ThreatResponse = check.ThreatResponse,
+                StrainBonus = check.StrainBonus,
                 OncePerActivation = check.OncePerActivation,
                 StrainReroll = check.StrainReroll,
                 StrainRerollLimit = check.StrainRerollLimit
@@ -402,6 +412,15 @@ internal sealed partial class BoardActions
         var candidate = InteractionOptions(geometry, figure, selected.Target, strict: true)
             .SingleOrDefault(item => item.Rule.Id == selected.RuleId)
             ?? throw new OperationError("这个互动选项已不可用");
+        var strainBonus = candidate.Rule.Check?.StrainBonus;
+        if (selected.PayStrainBonus is null && strainBonus is { } bonus
+            && FigureDamage.Endurance(room, board, figure) is { } endurance && bonus.Cost <= endurance - figure.Strain)
+        {
+            context.Ask(seat, CheckStrainBonusChoice, "是否在检定前承受疲劳以增加成功数？",
+                [new("skip", "跳过"), new("pay", $"承受 {bonus.Cost} 点疲劳，增加 {bonus.Successes} 个成功")],
+                CheckStrainBonusChoice, JsonSerializer.SerializeToElement(selected, Database.Json));
+            return;
+        }
         if (candidate.Rule.Check?.ThreatResponse is { } response)
         {
             var index = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat && tracker.Value >= response.Cost);
@@ -436,6 +455,13 @@ internal sealed partial class BoardActions
                 action = board.Activation;
         }
 
+        if (selected.PayStrainBonus == true && strainBonus is { } paid)
+        {
+            // 掷骰前才付款。续跑威胁待选时保留决定，之后只扣一次。
+            figure = FigureDamage.ChangeStrain(context, figure.Id, StrainMode.Pay, paid.Cost);
+            candidate = candidate with { PaidSuccesses = paid.Successes };
+            context.Log(CheckStrainBonusChoice, $"{figure.Label} 承受 {paid.Cost} 点疲劳，检定增加 {paid.Successes} 个成功", seat);
+        }
         ApplyInteraction(context, figure, selected, candidate, action);
         if (action is not null && candidate.Rule.Check is null)
             ActionEngine.CompleteAction(context, selected.Operation!, default, action);
@@ -817,7 +843,7 @@ internal sealed partial class BoardActions
                 result.RetainedSuccesses, result.Passed)
             {
                 Penalty = check.Penalty, AutomaticSuccesses = automatic, PriorRetained = priorRetained,
-                SuccessModifier = 0, Operation = selected.Operation
+                SuccessModifier = candidate.PaidSuccesses, Operation = selected.Operation
             }
         }, context);
         if (conditions is not null)
@@ -917,7 +943,7 @@ internal sealed partial class BoardActions
             Total = result.TotalSuccesses,
             Retained = result.RetainedSuccesses,
             PriorRetained = state.PriorRetained,
-            SuccessModifier = modifiers,
+            SuccessModifier = checked(state.Candidate.PaidSuccesses + modifiers),
             Passed = result.Passed
         };
         board.Rolls[index] = roll with { Test = test, Applied = true, Seed = state.Seed };
@@ -1023,7 +1049,8 @@ internal sealed partial class BoardActions
         var check = candidate.Rule.Check!;
         var pool = dice.Select(die => die.DieId).ToArray();
         var result = InteractionEngine.ResolveCheck(pool, dice, room.Package.Dice.ToDictionary(die => die.Id),
-            check.RequiredSuccesses, candidate.Rule.ResultActionId, priorRetained, check.Penalty, automatic ?? 0, successModifier);
+            check.RequiredSuccesses, candidate.Rule.ResultActionId, priorRetained, check.Penalty, automatic ?? 0,
+            checked(candidate.PaidSuccesses + successModifier));
         return check.RetainSuccesses ? result : result with { RetainedSuccesses = 0 };
     }
 
