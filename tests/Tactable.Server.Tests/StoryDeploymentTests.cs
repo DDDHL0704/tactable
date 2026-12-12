@@ -49,6 +49,60 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task MidActivationDeploymentWindowIsPublicAndSuspendsActivatedEffects()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        var guardUnit = ((JsonArray)package["units"]!).Single(unit => unit!["id"]!.GetValue<string>() == "p1-unit-1")!;
+        guardUnit["figures"] = 1;
+        var guardSetup = script["setup"]!["groups"]![0]!;
+        guardSetup["reserve"] = false;
+        guardSetup["regionId"] = "depot";
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"call-reserves","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"activated","timing":["effect.activate"],
+              "operations":[{"type":"openDeploymentWindow"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var heroGroup = initial.Groups.First(group => group.Owner == "p2");
+        await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        await hero.Apply(new { type = "activation.end" }, token);
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        var active = await officer.Apply(new { type = "activation.start", groupId = guard.Id }, token);
+        Assert.NotNull(active.Action.ActivationId);
+        Assert.Null(active.Action.DeploymentWindowSeat);
+        var effect = Assert.Single(active.Action.Available, option => option.Type == "effect.activate");
+        var useEffect = new { type = "effect.activate", effectId = effect.Id };
+
+        var opened = await officer.Apply(useEffect, token);
+        Assert.Equal("activation", opened.Action.Phase);
+        Assert.Equal(active.Action.ActivationId, opened.Action.ActivationId);
+        Assert.Equal("p1", opened.Action.DeploymentWindowSeat);
+        Assert.Equal(new[] { "status.deploy", "status.deployDone" }, opened.Action.Available.Select(option => option.Type));
+        var waiting = await hero.View(view => view.Seq == opened.Seq, token);
+        Assert.Equal("p1", waiting.Action.DeploymentWindowSeat);
+        Assert.Empty(waiting.Action.Available);
+        Assert.Equal("请等待指挥官方完成剧本部署", (await officer.Do(useEffect, token)).Error);
+
+        var closed = await officer.Apply(new { type = "status.deployDone" }, token);
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+        Assert.Equal(active.Action.ActivationId, closed.Action.ActivationId);
+        Assert.Contains(closed.Action.Available, option => option.Id == effect.Id && option.Enabled);
+        Assert.Null((await hero.View(view => view.Seq == closed.Seq, token)).Action.DeploymentWindowSeat);
+    }
+
+    [Fact]
     public async Task OpeningWindowDeploysAtSpecifiedCellsAndCanBeSkippedAfterUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -254,6 +308,7 @@ public sealed class StoryDeploymentTests
             Assert.Contains(end.Action.Available, option => option.Type == "status.deployDone");
             Assert.False((await officer.Do(new { type = "round.statusDone" }, token)).Ok);
             var waiting = await officer.Apply(new { type = "status.deploy", groupId }, token);
+            Assert.Equal("p1", waiting.Action.DeploymentWindowSeat);
             choiceId = waiting.Action.Choice!.Id!;
             Assert.Equal(targetId, Assert.Single(waiting.Action.Choice.Options!).Id);
             Assert.Equal(4, Threat(waiting));
