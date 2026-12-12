@@ -245,7 +245,9 @@ internal static class StoryValidation
                     { Kind: "door", DefId: null, Ref: { } doorRef } => stages.Values.Any(stage => HasDoor(stage, doorRef)),
                     { Kind: "token", DefId: null } target => Has(tokenRefs, target.Ref),
                     { Kind: "token", Ref: null, DefId: { } defId } => tokenDefs.Contains(defId),
-                    { Kind: "figure", DefId: null } target => ValidGroup(target.Ref, null),
+                    { Kind: "figure", DefId: null, Ref: { } reference, Figure: null } => ValidGroup(reference, null),
+                    { Kind: "figure", DefId: null, Ref: null, Figure: { } figure }
+                        => ValidInteractionFigure(figure) && HasInteractionFigureSelector(figure),
                     _ => false
                 };
                 Require(validTarget && item.MovementPointCost is null or >= 0 && ValidInteractionFigure(item.Actor)
@@ -302,7 +304,18 @@ internal static class StoryValidation
                 && (figure.ReservationIds is null || ValidNonEmptyIds(figure.ReservationIds))
                 && (figure.UnitDefId is null || units.ContainsKey(figure.UnitDefId))
                 && (figure.Carries is null || ValidTokenRefs(figure.Carries))
-                && (figure.CarriesNoneOf is null || ValidTokenRefs(figure.CarriesNoneOf));
+                && (figure.CarriesNoneOf is null || ValidTokenRefs(figure.CarriesNoneOf))
+                && (figure.Tags is null || ValidTags(figure.Tags))
+                && (figure.TagsAny is null || ValidTags(figure.TagsAny));
+
+        private static bool HasInteractionFigureSelector(StoryInteractionFigure figure) =>
+            figure.Seat is not null || figure.GroupRef is not null || figure.ReservationIds is not null
+            || figure.UnitDefId is not null || figure.Hero is not null || figure.Wounded is not null
+            || figure.Carries is not null || figure.CarriesNoneOf is not null
+            || figure.Tags is not null || figure.TagsAny is not null;
+
+        private static bool ValidTags(string[] tags) => tags.Length > 0
+            && tags.All(tag => !string.IsNullOrWhiteSpace(tag)) && tags.Distinct().Count() == tags.Length;
 
         public void ValidateRewards(Reward[]? rewards) =>
             Require((rewards ?? []).All(reward => reward is not null && IsSeat(reward.Seat)
