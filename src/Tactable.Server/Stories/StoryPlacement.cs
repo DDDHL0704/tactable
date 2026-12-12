@@ -32,6 +32,8 @@ public sealed record StoryPlacementOrigin(string Kind)
     public string? Ref { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[]? Cell { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RegionIds { get; init; }
 }
 
 internal static class StoryPlacement
