@@ -48,6 +48,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         { """{"type":"placeToken","tokenDefId":"crate","destination":{"kind":"playerChoice","objectKind":"space"}}""",
             """{"type":"placeToken","tokenDefId":"crate","destination":{"kind":"playerChoice","objectKind":"figure"}}""" },
         { """{"type":"extraMovement","points":2}""", """{"type":"extraMovement","points":0}""" },
+        { """{"type":"extraMovement","points":2,"immediateOutsideActivation":true}""",
+            """{"type":"extraMovement","points":2,"immediateOutsideActivation":"true"}""" },
         { """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"enemy"}}""",
             """{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"range"}}""" },
         { """{"type":"insertAction","actionKind":"attack","attackModifiers":{"accuracy":3,"pierce":2}}""",

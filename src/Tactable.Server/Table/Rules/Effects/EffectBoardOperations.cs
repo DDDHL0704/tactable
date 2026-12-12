@@ -117,13 +117,16 @@ internal sealed partial class EffectExecution
                 throw new OperationError("效果移动无法到达目标格");
             path = [.. reachable.Path];
         }
-        if (path.Length == 0)
-            return;
+        if (path.Length > 0)
+            MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces);
+    }
+
+    private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool trackRegions)
+    {
         var end = path[^1];
         ReplaceFigure(figure with { X = end.X, Y = end.Y });
-        var start = new Cell(figure.X!.Value, figure.Y!.Value);
-        if (voluntarySpaces && rules.Story is not null)
-            rules.RegionMovement = new(Board.Map.Id, figure.Id, start, path);
+        if (trackRegions && rules.Story is not null)
+            rules.RegionMovement = new(Board.Map.Id, figure.Id, new(figure.X!.Value, figure.Y!.Value), path);
         FigureConditionHooks.NotifyMovementPath(rules, figure, path, push ? "push" : "voluntary");
         state.Changed = true;
     }
@@ -152,9 +155,31 @@ internal sealed partial class EffectExecution
         {
             if (figure.X is null || figure.Y is null || figure.Defeated || figure.Evacuated)
                 return;
+            if (Arg("immediateOutsideActivation").ValueKind == JsonValueKind.True)
+            {
+                SpendImmediateMovement(figure, points);
+                return;
+            }
             Board.StoredMovementPoints[figure.Id] = checked(Board.StoredMovementPoints.GetValueOrDefault(figure.Id) + points);
         }
         state.Changed = true;
+    }
+
+    private void SpendImmediateMovement(FigureView figure, int points)
+    {
+        if (figure.IsWithdrawn || FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: true) is not null)
+            return;
+
+        // 这笔点数只够走本次路线。别改当前激活的余额，也别存给下一次激活。
+        var reachable = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false).Reach(points)
+            .Where(move => move.CanEnd && move.Path.Count > 0)
+            .ToDictionary(move => $"cell:{move.Cell.X}:{move.Cell.Y}");
+        var options = reachable.Select(item => new ChoiceOptionView(item.Key,
+            $"移动到{CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y)}")).ToArray();
+        var destination = Pick("movement", options, $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
+            optional: true, choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat);
+        if (destination is not null)
+            MoveAlongPath(figure, [.. reachable[destination].Path], push: false, trackRegions: true);
     }
 
     private void Place()
