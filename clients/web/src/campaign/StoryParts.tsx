@@ -389,6 +389,10 @@ export function MissionEnd(props: {
   seat: Seat | null;
   settled?: boolean;
   lines?: RewardLines | null;
+  /** 明细是按当前预填和存档版本读出来的；没对上时照样显示上一份，但不让确认。 */
+  rewardReady?: boolean;
+  rewardError?: string;
+  onRetryRewards?: () => void;
   notes?: string[] | null;
   /** 奖励怎么算的（#263），默认收着。 */
   calculations?: RewardCalculation[] | null;
@@ -403,18 +407,21 @@ export function MissionEnd(props: {
   /** 服务器自动结束、去向都定了：直接按最新预填结算，不再开弹窗。返回错误文字，成功返回 null。 */
   onConfirm?: () => Promise<string | null>;
 }) {
-  const { result, book, scenario, seat, settled, lines, notes, calculations, onSettle, onClose, campaignHref, choice, grants, onConfirm } = props;
+  const { result, book, scenario, seat, settled, lines, rewardReady, rewardError, onRetryRewards, notes, calculations, onSettle, onClose, campaignHref, choice, grants, onConfirm } = props;
+  // 需要对照存档时，这一份明细读完才能结算。换一份明细后上一次点的确认也作废。
+  const waiting = !rewardReady && Boolean(onConfirm || onRetryRewards);
   // 结算后桌面只读：点一下先变成确认问句，再点一次才交。
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => setArmed(false), [lines]);
   useEffect(() => {
     if (!armed) return;
     const t = setTimeout(() => setArmed(false), 4000);
     return () => clearTimeout(t);
   }, [armed]);
   const confirmNow = async () => {
-    if (!onConfirm) return;
+    if (!onConfirm || waiting) return;
     if (!armed) return setArmed(true);
     setArmed(false);
     setBusy(true);
@@ -437,6 +444,11 @@ export function MissionEnd(props: {
         </h1>
         <Paras className="me-text" text={storyZh(result.story)} />
         {result.epilogue && <Paras className="me-text me-epilogue" text={storyZh(result.epilogue)} />}
+        {rewardError && (
+          <p className="me-failure">
+            读不到奖励明细：{rewardError} <button className="story-quiet" onClick={onRetryRewards}>重试</button>
+          </p>
+        )}
         {lines && (
           <section className="me-rewards">
             {sidesFor(seat).map((o) => (
@@ -485,15 +497,15 @@ export function MissionEnd(props: {
             )
           ) : onConfirm ? (
             <>
-              <button className="story-quiet" disabled={busy} onClick={onSettle}>
+              <button className="story-quiet" disabled={busy || waiting} onClick={onSettle}>
                 手动修正
               </button>
-              <button className="story-go" autoFocus disabled={Boolean(choice) || busy} onClick={() => void confirmNow()}>
+              <button className="story-go" autoFocus disabled={Boolean(choice) || busy || waiting} onClick={() => void confirmNow()}>
                 {choice ? "先完成奖励选择" : armed ? "确认后桌面不能再操作，再点一次" : "确认结算"}
               </button>
             </>
           ) : (
-            <button className="story-go" autoFocus disabled={Boolean(choice)} onClick={onSettle}>
+            <button className="story-go" autoFocus disabled={Boolean(choice) || waiting} onClick={onSettle}>
               结算奖励
             </button>
           )}
