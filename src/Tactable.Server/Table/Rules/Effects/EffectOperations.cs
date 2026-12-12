@@ -79,7 +79,7 @@ internal sealed partial class EffectExecution
         ["blast"] = effect => effect.AreaDamageOutput(),
         ["addDie"] = effect => effect.AttackOutput(),
         ["removeDie"] = effect => effect.RemoveAttackDice(),
-        ["rerollDie"] = effect => effect.AttackOutput(),
+        ["rerollDie"] = effect => effect.RerollDice(),
         ["replaceDie"] = effect => effect.AttackOutput(),
         ["addSurge"] = effect => effect.AttackOutput(),
         ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),

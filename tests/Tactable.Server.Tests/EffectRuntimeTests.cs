@@ -104,7 +104,84 @@ public sealed class EffectRuntimeTests
         rules.Drain();
 
         Assert.Equal(2, Assert.Single(room.Board.Trackers).Value);
-        Assert.Equal(usesDice ? 1 : 0, room.Board.Rolls.Count);
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(successes, roll.Test!.Total);
+        Assert.Equal(usesDice ? null : successes, roll.Test.AutomaticSuccesses);
+    }
+
+    [Fact]
+    public async Task EffectTestResumesSelectedRerollAndUsesModifiedResultAfterRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string room;
+        TableView choosing;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var training = Effect("training", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"test","attribute":"strength","target":{"kind":"self"},
+                 "difficulty":2,"storeAs":"total","onSuccess":[
+                    {"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"total"}}]}
+                """);
+            var reroll = Effect("try-again", "unit", Unit, RuleTiming.TestRoll,
+                """{"type":"rerollDie","pool":"test","count":1,"choose":"required"}""") with { Mode = "activated" };
+            var result = Effect("add-successes", "unit", Unit, RuleTiming.TestResolve,
+                """{"type":"modifyRoll","roll":"current","field":"successes","delta":2}""") with
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                    """{"type":"compare","ref":"test.attribute","operator":"eq","value":"strength"}""", Database.Json)
+            };
+            room = await Create(http, token, [training, reroll, result, Reward("after-test", "unit", Unit, "p1", "检定后记一分")],
+                package => package with
+                {
+                    Dice = [.. package.Dice, new("training", "检定骰", "#555555", "attack",
+                        Enumerable.Repeat(new DieFace(0, 0, 0, 0, 0, 0, null), 6).ToArray())],
+                    Units = package.Units.Select(unit => unit.Id == Unit
+                        ? unit with { Attributes = new() { ["strength"] = ["training", "training"] }, FixedAttributeSuccesses = null }
+                        : unit).ToArray()
+                });
+            await using var red = new TableSession(app, playerId);
+            await using var blue = new TableSession(app);
+            await red.Join(room, "红方", "p1", token);
+            await blue.Join(room, "蓝方", "p2", token);
+            var group = await Place(red, "p1", 1, 1, token);
+            var offer = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+            Assert.Contains(offer.Action.Choice!.Options!, option => option.Id == "activate");
+            choosing = await red.Apply(Choose(offer, "activate"), token);
+
+            var roll = Assert.Single(choosing.Rolls);
+            Assert.Equal(roll.Id, choosing.Action.Choice!.RollId);
+            Assert.Equal(new[] { "0", "1" }, choosing.Action.Choice.Options!.Select(option => option.Id));
+            Assert.Null(roll.Seed);
+            Assert.False(roll.Applied);
+            Assert.Equal(0, choosing.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+            Assert.Empty((await blue.View(view => view.Seq == choosing.Seq, token)).Rolls);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        var pending = await restored.Connect(room, "红方", token);
+        Assert.Equal(choosing.Action.Choice!.Id, pending.Action.Choice!.Id);
+        var complete = await restored.Apply(Choose(pending, "1"), token);
+        Assert.Null(complete.Action.Choice);
+        var completed = Assert.Single(complete.Rolls);
+        Assert.True(completed.Applied);
+        Assert.NotNull(completed.Seed);
+        Assert.False(completed.Dice[0].Rerolled);
+        Assert.True(completed.Dice[1].Rerolled);
+        Assert.Equal(2, completed.Test!.SuccessModifier);
+        Assert.Equal(2, completed.Test.Total);
+        Assert.True(completed.Test.Passed);
+        Assert.Equal(3, complete.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Null(undone.Activation);
+        Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
     }
 
     [Fact]

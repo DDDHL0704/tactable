@@ -66,10 +66,10 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
 
     internal void TrimRollHistory(RuleBatchContext? rules)
     {
-        // 仍在结算的攻击需要留着骰面，即使内层操作已经写满历史。
+        // 内层操作可以写满历史，仍在结算的攻击或检定需要留着骰面。
         while (Rolls.Count > 20)
         {
-            var oldest = Rolls.FindIndex(item => rules?.IsAttackInProgress(item.Id) != true);
+            var oldest = Rolls.FindIndex(item => rules?.IsRollInProgress(item.Id) != true);
             if (oldest < 0)
                 break;
             Rolls.RemoveAt(oldest);

@@ -68,9 +68,9 @@ internal sealed partial class BoardActions
         });
         hooks.RegisterChoice(CheckStrainRerollChoice, ResolveInteractionStrainReroll);
         hooks.RegisterChoice(CheckRerollDieChoice, ResolveInteractionDieReroll);
-        hooks.Register(RuleTiming.TestRoll, RuleHookScope.AfterSides, 0, "test.pipeline.roll",
+        hooks.Register(RuleTiming.TestRoll, RuleHookScope.AfterSides, 0, InteractionTestRollHook,
             (context, trigger) => ContinueInteractionTest(context, trigger, RuleTiming.TestResolve));
-        hooks.Register(RuleTiming.TestResolve, RuleHookScope.AfterSides, 0, "test.pipeline.resolve",
+        hooks.Register(RuleTiming.TestResolve, RuleHookScope.AfterSides, 0, InteractionTestResolveHook,
             (context, trigger) => FinishInteractionTest(context, trigger));
 
         hooks.RegisterChoice(DropChoice, ResolveDropChoice);
@@ -865,12 +865,18 @@ internal sealed partial class BoardActions
         return null;
     }
 
+    private const string InteractionTestRollHook = "test.pipeline.roll";
+    private const string InteractionTestResolveHook = "test.pipeline.resolve";
+
+    internal static bool IsInteractionTestHook(string effectId) =>
+        effectId is InteractionTestRollHook or InteractionTestResolveHook;
+
     private static void ContinueInteractionTest(RuleBatchContext context, RuleTrigger trigger, string nextTiming)
     {
         var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
             ?? throw new OperationError("检定窗口数据无效");
         var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
-        actions.ApplyInteractionTestRerolls(context, state, trigger.Key);
+        actions.ApplyTestRerolls(context, state.AttackId, state.Seed, trigger.Key);
         if (state.RerollCost > 0 && state.Seed is not null && context.Board.Rolls.Find(item => item.Id == state.AttackId) is { Dice.Length: > 0 } roll
             && FigureDamage.Endurance(context.Room, context.Board, FigureDamage.RequireFigure(context.Board, state.FigureId)) is { } endurance
             && state.RerollCost <= endurance - FigureDamage.RequireFigure(context.Board, state.FigureId).Strain)
@@ -897,32 +903,53 @@ internal sealed partial class BoardActions
         actions.ApplyInteractionTestResult(context, state, trigger.Key);
     }
 
-    private void ApplyInteractionTestRerolls(RuleBatchContext context, InteractionTestTrigger state, string triggerKey)
+    internal void ApplyTestRerolls(RuleBatchContext context, string rollId, string? seedText, string triggerKey)
     {
         var outputs = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "rerollDie").ToArray();
         context.EffectOutputs.RemoveAll(outputs.Contains);
         if (outputs.Length == 0)
             return;
-        var index = board.Rolls.FindIndex(roll => roll.Id == state.AttackId);
-        if (index < 0 || state.Seed is null)
+        var index = board.Rolls.FindIndex(roll => roll.Id == rollId);
+        if (index < 0 || seedText is null)
             return;
+        var seed = Convert.FromHexString(seedText);
         var roll = board.Rolls[index];
         var dice = roll.Dice.ToArray();
         var draw = dice.Length + dice.Count(die => die.Rerolled);
         foreach (var output in outputs)
         {
             var args = output.Arguments;
+            if (args["pool"].GetString() != "test")
+                continue;
             var count = args.GetValueOrDefault("count").TryGetInt32(out var value) ? value : 1;
             var selector = args.GetValueOrDefault("selector");
             var wanted = selector.ValueKind == JsonValueKind.String ? selector.GetString() : null;
-            foreach (var candidate in dice.Select((die, dieIndex) => (die, dieIndex))
-                .Where(item => item.die.Pool == "test" && !item.die.Rerolled && (wanted is null || item.die.DieId == wanted))
-                .Take(count).ToArray())
+            var candidates = RerollCandidates(roll with { Dice = dice }, "test", wanted);
+            if (args.TryGetValue("index", out var choice))
+                candidates = candidates.Where(candidate => candidate.Index == choice.GetInt32()).ToArray();
+            foreach (var (die, dieIndex) in candidates.Take(count))
             {
-                dice[candidate.dieIndex] = CastAttackDie(candidate.die.DieId, "test", Convert.FromHexString(state.Seed), draw++) with { Rerolled = true };
+                dice[dieIndex] = CastAttackDie(die.DieId, "test", seed, draw++) with { Rerolled = true };
             }
         }
         board.Rolls[index] = roll with { Dice = dice };
+    }
+
+    internal ChoiceOptionView[] TestRerollOptions(string rollId, string? selector)
+    {
+        var roll = board.Rolls.Single(item => item.Id == rollId);
+        return RerollCandidates(roll, "test", selector)
+            .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}")).ToArray();
+    }
+
+    internal static int TakeTestSuccessModifiers(RuleBatchContext context, string triggerKey)
+    {
+        var modifiers = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll"
+                && output.Arguments.GetValueOrDefault("field").GetString() is "successes" or "surge")
+            .Select(output => output.Arguments.GetValueOrDefault("delta"))
+            .Where(value => value.TryGetInt32(out _)).Sum(value => value.GetInt32());
+        context.EffectOutputs.RemoveAll(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll");
+        return modifiers;
     }
 
     private void ApplyInteractionTestResult(RuleBatchContext context, InteractionTestTrigger state, string triggerKey)
@@ -931,11 +958,7 @@ internal sealed partial class BoardActions
         if (index < 0)
             return;
         var roll = board.Rolls[index];
-        var modifiers = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll"
-                && output.Arguments.GetValueOrDefault("field").GetString() is "successes" or "surge")
-            .Select(output => output.Arguments.GetValueOrDefault("delta"))
-            .Where(value => value.TryGetInt32(out _)).Sum(value => value.GetInt32());
-        context.EffectOutputs.RemoveAll(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll");
+        var modifiers = TakeTestSuccessModifiers(context, triggerKey);
         var result = EvaluateInteractionCheck(state.Candidate, roll.Dice, state.PriorRetained, state.AutomaticSuccesses, modifiers);
         var test = roll.Test! with
         {

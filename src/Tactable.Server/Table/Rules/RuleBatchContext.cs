@@ -66,8 +66,12 @@ internal sealed class RuleBatchContext
     internal void RemoveAttackHooks(string attackId) => batch.Queue.RemoveAll(hook =>
         hook.Trigger.Key == attackId || EffectRuntime.Text(EffectRuntime.Field(hook.Trigger.Data, "attackId")) == attackId);
 
-    internal bool IsAttackInProgress(string id) => Board.Attack?.Id == id
-        || batch.SuspendedAttacks?.Any(frame => frame.OuterAttack?.Id == id) == true;
+    internal bool IsRollInProgress(string id) => Board.Attack?.Id == id || HasTestContinuation(batch.Queue, id)
+        || batch.SuspendedAttacks?.Any(frame => frame.OuterAttack?.Id == id || HasTestContinuation(frame.Queue, id)) == true;
+
+    private static bool HasTestContinuation(IEnumerable<QueuedRuleHook> queue, string id) =>
+        queue.Any(hook => hook.Trigger.Key == id && hook.EffectId is
+            EffectExecution.TestRollContinuationId or EffectExecution.TestResolveContinuationId);
 
     public long Sequence { get; }
     internal bool IsPreview { get; }
@@ -126,23 +130,34 @@ internal sealed class RuleBatchContext
     {
         var trigger = new RuleTrigger(timing, triggerKey, data?.Clone(), Seat);
         var queuedBefore = batch.Queue.Count;
-        foreach (var effectId in hooks.Effects(this, trigger))
-        {
-            if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == timing && item.TriggerKey == triggerKey))
-                continue;
-            if (batch.Scheduled.Count >= MaxHooksPerBatch ||
-                batch.Scheduled.Count(item => item.EffectId == effectId && item.Timing == timing) >= MaxPerEffectAndTiming)
-                throw new OperationError("规则效果触发次数超过上限");
-
-            batch.Scheduled.Add(new(timing, effectId, triggerKey));
-            batch.Queue.Add(new(effectId, trigger));
-        }
-
-        if (batch.Queue.Count == queuedBefore)
+        if (EnqueueHooks(trigger, queuedBefore) == queuedBefore)
             return false;
         if (continuation is not null)
             batch.Queue.Add(new(continuation, trigger, Continuation: true));
         return true;
+    }
+
+    internal void EnqueueNext(string timing, string triggerKey, JsonElement data, string continuation)
+    {
+        var trigger = new RuleTrigger(timing, triggerKey, data.Clone(), Seat);
+        var next = EnqueueHooks(trigger, 0);
+        batch.Queue.Insert(next, new(continuation, trigger, Continuation: true));
+    }
+
+    private int EnqueueHooks(RuleTrigger trigger, int next)
+    {
+        foreach (var effectId in hooks.Effects(this, trigger))
+        {
+            if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == trigger.Timing && item.TriggerKey == trigger.Key))
+                continue;
+            if (batch.Scheduled.Count >= MaxHooksPerBatch ||
+                batch.Scheduled.Count(item => item.EffectId == effectId && item.Timing == trigger.Timing) >= MaxPerEffectAndTiming)
+                throw new OperationError("规则效果触发次数超过上限");
+
+            batch.Scheduled.Add(new(trigger.Timing, effectId, trigger.Key));
+            batch.Queue.Insert(next++, new(effectId, trigger));
+        }
+        return next;
     }
 
     internal void EnqueueContinuation(string handler, JsonElement data) =>
