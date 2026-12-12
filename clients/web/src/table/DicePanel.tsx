@@ -245,6 +245,8 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   const [trayOpen, setTrayOpen] = useState(false);
   // 点开的历史记录；记下当时最新的是哪一次，来了新的掷骰就自动换回最新的。
   const [expanded, setExpanded] = useState<{ id: string; under: string } | null>(null);
+  // 换了行动的棋子就算看完了：点开的历史收起，骰卡回到平常的自动收起。
+  useEffect(() => setExpanded(null), [view.activation?.figureId, view.activation?.groupId]);
   const anim = useRollAnimation(view.rolls, view.seq);
   const dice = new Map(pkg.dice.map((d) => [d.id, d]));
   const tokenDefs = new Map(pkg.tokens.map((t) => [t.id, t]));
@@ -257,16 +259,18 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   const anchor = choiceRoll ?? latest;
   const rolls = choiceRoll && !recent.includes(choiceRoll) ? [...recent, choiceRoll] : recent;
   // 点开的历史记在当时摆着的那张卡下面；摆的卡换了（新掷骰、待选换卡）就回到摆的卡。
-  const shown = (expanded?.under === anchor?.id && rolls.find((r) => r.id === expanded?.id)) || anchor;
+  // 待选指着骰卡时固定摆它：状态条上的重掷、付疲劳都在改这张，换成旧记录就对不上了。历史这时只看标题和结论。
+  const open = !choiceRoll && expanded?.under === anchor?.id ? expanded : null;
+  const shown = (open && rolls.find((r) => r.id === open.id)) || anchor;
 
   // 结算完的攻击，等攻击方这次激活结束就收起来，不留在地图上挡视线；历史在日志里。
   // 自动攻击打完最后一个行动，服务器当场结束激活：两次激活之间骰卡先留着，等下一个棋子开始行动再收。
   // 待选指着的卡一直摆着。
-  const stale = !choiceRoll && latest && latest.applied && Boolean(view.activation) && view.activation?.figureId !== latest.attackerFigureId && !expanded;
+  const stale = !choiceRoll && latest && latest.applied && Boolean(view.activation) && view.activation?.figureId !== latest.attackerFigureId && !open;
   if ((!latest || stale) && !trayOpen) {
     return (
       <div className="dice-dock">
-        <button className="dice-toggle" disabled={!seated} onClick={() => setTrayOpen(true)} title="自由掷骰">
+        <button className="dice-toggle" disabled={!seated || Boolean(view.action?.choice)} onClick={() => setTrayOpen(true)} title="自由掷骰">
           {sym.damage}
           掷骰
         </button>
@@ -296,7 +300,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
             .filter((r) => r !== shown)
             .map((r) => (
               <li key={r.id}>
-                <button onClick={() => setExpanded({ id: r.id, under: anchor.id })}>
+                <button disabled={Boolean(choiceRoll)} onClick={() => setExpanded({ id: r.id, under: anchor.id })}>
                   <i className={`seat-tick ${r.seat}`} />
                   {rollTitle(r, view, units, tokenDefs)}
                   {r.tally && !settling(r) && <b>{r.tally.hit === false ? "未命中" : `${suffered(r) ?? r.tally.netDamage} 伤害`}</b>}
@@ -327,7 +331,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
               <button onClick={() => (setTrayOpen(false), setTray([]))}>收起</button>
               <button
                 className="primary"
-                disabled={tray.length === 0}
+                disabled={tray.length === 0 || Boolean(view.action?.choice)}
                 onClick={() => {
                   setExpanded(null);
                   void run({ type: "dice.roll", dice: tray });
@@ -338,7 +342,7 @@ export function DicePanel({ view, pkg, units, run }: Props) {
             </div>
           </>
         ) : (
-          <button className="dice-toggle" disabled={!seated} onClick={() => setTrayOpen(true)}>
+          <button className="dice-toggle" disabled={!seated || Boolean(view.action?.choice)} onClick={() => setTrayOpen(true)}>
             {sym.damage}
             自由掷骰
           </button>
@@ -595,7 +599,8 @@ function RollCard(p: {
           )}
         </div>
       )}
-      {r.applied && r.kind === "attack" && <div className="applied">{r.automatic && r.tally?.hit === false ? "已结算：未命中" : "已结算：伤害已记到目标身上"}</div>}
+      {/* 手动攻击点了结算以后按钮就没了，留一句告诉玩家记上了；自动攻击的结论已经写了实际伤害，不再重复。 */}
+      {r.applied && r.kind === "attack" && !r.automatic && <div className="applied">已结算：伤害已记到目标身上</div>}
       {/* 自动攻击的结算明细（#259），默认收着：没结算完是按当前骰面的估算，结算完是实际结果。 */}
       {r.attackDetails && r.attackDetails.length > 0 && (
         <details className="roll-details">
