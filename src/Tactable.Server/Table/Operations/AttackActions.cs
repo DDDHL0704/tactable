@@ -382,6 +382,7 @@ internal sealed partial class BoardActions
         window.Values!["attack.hit"] = JsonSerializer.SerializeToElement(false);
         window.Values["attack.netDamage"] = JsonSerializer.SerializeToElement(0);
         window.Values["attack.damageSuffered"] = JsonSerializer.SerializeToElement(0);
+        window.Values["attack.damagedFigures"] = JsonSerializer.SerializeToElement(Array.Empty<string>());
         rules.RemoveAttackHooks(state.Id);
         rules.EffectOutputs.RemoveAll(output => output.AttackId == state.Id || output.TriggerKey == state.Id);
         var roll = board.Rolls.Find(item => item.Id == state.Id);
