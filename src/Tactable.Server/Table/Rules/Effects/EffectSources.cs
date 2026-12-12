@@ -48,6 +48,7 @@ internal static partial class EffectRuntime
         var checkingTarget = trigger.Timing == RuleTiming.AttackTargetCheck;
         var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || trigger.Timing == RuleTiming.DefenseResolve;
+        var testWindow = trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve;
         var values = window.Values!;
         var attackerId = Text(values.GetValueOrDefault("attack.attacker"));
         var weaponCardId = Text(values.GetValueOrDefault("attack.weaponCardId"));
@@ -56,6 +57,8 @@ internal static partial class EffectRuntime
         var targetKind = Text(values.GetValueOrDefault("attack.targetKind"));
         var participants = attackWindow ? board.Figures.Where(figure => figure.Id == attackerId
             || (targetKind is null or "figure" && figure.Id == targetId)).ToArray() : [];
+        if (testWindow && window.FigureId is { } testFigureId)
+            participants = board.Figures.Where(figure => figure.Id == testFigureId).ToArray();
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
                 zone.Kind == "hand"))
             .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
@@ -97,14 +100,14 @@ internal static partial class EffectRuntime
                         continue;
                 }
                 else if (effect.Mode == "activated" && !onDeclaration
-                    && !(attackWindow && offerActivated) && !activationChoice)
+                    && !(attackWindow || testWindow) && !offerActivated && !activationChoice)
                 {
                     if (window.EffectId is null && !offerActivated && window.PurchasedEffectId != source.Id
                         || source.Seat != window.Seat
                         || window.FigureId is not null && source.FigureId is not null && source.FigureId != window.FigureId)
                         continue;
                 }
-                else if (effect.Mode == "activated" && attackWindow && offerActivated
+                else if (effect.Mode == "activated" && (attackWindow || testWindow) && offerActivated
                     && !(source.FigureId is { } figureId
                         ? participants.Any(figure => figure.Id == figureId)
                         : participants.Any(figure => figure.Owner == source.Seat)))

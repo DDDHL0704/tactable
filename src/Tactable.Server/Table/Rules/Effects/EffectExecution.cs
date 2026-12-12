@@ -60,7 +60,8 @@ internal static partial class EffectRuntime
             if (story?.Groups.FirstOrDefault(pair => pair.Value == groupId).Key is { } groupRef)
                 values["activation.groupRef"] = JsonSerializer.SerializeToElement(groupRef);
         }
-        if (attackId is not null)
+        if (attackId is not null && (trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
+            || trigger.Timing == RuleTiming.DefenseResolve))
         {
             if (figure is not null)
                 values.TryAdd("attack.attacker", JsonSerializer.SerializeToElement(figure, Database.Json));
@@ -131,15 +132,16 @@ internal static partial class EffectRuntime
         // 入队后可能先执行弃牌或移除棋子的效果。
         var attackWindow = hook.Trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
+        var testWindow = hook.Trigger.Timing is RuleTiming.TestRoll or RuleTiming.TestResolve;
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
-        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow, offerActivationChoices: activationStart)
+        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow, offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId);
         if (source is null)
             return;
         var window = ReadWindow(rules, hook.Trigger);
         var trigger = hook.Trigger;
         var activationChoice = activationStart && source.Definition.Mode == "activated";
-        var responseWindow = attackWindow || activationChoice;
+        var responseWindow = attackWindow || testWindow || activationChoice;
         if (source.Definition.Mode == "activated" && responseWindow
             && source.Definition.Cost?.Type != "surge"
             && !OffersOnDeclaration(source.Definition, hook.Trigger.Timing))

@@ -68,7 +68,7 @@ internal sealed partial class EffectValidation
                 case "rerollDie":
                 case "replaceDie":
                     args.Check("pool", value => operation.Type == "rerollDie"
-                        ? String(value) is "attack" or "defense" or "test" or "attackOrDefense"
+                            ? String(value) is "attack" or "defense" or "test" or "attackOrDefense"
                         : String(value) is "attack" or "defense" or "test");
                     if (operation.Type != "replaceDie")
                         args.Value("count", 1);
@@ -85,7 +85,7 @@ internal sealed partial class EffectValidation
                     {
                         args.Check("choose", value => String(value) is "optional" or "required");
                         args.Check("pool", value => operation.Type == "rerollDie"
-                            ? String(value) is "attack" or "defense" or "attackOrDefense"
+                            ? String(value) is "attack" or "defense" or "test" or "attackOrDefense"
                             : String(value) is "attack" or "defense");
                         if (operation.Type == "removeDie")
                             Require(OnlyAt(scope.Timing, RuleTiming.AttackDicePool)
@@ -114,7 +114,7 @@ internal sealed partial class EffectValidation
                     Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的涌动能力无效");
                     break;
                 case "modifyRoll":
-                    args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge");
+                    args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge" or "successes");
                     args.Value("delta", int.MinValue);
                     args.String("roll");
                     break;

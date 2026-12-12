@@ -35,7 +35,10 @@ internal sealed partial class BoardActions
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId, string? Operation = null);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label);
     private sealed record InteractionReroll(InteractionSelection Selection, InteractionCandidate Candidate,
-        string RollId, string Seed, int Cost, int PriorRetained);
+        string RollId, string Seed, int Cost, int PriorRetained, ActivationView? Action = null);
+    private sealed record InteractionTestTrigger(string? Seat, string FigureId, string AttackId,
+        InteractionSelection Selection, InteractionCandidate Candidate, int PriorRetained,
+        int? AutomaticSuccesses, string? Seed, int RerollCost, ActivationView? Action = null);
 
     private RuleBatchContext InteractionBatch => rules ?? throw new OperationError("当前操作没有规则批次");
 
@@ -56,6 +59,10 @@ internal sealed partial class BoardActions
         });
         hooks.RegisterChoice(CheckStrainRerollChoice, ResolveInteractionStrainReroll);
         hooks.RegisterChoice(CheckRerollDieChoice, ResolveInteractionDieReroll);
+        hooks.Register(RuleTiming.TestRoll, RuleHookScope.AfterSides, 0, "test.pipeline.roll",
+            (context, trigger) => ContinueInteractionTest(context, trigger, RuleTiming.TestResolve));
+        hooks.Register(RuleTiming.TestResolve, RuleHookScope.AfterSides, 0, "test.pipeline.resolve",
+            (context, trigger) => FinishInteractionTest(context, trigger));
 
         hooks.RegisterChoice(DropChoice, ResolveDropChoice);
         CampaignCards.RegisterLifecycleHooks(hooks);
@@ -428,12 +435,13 @@ internal sealed partial class BoardActions
                 action = board.Activation;
         }
 
-        ApplyInteraction(context, figure, selected, candidate);
-        if (action is not null)
+        ApplyInteraction(context, figure, selected, candidate, action);
+        if (action is not null && candidate.Rule.Check is null)
             ActionEngine.CompleteAction(context, selected.Operation!, default, action);
     }
 
-    private void ApplyInteraction(RuleBatchContext context, FigureView figure, InteractionSelection selected, InteractionCandidate candidate)
+    private void ApplyInteraction(RuleBatchContext context, FigureView figure, InteractionSelection selected,
+        InteractionCandidate candidate, ActivationView? action)
     {
         var rule = candidate.Rule;
         var audience = selected.Target.Kind == "token" ? TokenInteractionAudience(selected.Target.Id) : null;
@@ -452,7 +460,7 @@ internal sealed partial class BoardActions
                 context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: check.Reveal == "beforePublic");
                 audience = TokenInteractionAudience(selected.Target.Id);
             }
-            var result = RollInteractionCheck(context, figure, selected, candidate, check);
+            var result = RollInteractionCheck(context, figure, selected, candidate, check, action);
             if (result is null)
                 return;
             if (!result.Passed)
@@ -761,7 +769,7 @@ internal sealed partial class BoardActions
     }
 
     private InteractionCheckResult? RollInteractionCheck(RuleBatchContext context, FigureView figure,
-        InteractionSelection selected, InteractionCandidate candidate, AttributeCheck check)
+        InteractionSelection selected, InteractionCandidate candidate, AttributeCheck check, ActivationView? action)
     {
         var unit = Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位");
         var face = FigureRules.CurrentFace(unit, figure.IsWounded);
@@ -798,30 +806,127 @@ internal sealed partial class BoardActions
         var id = RoomState.NewId();
         var seq = room.PendingBatch is null ? room.Seq + 1 : room.Seq;
         board.RecordRoll(new(id, seq, seat, "test", check.Attribute, figure.Id, null, null, dice,
-            new(0, 0, 0, 0, 0, 0, 0, []), null, !canReroll)
+            new(0, 0, 0, 0, 0, 0, 0, []), null, false)
         {
             Target = candidate.Target,
             TargetAudience = seat,
             // 选骰期间种子留在批次内部，避免提前公开后续骰面。
-            Seed = canReroll ? null : seedText,
+            Seed = null,
             Test = new(candidate.Rule.Id, check.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses,
-                result.RetainedSuccesses, result.Passed) { Penalty = check.Penalty, AutomaticSuccesses = automatic }
+                result.RetainedSuccesses, result.Passed) { Penalty = check.Penalty, AutomaticSuccesses = automatic,
+                Operation = selected.Operation }
         }, context);
-        if (!canReroll)
-            CommitInteractionCheck(context, figure, candidate, result, automatic);
         if (conditions is not null)
             FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
 
-        if (canReroll)
+        var trigger = new InteractionTestTrigger(seat, figure.Id, id, selected, candidate, priorRetained, automatic,
+            seedText, canReroll ? rerollCost : 0, action);
+        var queued = context.Enqueue(RuleTiming.TestRoll, id, JsonSerializer.SerializeToElement(trigger, Database.Json));
+        if (!queued)
         {
-            var state = new InteractionReroll(selected, candidate, id, seedText!, rerollCost, priorRetained);
-            context.Ask(seat, CheckStrainRerollChoice, $"是否承受 {rerollCost} 点疲劳并重掷任意数量的骰？",
-                [new("skip", "不重掷"), new("pay", $"承受 {rerollCost} 点疲劳并重掷")],
-                CheckStrainRerollChoice, JsonSerializer.SerializeToElement(state, Database.Json), resumeSeat: seat,
-                rollId: id);
+            // 旧的无规则批次只提供基础互动，直接完成检定。
+            ApplyInteractionTestResult(context, trigger, id);
             return null;
         }
-        return result;
+        // 普通互动从操作入口直接发起时没有外层规则循环，立即跑完检定流水线。
+        // 已在规则队列中时由外层 Drain 继续处理，避免重入队列。
+        if (!context.IsDraining)
+            context.Drain();
+        return null;
+    }
+
+    private static void ContinueInteractionTest(RuleBatchContext context, RuleTrigger trigger, string nextTiming)
+    {
+        var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
+            ?? throw new OperationError("检定窗口数据无效");
+        var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
+        actions.ApplyInteractionTestRerolls(context, state, trigger.Key);
+        if (state.RerollCost > 0 && state.Seed is not null && context.Board.Rolls.Find(item => item.Id == state.AttackId) is { Dice.Length: > 0 } roll
+            && FigureDamage.Endurance(context.Room, context.Board, FigureDamage.RequireFigure(context.Board, state.FigureId)) is { } endurance
+            && state.RerollCost <= endurance - FigureDamage.RequireFigure(context.Board, state.FigureId).Strain)
+        {
+            var reroll = new InteractionReroll(state.Selection, state.Candidate, state.AttackId, state.Seed,
+                state.RerollCost, state.PriorRetained, state.Action);
+            context.Ask(state.Seat ?? context.Seat, CheckStrainRerollChoice,
+                $"是否承受 {state.RerollCost} 点疲劳并重掷任意数量的骰？",
+                [new("skip", "不重掷"), new("pay", $"承受 {state.RerollCost} 点疲劳并重掷")],
+                CheckStrainRerollChoice, JsonSerializer.SerializeToElement(reroll, Database.Json), resumeSeat: state.Seat,
+                rollId: state.AttackId);
+            return;
+        }
+        context.Enqueue(nextTiming, trigger.Key, trigger.Data);
+    }
+
+    private static void FinishInteractionTest(RuleBatchContext context, RuleTrigger trigger)
+    {
+        var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
+            ?? throw new OperationError("检定窗口数据无效");
+        var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
+        actions.ApplyInteractionTestResult(context, state, trigger.Key);
+    }
+
+    private void ApplyInteractionTestRerolls(RuleBatchContext context, InteractionTestTrigger state, string triggerKey)
+    {
+        var outputs = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "rerollDie").ToArray();
+        context.EffectOutputs.RemoveAll(outputs.Contains);
+        if (outputs.Length == 0)
+            return;
+        var index = board.Rolls.FindIndex(roll => roll.Id == state.AttackId);
+        if (index < 0 || state.Seed is null)
+            return;
+        var roll = board.Rolls[index];
+        var dice = roll.Dice.ToArray();
+        var draw = dice.Length + dice.Count(die => die.Rerolled);
+        foreach (var output in outputs)
+        {
+            var args = output.Arguments;
+            var count = args.GetValueOrDefault("count").TryGetInt32(out var value) ? value : 1;
+            var selector = args.GetValueOrDefault("selector");
+            var wanted = selector.ValueKind == JsonValueKind.String ? selector.GetString() : null;
+            foreach (var candidate in dice.Select((die, dieIndex) => (die, dieIndex))
+                .Where(item => item.die.Pool == "test" && !item.die.Rerolled && (wanted is null || item.die.DieId == wanted))
+                .Take(count).ToArray())
+            {
+                dice[candidate.dieIndex] = CastAttackDie(candidate.die.DieId, "test", Convert.FromHexString(state.Seed), draw++) with { Rerolled = true };
+            }
+        }
+        board.Rolls[index] = roll with { Dice = dice };
+    }
+
+    private void ApplyInteractionTestResult(RuleBatchContext context, InteractionTestTrigger state, string triggerKey)
+    {
+        var index = board.Rolls.FindIndex(roll => roll.Id == state.AttackId);
+        if (index < 0)
+            return;
+        var roll = board.Rolls[index];
+        var modifiers = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll"
+                && output.Arguments.GetValueOrDefault("field").GetString() is "successes" or "surge")
+            .Select(output => output.Arguments.GetValueOrDefault("delta"))
+            .Where(value => value.TryGetInt32(out _)).Sum(value => value.GetInt32());
+        context.EffectOutputs.RemoveAll(output => output.TriggerKey == triggerKey && output.Type == "modifyRoll");
+        var result = EvaluateInteractionCheck(state.Candidate, roll.Dice, state.PriorRetained, state.AutomaticSuccesses, modifiers);
+        var test = roll.Test! with
+        {
+            Rolled = result.RolledSuccesses,
+            Total = result.TotalSuccesses,
+            Retained = result.RetainedSuccesses,
+            Passed = result.Passed
+        };
+        board.Rolls[index] = roll with { Test = test, Applied = true, Seed = state.Seed };
+        var figure = FigureDamage.RequireFigure(board, state.Selection.FigureId);
+        CommitInteractionCheck(context, figure, state.Candidate, result, state.AutomaticSuccesses);
+        if (result.Passed)
+        {
+            var audience = state.Selection.Target.Kind == "token" ? TokenInteractionAudience(state.Selection.Target.Id) : null;
+            if (state.Candidate.Rule.Check?.Reveal == "passed")
+            {
+                context.Story!.RevealInteractionToken(state.Selection.Target.Id, seat, publicly: true);
+                audience = TokenInteractionAudience(state.Selection.Target.Id);
+            }
+            ApplyInteractionEffect(context, figure, state.Selection, state.Candidate, result.TotalSuccesses, audience);
+        }
+        if (state.Action is not null)
+            ActionEngine.CompleteAction(context, state.Selection.Operation!, default, state.Action);
     }
 
     private static void ResolveInteractionStrainReroll(RuleBatchContext context, string option, JsonElement? data)
@@ -900,12 +1005,15 @@ internal sealed partial class BoardActions
     }
 
     private InteractionCheckResult EvaluateInteractionCheck(InteractionCandidate candidate, RollDie[] dice,
-        int priorRetained, int? automatic)
+        int priorRetained, int? automatic, int successDelta = 0)
     {
         var check = candidate.Rule.Check!;
         var pool = dice.Select(die => die.DieId).ToArray();
         var result = InteractionEngine.ResolveCheck(pool, dice, room.Package.Dice.ToDictionary(die => die.Id),
             check.RequiredSuccesses, candidate.Rule.ResultActionId, priorRetained, check.Penalty, automatic ?? 0);
+        var total = checked(result.TotalSuccesses + successDelta);
+        var passed = total >= check.RequiredSuccesses;
+        result = result with { TotalSuccesses = total, ResultActionId = passed ? candidate.Rule.ResultActionId : null };
         return check.RetainSuccesses ? result : result with { RetainedSuccesses = 0 };
     }
 
@@ -940,10 +1048,8 @@ internal sealed partial class BoardActions
     private void ResumeInteractionCheck(InteractionReroll state)
     {
         var context = InteractionBatch;
-        var figure = FigureDamage.RequireFigure(board, state.Selection.FigureId);
         var rollIndex = board.Rolls.FindIndex(item => item.Id == state.RollId);
         var roll = board.Rolls[rollIndex];
-        var check = state.Candidate.Rule.Check!;
         var automatic = roll.Test!.AutomaticSuccesses;
         var result = EvaluateInteractionCheck(state.Candidate, roll.Dice, state.PriorRetained, automatic);
         var view = roll.Test! with
@@ -951,18 +1057,12 @@ internal sealed partial class BoardActions
             Rolled = result.RolledSuccesses, Total = result.TotalSuccesses,
             Retained = result.RetainedSuccesses, Passed = result.Passed
         };
-        board.Rolls[rollIndex] = roll with { Test = view, Applied = true, Seed = state.Seed };
-        CommitInteractionCheck(context, figure, state.Candidate, result, automatic);
-        if (result.Passed)
-        {
-            var selected = state.Selection;
-            var audience = selected.Target.Kind == "token" ? TokenInteractionAudience(selected.Target.Id) : null;
-            if (check.Reveal == "passed")
-            {
-                context.Story!.RevealInteractionToken(selected.Target.Id, seat, publicly: true);
-                audience = TokenInteractionAudience(selected.Target.Id);
-            }
-            ApplyInteractionEffect(InteractionBatch, figure, selected, state.Candidate, result.TotalSuccesses, audience);
-        }
+        board.Rolls[rollIndex] = roll with { Test = view, Applied = false, Seed = state.Seed };
+        var trigger = new InteractionTestTrigger(seat, state.Selection.FigureId, state.RollId,
+            state.Selection, state.Candidate, state.PriorRetained, automatic, state.Seed, 0, state.Action);
+        if (!context.Enqueue(RuleTiming.TestResolve, state.RollId, JsonSerializer.SerializeToElement(trigger, Database.Json)))
+            ApplyInteractionTestResult(context, trigger, state.RollId);
+        if (!context.IsDraining)
+            context.Drain();
     }
 }

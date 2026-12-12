@@ -26,6 +26,7 @@ internal sealed class RuleBatchContext
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> recordedTokenRemovals = [];
+    private bool draining;
 
     internal RegionMovement? RegionMovement
     {
@@ -70,6 +71,7 @@ internal sealed class RuleBatchContext
     public long Sequence { get; }
     internal bool IsPreview { get; }
     public bool IsPaused => batch.Choice is not null;
+    internal bool IsDraining => draining;
     internal bool RoundEndPending
     {
         get => batch.RoundEndPending;
@@ -190,33 +192,44 @@ internal sealed class RuleBatchContext
 
     public void Drain()
     {
-        BoardActions.FollowObjectiveTokens(Board);
-        // 先处理操作本身造成的结果，包括操作同时提出的普通待选。
-        if (Story?.CheckState(canRunEvents: batch.Choice is null) == true)
-            batch.Choice = null;
-        do
+        if (draining)
+            return;
+        draining = true;
+        try
         {
-            while (batch.Choice is null && batch.Queue.Count > 0)
+            BoardActions.FollowObjectiveTokens(Board);
+            // 先处理操作本身造成的结果，包括操作同时提出的普通待选。
+            if (Story?.CheckState(canRunEvents: batch.Choice is null) == true)
+                batch.Choice = null;
+            do
             {
-                var hook = batch.Queue[0];
-                batch.Queue.RemoveAt(0);
-                // 已经开始的基础操作仍须完成，任务结局只跳过普通效果。
-                if (!hook.Continuation && Story?.AllowsHook(hook.Trigger.Timing) == false)
-                    continue;
+                while (batch.Choice is null && batch.Queue.Count > 0)
+                {
+                    var hook = batch.Queue[0];
+                    batch.Queue.RemoveAt(0);
+                    // 已经开始的基础操作仍须完成，任务结局只跳过普通效果。
+                    if (!hook.Continuation && Story?.AllowsHook(hook.Trigger.Timing) == false)
+                        continue;
 
-                // 剧本可以在队列续跑时换轮，进入新轮前先清掉旧轮修正。
-                if (hook.Trigger.Timing == RuleTiming.RoundStart)
-                    EffectRuntime.Expire(Room, Board);
-                var previous = Story?.CaptureHookState();
-                hooks.Run(this, hook);
-                BoardActions.FollowObjectiveTokens(Board);
-                if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
-                    batch.Choice = null;
+                    // 剧本可以在队列续跑时换轮，进入新轮前先清掉旧轮修正。
+                    if (hook.Trigger.Timing == RuleTiming.RoundStart)
+                        EffectRuntime.Expire(Room, Board);
+                    var previous = Story?.CaptureHookState();
+                    hooks.Run(this, hook);
+                    BoardActions.FollowObjectiveTokens(Board);
+                    if (previous is not null && Story!.AfterHook(BeforeUnrecordedChanges(previous), hook.Trigger.Timing, canRunEvents: batch.Choice is null))
+                        batch.Choice = null;
+                }
             }
-        } while (batch.Choice is null && (BoardActions.CompleteAttack(this) || ResumeInterruptedAttack()
-            || CompleteStatusDeployment() || ContinueInsertedActions() || StartMission()
-            || Story?.AfterRules() == true || EnqueueAfterAction()));
-        Board.TrimRollHistory(this);
+            while (batch.Choice is null && (BoardActions.CompleteAttack(this) || ResumeInterruptedAttack()
+                || CompleteStatusDeployment() || ContinueInsertedActions() || StartMission()
+                || Story?.AfterRules() == true || EnqueueAfterAction()));
+            Board.TrimRollHistory(this);
+        }
+        finally
+        {
+            draining = false;
+        }
     }
 
     private bool ResumeInterruptedAttack()
