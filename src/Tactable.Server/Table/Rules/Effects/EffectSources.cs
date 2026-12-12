@@ -213,8 +213,10 @@ internal static partial class EffectRuntime
                             if (figure is null && (hero is not null || (manual || selectingSight || checkingTarget || onDeclaration) && heroId is not null))
                                 continue;
                             if (def?.Weapon is not null && attackWindow && card.Id != weaponCardId
-                                || def?.Modification is not null && (!attackWindow || weaponOwnedCardId is null
-                                    || card.AttachedToOwnedCardId != weaponOwnedCardId || figure?.Id != attackerId))
+                                || def?.Modification is not null && (!attackWindow || figure is null
+                                    || !participants.Any(participant => participant.Id == figure.Id)
+                                    || figure.Id == attackerId && card.AttachedToOwnedCardId != weaponOwnedCardId
+                                    || figure.Id != attackerId && card.AttachedToOwnedCardId is null))
                                 continue;
                             yield return Entry(card.Id, label, seat, figure?.Id, card.Id, hidden);
                         }
