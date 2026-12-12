@@ -328,9 +328,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const cells = [...placing.cells, { x, y }];
     if (cells.length < placing.need) return setPlacing({ ...placing, cells });
     setPlacing(null);
-    // 落点由服务器校验，错误原样显示；没成功就回到点格子，重点一遍，不用再选一次组。
+    // 落点由服务器校验，错误原样显示。没成功就回到点格子：前面点过的留着，只退掉最后一格；
+    // 前面的也不对就用“退回一枚”接着退，不用整组重点、也不用再选一次组。
     void run(placing.kind === "deploy" ? { type: "status.deploy", groupId: placing.groupId, cells } : { type: "status.reinforce", groupId: placing.groupId, cell: cells[0] }).then(
-      (ok) => !ok && setPlacing({ ...placing, cells: [] }),
+      (ok) => !ok && setPlacing({ ...placing, cells: cells.slice(0, -1) }),
     );
   };
 
@@ -568,7 +569,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             // 待选要点的格子（落点、准星）被状态条盖住时，地图往下让，免得要先拖地图才看得见。
             focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : undefined,
             topInset: hudBottom,
-            picked: myChoice?.placement?.selectedCells.map((c, i) => ({ ...c, n: i + 1 })),
+            // 已选格子带序号：手选整组部署时是本地点过的，效果待选时是服务器记下的。
+            picked: (placing?.cells.length ? placing.cells : myChoice?.placement?.selectedCells)?.map((c, i) => ({ ...c, n: i + 1 })),
             rotations,
             onRotate: (key) => {
               if (!rotating) return;
@@ -797,7 +799,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         )}
         {placing && (
           <div className="targeting" onClick={() => setPlacing(null)}>
-            {placing.need > 1 ? `按棋子顺序点 ${placing.need} 个格子，还差 ${placing.need - placing.cells.length} 个` : "点要放的格子"} · Esc 取消
+            {placing.need > 1 ? `按棋子顺序点 ${placing.need} 个格子，还差 ${placing.need - placing.cells.length} 个` : "点要放的格子"}
+            {placing.cells.length > 0 ? (
+              <span className="weapon-pick" onClick={(e) => e.stopPropagation()}>
+                <button onClick={() => setPlacing({ ...placing, cells: placing.cells.slice(0, -1) })}>退回一枚</button>
+              </span>
+            ) : (
+              " "
+            )}
+            · Esc 取消
           </div>
         )}
         <Notices view={view} />
