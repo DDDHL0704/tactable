@@ -161,7 +161,7 @@ public sealed class EffectRuntimeTests
         Assert.True(roll.Applied);
         Assert.Equal(successes, roll.Test!.Total);
         Assert.Equal(usesDice ? null : successes, roll.Test.AutomaticSuccesses);
-        Assert.Equal(usesDice ? 2 : 0, roll.Dice.Length);
+        Assert.Equal(usesDice ? 2 : 1, roll.Dice.Length);
     }
 
     [Fact]

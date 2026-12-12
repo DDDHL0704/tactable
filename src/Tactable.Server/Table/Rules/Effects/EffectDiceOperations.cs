@@ -47,16 +47,15 @@ internal sealed partial class EffectExecution
         }
 
         RollDie[] dice = [];
-        string? seedText = null;
+        var seed = RandomNumberGenerator.GetBytes(32);
+        var seedText = Convert.ToHexStringLower(seed);
         ConditionRollSnapshot? conditions = null;
         if (pool is not null)
         {
             conditions = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
             var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
-            var seed = RandomNumberGenerator.GetBytes(32);
             dice = pool.Concat(conditions.Modifier.AddedDice)
                 .Select((id, index) => actions.CastAttackDie(id, "test", seed, index)).ToArray();
-            seedText = Convert.ToHexStringLower(seed);
         }
 
         var rollId = RoomState.NewId();

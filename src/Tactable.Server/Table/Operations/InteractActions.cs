@@ -845,7 +845,8 @@ internal sealed partial class BoardActions
         var automatic = hasDice ? null : face.FixedAttributeSuccesses;
         ConditionRollSnapshot? conditions = null;
         RollDie[] dice = [];
-        string? seedText = null;
+        var seed = RandomNumberGenerator.GetBytes(32);
+        var seedText = Convert.ToHexStringLower(seed);
         if (automatic is null)
         {
             if (!hasDice)
@@ -855,9 +856,7 @@ internal sealed partial class BoardActions
             string[] pool = [.. attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)),
                 .. conditions.Modifier.AddedDice];
             CheckDiceCount(pool.Length);
-            var seed = RandomNumberGenerator.GetBytes(32);
             dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
-            seedText = Convert.ToHexStringLower(seed);
         }
         var targetId = candidate.Target.Id;
         var progressId = candidate.Rule.ProgressId ?? candidate.Rule.Id;
@@ -1004,6 +1003,7 @@ internal sealed partial class BoardActions
             var die = args.GetValueOrDefault("die").GetString();
             if (die is null)
                 continue;
+            CheckDiceCount(checked(dice.Count + count));
             for (var i = 0; i < count; i++)
                 dice.Add(CastAttackDie(die, "test", seed, draw++));
         }
