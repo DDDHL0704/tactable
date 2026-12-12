@@ -162,7 +162,7 @@
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。关前整理和旧内容的处理见第 12 节。
-- 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。
+- 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?, traits?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。`traits` 是该武器的特性编号。
 - 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
@@ -205,7 +205,7 @@ type EffectDef = {
            marker?: { id: string; figure?: string; card?: string } };
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   duration?: { type: string; amount?: number };
-  limits?: { perRound?: number; perActivation?: number; perTask?: number; once?: boolean };
+  limits?: { perRound?: number; perRoundByActivationTokens?: boolean; perActivation?: number; perTask?: number; once?: boolean };
   visibility?: "owner" | "all" | "p1" | "p2";
   name?: string; nameZh?: string; text?: string; textZh?: string; log?: string; logZh?: string;
   hint?: { text: string; textZh?: string };
@@ -235,6 +235,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置无费用的 `deploy.cost` 或 `deploy.after` 触发效果。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。`groupAttachmentSeat: "source"` 允许来源牌持有方响应另一方控制的部署费用窗口，并把牌附到符合筛选的目标组。
 - 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
+- `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
 - 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。 `target` 继续表示效果作用对象。主人单位效果的 `source.companion` 引用其绑定同伴在场棋子。
 
 **第二批时点**
@@ -319,9 +320,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1 |
-| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、穿透和额外防御骰）、`storeAs?`（战果引用前缀） |
+| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、穿透和额外防御骰）、`storeAs?`（战果引用前缀） |
 | `extraAction` | `target`、`actionKind?` |
-| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、穿透和额外防御骰）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
+| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、穿透和额外防御骰）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）。数组元素可用编号或 `{id, label, condition?}`。只显示满足条件的选项。没有候选时跳过 |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |

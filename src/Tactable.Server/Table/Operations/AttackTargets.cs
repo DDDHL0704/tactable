@@ -8,8 +8,13 @@ namespace Tactable.Server.Table;
 
 internal sealed record AttackWeapon(string CardId, string OwnedCardId, string Label, CardWeaponDef Profile, string? DefId = null)
 {
-    public bool Matches(string? selector) => selector is null || selector == Profile.Attack.Type
-        || selector == DefId || selector == CardId;
+    private const string TraitPrefix = "trait:";
+
+    public static bool IsTraitSelector(string? selector) => selector?.StartsWith(TraitPrefix, StringComparison.Ordinal) == true;
+
+    public bool Matches(string? selector) => selector is not null && IsTraitSelector(selector)
+        ? Profile.Traits?.Contains(selector[TraitPrefix.Length..], StringComparer.Ordinal) == true
+        : selector is null || selector == Profile.Attack.Type || selector == DefId || selector == CardId;
 }
 internal sealed record AttackPosition(AttackTarget Target, Cell? Cell, int Distance, string? TargetInstanceId = null);
 internal sealed record AttackCandidate(AttackTarget Target, string Label, AttackPosition[] Positions, string? Reason);

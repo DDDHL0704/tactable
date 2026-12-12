@@ -123,6 +123,9 @@ internal sealed partial class EffectValidation
         Require(effect.Visibility is null || Visibility(effect.Visibility), $"{label}的 visibility 无效");
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
             $"{label}的 limits 次数必须大于 0");
+        if (effect.Limits is { PerRoundByActivationTokens: true } roundLimit)
+            Require(roundLimit.PerRound is null && effect.Source.Kind != "mission",
+                $"{label}的 perRoundByActivationTokens 需要棋子来源，且不能同时设置 perRound");
         if (effect.Cost is { } cost)
         {
             Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && cost.Strain > 0)
