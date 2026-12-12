@@ -2714,6 +2714,28 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ActivationLimitCanGrantThreeActions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+        [
+            Effect("three-actions", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"setActivationLimits","target":{"kind":"self"},"actions":3}
+                """)
+        ]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var started = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        Assert.Equal(3, started.Action.BaseActions);
+        Assert.Equal(3, started.Action.ActionsLeft);
+    }
+
+    [Fact]
     public async Task FigureEffectsApplyAndUndoDamageDefeatAndConditions()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

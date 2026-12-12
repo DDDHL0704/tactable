@@ -61,9 +61,16 @@ internal sealed partial class EffectValidation
                     $"{args.Label}的 duration 可填攻击、激活、轮次、任务，或在附上时填 attachment");
                 break;
             case "setActivationLimits":
+                args.Target("target", scope.Target);
+                args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 3, optional: true);
+                args.Check("allowedKinds", value => EmptyArray(value)
+                    || ArrayOf(value, item => IsActionKind(String(item))), optional: true);
+                args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
+                    value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
+                break;
             case "incapacitate":
                 args.Target("target", scope.Target);
-                args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 2, optional: true);
+                args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 1, optional: true);
                 args.Check("allowedKinds", value => EmptyArray(value)
                     || ArrayOf(value, item => IsActionKind(String(item))), optional: true);
                 args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
