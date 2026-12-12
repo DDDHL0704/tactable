@@ -27,6 +27,8 @@ internal static class RuleTiming
     public const string DefenseResolve = "defense.resolve";
     public const string FigureBeforeDefeat = "figure.beforeDefeat";
     public const string InteractAfter = "interact.after";
+    public const string TestRoll = "test.roll";
+    public const string TestResolve = "test.resolve";
     public const string RestAfter = "rest.after";
     public const string MissionStart = "mission.start";
     public const string MissionEvent = "mission.event";
@@ -45,7 +47,7 @@ internal static class RuleTiming
         RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackTargeting, AttackBeforeDeclare, AttackPowerMarker, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve,
-        DefenseResolve, FigureBeforeDefeat, InteractAfter, RestAfter, MissionStart, MissionEvent, EffectActivate,
+        DefenseResolve, FigureBeforeDefeat, InteractAfter, TestRoll, TestResolve, RestAfter, MissionStart, MissionEvent, EffectActivate,
         DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw,
         FigureLeaveSpace, FigureEnterSpace, ConditionApplied, ConditionDiscarded];
 

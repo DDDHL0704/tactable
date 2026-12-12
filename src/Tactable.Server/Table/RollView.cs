@@ -34,6 +34,8 @@ public sealed record InteractionTestView(string RuleId, int Required, int Rolled
     public int Penalty { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? AutomaticSuccesses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Operation { get; init; }
 }
 public sealed record AttackTarget(string Kind, string Id)
 {
