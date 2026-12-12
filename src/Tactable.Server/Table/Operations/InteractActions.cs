@@ -213,7 +213,7 @@ internal sealed partial class BoardActions
                 .Select(token => new AttackTarget("token", token.Id)),
             .. board.Figures.Where(figure => MissionInteractions.IsOnBoard(figure)
                     && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
-                    && MissionInteractions.For(room, board, "figure", MissionInteractions.FigureRef(board, figure)).Any())
+                    && MissionInteractions.ForFigure(room, board, figure).Any())
                 .Select(figure => new AttackTarget("figure", figure.Id))
         ];
     }
@@ -251,7 +251,7 @@ internal sealed partial class BoardActions
             if (other is null)
                 return [];
             return MissionOptions(geometry, actor, target, new(target.Id, InteractionTargetKind.Figure, OccupiedCells(board, other)),
-                MissionInteractions.FigureRef(board, other), InteractWithFigure, $"互动：{other.Label}", strict) ?? [];
+                null, InteractWithFigure, $"互动：{other.Label}", strict, other) ?? [];
         }
 
         if (target.Kind != "token")
@@ -286,9 +286,11 @@ internal sealed partial class BoardActions
     }
 
     private InteractionCandidate[]? MissionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
-        InteractionTarget position, string? reference, string result, string label, bool strict)
+        InteractionTarget position, string? reference, string result, string label, bool strict, FigureView? targetFigure = null)
     {
-        var definitions = MissionInteractions.For(room, board, target.Kind, reference, target.Id).ToArray();
+        var definitions = (targetFigure is null
+            ? MissionInteractions.For(room, board, target.Kind, reference, target.Id)
+            : MissionInteractions.ForFigure(room, board, targetFigure)).ToArray();
         if (definitions.Length == 0)
             return null;
 
@@ -316,7 +318,7 @@ internal sealed partial class BoardActions
             var face = FigureRules.CurrentFace(unit, actor.IsWounded);
             var penalty = check.Penalty is { } modifier && board.Figures.Any(figure =>
                 figure.Id != actor.Id && MissionInteractions.IsOnBoard(figure)
-                && MissionInteractions.Matches(board, figure, modifier.Figure)
+                && MissionInteractions.Matches(board, room.Package, figure, modifier.Figure)
                 && geometry.Distance(MeasureTarget.ForFigure(actor.Id), MeasureTarget.ForFigure(figure.Id))
                     is { } distance && distance <= modifier.Distance) ? modifier.Successes : 0;
             AttributeCheck Test(string attribute, int required) => new(attribute, required, penalty,

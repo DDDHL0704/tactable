@@ -251,7 +251,7 @@ internal sealed partial class StoryEngine
     private bool MatchNearby(string figureId, StoryInteractionNearby nearby, bool includeSelf)
     {
         var geometry = TableGeometry.For(board, room.Package);
-        return board.Figures.Any(figure => IsDeployed(figure) && MissionInteractions.Matches(board, figure, nearby.Figure)
+        return board.Figures.Any(figure => IsDeployed(figure) && MissionInteractions.Matches(board, room.Package, figure, nearby.Figure)
             && (figure.Id == figureId
                 ? includeSelf
                 : geometry.Distance(MeasureTarget.ForFigure(figureId), MeasureTarget.ForFigure(figure.Id))

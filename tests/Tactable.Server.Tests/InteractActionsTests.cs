@@ -1734,6 +1734,38 @@ public sealed class InteractActionsTests
             StoryValidation.Validate(invalid, invalid.Maps.ToDictionary(map => map.Id)));
     }
 
+    [Fact]
+    public void FigureInteractionCanFilterUnitTagsAndRunAnAttributeCheck()
+    {
+        var selector = new StoryInteractionFigure(null, null, null, null, null) { TagsAny = ["robot", "vehicle"] };
+        var rule = new StoryInteraction("inspect", new("figure", null) { Figure = selector },
+            new("p2", null, null, null, null), null, new(["skill"], 1));
+        var room = WithMissionRules(NewRoom(surge: 1), rule);
+        var actor = room.Board.Figures[0] = room.Board.Figures[0] with { X = 0, Y = 1 };
+        var robotUnit = room.Package.Units[0] with { Id = "service-unit", Notes = "robot" };
+        var civilianUnit = room.Package.Units[0] with { Id = "civilian-unit", Notes = "civilian" };
+        room = room with { Package = room.Package with { Units = [.. room.Package.Units, robotUnit, civilianUnit] } };
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+        BoardActions.AddGroup(room.Board, robotUnit, "p1", "维修单位");
+        var robot = room.Board.Figures[^1] = room.Board.Figures[^1] with { X = 1, Y = 1 };
+        room.Board.Story!.Groups.Add("service", robot.GroupId);
+        BoardActions.AddGroup(room.Board, civilianUnit, "p1", "民用单位");
+        var civilian = room.Board.Figures[^1] = room.Board.Figures[^1] with { X = 3, Y = 1 };
+        room.Board.Story.Groups.Add("civilian", civilian.GroupId);
+        room.Board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        room.Board.ActionState = new() { BaseActions = 2, MovementPoints = 2 };
+        var actions = new BoardActions(room, room.Board, "p2", default);
+
+        Assert.Single(MissionInteractions.ForFigure(room, room.Board, robot));
+        Assert.Empty(MissionInteractions.ForFigure(room, room.Board, civilian));
+        Assert.Contains(robot.Id, actions.InteractionTargetIds(actor));
+        Assert.DoesNotContain(civilian.Id, actions.InteractionTargetIds(actor));
+        InteractInStory(room, new { figureId = actor.Id, target = new { kind = "figure", id = robot.Id } });
+        var test = Assert.Single(room.Board.Rolls).Test!;
+        Assert.Equal(1, test.Required);
+        Assert.True(test.Passed);
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with

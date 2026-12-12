@@ -1,5 +1,7 @@
 using Tactable.Geometry;
+using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
 
@@ -24,12 +26,18 @@ internal static class MissionInteractions
                 ? kind == "token" && board.Tokens.Any(token => token.Id == tokenId && token.FaceUp && token.DefId == defId)
                 : reference is not null && rule.Target.Ref == reference));
 
+    public static IEnumerable<StoryInteraction> ForFigure(RoomState room, BoardState board, FigureView figure) =>
+        Rules(room, board).Where(rule => rule.Target.Kind == "figure"
+            && (rule.Target.Figure is { } selector
+                ? Matches(board, room.Package, figure, selector)
+                : FigureRef(board, figure) is { } reference && rule.Target.Ref == reference));
+
     public static string? TokenRef(BoardState board, string id) => board.Story?.Tokens.GetValueOrDefault(id)?.Ref;
 
     public static string? FigureRef(BoardState board, FigureView figure) =>
         board.Story?.Groups.FirstOrDefault(group => group.Value == figure.GroupId).Key;
 
-    public static bool Matches(BoardState board, FigureView figure, StoryInteractionFigure? selector) => selector is null
+    public static bool Matches(BoardState board, PackageDef package, FigureView figure, StoryInteractionFigure? selector) => selector is null
         || (selector.Seat is null || selector.Seat == figure.Owner)
         && (selector.GroupRef is null || board.Story?.Groups.GetValueOrDefault(selector.GroupRef) == figure.GroupId)
         && (selector.ReservationIds is null || board.Story is { } story && selector.ReservationIds.Any(id =>
@@ -38,7 +46,9 @@ internal static class MissionInteractions
         && (selector.Hero is null || selector.Hero == IsHero(board, figure.GroupId))
         && (selector.Wounded is null || selector.Wounded == figure.IsWounded)
         && (selector.Carries is null || CarriesAny(board, figure, selector.Carries))
-        && (selector.CarriesNoneOf is null || !CarriesAny(board, figure, selector.CarriesNoneOf));
+        && (selector.CarriesNoneOf is null || !CarriesAny(board, figure, selector.CarriesNoneOf))
+        && (selector.Tags is null || selector.Tags.All(EffectRuntime.UnitTags(package, figure.UnitDefId).Contains))
+        && (selector.TagsAny is null || selector.TagsAny.Any(EffectRuntime.UnitTags(package, figure.UnitDefId).Contains));
 
     private static bool CarriesAny(BoardState board, FigureView figure, string[] references) =>
         board.Interaction.Carriers.Any(carried => carried.Value == figure.Id
@@ -54,14 +64,14 @@ internal static class MissionInteractions
         StoryInteraction rule)
     {
         var actorAllowed = rule.Actors is { } actors
-            ? actors.Any(selector => Matches(board, actor, selector))
-            : Matches(board, actor, rule.Actor);
+            ? actors.Any(selector => Matches(board, room.Package, actor, selector))
+            : Matches(board, room.Package, actor, rule.Actor);
         if (!actorAllowed
             || rule.When is { } when && !StoryEngine.MatchesBoard(room, board, when))
             return false;
         if (rule.NoNearby is not { } nearby)
             return true;
-        return !board.Figures.Any(figure => IsOnBoard(figure) && Matches(board, figure, nearby.Figure)
+        return !board.Figures.Any(figure => IsOnBoard(figure) && Matches(board, room.Package, figure, nearby.Figure)
             && cells.Any(cell => geometry.Distance(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id))
                 is { } distance && distance <= nearby.Distance));
     }
