@@ -562,8 +562,11 @@ internal static class StoryValidation
             "tracker.set" => Has(trackers, action.Id) && ValidAmount(action.Value),
             "tracker.adjust" => Has(trackers, action.Id)
                 && (action.FigureCount is { } count
-                    ? action.Delta.ValueKind == JsonValueKind.Undefined && ValidFigureCount(count)
-                    : ValidAmount(action.Delta)),
+                    ? action.Delta.ValueKind == JsonValueKind.Undefined && action.CardCount is null
+                        && ValidFigureCount(count)
+                    : action.CardCount is { } cards
+                        ? action.Delta.ValueKind == JsonValueKind.Undefined && ValidCardCount(cards)
+                        : ValidAmount(action.Delta)),
             "tracker.blockIncrease" => Has(trackers, action.Id) && action.Active is not null,
             "figure.adjust" => action.ChooseSeat is not null
                 ? IsSeat(action.ChooseSeat) && action.Selector is { Match: null or "all" }
@@ -617,6 +620,18 @@ internal static class StoryValidation
             count.WeightBy is null or "heroActivationTokens"
             && count.Where is { Type: "figure", Op: null, Value.ValueKind: JsonValueKind.Undefined, Selector.Match: null } where
             && ValidCondition(where) && IsBoardCondition(where);
+
+        private bool ValidCardCount(StoryCardCount count) =>
+            (count.Decks is { Length: > 0 } || count.CardDefIds is { Length: > 0 })
+            && (count.Decks is null || count.Decks.All(deck => !string.IsNullOrWhiteSpace(deck)))
+            && (count.CardDefIds is null || count.CardDefIds.All(cards.Contains))
+            && (count.ZoneId is null || ValidCardZone(count.ZoneId))
+            && (count.Side is null or "p1" or "p2") && count.Multiplier > 0;
+
+        private static bool ValidCardZone(string zoneId) => zoneId is
+            "p1-deck" or "p1-hand" or "p1-discard" or "p1-play"
+            or "p2-deck" or "p2-hand" or "p2-discard" or "p2-play"
+            || zoneId.StartsWith("p2-hero-", StringComparison.Ordinal) && zoneId.Length > 8;
 
         private bool ValidAmount(JsonElement amount) => amount.ValueKind switch
         {
