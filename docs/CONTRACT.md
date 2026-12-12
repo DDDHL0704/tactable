@@ -277,7 +277,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`counter` 只接收整数。
-- `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
+- `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `tag` 需要 `tag`，`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref`。
 
@@ -350,7 +350,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 `pool` 可填 `attack`、`defense` 或 `test`。`visibility` 可填 `owner`、`all`、`p1` 或 `p2`。引用、选择器和未列出枚举的名称使用非空字符串。每个操作数组最多 32 项，最多嵌套 8 层。骰子、选项数组最多 32 项，坐标路线最多 256 格。
 
-棋子、牌和部署组的标记按房间实例记录，可用 `source.card` 引用来源牌。加标记时可用 `label` 指定中文名。已有同类标记时沿用原名。减到零时移除记录。转交需要来源持有足够数量，数量不足时不转交。`readMarker` 把数量存入当前效果，后续数值参数可用 `{"ref":"<storeAs>"}` 读取。没有该标记时读到 0。
+棋子、牌、部署组和标记物的标记按房间实例记录，可用 `source.card` 引用来源牌。标记物的实例标记随标记物投影提供。加标记时可用 `label` 指定中文名。已有同类标记时沿用原名。减到零时移除记录。转交需要来源持有足够数量，数量不足时不转交。`readMarker` 把数量存入当前效果，后续数值参数可用 `{"ref":"<storeAs>"}` 读取。没有该标记时读到 0。
 
 部署组标记使用 `objectKind: "deploymentGroup"`。用 `deploymentState: "open"` 选择还在备战区的组。部署成功后，在 `deploy.after` 可用 `{"kind":"context","objectKind":"deploymentGroup","selector":"deploy.groupId"}` 引用该组，并用 `sameGroupAs: "deploy.groupId"` 筛选接收标记的棋子。`markerCount.ref` 也接受可见的部署组实例引用。强化标记的持有上限适用于接收标记的棋子。
 
@@ -627,6 +627,7 @@ type TableView = {
              markers?: { id: string; label: string; count: number }[] }[];
   tokens: { id: string; defId: string | null; label: string; color: string | null;
             x: number; y: number; faceUp: boolean; owner: Seat | null; kind?: "crate" | "objective";
+            markers?: { id: string; label: string; count: number }[];
             carrierFigureId?: string }[];
   zones: { id: string; owner: Seat | null; kind: "deck" | "hand" | "discard" | "play";
            name: string; visibility: "none" | "owner" | "all"; count: number; disabled?: boolean;

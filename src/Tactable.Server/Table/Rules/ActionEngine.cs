@@ -374,7 +374,7 @@ internal static class ActionEngine
     }
 
     private static bool CanUseFreeInteraction(RoomState room, BoardState board, string seat) =>
-        MissionInteractions.HasFreeInteractions(room, board) && CurrentFigure(board) is { } figure
+        CurrentFigure(board) is { } figure
         && new BoardActions(room, board, seat, default).HasFreeInteraction(figure);
 
     public static FigureView RequireFigure(BoardState board, string seat, string? figureId = null)

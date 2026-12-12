@@ -43,9 +43,9 @@ internal sealed partial class EffectExecution
 
     private sealed record MarkerHolder(string Id, string Label, string? Owner, string? Audience,
         InstanceMarkerView[]? Markers, int Index, ZoneState? Zone = null, bool IsDeploymentGroup = false,
-        bool IsDefeatSnapshot = false)
+        bool IsDefeatSnapshot = false, bool IsToken = false)
     {
-        public bool IsFigure => Zone is null && !IsDeploymentGroup;
+        public bool IsFigure => Zone is null && !IsDeploymentGroup && !IsToken;
     }
 
     private MarkerHolder? FindMarkerFigure(string? id)
@@ -95,6 +95,17 @@ internal sealed partial class EffectExecution
             IsDeploymentGroup: true);
     }
 
+    private MarkerHolder? FindMarkerToken(string? id)
+    {
+        var index = Board.Tokens.FindIndex(token => token.Id == id
+            && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, token.Id, Seat)));
+        if (index < 0)
+            return null;
+        var token = Board.Tokens[index];
+        return new(token.Id, token.FaceUp ? token.Label : "暗面标记", token.Owner,
+            Board.Story?.Tokens.GetValueOrDefault(token.Id)?.Audience, token.Markers, index, IsToken: true);
+    }
+
     private MarkerHolder? SelectMarkerHolder(string targetKey, string cardKey, Func<MarkerHolder, bool>? legal = null,
         bool allowDefeatedSource = false)
     {
@@ -121,6 +132,7 @@ internal sealed partial class EffectExecution
 
         MarkerHolder? Holder(EffectTarget item) => item.Kind == "deploymentGroup"
             ? FindMarkerGroup(item.Id)
+            : item.Kind == "token" ? FindMarkerToken(item.Id)
             : FindMarkerFigure(item.Figure?.Id);
     }
 
@@ -131,7 +143,7 @@ internal sealed partial class EffectExecution
     {
         var id = Reference(expression.Ref);
         var holder = expression.Card is { } card
-            ? FindMarkerCard(card) : FindDefeatedMarkers(id) ?? FindMarkerFigure(id) ?? FindMarkerGroup(id);
+            ? FindMarkerCard(card) : FindDefeatedMarkers(id) ?? FindMarkerFigure(id) ?? FindMarkerGroup(id) ?? FindMarkerToken(id);
         return holder is not null && Compare(
             JsonSerializer.SerializeToElement(InstanceMarkers.Count(holder.Markers, expression.MarkerId!)),
             expression.Operator!, expression.Value!.Value);
@@ -146,6 +158,8 @@ internal sealed partial class EffectExecution
             zone.Cards[holder.Index] = zone.Cards[holder.Index] with { Markers = saved };
         else if (holder.IsDeploymentGroup)
             Board.Groups[holder.Index] = Board.Groups[holder.Index] with { Markers = saved };
+        else if (holder.IsToken)
+            Board.Tokens[holder.Index] = Board.Tokens[holder.Index] with { Markers = saved };
         else
             Board.Figures[holder.Index] = Board.Figures[holder.Index] with { Markers = saved };
     }
