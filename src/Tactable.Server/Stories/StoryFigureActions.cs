@@ -33,21 +33,30 @@ internal sealed partial class StoryEngine
 
     private StoryLog ReplaceFigure(StoryAction action)
     {
-        var sourceGroupId = action.SourceGroupRef is { } sourceRef ? state.Groups.GetValueOrDefault(sourceRef) : InteractingGroupId;
+        if (action.DefId is { } tokenDefinition)
+            return ReplaceFigureWithToken(action, tokenDefinition);
+
+        var sourceToken = action.SourceTokenRef is { } tokenRef ? ObjectToken(tokenRef) : null;
+        var sourceGroupId = action.SourceTokenRef is null
+            ? action.SourceGroupRef is { } sourceRef ? state.Groups.GetValueOrDefault(sourceRef) : InteractingGroupId
+            : null;
         var sourceGroup = board.Groups.Find(group => group.Id == sourceGroupId);
         var source = sourceGroup?.FigureIds is [var sourceId]
             ? board.Figures.Find(figure => figure.Id == sourceId && IsDeployed(figure)) : null;
-        if (source is null || sourceGroup!.HeroId is not null)
-            throw new OperationError("替换需要一组在场的单棋子剧情单位");
+        if (sourceToken is null && (source is null || sourceGroup!.HeroId is not null))
+            throw new OperationError("替换需要在场的单棋子剧情单位或标记物");
+        if (sourceToken is not null && sourceGroup is not null)
+            throw new OperationError("替换来源只能指定单位或标记物");
 
         var definition = script.Setup!.Groups.Single(group => group.Ref == action.GroupRef);
         var destination = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(definition.Ref));
-        if (destination?.Id == sourceGroup.Id)
+        if (sourceGroup is not null && destination?.Id == sourceGroup.Id)
             throw new OperationError("不能用部署组替换自身");
 
         var active = board.Activation;
-        var transfersActivation = active is not null && active.GroupId == sourceGroup.Id;
-        if (transfersActivation && active!.Seat != (destination?.Owner ?? definition.Seat))
+        var transfersActivation = sourceGroup is not null && active is not null && active.GroupId == sourceGroup.Id;
+        var targetOwner = action.Owner ?? destination?.Owner ?? definition.Seat;
+        if (transfersActivation && active!.Seat != targetOwner)
             throw new OperationError("只能把剩余行动交给同方棋子");
 
         if (destination is null)
@@ -63,32 +72,71 @@ internal sealed partial class StoryEngine
             throw new OperationError("替换的棋子已离场");
 
         // 已在场的棋子可以在原位接手激活。新棋子使用被替换棋子的落点。
-        var cell = new Cell(target.X ?? source.X!.Value, target.Y ?? source.Y!.Value);
-        var occupied = board.Figures.Where(figure => figure.Id != source.Id && figure.Id != target.Id && IsDeployed(figure))
+        var cell = new Cell(target.X ?? source?.X ?? sourceToken!.X, target.Y ?? source?.Y ?? sourceToken!.Y);
+        var occupied = board.Figures.Where(figure => figure.Id != source?.Id && figure.Id != target.Id && IsDeployed(figure))
             .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
         if (Footprint(target, cell.X, cell.Y).Any(point =>
                 !PackageValidation.IsPlayableCell(board.Map, point.X, point.Y) || occupied.Contains(point)))
             throw new OperationError("替换的棋子无法放入指定位置");
 
-        var audience = StoryVisibility.CanSeeGroup(board, sourceGroup.Id, "p2") ? null : "p1";
+        var audience = sourceToken is not null ? state.Tokens[sourceToken.Id].Audience
+            : StoryVisibility.CanSeeGroup(board, sourceGroup!.Id, "p2") ? null : "p1";
         board.Figures[targetIndex] = target with { X = cell.X, Y = cell.Y };
+        if (target.Owner != targetOwner)
+        {
+            board.Groups[board.Groups.FindIndex(group => group.Id == destination.Id)] = destination with { Owner = targetOwner };
+            board.Figures[targetIndex] = board.Figures[targetIndex] with { Owner = targetOwner };
+        }
         state.UnrevealedReserveGroups.Remove(destination.Id);
-        state.UnrevealedReserveGroups.Remove(sourceGroup.Id);
-        board.Figures.Remove(source);
-        GroupAttachments.Return(board, sourceGroup.Id);
-        board.Groups.Remove(sourceGroup);
+        if (sourceToken is not null)
+            RemoveStoryToken(sourceToken, "removed", null);
+        else
+        {
+            state.UnrevealedReserveGroups.Remove(sourceGroup!.Id);
+            board.Figures.Remove(source!);
+            GroupAttachments.Return(board, sourceGroup.Id);
+            board.Groups.Remove(sourceGroup);
+        }
 
+        if (source is not null)
         foreach (var token in board.Tokens.Where(token => board.Interaction.Carriers.GetValueOrDefault(token.Id) == source.Id).ToArray())
             BoardActions.ChangeTokenCarrier(board, token, new(token.Id, cell, target.Id));
-        if (interactingFigureId == source.Id)
+        if (source is not null && interactingFigureId == source.Id)
             interactingFigureId = target.Id;
-        if (interacted == source.Id)
+        if (source is not null && interacted == source.Id)
             interacted = target.Id;
         if (transfersActivation)
         {
             // 保留激活编号，互动的行动扣减和待选续跑仍引用同次激活。
             board.Activation = active! with { GroupId = destination.Id, FigureId = target.Id, DoneFigureIds = [] };
         }
-        return new(action.Type, $"用 {target.Label} 替换 {source.Label}", audience);
+        return new(action.Type, sourceToken is null
+            ? $"用 {target.Label} 替换 {source!.Label}" : $"用 {target.Label} 替换标记物", audience);
+    }
+
+    private StoryLog ReplaceFigureWithToken(StoryAction action, string definitionId)
+    {
+        var sourceRef = action.SourceGroupRef ?? action.GroupRef;
+        var sourceGroupId = sourceRef is { } reference ? state.Groups.GetValueOrDefault(reference) : InteractingGroupId;
+        var sourceGroup = board.Groups.Find(group => group.Id == sourceGroupId);
+        var sourceId = sourceGroup?.FigureIds is [var figureId] ? figureId : null;
+        var currentSource = sourceId is null ? null : board.Figures.Find(figure => figure.Id == sourceId);
+        var source = currentSource is { } figure && IsDeployed(figure) ? figure
+            : currentSource is { Defeated: true } defeated
+                ? previousFigures?.FirstOrDefault(figure => figure.Id == defeated.Id && IsDeployed(figure))
+                : null;
+        if (source is null || sourceGroup!.HeroId is not null)
+            throw new OperationError("替换需要一组在场或刚被击败的单棋子剧情单位");
+
+        var token = board.Tokens.Find(item => state.Tokens.GetValueOrDefault(item.Id)?.Ref == action.Ref);
+        if (token is not null)
+            throw new OperationError("目标标记物已在桌上");
+        var audience = action.Audience ?? (StoryVisibility.CanSeeGroup(board, sourceGroup.Id, "p2") ? null : "p1");
+        PlaceToken(action.Ref, definitionId, source.X!.Value, source.Y!.Value, action.FaceUp ?? true, audience, default);
+        board.Figures.Remove(currentSource!);
+        state.UnrevealedReserveGroups.Remove(sourceGroup.Id);
+        GroupAttachments.Return(board, sourceGroup.Id);
+        board.Groups.Remove(sourceGroup);
+        return new(action.Type, "用标记物替换剧情棋子", audience);
     }
 }

@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Tactable.Server.Table;
 
@@ -5,6 +6,67 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryFigureActionsTests
 {
+    [Fact]
+    public async Task ReplacingStoryTokenCreatesControlledFigureAtItsPositionAndUndoRestoresBoth()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["x"] = 3;
+        scenario["tokens"]![0]!["y"] = 3;
+        var script = scenario["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"courier","unitDefId":"p2-unit-3","seat":"p2","reserve":true}]
+            """);
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"figure.replace","groupRef":"courier","sourceTokenRef":"crate","owner":"p2"}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"deactivate","name":"恢复标记","when":{"type":"figure",
+              "selector":{"groupRef":"courier"},"state":"defeated"},
+              "actions":[{"type":"figure.replace","sourceGroupRef":"courier",
+                "ref":"crate","defId":"crate"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        http.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
+        var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
+        using var campaign = await http.PostAsJsonAsync("/api/campaigns", new
+        {
+            name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2",
+            heroes = StoryDataTests.Heroes(), sides = new { p1 = side, p2 = side }
+        }, token);
+        campaign.EnsureSuccessStatusCode();
+        var campaignId = (string)(await campaign.Content.ReadFromJsonAsync<JsonNode>(token))!["id"]!;
+        using var created = await http.PostAsJsonAsync("/api/rooms", new
+        {
+            name = "补给任务", mode = "campaign", campaignId, missionId = "crate-run"
+        }, token);
+        Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync(token));
+        var room = (string)(await created.Content.ReadFromJsonAsync<JsonNode>(token))!["roomId"]!;
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var figure = Assert.Single(initial.Figures, item => item.UnitDefId == "p2-unit-3" && item.X == 3);
+        Assert.Equal("p2", figure.Owner);
+        Assert.Equal((3, 3), (figure.X, figure.Y));
+        Assert.DoesNotContain(initial.Tokens, item => item.DefId == "crate" && item.X == 3 && item.Y == 3);
+
+        var deactivated = await hero.Apply(new { type = "figure.defeat", figureId = figure.Id }, token);
+        Assert.DoesNotContain(deactivated.Figures, item => item.Id == figure.Id);
+        Assert.Contains(deactivated.Tokens, item => item.DefId == "crate" && item.X == 3 && item.Y == 3);
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        var restored = Assert.Single(undone.Figures, item => item.UnitDefId == "p2-unit-3" && item.X == 3);
+        Assert.Equal("p2", restored.Owner);
+        Assert.DoesNotContain(undone.Tokens, item => item.DefId == "crate" && item.X == 3 && item.Y == 3);
+    }
+
     [Fact]
     public async Task StoryMovementGrantsOfferImmediateMovementAndPreserveStoredPoints()
     {
