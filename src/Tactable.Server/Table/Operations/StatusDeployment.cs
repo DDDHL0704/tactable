@@ -276,7 +276,6 @@ internal static class StatusDeployment
     {
         if (group.Owner != "p1" || unit.Side == "p2" || figures.Length == 0
             || board.Story?.UnrevealedReserveGroups.ContainsKey(group.Id) == true
-            || board.Story?.ReservedDeploymentGroups.Contains(group.Id) == true
             || unit.Unique && board.DefeatedUniqueUnits.Contains(unit.Name))
             return (false, false);
 

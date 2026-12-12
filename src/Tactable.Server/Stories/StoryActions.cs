@@ -171,7 +171,6 @@ internal sealed partial class StoryEngine
         foreach (var figure in placements)
             board.Figures[board.Figures.FindIndex(item => item.Id == figure.Id)] = figure;
         state.UnrevealedReserveGroups.Remove(group.Id);
-        state.ReservedDeploymentGroups.Remove(group.Id);
         if (!wasDeployed && batch is not null)
             GroupAttachments.Deployed(batch, group);
         return new("deploy", $"部署 {group.Label} ×{placements.Count} 到{destination}");
@@ -185,7 +184,7 @@ internal sealed partial class StoryEngine
             ?? throw new OperationError("当前地图找不到指定的部署区");
         var destination = ContentName.Display(region.Name, region.NameZh);
         var publicLogs = new List<string>();
-        foreach (var groupId in groupIds.Where(state.ReservedDeploymentGroups.Contains))
+        foreach (var groupId in groupIds.Where(state.UnrevealedReserveGroups.ContainsKey))
         {
             if (board.Groups.Find(group => group.Id == groupId) is not { } group)
                 continue;

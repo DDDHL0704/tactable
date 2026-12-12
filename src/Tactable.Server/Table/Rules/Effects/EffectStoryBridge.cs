@@ -12,10 +12,9 @@ internal sealed partial class StoryEngine
             throw new OperationError("找不到效果使用的指挥官方部署组");
         var unit = room.Package.Units.Single(item => item.Id == group.UnitDefId);
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
-        if (!StatusDeployment.Options(board, room.Package, group, unit, figures).Deploy
-            || state.ReservedDeploymentGroups.Contains(group.Id))
+        if (!StatusDeployment.Options(board, room.Package, group, unit, figures).Deploy)
             throw new OperationError("所选部署组当前不能预留");
-        state.ReservedDeploymentGroups.Add(group.Id);
+        state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         return new("deploy.reserve", $"预留部署组 {group.Label}", "p1");
     }
 
@@ -39,7 +38,8 @@ internal sealed partial class StoryEngine
         var groups = units.Select(unit => BoardActions.AddGroup(board, unit, "p1",
             ContentName.Display(unit.Name, unit.NameZh))).ToArray();
         state.DeploymentReservations.Add(id, groups.Select(group => group.Id).ToArray());
-        state.ReservedDeploymentGroups.UnionWith(state.DeploymentReservations[id]);
+        foreach (var group in groups)
+            state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         return groups.Select(group => new StoryLog("deploy.reserve", $"预留部署组 {group.Label}", "p1")).ToArray();
     }
 
@@ -53,7 +53,7 @@ internal sealed partial class StoryEngine
             throw new OperationError("找不到效果使用的指挥官方部署组");
         var unit = room.Package.Units.Single(item => item.Id == group.UnitDefId);
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
-        var reserved = state.ReservedDeploymentGroups.Contains(group.Id);
+        var reserved = state.UnrevealedReserveGroups.ContainsKey(group.Id);
         if (!reserved && !StatusDeployment.Options(board, room.Package, group, unit, figures).Deploy)
             throw new OperationError("所选部署组当前不能从预备部署区部署");
         if (reserved && figures.Any(figure => figure.X is not null || figure.Y is not null
