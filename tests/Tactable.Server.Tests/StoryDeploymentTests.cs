@@ -325,6 +325,68 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task OpenDeploymentGroupsStaySecretUntilDeployedAndAreExcludedFromReservations()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"tracker.set","id":"threat","value":20},{"type":"deploy.openWindow"}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-roster","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+               {"type":"selectOpenDeploymentGroups","prompt":"选自选组",
+                "unitDefIds":["p1-unit-1","p1-unit-2","p1-unit-3","p1-unit-4"],"count":1},
+               {"type":"reserveDeploymentGroups","reservationId":"north","prompt":"选北队",
+                "unitDefIds":["p1-unit-2","p1-unit-3"],"maxTotalCost":20},
+               {"type":"reserveDeploymentGroups","reservationId":"south","prompt":"选南队",
+                "unitDefIds":["p1-unit-2","p1-unit-3","p1-unit-4"],"maxTotalCost":20}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var heroView = await hero.Connect(room, "运输队", token);
+        Assert.Null(heroView.Action.Choice?.Options);
+        var waiting = await officer.Join(room, "指挥员", "p1", token);
+        Assert.Equal(new[] { "unit:p1-unit-2", "unit:p1-unit-3", "unit:p1-unit-4" },
+            waiting.Action.Choice!.Options!.Select(option => option.Id));
+
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-2"), token);
+        Assert.Equal("unit:p1-unit-3", Assert.Single(waiting.Action.Choice!.Options!).Id);
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-3"), token);
+        Assert.Equal("unit:p1-unit-4", Assert.Single(waiting.Action.Choice!.Options!).Id);
+        var staged = await officer.Apply(Resolve(waiting, "unit:p1-unit-4"), token);
+        var openGroup = Assert.Single(staged.Groups, group => group.UnitDefId == "p1-unit-2");
+        Assert.Equal(openGroup.Id, Assert.Single(staged.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!));
+        var hidden = await hero.View(view => view.Seq == staged.Seq, token);
+        Assert.DoesNotContain(hidden.Groups, group => group.Owner == "p1");
+        Assert.DoesNotContain(hidden.Figures, figure => figure.Owner == "p1");
+        Assert.False((await officer.Do(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token)).Ok);
+
+        var deployed = await officer.Apply(new { type = "status.deploy", groupId = openGroup.Id }, token);
+        var visible = await hero.View(view => view.Seq == deployed.Seq, token);
+        Assert.Equal(openGroup.Id, Assert.Single(visible.Groups, group => group.Owner == "p1").Id);
+        Assert.All(visible.Figures.Where(figure => figure.GroupId == openGroup.Id), figure => Assert.NotNull(figure.X));
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        hidden = await hero.View(view => view.Seq == undone.Seq, token);
+        Assert.DoesNotContain(hidden.Groups, group => group.Owner == "p1");
+        Assert.Equal(openGroup.Id, Assert.Single(undone.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!));
+
+        static object Resolve(TableView view, string optionId) => new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId,
+            seq = view.Seq, requestId = $"opening-{view.Action.Choice.Id}-{optionId}"
+        };
+    }
+
+    [Fact]
     public async Task OpeningWindowDeploysAtSpecifiedCellsAndCanBeSkippedAfterUndo()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
