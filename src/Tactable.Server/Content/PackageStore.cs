@@ -66,8 +66,8 @@ internal sealed class PackageStore(Database database)
                     Preparation = UpdateDeckNames(book.Preparation, edit.Preparation)
                 } : book).ToArray(),
             Scenarios = package.Scenarios!.Select(scenario => scenario is not null && scripts.TryGetValue(scenario.Id ?? "", out var saved)
-                ? scenario with { Script = saved.Script, Tokens = saved.Tokens }
-                : scenario is null ? null! : scenario with { Script = null }).ToArray()
+                ? scenario with { Script = saved.Script, Tokens = saved.Tokens, HasScript = null }
+                : scenario is null ? null! : scenario with { Script = null, HasScript = null }).ToArray()
         };
         PackageValidation.Validate(package);
         Save(connection, package, seed: false, transaction);

@@ -303,6 +303,9 @@ public sealed record ScenarioDef(
     string Id, string Name, string MapId, ScenarioToken[] Tokens, ScenarioZone[] Zones, string? Notes)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HasScript { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? NameZh { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
