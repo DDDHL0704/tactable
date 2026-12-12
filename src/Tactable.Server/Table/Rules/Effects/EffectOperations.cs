@@ -87,6 +87,7 @@ internal sealed partial class EffectExecution
         ["convertRoll"] = effect => effect.AttackOutput(),
         ["modifySurgeUses"] = effect => effect.AttackOutput(),
         ["pierce"] = effect => effect.AttackOutput(),
+        ["reducePierce"] = effect => effect.AttackOutput(),
         ["replaceDamage"] = effect => effect.ReplaceDamage(),
         ["extraAttack"] = effect => effect.ExtraAttack()
     };
@@ -287,7 +288,8 @@ internal sealed partial class EffectExecution
         var arguments = new Dictionary<string, JsonElement>(operation.Arguments ?? []);
         foreach (var key in new[] { "amount", "count", "delta" })
             if (arguments.ContainsKey(key))
-                arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue : key == "count" || operation.Type == "modifySurgeUses" ? 1 : 0));
+                arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue
+                    : key == "count" || operation.Type is "modifySurgeUses" or "reducePierce" ? 1 : 0));
         RecordOutput(operation.Type, arguments);
         if (operation.Type == "modifyRoll")
         {

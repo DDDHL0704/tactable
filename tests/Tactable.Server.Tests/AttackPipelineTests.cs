@@ -428,6 +428,66 @@ public sealed class AttackPipelineTests
         Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
     }
 
+    [Theory]
+    [InlineData(false, 2, false, 0, 0, 1)]
+    [InlineData(true, 1, false, 0, 0, 3)]
+    [InlineData(true, 2, true, -2, 1, 2)]
+    [InlineData(true, 5, true, -2, 0, 1)]
+    public async Task PierceReductionIncludesPurchasedSurgesAndCanConvertTheRemainder(bool purchase, int reduction,
+        bool convert, int pierceModifier, int damageModifier, int damage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var defender = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["health"] = 10;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            var basePierce = purchase ? 1 : 0;
+            var attackResolution = convert ? """
+                ,{"id":"convert-pierce","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.resolve"],
+                  "operations":[{"type":"reducePierce","convertTo":"damage"}]}
+                """ : "";
+            package["effects"] = JsonNode.Parse($$"""
+                [{"id":"add-pierce","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.roll"],
+                  "operations":[{"type":"pierce","roll":"current","amount":{{basePierce}}}]},
+                 {"id":"reduce-pierce","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["defense.resolve"],
+                  "operations":[{"type":"reducePierce","amount":{{reduction}}}]}{{attackResolution}}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var resolved = await attacker.Apply(Attack(source.Id, target.Id), token);
+        Assert.Equal("surge", resolved.Action.Choice?.Kind);
+        if (purchase)
+            resolved = await attacker.Apply(Choose(resolved, "0"), token);
+        resolved = await attacker.Apply(Choose(resolved, "finish"), token);
+
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(pierceModifier, roll.Modifiers.Pierce);
+        Assert.Equal(damageModifier, roll.Modifiers.Damage);
+        Assert.Equal(damage, roll.Tally!.NetDamage);
+        Assert.Equal(purchase ? 1 : 0, roll.Modifiers.SurgeSpent);
+        var wounded = resolved.Figures.Single(figure => figure.Id == target.Id);
+        Assert.Equal(damage, wounded.Damage);
+        Assert.Equal(purchase, wounded.Conditions.Contains("stun"));
+
+        var undone = await attacker.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(0, undone.Figures.Single(figure => figure.Id == target.Id).Damage);
+    }
+
     [Fact]
     public async Task ConversionCountCanUseAnOptionalNumericChoice()
     {
