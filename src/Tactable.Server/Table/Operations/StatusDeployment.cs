@@ -86,11 +86,14 @@ internal sealed partial class BoardActions
                 return $"{(reinforce ? "准备增援" : "准备部署")} {group.Label}，进入费用窗口";
         }
 
-        var delta = finish ? EffectRuntime.TakeOutputs(rules!, triggerKey)
+        var persistentDelta = surgeFunded ? 0 : board.Effects.CostModifiers
+            .Where(item => item.GroupId == group.Id && item.CostKind == order.CostKind)
+            .Sum(item => (long)item.Delta);
+        var delta = persistentDelta + (finish ? EffectRuntime.TakeOutputs(rules!, triggerKey)
             .Where(output => output.Type == "modifyCost"
                 && EffectRuntime.Text(output.Arguments["targetId"]) == targetId
                 && EffectRuntime.Text(output.Arguments["costKind"]) == order.CostKind)
-            .Sum(output => (long)output.Arguments["delta"].GetInt32()) : 0;
+            .Sum(output => (long)output.Arguments["delta"].GetInt32()) : 0);
         var cost = surgeFunded ? baseCost : Math.Max(0, baseCost + delta);
         if (surgeFunded && cost != surgeCost)
             throw new OperationError("涌动不足以支付部署费用");

@@ -86,8 +86,8 @@ internal sealed partial class EffectValidation
             $"{label}的 source.groupAttachment 只用于卡牌来源，可填 available 或 attached");
         if (effect.Source.GroupAttachment == "available")
             Require(effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null
-                && effect.Fallback is null && OnlyAt(effect.Timing ?? [], RuleTiming.DeployAfter),
-                $"{label}的 available 只用于无费用的部署后触发效果");
+                && effect.Fallback is null && OnlyAt(effect.Timing ?? [], RuleTiming.DeployCost, RuleTiming.DeployAfter),
+                $"{label}的 available 只用于无费用的部署费用或部署后触发效果");
         if (effect.Source.SecretAgenda)
             Require(effect.Source.Kind == "card" && effect.Source.GroupAttachment is null
                 && effect.Mode == "triggered" && effect.Fallback is null

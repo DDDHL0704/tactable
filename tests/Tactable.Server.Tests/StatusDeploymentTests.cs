@@ -319,6 +319,60 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task TaskCostModifierAppliesToLaterDeploymentOfOnlyTheDefeatedGroup()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 1;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"staging-hazard","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"triggered",
+              "timing":["deploy.after"],"limits":{"once":true},
+              "conditions":{"type":"compare","ref":"source.seat","operator":"eq","value":"p1"},
+              "operations":[{"type":"defeat","target":{"kind":"context","selector":"deploy.figure"}}]},
+             {"id":"task-surcharge","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"triggered",
+              "timing":["figure.defeated"],"limits":{"once":true},
+              "conditions":{"type":"compare","ref":"defeat.lastInGroup","operator":"eq","value":true},
+              "operations":[{"type":"modifyCost","costKind":"deploy","delta":2,"limit":2,
+                "duration":{"type":"task"},"target":{"kind":"context","selector":"defeat.figure"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = Assert.Single(staging.Groups, item => item.Owner == "p1");
+        var another = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var otherGroup = Assert.Single(another.Groups, item => item.Owner == "p1" && item.Id != group.Id);
+        await commander.Apply(new { type = "round.end" }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 10 }, token);
+        var defeated = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        Assert.Equal(5, Threat(defeated));
+        Assert.True(defeated.Figures.Single(figure => figure.Id == group.FigureIds[0]).Defeated,
+            string.Join("\n", defeated.Log.Select(entry => entry.Text)));
+        Assert.Equal(otherGroup.Id, Assert.Single(defeated.StatusDeployment!.DeployableGroupIds));
+        var unaffordable = await commander.Do(new { type = "status.deploy", groupId = group.Id }, token);
+        Assert.False(unaffordable.Ok);
+        Assert.Contains("需要 7", unaffordable.Error);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, commander.PlayerId);
+        await restored.Connect(room, "指挥员", token);
+        var funded = await restored.Apply(new { type = "tracker.set", trackerId = "threat", value = 12 }, token);
+        Assert.Contains(group.Id, funded.StatusDeployment!.DeployableGroupIds);
+        var redeployed = await restored.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        Assert.Equal(5, Threat(redeployed));
+        var otherDeployed = await restored.Apply(new { type = "status.deploy", groupId = otherGroup.Id }, token);
+        Assert.Equal(0, Threat(otherDeployed));
+    }
+
+    [Fact]
     public async Task LegacyCampaignSnapshotRepairsThreatAndDefeatedUniqueGroup()
     {
         await using var storage = new TactableApp();

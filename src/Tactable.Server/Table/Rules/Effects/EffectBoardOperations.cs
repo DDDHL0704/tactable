@@ -421,6 +421,7 @@ internal static partial class EffectRuntime
                 RefreshHealth(room, board, id);
         }
         board.Effects.TrackerModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
+        board.Effects.CostModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         ExpireConditions(board);
         board.Effects.Choices.RemoveAll(choice => !choice.PersistForTask
             && (choice.Round != board.Round || choice.ActivationId != board.Activation?.Id));
