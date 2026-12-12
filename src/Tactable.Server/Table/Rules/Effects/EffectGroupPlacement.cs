@@ -30,11 +30,14 @@ internal sealed partial class EffectExecution
 
         var nearest = placement with { Nearest = true };
         var placed = new List<FigureView>();
-        foreach (var figure in figures)
+        foreach (var (figure, index) in figures.Select((figure, index) => (figure, index)))
         {
             var candidates = StoryPlacement.Candidates(rules.Room, planned, nearest, null, [origin], figure,
                 measureFootprint: true);
-            if (PickCell($"place:{figure.Id}", candidates, $"选择 {GroupDisplay.Figure(Board, figure)} 的落点") is not { } cell)
+            var selectedCells = placed.Select(item => new Cell(item.X!.Value, item.Y!.Value)).ToArray();
+            if (PickCell($"place:{figure.Id}", candidates, $"选择 {GroupDisplay.Figure(Board, figure)} 的落点",
+                new(figure.Id, GroupDisplay.Figure(Board, figure), index + 1, figures.Length, selectedCells))
+                is not { } cell)
                 return;
             var moved = figure with { X = cell.X, Y = cell.Y };
             planned.Figures.Add(moved);
@@ -46,10 +49,10 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private Cell? PickCell(string key, Cell[] candidates, string prompt)
+    private Cell? PickCell(string key, Cell[] candidates, string prompt, PlacementChoiceView? placement = null)
     {
         var options = candidates.Select(cell => new ChoiceOptionView(
             $"cell:{cell.X}:{cell.Y}", CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
-        return Pick(key, options, prompt) is { } id && TryCell(id, out var cell) ? cell : null;
+        return Pick(key, options, prompt, placement) is { } id && TryCell(id, out var cell) ? cell : null;
     }
 }

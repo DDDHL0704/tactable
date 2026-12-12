@@ -576,6 +576,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 ## 8. TableView
 
+整组逐枚放置的效果待选也提供 `placement.selectedCells`，按选择顺序列出本组已选格子。
+
 ```ts
 type Seat = "p1" | "p2";
 type TableView = {
