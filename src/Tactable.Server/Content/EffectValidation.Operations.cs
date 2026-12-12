@@ -512,7 +512,11 @@ internal sealed partial class EffectValidation
             && value.EnumerateObject().All(field => field.Name switch
             {
                 "accuracy" or "pierce" => Integer(field.Value, 0),
+                "damage" => Integer(field.Value, int.MinValue),
+                "attackDice" => ArrayOf(field.Value, die => Text(String(die)) && attackDice.Contains(String(die)!)),
                 "defenseDice" => ArrayOf(field.Value, die => Text(String(die)) && defenseDice.Contains(String(die)!)),
+                "surges" => ArrayOf(field.Value, surge => ValidSurges(
+                    [ReadObject<SurgeDef>(surge, args.Label + "的涌动能力")], conditions)),
                 _ => false
             }),
             optional: true);

@@ -2182,6 +2182,65 @@ public sealed class EffectRuntimeTests
         };
     }
 
+    [Fact]
+    public async Task InsertedAttackModifiersOnlyAffectTheirOwnAttack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var insert = Effect("inserted-attack", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackModifiers":{"accuracy":2,"damage":1,"attackDice":["aim"],"surges":[{"cost":1,"damage":5,"textZh":"临时涌动"}]}}""");
+        var room = await Create(http, token, [insert], package =>
+        {
+            var configured = NestedAttackPackage(package, blueHealth: 20);
+            return configured with
+            {
+                Dice = configured.Dice.Select(die => die.Id == "aim"
+                    ? die with { Faces = die.Faces.Select(face => face with { Surge = 1 }).ToArray() } : die).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var redId = redGroup.FigureIds[0];
+        var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var table = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        Assert.Equal("action.inserted", table.Action.Choice?.Kind);
+        table = await red.Apply(Choose(table, "attack"), token);
+        if (table.Action.Choice?.Kind == "attack.target")
+            table = await red.Apply(Choose(table, blueId), token);
+        Assert.Equal("surge", table.Action.Choice?.Kind);
+        var options = table.Action.Choice!.Options!;
+        Assert.Contains(options, option => option.Id == "0");
+        var addedSurge = Assert.Single(options, option => option.Label.Contains("临时涌动"));
+        table = await red.Apply(Choose(table, addedSurge.Id), token);
+        table = await red.Apply(Choose(table, "finish"), token);
+
+        Assert.Null(table.Action.Choice);
+        var insertedRoll = Assert.Single(table.Rolls);
+        Assert.Equal(2, insertedRoll.Modifiers.Accuracy);
+        Assert.Equal(1, insertedRoll.Modifiers.Damage);
+        Assert.Equal(12, insertedRoll.Tally!.Damage);
+        Assert.Equal(["strike", "aim", "aim"], insertedRoll.Dice.Where(die => die.Pool == "attack")
+            .Select(die => die.DieId));
+
+        table = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = redId, target = new { kind = "figure", id = blueId }
+        }, token);
+        Assert.Equal("surge", table.Action.Choice?.Kind);
+        Assert.DoesNotContain(table.Action.Choice!.Options!, option => option.Label.Contains("临时涌动"));
+        table = await red.Apply(Choose(table, "finish"), token);
+
+        Assert.Equal(2, table.Rolls.Count);
+        var ordinaryRoll = table.Rolls[^1];
+        Assert.Equal(0, ordinaryRoll.Modifiers.Accuracy);
+        Assert.Equal(0, ordinaryRoll.Modifiers.Damage);
+        Assert.Equal(["strike", "aim"], ordinaryRoll.Dice.Where(die => die.Pool == "attack")
+            .Select(die => die.DieId));
+    }
+
     private static PackageDef NestedAttackPackage(PackageDef package, int redHealth = 8, int blueHealth = 8) => package with
     {
         Dice = package.Dice.Select(die => die with
