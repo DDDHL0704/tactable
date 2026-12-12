@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 

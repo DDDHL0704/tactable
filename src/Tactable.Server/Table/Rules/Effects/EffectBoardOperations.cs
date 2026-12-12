@@ -288,7 +288,7 @@ internal sealed partial class EffectExecution
                 .Select(unit => new ChoiceOptionView($"unit:{unit.Id}",
                     $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
             var choice = Pick($"reserve:{selected.Count}", options, ArgText("prompt")!,
-                always: true, optional: selected.Count > 0);
+                always: true, optional: selected.Count > 0, choosingSeat: "p1");
             if (rules.IsPaused)
                 return;
             if (choice is null)
