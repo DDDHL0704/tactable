@@ -160,8 +160,9 @@ internal sealed partial class BoardActions
         var stage = StoryDeploymentCells.CurrentStage(room, board);
         var regions = StoryDeploymentCells.ResolveRegions(stage, board)
             .Where(region => region.Deployment?.Seat == "p1").ToArray();
-        var region = regions.FirstOrDefault(region => story?.ActiveRegions.Contains(region.Id) == true
-            && (regionId is null || region.Id == regionId));
+        var region = regions.FirstOrDefault(region => (regionId is null || region.Id == regionId)
+            && (story?.ActiveRegions.Contains(region.Id) == true
+                || story?.DeploymentWindow?.AllowsInactiveRegion(region.Id) == true));
         var cells = region?.Cells ?? [];
         if (regionId is null && regions.Length == 0 && stageId == StoryMapStage.Initial)
             cells = scenario.Zones.FirstOrDefault(zone => zone.Seat == "p1")?.Cells ?? [];

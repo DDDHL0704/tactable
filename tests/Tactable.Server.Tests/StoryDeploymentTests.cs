@@ -152,7 +152,17 @@ public sealed class StoryDeploymentTests
         package["effects"] = JsonNode.Parse("""
             [{"id":"call-reserves","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
               "mode":"activated","timing":["effect.activate"],
-              "operations":[{"type":"openDeploymentWindow"}]}]
+              "cost":{"type":"action","amount":1},"limits":{"perActivation":1},
+              "operations":[{"type":"resource","resourceId":"threat","target":"p1","delta":2},
+                {"type":"openDeploymentWindow","regionId":"landing","allowInactiveRegion":true}]},
+             {"id":"call-reserves-without-permission","schemaVersion":1,
+              "source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"activated","timing":["effect.activate"],
+              "operations":[{"type":"openDeploymentWindow","regionId":"landing"}]}]
+            """);
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[1,1]],"deployment":{"seat":"p1","active":true}},
+             {"id":"landing","name":"卸货点","cells":[[3,0]],"deployment":{"seat":"p1","active":false}}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -169,24 +179,37 @@ public sealed class StoryDeploymentTests
         var active = await officer.Apply(new { type = "activation.start", groupId = guard.Id }, token);
         Assert.NotNull(active.Action.ActivationId);
         Assert.Null(active.Action.DeploymentWindowSeat);
-        var effect = Assert.Single(active.Action.Available, option => option.Type == "effect.activate");
+        var effects = active.Action.Available.Where(option => option.Type == "effect.activate").ToArray();
+        var effect = Assert.Single(effects, option => option.Id.Contains("\"call-reserves\""));
+        var blockedEffect = Assert.Single(effects, option => option.Id.Contains("\"call-reserves-without-permission\""));
+        Assert.Equal("当前地图没有启用该部署区", (await officer.Do(
+            new { type = "effect.activate", effectId = blockedEffect.Id }, token)).Error);
         var useEffect = new { type = "effect.activate", effectId = effect.Id };
 
         var opened = await officer.Apply(useEffect, token);
         Assert.Equal("activation", opened.Action.Phase);
         Assert.Equal(active.Action.ActivationId, opened.Action.ActivationId);
+        Assert.Equal(active.Activation!.ActionsLeft - 1, opened.Activation!.ActionsLeft);
+        Assert.Equal(Threat(active) + 2, Threat(opened));
         Assert.Equal("p1", opened.Action.DeploymentWindowSeat);
+        Assert.DoesNotContain("landing", opened.Story!.ActiveRegions!);
+        Assert.Equal("landing", Assert.Single(opened.Story.DeployRegions!, region => region.Deployment!.Seat == "p1").Id);
         Assert.Equal(new[] { "status.deploy", "status.deployDone" }, opened.Action.Available.Select(option => option.Type));
         var waiting = await hero.View(view => view.Seq == opened.Seq, token);
         Assert.Equal("p1", waiting.Action.DeploymentWindowSeat);
+        Assert.DoesNotContain(waiting.Story!.DeployRegions!, region => region.Id == "landing");
         Assert.Empty(waiting.Action.Available);
         Assert.Equal("请等待指挥官方完成剧本部署", (await officer.Do(useEffect, token)).Error);
 
         var closed = await officer.Apply(new { type = "status.deployDone" }, token);
         Assert.Null(closed.Action.DeploymentWindowSeat);
+        Assert.Equal("depot", Assert.Single(closed.Story!.DeployRegions!, region => region.Deployment!.Seat == "p1").Id);
         Assert.Equal(active.Action.ActivationId, closed.Action.ActivationId);
-        Assert.Contains(closed.Action.Available, option => option.Id == effect.Id && option.Enabled);
+        Assert.DoesNotContain(closed.Action.Available, option => option.Id == effect.Id && option.Enabled);
         Assert.Null((await hero.View(view => view.Seq == closed.Seq, token)).Action.DeploymentWindowSeat);
+        var reopened = await officer.Apply(new { type = "undo" }, token);
+        Assert.Contains(reopened.Story!.DeployRegions!, region => region.Id == "landing");
+        Assert.DoesNotContain("landing", reopened.Story.ActiveRegions!);
     }
 
     [Fact]
@@ -548,8 +571,10 @@ public sealed class StoryDeploymentTests
         Assert.DoesNotContain(reopened.Story!.Events, item => item.Id == "patrol");
     }
 
-    [Fact]
-    public async Task RestrictedWindowFiltersGroupsAndChecksNearestCells()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RestrictedWindowFiltersGroupsAndChecksNearestCells(bool active)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -564,12 +589,14 @@ public sealed class StoryDeploymentTests
              {"id":"gate","name":"大门","cells":[[0,4]],
               "deployment":{"seat":"p1","active":true}}]
             """);
+        script["regions"]![0]!["deployment"]!["active"] = active;
         script["setup"]!["actions"] = JsonNode.Parse("""
             [{"type":"tracker.set","id":"threat","value":20},
              {"type":"deploy.openWindow","regionId":"landing","unitDefIds":["p1-unit-1","p1-unit-2"],
               "excludeUnitDefIds":["p1-unit-2"]},
              {"type":"deploy.openWindow"}]
             """);
+        script["setup"]!["actions"]![1]!["allowInactiveRegion"] = !active;
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
         await using var hero = new TableSession(app);
@@ -594,6 +621,11 @@ public sealed class StoryDeploymentTests
         Assert.Equal(15, Threat(deployed));
         Assert.Equal(cells.Select(cell => ((int?)cell.x, (int?)cell.y)),
             deployed.Figures.Where(figure => figure.GroupId == groupId).Select(figure => (figure.X, figure.Y)));
+        await officer.Apply(new { type = "undo" }, token);
+        var automaticallyDeployed = await officer.Apply(new { type = "status.deploy", groupId, regionId = "landing" }, token);
+        Assert.Equal(15, Threat(automaticallyDeployed));
+        Assert.All(automaticallyDeployed.Figures.Where(figure => figure.GroupId == groupId),
+            figure => Assert.Contains(cells, cell => figure.X == cell.x && figure.Y == cell.y));
     }
 
     [Theory]

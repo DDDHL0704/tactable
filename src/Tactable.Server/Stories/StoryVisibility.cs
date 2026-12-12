@@ -93,7 +93,9 @@ internal static class StoryVisibility
             SetupNotes = seat == "p1" ? story.SetupNotes.ToArray() : null,
             ActiveRegions = seat == "p1" ? story.ActiveRegions.ToArray() : null,
             DeployRegions = StoryDeploymentCells.ResolveRegions(stage, room.Board)
-                .Where(region => region.Deployment is not null && story.ActiveRegions.Contains(region.Id)
+                .Where(region => region.Deployment is not null
+                    && (story.ActiveRegions.Contains(region.Id)
+                        || seat == "p1" && story.DeploymentWindow?.AllowsInactiveRegion(region.Id) == true)
                     && (seat != "p1" || region.Deployment.Seat != "p1"
                         || story.DeploymentWindow?.RegionId is not { } required || region.Id == required)).ToArray()
         };

@@ -47,9 +47,12 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public CampaignResolution? Resolution { get; set; }
 }
 
-internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDefIds, string[]? ExcludeUnitDefIds, int? MaxGroups)
+internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDefIds, string[]? ExcludeUnitDefIds,
+    int? MaxGroups, bool AllowInactiveRegion = false)
 {
     public int DeployedGroups { get; set; }
+
+    public bool AllowsInactiveRegion(string id) => AllowInactiveRegion && RegionId == id;
 
     public bool Allows(string unitDefId) => (MaxGroups is null || DeployedGroups < MaxGroups)
         && (UnitDefIds is null || UnitDefIds.Contains(unitDefId))
