@@ -399,7 +399,8 @@ internal sealed partial class EffectExecution
         var countsAsAction = (countsAsActionValue.ValueKind is JsonValueKind.True or JsonValueKind.False)
             && countsAsActionValue.GetBoolean();
         rules.InsertAction(new(figure.Id, ArgText("actionKind"), points, attackTarget, attack, surges, countsAsAction,
-            Weapon: ResolveAttackWeapon(ArgText("weapon")), Modifiers: Read<InsertedAttackModifiers>("attackModifiers")));
+            Weapon: ResolveAttackWeapon(ArgText("weapon")), WeaponAttackType: ArgText("attackType"),
+            Modifiers: Read<InsertedAttackModifiers>("attackModifiers")));
         state.Changed = true;
     }
 
@@ -410,22 +411,26 @@ internal sealed partial class EffectExecution
     private AttackDef? DefeatedAttack() =>
         state.Trigger.Data?.Deserialize<FigureDefeatEvent>(Database.Json)?.Attack;
 
-    private bool CanStartExtraAttack(EffectTarget candidate, AttackDef? attack, string? weapon)
+    private bool CanStartExtraAttack(EffectTarget candidate, AttackDef? attack, string? weapon,
+        string? weaponAttackType = null)
     {
         if (candidate.Figure is not { IsIncapacitated: false } attacker
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
             return false;
         var actions = new BoardActions(rules.Room, Board, attacker.Owner, default);
         if (attack is null || Arg("target").ValueKind == JsonValueKind.Undefined)
-            return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon).Targets.Length > 0;
+            return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
+                weaponAttackType: weaponAttackType).Targets.Length > 0;
         return TargetCandidates(TargetSpecFor("target")).Any(item => AsAttackTarget(item) is { } target
-            && actions.AttackOptions(attacker, target, attack).Targets.Length > 0);
+            && actions.AttackOptions(attacker, target, attack, weaponSelector: weapon,
+                weaponAttackType: weaponAttackType).Targets.Length > 0);
     }
 
     private void ExtraAttack()
     {
         var storeAs = ArgText("storeAs");
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
+        var weaponAttackType = ArgText("attackType");
         var borrowed = ArgText("attackFrom") == "defeat.figure";
         var attack = borrowed ? DefeatedAttack() : null;
         if (borrowed && attack is null)
@@ -433,7 +438,7 @@ internal sealed partial class EffectExecution
             EffectRuntime.StoreNestedAttackResult(state, storeAs);
             return;
         }
-        var selected = Target("attacker", candidate => CanStartExtraAttack(candidate, attack, weapon));
+        var selected = Target("attacker", candidate => CanStartExtraAttack(candidate, attack, weapon, weaponAttackType));
         if (rules.IsPaused)
             return;
         if (selected?.Figure is not { } attacker)
@@ -447,7 +452,8 @@ internal sealed partial class EffectExecution
         if (Arg("target").ValueKind != JsonValueKind.Undefined)
         {
             var candidate = Target(legal: item => AsAttackTarget(item) is { } required
-                && actions.AttackOptions(attacker, required, attack, weaponSelector: weapon).Targets.Length > 0);
+                && actions.AttackOptions(attacker, required, attack, weaponSelector: weapon,
+                    weaponAttackType: weaponAttackType).Targets.Length > 0);
             if (rules.IsPaused)
                 return;
             if (candidate is null)
@@ -465,7 +471,7 @@ internal sealed partial class EffectExecution
         var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
         CompleteStep();
         rules.InterruptWithAttack(attacker.Owner, state, storeAs);
-        BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, modifiers);
+        BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers);
         attackStarted = true;
     }
 

@@ -316,9 +316,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1 |
-| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度与穿透修正）、`storeAs?`（战果引用前缀） |
+| `extraAttack` | `attacker`、`target?`、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度与穿透修正）、`storeAs?`（战果引用前缀） |
 | `extraAction` | `target`、`actionKind?` |
-| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度与穿透修正）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
+| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged` 或 `attack.weapon`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度与穿透修正）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项编号数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`） |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
@@ -410,6 +410,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `move` 用 `TargetSpec` 选格时，先按规则筛选，再列出能沿合法路线抵达且能容纳完整底座的终点。没有候选时跳过操作。坐标数组从起点后的第一步开始。省略 `mode` 时按自愿移动处理，`points` 是可花的移动点。`voluntarySpaces` 按经过的格数计算上限，忽略困难地形和敌方占格的额外移动点费用，`destination` 为玩家待选时可用 `@skip` 走零格。它仍受通行边、地形和占格限制，眩晕或本次激活已被推离时继续后续效果而不移动。`push` 按走过的格数计算上限，困难地形和敌方占格均按一步计。推动仍受通行边、地形和占格限制，大底座只可正交平移。两种方式均逐步触发离格和进格，不扣激活的行动数和移动点。省略 `points` 时使用棋子的当前速度。
 - `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击标记。提供 `attack` 时，本次插入攻击临时使用该定义；`weapon` 可筛选携带武器的近战或远程类型、定义编号、桌面实例或当前攻击的 `attack.weapon`，且只能用于没有临时攻击定义的 `attack`。`surges` 可覆盖单位当前面的涌动能力。只有存在合法攻击目标时才提供攻击选项。
 - `insertAction` 和 `extraAttack` 可带 `attackModifiers`。其中 `accuracy` 和 `pierce` 都是可选的非负整数，缺省为 0。精度修正加到本次攻击的骰面精度上，重掷后仍生效。穿透修正参与本次伤害结算。纯移动的 `insertAction` 不可带此字段。两种操作沿用现有攻击待选。
+- `insertAction` 和 `extraAttack` 可同时填 `weapon` 与 `attackType`，不可同时提供临时 `attack` 或 `attackFrom`。服务器按 `weapon` 选取原武器实例，再将本次攻击类型改为 `attackType`。攻击骰、重掷次数、涌动能力及改装归属均沿用该实例。
 - `attackFrom: "defeat.figure"` 用于 `figure.defeated` 的插入攻击，`actionKind` 填 `attack` 或 `moveThenAttack`，省略 `attack`。攻击借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。涌动能力由 `surges` 或行动棋子的当前单位面决定。攻击按借用类型的默认距离规则结算。没有单位面骰池时跳过整个插入行动，可先用 `compare` 检查 `defeat.hasAttack` 为 `true`，再提供可选付费。
 - `actionKind: "moveThenAttack"` 可先移动再攻击。`cell:x:y` 先结算移动及行动后效果，再按新位置和当时状态开始攻击。有合法目标时可选 `attack` 原地攻击，`pass` 跳过整段。移动后无合法目标时结束插入行动。
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
@@ -546,7 +547,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 战役英雄用场上的武器时，按牌实例选定本次攻击的类型、骰池和涌动能力。普通攻击的 `action.available[].weapons` 给出 `{cardId, label, targetIds}`，原 `targetIds` 汇总各武器的合法目标。`attack.declare.weaponCardId` 填房间牌实例编号。省略时，服务器自动使用唯一可攻击该目标的武器，有多个合法选项则先发 `attack.weapon` 待选。待选的选项编号就是武器牌实例编号。自动掷骰的 `weaponCardId` 记录所选实例。
 
-插入攻击也可选武器。临时攻击和任务攻击覆盖优先。没有配置可用武器时沿用单位当前面或任务覆盖。`weapon: "attack.weapon"` 复用当前攻击实际选定的武器牌实例，供嵌套攻击和插入攻击继续使用同一把武器。武器牌在攻击时只对本次使用的武器生效。攻击者的改装只在使用其已装配武器时生效。防守参战者的改装在防御窗口按其所持英雄的已装配武器发现。效果可以读取 `attack.weaponCardId` 和 `attack.weaponOwnedCardId`，分别取得房间牌实例和存档持有实例。合法目标检查也可读取这两个字段。
+插入攻击也可选武器。临时攻击和任务攻击覆盖优先。没有配置可用武器时沿用单位当前面或任务覆盖。`weapon: "attack.weapon"` 复用当前攻击实际选定的武器牌实例，供嵌套攻击和插入攻击继续使用同一把武器。`attackType` 可改变该武器仅用于本次攻击的类型，攻击骰、重掷次数、涌动能力和改装仍取自原实例。武器牌在攻击时只对本次使用的武器生效。攻击者的改装只在使用其已装配武器时生效。防守参战者的改装在防御窗口按其所持英雄的已装配武器发现。效果可以读取 `attack.weaponCardId` 和 `attack.weaponOwnedCardId`，分别取得房间牌实例和存档持有实例。合法目标检查也可读取这两个字段。
 
 攻击骰取自本次使用的武器或攻击定义，棋子的防御骰取自当前面。攻击物件时按物件的 `attackable` 校验阵营，掷防御骰并加上固定格挡（见第 12 节）。服务器保存骰面和种子。专注加一颗指定绿骰并消费。重掷时由攻击者选择骰子，每颗骰最多重掷一次。涌动待选展示每个能力的花费、预计结果和剩余涌动。攻击者可结束重掷或涌动花费。
 
