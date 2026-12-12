@@ -203,7 +203,7 @@ public sealed class CampaignLoadoutTests
         Assert.Equal(rifle, Assert.Single(cards, card => card.OwnedCardId == sight).AttachedToOwnedCardId);
 
         var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
-        var guard = table.Figures.First(figure => figure.Owner == "p1");
+        var guard = table.Figures.First(figure => figure.Owner == "p1" && figure.UnitDefId == "p1-unit-1");
         await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
         await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
         await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
@@ -272,6 +272,66 @@ public sealed class CampaignLoadoutTests
         }, game.Token);
     }
 
+    [Fact]
+    public async Task NestedAttackReusesSelectedWeaponAndItsModification()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package => ConfigureWeapons(package, addNestedAttack: true));
+        var campaign = await JoinHeroes(game);
+        var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var sight = (string)Owned(campaign, "reward", "scout")["id"]!;
+        using var saved = await Save(game, new
+        {
+            weaponAttachments = new[] { new { modificationOwnedCardId = sight, weaponOwnedCardId = rifle } }
+        });
+        saved.EnsureSuccessStatusCode();
+        game.Version++;
+
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var guard = table.Figures.First(figure => figure.Owner == "p1" && figure.UnitDefId == "p1-unit-1");
+        var rifleCardId = table.Zones.SelectMany(zone => zone.Cards)
+            .Single(card => card.OwnedCardId == rifle).Id;
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
+        table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+        table = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = scout.Id,
+            target = new { kind = "figure", id = guard.Id }
+        }, game.Token);
+        if (table.Action.Choice?.Kind == "attack.weapon")
+            table = await hero.Apply(ResolveChoice(table, rifleCardId), game.Token);
+
+        for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
+        {
+            var option = choice.Options!.FirstOrDefault(item => item.Id == "finish")
+                ?? choice.Options!.FirstOrDefault(item => item.Id == guard.Id)
+                ?? choice.Options!.First();
+            table = await hero.Apply(ResolveChoice(table, option.Id), game.Token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(2, table.Rolls.Count);
+        Assert.All(table.Rolls, roll =>
+        {
+            Assert.Equal(rifleCardId, roll.WeaponCardId);
+            Assert.True(roll.Modifiers.Damage >= 2);
+        });
+
+        object ResolveChoice(TableView current, string optionId) => new
+        {
+            type = "choice.resolve", choiceId = current.Action.Choice!.Id, optionId,
+            current.Seq, requestId = Guid.NewGuid()
+        };
+    }
+
     [Theory]
     [InlineData(1, "改装槽已满")]
     [InlineData(2, "特性相同")]
@@ -304,7 +364,7 @@ public sealed class CampaignLoadoutTests
         Assert.Contains(reason, (string?)error!["error"]);
     }
 
-    private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false)
+    private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false, bool addNestedAttack = false)
     {
         Card(package, "hero-start")["itemCategory"] = "weapon";
         Card(package, "hero-start")["weapon"] = JsonNode.Parse("""
@@ -314,6 +374,7 @@ public sealed class CampaignLoadoutTests
         Card(package, "guide-start")["weapon"] = JsonNode.Parse("""
             {"attack":{"type":"melee","dice":["strike"]},"surges":[{"cost":1,"damage":1,"textZh":"精准挥击"}]}
             """);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["health"] = 10;
         Card(package, "reward")["modification"] = JsonNode.Parse("""{"weaponType":"ranged","traits":["sight"]}""");
         var script = package["scenarios"]![0]!["script"]!;
         script["setup"]!["groups"]![0]!["reserve"] = false;
@@ -347,6 +408,19 @@ public sealed class CampaignLoadoutTests
                 ["timing"] = new JsonArray("activation.start"),
                 ["operations"] = new JsonArray(JsonNode.Parse("""
                     {"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","weapon":"melee"}
+                    """))
+            });
+        if (addNestedAttack)
+            effects.Add(new JsonObject
+            {
+                ["id"] = "nested-weapon-attack",
+                ["schemaVersion"] = 1,
+                ["source"] = new JsonObject { ["kind"] = "card", ["ref"] = "reward" },
+                ["mode"] = "triggered",
+                ["timing"] = new JsonArray("attack.after"),
+                ["conditions"] = JsonNode.Parse("{\"type\":\"cardState\",\"ref\":\"self\",\"state\":\"ready\"}"),
+                ["operations"] = new JsonArray(JsonNode.Parse("""
+                    {"type":"sequence","operations":[{"type":"exhaust","card":"self"},{"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"target"},"weapon":"attack.weapon"}]}
                     """))
             });
     }
