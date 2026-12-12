@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
@@ -116,6 +117,85 @@ public sealed class InstanceMarkerTests
         var undone = await red.Apply(new { type = "undo" }, token);
         Assert.Equal(2, Assert.Single(undone.Zones.Single(zone => zone.Id == "p1-play").Cards
             .Single(card => card.DefId == "p1-card-01").Markers!).Count);
+    }
+
+    [Fact]
+    public async Task DeploymentGroupMarkersFollowTheSelectedInstanceThroughPlacementAndUndo()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        package["effects"] = JsonSerializer.SerializeToNode(new[]
+        {
+            Effect("stock", "scenario", "supplies", RuleTiming.RoundStatus, """
+                [
+                  {"type":"choose","choiceId":"group","source":{"kind":"playerChoice",
+                    "objectKind":"deploymentGroup","deploymentState":"open"},"required":true,"prompt":"选择备战组"},
+                  {"type":"changeMarker","markerId":"power.damage","delta":2,
+                    "target":{"kind":"context","objectKind":"deploymentGroup","selector":"choice.group"}},
+                  {"type":"changeMarker","markerId":"power.block","delta":1,
+                    "target":{"kind":"context","objectKind":"deploymentGroup","selector":"choice.group"}}
+                ]
+                """),
+            Effect("issue", "scenario", "supplies", RuleTiming.DeployAfter, """
+                [
+                  {"type":"readMarker","markerId":"power.damage","storeAs":"remaining",
+                    "target":{"kind":"context","objectKind":"deploymentGroup","selector":"deploy.groupId"}},
+                  {"type":"transferMarker","markerId":"power","amount":"all",
+                    "target":{"kind":"context","objectKind":"deploymentGroup","selector":"deploy.groupId"},
+                    "destination":{"kind":"playerChoice","objectKind":"figure","sameGroupAs":"deploy.groupId"}},
+                  {"type":"changeMarker","markerId":"reserve","delta":{"ref":"remaining"},
+                    "target":{"kind":"context","selector":"deploy.figure"}}
+                ]
+                """)
+        }, Database.Json);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输员", token);
+        await using var officer = new TableSession(app);
+        await officer.Join(room, "指挥员", "p1", token);
+        var create = new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" };
+        var first = (await officer.Apply(create, token)).Groups[^1];
+        var second = (await officer.Apply(create, token)).Groups[^1];
+        var picking = await officer.Apply(new { type = "round.end" }, token);
+        Assert.Equal(new[] { first.Id, second.Id }.Order(), picking.Action.Choice!.Options!.Select(item => item.Id).Order());
+        Assert.Equal(2, picking.Action.Choice.Options!.Select(item => item.Label).Distinct().Count());
+        var stocked = await Resolve(officer, picking, first.Id, token);
+        Assert.Equal(3, stocked.Groups.Single(group => group.Id == first.Id).Markers!.Sum(marker => marker.Count));
+        Assert.Null(stocked.Groups.Single(group => group.Id == second.Id).Markers);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
+
+        var figureId = first.FigureIds[0];
+        var choosingRecipient = await officer.Apply(new { type = "status.deploy", groupId = first.Id }, token);
+        var transferring = await Resolve(officer, choosingRecipient, figureId, token);
+        Assert.Equal(new[] { "power.damage", "power.block" }, transferring.Action.Choice!.Options!.Select(item => item.Id));
+        var afterFirst = await Resolve(officer, transferring, "power.damage", token);
+        Assert.Equal(2, afterFirst.Groups.Single(group => group.Id == first.Id).Markers!.Sum(marker => marker.Count));
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, officer.PlayerId);
+        var resumed = await restored.Connect(room, "指挥员", token);
+        Assert.Equal(afterFirst.Action.Choice!.Id, resumed.Action.Choice!.Id);
+        var choosingSecond = await Resolve(restored, resumed, figureId, token);
+        var afterSecond = await Resolve(restored, choosingSecond, "power.damage", token);
+        var keeping = await Resolve(restored, afterSecond, figureId, token);
+        var placed = await Resolve(restored, keeping, "0", token);
+        Assert.Null(placed.Action.Choice);
+        var figure = placed.Figures.Single(item => item.Id == figureId);
+        Assert.Equal(new[] { "power.block", "power.damage", "reserve" }, figure.Markers!.Select(marker => marker.Id));
+        Assert.Equal(new[] { 1, 1, 2 }, figure.Markers!.Select(marker => marker.Count));
+        Assert.Null(placed.Groups.Single(group => group.Id == first.Id).Markers);
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Equal(3, undone.Groups.Single(group => group.Id == first.Id).Markers!.Sum(marker => marker.Count));
+        Assert.Null(undone.Figures.Single(item => item.Id == figure.Id).Markers);
+        Assert.Null(undone.Figures.Single(item => item.Id == figure.Id).X);
     }
 
     [Theory]

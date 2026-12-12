@@ -217,10 +217,12 @@ internal sealed partial class EffectValidation
         Require(target.MaxDeploymentCostOf is null || Text(target.MaxDeploymentCostOf),
             $"{label}的 maxDeploymentCostOf 不能为空");
         if (target.ObjectKind == "deploymentGroup")
-            Require(target.Kind is "ally" or "enemy" or "tag" or "random" or "playerChoice"
-                && target.Selector is null && target.SameGroupAs is null && target.Anchor is null
+            Require((target.Selector is null
+                    ? target.Kind is "ally" or "enemy" or "tag" or "random" or "playerChoice"
+                    : target.Kind is "context" or "playerChoice" && target.DeploymentState is null)
+                && target.SameGroupAs is null && target.Anchor is null
                 && target.Range is null && target.LineOfSight is null,
-                $"{label}的 deploymentGroup 只支持按控制方、单位标签和部署费筛选");
+                $"{label}的 deploymentGroup 只支持按组引用、控制方、单位标签和部署费筛选");
         else
             Require(target.DeploymentState is null && target.MaxDeploymentCostOf is null,
                 $"{label}的 deploymentState 和 maxDeploymentCostOf 只用于 deploymentGroup");
