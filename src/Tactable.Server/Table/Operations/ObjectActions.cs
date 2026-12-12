@@ -33,6 +33,7 @@ internal sealed partial class BoardActions
     }
 
     private const string ObjectAttackerBlocked = "该阵营不能攻击此物件";
+    private const string ObjectIncapacitated = "物件已失去行动能力";
 
     private static bool CanAttackObject(ObjectAttackRules? rules, string attackerSeat) =>
         rules?.AttackerSeats?.Contains(attackerSeat) != false;
@@ -89,17 +90,20 @@ internal sealed partial class BoardActions
         if (damage <= 0)
             return 0;
 
-        // 同次攻击可以多次列出同一个爆破目标。已移除的物件直接跳过。
+        // 同次攻击可能重复结算范围伤害，已移除或失能的物件不再受伤。
         var token = target.Kind == "token" ? board.Tokens.Find(item => item.Id == target.Id) : null;
         var state = target.Kind == "door" ? board.DoorObjects.GetValueOrDefault(target.Id) : null;
-        if ((token?.Health ?? state?.Health) is not { } health)
+        if ((token?.Health ?? state?.Health) is not { } health || token?.IsIncapacitated == true || state?.IsIncapacitated == true)
             return 0;
         var door = state is null ? null : DoorObjects.Find(board, DoorObjects.Groups(room, board), target.Id);
         var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
-        var total = (token?.Damage ?? state?.Damage ?? 0) + (long)damage;
+        var previous = token?.Damage ?? state?.Damage ?? 0;
+        var retain = (token?.AttackRules ?? state?.AttackRules)?.RetainOnDefeat == true;
+        if (retain)
+            damage = Math.Min(damage, health - previous);
 
         rules.Log("attack.damage", $"{label} 受到 {damage} 点{source}伤害", audience);
-        if (total < health)
+        if (retain || previous + (long)damage < health)
         {
             ChangeDamage(token, door, state, damage);
         }

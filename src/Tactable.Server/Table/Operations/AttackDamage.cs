@@ -129,7 +129,7 @@ internal sealed partial class BoardActions
 
         foreach (var token in board.Tokens)
         {
-            if (token.Id == centerTokenId || !token.Health.HasValue
+            if (token.Id == centerTokenId || !token.Health.HasValue || token.IsIncapacitated
                 || board.Story is not null && !StoryVisibility.CanSeeToken(board.Story, token.Id, seat))
                 continue;
             var tokenCell = new Cell(token.X, token.Y);
@@ -142,7 +142,7 @@ internal sealed partial class BoardActions
 
         var doors = DoorObjects.Groups(room, board);
         foreach (var (id, state) in board.DoorObjects)
-            if (state.Health.HasValue && DoorObjects.Find(board, doors, id) is { } door
+            if (state.Health.HasValue && !state.IsIncapacitated && DoorObjects.Find(board, doors, id) is { } door
                 && !DoorObjects.IsOpen(board, door) && DoorObjects.Cells(board, door).Any(InDoorRange))
                 yield return new("door", id);
 

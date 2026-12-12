@@ -1433,6 +1433,7 @@ type StorySideDeck = {
 - 标记物测量用所在格，目标格内的棋子与标记物可分别选择。门的测量候选为所占边相邻的有效格。攻击者站在候选格上时，距离按 1、视线按有。测门时只忽略目标候选格里的棋子占用，沿途棋子照常挡线。远程从有视线的候选取最近距离，无视线时返回现有的无视线结果。近战可判断攻击者是否与门共享边，延伸攻击等特殊能力由玩家裁定。现有骰池、修正和命中判定继续适用。相关规则见《规则参考手册》第 6 页。
 - `attack.apply` 把净伤害加到本次记录的目标实例。目标已离场或被替换时拒绝结算。`Do({type: "object.adjust", target, damage})` 可手动增减标记物或门的伤害，伤害下限为零。攻击和调整日志用对象的可见名称，未揭示的标记物用公开标签。当前可攻击物件在 `TableView.tokens[]`、`story.doors[]` 或无组的 `map.edges[]` 返回 `health`、`damage`。所有门均可返回 `locked`，缺省为未锁。沿用第 8、11 节的暗面投影。
 - 攻击使物件伤害达到生命值时，服务器在同一批次中立即摧毁。标记物按 `token.remove` 的 `reason: "destroyed"` 记录并移除，门移除其边并产生开门信号。手动伤害调整仍只修改伤害，不自动摧毁。剧本可用 `{type: "objectDamage", target, op: "eq" | "gte" | "lte", value}` 读取在场物件当前伤害，`target` 用上述剧本引用。还可用 `{type: "objectDamage", target, op: "gte", value: "health"}` 判断达到生命值。任务事件可用标记物 `removed` 且 `reason: "destroyed"`，或门 `opened`、`removed` 条件响应自动摧毁。攻击写入、摧毁与触发的事件沿用第 11 节批次和撤销。
+- `attackable.retainOnDefeat: true` 使物件达到生命值时留在原位，保留实例、引用和互动。攻击和爆破的实得伤害最多为该物件的剩余生命。伤害达到生命值时，物件从攻击和爆破目标中排除，桌面投影返回 `incapacitated: true`，剧本可用 `objectDamage` 判断。手动调伤或剧本改生命后，服务器根据当前值重新判定是否失能。`object.set` 省略该字段时保留当前设置，显式填 `false` 时恢复默认行为。
 
 ### 存档版本与冲突
 

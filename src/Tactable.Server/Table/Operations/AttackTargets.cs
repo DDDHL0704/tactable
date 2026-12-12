@@ -169,6 +169,8 @@ internal sealed partial class BoardActions
 
         var (token, door, state) = RequireObject(target, closedDoor: true);
         var label = token is not null ? TokenLabel(token) : DoorLabel.For(board.Map, door!);
+        if (token?.IsIncapacitated == true || state?.IsIncapacitated == true)
+            return new(target, label, [], ObjectIncapacitated);
         if (!CanAttackObject(token?.AttackRules ?? state?.AttackRules, attacker.Owner))
             return new(target, label, [], ObjectAttackerBlocked);
 
@@ -205,13 +207,13 @@ internal sealed partial class BoardActions
             yield break;
 
         foreach (var token in board.Tokens)
-            if (token.Health.HasValue && (excluded?.Kind != "token" || token.Id != excluded.Id)
+            if (token.Health.HasValue && !token.IsIncapacitated && (excluded?.Kind != "token" || token.Id != excluded.Id)
                 && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, seat)))
                 yield return AssessTarget(geometry, attacker, attack, new("token", token.Id), weapon: weapon, previewSight: previewSight);
 
         var doors = DoorObjects.Groups(room, board);
         foreach (var (id, state) in board.DoorObjects)
-            if (state.Health.HasValue && (excluded?.Kind != "door" || id != excluded.Id)
+            if (state.Health.HasValue && !state.IsIncapacitated && (excluded?.Kind != "door" || id != excluded.Id)
                 && DoorObjects.Find(board, doors, id) is { } door && !DoorObjects.IsOpen(board, door))
                 yield return AssessTarget(geometry, attacker, attack, new("door", id), weapon: weapon, previewSight: previewSight);
     }

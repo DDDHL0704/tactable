@@ -103,9 +103,11 @@ public sealed class AttackableObjectsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task LethalAttackAutomaticallyRemovesTokenAsDestroyed(bool automatic)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task LethalAttackRemovesOrIncapacitatesTokenAccordingToRules(bool automatic, bool retain)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var token = timeout.Token;
@@ -118,8 +120,11 @@ public sealed class AttackableObjectsTests
         targetSetup["ref"] = "crate";
         targetSetup["faceUp"] = true;
         targetSetup["attackable"] = JsonNode.Parse("""{"health":2}""");
+        if (retain)
+            targetSetup["attackable"]!["retainOnDefeat"] = true;
         scenario["script"]!["events"] = JsonNode.Parse("""
-            [{"id":"destroyed","name":"标记物摧毁","when":{"type":"token","refs":["crate"],"state":"removed","reason":"destroyed"}}]
+            [{"id":"destroyed","name":"标记物摧毁","when":{"type":"token","refs":["crate"],"state":"removed","reason":"destroyed"}},
+             {"id":"disabled","name":"补给箱失能","when":{"type":"objectDamage","target":{"kind":"token","ref":"crate"},"op":"gte","value":"health"}}]
             """);
         var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-1")!;
         unit["attack"] = JsonNode.Parse("""{"type":"ranged","dice":["strike"],"rerolls":0}""");
@@ -142,6 +147,8 @@ public sealed class AttackableObjectsTests
         await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = crate.X - 1, y = crate.Y }, token);
 
         var target = new { kind = "token", id = crate.Id };
+        var manualAttack = new { type = "attack.roll", attackerFigureId = attacker.Id,
+            target, attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() };
         if (automatic)
         {
             await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
@@ -149,15 +156,33 @@ public sealed class AttackableObjectsTests
         }
         else
         {
-            view = await hero.Apply(new { type = "attack.roll", attackerFigureId = attacker.Id,
-                target, attackDice = new[] { "strike" }, defenseDice = Array.Empty<string>() }, token);
+            view = await hero.Apply(manualAttack, token);
             view = await hero.Apply(new { type = "attack.apply", rollId = Assert.Single(view.Rolls).Id }, token);
         }
 
-        Assert.DoesNotContain(view.Tokens, item => item.Id == crate.Id);
-        Assert.Equal("destroyed", Assert.Single(view.Story!.Events).Id);
+        if (retain)
+        {
+            var disabled = Assert.Single(view.Tokens, item => item.Id == crate.Id);
+            Assert.Equal(crate.X, disabled.X);
+            Assert.Equal(crate.Y, disabled.Y);
+            Assert.Equal(2, disabled.Damage);
+            Assert.True(disabled.Incapacitated);
+            Assert.Equal("disabled", Assert.Single(view.Story!.Events).Id);
+            if (automatic)
+                Assert.Equal(2, Assert.Single(view.Rolls).DamageSuffered);
+            else
+                Assert.Equal("物件已失去行动能力", (await hero.Do(manualAttack, token)).Error);
+        }
+        else
+        {
+            Assert.DoesNotContain(view.Tokens, item => item.Id == crate.Id);
+            Assert.Equal("destroyed", Assert.Single(view.Story!.Events).Id);
+        }
+
         view = await hero.Apply(new { type = "undo" }, token);
-        Assert.Contains(view.Tokens, item => item.Id == crate.Id);
+        var restored = Assert.Single(view.Tokens, item => item.Id == crate.Id);
+        Assert.Equal(0, restored.Damage);
+        Assert.False(restored.Incapacitated);
         Assert.Empty(view.Story!.Events);
     }
 
