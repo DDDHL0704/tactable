@@ -326,14 +326,17 @@ internal sealed partial class EffectValidation
                 case "readMarker":
                 case "spendMarker":
                     args.Check("markerId", value => MarkerId(String(value)) ||
-                        operation.Type == "changeMarker" && String(value) == "power");
+                        operation.Type is "changeMarker" or "transferMarker" && String(value) == "power");
                     ValidateMarkerHolder(args, "target", "card", scope.Target);
                     if (operation.Type == "transferMarker")
                         ValidateMarkerHolder(args, "destination", "destinationCard");
                     if (operation.Type is "readMarker" or "spendMarker")
                         args.String("storeAs");
                     else if (operation.Type == "transferMarker")
-                        args.Value("amount", 1);
+                    {
+                        if (String(args["amount"]) != "all")
+                            args.Value("amount", 1);
+                    }
                     else
                     {
                         args.String("label", optional: true);

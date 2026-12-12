@@ -217,8 +217,8 @@ internal sealed partial class EffectExecution
             "self" => Single(Source.FigureId ?? state.Window.FigureId),
             "attacker" => Single(Reference("attack.attacker")),
             "target" => Single(Reference("attack.target")),
-            "context" => ContextTargets(spec.Selector),
-            "playerChoice" when spec.Selector is not null => ContextTargets(spec.Selector),
+            "context" => ContextTargets(spec.Selector, spec.ObjectKind),
+            "playerChoice" when spec.Selector is not null => ContextTargets(spec.Selector, spec.ObjectKind),
             _ => spec.ObjectKind == "deploymentGroup"
                 ? DeploymentGroupTargets(spec.DeploymentState ?? "ready")
                 : BoardTargets(spec.ObjectKind)
@@ -265,13 +265,23 @@ internal sealed partial class EffectExecution
             yield return target;
     }
 
-    private IEnumerable<EffectTarget> ContextTargets(string? key)
+    private IEnumerable<EffectTarget> ContextTargets(string? key, string? kind = null)
     {
-        if (key?.StartsWith("mission.group.", StringComparison.Ordinal) == true
+        if (kind != "deploymentGroup" && key?.StartsWith("mission.group.", StringComparison.Ordinal) == true
             && Board.Story?.Groups.GetValueOrDefault(key["mission.group.".Length..]) is { } group)
             return BoardTargets("figure").Where(item => item.Figure?.GroupId == group);
 
         var value = Value(key);
+        if (kind == "deploymentGroup")
+        {
+            var ids = value.ValueKind == JsonValueKind.Array
+                ? value.EnumerateArray().Select(EffectRuntime.Text).ToHashSet()
+                : [Reference(key)];
+            return Board.Groups.Where(group => ids.Contains(group.Id)
+                    && StoryVisibility.CanSeeGroup(Board, group.Id, Seat))
+                .Select(group => new EffectTarget(group.Id, GroupDisplay.Group(Board, group), "deploymentGroup",
+                    group.Owner, default, UnitTags(group.UnitDefId)));
+        }
         if (value.ValueKind != JsonValueKind.Array)
             return Single(Reference(key));
         return value.EnumerateArray().SelectMany(item => Single(EffectRuntime.Text(item))).DistinctBy(item => item.Id);
@@ -368,7 +378,8 @@ internal sealed partial class EffectExecution
                 if (unit is null || !StatusDeployment.Options(Board, rules.Room.Package, group, unit, figures).Deploy
                     || !DeploymentWindowAllows(unit.Id))
                     continue;
-                yield return new(group.Id, group.Label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId));
+                yield return new(group.Id, GroupDisplay.Group(Board, group), "deploymentGroup", group.Owner,
+                    default, UnitTags(group.UnitDefId));
             }
         }
 
