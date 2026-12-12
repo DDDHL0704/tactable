@@ -25,7 +25,8 @@ internal sealed partial class EffectExecution
         var duration = Read<DurationSpec>("duration")!.Type;
         var stat = ArgText("stat")!;
         var period = duration == "attachment" ? Source.CardId! : Period(duration);
-        Board.Effects.Stats.Add(new(figure.Id, stat, Number("delta", int.MinValue), duration, period));
+        var delta = Number("delta", stat == "powerLimit" ? 1 : int.MinValue);
+        Board.Effects.Stats.Add(new(figure.Id, stat, delta, duration, period));
         if (stat == "health")
             EffectRuntime.RefreshHealth(rules.Room, Board, figure.Id);
         state.Changed = true;

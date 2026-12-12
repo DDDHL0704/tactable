@@ -3,6 +3,7 @@ namespace Tactable.Server.Table.Rules;
 internal static class InstanceMarkers
 {
     internal const int PowerLimit = 2;
+    internal const int MaximumPowerLimit = 32;
     internal static readonly (string Id, string Label, string Field, string ResultLabel)[] Power =
     [
         ("power.damage", "伤害强化标记", "damage", "伤害"),

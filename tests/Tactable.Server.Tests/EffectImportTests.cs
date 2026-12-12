@@ -81,6 +81,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackFrom":"defeat.figure","attack":{"type":"ranged","dice":["aim"]}}""" },
         { "mission.start", """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task"}}""",
             """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task","amount":2}}""" },
+        { "mission.start", """{"type":"modifyStat","stat":"powerLimit","delta":1,"duration":{"type":"task"}}""",
+            """{"type":"modifyStat","stat":"powerLimit","delta":1,"duration":{"type":"round"}}""" },
         { "mission.start", """{"type":"modifyThreatLevel","delta":2,"duration":{"type":"round"}}""",
             """{"type":"modifyThreatLevel","delta":2,"duration":{"type":"activation"}}""" },
         { "figure.beforeDefeat", """{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":1}]}""",
@@ -251,6 +253,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     [InlineData("conditions", """{"type":"all","all":[null]}""", "条件对象")]
     [InlineData("conditions", """{"type":"not"}""", "必填字段")]
     [InlineData("conditions", """{"type":"compare","ref":"damage","operator":"gt","value":"1"}""", "必填字段")]
+    [InlineData("conditions", """{"type":"markerCount","ref":"source.figure","card":"source.card","markerId":"charge","operator":"eq","value":0}""", "必填字段")]
     [InlineData("fallback", "\"automatic\"", "fallback")]
     public async Task InvalidEffectReportsItsSourceAndPosition(string key, string json, string field)
     {
