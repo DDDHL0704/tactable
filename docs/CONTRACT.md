@@ -281,7 +281,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `type` | 参数 |
 |---|---|
 | `damage` | `amount` ≥ 0、`target`、`damageType?` |
-| `strain`、`cleave` | `amount` ≥ 0、`target` |
+| `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。每张抵消 1 点疲劳，剩余疲劳转为伤害。待选只显示可弃张数，确认后公开弃置。没有可弃牌时直接结算。 |
+| `cleave` | `amount` ≥ 0、`target` |
 | `recover` | `resource`（`damage`、`strain` 或 `both`）、`amount` ≥ 0、`target` |
 | `applyCondition`、`removeCondition` | `conditionId`（包内状态编号）、`target`。添加时可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
 | `removeAllConditions` | `target`。移除目标棋子身上的全部状态 |
