@@ -318,6 +318,60 @@ public sealed class StatusDeploymentTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoryGroupCanBeExcludedFromRedeploymentAfterDefeat(bool storyWindow)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"east-guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[4,1]],"noRedeploy":true},
+             {"ref":"west-guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[6,1]]}]
+            """);
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"deploy","name":"部署窗口","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"打开部署窗口"},"actions":[{"type":"deploy.openWindow"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        var east = Assert.Single(initial.Figures, item => item.Owner == "p1" && item.X == 4);
+        var west = Assert.Single(initial.Figures, item => item.Owner == "p1" && item.X == 6);
+        await commander.Apply(new { type = "figure.defeat", figureId = east.Id }, token);
+        await commander.Apply(new { type = "figure.defeat", figureId = west.Id }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+        if (storyWindow)
+            await commander.Apply(new { type = "story.trigger", eventId = "deploy" }, token);
+        else
+            await commander.Apply(new { type = "round.end" }, token);
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, commander.PlayerId);
+        var view = await restored.Connect(room, "指挥员", token);
+        var candidates = storyWindow
+            ? Assert.Single(view.Action.Available, action => action.Type == "status.deploy").TargetIds!
+            : view.StatusDeployment!.DeployableGroupIds;
+        Assert.Equal(west.GroupId, Assert.Single(candidates));
+        var rejected = await restored.Do(new { type = "status.deploy", groupId = east.GroupId }, token);
+        Assert.False(rejected.Ok);
+        Assert.Contains("不能部署", rejected.Error);
+        var redeployed = await restored.Apply(new { type = "status.deploy", groupId = west.GroupId }, token);
+        Assert.True(Assert.Single(redeployed.Figures, item => item.Id == east.Id).Defeated);
+        Assert.False(Assert.Single(redeployed.Figures, item => item.Id == west.Id).Defeated);
+    }
+
     [Fact]
     public async Task TaskCostModifierAppliesToLaterDeploymentOfOnlyTheDefeatedGroup()
     {
