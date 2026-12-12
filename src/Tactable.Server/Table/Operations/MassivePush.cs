@@ -72,7 +72,7 @@ internal sealed partial class BoardActions
             var index = board.Figures.FindIndex(figure => figure.Id == placement.FigureId);
             var figure = board.Figures[index];
             board.Figures[index] = figure with { X = placement.Cell.X, Y = placement.Cell.Y };
-            FigureConditionHooks.NotifyMovement(context, figure, new(figure.X!.Value, figure.Y!.Value), placement.Cell, 0);
+            FigureConditionHooks.NotifyMovementPath(context, figure, [placement.Cell], "push");
             context.Log(MassivePushChoice, $"推离 {figure.Label} 到 {CellLabel.For(placement.Cell.X, placement.Cell.Y)}",
                 StoryVisibility.CanSeeFigure(board, figure.Id, null) ? null : "p1");
         }
@@ -80,7 +80,7 @@ internal sealed partial class BoardActions
         var moverIndex = board.Figures.FindIndex(figure => figure.Id == mover.Id);
         board.Figures[moverIndex] = mover with { X = move.Destination.Cell.X, Y = move.Destination.Cell.Y,
             W = move.Destination.W, H = move.Destination.H };
-        FigureConditionHooks.NotifyMovementPath(context, mover, new(mover.X!.Value, mover.Y!.Value), move.Path);
+        FigureConditionHooks.NotifyMovementPath(context, mover, move.Path, footprints: move.Footprints);
         board.ActionState = board.ActionState with { MovementPoints = 0, MovementStoppedByPush = true };
         if (context.Story is not null)
             context.RegionMovement = new(board.Map.Id, mover.Id, new(mover.X!.Value, mover.Y!.Value), move.Path)

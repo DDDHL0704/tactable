@@ -160,7 +160,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
                     Footprints = footprints
                 };
             board.Figures[index] = figure with { X = x, Y = y, W = end.W, H = end.H };
-            FigureConditionHooks.NotifyMovementPath(rules, figure, new(figure.X.Value, figure.Y.Value), steps);
+            FigureConditionHooks.NotifyMovementPath(rules, figure, steps, footprints: footprints);
             return $"移动 {label} 到 {destination}，花费 {cost} 点";
         }
 
