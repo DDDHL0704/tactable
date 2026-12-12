@@ -507,6 +507,8 @@ internal static class StoryValidation
         private bool ValidAction(StoryAction action, IEnumerable<StoryMapStage> allowedStages) => action.Type switch
         {
             "deploy" => ValidDeploy(action, allowedStages),
+            "deploy.addOpen" => action.GroupRef is { } reference
+                && groups.GetValueOrDefault(reference) is { Seat: "p1", Reserve: true },
             "deploy.reserved" => !string.IsNullOrWhiteSpace(action.ReservationId)
                 && action.Cells is null && (action.Placement is { } placement
                     ? action.RegionId is null && placement is { Seat: "p1", AllowOccupied: false }
