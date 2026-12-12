@@ -27,6 +27,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public ScenarioAttackOverride? AttackOverride { get; init; }
     public AttackDef? EffectAttack { get; init; }
     public SurgeDef[]? EffectSurges { get; init; }
+    public string? WeaponAttackType { get; init; }
     public string[] ChosenDice { get; init; } = [];
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
@@ -143,9 +144,10 @@ internal sealed partial class BoardActions
 
     internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
         AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null,
-        InsertedAttackModifiers? modifiers = null) =>
+        string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null) =>
         new BoardActions(rules.Room, rules.Board, figure.Owner, default)
-            .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon, initialModifiers: modifiers);
+            .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon,
+                initialModifiers: modifiers, weaponAttackType: weaponAttackType);
 
     private string DeclareAttack(RuleBatchContext rules)
     {
@@ -158,7 +160,7 @@ internal sealed partial class BoardActions
 
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
         AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null,
-        string? weaponSelector = null, InsertedAttackModifiers? initialModifiers = null)
+        string? weaponSelector = null, InsertedAttackModifiers? initialModifiers = null, string? weaponAttackType = null)
     {
         var profile = ScenarioAttack(attacker);
         var weapons = effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : [];
@@ -178,19 +180,22 @@ internal sealed partial class BoardActions
             AttackOverride = profile,
             EffectAttack = effectAttack,
             EffectSurges = effectSurges,
+            WeaponAttackType = weaponAttackType,
             EffectModifiers = initialModifiers is null ? null
                 : new RollModifiers(0, 0, initialModifiers.Accuracy, 0, 0, initialModifiers.Pierce, 0, [])
         };
         if (weapons.Length <= 1)
         {
             var weapon = weapons.SingleOrDefault();
+            if (weaponAttackType is not null && weapon is null)
+                throw new OperationError("没有可用于本次攻击的武器");
             board.Attack = CurrentAttack with { Weapon = weapon };
-            var attack = effectAttack ?? profile?.Attack ?? weapon?.Profile.Attack ?? AttackFace(attacker).Attack;
+            var attack = effectAttack ?? profile?.Attack ?? WeaponAttack(weapon) ?? AttackFace(attacker).Attack;
             OfferAttackTargets(rules, Candidates(attack, weapon));
         }
         else
         {
-            var choices = weapons.Select(weapon => new AttackWeaponChoice(weapon, Candidates(weapon.Profile.Attack, weapon)))
+            var choices = weapons.Select(weapon => new AttackWeaponChoice(weapon, Candidates(WeaponAttack(weapon)!, weapon)))
                 .Where(choice => choice.Candidates.Any(candidate => candidate.Positions.Length > 0)).ToArray();
             if (choices.Length == 0)
                 throw new OperationError("没有合法的攻击目标");
@@ -213,6 +218,10 @@ internal sealed partial class BoardActions
             ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon, previewSight: true)
                 .Where(candidate => candidate.Positions.Length > 0).ToArray()
             : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon, previewSight: true)];
+
+        AttackDef? WeaponAttack(AttackWeapon? weapon) => weapon is null ? null
+            : weaponAttackType is null ? weapon.Profile.Attack
+            : weapon.Profile.Attack with { Type = weaponAttackType };
     }
 
     private void OfferAttackTargets(RuleBatchContext rules, AttackCandidate[] candidates)

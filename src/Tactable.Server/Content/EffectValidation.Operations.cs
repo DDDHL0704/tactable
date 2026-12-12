@@ -199,6 +199,9 @@ internal sealed partial class EffectValidation
                     args.Target("attacker", scope.Target);
                     args.Target("target", optional: true);
                     args.String("weapon", optional: true);
+                    args.Check("attackType", value => String(value) is "melee" or "ranged", optional: true);
+                    if (args.Has("attackType"))
+                        Require(args.Has("weapon"), args.Label + "的 attackType 需要同时配置 weapon");
                     if (args.Has("attackFrom"))
                     {
                         args.Check("attackFrom", value => String(value) == "defeat.figure");
@@ -224,6 +227,9 @@ internal sealed partial class EffectValidation
                         Require(String(args["actionKind"]) == "attack" && !args.Has("attack") && !args.Has("attackFrom"),
                             args.Label + "的 weapon 需要 actionKind 为 attack，且不能同时配置 attack 或 attackFrom");
                     }
+                    args.Check("attackType", value => String(value) is "melee" or "ranged", optional: true);
+                    if (args.Has("attackType"))
+                        Require(args.Has("weapon"), args.Label + "的 attackType 需要同时配置 weapon");
                     args.Check("countsAsAction", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     if (args.Has("countsAsAction"))
                         Require(!args.Has("actionKind") || String(args["actionKind"]) == "attack",
