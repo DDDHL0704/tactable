@@ -125,6 +125,8 @@ public sealed record StoryInteractionTarget(string Kind, string? Ref)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DefId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryInteractionFigure? Figure { get; init; }
 }
 public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, string? UnitDefId, bool? Hero, bool? Wounded)
 {
@@ -134,6 +136,10 @@ public sealed record StoryInteractionFigure(string? Seat, string? GroupRef, stri
     public string[]? Carries { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? CarriesNoneOf { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Tags { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TagsAny { get; init; }
 }
 public sealed record StoryInteractionNearby(int Distance, StoryInteractionFigure Figure);
 public sealed record StoryInteractionCheck(string[]? Attributes,
