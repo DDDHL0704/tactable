@@ -89,10 +89,19 @@ internal static partial class EffectRuntime
                 if (selectingSight && (source.Seat != window.Seat
                     || source.FigureId is { } holder && holder != attackerId))
                     continue;
-                // 检定归掷骰的棋子。同组的其他棋子及其牌不会重复响应。
-                if (testWindow && source.Scope != RuleHookScope.Mission && !(source.FigureId is { } tester
-                    ? tester == window.FigureId : source.Seat == window.Seat))
-                    continue;
+                // 默认只有检定棋子及其持牌方响应。显式范围供相邻友军或敌方来源检定使用。
+                if (testWindow && source.Scope != RuleHookScope.Mission)
+                {
+                    if (effect.Source.TestScope is { } testScope)
+                    {
+                        if (window.FigureId is not { } tester
+                            || !new EffectExecution(rules, new(source, trigger, window)).MatchesTestScope(testScope, tester))
+                            continue;
+                    }
+                    else if (!(source.FigureId is { } tester
+                        ? tester == window.FigureId : source.Seat == window.Seat))
+                        continue;
+                }
                 if (attackWindow && effect.Source.AttackScope is { } attackScope)
                 {
                     if (!new EffectExecution(rules, new(source, trigger, window))
