@@ -249,7 +249,7 @@ internal static class StoryValidation
                     && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
                     && (item.NoNearby is null || item.NoNearby is { Distance: >= 0, Figure: not null } nearby
                         && ValidInteractionFigure(nearby.Figure))
-                    && (item.Check is null || ValidInteractionCheck(item.Check, item.Target.Kind == "token")),
+                    && (item.Check is null || ValidInteractionCheck(item.Check, item.Target.Kind)),
                     $"场景 {scenario.Id} 的互动 {item.Id} 无效或引用不存在");
             }
         }
@@ -267,13 +267,15 @@ internal static class StoryValidation
             _ => true
         };
 
-        private bool ValidInteractionCheck(StoryInteractionCheck check, bool token)
+        private bool ValidInteractionCheck(StoryInteractionCheck check, string kind)
         {
+            var token = kind == "token";
             if (check.Reveal is not (null or "before" or "beforePublic" or "passed") || check.Reveal is not null && !token
                 || check.Penalty is { } penalty && (penalty.Distance < 0 || penalty.Successes <= 0
                     || penalty.Figure is null || !ValidInteractionFigure(penalty.Figure))
                 || check.ThreatResponse is { } response && (response.Cost <= 0 || response.Penalty <= 0)
                 || check.StrainBonus is { } bonus && (bonus.Cost <= 0 || bonus.Successes <= 0)
+                || check.DamagePerSuccess is { } damage && (kind != "figure" || damage <= 0)
                 || check.StrainReroll is <= 0
                 || check.StrainRerollLimit is { } limit && (limit <= 0 || check.StrainReroll is null))
                 return false;

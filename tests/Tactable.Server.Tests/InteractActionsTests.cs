@@ -878,6 +878,90 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void ProtectedGroupTakesDamageOnlyAfterItsInteractionCheckIsFinal()
+    {
+        const string reference = "foreman";
+        var stats = new StoryGroupStats { InteractionDamageOnly = true, NoDamageRecovery = true };
+        var interaction = new StoryInteraction("challenge", new("figure", reference), new("p2", null, null, null, null),
+            null, new(["skill"], 0) { DamagePerSuccess = 2, StrainReroll = 1 });
+        var room = WithMissionRules(NewRoom(surge: 1), interaction);
+        var scene = Assert.Single(room.Package.Scenarios);
+        var unit = Assert.Single(room.Package.Units);
+        scene = scene with
+        {
+            Script = scene.Script! with
+            {
+                Setup = new([new(reference, unit.Id, "p1", false, null, [[0, 1]]) { Stats = stats }],
+                    null, null, null, null, null)
+            }
+        };
+        room = room with { Package = room.Package with { Scenarios = [scene] } };
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+
+        var actor = room.Board.Figures[0];
+        room.Board.Story!.HeroGroups.Add(actor.GroupId);
+        BoardActions.AddGroup(room.Board, unit, "p1", "主管");
+        var target = room.Board.Figures[1] = room.Board.Figures[1] with { X = 0, Y = 1 };
+        room.Board.Story.Groups.Add(reference, target.GroupId);
+        room.Board.Story.GroupStats.Add(target.GroupId, stats);
+        BoardActions.AddGroup(room.Board, unit, "p1", "助手");
+        var other = room.Board.Figures[2] = room.Board.Figures[2] with { X = 2, Y = 1 };
+        var direct = Context(room, new RuleBatch("伤害批次"));
+        FigureView Target() => room.Board.Figures.Single(item => item.Id == target.Id);
+
+        FigureDamage.ApplyDamage(direct, target.Id, 3);
+        FigureDamage.ChangeStrain(direct, target.Id, StrainMode.Suffer, 2);
+        FigureDamage.AdjustFromStory(direct, Target(), 2, 0, [], [], null);
+        Assert.Equal(0, Target().Damage);
+        Assert.Equal(2, FigureDamage.ApplyDamage(direct, other.Id, 2).Damage);
+
+        var request = new { figureId = actor.Id, target = new { kind = "figure", id = target.Id } };
+        var batch = new RuleBatch("检定批次");
+        var context = Apply(room, "interact", request, batch);
+        context.Drain();
+        Assert.Equal("interact.checkStrainReroll", batch.Choice!.Kind);
+        Assert.Equal(0, Target().Damage);
+        room = Restore(room);
+        batch = Restore(batch);
+        Context(room, batch).Resolve("pay");
+        Context(room, batch).Resolve("0");
+        Assert.Equal(0, Target().Damage);
+        room = Restore(room);
+        batch = Restore(batch);
+        Context(room, batch).Resolve("finish");
+        Assert.Equal(2, Target().Damage);
+        Assert.Equal(1, room.Board.Figures[0].Strain);
+
+        direct = Context(room, new RuleBatch("恢复批次"));
+        FigureDamage.RecoverDamage(direct, target.Id, 1);
+        FigureDamage.AdjustFromStory(direct, Target(), -1, 0, [], [], null);
+        Assert.Equal(2, Target().Damage);
+        Assert.Equal(1, FigureDamage.RecoverDamage(direct, other.Id, 1).Damage);
+
+        batch = new RuleBatch("第二次检定");
+        Apply(room, "interact", request, batch).Drain();
+        Context(room, batch).Resolve("skip");
+        Assert.Equal(4, Target().Damage);
+
+        batch = new RuleBatch("第三次检定");
+        Apply(room, "interact", request, batch).Drain();
+        Context(room, batch).Resolve("skip");
+        Assert.True(Target().Defeated);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void DamagePerSuccessRequiresAPositiveValueAndAFigureTarget(int amount)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("inspect", new("token", "controls"), null, null,
+                new(["skill"], 0) { DamagePerSuccess = amount }));
+        Assert.Throws<InvalidDataException>(() =>
+            StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id)));
+    }
+
+    [Fact]
     public void NearbyGuardReducesOnlyTheCurrentAttemptWithoutRetainingSuccesses()
     {
         var room = WithMissionRules(NewRoom(surge: 2),

@@ -156,6 +156,8 @@ internal sealed partial class BoardActions
             var figure = board.Figures[figureIndex];
             if (figure.IsWithdrawn || roll.Target is not null && (figure.X is null || figure.Y is null || figure.Defeated))
                 throw new OperationError("目标棋子不在场");
+            if (!FigureDamage.AllowsOrdinaryDamage(board, figure))
+                damage = 0;
             board.Figures[figureIndex] = figure with { Damage = checked(figure.Damage + damage) };
             label = figure.Label;
         }

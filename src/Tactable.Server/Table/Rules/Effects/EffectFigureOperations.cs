@@ -18,7 +18,7 @@ internal sealed partial class EffectExecution
         var amount = Number("amount");
         if (target.Figure is { } figure)
         {
-            var suffered = figure.IsIncapacitated ? 0 : FigureDamage.SufferedDamage(figure, rules.Room.Package, amount);
+            var suffered = FigureDamage.SufferedDamage(Board, figure, rules.Room.Package, amount);
             FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience);
             LogFigureResult(figure, $"结算 {amount} 点伤害，实际承受 {suffered} 点。");
         }

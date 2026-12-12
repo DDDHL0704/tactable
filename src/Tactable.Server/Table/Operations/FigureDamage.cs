@@ -23,28 +23,38 @@ internal static class FigureDamage
 {
     internal const string DefeatContinuation = "figure.completeDefeat";
 
-    internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount, string? audience = null)
+    internal static FigureView ApplyDamage(RuleBatchContext context, string figureId, int amount,
+        string? audience = null, bool fromInteractionCheck = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        if (amount == 0 || figure.IsIncapacitated)
+        if (amount == 0 || figure.IsIncapacitated || !fromInteractionCheck && !AllowsOrdinaryDamage(context.Board, figure))
             return figure;
 
-        var suffered = SufferedDamage(figure, context.Room.Package, amount);
+        var suffered = SufferedDamage(context.Board, figure, context.Room.Package, amount, fromInteractionCheck);
         return ResolveDamage(context, figure, figure with { Damage = checked(figure.Damage + suffered) }, audience);
     }
 
-    internal static int SufferedDamage(FigureView figure, PackageDef package, int amount)
+    internal static int SufferedDamage(BoardState board, FigureView figure, PackageDef package, int amount,
+        bool fromInteractionCheck = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
-        return Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage));
+        return figure.IsIncapacitated || !fromInteractionCheck && !AllowsOrdinaryDamage(board, figure)
+            ? 0 : Math.Min(amount, Math.Max(0, FigureRules.CurrentHealth(figure, Unit(package, figure)) - figure.Damage));
     }
+
+    internal static bool AllowsOrdinaryDamage(BoardState board, FigureView figure) =>
+        board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.InteractionDamageOnly != true;
+
+    private static bool AllowsDamageRecovery(BoardState board, FigureView figure) =>
+        board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.NoDamageRecovery != true;
 
     internal static FigureView RecoverDamage(RuleBatchContext context, string figureId, int amount)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
         var figure = RequireFigure(context.Board, figureId);
-        return Store(context.Board, figure with { Damage = Math.Max(0, figure.Damage - amount) });
+        return AllowsDamageRecovery(context.Board, figure)
+            ? Store(context.Board, figure with { Damage = Math.Max(0, figure.Damage - amount) }) : figure;
     }
 
     internal static void AdjustFromStory(RuleBatchContext context, FigureView figure, int damage, int strain,
@@ -56,11 +66,13 @@ internal static class FigureDamage
         if (!figure.IsIncapacitated)
         {
             // 同一次剧本调整的伤害与溢出疲劳在同一面结算，只检查一次击败。
-            var adjustment = damage <= 0 ? damage : SufferedDamage(figure, room.Package, damage);
+            var adjustment = damage < 0
+                ? (AllowsDamageRecovery(board, figure) ? damage : 0)
+                : SufferedDamage(board, figure, room.Package, damage);
             figure = figure with { Damage = Math.Max(0, figure.Damage + adjustment) };
             if (strain > 0)
                 figure = ChangeStrain(room, board, figure, StrainMode.Suffer, strain,
-                    SufferedDamage(figure, room.Package, int.MaxValue));
+                    SufferedDamage(board, figure, room.Package, int.MaxValue));
             else if (strain < 0)
                 figure = figure with { Strain = Endurance(room, board, figure) is { } limit
                     ? Math.Max(0, Math.Min(figure.Strain, limit) + strain) : 0 };
@@ -71,7 +83,7 @@ internal static class FigureDamage
             foreach (var id in added)
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
         figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)).ToArray());
-        if (figure.Damage > before.Damage || damage > 0)
+        if (figure.Damage > before.Damage || damage > 0 && AllowsOrdinaryDamage(board, figure))
             ResolveDamage(context, before, figure, audience);
     }
 
@@ -85,7 +97,7 @@ internal static class FigureDamage
         damageSuffered = 0;
         if (figure.IsIncapacitated)
             return figure;
-        var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(figure, context.Room.Package, int.MaxValue) : (int?)null;
+        var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(context.Board, figure, context.Room.Package, int.MaxValue) : (int?)null;
         var changed = ChangeStrain(context.Room, context.Board, figure, mode, amount, damageCapacity);
         // 负伤或击败会重置棋子的伤害，先保留本次实际承受量。
         damageSuffered = Math.Max(0, changed.Damage - figure.Damage);
@@ -95,7 +107,7 @@ internal static class FigureDamage
     // 手动修正保留待确认流程。规则效果走带批次的重载。
     internal static FigureView AdjustStrain(RoomState room, BoardState board, FigureView figure, StrainMode mode, int amount)
     {
-        var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(figure, room.Package, int.MaxValue) : (int?)null;
+        var damageCapacity = mode == StrainMode.Suffer ? SufferedDamage(board, figure, room.Package, int.MaxValue) : (int?)null;
         return Store(board, ChangeStrain(room, board, figure, mode, amount, damageCapacity));
     }
 
@@ -106,6 +118,8 @@ internal static class FigureDamage
         try
         {
             var changed = FigureRules.ChangeStrain(figure, endurance, mode, amount, damageCapacity);
+            if (!AllowsDamageRecovery(board, figure) && changed.Damage < figure.Damage)
+                changed = changed with { Damage = figure.Damage };
             return endurance is null ? changed with { Strain = 0 } : changed;
         }
         catch (InvalidOperationException error)
@@ -119,7 +133,8 @@ internal static class FigureDamage
         var unit = Unit(room.Package, figure);
         try
         {
-            return Store(board, FigureRules.Rest(figure, unit, IsHero(room, board, figure), recoverDamage));
+            return Store(board, FigureRules.Rest(figure, unit, IsHero(room, board, figure),
+                recoverDamage && AllowsDamageRecovery(board, figure)));
         }
         catch (InvalidOperationException error)
         {
