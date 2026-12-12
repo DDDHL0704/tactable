@@ -37,22 +37,30 @@ internal sealed class MovementEngine
     private readonly Cell[] _offsets;
     private readonly int _difficultTerrainCost;
     private readonly bool _ignoreHostileMovementCost;
+    private readonly bool _mobile;
+    private readonly HashSet<Cell> _startingCells;
+    private readonly HashSet<string> _terrainEdges;
+    private readonly HashSet<string> _startingTerrainEdges;
     private readonly Func<string, IReadOnlyList<Cell>, bool>? _ignoreEdge;
 
     public MovementEngine(int width, int height, IReadOnlyList<string> terrain, IEnumerable<MapEdge> edges,
         Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2,
         Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null, HashSet<string>? pushableIds = null,
-        bool ignoreHostileMovementCost = false)
+        bool ignoreHostileMovementCost = false, bool mobile = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
         _height = height;
         _terrain = terrain.ToArray();
         _difficultTerrainCost = difficultTerrainCost;
-        _ignoreHostileMovementCost = ignoreHostileMovementCost;
+        _ignoreHostileMovementCost = ignoreHostileMovementCost || mobile;
+        _mobile = mobile;
         _ignoreEdge = ignoreEdge;
 
-        _geometry = new(width, height, _terrain, edges, [], settings);
+        var mapEdges = edges.ToArray();
+        var terrainEdges = mapEdges.Where(edge => edge.Kind is "blocking" or "impassable").ToArray();
+        _terrainEdges = mobile ? terrainEdges.Select(edge => edge.Id).ToHashSet() : [];
+        _geometry = new(width, height, _terrain, mapEdges, [], settings);
 
         var others = figures.Where(figure => figure.Id != mover.Id).ToArray();
         _occupied = others.SelectMany(figure => figure.Cells).ToHashSet();
@@ -62,7 +70,18 @@ internal sealed class MovementEngine
         _hostile = others.Where(figure => !figure.Incapacitated && figure.Owner != mover.Owner)
             .SelectMany(figure => figure.Cells).ToHashSet();
         var cells = mover.Cells.ToArray();
-        if (cells.Length > 0 && CanOccupy(cells))
+        _startingCells = cells.ToHashSet();
+        _startingTerrainEdges = [];
+        // 机动结束后，底座可离开它原先跨过的地形边。
+        foreach (var cell in cells)
+        {
+            if (_startingCells.Contains(new(cell.X - 1, cell.Y)))
+                _startingTerrainEdges.Add($"v:{cell.X},{cell.Y}");
+            if (_startingCells.Contains(new(cell.X, cell.Y - 1)))
+                _startingTerrainEdges.Add($"h:{cell.X},{cell.Y}");
+        }
+        _startingTerrainEdges.IntersectWith(terrainEdges.Select(edge => edge.Id));
+        if (cells.Length > 0 && CanOccupy(cells, leavingOrigin: true))
         {
             var anchor = cells.OrderBy(cell => cell.Y).ThenBy(cell => cell.X).First();
             _start = anchor;
@@ -135,8 +154,10 @@ internal sealed class MovementEngine
 
         if (cost > movementPoints)
             return new(cost, "移动点不足");
-        if (requireEnd && !CanEnd(from))
+        if (requireEnd && Footprint(from).Any(_blockedEnd.Contains))
             return new(cost, "不能停在其他棋子上");
+        if (requireEnd && !CanOccupy(Footprint(from)))
+            return new(cost, "不能停在阻挡移动的地形上");
         return new(cost, null);
     }
 
@@ -238,20 +259,21 @@ internal sealed class MovementEngine
         var before = Footprint(from);
         var after = Footprint(to);
         if (before.Zip(after).Any(pair => !Neighbors(pair.First, before).Contains(pair.Second))
-            || (_offsets.Length > 1 && !CanOccupy(after)))
+            || (_offsets.Length > 1 && !CanOccupy(after, leavingOrigin: true)))
             return null;
         if (countSpaces)
             return 1;
 
         // 规则参考手册第 11、16、19 页。
         var entered = after;
-        var terrainCost = entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
+        var terrainCost = !_mobile && entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
         return (long)terrainCost + (!_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0);
     }
 
-    private bool CanOccupy(Cell[] cells)
+    private bool CanOccupy(Cell[] cells, bool leavingOrigin = false)
     {
-        if (cells.Any(cell => TerrainAt(cell) is not ('.' or '~')))
+        if (cells.Any(cell => TerrainAt(cell) is not ('.' or '~')
+            && !AllowTerrain(cell, leavingOrigin)))
             return false;
 
         // 平移时底座也不能顺着墙或关门滑到边的两侧。
@@ -260,8 +282,8 @@ internal sealed class MovementEngine
         {
             var right = new Cell(cell.X + 1, cell.Y);
             var below = new Cell(cell.X, cell.Y + 1);
-            if ((footprint.Contains(right) && !Neighbors(cell, cells).Contains(right))
-                || (footprint.Contains(below) && !Neighbors(cell, cells).Contains(below)))
+            if ((footprint.Contains(right) && !Neighbors(cell, cells, leavingOrigin, allowStartingEdges: true).Contains(right))
+                || (footprint.Contains(below) && !Neighbors(cell, cells, leavingOrigin, allowStartingEdges: true).Contains(below)))
                 return false;
         }
 
@@ -271,13 +293,25 @@ internal sealed class MovementEngine
     private char TerrainAt(Cell cell) => cell.X >= 0 && cell.X < _width && cell.Y >= 0 && cell.Y < _height
         && cell.Y < _terrain.Length && cell.X < _terrain[cell.Y].Length ? _terrain[cell.Y][cell.X] : '_';
 
-    private IEnumerable<Cell> Neighbors(Cell cell, Cell[] footprint) => _geometry.StepNeighbors(cell,
-        _ignoreEdge is null ? null : id => _ignoreEdge(id, footprint));
+    // 修正结束时允许棋子从原占格走出。新落点仍须满足普通移动规则。
+    private bool AllowTerrain(Cell cell, bool leavingOrigin) => TerrainAt(cell) is '#' or 'x'
+        && (_mobile || leavingOrigin && _startingCells.Contains(cell));
+
+    private IEnumerable<Cell> Neighbors(Cell cell, Cell[] footprint, bool leavingOrigin = true,
+        bool allowStartingEdges = false) =>
+        _geometry.StepNeighbors(cell,
+            id => _terrainEdges.Contains(id) || (allowStartingEdges && leavingOrigin && _startingTerrainEdges.Contains(id))
+                || _ignoreEdge?.Invoke(id, footprint) == true,
+            point => AllowTerrain(point, leavingOrigin));
 
     private Cell[] Footprint(Cell anchor) =>
         _offsets.Select(offset => new Cell(anchor.X + offset.X, anchor.Y + offset.Y)).ToArray();
 
-    private bool CanEnd(Cell anchor) => !Footprint(anchor).Any(_blockedEnd.Contains);
+    private bool CanEnd(Cell anchor)
+    {
+        var cells = Footprint(anchor);
+        return !cells.Any(_blockedEnd.Contains) && CanOccupy(cells);
+    }
 
     private static Cell[] BuildPath(Cell cell, Dictionary<Cell, PathNode> reached)
     {

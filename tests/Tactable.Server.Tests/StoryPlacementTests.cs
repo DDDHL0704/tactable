@@ -316,6 +316,64 @@ public sealed class StoryPlacementTests
     }
 
     [Fact]
+    public async Task GroupRelocationUsesOneActivePointAndCommitsAllPositionsTogether()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 2;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[3,1],[4,1]]}]
+            """);
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"west","name":"西门","cells":[[0,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"east","name":"东门","cells":[[11,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"closed","name":"侧门","cells":[[5,0]],"deployment":{"seat":"p1","active":false}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"relocate-team","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["activation.start"],
+              "conditions":{"type":"all","all":[
+                {"type":"compare","ref":"activation.firstFigure","operator":"eq","value":true},
+                {"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"activation.figure"}}]},
+              "operations":[{"type":"placeGroupNearDeployment","groupRef":"activation.groupId"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var heroGroup = initial.Groups.First(group => group.Owner == "p2");
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        await hero.Apply(new { type = "activation.end" }, token);
+
+        var point = await officer.Apply(new { type = "activation.start", groupId = guard.Id, figureId = guard.FigureIds[0] }, token);
+        Assert.Equal(new[] { new Cell(0, 0), new Cell(11, 0) },
+            point.Action.Choice!.Options!.Select(option => option.Cell!.Value));
+        var next = await officer.Apply(Resolve(point, "cell:11:0"), token);
+        Assert.Equal(new (int?, int?)[] { (3, 1), (4, 1) }, Positions(next));
+        var landing = next.Action.Choice!.Options![0];
+        Assert.NotEqual(new Cell(11, 0), landing.Cell);
+        var placed = await officer.Apply(Resolve(next, landing.Id), token);
+        Assert.Null(placed.Action.Choice);
+        Assert.Equal(new (int?, int?)[] { (11, 0), (landing.Cell!.Value.X, landing.Cell.Value.Y) }, Positions(placed));
+
+        await officer.Apply(new { type = "activation.end" }, token);
+        var second = await officer.Apply(new { type = "activation.figure", figureId = guard.FigureIds[1] }, token);
+        Assert.Null(second.Action.Choice);
+        Assert.Equal(Positions(placed), Positions(second));
+
+        (int? X, int? Y)[] Positions(TableView view) =>
+            view.Figures.Where(figure => figure.GroupId == guard.Id).Select(figure => (figure.X, figure.Y)).ToArray();
+    }
+
+    [Fact]
     public async Task MovingMarkerIgnoresTerrainAndKeepsItsDeploymentRegionAndIdentity()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

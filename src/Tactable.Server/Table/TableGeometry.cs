@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
@@ -14,7 +15,7 @@ internal static partial class TableGeometry
         var settings = package.Settings?.Geometry;
         var figures = board.Figures.Where(figure => !figure.Defeated && figure.X is not null && figure.Y is not null)
             .Select(figure => new Figure(figure.Id, figure.Owner, Cells(figure, map.Width, map.Height))
-            { Incapacitated = figure.IsIncapacitated });
+            { Incapacitated = figure.IsIncapacitated, Mobile = EffectRuntime.IsMobile(board, figure) });
 
         // 以前保存的内容包可能带有旧版契约的占位值。
         var diagonal = settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute";

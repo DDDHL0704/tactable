@@ -339,7 +339,8 @@ internal static class ActionEngine
 
     private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active) =>
         rules.Enqueue(timing, $"{timing}:{active.Id ?? active.GroupId}", JsonSerializer.SerializeToElement(
-            new { active.Id, active.Seat, active.GroupId, active.FigureId, active.ActingGroupId }, Storage.Database.Json));
+            new { active.Id, active.Seat, active.GroupId, active.FigureId, active.ActingGroupId,
+                FirstFigure = active.DoneFigureIds.Length == 0 }, Storage.Database.Json));
 
     public static string StartStatus(RuleBatchContext rules)
     {
@@ -535,6 +536,7 @@ internal static class ActionEngine
                 settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
             difficultTerrainCost: EffectRuntime.HasModifier(board, figure.Id, "ignoreMovementCost:difficultTerrain") ? 1 : 2,
             ignoreEdge: TableGeometry.TraversalOverride(board, figure), pushableIds: pushableIds,
-            ignoreHostileMovementCost: EffectRuntime.HasModifier(board, figure.Id, "ignoreMovementCost:hostileFigure"));
+            ignoreHostileMovementCost: EffectRuntime.HasModifier(board, figure.Id, "ignoreMovementCost:hostileFigure"),
+            mobile: EffectRuntime.IsMobile(board, figure));
     }
 }

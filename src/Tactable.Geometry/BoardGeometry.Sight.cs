@@ -12,10 +12,11 @@ public sealed partial class BoardGeometry
             return null;
         }
 
-        foreach (var source in sources.Where(cell => !BlocksStep(cell, moving: false)))
+        foreach (var source in sources.Where(cell => !BlocksStep(cell, moving: false) || MobileEndpoint(cell, sourceId)))
         {
             var starts = Corners(source);
-            foreach (var target in targets.Where(cell => cell != source && !BlocksStep(cell, moving: false)))
+            foreach (var target in targets.Where(cell => cell != source
+                && (!BlocksStep(cell, moving: false) || MobileEndpoint(cell, targetId))))
             {
                 var ends = Corners(target);
                 foreach (var start in starts)
@@ -57,9 +58,12 @@ public sealed partial class BoardGeometry
         bool ignoreTargetCellOccupants, bool ignoreFigures, bool ignoreSourceCellOccupants,
         IReadOnlySet<string>? ignoredFigureIds)
     {
+        // 阻挡地形只对作为这条视线端点的机动棋子开放。
+        bool AllowEndpoint(Cell cell) => cell == source && MobileEndpoint(cell, sourceId)
+            || cell == target && MobileEndpoint(cell, targetId);
         if (_settings.BlockLosCorners &&
-            (!CornersAreOpen(sight.Start, sight.First, source, target) ||
-             !CornersAreOpen(sight.Start, sight.Second, source, target)))
+            (!CornersAreOpen(sight.Start, sight.First, source, target, AllowEndpoint) ||
+             !CornersAreOpen(sight.Start, sight.Second, source, target, AllowEndpoint)))
         {
             return false;
         }
@@ -88,7 +92,7 @@ public sealed partial class BoardGeometry
                     && !(ignoreSourceCellOccupants && cell == source) &&
                     _occupants[cell].Any(figure => !figure.Incapacitated && figure.Id != sourceId && figure.Id != targetId
                         && ignoredFigureIds?.Contains(figure.Id) != true);
-                if ((BlocksStep(cell, moving: false) || figureBlocks) &&
+                if ((BlocksStep(cell, moving: false, AllowEndpoint) || figureBlocks) &&
                     ObstructsSight(sight, new(x, y, x + 1, y + 1)))
                 {
                     return false;
@@ -105,12 +109,12 @@ public sealed partial class BoardGeometry
          (TouchesOpenSegment(sight.Start, sight.First, obstacle) ||
           TouchesOpenSegment(sight.Start, sight.Second, obstacle)));
 
-    private bool CornersAreOpen(Cell start, Cell end, Cell source, Cell target)
+    private bool CornersAreOpen(Cell start, Cell end, Cell source, Cell target, Func<Cell, bool> allowEndpoint)
     {
         var direction = new Cell(Math.Sign(end.X - start.X), Math.Sign(end.Y - start.Y));
         var reverse = new Cell(-direction.X, -direction.Y);
-        if (!CanJoinAtVertex(start, TowardCell(start, source), direction) ||
-            !CanJoinAtVertex(end, reverse, TowardCell(end, target)))
+        if (!CanJoinAtVertex(start, TowardCell(start, source), direction, allowEndpoint) ||
+            !CanJoinAtVertex(end, reverse, TowardCell(end, target), allowEndpoint))
         {
             return false;
         }
@@ -122,7 +126,7 @@ public sealed partial class BoardGeometry
         var stepY = dy / steps;
         for (var step = 1; step < steps; step++)
         {
-            if (!CanJoinAtVertex(new(start.X + stepX * step, start.Y + stepY * step), reverse, direction))
+            if (!CanJoinAtVertex(new(start.X + stepX * step, start.Y + stepY * step), reverse, direction, allowEndpoint))
             {
                 return false;
             }
@@ -131,7 +135,7 @@ public sealed partial class BoardGeometry
         return true;
     }
 
-    private bool CanJoinAtVertex(Cell vertex, Cell from, Cell to)
+    private bool CanJoinAtVertex(Cell vertex, Cell from, Cell to, Func<Cell, bool> allowEndpoint)
     {
         // A ray along a grid edge can use either quadrant touching that side.
         // Figures do not seal the corners of walls or blocked terrain.
@@ -144,7 +148,7 @@ public sealed partial class BoardGeometry
         Span<bool> reached = stackalloc bool[4];
         for (var i = 0; i < cells.Length; i++)
         {
-            open[i] = !BlocksStep(cells[i], moving: false);
+            open[i] = !BlocksStep(cells[i], moving: false, allowEndpoint);
             reached[i] = open[i] && MatchesDirection(TowardCell(vertex, cells[i]), from);
         }
 

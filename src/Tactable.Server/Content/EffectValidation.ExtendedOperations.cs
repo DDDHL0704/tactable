@@ -39,8 +39,16 @@ internal sealed partial class EffectValidation
                     $"{args.Label}的 duration 可填攻击、激活、轮次、任务，或在附上时填 attachment");
                 break;
             case "ignoreMovementCost":
-                args.Check("cost", value => String(value) is "difficultTerrain" or "hostileFigure");
-                args.Target("target", scope.Target);
+            case "grantMobile":
+                if (type == "ignoreMovementCost")
+                    args.Check("cost", value => String(value) is "difficultTerrain" or "hostileFigure");
+                if (type == "grantMobile" && args.Has("groupRef"))
+                {
+                    args.String("groupRef");
+                    Require(!args.Has("target"), $"{args.Label}的 groupRef 和 target 只能填一项");
+                }
+                else
+                    args.Target("target", scope.Target);
                 var movementDuration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
                 Require(movementDuration.Amount is null && (movementDuration.Type is "attack" or "activation" or "round" or "task"
                     || movementDuration.Type == "attachment" && scope.GroupAttachment == "attached"
@@ -72,6 +80,9 @@ internal sealed partial class EffectValidation
             case "returnCard":
                 args.String("card");
                 args.Check("position", value => String(value) is "original" or "top" or "bottom", optional: true);
+                break;
+            case "placeGroupNearDeployment":
+                args.String("groupRef");
                 break;
             case "deploy":
                 args.String("groupRef");

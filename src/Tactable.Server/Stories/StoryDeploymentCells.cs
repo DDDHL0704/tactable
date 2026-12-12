@@ -33,6 +33,18 @@ internal static class StoryDeploymentCells
             : region).ToArray();
     }
 
+    public static HashSet<Cell> ActivePoints(RoomState room, BoardState board, string seat)
+    {
+        if (board.Story is not { } story)
+            return [];
+        var cells = ResolveRegions(CurrentStage(room, board), board)
+            .Where(region => region.Deployment?.Seat == seat && story.ActiveRegions.Contains(region.Id))
+            .SelectMany(region => region.Cells)
+            .Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+        cells.UnionWith(FromTokens(board, room.Package, seat));
+        return cells;
+    }
+
     public static Cell[] FromTokens(BoardState board, PackageDef package, string seat)
     {
         var definitions = package.Tokens.Where(definition => definition.EdgeDeploymentSeat == seat)

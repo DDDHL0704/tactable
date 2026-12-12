@@ -121,7 +121,7 @@ public sealed partial class BoardGeometry
     }
 
     public int? Distance(MeasureTarget from, MeasureTarget to) =>
-        CountSpaces(Resolve(from), Resolve(to));
+        CountSpaces(Resolve(from), Resolve(to), from.FigureId, to.FigureId);
 
     public bool IsAdjacent(MeasureTarget from, MeasureTarget to) => Distance(from, to) == 1;
 
@@ -129,7 +129,7 @@ public sealed partial class BoardGeometry
     {
         var sources = Resolve(from);
         var targets = Resolve(to);
-        var distance = CountSpaces(sources, targets);
+        var distance = CountSpaces(sources, targets, from.FigureId, to.FigureId);
         var lines = FindSightLines(sources, targets, from.FigureId, to.FigureId, ignoreTargetCellOccupants);
         return new(distance, distance == 1, lines is not null, lines);
     }
@@ -157,15 +157,21 @@ public sealed partial class BoardGeometry
             : figure.Cells;
     }
 
-    private int? CountSpaces(IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets)
+    private bool MobileEndpoint(Cell cell, string? figureId) =>
+        TerrainAt(cell) == '#' && figureId is not null && _figures.TryGetValue(figureId, out var figure)
+        && figure.Mobile && figure.Cells.Contains(cell);
+
+    private int? CountSpaces(IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, string? sourceId, string? targetId)
     {
-        var goal = targets.Where(cell => !BlocksStep(cell, moving: false)).ToHashSet();
+        var mobile = sources.Where(cell => MobileEndpoint(cell, sourceId))
+            .Concat(targets.Where(cell => MobileEndpoint(cell, targetId))).ToHashSet();
+        var goal = targets.Where(cell => !BlocksStep(cell, moving: false, mobile.Contains)).ToHashSet();
         if (goal.Count == 0)
         {
             return null;
         }
 
-        foreach (var (cell, distance) in CellsByDistance(sources))
+        foreach (var (cell, distance) in CellsByDistance(sources, mobile.Contains))
         {
             if (goal.Contains(cell))
                 return distance;
@@ -174,9 +180,13 @@ public sealed partial class BoardGeometry
         return null;
     }
 
-    public IEnumerable<(Cell Cell, int Distance)> CellsByDistance(IEnumerable<Cell> sources)
+    public IEnumerable<(Cell Cell, int Distance)> CellsByDistance(IEnumerable<Cell> sources) =>
+        CellsByDistance(sources, allowTerrainCell: null);
+
+    private IEnumerable<(Cell Cell, int Distance)> CellsByDistance(IEnumerable<Cell> sources,
+        Func<Cell, bool>? allowTerrainCell)
     {
-        var seen = sources.Where(cell => !BlocksStep(cell, moving: false)).ToHashSet();
+        var seen = sources.Where(cell => !BlocksStep(cell, moving: false, allowTerrainCell)).ToHashSet();
         var queue = new Queue<(Cell Cell, int Distance)>();
         foreach (var cell in seen)
         {
@@ -187,7 +197,7 @@ public sealed partial class BoardGeometry
         {
             yield return item;
 
-            foreach (var next in Neighbors(item.Cell, moving: false))
+            foreach (var next in Neighbors(item.Cell, moving: false, allowTerrainCell: allowTerrainCell))
             {
                 if (seen.Add(next))
                 {
@@ -197,15 +207,16 @@ public sealed partial class BoardGeometry
         }
     }
 
-    public IEnumerable<Cell> StepNeighbors(Cell from, Func<string, bool>? ignoreEdge = null) =>
-        Neighbors(from, moving: true, ignoreEdge);
+    public IEnumerable<Cell> StepNeighbors(Cell from, Func<string, bool>? ignoreEdge = null,
+        Func<Cell, bool>? allowTerrainCell = null) => Neighbors(from, moving: true, ignoreEdge, allowTerrainCell);
 
-    private IEnumerable<Cell> Neighbors(Cell from, bool moving, Func<string, bool>? ignoreEdge = null)
+    private IEnumerable<Cell> Neighbors(Cell from, bool moving, Func<string, bool>? ignoreEdge = null,
+        Func<Cell, bool>? allowTerrainCell = null)
     {
         foreach (var offset in StepOffsets)
         {
             var to = new Cell(from.X + offset.X, from.Y + offset.Y);
-            if (BlocksStep(to, moving))
+            if (BlocksStep(to, moving, allowTerrainCell))
             {
                 continue;
             }
@@ -221,8 +232,8 @@ public sealed partial class BoardGeometry
             }
 
             // An orthogonal route only tests the shared corner. The step still enters one cell.
-            var horizontal = RouteOpen(from, new(to.X, from.Y), to, moving, ignoreEdge);
-            var vertical = RouteOpen(from, new(from.X, to.Y), to, moving, ignoreEdge);
+            var horizontal = RouteOpen(from, new(to.X, from.Y), to, moving, ignoreEdge, allowTerrainCell);
+            var vertical = RouteOpen(from, new(from.X, to.Y), to, moving, ignoreEdge, allowTerrainCell);
             if (_requireBothRoutes ? horizontal && vertical : horizontal || vertical)
             {
                 yield return to;
@@ -230,15 +241,17 @@ public sealed partial class BoardGeometry
         }
     }
 
-    private bool RouteOpen(Cell from, Cell via, Cell to, bool moving, Func<string, bool>? ignoreEdge) =>
-        !BlocksStep(via, moving) && !BlocksBetween(from, via, moving, ignoreEdge)
+    private bool RouteOpen(Cell from, Cell via, Cell to, bool moving, Func<string, bool>? ignoreEdge,
+        Func<Cell, bool>? allowTerrainCell) =>
+        !BlocksStep(via, moving, allowTerrainCell) && !BlocksBetween(from, via, moving, ignoreEdge)
             && !BlocksBetween(via, to, moving, ignoreEdge);
 
-    private bool BlocksStep(Cell cell, bool moving) =>
+    private bool BlocksStep(Cell cell, bool moving, Func<Cell, bool>? allowTerrainCell = null) =>
         TerrainAt(cell) switch
         {
             '.' or '~' => false,
-            'x' => moving,
+            'x' => moving && allowTerrainCell?.Invoke(cell) != true,
+            '#' => allowTerrainCell?.Invoke(cell) != true,
             _ => true
         };
 

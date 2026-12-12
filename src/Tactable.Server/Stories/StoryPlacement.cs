@@ -38,7 +38,7 @@ internal static class StoryPlacement
 {
     public static Cell[] Candidates(RoomState room, BoardState board, StoryPlacementDef placement,
         HashSet<Cell>? area, Cell[] origins, FigureView? figure, TokenView? movingToken = null,
-        bool deploy = false)
+        bool deploy = false, bool measureFootprint = false)
     {
         var map = board.Map;
         var occupied = figure is null && placement.AllowOccupied
@@ -83,7 +83,7 @@ internal static class StoryPlacement
             if (distances is not null)
             {
                 // 部署距离取整个底座到起点的最短距离。跨在起点上的棋子距离为零。
-                var distance = deploy
+                var distance = deploy || measureFootprint
                     ? footprint.Min(point => distances.GetValueOrDefault(point, int.MaxValue))
                     : distances.GetValueOrDefault(cell, int.MaxValue);
                 if (distance == int.MaxValue || distance < (placement.MinDistance ?? 0)
