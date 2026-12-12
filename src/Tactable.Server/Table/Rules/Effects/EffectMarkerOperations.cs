@@ -8,6 +8,39 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private string[] BorrowablePowerMarkerIds() =>
+        Read<string[]>("markerIds") ?? InstanceMarkers.Power.Select(marker => marker.Id).ToArray();
+
+    private IEnumerable<FigureView> PowerMarkerDonors(string[] markerIds)
+    {
+        var participant = Reference("attack.powerMarker.figure");
+        var target = TargetSpecFor("target");
+        var candidates = TargetCandidates(target)
+            .Where(item => item.Figure is { IsIncapacitated: false } figure
+                && figure.Owner == state.Window.Seat && figure.Id != participant)
+            .Select(item => item.Figure!)
+            .Where(figure => markerIds.Any(id => InstanceMarkers.Count(figure.Markers, id) > 0));
+        return target?.Limit is { } limit ? candidates.Take(limit) : candidates;
+    }
+
+    internal bool HasPowerMarkerDonors() => PowerMarkerDonors(BorrowablePowerMarkerIds()).Any();
+
+    private void PowerMarkerPermission()
+    {
+        if (state.Trigger.Timing != RuleTiming.AttackBeforePowerMarker || state.Window.AttackId is null)
+            throw new OperationError("强化标记授权需要 attack.beforePowerMarker 时点");
+        if (Step.Operation.Type == "convertPowerMarker")
+        {
+            Output("convertPowerMarker", ("markerId", ArgText("markerId")), ("as", ArgText("as")));
+            return;
+        }
+
+        var markerIds = BorrowablePowerMarkerIds();
+        var figures = PowerMarkerDonors(markerIds).Select(figure => figure.Id).ToArray();
+        if (figures.Length > 0)
+            Output("allowPowerMarker", ("figures", figures), ("markerIds", markerIds));
+    }
+
     private sealed record MarkerHolder(string Id, string Label, string? Owner, string? Audience,
         InstanceMarkerView[]? Markers, int Index, ZoneState? Zone = null, bool IsDeploymentGroup = false)
     {

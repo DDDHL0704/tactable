@@ -195,6 +195,7 @@ internal static partial class EffectRuntime
             && !OffersOnDeclaration(effect, hook.Trigger.Timing))
         {
             if (!execution.CanPayPreviewCosts()
+                || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || hook.Trigger.Timing == RuleTiming.AttackTargeting
                 && BoardActions.AttackSightOptions(rules, window.AttackId, AttackSightChange.Read(effect.Operations[0])).Length == 0)
                 return;
