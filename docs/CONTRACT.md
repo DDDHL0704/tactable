@@ -194,7 +194,7 @@ type EffectDef = {
     "attack.targetCheck" | "attack.targeting" | "attack.beforeDeclare" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" | "test.roll" | "test.resolve" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
-    "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" |
+    "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
     "figure.leaveSpace" | "figure.enterSpace" | "condition.applied" | "condition.discarded")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
@@ -245,7 +245,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`rest.figure` 指本次休息的棋子，可与 `source.figure` 比较以限定为持牌者自己休息。
 - 互动属性检定掷骰后触发 `test.roll`，可用 `rerollDie` 重掷 `test` 骰池。结算前触发 `test.resolve`，可用 `modifyRoll` 修正成功数。单位、状态和绑定棋子的卡牌只为实际检定棋子响应。未绑定棋子的卡牌按检定方匹配。任务来源仍可响应。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
-- `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。
+- `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id` 和 `card.deck`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.costKind` 和 `deploy.baseCost`。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
 - 在 `deploy.cost` 或 `figure.defeated` 给 `modifyCost` 加 `duration: {"type":"task"}`，按目标所属组保存修正，到本任务结束为止。击败窗口可用 `context` 目标的 `selector: "defeat.figure"` 引用刚被击败的棋子。修正计入该组同类的威胁费用，含当前费用窗口。
@@ -318,8 +318,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、正整数 `limit` |
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区可用 `source.cardZone` 指来源牌当前所在区。按牌区待选时可填 `deck?`、`cost?`（费用精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`）。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
-| `draw` | `deck`、`count` ≥ 1、`visibility` |
-| `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
+| `draw` | `deck`、`count` ≥ 1、`visibility`、`destination?`（指定牌区，常用于直接发给英雄） |
+| `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`cardDefIds?`（从整副牌按定义筛选）、`returnUnselected?`（`bottom`）、`shuffle?`、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
+| `peekDeck` | `deck`、`chooser?`（`owner`、`p1` 或 `p2`）。查看牌堆顶牌后选择放回牌堆顶或牌堆底 |
+| `arrangeDeck` | `deck`、`count` ≥ 1、`destination?` 弃牌区、`chooser?`。查看牌堆顶若干张，逐张选择弃置，再依次选择余牌的牌堆顶顺序 |
 | `readyCard` | `zone`（牌区引用，可用 `source.cardZone`）或 `card`（卡牌引用，常用 `source.card`）二选一；`deck?`（卡牌定义的牌种名称）、`cost?`（卡牌费用，精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
 | `readyGroup` | `target`（`objectKind: "deploymentGroup"` 且 `deploymentState: "used"`）或 `groupRef`（部署组引用，常用 `choice.<id>`）二选一 |
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
@@ -461,7 +463,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `door.toggle` | `edgeId` | 手动开关门。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |
-| `card.draw` | `fromZoneId, toZoneId, count` | 抽牌 |
+| `card.draw` | `fromZoneId, toZoneId, count` | 抽牌。效果中的 `draw` 还可指定目标牌区 |
 | `card.move` | `cardId, toZoneId, faceUp?, toTop?` | 打出、弃牌、放回 |
 | `card.shuffle` | `zoneId` | 洗牌 |
 | `card.setExhausted` | `cardId, exhausted` | 横置 |
