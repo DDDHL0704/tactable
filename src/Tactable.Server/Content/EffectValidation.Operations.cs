@@ -449,10 +449,30 @@ internal sealed partial class EffectValidation
 
         // 引用只读取运行时上下文。动态值的数量范围由执行器在取值后检查。
         public void Value(string key, int minimum, bool optional = false) =>
-            Check(key, value => Integer(value, minimum) || value.ValueKind == JsonValueKind.Object
-                && value.TryGetProperty("ref", out var reference) && Text(EffectValidation.String(reference))
-                && (value.EnumerateObject().Count() == 1 || value.EnumerateObject().Count() == 2
-                    && value.TryGetProperty("multiplier", out var multiplier) && Integer(multiplier, int.MinValue)), optional);
+            Check(key, value => Integer(value, minimum) || value.ValueKind == JsonValueKind.Object && NumberExpression(value, 0), optional);
+
+        private static bool NumberExpression(JsonElement value, int depth)
+        {
+            if (depth > 16)
+                return false;
+            if (value.ValueKind != JsonValueKind.Object)
+                return Integer(value, int.MinValue);
+
+            if (value.TryGetProperty("ref", out var reference))
+                return Text(EffectValidation.String(reference))
+                    && (value.EnumerateObject().Count() == 1 || value.EnumerateObject().Count() == 2
+                        && value.TryGetProperty("multiplier", out var multiplier) && Integer(multiplier, int.MinValue));
+
+            if (value.EnumerateObject().Count() != 1)
+                return false;
+            if (value.TryGetProperty("sum", out var sum))
+                return sum.ValueKind == JsonValueKind.Array && sum.GetArrayLength() is >= 1 and <= 16
+                    && sum.EnumerateArray().All(item => NumberExpression(item, depth + 1));
+            if (value.TryGetProperty("subtract", out var subtract))
+                return subtract.ValueKind == JsonValueKind.Array && subtract.GetArrayLength() == 2
+                    && subtract.EnumerateArray().All(item => NumberExpression(item, depth + 1));
+            return false;
+        }
 
         public void Target(string key, TargetSpec? inherited = null, bool optional = false)
         {
