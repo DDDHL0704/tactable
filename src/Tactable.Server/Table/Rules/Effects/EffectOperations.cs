@@ -464,6 +464,19 @@ internal sealed partial class EffectExecution
     private AttackDef? DefeatedAttack() =>
         state.Trigger.Data?.Deserialize<FigureDefeatEvent>(Database.Json)?.Attack;
 
+    internal bool HasRequiredAttackCandidate()
+    {
+        if (state.Steps.FirstOrDefault()?.Operation.Type != "extraAttack")
+            return true;
+        var weapon = ResolveAttackWeapon(ArgText("weapon"));
+        var borrowed = ArgText("attackFrom") == "defeat.figure";
+        if (!borrowed && !AttackWeapon.IsTraitSelector(weapon))
+            return true;
+        var attack = borrowed ? DefeatedAttack() : null;
+        return (!borrowed || attack is not null) && TargetCandidates(TargetSpecFor("attacker"))
+            .Any(candidate => CanStartExtraAttack(candidate, attack, weapon, ArgText("attackType")));
+    }
+
     private bool CanStartExtraAttack(EffectTarget candidate, AttackDef? attack, string? weapon,
         string? weaponAttackType = null)
     {
@@ -471,7 +484,7 @@ internal sealed partial class EffectExecution
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
             return false;
         var actions = new BoardActions(rules.Room, Board, attacker.Owner, default);
-        if (attack is null || Arg("target").ValueKind == JsonValueKind.Undefined)
+        if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType).Targets.Length > 0;
         return TargetCandidates(TargetSpecFor("target")).Any(item => AsAttackTarget(item) is { } target

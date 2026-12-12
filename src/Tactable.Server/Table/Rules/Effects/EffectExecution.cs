@@ -206,7 +206,7 @@ internal static partial class EffectRuntime
         if (effect.Mode == "activated" && responseWindow && effect.Cost?.Type != "surge"
             && !OffersOnDeclaration(effect, hook.Trigger.Timing))
         {
-            if (!execution.CanPayPreviewCosts()
+            if (!execution.CanPayPreviewCosts() || !execution.HasRequiredAttackCandidate()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || hook.Trigger.Timing == RuleTiming.AttackTargeting
                 && BoardActions.AttackSightOptions(rules, window.AttackId, AttackSightChange.Read(effect.Operations[0])).Length == 0)
@@ -282,13 +282,18 @@ internal static partial class EffectRuntime
             && new EffectExecution(rules, new(source, trigger, window)).Matches(source.Definition.Conditions));
     }
 
+    internal static int? ActivationTokens(BoardState board, ActiveEffect source) =>
+        board.Figures.Find(figure => figure.Id == source.FigureId) is { } figure
+            ? board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens : null;
+
     private static bool LimitReached(BoardState board, ActiveEffect source)
     {
         if (source.Definition.Limits is not { } limit)
             return false;
         var uses = board.Effects.Uses.Where(use => use.EffectId == source.Id).ToArray();
+        var roundLimit = limit.PerRoundByActivationTokens ? ActivationTokens(board, source) ?? 0 : limit.PerRound;
         return uses.Length >= limit.PerTask || limit.Once == true && uses.Length > 0
-            || uses.Count(use => use.Round == board.Round) >= limit.PerRound
+            || uses.Count(use => use.Round == board.Round) >= roundLimit
             || board.Activation?.Id is { } id && uses.Count(use => use.Activation == id) >= limit.PerActivation;
     }
 }
@@ -328,11 +333,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
-        // 借来的攻击要先有合法目标，才询问或扣除本效果的费用。
+        // 指定武器特性或借来的攻击，先检查合法目标再扣费。
         if (!state.CostPaid && (Definition.Cost is not null || Definition.Source.SecretAgenda)
-            && state.Steps.FirstOrDefault()?.Operation.Type == "extraAttack" && ArgText("attackFrom") == "defeat.figure"
-            && (DefeatedAttack() is not { } attack || !TargetCandidates(TargetSpecFor("attacker"))
-                .Any(candidate => CanStartExtraAttack(candidate, attack, null))))
+            && !HasRequiredAttackCandidate())
             return;
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;
@@ -466,10 +469,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             && Board.Figures.Find(figure => figure.Id == attackerId) is { } attacker
             && Geometry(source).Distance(MeasureTarget.ForFigure(sourceId), MeasureTarget.ForFigure(attackerId)) is { } distance)
             return JsonSerializer.SerializeToElement(distance);
-        if (key == "source.activationTokens" && Source.FigureId is { } sourceFigureId
-            && Board.Figures.Find(figure => figure.Id == sourceFigureId) is { } sourceFigure
-            && Board.Groups.Find(group => group.Id == sourceFigure.GroupId) is { } sourceGroup)
-            return JsonSerializer.SerializeToElement(sourceGroup.ActivationTokens);
+        if (key == "source.activationTokens" && EffectRuntime.ActivationTokens(Board, Source) is { } tokens)
+            return JsonSerializer.SerializeToElement(tokens);
         if (key is "attack.targetGroup.inPlayCount" or "attack.targetGroup.initialCount"
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.target")) is { } targetId
             && Board.Figures.Find(figure => figure.Id == targetId) is { } targetFigure

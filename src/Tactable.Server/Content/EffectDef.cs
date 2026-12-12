@@ -142,7 +142,11 @@ public sealed record ChoiceSpec(string Id, string Prompt, string[] OptionIds);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record DurationSpec(string Type, int? Amount = null);
 [JsonNumberHandling(JsonNumberHandling.Strict)]
-public sealed record EffectLimits(int? PerRound = null, int? PerActivation = null, int? PerTask = null, bool? Once = null);
+public sealed record EffectLimits(int? PerRound = null, int? PerActivation = null, int? PerTask = null, bool? Once = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PerRoundByActivationTokens { get; init; }
+}
 public sealed record EffectHint(string Text, string? TextZh = null);
 
 // 条件分支和组合效果只允许引用有限长度的操作序列。类型先放在内容层，

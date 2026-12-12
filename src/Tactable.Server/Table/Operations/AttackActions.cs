@@ -189,7 +189,7 @@ internal sealed partial class BoardActions
         if (weapons.Length <= 1)
         {
             var weapon = weapons.SingleOrDefault();
-            if (weaponAttackType is not null && weapon is null)
+            if (weapon is null && (weaponAttackType is not null || AttackWeapon.IsTraitSelector(weaponSelector)))
                 throw new OperationError("没有可用于本次攻击的武器");
             board.Attack = CurrentAttack with { Weapon = weapon };
             var attack = effectAttack ?? profile?.Attack ?? WeaponAttack(weapon) ?? AttackFace(attacker).Attack;

@@ -15,6 +15,20 @@ public sealed class EffectRuntimeTests
     private const string Enemy = "p2-unit-1";
 
     [Fact]
+    public void WeaponTraitSelectorMatchesOnlyWeaponsWithThatTrait()
+    {
+        var pistol = new AttackWeapon("pistol-card", "pistol-instance", "手枪",
+            new(new AttackDef("ranged", ["aim"])) { Traits = ["pistol", "sidearm"] }, "pistol-def");
+        var rifle = new AttackWeapon("rifle-card", "rifle-instance", "步枪",
+            new(new AttackDef("ranged", ["aim"])) { Traits = ["rifle"] }, "rifle-def");
+
+        Assert.True(pistol.Matches("trait:pistol"));
+        Assert.False(rifle.Matches("trait:pistol"));
+        Assert.True(pistol.Matches("pistol-def"));
+        Assert.True(pistol.Matches("ranged"));
+    }
+
+    [Fact]
     public async Task AttackWindowExposesActualRollValuesToFollowupEffects()
     {
         await using var app = new TactableApp();
@@ -3259,6 +3273,23 @@ public sealed class EffectRuntimeTests
                 await red.Apply(new { type = "activation.end" }, cancellationToken);
             }
         }
+    }
+
+    [Fact]
+    public async Task ActivationResponseLimitCanFollowSourceActivationTokens()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var response = Effect("response-token-limit", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"extraMovement","target":{"kind":"self"},"points":1}""") with
+        {
+            Mode = "activated",
+            Limits = new() { PerRoundByActivationTokens = true },
+            Hint = new("响应敌方激活")
+        };
+        PackageValidation.Validate(package with { Effects = [response] });
+        Assert.True(response.Limits.PerRoundByActivationTokens);
     }
 
     [Theory]
