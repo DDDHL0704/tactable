@@ -134,6 +134,14 @@ internal sealed partial class EffectExecution
         state.Changed |= Read<bool>("enabled") ? immune.Add(figure.Id) : immune.Remove(figure.Id);
     }
 
+    private void SetDamageImmunity()
+    {
+        if (FigureTarget() is not { } figure)
+            return;
+        var immune = Board.FigureConditions.DamageImmuneFigureIds;
+        state.Changed |= Read<bool>("enabled") ? immune.Add(figure.Id) : immune.Remove(figure.Id);
+    }
+
     private void ApplyCondition()
     {
         if (FigureTarget() is not { IsIncapacitated: false } figure)
