@@ -286,6 +286,10 @@ internal static partial class EffectRuntime
         board.Figures.Find(figure => figure.Id == source.FigureId) is { } figure
             ? board.Groups.Find(group => group.Id == figure.GroupId)?.ActivationTokens : null;
 
+    internal static GroupView? ActivationGroup(BoardState board, string? figureId) =>
+        board.Figures.Find(figure => figure.Id == figureId) is { } figure
+            ? board.Groups.Find(group => group.Id == figure.GroupId) : null;
+
     private static bool LimitReached(BoardState board, ActiveEffect source)
     {
         if (source.Definition.Limits is not { } limit)
@@ -471,6 +475,20 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(distance);
         if (key == "source.activationTokens" && EffectRuntime.ActivationTokens(Board, Source) is { } tokens)
             return JsonSerializer.SerializeToElement(tokens);
+        if (key is "source.activationsUsed" or "source.availableActivationTokens"
+            && EffectRuntime.ActivationGroup(Board, Source.FigureId) is { } sourceGroup)
+            return JsonSerializer.SerializeToElement(key == "source.activationsUsed"
+                ? sourceGroup.ActivationsUsed
+                : Math.Max(0, sourceGroup.ActivationTokens - sourceGroup.ActivationsUsed));
+        if (key is "iteration.target.activationTokens" or "iteration.target.activationsUsed"
+            or "iteration.target.availableActivationTokens"
+            && EffectRuntime.ActivationGroup(Board, Step.DefaultTarget) is { } iterationGroup)
+            return JsonSerializer.SerializeToElement(key switch
+            {
+                "iteration.target.activationTokens" => iterationGroup.ActivationTokens,
+                "iteration.target.activationsUsed" => iterationGroup.ActivationsUsed,
+                _ => Math.Max(0, iterationGroup.ActivationTokens - iterationGroup.ActivationsUsed)
+            });
         if (key is "attack.targetGroup.inPlayCount" or "attack.targetGroup.initialCount"
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.target")) is { } targetId
             && Board.Figures.Find(figure => figure.Id == targetId) is { } targetFigure
