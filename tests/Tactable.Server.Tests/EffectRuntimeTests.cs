@@ -2671,6 +2671,49 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task MissionLimitAllowsOnlyListedEffectsToSpendActions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string allowed = "signal-relay";
+        const string blocked = "signal-flare";
+        const string free = "signal-lamp";
+        EffectDef Signal(string id, CostSpec? cost) => Effect(id, "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
+            with { Mode = "activated", NameZh = id, Cost = cost };
+        var room = await Create(http, token,
+        [
+            Effect("signal-limit", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"setActivationLimits","target":{"kind":"self"},"allowedKinds":[],"allowedEffects":["signal-relay"]}
+                """),
+            Signal(allowed, new("action", 2)),
+            Signal(blocked, new("vp-p1") { Actions = 1 }),
+            Signal(free, null)
+        ]);
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var started = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var effects = started.Action.Available.Where(option => option.Type == "effect.activate").ToArray();
+        Assert.Equal(new[] { allowed, free }, effects.Select(option => option.Label));
+        Assert.False(started.Action.Available.Single(option => option.Type == "move").Enabled);
+        Assert.False((await player.Do(new { type = "effect.activate", effectId = blocked }, token)).Ok);
+
+        var use = new { type = "effect.activate", effectId = effects[0].Id };
+        var result = await player.Apply(use, token);
+        Assert.Equal(0, result.Action.ActionsLeft);
+        Assert.Equal(1, result.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        Assert.False((await player.Do(use, token)).Ok);
+
+        var restored = await player.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, restored.Action.ActionsLeft);
+        Assert.Contains(restored.Action.Available, option => option.Id == effects[0].Id);
+        Assert.False((await player.Do(new { type = "effect.activate", effectId = blocked }, token)).Ok);
+    }
+
+    [Fact]
     public async Task FigureEffectsApplyAndUndoDamageDefeatAndConditions()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

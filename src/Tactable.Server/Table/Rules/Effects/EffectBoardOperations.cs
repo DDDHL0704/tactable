@@ -176,7 +176,7 @@ internal sealed partial class EffectExecution
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure)
             return;
         Board.Effects.ActivationLimits[figure.Id] = new(Number("actions", 1, incapacitate ? 1 : 2),
-            Read<string[]>("allowedKinds"), Read<Dictionary<string, int>>("limits"));
+            Read<string[]>("allowedKinds"), Read<Dictionary<string, int>>("limits"), Read<string[]>("allowedEffects"));
         if (incapacitate)
         {
             var flags = new Dictionary<string, bool>(figure.Flags) { ["incapacitated"] = true };
