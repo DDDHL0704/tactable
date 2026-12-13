@@ -12,8 +12,7 @@ internal sealed partial class EffectValidation
         "self", "ally", "enemy", "attacker", "target", "adjacent", "range", "region", "tag", "random", "playerChoice", "context"];
     private static readonly HashSet<string> Relations = ["self", "ally", "enemy", "any"];
 
-    private readonly HashSet<string> dice;
-    private readonly HashSet<string> attackDice;
+    private readonly IReadOnlyDictionary<string, DieDef> dice;
     private readonly HashSet<string> defenseDice;
     private readonly HashSet<string> conditions;
     private readonly Dictionary<string, Storybook> storybooks;
@@ -23,10 +22,9 @@ internal sealed partial class EffectValidation
     private readonly EffectDef[] effects;
     private readonly HashSet<string> effectIds;
 
-    private EffectValidation(PackageDef package, HashSet<string> dice, HashSet<string> attackDice)
+    private EffectValidation(PackageDef package, IReadOnlyDictionary<string, DieDef> dice)
     {
         this.dice = dice;
-        this.attackDice = attackDice;
         defenseDice = package.Dice.Where(die => die.Pool == "defense").Select(die => die.Id).ToHashSet(StringComparer.Ordinal);
         effects = package.Effects ?? [];
         cards = package.Cards.ToDictionary(card => card.Id, StringComparer.Ordinal);
@@ -37,7 +35,7 @@ internal sealed partial class EffectValidation
         conditions = package.Conditions.Select(condition => condition.Id).ToHashSet(StringComparer.Ordinal);
     }
 
-    internal static void Validate(PackageDef package, HashSet<string> dice, HashSet<string> attackDice)
+    internal static void Validate(PackageDef package, IReadOnlyDictionary<string, DieDef> dice)
     {
         if (package.Effects is null)
             return;
@@ -58,7 +56,7 @@ internal sealed partial class EffectValidation
                 sources.TryAdd(("mission", mission.Id), null);
         }
 
-        var validator = new EffectValidation(package, dice, attackDice);
+        var validator = new EffectValidation(package, dice);
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var positions = new EffectPositions();
         foreach (var effect in package.Effects)
