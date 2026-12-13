@@ -349,6 +349,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `rerollDie` | `pool`（`attack`、`defense`、`test`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口） |
 | `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
+| `addSurgesFromCarriedWeapons` | `cardDefIds` 为武器定义编号数组，只能在 `attack.beforeSurges` 使用。战役英雄本次攻击选用的武器以外，列出的已携带、公开且未停用武器所带涌动能力会加入本次攻击。 |
 | `addSurgeFromFigure` | `target` 限定有范围的友方棋子。`attack.powerMarker` 时选择该范围内的另一枚友方棋子及其当前面的一项涌动能力，加入本次攻击。 |
 | `modifyRoll` | `field`（攻击时为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，检定时为 `successes`）、`delta`、`roll`（`"current"`、`"attack"` 或本次掷骰 ID） |
 | `convertRoll` | `pool`（`attack` 或 `defense`）、`from`、`to`（骰面图标）、`count`（正整数或数值引用）。不能转换为相同图标。配合 `choose` 的数值选项引用，可由玩家决定转换数量。 |
