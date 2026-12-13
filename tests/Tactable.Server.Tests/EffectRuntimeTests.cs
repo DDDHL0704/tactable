@@ -4881,6 +4881,44 @@ public sealed class EffectRuntimeTests
         Assert.Contains(room.Board.Effects.Notices, notice => notice.Seat == "p2" && notice.Text == "需手动处理：防守改装");
     }
 
+    [Theory]
+    [InlineData("attacking-group", false, true)]
+    [InlineData("other-group", false, false)]
+    [InlineData("attacking-group", true, false)]
+    public async Task AttachedCardGrantsPassiveAttackSightToItsGroup(string attachedGroup, bool wall, bool visible)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = package.Cards[0] with { Id = "sight-training", Name = "射击训练", NameZh = null };
+        var effect = Effect("clear-shot", "card", card.Id, RuleTiming.AttackTargetCheck,
+            """{"type":"modifyAttackSight","ignoreFigures":true}""");
+        var map = new MapDef("hall", "走廊", 5, 1, ["....."], wall ? [new("v:3,0", "wall", false)] : [], null);
+        package = package with
+        {
+            Cards = [.. package.Cards, card],
+            Effects = [effect with { Mode = "passive", Source = effect.Source with { GroupAttachment = "attached" } }],
+            Maps = [map, .. package.Maps]
+        };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package);
+        var attacker = NoticeFigure("attacker", "attacking-group", "p1", Unit, 0, 0);
+        var blocker = NoticeFigure("blocker", "other-group", "p1", Unit, 2, 0);
+        var target = NoticeFigure("target", "defending-group", "p2", Enemy, 4, 0);
+        room.Board.Figures.AddRange([attacker, blocker, target]);
+        room.Board.Groups.AddRange([
+            new(attacker.GroupId, attacker.Owner, Unit, "射击组", false, [attacker.Id]),
+            new(blocker.GroupId, blocker.Owner, Unit, "观察组", false, [blocker.Id]),
+            new(target.GroupId, target.Owner, Enemy, "防守组", false, [target.Id])
+        ]);
+        room.Board.Zones.Add(new("training", "p1", "play", "训练牌区", "all",
+            [new CardView("training-card", card.Id, true, false) { AttachedToGroupId = attachedGroup }]));
+
+        var actions = new BoardActions(room, room.Board, "p1", default);
+        Assert.Equal(visible, actions.AttackOptions(attacker).Targets.Contains(target.Id));
+    }
+
     private static FigureView NoticeFigure(string id, string groupId, string seat, string unit, int x, int y) =>
         new(id, groupId, seat, unit, "演习棋子", x, y, 1, 1, 0, 0, [], [], false);
 
