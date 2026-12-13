@@ -653,7 +653,7 @@ internal sealed partial class StoryEngine
                 state.Skipped.Add(id);
             return new(type, "跳过后续剧情", "p1");
         }
-        if (CanRun(item))
+        if (CanRun(item, timing: timing))
         {
             if (item.Mode == "manual")
                 state.Queued.Add(id);

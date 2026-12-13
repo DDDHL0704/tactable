@@ -15,11 +15,12 @@ internal sealed partial class StoryEngine
         Dictionary<string, int> FirstOpenCounts, Dictionary<string, string?> Flipped,
         IReadOnlyList<FigureView>? PreviousFigures, string? Interacted, string? InteractionSeat,
         string? InteractingFigureId, string? PickedUp, TokenCheckSignal? TokenCheck,
-        string? ParentId = null, bool Extra = false, string? InteractedDoorId = null, MoveActionGrant? MoveGrant = null);
+        string? ParentId = null, bool Extra = false, string? InteractedDoorId = null, MoveActionGrant? MoveGrant = null,
+        StorySignal? StorySignal = null, int SignalEventStart = 0);
 
     private ChoiceContinuation SaveChoiceSignals(string? timing, string? parentId = null, bool extra = false) =>
         new(timing, opened, firstOpenCounts, flipped, previousFigures, interacted, interactionSeat,
-            interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant);
+            interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant, storySignal, signalEventStart);
 
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
 
@@ -27,7 +28,7 @@ internal sealed partial class StoryEngine
     {
         var surcharge = extra ? choice.ExtraThreatCost!.Value : 0;
         var options = choice.Options.Select(id => script.Events.Single(item => item.Id == id))
-            .Where(item => CanUseChoiceOption(item) && Matches(item.When, timing, manual: true)
+            .Where(item => CanUseChoiceOption(item, timing) && Matches(item.When, timing, manual: true)
                 && CanPayChoiceCost(ChoiceCost(item, surcharge)))
             .Select(item => new ChoiceOptionView(item.Id, ChoiceLabel(item, ChoiceCost(item, surcharge)))).ToList();
         if (options.Count == 0)
@@ -63,7 +64,7 @@ internal sealed partial class StoryEngine
         var choice = script.Events.SingleOrDefault(item => item.Id == continuation.ParentId)?.Choice;
         var item = script.Events.Single(item => item.Id == option);
         var cost = ChoiceCost(item, continuation.Extra ? choice!.ExtraThreatCost!.Value : 0);
-        if (!CanUseChoiceOption(item) || !Matches(item.When, continuation.Timing, manual: true) || !CanPayChoiceCost(cost))
+        if (!CanUseChoiceOption(item, continuation.Timing) || !Matches(item.When, continuation.Timing, manual: true) || !CanPayChoiceCost(cost))
             throw new OperationError("该剧情选项已不可用");
         if (cost > 0)
             logs.Add(SetTracker(ModePreset.Threat, -cost, true));
@@ -84,9 +85,9 @@ internal sealed partial class StoryEngine
         return cost == 0 ? name : $"{name}（花费 {cost} 威胁）";
     }
 
-    private bool CanUseChoiceOption(StoryEventDef item) =>
+    private bool CanUseChoiceOption(StoryEventDef item, string? timing) =>
         (item.MaxUses is not { } limit || state.ChoiceUses.GetValueOrDefault(item.Id) < limit)
-        && CanRun(item, item.MaxUses.HasValue ? "eachMatch" : "once");
+        && CanRun(item, item.MaxUses.HasValue ? "eachMatch" : "once", timing);
 
     private void RestoreChoiceSignals(ChoiceContinuation continuation)
     {
@@ -103,5 +104,7 @@ internal sealed partial class StoryEngine
         tokenCheck = continuation.TokenCheck;
         interactedDoorId = continuation.InteractedDoorId;
         moveGrant = continuation.MoveGrant;
+        storySignal = continuation.StorySignal;
+        signalEventStart = continuation.SignalEventStart;
     }
 }

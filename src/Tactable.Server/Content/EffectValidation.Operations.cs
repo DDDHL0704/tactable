@@ -340,6 +340,12 @@ internal sealed partial class EffectValidation
                 case "sequence":
                     ValidateBranch(args, "operations", scope, depth);
                     break;
+                case "emitStorySignal":
+                    args.String("id");
+                    args.String("figure");
+                    Require(!scope.Timing.Contains(RuleTiming.MissionEnd) && !scope.Timing.Contains(RuleTiming.CampaignSettle),
+                        $"{args.Label}需在任务结束前执行");
+                    break;
                 case "recordAttackFlag":
                     args.String("key");
                     Require(scope.Timing.All(timing => timing is RuleTiming.AttackBeforeDeclare or RuleTiming.AttackDeclare

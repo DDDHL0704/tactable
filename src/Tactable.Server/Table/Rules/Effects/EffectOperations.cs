@@ -3,6 +3,7 @@ using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
@@ -16,6 +17,7 @@ internal sealed partial class EffectExecution
         ["choose"] = effect => effect.Choose(),
         ["forEachTarget"] = effect => effect.ForEach(),
         ["markOnce"] = effect => effect.Mark(),
+        ["emitStorySignal"] = effect => effect.EmitStorySignal(),
         ["recordAttackFlag"] = effect => effect.RecordAttackFlag(),
         ["discardSupplyCrate"] = effect => effect.Output("discardSupplyCrate"),
         ["discardSupplyDraw"] = effect => effect.DiscardSupplyDraw(),
@@ -207,6 +209,18 @@ internal sealed partial class EffectExecution
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;
         state.Steps.InsertRange(1, targets.SelectMany(target => operations.Select(operation => new EffectStep(operation, target.Id))));
+    }
+
+    private void EmitStorySignal()
+    {
+        var figureId = Reference(ArgText("figure"));
+        if (rules.Story?.IsEnded != false || figureId is null || !Board.Figures.Any(figure => figure.Id == figureId))
+            return;
+
+        // 剧情可发出待选。排入规则队列，让本效果先完成自己的操作。
+        var signal = new StorySignal(ArgText("id")!, figureId);
+        rules.EnqueueContinuation(StoryBatch.SignalTiming, JsonSerializer.SerializeToElement(signal, Database.Json));
+        state.Changed = true;
     }
 
     private void RecordAttackFlag()

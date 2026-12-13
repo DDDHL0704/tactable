@@ -20,13 +20,15 @@ internal sealed partial class StoryEngine
         "timing" => includeSignals && timing == condition.Timing,
         "moveAction" => includeSignals && timing == RuleTiming.AfterAction && moveGrant is { } grant
             && (condition.Seat is null || grant.Seat == condition.Seat),
+        "storySignal" => includeSignals && timing == StoryBatch.SignalTiming
+            && storySignal?.Id == condition.Id,
         "door" => MatchDoor(condition, includeSignals),
         "token" => MatchToken(condition, includeSignals),
         "figure" => MatchFigures(condition, timing, includeSignals),
         "tracker" => board.Trackers.Any(item => item.Id == condition.Id)
             && Compare(EffectRuntime.TrackerValue(board, condition.Id!), condition.Op, condition.Number),
         "objectDamage" => MatchObjectDamage(condition),
-        "event" => condition.Timing == "now" ? includeSignals && TriggeredThisBatch(condition.EventId!)
+        "event" => condition.Timing == "now" ? includeSignals && TriggeredThisBatch(condition.EventId!, timing)
             : state.LastTriggered.TryGetValue(condition.EventId!, out var round) && (condition.Timing != "thisRound" || round == board.Round),
         "result" => state.ResultId == condition.ResultId,
         "storybook" => state.StorybookId == condition.StorybookId,
@@ -201,9 +203,13 @@ internal sealed partial class StoryEngine
             return false;
         if (condition.ByActor == true)
         {
-            // 移动行动和失败的检定各自保留发起棋子，供待选续跑使用。
-            var actorId = (timing == RuleTiming.AfterAction ? moveGrant?.FigureId : null)
-                ?? tokenCheck?.FigureId ?? interactingFigureId;
+            // 时点信号提供本次行动的棋子。普通互动仍使用进行检定或互动的棋子。
+            var actorId = timing switch
+            {
+                StoryBatch.SignalTiming => storySignal?.FigureId,
+                RuleTiming.AfterAction when moveGrant is not null => moveGrant.FigureId,
+                _ => tokenCheck?.FigureId ?? interactingFigureId
+            };
             return actorId is not null
                 && board.Figures.Find(figure => figure.Id == actorId) is { } actor
                 && SelectsFigure(selector, actor) && match(actor);
