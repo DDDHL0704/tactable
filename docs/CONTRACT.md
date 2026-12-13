@@ -462,6 +462,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
 | `insertGroupActivation` | `target`（`deploymentGroup` 的 `ready` 候选）、`maxCost?`（部署费上限，数字或数值引用）、`unitIds?`（单位定义编号数组）、`tagsAny?`（单位特性数组）、`optional?`、`oncePerRoundKey?`、`suppressGroupKey?` |
+| `insertCompanionActivation` | 无参数。只能在 `activation.start` 或 `activation.groupEnd` 使用，插入来源棋子绑定的同伴独立激活。 |
 | `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |
 | `setRoundInitiative` | `seat`（`p1` 或 `p2`） |
 | `prioritizeNextActivation` | `groupRef`（剧本部署组引用，也可用效果窗口或选项提供的部署组引用） |
@@ -508,6 +509,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 设置 `sharedActivationWith` 的同伴无独立激活标记。战役每种共享同伴全场最多一枚，遭遇战每方每种最多一枚。重新部署时，选定合法落点后移除本方原实例，按新实例放入地图。同一格可重新选作落点。
 - 共享同伴可随本方匹配的任意组激活。常规和插入的小组激活均在组开始时登记在场同伴。后来入场的同伴从下一次匹配的组激活起才登记。每个登记的同伴可在本次组激活中选一次，行动顺序由所属座位决定。共享同伴在匹配的组激活中攻击时可借该组单位面的基础涌动和该单位定义的结构化涌动。效果以实际攻击的同伴为来源。
 - `insertGroupActivation` 只在 `activation.groupEnd` 运行。棋子来源只在本组结束时执行。候选为本方其他公开、在场且可用的部署组。填写 `unitIds` 或 `tagsAny` 时，满足任一编号或标签即可，且仍须满足 `target` 和费用筛选。`optional: true` 提供跳过。所有本组结束钩子跑完后开始选中的组，最先激活其第一枚可行动棋子。用正常行动和组内切换流程，结束后消耗该组一个激活标记，再让下一方行动。
+- `insertCompanionActivation` 在来源棋子所属部署组激活开始或结束时插入其绑定同伴的完整激活。同伴激活开始时先暂停当前棋子，结束后恢复原激活与行动状态；同伴在主人组结束时开始激活，则完成后正常交棒。独立同伴激活不消耗部署组激活标记。同伴不在场或不可行动时不插入。
 - 同一座位的 `insertGroupActivation` 共享 `oncePerRoundKey` 时，每轮至多成功插入一次。若填写 `suppressGroupKey`，被选组在本轮结束其激活时跳过使用同一键的插入操作。两项都在所选组实际开始时生效。
 - `activation.end` 按棋子触发。`activation.groupEnd` 在最后一枚棋子的结束钩子之后触发，每次组激活一次。透露给效果的上下文为 `activation.seat`、`activation.groupId`、`activation.groupRef`（有剧本引用时）及 `activation.hero`（是否为英雄阵容组）。可据此匹配一名英雄或一整个部署组的结束。插入行动结算完毕再交棒。
 - 任务路由只用于 `mission.end` 或 `campaign.settle`，两个窗口都提供 `mission.id`、`mission.resultId` 和 `mission.winner`。结算队列跑完后写入本场任务的结算记录。 `next` 覆盖结算后的下一节点。 `forced` 按给定顺序排在原有强制队列之前，重复的任务编号只入队一次。任务逐一出队后恢复下一节点。路由沿用第 11 节的故事书规则。

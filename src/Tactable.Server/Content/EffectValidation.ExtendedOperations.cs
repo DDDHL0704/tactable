@@ -243,6 +243,10 @@ internal sealed partial class EffectValidation
                 args.String("oncePerRoundKey", optional: true);
                 args.String("suppressGroupKey", optional: true);
                 break;
+            case "insertCompanionActivation":
+                Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.ActivationGroupEnd),
+                    $"{args.Label}只能用于 activation.start 或 activation.groupEnd");
+                break;
             case "extraActivation":
                 args.Check("action", value => String(value) is "grant" or "transfer");
                 args.Target("target", scope.Target);

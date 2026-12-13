@@ -11,6 +11,69 @@ namespace Tactable.Server.Tests;
 
 public sealed class InstanceMarkerTests
 {
+    [Theory]
+    [InlineData(RuleTiming.ActivationStart)]
+    [InlineData(RuleTiming.ActivationGroupEnd)]
+    public async Task BoundCompanionCanTakeAFreeIndependentActivationAtEitherHostBoundary(string timing)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var companion = demo.Units.Single(unit => unit.Id == "p1-unit-1") with
+        {
+            Id = "practice-drone",
+            Name = "练习无人机",
+            Figures = 1
+        };
+        var effects = new[]
+        {
+            Effect("deploy-companion", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+                """[{"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"}}]"""),
+            Effect("insert-companion", "unit", "p1-unit-1", timing,
+                """[{"type":"insertCompanionActivation"}]""")
+        };
+        const string packageId = "companion-independent-activation-test";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}",
+            demo with { Id = packageId, Units = [.. demo.Units, companion], Effects = effects }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var hero = await Place(red, "p1", 1, token);
+        var enemy = await Place(blue, "p2", 4, token);
+
+        var started = await red.Apply(new { type = "activation.start", groupId = hero.Id }, token);
+        var companionGroup = Assert.Single(started.Groups, group => group.CompanionOfFigureId == hero.FigureIds[0]);
+        var companionId = Assert.Single(companionGroup.FigureIds);
+        if (timing == RuleTiming.ActivationGroupEnd)
+        {
+            Assert.Equal(hero.FigureIds[0], started.Activation!.FigureId);
+            started = await red.Apply(new { type = "activation.end" }, token);
+        }
+
+        Assert.Equal(companionId, started.Activation!.FigureId);
+        Assert.Equal(companionGroup.Id, started.Activation.GroupId);
+        Assert.Equal(2, started.Activation.ActionsLeft);
+        Assert.Equal(0, started.Groups.Single(group => group.Id == companionGroup.Id).ActivationTokens);
+
+        var endedCompanion = await red.Apply(new { type = "activation.end" }, token);
+        if (timing == RuleTiming.ActivationStart)
+        {
+            Assert.Equal(hero.FigureIds[0], endedCompanion.Activation!.FigureId);
+            Assert.Equal(2, endedCompanion.Activation.ActionsLeft);
+        }
+        else
+        {
+            Assert.Null(endedCompanion.Activation);
+            Assert.Contains(enemy.Id, Assert.Single(endedCompanion.Action.Available!, action => action.Type == "activation.start").TargetIds!);
+        }
+    }
+
     [Fact]
     public async Task OwnerActivationDeploysAndTargetsItsBoundCompanion()
     {

@@ -65,6 +65,7 @@ internal sealed partial class EffectExecution
         ["setRegularActivation"] = effect => effect.SetRegularActivation(),
         ["extraActivation"] = effect => effect.ExtraActivation(),
         ["insertGroupActivation"] = effect => effect.InsertGroupActivation(),
+        ["insertCompanionActivation"] = effect => effect.InsertCompanionActivation(),
         ["deploy"] = effect => effect.Deploy(),
         ["reserveDeploymentGroup"] = effect => effect.ReserveDeploymentGroup(),
         ["reserveDeploymentGroups"] = effect => effect.ReserveDeploymentGroups(),
