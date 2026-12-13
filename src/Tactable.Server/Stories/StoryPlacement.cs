@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Tactable.Geometry;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
@@ -24,6 +25,8 @@ public sealed record StoryPlacementDef(string Seat)
     public bool AllowOccupied { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IgnoreTerrain { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PushSpaces { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VisibleFromSeat { get; init; }
 }
@@ -51,6 +54,10 @@ internal static class StoryPlacement
                 .SelectMany(other => Footprint(other, new(other.X!.Value, other.Y!.Value))).ToHashSet();
         var terrain = placement.IgnoreTerrain ? map.Terrain
             : TableGeometry.Terrain(board, room.Package, figure, moving: true, ignoredTokenId: movingToken?.Id);
+        var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
+        var pushDestinations = placement.PushSpaces is { } spaces && movingToken is not null
+            ? PushDestinations(room, board, terrain, movingToken, spaces, ignoreEdge)
+            : null;
         var geometry = TableGeometry.For(board, room.Package, figure, ignoredTokenId: movingToken?.Id,
             ignoreTerrain: placement.IgnoreTerrain);
         var distances = placement.Origin is not null
@@ -61,7 +68,6 @@ internal static class StoryPlacement
                 && StatusDeployment.IsOnMap(other) && StoryVisibility.CanSeeGroup(board, other.GroupId, placement.Seat))
             .Select(other => (Target: MeasureTarget.ForFigure(other.Id), Geometry: TableGeometry.For(board, room.Package, other)))
             .ToArray();
-        var ignoreEdge = TableGeometry.TraversalOverride(board, figure);
         var deploymentArea = deploy && figure is not null
             ? StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId)
             : null;
@@ -71,7 +77,7 @@ internal static class StoryPlacement
         for (var x = 0; x < map.Width; x++)
         {
             var cell = new Cell(x, y);
-            if (area is not null && !area.Contains(cell))
+            if (area?.Contains(cell) == false || pushDestinations?.Contains(cell) == false)
                 continue;
             var footprint = Footprint(figure, cell).ToHashSet();
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
@@ -103,6 +109,19 @@ internal static class StoryPlacement
             candidates.Add(cell);
         }
         return [.. candidates];
+    }
+
+    private static HashSet<Cell> PushDestinations(RoomState room, BoardState board, string[] terrain,
+        TokenView token, int spaces, Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge)
+    {
+        var map = board.Map;
+        var settings = room.Package.Settings?.Geometry;
+        var marker = new Figure(token.Id, token.Owner ?? "", [new(token.X, token.Y)]);
+        // 标记物沿普通通行路线按格推动，占位限制由候选落点检查处理。
+        var movement = new MovementEngine(map.Width, map.Height, terrain,
+            map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)), marker, [],
+            new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute"), ignoreEdge: ignoreEdge);
+        return movement.Reach(spaces, countSpaces: true).Where(item => item.CanEnd).Select(item => item.Cell).ToHashSet();
     }
 
     private static bool FitsAcrossEdges(BoardGeometry geometry, Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge,

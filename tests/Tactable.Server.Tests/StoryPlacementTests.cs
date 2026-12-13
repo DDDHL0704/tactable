@@ -426,6 +426,48 @@ public sealed class StoryPlacementTests
         Assert.Equal(new[] { 5, 4 }, Assert.Single(Assert.Single(undone.Story!.DeployRegions!).Cells));
     }
 
+    [Fact]
+    public async Task PushingMarkerUsesMovementEdgesAndCountsDifficultTerrainAsOneSpace()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"push","name":"推动信标","when":{"type":"door","doorId":"north","state":"opened"},
+             "actions":[
+               {"type":"door.set","doorId":"north","state":"closed"},
+               {"type":"token.move","ref":"signal","placement":{"seat":"p1","pushSpaces":1,"allowOccupied":true}}]}
+            """, """{"type":"token.place","ref":"signal","defId":"beacon","x":5,"y":4}""",
+            configure: package =>
+            {
+                var map = package["maps"]![0]!;
+                map["terrain"]![3] = ".....~......";
+                map["terrain"]![5] = "....._......";
+                map["edges"]!.AsArray().Add(JsonNode.Parse("""{"id":"v:5,4","kind":"impassable"}"""));
+            });
+        var heroId = Guid.NewGuid().ToString();
+        var room = await StoryEngineTests.Start(http, heroId, token);
+        await using var hero = new TableSession(app, heroId);
+        await using var guard = new TableSession(app, Guid.NewGuid().ToString());
+        await hero.Connect(room, "运输队", token);
+        var initial = await guard.Join(room, "守卫", "p1", token);
+        var marker = Assert.Single(initial.Tokens, item => item.DefId == "beacon");
+        var waiting = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        var paused = await guard.View(item => item.Seq == waiting.Seq, token);
+        var options = paused.Action.Choice!.Options!.Select(option => option.Id).ToArray();
+        Assert.Contains("5,4", options);
+        Assert.Contains("5,3", options);
+        Assert.DoesNotContain("4,4", options);
+        Assert.DoesNotContain("6,4", options);
+        Assert.DoesNotContain("5,5", options);
+        Assert.DoesNotContain("5,2", options);
+
+        var moved = await guard.Apply(Resolve(paused, "5,3"), token);
+        Assert.Null(moved.Action.Choice);
+        Assert.Equal(marker with { X = 5, Y = 3 }, Assert.Single(moved.Tokens, item => item.DefId == "beacon"));
+    }
+
     private static object Resolve(TableView view, string option) => new
     {
         type = "choice.resolve", choiceId = view.Action.Choice!.Id,
