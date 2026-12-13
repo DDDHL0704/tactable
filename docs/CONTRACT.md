@@ -190,7 +190,7 @@
 type EffectDef = {
   id: string; schemaVersion: 1;
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
-    face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; groupAttachment?: "available" | "attached";
+    face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; grantTo?: TargetSpec; groupAttachment?: "available" | "attached";
     groupAttachmentSeat?: "source";
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
@@ -201,13 +201,13 @@ type EffectDef = {
     "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
-    "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
+    "move.action" | "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
     "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
-    "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applied" | "condition.discarded")[];
+    "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applied" | "condition.discarded" | "figure.markerDiscarded")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
-  cost?: { type?: string; amount?: number; actions?: number; strain?: number; optional?: boolean; countsAsAttack?: boolean;
+  cost?: { type?: string; amount?: number; actions?: number; strain?: number; damage?: number; optional?: boolean; countsAsAttack?: boolean;
            marker?: { id: string; figure?: string; card?: string } };
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   completion?: { targetRef?: string };
@@ -262,6 +262,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 互动属性检定和效果操作 `test` 都提供 `test.beforeRoll`、`test.roll`、`test.resolve`。`test.beforeRoll` 在检定骰池掷出前触发，可用 `addDie` 增加检定骰。`test.beforeRoll` 响应结束后汇总检定状态，例如在该窗口获得的专注当次加骰并消耗。随后 `test.roll` 可用 `rerollDie` 重掷 `test` 骰池。指定 `choose` 时可逐颗选择。`test.rerollable` 为仍可重掷的骰数。结算前的 `test.resolve` 可用 `modifyRoll` 修正成功数。三个时点都提供 `test.attribute`（主要检定属性）、`test.figure`、`test.kind` 和 `test.source`。`test.kind` 区分互动检定与效果检定，`test.source` 分别是互动规则 ID 和发起效果检定的效果 ID，可用于筛选具体来源。单位、状态和绑定棋子的卡牌缺省只为实际检定棋子响应。它们可用 `source.testScope` 按目标筛选规则响应其他检定者，例如相邻友军或敌方棋子的检定。未绑定棋子的卡牌按检定方匹配。响应效果需要能看到本次检定。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - `figure.beforeDisplacement` 在巨型棋子的 `figure.move` 最终占格内有其他棋子时触发一次。响应期间，移动棋子仍在起点。窗口提供 `movement.figure`、`movement.figure.owner`、最终占格数组 `movement.toSpaces` 和重叠棋子编号数组 `movement.overlappingFigures`。两个数组可用作 `context` 选择器。响应及其击败替代结算后，只推离原名单中仍在场且仍与落点重叠的棋子。
+- `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。
+- 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
+- `cost.damage` 让来源棋子承受指定伤害，可和标记或行动费用一起支付。伤害和疲劳费用只填一个。用 `source.grantTo` 授予能力时，战役中没有耐力的棋子用等量伤害支付疲劳费用。
+- `figure.markerDiscarded` 在棋子实际花费标记或被效果移除标记后触发。窗口提供 `marker.figure`、`marker.id` 和实扣的 `marker.amount`。一次扣多枚只触发一次。同一批里的多次扣款各自触发。转交标记仍留在桌面上，归为转交。
 - 两个移动窗口都提供 `movement.mode`，普通移动、插入移动和主动效果移动为 `voluntary`，推动效果和被巨型棋子推离为 `push`。`movement.fromSpaces` 和 `movement.toSpaces` 提供该步前后的完整底座占格，含转向产生的占格变化。`movement.leftSpaces` 和 `movement.enteredSpaces` 仅包含该步实际离开和新进入的格。四个字段均为 `cell:x:y` 数组，可作为 `context` 的 `selector` 或空间筛选的 `anchor`。斜移按实际落点算占格。巨型推离只提供起点和落点。
 - `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id` 和 `card.deck`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
@@ -285,7 +289,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
-- `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
+- `context` 目标的 `selector` 是执行上下文中的对象引用。 `marker.figure` 指花费或移除标记的棋子。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
 - `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害，以及 `attack.damagedFigures`，列出本次攻击实际造成伤害的棋子 ID，包含爆破、顺劈和疲劳溢出。同一棋子只列一次，未造成伤害时为空数组。该数组可用作 `forEachTarget` 的 `context` 选择器。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
 - 自动效果可用 `completion` 在实际生效并完成全部操作后发出 `effect.after`。该窗口可读取 `effect.id`、`effect.figure`、`effect.seat` 及原窗口上下文。设置 `completion.targetRef` 可把 `choice.<id>` 等引用传给响应作为 `effect.target`。该引用没有实际值时不发窗口。窗口沿用原效果的可见范围。
 - `recordAttackFlag` 用 `key` 在本次攻击记一项标记。后续攻击窗口可用 `attack.flag.<key>` 比较布尔值。同一个来源实例的不同效果定义可以读写同一项。卡牌按牌实例区分，组附属牌还按棋子区分。跳过主动响应或涌动购买的情况下不会登记，子攻击从空标记开始。后置窗口和攻击内的待选随存档恢复。

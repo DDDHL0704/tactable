@@ -26,6 +26,16 @@ internal static partial class EffectRuntime
 
     public static EffectRoute? Route(BoardState board) => board.Effects.Route;
 
+    internal static bool EnqueueMarkerDiscard(RuleBatchContext rules, string figureId, string seat, string markerId,
+        int amount, string? audience)
+    {
+        var window = new EffectWindow(seat, figureId, Values: Fields(("marker.figure", figureId),
+            ("marker.id", markerId), ("marker.amount", amount), ("marker.audience", audience)));
+        // 同一批可以多次扣同种标记，每次实际扣款都要有独立的响应。
+        return rules.Enqueue(RuleTiming.FigureMarkerDiscarded, $"marker:{RoomState.NewId()}",
+            JsonSerializer.SerializeToElement(window, Database.Json));
+    }
+
     // 调用方使用同一批次内稳定的事件编号，交给正常的规则队列续跑。
     public static void Enqueue(RuleBatchContext rules, string timing, string triggerKey, EffectWindow? window = null) =>
         rules.Enqueue(timing, triggerKey, window is null ? null : JsonSerializer.SerializeToElement(window, Database.Json));

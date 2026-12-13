@@ -987,6 +987,166 @@ public sealed class InstanceMarkerTests
         }
     }
 
+    [Fact]
+    public async Task FigureMarkerDiscardReportsActualPaymentsAndRemovalsInTheSameBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token,
+            Effect("prepare", "unit", "p1-unit-1", RuleTiming.ActivationStart, """
+                [{"type":"changeMarker","markerId":"charge","delta":4,"target":{"kind":"self"}}]
+                """),
+            Effect("use-charges", "unit", "p1-unit-1", RuleTiming.EffectActivate, """
+                [
+                  {"type":"transferMarker","markerId":"charge","amount":1,"target":{"kind":"self"},
+                   "destination":{"kind":"ally","limit":1}},
+                  {"type":"changeMarker","markerId":"charge","delta":-5,"target":{"kind":"self"}},
+                  {"type":"changeMarker","markerId":"charge","delta":-1,"target":{"kind":"self"}}
+                ]
+                """) with
+            {
+                Mode = "activated",
+                Cost = new("marker", 1) { Marker = new("charge", Figure: "source.figure") }
+            },
+            Effect("collect-charges", "unit", "p1-unit-2", RuleTiming.FigureMarkerDiscarded, """
+                [{"type":"changeMarker","markerId":"receipt","delta":{"ref":"marker.amount"},"target":{"kind":"self"}}]
+                """) with
+            {
+                Conditions = new("all")
+                {
+                    All =
+                    [
+                        new("compare") { Ref = "marker.id", Operator = "eq", Value = JsonSerializer.SerializeToElement("charge") },
+                        new("hasTargets") { Target = new("context") { Selector = "marker.figure", Relation = "ally" } }
+                    ]
+                }
+            });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 1, token);
+        var observer = await Place(red, "p1", 3, token, "p1-unit-2");
+        var ready = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        var effectId = Assert.Single(ready.Action.Available, option => option.Type == "effect.activate").Id;
+
+        var resolved = await red.Apply(new { type = "effect.activate", effectId }, token);
+
+        Assert.Null(resolved.Figures.Single(figure => figure.Id == actor.FigureIds[0]).Markers);
+        var received = resolved.Figures.Single(figure => figure.Id == observer.FigureIds[0]).Markers!;
+        Assert.Equal(1, Assert.Single(received, marker => marker.Id == "charge").Count);
+        Assert.Equal(3, Assert.Single(received, marker => marker.Id == "receipt").Count);
+        Assert.Equal(2, resolved.Log.Count(entry => entry.Text.Contains("生效") && entry.Text.Contains("collect-charges")));
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(4, MarkerCount(undone, actor.FigureIds[0]));
+        Assert.Null(undone.Figures.Single(figure => figure.Id == observer.FigureIds[0]).Markers);
+    }
+
+    [Fact]
+    public async Task SharedCardAbilityChargesAndTracksEachActivatingFigure()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var room = await Create(http, token,
+            Effect("prepare", "unit", "p1-unit-1", RuleTiming.ActivationStart, """
+                [{"type":"changeMarker","markerId":"charge","delta":2,"target":{"kind":"self"}}]
+                """) with
+            {
+                Conditions = new("compare")
+                {
+                    Ref = "source.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+                }
+            },
+            Effect("use-charge", "card", card, RuleTiming.EffectActivate, """
+                [{"type":"changeMarker","markerId":"receipt","delta":1,"card":"source.card"}]
+                """) with
+            {
+                Mode = "activated",
+                Source = new("card", card) { GrantTo = new("ally") },
+                Limits = new(PerActivation: 1),
+                Cost = new("marker", 1) { Marker = new("charge", Figure: "source.figure"), Damage = 1 }
+            });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, token);
+        var first = group.FigureIds[0];
+        var second = group.FigureIds[1];
+        await red.Apply(new { type = "figure.move", figureId = second, x = 2, y = 1 }, token);
+        var added = await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = card }, token);
+        var cardId = Assert.Single(added.Zones.Single(zone => zone.Id == "p1-play").Cards).Id;
+        var ready = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        var firstEffect = Assert.Single(ready.Action.Available, item => item.Type == "effect.activate");
+        var used = await red.Apply(new { type = "effect.activate", effectId = firstEffect.Id }, token);
+        Assert.Equal(1, MarkerCount(used, first));
+        Assert.Equal(1, used.Figures.Single(figure => figure.Id == first).Damage);
+        Assert.DoesNotContain(used.Action.Available, item => item.Type == "effect.activate");
+
+        var next = await red.Apply(new { type = "activation.figure", figureId = second }, token);
+        var secondEffect = Assert.Single(next.Action.Available, item => item.Type == "effect.activate");
+        Assert.NotEqual(firstEffect.Id, secondEffect.Id);
+        var both = await red.Apply(new { type = "effect.activate", effectId = secondEffect.Id }, token);
+        Assert.Equal(1, MarkerCount(both, second));
+        Assert.Equal(1, both.Figures.Single(figure => figure.Id == second).Damage);
+        var source = both.Zones.Single(zone => zone.Id == "p1-play").Cards.Single(item => item.Id == cardId);
+        Assert.Equal(2, Assert.Single(source.Markers!).Count);
+    }
+
+    [Fact]
+    public async Task SharedMoveResponsePaysAndAddsPointsBeforeTakingAStep()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var room = await Create(http, token, "campaign",
+            Effect("prepare", "unit", "p1-unit-1", RuleTiming.ActivationStart, """
+                [{"type":"changeMarker","markerId":"charge","delta":1,"target":{"kind":"self"}}]
+                """),
+            Effect("boost-move", "card", card, RuleTiming.MoveAction, """
+                [{"type":"extraMovement","points":2,"target":{"kind":"self"}}]
+                """) with
+            {
+                Source = new("card", card) { GrantTo = new("ally") },
+                Cost = new("marker", 1) { Marker = new("charge", Figure: "source.figure"), Strain = 1, Optional = true }
+            });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, token);
+        var figureId = group.FigureIds[0];
+        await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = card }, token);
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+
+        var offer = await red.Apply(new { type = "action.move" }, token);
+        Assert.Equal(4, offer.Action.MovementPoints);
+        Assert.Equal(1, MarkerCount(offer, figureId));
+        Assert.NotNull(offer.Action.Choice);
+        var declined = await Resolve(red, offer, "@skip", token);
+        Assert.Equal(4, declined.Action.MovementPoints);
+        Assert.Equal(1, MarkerCount(declined, figureId));
+
+        var nextOffer = await red.Apply(new { type = "action.move" }, token);
+        Assert.NotNull(nextOffer.Action.Choice);
+        var paid = await Resolve(red, nextOffer, "pay", token);
+        Assert.Equal(10, paid.Action.MovementPoints);
+        Assert.Equal(0, MarkerCount(paid, figureId));
+        var moved = paid.Figures.Single(figure => figure.Id == figureId);
+        Assert.Equal((1, 1), (moved.X, moved.Y));
+        Assert.Equal(1, moved.Damage);
+        Assert.Equal(0, moved.Strain);
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(4, undone.Action.MovementPoints);
+        Assert.Equal(1, MarkerCount(undone, figureId));
+        Assert.Equal(0, undone.Figures.Single(figure => figure.Id == figureId).Damage);
+    }
+
     private static int MarkerCount(TableView view, string figureId) =>
         view.Figures.Single(figure => figure.Id == figureId).Markers?.Single().Count ?? 0;
 
