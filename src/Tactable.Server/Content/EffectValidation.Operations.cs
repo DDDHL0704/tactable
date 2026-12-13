@@ -688,8 +688,10 @@ internal sealed partial class EffectValidation
             && (!option.TryGetProperty("damage", out var damage) || Integer(damage, int.MinValue))
             && (!option.TryGetProperty("recoverStrain", out var strain) || Integer(strain, 0))
             && (!option.TryGetProperty("cleave", out var cleave) || Integer(cleave, 0))
+            && (!option.TryGetProperty("pierce", out var pierce) || Integer(pierce, 0))
             && (option.TryGetProperty("reach", out _) || option.TryGetProperty("damage", out _)
-                || option.TryGetProperty("recoverStrain", out _) || option.TryGetProperty("cleave", out _)));
+                || option.TryGetProperty("recoverStrain", out _) || option.TryGetProperty("cleave", out _)
+                || option.TryGetProperty("pierce", out _)));
     }
 
     private static bool ArrayOf(JsonElement value, Func<JsonElement, bool> valid, int maximum = 32) =>
