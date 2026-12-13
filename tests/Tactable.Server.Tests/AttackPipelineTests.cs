@@ -14,6 +14,79 @@ namespace Tactable.Server.Tests;
 public sealed class AttackPipelineTests
 {
     [Theory]
+    [InlineData(4, 2, false, 1)]
+    [InlineData(4, 2, false, 2)]
+    [InlineData(3, 1, false, null)]
+    [InlineData(4, 2, true, null)]
+    public async Task AdjacentUnitsShareAnOptionalStrainResponseAtTheSelectedCell(
+        int cellX, int cellY, bool targetIsGuardian, int? skipsBeforeActivation)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 6, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":2,"h":2}""");
+            if (targetIsGuardian)
+                defender["tags"] = new JsonArray("guardian");
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "guard")!, block: 3);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"protect-neighbor","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-2",
+                    "attackScope":{"kind":"attacker","relation":"enemy"}},
+                  "mode":"activated","timing":["attack.beforeDeclare"],"conditions":{"type":"all","all":[
+                    {"type":"hasTargets","target":{"kind":"adjacent","relation":"self","anchor":"attack.targetCell"}},
+                    {"type":"not","not":{"type":"hasTargets","target":{"kind":"range","range":0,
+                      "anchor":"attack.targetCell","objectKind":"figure","relation":"ally","tags":["guardian"]}}}]},
+                  "operations":[
+                    {"type":"markOnce","key":"protect-neighbor","scope":"attack","per":"shared","limit":1},
+                    {"type":"strain","target":{"kind":"self"},"amount":1},
+                    {"type":"strain","target":{"kind":"attacker"},"amount":1}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        var left = await Deploy(opponent, "p2-unit-2", "p2", 4, 3, token);
+        var right = await Deploy(opponent, "p2-unit-2", "p2", 5, 2, token);
+        var corner = await Deploy(opponent, "p2-unit-2", "p2", 5, 3, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var selecting = await player.Apply(Attack(attacker.Id, target.Id), token);
+        var selected = Assert.Single(selecting.Action.Choice!.Options!, option =>
+            option.Label.Contains($"（{cellX}，{cellY}）", StringComparison.Ordinal));
+        var result = await player.Apply(Choose(selecting, selected.Id), token);
+        if (skipsBeforeActivation is { } skips)
+        {
+            Assert.Equal("p2", result.Action.WaitingFor);
+            var response = await opponent.View(view => view.Seq == result.Seq
+                && view.Action.Choice?.Kind == "effect", token);
+            for (var i = 0; i < skips; i++)
+            {
+                var skipped = await opponent.Apply(Choose(response, "@skip"), token);
+                Assert.Equal("effect", skipped.Action.Choice?.Kind);
+                Assert.NotEqual(response.Action.Choice!.Id, skipped.Action.Choice!.Id);
+                Assert.All(skipped.Figures, figure => Assert.Equal(0, figure.Damage));
+                response = skipped;
+            }
+            result = await opponent.Apply(Choose(response, "activate"), token);
+        }
+
+        Assert.Null(result.Action.Choice);
+        Assert.Single(result.Rolls);
+        int Damage(FigureView figure) => result.Figures.Single(item => item.Id == figure.Id).Damage;
+        var expectedDamage = skipsBeforeActivation.HasValue ? 1 : 0;
+        Assert.Equal(expectedDamage, Damage(attacker));
+        Assert.Equal(0, Damage(target));
+        Assert.Equal(expectedDamage, Damage(left) + Damage(right) + Damage(corner));
+    }
+
+    [Theory]
     [InlineData(3, 1, 0)]
     [InlineData(4, 2, 1)]
     public async Task SpatialTargetsUseCellSelectedForMultiCellAttackTarget(int cellX, int cellY, int expectedDamage)
