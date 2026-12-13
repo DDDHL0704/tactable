@@ -108,6 +108,11 @@ internal sealed partial class EffectValidation
                 $"{label}的 source.attackScope 只用于单位、状态或卡牌来源");
             ValidateTarget(attackScope, $"{label}的 source.attackScope");
         }
+        if (effect.Source.WeaponScope is not null)
+            Require(effect.Source is { Kind: "card", WeaponScope: "holderAttack", GroupAttachment: null, SecretAgenda: false }
+                && cards.TryGetValue(effect.Source.Ref, out var weaponCard) && weaponCard.Weapon is not null
+                && effect.Timing is { Length: > 0 } && effect.Timing.All(RuleTiming.IsAttackWindow),
+                $"{label}的 source.weaponScope 只用于武器牌的攻击时点，可填 holderAttack");
         if (effect.Source.TestScope is { } testScope)
         {
             Require(effect.Source.Kind is "unit" or "condition" or "card",
