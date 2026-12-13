@@ -110,6 +110,7 @@ internal sealed partial class EffectExecution
         ["rerollDie"] = effect => effect.RerollDice(),
         ["replaceDie"] = effect => effect.ReplaceAttackDie(),
         ["addSurge"] = effect => effect.AttackOutput(),
+        ["addSurgesFromCarriedWeapons"] = effect => effect.AddSurgesFromCarriedWeapons(),
         ["addSurgeFromFigure"] = effect => effect.AddSurgeFromFigure(),
         ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
@@ -394,6 +395,39 @@ internal sealed partial class EffectExecution
         if (change.ForActivation && Board.Activation?.FigureId == state.Window.FigureId)
             Board.ActionState = Board.ActionState with { IgnoreAttackFigureBlockers = true };
         state.Changed = true;
+    }
+
+    private void AddSurgesFromCarriedWeapons()
+    {
+        if (state.Trigger.Timing != RuleTiming.AttackBeforeSurges)
+            throw new OperationError("此效果需要攻击涌动窗口");
+
+        var values = state.Window.Values!;
+        var attackerId = EffectRuntime.Text(values.GetValueOrDefault("attack.attacker"));
+        var selectedWeaponId = EffectRuntime.Text(values.GetValueOrDefault("attack.weaponCardId"));
+        var attacker = attackerId is null ? null : Board.Figures.Find(figure => figure.Id == attackerId);
+        var group = attacker is null ? null : Board.Groups.Find(item => item.Id == attacker.GroupId);
+        var heroId = group?.HeroId ?? (attacker is null ? null
+            : Board.Story?.HeroIdsByGroup.GetValueOrDefault(attacker.GroupId));
+        if (attacker is null || heroId is null || !FigureDamage.IsHero(rules.Room, Board, attacker))
+            return;
+
+        var zone = Board.Zones.Find(item => item.Id == $"p2-hero-{heroId}" && !item.Disabled);
+        if (zone is null)
+            return;
+
+        var cardDefIds = Read<string[]>("cardDefIds") ?? [];
+        foreach (var card in zone.Cards.Where(card => card.Id != selectedWeaponId && card.FaceUp
+            && !card.Disabled && card.OwnedCardId is not null))
+        {
+            var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
+            if (definition is null || !cardDefIds.Contains(definition.Id, StringComparer.Ordinal)
+                || definition.Weapon?.Surges is not { } surges)
+                continue;
+
+            foreach (var surge in surges)
+                RecordOutput("addSurge", EffectRuntime.Fields(("ability", surge)));
+        }
     }
 
     private void AttackOutput()

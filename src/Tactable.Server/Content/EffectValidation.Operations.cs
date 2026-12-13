@@ -168,6 +168,12 @@ internal sealed partial class EffectValidation
                     var ability = ReadObject<SurgeDef>(args["ability"], args.Label + "的 ability");
                     Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的涌动能力无效");
                     break;
+                case "addSurgesFromCarriedWeapons":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
+                        $"{position}需要 attack.beforeSurges 时点");
+                    args.Check("cardDefIds", value => ArrayOf(value, item =>
+                        String(item) is { } id && cards.TryGetValue(id, out var card) && card.Weapon is not null));
+                    break;
                 case "addSurgeFromFigure":
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackPowerMarker),
                         $"{position}需要 attack.powerMarker 时点");
