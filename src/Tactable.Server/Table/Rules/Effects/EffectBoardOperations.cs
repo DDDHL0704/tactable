@@ -431,7 +431,9 @@ internal sealed partial class EffectExecution
         var result = story.OpenDeploymentWindow(ArgText("regionId"), Read<string[]>("unitDefIds"),
             Read<string[]>("excludeUnitDefIds"), Arg("maxGroups").ValueKind == JsonValueKind.Undefined
                 ? null : Number("maxGroups", minimum: 1),
-            Arg("allowInactiveRegion").ValueKind == JsonValueKind.True);
+            Arg("allowInactiveRegion").ValueKind == JsonValueKind.True,
+            Arg("allowReinforcement").ValueKind == JsonValueKind.True,
+            Arg("exhaustGroups").ValueKind == JsonValueKind.True);
         rules.Log(result.Type, result.Text, "p1");
         state.Changed = true;
     }

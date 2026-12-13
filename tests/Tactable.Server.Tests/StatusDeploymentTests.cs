@@ -172,6 +172,68 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task StoryWindowCanReinforceAndExhaustAffectedGroups()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 2;
+        package["units"]![0]!["reinforceCost"] = 2;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[4,1],[5,1]]}]
+            """);
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0],[0,1],[1,0]],"deployment":{"seat":"p1","active":true}},
+             {"id":"yard","name":"货场","cells":[[10,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"window","name":"临时支援","when":{"type":"manual"},"mode":"manual","hint":{"text":"开始支援"},
+              "actions":[{"type":"deploy.openWindow","regionId":"depot","allowReinforcement":true,
+                          "exhaustGroups":true,"maxGroups":2}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        await commander.Apply(new { type = "figure.defeat", figureId = guard.FigureIds[0] }, token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var reserve = Assert.Single(staging.Groups, group => group.Owner == "p1" && group.Id != guard.Id);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 10 }, token);
+        var reinforce = new { type = "status.reinforce", groupId = guard.Id };
+        Assert.False((await commander.Do(reinforce, token)).Ok);
+        var opened = await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+        Assert.Equal(guard.Id, Assert.Single(Assert.Single(opened.Action.Available,
+            option => option.Type == "status.reinforce").TargetIds!));
+        Assert.False((await commander.Do(new { type = "status.reinforce", groupId = guard.Id, regionId = "yard" }, token)).Ok);
+
+        var reinforced = await commander.Apply(reinforce, token);
+        Assert.Equal(8, Threat(reinforced));
+        Assert.True(Assert.Single(reinforced.Groups, group => group.Id == guard.Id).Activated);
+        var returned = Assert.Single(reinforced.Figures, figure => figure.Id == guard.FigureIds[0]);
+        Assert.False(returned.Defeated);
+        Assert.Equal(0, returned.X);
+        var undone = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(10, Threat(undone));
+        Assert.False(Assert.Single(undone.Groups, group => group.Id == guard.Id).Activated);
+        Assert.True(Assert.Single(undone.Figures, figure => figure.Id == guard.FigureIds[0]).Defeated);
+
+        await commander.Apply(reinforce, token);
+        var deployed = await commander.Apply(new { type = "status.deploy", groupId = reserve.Id }, token);
+        Assert.True(Assert.Single(deployed.Groups, group => group.Id == reserve.Id).Activated);
+        Assert.All(deployed.Figures.Where(figure => figure.GroupId == reserve.Id), figure => Assert.NotNull(figure.X));
+        Assert.False(Assert.Single(deployed.Action.Available, option => option.Type == "status.deploy").Enabled);
+        var closed = await commander.Apply(new { type = "status.deployDone" }, token);
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+        Assert.False((await commander.Do(reinforce, token)).Ok);
+    }
+
+    [Fact]
     public async Task AutomaticDeploymentRequiresAvailableRegionButExplicitCellsStillWork()
     {
         await using var app = new TactableApp();
