@@ -319,6 +319,39 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task EffectTestUsesFocusAppliedDuringThePreRollWindow()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var test = Effect("test-skill", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"test","attribute":"strength","target":{"kind":"self"},"difficulty":2}""");
+        var focus = Effect("focus-check", "unit", Unit, RuleTiming.TestBeforeRoll,
+            """{"type":"applyCondition","conditionId":"focus","target":{"kind":"self"}}""");
+        var die = new DieDef("training", "检定骰", "#555555", "attack", [new(0, 1, 0, 0, 0, 0, null)]);
+        var room = TestRoom(package with
+        {
+            Effects = [test, focus],
+            Conditions = [new("focus", "专注", "")],
+            Dice = [die, die with { Id = "green" }],
+            Units = package.Units.Select(unit => unit.Id == Unit
+                ? unit with { Attributes = new() { ["strength"] = [die.Id] }, FixedAttributeSuccesses = null }
+                : unit).ToArray()
+        });
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("training"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, actor.Id, new(FigureId: actor.Id));
+
+        rules.Drain();
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal(new[] { die.Id, "green" }, roll.Dice.Select(item => item.DieId));
+        Assert.True(roll.Test!.Passed);
+        Assert.Empty(Assert.Single(room.Board.Figures).Conditions);
+    }
+
+    [Fact]
     public async Task EffectTestResumesSelectedRerollAndUsesModifiedResultAfterRestart()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));

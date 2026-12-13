@@ -46,7 +46,8 @@ internal sealed partial class BoardActions
         string RollId, string Seed, int Cost, int PriorRetained, ActivationView? Action = null, int RerollsUsed = 0);
     private sealed record InteractionTestTrigger(string? Seat, string FigureId, string AttackId,
         InteractionSelection Selection, InteractionCandidate Candidate, int PriorRetained,
-        int? AutomaticSuccesses, string? Seed, int RerollCost, ActivationView? Action = null);
+        int? AutomaticSuccesses, string? Seed, int RerollCost, ActivationView? Action = null,
+        bool ApplyConditions = false);
 
     private RuleBatchContext InteractionBatch => rules ?? throw new OperationError("当前操作没有规则批次");
 
@@ -901,17 +902,13 @@ internal sealed partial class BoardActions
         var attributes = check.CombinedAttributes ?? [check.Attribute];
         var hasDice = attributes.All(attribute => face.Attributes?.ContainsKey(attribute) == true);
         var automatic = hasDice ? null : face.FixedAttributeSuccesses;
-        ConditionRollSnapshot? conditions = null;
         RollDie[] dice = [];
         string? seedText = null;
         if (automatic is null)
         {
             if (!hasDice)
                 throw new OperationError("当前单位面没有该属性的检定骰池");
-            conditions = FigureConditionHooks.CaptureRoll(context, figure.Id, ConditionRollRole.Test);
-            // 合并骰池只掷一次，检定条件的加骰也只应用一次。
-            string[] pool = [.. attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)),
-                .. conditions.Modifier.AddedDice];
+            var pool = attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)).ToArray();
             CheckDiceCount(pool.Length);
             var seed = RandomNumberGenerator.GetBytes(32);
             seedText = Convert.ToHexStringLower(seed);
@@ -944,16 +941,15 @@ internal sealed partial class BoardActions
                 SuccessModifier = candidate.PaidSuccesses, Operation = selected.Operation
             }
         }, context);
-        if (conditions is not null)
-            FigureConditionHooks.ResolveRoll(context, figure.Id, conditions);
 
         var trigger = new InteractionTestTrigger(seat, figure.Id, id, selected, candidate, priorRetained, automatic,
-            seedText, canReroll ? rerollCost : 0, action);
+            seedText, canReroll ? rerollCost : 0, action, ApplyConditions: true);
         var queued = context.Enqueue(RuleTiming.TestBeforeRoll, id, JsonSerializer.SerializeToElement(trigger, Database.Json));
         if (!queued)
         {
             // 旧的无规则批次只提供基础互动，直接完成检定。
-            ApplyInteractionTestResult(context, trigger, id);
+            var seed = ApplyTestDicePool(context, id, seedText, id, applyConditions: true);
+            ApplyInteractionTestResult(context, trigger with { Seed = seed }, id);
             return null;
         }
         // 普通互动从操作入口直接发起时没有外层规则循环，立即跑完检定流水线。
@@ -998,7 +994,7 @@ internal sealed partial class BoardActions
         var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
             ?? throw new OperationError("检定窗口数据无效");
         var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
-        var seed = actions.ApplyTestDicePool(context, state.AttackId, state.Seed, trigger.Key);
+        var seed = actions.ApplyTestDicePool(context, state.AttackId, state.Seed, trigger.Key, state.ApplyConditions);
         state = state with { Seed = seed };
         context.Enqueue(RuleTiming.TestRoll, trigger.Key, JsonSerializer.SerializeToElement(state, Database.Json));
     }
@@ -1043,18 +1039,31 @@ internal sealed partial class BoardActions
         board.Rolls[index] = roll with { Dice = dice };
     }
 
-    internal string? ApplyTestDicePool(RuleBatchContext context, string rollId, string? seedText, string triggerKey)
+    internal string? ApplyTestDicePool(RuleBatchContext context, string rollId, string? seedText, string triggerKey,
+        bool applyConditions)
     {
         var outputs = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "addDie").ToArray();
         context.EffectOutputs.RemoveAll(outputs.Contains);
         var index = board.Rolls.FindIndex(roll => roll.Id == rollId);
-        if (outputs.Length == 0 || index < 0)
+        if (index < 0)
+            return seedText;
+        var roll = board.Rolls[index];
+        // 旧的待选已用过状态。新的检定在响应结束后才把状态纳入骰池。
+        var conditions = applyConditions && roll.Test?.AutomaticSuccesses is null && roll.AttackerFigureId is { } figureId
+            ? FigureConditionHooks.CaptureRoll(context, figureId, ConditionRollRole.Test) : null;
+        var conditionDice = conditions?.Modifier.AddedDice ?? [];
+        if (conditions is not null)
+            FigureConditionHooks.ResolveRoll(context, roll.AttackerFigureId!, conditions, roll.TargetAudience);
+        if (conditionDice.Length == 0 && outputs.Length == 0)
             return seedText;
         var seed = seedText is null ? RandomNumberGenerator.GetBytes(32) : Convert.FromHexString(seedText);
         seedText ??= Convert.ToHexStringLower(seed);
-        var roll = board.Rolls[index];
         var dice = roll.Dice.ToList();
         var draw = dice.Count + dice.Count(die => die.Rerolled);
+        if (conditionDice.Length > 0)
+            CheckDiceCount(checked(dice.Count + conditionDice.Length));
+        foreach (var die in conditionDice)
+            dice.Add(CastAttackDie(die, "test", seed, draw++));
         foreach (var output in outputs)
         {
             var args = output.Arguments;
