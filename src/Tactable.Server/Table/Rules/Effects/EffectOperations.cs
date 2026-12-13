@@ -47,6 +47,7 @@ internal sealed partial class EffectExecution
         ["ignoreMovementCost"] = effect => effect.IgnoreMovementCost(),
         ["grantMobile"] = effect => effect.GrantMobile(),
         ["move"] = effect => effect.Move(),
+        ["interact"] = effect => effect.Interact(),
         ["pushToken"] = effect => effect.PushToken(),
         ["place"] = effect => effect.Place(),
         ["pushOutsideRegion"] = effect => effect.PushOutsideRegion(),
