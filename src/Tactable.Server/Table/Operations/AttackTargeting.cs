@@ -125,9 +125,12 @@ internal sealed partial class BoardActions
 
         var actions = ResumeAttack(rules);
         var attacker = rules.Board.Figures.Single(figure => figure.Id == state.AttackerId);
-        var currentReach = actions.CurrentAttackDefinition(attacker).Reach ?? 1;
-        return (optionsJson.Deserialize<AttackModifierOption[]>(Database.Json) ?? [])
-            .Where(option => Math.Max(currentReach, option.Reach ?? currentReach) >= position.Distance).ToArray();
+        var attack = actions.CurrentAttackDefinition(attacker);
+        var options = optionsJson.Deserialize<AttackModifierOption[]>(Database.Json) ?? [];
+        return attack.Type == "ranged"
+            ? options
+            : options.Where(option => Math.Max(attack.Reach ?? 1, option.Reach ?? attack.Reach ?? 1)
+                >= position.Distance).ToArray();
     }
 
     private static bool SameAttackCell(AttackPosition option, AttackPosition selected) =>

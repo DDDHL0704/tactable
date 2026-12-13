@@ -50,7 +50,7 @@ internal static partial class EffectRuntime
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, weaponType, candidate, weapon,
             RuleTiming.AttackTargeting);
         var reaches = Discover(rules, trigger, offerActivated: true)
-            .Where(source => source.Definition.Operations is [{ Type: "modifyAttack", Arguments: not null }]
+            .Where(source => source.Definition.Operations is [{ Type: "modifyAttack", Arguments: not null }, ..]
                 && !LimitReached(board, source)
                 && new EffectExecution(rules, new(source, trigger, window)).CanPayPreviewCosts()
                 && new EffectExecution(rules, new(source, trigger, window)).Matches(source.Definition.Conditions))
