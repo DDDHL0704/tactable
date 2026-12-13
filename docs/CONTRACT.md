@@ -963,6 +963,7 @@ type StoryRoute = {
 - `roundCardCount` 与 `tracker.adjust.cardCount` 使用同一套牌区和定义筛选。开房载入携带的战役牌后，服务器将得出的牌数乘以 `multiplier`，加到 `round` 上。省略 `round` 时从 1 起算。开局动作和首轮事件使用计算后的轮次。结果须小于 2147483647，否则开房失败。
 - `stats` 支持 `health`（覆盖基础生命）、`healthBonus` 和 `speedBonus`（增减量）。每项可写整数或 `{trackerId, multiplier}`。只影响这个部署组的实例。计数变化立即刷新棋子生命和击败阈值，累计伤害保留。移动行动发点时按当前速度计算。
 - `stats.interactionDamageOnly: true` 只允许棋子承受 `check.damagePerSuccess` 的伤害。攻击、效果、剧本伤害调整和溢出疲劳造成的伤害均为 0。`stats.noDamageRecovery: true` 保留已受伤害，仍可正常恢复疲劳。两项分别按部署组实例生效。玩家用于裁定的 `figure.adjust` 和手动击败入口仍可修正桌面。
+- `stats.blockBonus` 可填整数，默认 0。该组的棋子在自动攻击中防御时，将此修正与防御骰及携带标记的格挡修正相加。
 - `noReinforce: true` 禁止该剧本部署组增援。`noRedeploy: true` 禁止该组全灭后重新部署。两项可以独立配置。同定义的其他组各自按配置判断。省略时沿用普通部署规则。
 - `script.carrierStats` 以任务标记物的 `ref` 为键，每项可填整数 `speedBonus`、`blockBonus`。修正只在棋子持有该标记物时生效。多个标记物的修正相加，格挡修正计入自动攻击的防御掷骰。
 - 初始布置在第一个房间快照提交前完成。正文指定选兵、随机藏标记、付费部署、特殊初始位置时，可在 `instructions` 给指挥官方操作提示。若全组放不下，留下待处理说明及所在区域，由指挥官方摆放。已有场景的地图、门和标记物仍可作为默认布置。

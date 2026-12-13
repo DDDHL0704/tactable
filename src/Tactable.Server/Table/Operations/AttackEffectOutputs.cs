@@ -40,7 +40,7 @@ internal sealed partial class BoardActions
         var baseDice = attack.DiceChoice is null ? attack.Dice : CurrentAttack.ChosenDice;
         var (fixedBlock, baseDefenseDice) = defender is null
             ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
-            : (MissionValues.CarrierBlock(board, defender.Id), AttackFace(defender).Defense);
+            : (MissionValues.DefenseBlockBonus(board, defender), AttackFace(defender).Defense);
         return ([.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice],
             [.. baseDefenseDice, .. CurrentAttack.DefenseDice], fixedBlock, offense);
     }
