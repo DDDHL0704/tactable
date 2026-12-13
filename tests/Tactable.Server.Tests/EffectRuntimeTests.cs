@@ -4985,6 +4985,103 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task RemovingOneConditionCategoryKeepsOtherConditionsAndTheirExpiry()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var clear = Effect("clean-up", "unit", Unit, RuleTiming.ActivationStart,
+            """
+            {"type":"removeAllConditions","category":"harmful","target":{"kind":"self"}}
+            """);
+        var room = TestRoom(demo with
+        {
+            Effects = [clear],
+            Conditions =
+            [
+                .. demo.Conditions,
+                new("jammed", "卡滞", "#885566") { Category = "harmful" },
+                new("steady", "稳固", "#558866") { Category = "beneficial" }
+            ]
+        });
+        PackageValidation.Validate(room.Package);
+        var actor = NoticeFigure("actor", "group", "p1", Unit, 1, 1) with
+        {
+            Conditions = ["jammed", "steady", "stalled"]
+        };
+        room.Board.Figures.Add(actor);
+        var applied = FigureDamage.Conditions(room.Board, actor);
+        room.Board.Effects.TimedConditions.Add(new(actor.Id, applied[0].InstanceId, "round", "1"));
+        room.Board.Effects.TimedConditions.Add(new(actor.Id, applied[1].InstanceId, "round", "1"));
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("conditions"));
+
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, actor.Id, new(FigureId: actor.Id));
+        rules.Drain();
+
+        var current = FigureDamage.RequireFigure(room.Board, actor.Id);
+        Assert.Equal(applied[1..], FigureDamage.Conditions(room.Board, current));
+        Assert.Equal(applied[1].InstanceId, Assert.Single(room.Board.Effects.TimedConditions).InstanceId);
+    }
+
+    [Fact]
+    public async Task ConditionCategoryImmunityFollowsCurrentFaceForEffectsAndAdjustments()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ward = Effect("ward", "unit", Unit, RuleTiming.ConditionApplyCheck,
+            """{"type":"blockCondition","category":"harmful"}""") with
+        {
+            Mode = "passive",
+            Source = new("unit", Unit) { Face = "healthy" }
+        };
+        var room = await Create(http, token,
+        [
+            ward,
+            Effect("start-drill", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"applyCondition","conditionId":"jammed","target":{"kind":"self"}}""",
+                """{"type":"applyCondition","conditionId":"steady","target":{"kind":"self"}}""")
+        ], package => package with
+        {
+            Conditions =
+            [
+                .. package.Conditions,
+                new("jammed", "卡滞", "#885566") { Category = "harmful" },
+                new("unbalanced", "失衡", "#886655") { Category = "harmful" },
+                new("steady", "稳固", "#558866") { Category = "beneficial" }
+            ]
+        });
+
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var figureId = group.FigureIds[0];
+        var activated = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.Equal(["steady"], activated.Figures.Single(figure => figure.Id == figureId).Conditions);
+
+        var manual = await player.Apply(new
+        {
+            type = "figure.adjust", figureId, conditionsAdd = new[] { "unbalanced", "stalled" }
+        }, token);
+        Assert.Equal(["steady", "stalled"], manual.Figures.Single(figure => figure.Id == figureId).Conditions);
+
+        await player.Apply(new { type = "figure.adjust", figureId, flags = new { wounded = true } }, token);
+        var wounded = await player.Apply(new
+        {
+            type = "figure.adjust", figureId, conditionsAdd = new[] { "unbalanced" }
+        }, token);
+        Assert.Contains("unbalanced", wounded.Figures.Single(figure => figure.Id == figureId).Conditions);
+        await player.Apply(new { type = "undo" }, token);
+        await player.Apply(new { type = "undo" }, token);
+        var healthy = await player.Apply(new
+        {
+            type = "figure.adjust", figureId, conditionsAdd = new[] { "unbalanced" }
+        }, token);
+        Assert.DoesNotContain("unbalanced", healthy.Figures.Single(figure => figure.Id == figureId).Conditions);
+    }
+
+    [Fact]
     public async Task MarkerCanStillBeUsedAsTheNameOfATrackerCost()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

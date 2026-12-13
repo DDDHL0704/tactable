@@ -2500,6 +2500,48 @@ public sealed class AttackPipelineTests
         Assert.Equal(splash, settled.Figures.Single(figure => figure.Id == adjacent.Id).Damage);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttackConditionChecksDefendersCurrentFace(bool wounded)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 8, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] =
+                JsonNode.Parse("""[{"cost":1,"condition":"stun"}]""");
+            var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["health"] = 10;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            package["conditions"]!.AsArray().Single(condition => (string?)condition!["id"] == "stun")!["category"] = "harmful";
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"defender-ward","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p2-unit-1","face":"healthy"},"mode":"passive",
+                  "timing":["condition.applyCheck"],"operations":[{"type":"blockCondition","category":"harmful"}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        if (wounded)
+            await defender.Apply(new { type = "figure.adjust", figureId = target.Id, flags = new { wounded = true } }, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var window = await attacker.Apply(Attack(source.Id, target.Id), token);
+        Assert.Equal("surge", window.Action.Choice?.Kind);
+        var settled = await attacker.Apply(Choose(window, "0"), token);
+
+        Assert.Null(settled.Action.Choice);
+        Assert.Equal(1, Assert.Single(settled.Rolls).DamageSuffered);
+        Assert.Equal(wounded, settled.Figures.Single(figure => figure.Id == target.Id).Conditions.Contains("stun"));
+    }
+
     private static object Attack(string attacker, string defender) =>
         new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender } };
 

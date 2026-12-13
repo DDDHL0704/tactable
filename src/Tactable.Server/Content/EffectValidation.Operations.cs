@@ -105,6 +105,12 @@ internal sealed partial class EffectValidation
                     break;
                 case "removeAllConditions":
                     args.Target("target", scope.Target);
+                    args.String("category", optional: true);
+                    break;
+                case "blockCondition":
+                    Require(OnlyAt(scope.Timing, RuleTiming.ConditionApplyCheck),
+                        $"{position}需要 condition.applyCheck 时点");
+                    args.String("category");
                     break;
                 case "defeat":
                     args.Target("target", scope.Target);

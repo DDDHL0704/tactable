@@ -151,6 +151,7 @@
 
 - 内容包本身和 `dice[]`、`conditions[]`、`units[]`、`cards[]`、`tokens[]`、`maps[]`、`scenarios[]` 可带 `nameZh`。前端有 `nameZh` 时优先显示中文名，悬停提示原名。服务器从定义生成标签和日志时也优先用去掉首尾空白的中文名，中文名为空时用原名。
 - `GET /api/packages/{id}` 的每个 `scenarios[]` 项都返回 `hasScript: boolean`，表示场景是否关联剧本定义；剧本正文仍不随该接口返回。
+- 状态定义可填 `category?: string`，例如 `harmful` 或 `beneficial`。类别按编号原值匹配。省略时视为无类别。
 - `conditions[]`、`units[]`、`units[].surges[]` 和 `cards[]` 可带 `textZh`，分别填写状态说明、单位能力说明、涌动效果说明和整张卡的中文文字。前端在放大预览里显示 `textZh`。
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
@@ -203,7 +204,7 @@ type EffectDef = {
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
     "move.action" | "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
     "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
-    "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applied" | "condition.discarded" | "figure.markerDiscarded")[];
+    "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.markerDiscarded")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
@@ -261,6 +262,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `attack.beforeDeclare` 在确认攻击声明前。`attack.beforePowerMarker` 在每个参战棋子的强化选择前触发。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。两个窗口均提供 `attack.powerMarker.figure`（使用标记的参战棋子）和 `attack.powerMarker.role`（`attacker` 或 `defender`）。花费后可读 `attack.powerMarker.source`（扣除标记的棋子）、`attack.powerMarker.id`（实际扣除的标记）、`attack.powerMarker.field`（本次加值的字段）和 `attack.powerMarker.count`。累计值按扣除的标记编号计，用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。该时点可用 `addSurgeFromFigure`，按指定范围让玩家选择另一枚友方棋子及其当前面的涌动能力，加入本次攻击的涌动待选。`attack.dicePool` 在掷攻击和防御骰前。`attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
 - `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
+- `condition.applyCheck` 在添加新状态前只读检查。单位来源填 `mode: "passive"`，时点只填此项，操作只填一个 `blockCondition`。规则作用于来源棋子，可用 `source.face` 限定当前面。条件中可读取 `condition.figure`、`condition.id` 和 `condition.category`。
 - `interact.check` 在投影候选和校验互动发起者时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockInteraction`。省略操作的 `target` 时只限制来源棋子。可用 `{kind: "context", selector: "interact.figure", objectKind: "figure", relation: "enemy", range: 3}` 限制三格内的敌方发起者。也可用 `conditions` 检查 `interact.figureCost`。单棋子组用部署费用，多棋子组用增援费用，同伴为 0，缺费用时该引用为空。判定不支付费用或写入状态。规则覆盖旧补给、任务标记拾取及指定棋子的开门入口。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
@@ -336,7 +338,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `restoreHeroFace` | `target` 可选取在场、未退出、身上没有伤害的负伤英雄。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，让英雄在翻面后承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项。只有一项时直接弃置，没有状态时跳过 |
-| `removeAllConditions` | `target`。移除目标棋子身上的全部状态 |
+| `removeAllConditions` | `target`、`category?`（类别编号）。移除该类别的全部状态及其有效期记录。省略类别时移除全部状态 |
+| `blockCondition` | `category`（类别编号）。在 `condition.applyCheck` 中阻止来源棋子获得该类别的状态 |
 | `setConditionImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除状态免疫 |
 | `setDamageImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除伤害免疫，免疫期间伤害不增加，疲劳超出耐力也不会转为伤害 |
 | `defeat` | `target` |
@@ -851,6 +854,7 @@ type Roll = {
 
 基础状态通过内容包的状态编号或中文名识别。兼容编号为 `stun/stunned`、`bleed/bleeding`、`weaken/weakened`、`focus/focused`、`hidden`。其他状态仍可作为手动标记。
 
+- 单位用 `blockCondition` 阻止获得指定类别的状态。攻击、效果、剧本和手动修正都会检查。已有状态保留，仍可弃置。
 - 剧本用 `setConditionImmunity` 保护一个棋子实例。开启后，攻击、效果和手动修正添加的新状态都会被略过。已有状态仍可按原规则弃置，解除免疫后可再次获得状态。任务结束即清除该配置。
 
 - 眩晕时不能攻击或主动离格。用 `figure.conditionDiscard` 弃置。被推拉不受此限制。
