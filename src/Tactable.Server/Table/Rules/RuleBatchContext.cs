@@ -138,6 +138,8 @@ internal sealed class RuleBatchContext
         return true;
     }
 
+    internal bool HasHooks(RuleTrigger trigger) => hooks.Effects(this, trigger).Any();
+
     internal void EnqueueNext(string timing, string triggerKey, JsonElement data, string continuation)
     {
         var trigger = new RuleTrigger(timing, triggerKey, data.Clone(), Seat);
@@ -160,6 +162,9 @@ internal sealed class RuleBatchContext
         }
         return next;
     }
+
+    internal void EnqueueContinuationNext(string handler, JsonElement? data) =>
+        batch.Queue.Insert(0, new(handler, new(handler, handler, data, Seat), Continuation: true));
 
     internal void EnqueueContinuation(string handler, JsonElement data) =>
         batch.Queue.Add(new(handler, new(handler, handler, data, Seat), Continuation: true));

@@ -497,6 +497,59 @@ public sealed class StoryEngineTests
         }, token);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task StoryReadsActualThreatAfterAnIncrease(bool blocked, bool expectsChoice)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"supply-delay","schemaVersion":1,"source":{"kind":"card","ref":"p2-card-01"},
+              "mode":"activated","timing":["resource.beforeIncrease"],
+              "conditions":{"type":"compare","ref":"resource.source","operator":"eq","value":"mission"},
+              "operations":[{"type":"reduceResourceIncrease","amount":2}]}]
+            """);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["events"] = JsonNode.Parse("""
+            [{"id":"delivery","name":"补给到站","when":{"type":"round","timing":"statusStart","rounds":[1]},
+              "actions":[{"type":"tracker.adjust","id":"threat","delta":2},
+                         {"type":"tracker.set","id":"threat-level","value":{"trackerId":"threat","multiplier":1}}]}]
+            """);
+        if (blocked)
+            script["events"]![0]!["actions"]!.AsArray().Insert(0,
+                JsonNode.Parse("""{"type":"tracker.blockIncrease","id":"threat","active":true}"""));
+        script["results"] = JsonNode.Parse("""
+            [{"id":"alarm","winner":"p1","story":{"text":"警报响起"},
+              "when":{"type":"tracker","id":"threat","op":"gte","value":2}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await hero.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-01" }, token);
+        await hero.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 1 }, token);
+        var pending = await hero.Apply(new { type = "round.end" }, token);
+        Assert.Equal(expectsChoice, pending.Action.Choice is not null);
+        Assert.Null(pending.Story!.Result);
+        var finished = pending;
+        if (expectsChoice)
+        {
+            Assert.Equal(1, pending.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+            finished = await hero.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice!.Id,
+                optionId = "activate", seq = pending.Seq, requestId = Guid.NewGuid() }, token);
+        }
+        Assert.Null(finished.Action.Choice);
+        Assert.Null(finished.Story!.Result);
+        Assert.Equal(0, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Equal(0, finished.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
+    }
+
     [Fact]
     public async Task FailedStoryActionRollsBackUserChangeAndDoesNotAdvanceSeq()
     {

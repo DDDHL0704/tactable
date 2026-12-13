@@ -358,6 +358,11 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         }
 
         var value = verb == "设置" ? input.Int("value") : (long)tracker.Value + input.Int("delta");
+        if (verb == "调整" && ResourceIncrease.CanRespond(rules, tracker, value - tracker.Value, "adjust"))
+        {
+            ResourceIncrease.Begin(rules!, tracker, value - tracker.Value, "adjust");
+            return $"{verb}计数器 {tracker.Name}";
+        }
         var updated = ModePreset.SetTracker(room, board, index, value);
         return $"{verb}计数器 {tracker.Name}，{tracker.Value} → {updated.Value}";
     }

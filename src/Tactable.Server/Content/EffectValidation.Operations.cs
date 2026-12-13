@@ -461,6 +461,11 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
                         $"{position}的标记加值需要 defense.resolve 或 attack.resolve 时点");
                     break;
+                case ResourceIncrease.Reduction:
+                    args.Value("amount", 1);
+                    Require(OnlyAt(scope.Timing, RuleTiming.ResourceBeforeIncrease),
+                        $"{position}只用于 resource.beforeIncrease");
+                    break;
                 case "resource":
                     args.String("resourceId");
                     args.Value("delta", int.MinValue);

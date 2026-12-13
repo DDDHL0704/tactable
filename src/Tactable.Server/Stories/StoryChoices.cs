@@ -93,10 +93,10 @@ internal sealed partial class StoryEngine
     {
         opened.UnionWith(continuation.Opened);
         foreach (var (id, count) in continuation.FirstOpenCounts)
-            firstOpenCounts.Add(id, count);
+            firstOpenCounts.TryAdd(id, count);
         foreach (var (id, seat) in continuation.Flipped)
-            flipped.Add(id, seat);
-        previousFigures = continuation.PreviousFigures;
+            flipped.TryAdd(id, seat);
+        previousFigures ??= continuation.PreviousFigures;
         interacted = continuation.Interacted;
         interactionSeat = continuation.InteractionSeat;
         interactingFigureId = continuation.InteractingFigureId;
