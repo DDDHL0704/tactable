@@ -524,6 +524,57 @@ public sealed class StoryDeploymentTests
         Assert.All(deployedFigures, figure => Assert.NotNull(figure.X));
     }
 
+    [Fact]
+    public async Task RoundEndCanAddAndFreeDeployAnOpenGroup()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["statusPlacementAnywhere"] = true;
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["cost"] = 0;
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["figures"] = 1;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"round-end-reinforcement","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script","visibility":"owner","timing":["round.end"],"operations":[
+                {"type":"addOpenDeploymentGroup","prompt":"选择轮末支援组","unitDefIds":["p1-unit-2","p1-unit-3"]},
+                {"type":"deployOpenGroupFree","prompt":"选择免费部署组","unitDefIds":["p1-unit-2"]}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "round.end" }, token);
+        var waiting = await officer.Apply(new { type = "round.statusDone" }, token);
+        var groupChoice = waiting.Action.Choice!;
+        Assert.Equal("选择轮末支援组", groupChoice.Prompt);
+        var added = await officer.Apply(new
+        {
+            type = "choice.resolve", choiceId = groupChoice.Id, optionId = "p1-unit-2",
+            seq = waiting.Seq, requestId = "round-end-add-open"
+        }, token);
+        var group = Assert.Single(added.Groups, item => item.Owner == "p1" && item.UnitDefId == "p1-unit-2");
+        Assert.Equal("选择部署格（巡线员 1，第 1/1 枚）", added.Action.Choice!.Prompt);
+        var deploying = await officer.Apply(new
+        {
+            type = "choice.resolve", choiceId = added.Action.Choice.Id, optionId = added.Action.Choice.Options![0].Id,
+            seq = added.Seq, requestId = "round-end-free-open"
+        }, token);
+        while (deploying.Action.Choice is { } placement)
+            deploying = await officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = placement.Id, optionId = placement.Options![0].Id,
+                seq = deploying.Seq, requestId = $"round-end-place-{placement.Id}"
+            }, token);
+
+        Assert.NotNull(deploying.Figures.Single(figure => figure.GroupId == group.Id).X);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
