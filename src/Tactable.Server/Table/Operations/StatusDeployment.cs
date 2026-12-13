@@ -114,8 +114,14 @@ internal sealed partial class BoardActions
                 throw new OperationError("此任务的状态阶段部署请选择空格");
             return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, delta), requested);
         }
+        var strictArea = window?.StrictRegion == true ? DeploymentOrigins(requiredRegion) : null;
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            PlaceStatusFigures(placing, DeploymentCells(requiredRegion ?? regionId).Select(item => item.Cell), automatic: true);
+        {
+            var candidates = strictArea is not null
+                ? strictArea.OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+                : DeploymentCells(requiredRegion ?? regionId).Select(item => item.Cell);
+            PlaceStatusFigures(placing, candidates, automatic: true, strictArea: strictArea);
+        }
         else
         {
             if (regionId is not null)
@@ -124,8 +130,9 @@ internal sealed partial class BoardActions
                 : OperationInput.Elements(requested, "cells").Select(ReadCell).ToArray();
             if (cells.Length != placing.Length)
                 throw new OperationError("请给每枚部署棋子指定一个格子");
-            var regionCells = requiredRegion is null ? null : DeploymentCells(requiredRegion).ToArray();
-            PlaceStatusFigures(placing, cells, automatic: false, regionCells);
+            var regionCells = requiredRegion is null || strictArea is not null
+                ? null : DeploymentCells(requiredRegion).ToArray();
+            PlaceStatusFigures(placing, cells, automatic: false, regionCells, strictArea);
         }
 
         return PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, delta,
@@ -157,7 +164,11 @@ internal sealed partial class BoardActions
             : $"{(reinforce ? "增援" : "部署")} {group.Label} ×{count}，使用 {cost} 点涌动支付费用。";
     }
 
-    private IEnumerable<(Cell Cell, int Distance)> DeploymentCells(string? regionId)
+    // 普通部署从启用区向外数格，棋子占位只影响落点。
+    private IEnumerable<(Cell Cell, int Distance)> DeploymentCells(string? regionId) =>
+        TableGeometry.For(board, room.Package).CellsByDistance(DeploymentOrigins(regionId));
+
+    private HashSet<Cell> DeploymentOrigins(string? regionId)
     {
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
         var story = board.Story;
@@ -177,9 +188,7 @@ internal sealed partial class BoardActions
         if (origins.Count == 0)
             throw new OperationError("没有可用部署区，请指定落点");
 
-        // 按数格规则从启用区向外找可落脚的位置。棋子占位只影响落点。
-        var geometry = TableGeometry.For(board, room.Package);
-        return geometry.CellsByDistance(origins);
+        return origins;
     }
 
     private static Cell ReadCell(JsonElement value)
@@ -189,11 +198,14 @@ internal sealed partial class BoardActions
     }
 
     private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, bool automatic,
-        (Cell Cell, int Distance)[]? regionCells = null)
+        (Cell Cell, int Distance)[]? regionCells = null, HashSet<Cell>? strictArea = null)
     {
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
             .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
         var deploymentArea = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), placing[0].UnitDefId);
+        if (deploymentArea is not null && strictArea is not null)
+            deploymentArea.IntersectWith(strictArea);
+        deploymentArea ??= strictArea;
         using var candidates = cells.GetEnumerator();
         foreach (var figure in placing)
         {
@@ -211,7 +223,8 @@ internal sealed partial class BoardActions
             }
 
             if (selected is not { } target)
-                throw new OperationError("部署区附近放不下全部棋子，请指定落点");
+                throw new OperationError(strictArea is not null
+                    ? "指定部署区放不下全部棋子" : "部署区附近放不下全部棋子，请指定落点");
             if (regionCells is not null)
             {
                 // 手选可在同距离的合法格之间挑选。已放下的同组棋子也占位。
