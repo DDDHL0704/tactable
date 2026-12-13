@@ -669,6 +669,45 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ActivatedDrawRequiresCardsInTheSourcesDeck()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("draw-orders", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"draw","deck":"source.deck","count":1,"visibility":"owner"}""") with
+        {
+            Mode = "activated",
+            Cost = new("action", 1),
+            Conditions = new("compare")
+            {
+                Ref = "source.drawableCards",
+                Operator = "gt",
+                Value = JsonSerializer.SerializeToElement(0)
+            }
+        };
+        var room = await Create(http, token, [effect]);
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "巡逻队", "p1", token);
+        await opponent.Join(room, "守备队", "p2", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        await opponent.Apply(new { type = "card.add", zoneId = "p2-deck", defId = "p2-card-01" }, token);
+        var started = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        Assert.DoesNotContain(started.Action.Available, option => option.Type == "effect.activate");
+        Assert.Equal(2, started.Action.ActionsLeft);
+
+        var ready = await player.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-01" }, token);
+        var action = Assert.Single(ready.Action.Available, option => option.Type == "effect.activate");
+        var drawn = await player.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+        Assert.Equal("p1-card-01", Assert.Single(drawn.Zones.Single(zone => zone.Id == "p1-hand").Cards).DefId);
+        Assert.Equal(1, drawn.Zones.Single(zone => zone.Id == "p2-deck").Count);
+        Assert.Equal(1, drawn.Action.ActionsLeft);
+        Assert.DoesNotContain(drawn.Action.Available, option => option.Type == "effect.activate");
+    }
+
+    [Fact]
     public async Task DropAttackableMarkersInDistinctSpacesAndUndoTogether()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
