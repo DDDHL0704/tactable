@@ -246,17 +246,20 @@ internal sealed partial class EffectValidation
                         destination.TryGetProperty("kind", out _))
                     {
                         args.Target("destination");
-                        args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                            optional: true);
+                        foreach (var option in new[] { "optional", "allowStay", "requireCandidate" })
+                            args.Check(option, value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                                optional: true);
                         Require(ReadObject<TargetSpec>(destination, args.Label + "的 destination").ObjectKind == "space",
                             args.Label + "的 destination 必须筛选格子");
                     }
                     else
                     {
-                        Require(!args.Has("optional"), args.Label + "的 optional 需要使用格子筛选");
+                        foreach (var option in new[] { "optional", "allowStay", "requireCandidate" })
+                            Require(!args.Has(option), args.Label + "的 " + option + " 需要使用格子筛选");
                         args.Check("destination", value => Text(String(value)) || Cell(value)
                             || ArrayOf(value, Cell, 256) && value.GetArrayLength() > 0);
                     }
+                    args.String("storeAs", optional: true);
                     args.Value("points", 0, optional: true);
                     args.Check("mode", value => String(value) is "voluntary" or "voluntarySpaces" or "push", optional: true);
                     args.Check("resolveMovementHooks", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
