@@ -224,6 +224,8 @@ internal sealed partial class EffectValidation
         Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero")
             && target.NearToken is { DefIds: { } ids, Range: >= 0 } && ValidStrings(ids),
             $"{label}的 nearToken 需要 figure 或 hero 目标、非空且不重复的 defIds 和非负 range");
+        Require(target.BaseSize is null || target.ObjectKind is "figure" or "hero"
+            && target.BaseSize is { W: > 0, H: > 0 }, $"{label}的 baseSize 需要 figure 或 hero 目标及正整数宽高");
         Require(target.Selector is null || Text(target.Selector), $"{label}的 selector 不能为空");
         Require(target.Kind != "range" || target.Range.HasValue, $"{label}缺少 range");
         Require(target.Kind != "tag" || target.Tags is not null || target.TagsAny is not null,
