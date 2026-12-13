@@ -60,6 +60,13 @@ internal static class MissionInteractions
     public static bool IsOnBoard(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
         && figure.X is not null && figure.Y is not null;
 
+    public static bool ActorOccupiesRegion(RoomState room, BoardState board, FigureView actor, string regionId)
+    {
+        var region = StoryDeploymentCells.CurrentStage(room, board)?.Regions?.SingleOrDefault(item => item.Id == regionId);
+        return region is not null && BoardActions.OccupiedCells(board, actor).Any(cell =>
+            region.Cells.Any(position => cell.X == position[0] && cell.Y == position[1]));
+    }
+
     public static bool Allows(RoomState room, BoardState board, BoardGeometry geometry, FigureView actor, IReadOnlyList<Cell> cells,
         StoryInteraction rule)
     {

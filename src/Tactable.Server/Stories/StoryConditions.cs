@@ -60,6 +60,8 @@ internal sealed partial class StoryEngine
         {
             "opened" => includeSignals && doors.Any(door => opened.Contains(door.Id)
                 && (condition.Count is null || firstOpenCounts.TryGetValue(door.Id, out var count) && count == condition.Count.Value)),
+            "interacted" => includeSignals && interactedDoorId is not null
+                && (condition.DoorId is null || condition.DoorId == interactedDoorId),
             "open" => doors.Any(door => DoorOpen(door, board)),
             "closed" => doors.Any(door => !DoorOpen(door, board) && DoorExists(door, board)),
             "removed" => doors.Any(door => !DoorExists(door, board)),

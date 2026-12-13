@@ -247,7 +247,9 @@ internal static class StoryValidation
             {
                 var validTarget = item.Target switch
                 {
-                    { Kind: "door", DefId: null, Ref: { } doorRef } => stages.Values.Any(stage => HasDoor(stage, doorRef)),
+                    { Kind: "door", DefId: null, Ref: { } doorRef } => stages.Values.Any(stage => HasDoor(stage, doorRef)
+                        && (item.ActorRegionId is null || stage.Regions?.Any(region =>
+                            region.Id == item.ActorRegionId && region.Cells.Length > 0) == true)),
                     { Kind: "token", DefId: null } target => Has(tokenRefs, target.Ref),
                     { Kind: "token", Ref: null, DefId: { } defId } => tokenDefs.Contains(defId),
                     { Kind: "figure", DefId: null, Ref: { } reference, Figure: null } => ValidGroup(reference, null),
@@ -255,7 +257,8 @@ internal static class StoryValidation
                         => ValidInteractionFigure(figure) && HasInteractionFigureSelector(figure),
                     _ => false
                 };
-                Require(validTarget && item.MovementPointCost is null or >= 0 && ValidInteractionFigure(item.Actor)
+                Require(validTarget && (item.Target.Kind == "door" || item.ActorRegionId is null && !item.KeepDoorClosed)
+                    && item.MovementPointCost is null or >= 0 && ValidInteractionFigure(item.Actor)
                     && (item.Actors is null || item.Actor is null && item.Actors.Length > 0
                         && item.Actors.All(actor => actor is not null && ValidInteractionFigure(actor)))
                     && (item.When is null || ValidCondition(item.When) && IsBoardCondition(item.When))
@@ -272,7 +275,7 @@ internal static class StoryValidation
             "not" => IsBoardCondition(condition.Condition!),
             "round" or "timing" or "manual" => false,
             "figure" => condition.ByActor != true && condition.State is not ("entered" or "interacted"),
-            "door" => condition.State != "opened",
+            "door" => condition.State is not ("opened" or "interacted"),
             "token" => condition.State is "present" or "faceUp" or "controlled" or "inside"
                 || condition.State == "carried" && condition.ByActor != true,
             "event" => condition.Timing != "now",
@@ -447,7 +450,8 @@ internal static class StoryValidation
                     : condition.RoundOffset >= 0 && condition.Rounds is null && Has(events, condition.EventId)),
             "timing" => StoryBatch.IsStoryTiming(condition.Timing),
             "door" => (condition.DoorId is null || stages.Values.Any(stage => HasDoor(stage, condition.DoorId)))
-                && condition.State is "opened" or "open" or "closed" or "removed" && condition.Count is null or > 0,
+                && condition.State is "opened" or "interacted" or "open" or "closed" or "removed"
+                && condition.Count is null or > 0 && (condition.State != "interacted" || condition.Count is null),
             "token" => (condition.Refs is { Length: > 0 } && condition.Refs.All(tokenRefs.Contains)
                     || condition.Refs is null && condition.DefId is not null
                         && condition.State is "present" or "faceUp" or "interacted" or "inside")
