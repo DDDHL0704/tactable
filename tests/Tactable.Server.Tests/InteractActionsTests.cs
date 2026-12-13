@@ -1361,11 +1361,112 @@ public sealed class InteractActionsTests
         Assert.DoesNotContain(room.Board.Story.Events, entry => entry.Id == "far");
     }
 
+    [Fact]
+    public void ClosedDoorInteractionSwitchesStagesAndMovesOnlyObjectsOnThePlatform()
+    {
+        var interaction = new StoryInteraction("call-platform", new("door", "platform-door"), null, null, null)
+        {
+            KeepDoorClosed = true,
+            ActorRegionId = "platform",
+            MovementPointCost = 2
+        };
+        var room = WithMissionRules(NewRoom(surge: 1), interaction);
+        var board = room.Board;
+        var door = new StoryDoor("platform-door", ["v:1,0"], "平台门") { Locked = true };
+        var upper = new StoryRegion("platform", "搬运台", null, [[3, 0]], null);
+        var lower = upper with { Cells = [[3, 1]] };
+        var lowerDoor = door with { EdgeIds = ["v:1,1"] };
+        var lowerMap = board.Map with { Id = "lower-floor", Edges = [new("v:1,1", "door", false)] };
+        var scene = Assert.Single(room.Package.Scenarios);
+        var script = scene.Script! with
+        {
+            Doors = [door],
+            Regions = [upper],
+            MapStages = [new("lower-floor", lowerMap, [lower], [lowerDoor])],
+            Events =
+            [
+                Switch("initial", "lower-floor", 1),
+                Switch("lower-floor", "initial", -1),
+                new("opened", "打开门", null, new("door") { DoorId = door.Id, State = "opened" },
+                    null, "auto", null, null, null, null)
+            ]
+        };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+        DoorObjects.Initialize(board, [door]);
+        var actor = board.Figures[0];
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        board.ActionState = new() { BaseActions = 2, MovementPoints = 1 };
+        var request = new { type = "interact", figureId = actor.Id, target = new { kind = "door", id = door.Id } };
+
+        Assert.Throws<OperationError>(() => InteractInStory(room, request));
+        Assert.Equal(1, board.ActionState.MovementPoints);
+        board.ActionState = board.ActionState with { MovementPoints = 7 };
+        board.Figures[0] = actor with { X = 2 };
+        Assert.Throws<OperationError>(() => InteractInStory(room, request));
+        Assert.Equal(7, board.ActionState.MovementPoints);
+        Assert.Equal("initial", board.Story!.MapStageId);
+
+        board.Figures[0] = actor;
+        InteractInStory(room, request);
+        Assert.Equal("lower-floor", board.Story.MapStageId);
+        Assert.Equal(actor, board.Figures[0]);
+        Assert.Equal(5, board.ActionState.MovementPoints);
+        Assert.True(board.DoorObjects[door.Id].Locked);
+        Assert.False(Assert.Single(board.Map.Edges).Open);
+
+        board.Figures[0] = actor with { X = 3, Y = 1 };
+        var outside = Assert.Single(board.Tokens);
+        var cargo = outside with { Id = "平台货物", X = 3, Y = 1 };
+        board.Tokens.Add(cargo);
+        InteractInStory(room, request, seq: 2);
+        Assert.Equal("initial", board.Story.MapStageId);
+        Assert.Equal((3, 0), (board.Figures[0].X, board.Figures[0].Y));
+        Assert.Equal(cargo with { Y = 0 }, board.Tokens[1]);
+        Assert.Equal(outside, board.Tokens[0]);
+        Assert.True(board.DoorObjects[door.Id].Locked);
+        Assert.False(Assert.Single(board.Map.Edges).Open);
+
+        InteractInStory(room, request, seq: 3);
+        Assert.Equal("lower-floor", board.Story.MapStageId);
+        Assert.Equal((3, 1), (board.Figures[0].X, board.Figures[0].Y));
+        Assert.Equal(cargo, board.Tokens[1]);
+        Assert.Equal(1, board.ActionState.MovementPoints);
+        Assert.Equal(2, board.Activation!.ActionsLeft);
+        Assert.DoesNotContain("opened", board.Story.LastTriggered.Keys);
+
+        StoryEventDef Switch(string from, string to, int dy) => new($"switch-{to}", "搬运台换层", null,
+            new("all") { Conditions = [new("mapStage") { StageId = from }, new("door") { DoorId = door.Id, State = "interacted" }] },
+            "eachMatch", "auto", null, null, null,
+            [new("map.switch") { StageId = to, Offset = JsonSerializer.SerializeToElement(new[] { 0, dy }), OffsetRegionId = upper.Id }]);
+    }
+
+    [Theory]
+    [InlineData(true, 0, false, false)]
+    [InlineData(true, 1, true, false)]
+    [InlineData(false, 1, true, true)]
+    public void DoorInteractionSignalsOnlyAfterACompletedCheck(bool keepClosed, int surge, bool interacted, bool opened)
+    {
+        var room = WithMissionRules(NewRoom(surge),
+            new("use-door", new("door", "v:1,0"), null, null, new(["skill"], 1)) { KeepDoorClosed = keepClosed });
+        var scene = Assert.Single(room.Package.Scenarios);
+        StoryEventDef Event(string state) => new(state, state, null,
+            new("door") { DoorId = "v:1,0", State = state }, null, "auto", null, null, null, null);
+        var script = scene.Script! with { Events = [Event("opened"), Event("interacted")] };
+        room = room with { Package = room.Package with { Scenarios = [scene with { Script = script }] } };
+
+        InteractInStory(room, new { figureId = room.Board.Figures[0].Id, target = new { kind = "door", id = "v:1,0" } });
+
+        Assert.Equal(interacted, room.Board.Story!.LastTriggered.ContainsKey("interacted"));
+        Assert.Equal(opened, room.Board.Story.LastTriggered.ContainsKey("opened"));
+        Assert.Equal(opened, Assert.Single(room.Board.Map.Edges).Open);
+    }
+
     private static void InteractInStory(RoomState room, object payload, int seq = 1)
     {
         var hooks = new RuleHooks();
         BoardActions.RegisterInteractionHooks(hooks);
-        var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, seq), hooks, new("互动批次"));
+        var previous = room with { Board = room.Board with { } };
+        var context = new RuleBatchContext(previous, room.Board, "p2", new StoryEngine(previous, room.Board, seq), hooks, new("互动批次"));
         var input = new OperationInput(JsonSerializer.SerializeToElement(payload, Database.Json));
         new BoardActions(room, room.Board, "p2", input, context).Apply("interact");
         context.Drain();
