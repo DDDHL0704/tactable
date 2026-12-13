@@ -78,6 +78,7 @@ internal sealed partial class EffectExecution
         ["finishAgenda"] = effect => effect.FinishAgenda(),
         ["consumeCampaignReward"] = effect => effect.ConsumeCampaignReward(),
         ["attachToGroup"] = effect => effect.AttachToGroup(),
+        ["chooseGroupAttachment"] = effect => effect.ChooseGroupAttachment(),
         ["exhaust"] = effect => effect.ExhaustCard(),
         ["discard"] = effect => effect.DiscardCard(),
         ["draw"] = effect => effect.Draw(),

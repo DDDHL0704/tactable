@@ -37,6 +37,8 @@ internal sealed partial class BoardActions
 
         if (drawn.Any(card => card.Supply == true))
             throw new OperationError("补给牌只能由领取的英雄使用或弃置");
+        if (drawn.Any(card => card.SupplyAttachment))
+            throw new OperationError("供应附属牌由小组效果更换或归还");
         foreach (var card in drawn)
             ValidateSecretDestination(card, to);
         foreach (var card in drawn)
@@ -48,6 +50,8 @@ internal sealed partial class BoardActions
     private string MoveCard()
     {
         var (from, index, card) = Card();
+        if (card.SupplyAttachment)
+            throw new OperationError("供应附属牌由小组效果更换或归还");
         var to = Zone("toZoneId");
         if (card.Supply == true && (seat != "p2" || to.Id != "p2-discard"))
             throw new OperationError("补给牌只能由领取的英雄弃置");
@@ -87,6 +91,8 @@ internal sealed partial class BoardActions
         var (zone, index, card) = Card();
         if (verb == "移除")
         {
+            if (card.SupplyAttachment)
+                throw new OperationError("供应附属牌由小组效果更换或归还");
             zone.Cards.RemoveAt(index);
             board.Interaction.ExhaustedCardIds.Remove(card.Id);
         }

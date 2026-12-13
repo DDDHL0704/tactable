@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Tactable.Server.Table;
 
@@ -5,6 +6,150 @@ namespace Tactable.Server.Tests;
 
 public sealed class GroupAttachmentTests
 {
+    [Fact]
+    public async Task SupplyAttachmentsSwitchByGroupAndUndoRestoresTheOldEffect()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<JsonObject>("/api/packages/demo", token))!;
+        AddSupplyAttachments(package, "p1-unit-1", "p2-unit-1");
+        using var saved = await http.PutAsJsonAsync("/api/packages/demo", package, token);
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(token));
+        var room = await TableSession.Create(http, token);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红队", "p1", token);
+        await blue.Join(room, "蓝队", "p2", token);
+
+        async Task<(GroupView Group, TableView View)> Deploy(TableSession player, string seat, int y)
+        {
+            var created = await player.Apply(new { type = "group.create", owner = seat, unitDefId = $"{seat}-unit-1" }, token);
+            var group = created.Groups.Last();
+            var view = created;
+            for (var i = 0; i < group.FigureIds.Length; i++)
+            {
+                Assert.Null(view.Action.Choice);
+                view = await player.Apply(new { type = "figure.move", figureId = group.FigureIds[i], x = i + 1, y }, token);
+            }
+            return (group, view);
+        }
+
+        var (first, opened) = await Deploy(red, "p1", 1);
+        Assert.Equal(new[] { "plating", "visor", "@skip" }, ChoiceIds(opened));
+        var blueWaiting = await blue.View(view => view.Seq == opened.Seq, token);
+        Assert.Null(blueWaiting.Action.Choice?.Options);
+        var plated = await Resolve(red, opened, "plating", token);
+        var original = SupplyCard(plated, first);
+        Assert.All(plated.Figures.Where(figure => figure.GroupId == first.Id), figure => Assert.NotNull(figure.Health));
+        var (second, sameSeat) = await Deploy(red, "p1", 2);
+        Assert.Equal(new[] { "visor", "@skip" }, ChoiceIds(sameSeat));
+        await Resolve(red, sameSeat, "@skip", token);
+
+        var (other, otherSeat) = await Deploy(blue, "p2", 3);
+        Assert.Equal(new[] { "plating", "visor", "@skip" }, ChoiceIds(otherSeat));
+        await Resolve(blue, otherSeat, "plating", token);
+        var next = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(new[] { "visor", "@skip" }, ChoiceIds(next));
+        var afterRed = await Resolve(red, next, "visor", token);
+        var waitingBlue = await blue.View(view => view.Round == afterRed.Round && view.Action.Choice?.Options is { Length: > 0 }, token);
+        var switched = await Resolve(blue, waitingBlue, "@skip", token);
+        Assert.Null(switched.Action.Choice);
+        Assert.Equal("visor", SupplyCard(switched, first).DefId);
+        Assert.Equal("plating", SupplyCard(switched, other).DefId);
+        Assert.DoesNotContain(switched.Zones.SelectMany(zone => zone.Cards), card => card.AttachedToGroupId == second.Id);
+        Assert.All(switched.Figures.Where(figure => figure.GroupId == first.Id), figure => Assert.Null(figure.Health));
+
+        var undone = await blue.Apply(new { type = "undo" }, token);
+        Assert.Equal(original, SupplyCard(undone, first));
+        Assert.All(undone.Figures.Where(figure => figure.GroupId == first.Id), figure => Assert.NotNull(figure.Health));
+        foreach (var figureId in first.FigureIds.Skip(1))
+        {
+            var reserve = await red.Apply(new
+            {
+                type = "figure.move", figureId, x = (int?)null, y = (int?)null, reason = "核对备战区归还"
+            }, token);
+            Assert.Null(reserve.Figures.Single(figure => figure.Id == figureId).X);
+            Assert.Equal(original, SupplyCard(reserve, first));
+        }
+        var defeated = await red.Apply(new { type = "figure.defeat", figureId = first.FigureIds[0] }, token);
+        Assert.All(defeated.Figures.Where(figure => figure.GroupId == first.Id), figure => Assert.Null(figure.X));
+        Assert.DoesNotContain(defeated.Zones.SelectMany(zone => zone.Cards), card => card.Id == original.Id);
+        var (_, redeployed) = await Deploy(red, "p1", 4);
+        Assert.Contains("plating", ChoiceIds(redeployed));
+    }
+
+    [Fact]
+    public async Task CampaignOpeningUsesSharedSupplyAndResumesAfterRestart()
+    {
+        await using var app = new TactableApp();
+        using var game = new CampaignAgendaTests.PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            AddSupplyAttachments(package, "p1-unit-1");
+            package["units"]![0]!["figures"] = 1;
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1]]");
+            script["setup"]!["groups"] = JsonNode.Parse("""
+                [
+                  {"ref":"first","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
+                  {"ref":"second","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}
+                ]
+                """);
+        });
+        var room = await game.Open("first");
+        await using var commander = new TableSession(app, game.OfficerId);
+        var opening = await commander.Connect(room, "指挥员", token);
+        Assert.Equal(new[] { "plating", "visor", "@skip" }, ChoiceIds(opening));
+        var second = await Resolve(commander, opening, "plating", token);
+        Assert.Equal(new[] { "visor", "@skip" }, ChoiceIds(second));
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, commander.PlayerId);
+        var resumed = await restored.Connect(room, "指挥员", token);
+        Assert.Equal(second.Action.Choice!.Id, resumed.Action.Choice!.Id);
+        var ready = await Resolve(restored, resumed, "visor", token);
+        Assert.Null(ready.Action.Choice);
+        var groups = ready.Groups.Where(group => group.UnitDefId == "p1-unit-1").ToArray();
+        Assert.Equal("plating", SupplyCard(ready, groups[0]).DefId);
+        Assert.Equal("visor", SupplyCard(ready, groups[1]).DefId);
+    }
+
+    private static void AddSupplyAttachments(JsonObject package, params string[] units)
+    {
+        var cards = package["cards"]!.AsArray();
+        foreach (var card in JsonNode.Parse("""
+            [
+              {"id":"plating","name":"护板","deck":"小组装备"},
+              {"id":"visor","name":"护目镜","deck":"小组装备"}
+            ]
+            """)!.AsArray())
+            cards.Add(card!.DeepClone());
+        var effects = JsonNode.Parse("""
+            [{"id":"plating-health","schemaVersion":1,
+              "source":{"kind":"card","ref":"plating","groupAttachment":"attached"},"mode":"triggered",
+              "timing":["group.attached"],"operations":[
+                {"type":"modifyStat","stat":"health","delta":1,"target":{"kind":"self"},"duration":{"type":"attachment"}}
+              ]}]
+            """)!.AsArray();
+        foreach (var unit in units)
+        {
+            effects.Add(JsonNode.Parse($$"""
+                {"id":"supply-{{unit}}","schemaVersion":1,"source":{"kind":"unit","ref":"{{unit}}"},
+                 "mode":"triggered","timing":["deploy.after","round.start"],
+                 "operations":[{"type":"chooseGroupAttachment","cardDefIds":["plating","visor"]}]}
+                """));
+        }
+        package["effects"] = effects;
+    }
+
+    private static string[] ChoiceIds(TableView view) => view.Action.Choice!.Options!.Select(option => option.Id).ToArray();
+
+    private static CardView SupplyCard(TableView view, GroupView group) =>
+        Assert.Single(view.Zones.SelectMany(zone => zone.Cards), card => card.SupplyAttachment && card.AttachedToGroupId == group.Id);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -91,18 +91,42 @@ internal static class GroupAttachments
     internal static void ReturnAfterDefeat(RuleBatchContext rules, RuleTrigger trigger)
     {
         var defeat = trigger.Data!.Value.Deserialize<FigureDefeatEvent>(Database.Json)!;
-        if (LastDefeated(rules.Board, defeat.GroupId))
-            Return(rules.Board, defeat.GroupId);
+        AfterDefeat(rules.Board, defeat.GroupId, defeat.Kind);
+    }
+
+    internal static bool OffMap(BoardState board, string groupId) =>
+        !board.Figures.Any(figure => figure.GroupId == groupId && EffectRuntime.InPlay(figure));
+
+    internal static void AfterDefeat(BoardState board, string groupId, FigureDefeatKind kind)
+    {
+        if (kind == FigureDefeatKind.Defeated && LastDefeated(board, groupId))
+            Return(board, groupId);
+        else if (kind != FigureDefeatKind.Wounded && OffMap(board, groupId))
+            ReturnSupply(board, groupId);
     }
 
     internal static void Return(BoardState board, string groupId)
     {
+        ReturnSupply(board, groupId);
         foreach (var zone in board.Zones)
         for (var index = 0; index < zone.Cards.Count; index++)
         {
             var card = zone.Cards[index];
             if (card.AttachedToGroupId == groupId)
                 zone.Cards[index] = card with { AttachedToGroupId = null };
+        }
+    }
+
+    internal static void ReturnSupply(BoardState board, string groupId)
+    {
+        foreach (var zone in board.Zones)
+        {
+            var cards = zone.Cards.Where(card => card.SupplyAttachment && card.AttachedToGroupId == groupId).ToArray();
+            foreach (var card in cards)
+            {
+                zone.Cards.Remove(card);
+                board.Interaction.ExhaustedCardIds.Remove(card.Id);
+            }
         }
     }
 }
