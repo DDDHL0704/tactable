@@ -390,6 +390,8 @@ internal static class PreparationRules
         var config = story.Book.Preparation!;
         var shopCard = config.Decks.Any(deck => deck.Kind == "shop" && deck.CardIds.Contains(card.CardDefId));
         var settings = config.Shop;
+        if (definition.Preparation?.RequiredForMission == true)
+            throw Conflict("任务必带物品不能出售");
         if (settings is null || definition.Preparation?.AgendaKind is not null
             || !(definition.Preparation?.Sellable ?? shopCard))
             throw Conflict("这张牌不能出售");

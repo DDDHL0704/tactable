@@ -9,6 +9,53 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignLoadoutTests
 {
     [Fact]
+    public async Task RequiredMissionItemStaysWithItsHeroAndCannotBeSoldOrLeftBehind()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            Card(package, "hero-start")["preparation"]!["requiredForMission"] = true;
+        });
+        var campaign = await JoinHeroes(game);
+        var itemId = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var missionItem = Assert.Single(campaign["preparation"]!["loadout"]!["items"]!.AsArray(),
+            item => (string?)item!["ownedCardId"] == itemId)!;
+        Assert.True((bool)missionItem["requiredForMission"]!);
+        Assert.False((bool)missionItem["transferable"]!);
+
+        using var transfer = await Save(game,
+            new { transfers = new[] { new { ownedCardId = itemId, heroId = "guide" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, transfer.StatusCode);
+        Assert.Equal("任务必带物品不能转交",
+            (string?)(await transfer.Content.ReadFromJsonAsync<JsonObject>(game.Token))!["error"]);
+
+        using var leaveBehind = await Save(game, new { leftBehindCardIds = new[] { itemId } });
+        Assert.Equal(HttpStatusCode.BadRequest, leaveBehind.StatusCode);
+        Assert.Equal("任务必带物品不能留在存档",
+            (string?)(await leaveBehind.Content.ReadFromJsonAsync<JsonObject>(game.Token))!["error"]);
+
+        using var saved = await Save(game, new { });
+        saved.EnsureSuccessStatusCode();
+        game.Version++;
+        var roomId = await game.Open("first");
+        await using var hero = new TableSession(app, game.HeroId);
+        var table = await hero.Connect(roomId, "运输队", game.Token);
+        Assert.Contains(table.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards,
+            card => card.OwnedCardId == itemId);
+
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(roomId, "守卫", game.Token);
+        var settled = await game.Settle(officer);
+        game.Version = settled.CampaignVersion!.Value;
+        using var sale = await game.HeroHttp.PostAsJsonAsync($"{game.Path}/preparation/sell",
+            new { version = game.Version, ownedCardId = itemId }, game.Token);
+        Assert.Equal(HttpStatusCode.Conflict, sale.StatusCode);
+        Assert.Equal("任务必带物品不能出售",
+            (string?)(await sale.Content.ReadFromJsonAsync<JsonObject>(game.Token))!["error"]);
+    }
+
+    [Fact]
     public async Task TransfersAtBranchRoomOpeningAndLeavesUncarriedItemInCampaign()
     {
         await using var app = new TactableApp();
