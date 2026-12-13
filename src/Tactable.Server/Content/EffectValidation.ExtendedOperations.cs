@@ -128,6 +128,8 @@ internal sealed partial class EffectValidation
             case "openDeploymentWindow":
                 args.Check("allowInactiveRegion", value => value.ValueKind == JsonValueKind.False
                     || value.ValueKind == JsonValueKind.True && args.Has("regionId"), optional: true);
+                args.Check("strictRegion", value => value.ValueKind == JsonValueKind.False
+                    || value.ValueKind == JsonValueKind.True && args.Has("regionId"), optional: true);
                 args.Check("allowReinforcement", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("exhaustGroups", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.String("regionId", optional: true);

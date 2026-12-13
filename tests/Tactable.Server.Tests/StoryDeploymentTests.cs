@@ -154,7 +154,7 @@ public sealed class StoryDeploymentTests
               "mode":"activated","timing":["effect.activate"],
               "cost":{"type":"action","amount":1},"limits":{"perActivation":1},
               "operations":[{"type":"resource","resourceId":"threat","target":"p1","delta":2},
-                {"type":"openDeploymentWindow","regionId":"landing","allowInactiveRegion":true}]},
+                {"type":"openDeploymentWindow","regionId":"landing","allowInactiveRegion":true,"strictRegion":true}]},
              {"id":"call-reserves-without-permission","schemaVersion":1,
               "source":{"kind":"unit","ref":"p1-unit-1"},
               "mode":"activated","timing":["effect.activate"],
@@ -176,6 +176,9 @@ public sealed class StoryDeploymentTests
         await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
         await hero.Apply(new { type = "activation.end" }, token);
         var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var reserve = Assert.Single(staging.Groups, group => group.Owner == "p1" && group.Id != guard.Id);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat", value = 10 }, token);
         var active = await officer.Apply(new { type = "activation.start", groupId = guard.Id }, token);
         Assert.NotNull(active.Action.ActivationId);
         Assert.Null(active.Action.DeploymentWindowSeat);
@@ -200,6 +203,9 @@ public sealed class StoryDeploymentTests
         Assert.DoesNotContain(waiting.Story!.DeployRegions!, region => region.Id == "landing");
         Assert.Empty(waiting.Action.Available);
         Assert.Equal("请等待指挥官方完成剧本部署", (await officer.Do(useEffect, token)).Error);
+
+        Assert.Equal("指定的部署格不可用", (await officer.Do(new { type = "status.deploy", groupId = reserve.Id,
+            cells = new[] { new { x = 4, y = 0 } } }, token)).Error);
 
         var closed = await officer.Apply(new { type = "status.deployDone" }, token);
         Assert.Null(closed.Action.DeploymentWindowSeat);
@@ -677,6 +683,38 @@ public sealed class StoryDeploymentTests
         var deployed = await officer.Apply(new { type = "status.deploy", groupId = group.Id, cells = right }, token);
         var second = Assert.Single(deployed.Figures, item => item.GroupId == group.Id);
         Assert.Equal((6, 0), (second.X, second.Y));
+    }
+
+    [Fact]
+    public async Task StrictStoryPlacementOnlyOffersAnchorsThatFitTheFullBase()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        package["units"]![0]!["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"yard","name":"货场","cells":[[0,0],[2,0],[3,0]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"arrival","name":"预备队抵达","when":{"type":"round","timing":"end","rounds":[1]},
+              "actions":[{"type":"deploy","groupRef":"guard",
+                "placement":{"seat":"p1","regionId":"yard","strictRegion":true}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await officer.Join(room, "守卫", "p1", token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Apply(new { type = "round.end" }, token);
+        var placed = await officer.Apply(new { type = "round.statusDone" }, token);
+        var figure = Assert.Single(placed.Figures, item => item.UnitDefId == "p1-unit-1");
+        Assert.Equal((2, 0), (figure.X, figure.Y));
     }
 
     [Fact]

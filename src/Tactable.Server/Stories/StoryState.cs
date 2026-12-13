@@ -50,7 +50,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
 }
 
 internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDefIds, string[]? ExcludeUnitDefIds,
-    int? MaxGroups, bool AllowInactiveRegion = false, bool AllowReinforcement = false, bool ExhaustGroups = false)
+    int? MaxGroups, bool AllowInactiveRegion = false, bool AllowReinforcement = false, bool ExhaustGroups = false, bool StrictRegion = false)
 {
     public int DeployedGroups { get; set; }
 
