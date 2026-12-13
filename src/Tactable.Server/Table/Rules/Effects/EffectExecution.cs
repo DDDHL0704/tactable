@@ -224,7 +224,7 @@ internal static partial class EffectRuntime
             && !OffersOnDeclaration(effect, hook.Trigger.Timing))
         {
             if (!execution.CanPayPreviewCosts() || !execution.HasRequiredAttackCandidate()
-                || !execution.HasRequiredPlacementCandidate()
+                || !execution.HasRequiredMovementCandidate()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || hook.Trigger.Timing == RuleTiming.AttackTargeting
                 && BoardActions.AttackSightOptions(rules, window.AttackId, AttackSightChange.Read(effect.Operations[0])).Length == 0)
@@ -371,9 +371,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
-        // 先确认指定攻击和放置首步有合法候选，再扣费或执行效果。
-        if (!state.CostPaid && (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
-            && (!HasRequiredAttackCandidate() || !HasRequiredPlacementCandidate()))
+        // 先确认要求候选的攻击和移动首步可执行，再扣费。
+        if (!state.CostPaid && (!HasRequiredMovementCandidate()
+            || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
+                && !HasRequiredAttackCandidate()))
             return;
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;

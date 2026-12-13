@@ -94,7 +94,7 @@ internal static class FigureConditionHooks
                 context.Board.ActionState = action with { LeftStartingSpace = true };
             // 路线已在棋盘上落到终点。逐步保留真实底座及占格差异，供后续响应读取。
             var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
-                ("movement.mode", mode),
+                ("movement.mode", mode), ("activation.figure", context.Board.Activation?.FigureId),
                 ("movement.fromX", previous.Cell.X), ("movement.fromY", previous.Cell.Y),
                 ("movement.toX", next.Cell.X), ("movement.toY", next.Cell.Y),
                 ("movement.fromSpace", SpaceId(previous.Cell)), ("movement.toSpace", SpaceId(next.Cell)),
