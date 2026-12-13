@@ -276,6 +276,56 @@ public sealed class GroupAttachmentTests
     }
 
     [Fact]
+    public async Task AttachedGroupCanGrantMobileMovement()
+    {
+        await using var app = new TactableApp();
+        using var game = new CampaignAgendaTests.PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            package["units"]![0]!["figures"] = 1;
+            package["units"]![1]!["figures"] = 1;
+            package["maps"]![0]!["terrain"]![1] = ".~..........";
+            package["scenarios"]![0]!["script"]!["statusPlacementAnywhere"] = true;
+            package["effects"] = JsonNode.Parse("""
+                [
+                  {"id":"attach-mobile","schemaVersion":1,
+                   "source":{"kind":"card","ref":"class-start","groupAttachment":"available"},
+                   "mode":"triggered","timing":["deploy.after"],
+                   "operations":[{"type":"attachToGroup"}]},
+                  {"id":"mobile-attachment","schemaVersion":1,
+                   "source":{"kind":"card","ref":"class-start","groupAttachment":"attached"},
+                   "mode":"triggered","timing":["group.attached"],
+                   "operations":[{"type":"grantMobile","groupRef":"deploy.groupId",
+                                  "duration":{"type":"attachment"}}]}
+                ]
+                """);
+        });
+        var room = await game.Open("first");
+        await using var commander = new TableSession(app, game.OfficerId);
+        await commander.Connect(room, "指挥员", token);
+        await using var hero = new TableSession(app, game.HeroId);
+        await hero.Join(room, "运输队", "p2", token);
+
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = staging.Groups.Last(item => item.Owner == "p1");
+        await commander.Apply(new { type = "round.end" }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 5 }, token);
+        var deploying = await commander.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        var placed = await Resolve(commander, deploying, "0,1", token);
+        var attached = await Resolve(commander, placed, group.Id, token);
+        var deployed = await commander.Apply(new { type = "round.statusDone" }, token);
+        var figureId = group.FigureIds[0];
+
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "移动规则核对" }, token);
+        await commander.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        await commander.Apply(new { type = "action.move" }, token);
+
+        var reach = await commander.Invoke<ReachView>("QueryReach", [figureId, 3], token);
+        Assert.Contains(reach.Cells, cell => cell is { X: 3, Y: 1, Cost: 3, CanEnd: true });
+    }
+
+    [Fact]
     public async Task SourceOwnerCanAttachCardToTheOtherSeatDeploymentGroup()
     {
         await using var app = new TactableApp();
