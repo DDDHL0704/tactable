@@ -202,11 +202,26 @@ public sealed class InteractActionsTests
         var room = NewRoom(surge: 1);
         var figure = room.Board.Figures[0];
         var target = room.Board.Tokens[0];
+        var unit = Assert.Single(room.Package.Units);
+        BoardActions.AddGroup(room.Board, unit, "p2", "备用步兵");
+        var bystander = room.Board.Figures[^1] = room.Board.Figures[^1] with { X = 2, Y = 1 };
+        var effect = new EffectDef("interaction-damage", 1, new("unit", unit.Id), "triggered",
+            [RuleTiming.InteractAfter],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"damage","amount":1,"target":{"kind":"self"}}""", Database.Json)!])
+        {
+            Conditions = new("compare")
+            {
+                Ref = "source.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "interact.figure" })
+            }
+        };
+        room = room with { Package = room.Package with { Effects = [.. room.Package.Effects!, effect] } };
         var hooks = new RuleHooks();
         BoardActions.RegisterInteractionHooks(hooks);
-        var observed = new List<JsonElement>();
-        hooks.Register(RuleTiming.InteractAfter, RuleHookScope.Mission, 0, "test.interact", (_, trigger) =>
-            observed.Add(trigger.Data!.Value));
+        var observed = new List<EffectWindow>();
+        hooks.Register(RuleTiming.InteractAfter, RuleHookScope.Mission, 0, "test.interact", (context, trigger) =>
+            observed.Add(EffectRuntime.ReadWindow(context, trigger)));
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -221,9 +236,12 @@ public sealed class InteractActionsTests
             context.Drain();
         }
 
-        var data = Assert.Single(observed);
-        Assert.Equal(figure.Id, data.GetProperty("figureId").GetString());
-        Assert.Equal(target.Id, data.GetProperty("values").GetProperty("interact.target").GetString());
+        var window = Assert.Single(observed);
+        Assert.Equal(figure.Id, window.FigureId);
+        Assert.Equal(figure.Id, window.Values!["interact.figure"].GetString());
+        Assert.Equal(target.Id, window.Values!["interact.target"].GetString());
+        Assert.Equal(1, room.Board.Figures.Single(item => item.Id == figure.Id).Damage);
+        Assert.Equal(0, room.Board.Figures.Single(item => item.Id == bystander.Id).Damage);
     }
 
     [Fact]
