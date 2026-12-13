@@ -236,8 +236,10 @@ internal sealed partial class EffectValidation
         Require(target.ExcludeRef is null || Text(target.ExcludeRef), $"{label}的 excludeRef 不能为空");
         Require(target.ObjectKind is null or "figure" or "hero" or "space" or "damageable" or "token" or "door" or "deploymentGroup",
             $"{label}的 objectKind 无效");
-        Require(target.DeploymentState is null or "ready" or "used" or "open" or "reserve" or "all",
+        Require(target.DeploymentState is null or "ready" or "used" or "deployed" or "open" or "reserve" or "all",
             $"{label}的 deploymentState 无效");
+        Require(target.UnitRank is null || target.ObjectKind == "deploymentGroup" && target.UnitRank is "regular" or "elite",
+            $"{label}的 unitRank 需要 deploymentGroup 目标和 regular 或 elite 等级");
         Require(target.MaxDeploymentCostOf is null || Text(target.MaxDeploymentCostOf),
             $"{label}的 maxDeploymentCostOf 不能为空");
         if (target.ObjectKind == "deploymentGroup")
@@ -246,7 +248,7 @@ internal sealed partial class EffectValidation
                     : target.Kind is "context" or "playerChoice" && target.DeploymentState is null)
                 && target.SameGroupAs is null && target.Anchor is null
                 && target.Range is null && target.LineOfSight is null,
-                $"{label}的 deploymentGroup 只支持按组引用、控制方、单位标签和部署费筛选");
+                $"{label}的 deploymentGroup 只支持按组引用、控制方、单位标签、等级和部署费筛选");
         else
             Require(target.DeploymentState is null && target.MaxDeploymentCostOf is null,
                 $"{label}的 deploymentState 和 maxDeploymentCostOf 只用于 deploymentGroup");
