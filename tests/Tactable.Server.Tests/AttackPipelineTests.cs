@@ -2231,6 +2231,66 @@ public sealed class AttackPipelineTests
             Assert.Equal(expectedDamage > 0, target.Conditions.Contains("stun"));
     }
 
+    [Fact]
+    public async Task AttackAfterConditionsCanReferenceOnlyConditionsNewlyAppliedToTheTarget()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 8, rerolls: 0, testConditionId: "hidden", customize: package =>
+        {
+            var scenarioId = package["scenarios"]!.AsArray()[0]!["id"]!.GetValue<string>();
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] =
+                JsonNode.Parse("""[{"cost":1,"damage":1}]""");
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["conditions"]!.AsArray().Add(new JsonObject
+                { ["id"] = "slow", ["name"] = "状态乙", ["color"] = "blue" });
+            package["effects"] = JsonNode.Parse($$"""
+                [
+                  {"id":"apply-surge-condition","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                   "mode":"triggered","timing":["attack.surgeResolve"],
+                   "target":{"kind":"context","selector":"attack.target","objectKind":"figure"},
+                   "operations":[{"type":"applyCondition","conditionId":"stun"}]},
+                  {"id":"follow-new-condition","schemaVersion":1,"source":{"kind":"scenario","ref":"{{scenarioId}}"},
+                   "mode":"triggered","timing":["attack.after"],
+                   "conditions":{"type":"compare","ref":"attack.target.conditionApplied.stun","operator":"eq","value":true},
+                   "target":{"kind":"context","selector":"attack.target","objectKind":"figure"},
+                   "operations":[{"type":"applyCondition","conditionId":"hidden"}]},
+                  {"id":"follow-other-condition","schemaVersion":1,"source":{"kind":"scenario","ref":"{{scenarioId}}"},
+                   "mode":"triggered","timing":["attack.after"],
+                   "conditions":{"type":"compare","ref":"attack.target.conditionApplied.hidden","operator":"eq","value":false},
+                   "target":{"kind":"context","selector":"attack.target","objectKind":"figure"},
+                   "operations":[{"type":"applyCondition","conditionId":"slow"}]}
+                ]
+                """);
+        });
+
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var resolved = await attacker.Apply(Attack(source.Id, target.Id), token);
+        if (resolved.Action.Choice?.Kind == "attack.cell")
+            resolved = await attacker.Apply(Choose(resolved, "0"), token);
+        Assert.Equal("surge", resolved.Action.Choice?.Kind);
+        resolved = await attacker.Apply(Choose(resolved, "0"), token);
+        if (resolved.Action.Choice?.Kind == "surge")
+            resolved = await attacker.Apply(Choose(resolved, "finish"), token);
+
+        var conditions = resolved.Figures.Single(figure => figure.Id == target.Id).Conditions;
+        Assert.True(Assert.Single(resolved.Rolls).Applied);
+        Assert.True(Assert.Single(resolved.Rolls).DamageSuffered > 0);
+        Assert.Equal(1, Assert.Single(resolved.Rolls).Modifiers.SurgeSpent);
+        Assert.Contains("stun", conditions);
+        Assert.Contains("hidden", conditions);
+        Assert.Contains("slow", conditions);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
