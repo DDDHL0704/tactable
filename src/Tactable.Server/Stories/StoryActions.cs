@@ -15,6 +15,7 @@ internal sealed partial class StoryEngine
         "deploy.reserved" => DeployReservedGroups(action.ReservationId!, action.RegionId!),
         "deploy.addOpen" => AddOpenStoryGroup(action.GroupRef!),
         "deploy.openWindow" => OpenDeploymentWindow(action),
+        "status.setRules" => SetStatusRules(action),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
         "object.set" => SetObject(action),
@@ -80,6 +81,17 @@ internal sealed partial class StoryEngine
                 zone.Cards[index] = card with { FaceUp = true, Disabled = false };
         }
         return new("heroCards.release", $"取回{zone.Name}的暂扣卡牌");
+    }
+
+    private StoryLog SetStatusRules(StoryAction action)
+    {
+        if (action.IncreaseThreat is { } increaseThreat)
+            state.SkipStatusThreatIncrease = !increaseThreat;
+        if (action.OptionalDeployment is { } optionalDeployment)
+            state.BlockStatusDeployment = !optionalDeployment;
+        var threat = state.SkipStatusThreatIncrease ? "跳过" : "执行";
+        var deployment = state.BlockStatusDeployment ? "禁止" : "允许";
+        return new("status.setRules", $"状态阶段{threat}按威胁等级增加威胁，{deployment}可选部署");
     }
 
     private StoryLog OpenDeploymentWindow(StoryAction action) =>
