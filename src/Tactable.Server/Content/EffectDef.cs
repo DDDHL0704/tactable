@@ -89,6 +89,9 @@ public sealed record TargetSpec(string Kind)
     public string[]? Tags { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? TagsAny { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TokenDefIds { get; init; }
     public int? Range { get; init; }
     public string? Selector { get; init; }
 

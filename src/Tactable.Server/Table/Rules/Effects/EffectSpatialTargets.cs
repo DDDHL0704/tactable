@@ -52,7 +52,7 @@ internal sealed partial class EffectExecution
             foreach (var token in Board.Tokens.Where(item => Board.Story is null
                 || StoryVisibility.CanSeeToken(Board.Story, item.Id, Seat)))
                 yield return new(token.Id, token.FaceUp ? token.Label : "暗面标记", kind, token.Owner,
-                    MeasureTarget.At(new(token.X, token.Y)), []);
+                    MeasureTarget.At(new(token.X, token.Y)), [], TokenDefId: token.FaceUp ? token.DefId : null);
             yield break;
         }
 

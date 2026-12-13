@@ -219,6 +219,8 @@ internal sealed partial class EffectValidation
             $"{label}的 range 必须是非负整数，limit 和 minCount 必须是正整数");
         Require(target.Tags is null || ValidStrings(target.Tags), $"{label}的 tags 需要非空且不重复的标签");
         Require(target.TagsAny is null || ValidStrings(target.TagsAny), $"{label}的 tagsAny 需要非空且不重复的标签");
+        Require(target.TokenDefIds is null || target.ObjectKind == "token" && ValidStrings(target.TokenDefIds),
+            $"{label}的 tokenDefIds 需要 token 目标及非空且不重复的定义编号");
         Require(target.Selector is null || Text(target.Selector), $"{label}的 selector 不能为空");
         Require(target.Kind != "range" || target.Range.HasValue, $"{label}缺少 range");
         Require(target.Kind != "tag" || target.Tags is not null || target.TagsAny is not null,
