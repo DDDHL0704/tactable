@@ -229,7 +229,8 @@ internal static partial class EffectRuntime
     }
 
     internal static string? EventAudience(EffectWindow window) =>
-        Text(window.Values!.GetValueOrDefault("defeat.audience"))
+        Text(window.Values!.GetValueOrDefault("effect.audience"))
+        ?? Text(window.Values!.GetValueOrDefault("defeat.audience"))
         ?? Text(window.Values!.GetValueOrDefault("test.audience"))
         ?? Text(window.Values!.GetValueOrDefault("interact.audience"))
         ?? Text(window.Values!.GetValueOrDefault("mission.eventAudience"));
@@ -379,6 +380,26 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         // 本效果先重掷，再让下一效果判断剩余骰子并询问费用。
         if (state.Trigger.Timing == RuleTiming.AttackRoll)
             BoardActions.ApplyRollWindowRerolls(rules, state.Window.AttackId);
+        if (Definition.Completion is { } completion)
+            EnqueueCompletion(completion);
+    }
+
+    private void EnqueueCompletion(EffectCompletion completion)
+    {
+        var target = EffectRuntime.Text(Value(completion.TargetRef));
+        if (completion.TargetRef is not null && target is null)
+            return;
+        // 只传显式导出的目标。其他待选和本地变量仍留在原效果里。
+        var values = new Dictionary<string, JsonElement>(state.Window.Values!)
+        {
+            ["effect.id"] = JsonSerializer.SerializeToElement(Definition.Id),
+            ["effect.figure"] = JsonSerializer.SerializeToElement(Source.FigureId),
+            ["effect.seat"] = JsonSerializer.SerializeToElement(Seat),
+            ["effect.target"] = JsonSerializer.SerializeToElement(target),
+            ["effect.audience"] = JsonSerializer.SerializeToElement(Audience),
+        };
+        EffectRuntime.Enqueue(rules, RuleTiming.EffectAfter, $"effect-after:{state.Trigger.Key}:{Source.Id}",
+            new(Seat, state.Window.FigureId, AttackId: state.Window.AttackId, Values: values));
     }
 
     private void CompleteStep()

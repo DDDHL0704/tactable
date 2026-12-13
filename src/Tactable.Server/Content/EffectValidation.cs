@@ -128,6 +128,9 @@ internal sealed partial class EffectValidation
             Require(RuleTiming.IsKnown(timing), $"{label}的时点「{timing}」无效");
         Require(effect.Operations is not null, $"{label}缺少 operations 操作");
         Require(effect.Visibility is null || Visibility(effect.Visibility), $"{label}的 visibility 无效");
+        Require(effect.Completion is null || !manual
+            && (effect.Completion.TargetRef is null || Text(effect.Completion.TargetRef)),
+            $"{label}的 completion 需要自动效果和有效的 targetRef");
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
             $"{label}的 limits 次数必须大于 0");
         if (effect.Limits is { PerRoundByActivationTokens: true } roundLimit)
