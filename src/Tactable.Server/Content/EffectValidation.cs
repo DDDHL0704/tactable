@@ -196,6 +196,17 @@ internal sealed partial class EffectValidation
                     effectTimings, effect.Source.GroupAttachment, false, false), 0);
             return;
         }
+        if (effectTimings.Contains(RuleTiming.InteractCheck))
+        {
+            Require(OnlyAt(effectTimings, RuleTiming.InteractCheck)
+                && effect.Source.Kind is "unit" or "condition"
+                && effect is
+                {
+                    Mode: "passive", Fallback: null, Cost: null, Limits: null,
+                    Duration: null, Choices: null, Target: null,
+                    Operations: [{ Type: "blockInteraction" }]
+                }, $"{label}的 interact.check 只接受单位或状态来源的单个被动互动限制");
+        }
         if (effectTimings.Contains(RuleTiming.AttackTargeting))
         {
             Require(OnlyAt(effectTimings, RuleTiming.AttackTargeting)
