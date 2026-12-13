@@ -188,6 +188,11 @@ internal sealed partial class EffectValidation
                     args.Check("ignoreSourceFigure", value => value.ValueKind == JsonValueKind.True, optional: true);
                     args.Check("forActivation", value => value.ValueKind == JsonValueKind.True, optional: true);
                     break;
+                case "modifyAttack":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackTargeting),
+                        $"{position}需要 attack.targeting 时点");
+                    args.Check("options", ValidAttackModifierOptions);
+                    break;
                 case "addSurge":
                     var ability = ReadObject<SurgeDef>(args["ability"], args.Label + "的 ability");
                     Require(ability.Cost > 0 && ValidSurges([ability], conditions), args.Label + "的涌动能力无效");
@@ -671,6 +676,20 @@ internal sealed partial class EffectValidation
                     args.Label + "的选项条件", 0);
             return true;
         }));
+    }
+
+    private static bool ValidAttackModifierOptions(JsonElement value)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        return ArrayOf(value, option => option.ValueKind == JsonValueKind.Object
+            && option.TryGetProperty("id", out var id) && Text(String(id)) && ids.Add(String(id)!)
+            && option.TryGetProperty("label", out var label) && Text(String(label))
+            && (!option.TryGetProperty("reach", out var reach) || Integer(reach, 1))
+            && (!option.TryGetProperty("damage", out var damage) || Integer(damage, int.MinValue))
+            && (!option.TryGetProperty("recoverStrain", out var strain) || Integer(strain, 0))
+            && (!option.TryGetProperty("cleave", out var cleave) || Integer(cleave, 0))
+            && (option.TryGetProperty("reach", out _) || option.TryGetProperty("damage", out _)
+                || option.TryGetProperty("recoverStrain", out _) || option.TryGetProperty("cleave", out _)));
     }
 
     private static bool ArrayOf(JsonElement value, Func<JsonElement, bool> valid, int maximum = 32) =>

@@ -44,6 +44,23 @@ internal static partial class EffectRuntime
             && new EffectExecution(rules, new(source, trigger, window)).CanPayPreviewCosts()).ToArray();
     }
 
+    internal static int? PreviewAttackReach(RoomState room, BoardState board, BoardGeometry geometry,
+        FigureView attacker, string weaponType, AttackCandidate candidate, AttackWeapon? weapon)
+    {
+        var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, weaponType, candidate, weapon,
+            RuleTiming.AttackTargeting);
+        var reaches = Discover(rules, trigger, offerActivated: true)
+            .Where(source => source.Definition.Operations is [{ Type: "modifyAttack", Arguments: not null }]
+                && !LimitReached(board, source)
+                && new EffectExecution(rules, new(source, trigger, window)).CanPayPreviewCosts()
+                && new EffectExecution(rules, new(source, trigger, window)).Matches(source.Definition.Conditions))
+            .SelectMany(source => source.Definition.Operations[0].Arguments!["options"].EnumerateArray())
+            .Where(option => option.TryGetProperty("reach", out var reach)
+                && reach.ValueKind == JsonValueKind.Number && reach.TryGetInt32(out _))
+            .Select(option => option.GetProperty("reach").GetInt32()).ToArray();
+        return reaches.Length == 0 ? null : reaches.Max();
+    }
+
     internal static AttackSight ApplyPassiveAttackSight(RoomState room, BoardState board, BoardGeometry geometry,
         FigureView attacker, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, AttackSight sight)
     {

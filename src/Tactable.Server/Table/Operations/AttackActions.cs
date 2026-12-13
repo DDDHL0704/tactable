@@ -27,6 +27,9 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackWeaponChoice[]? WeaponChoices { get; init; }
     public ScenarioAttackOverride? AttackOverride { get; init; }
     public AttackDef? EffectAttack { get; init; }
+    public int? ModifiedReach { get; init; }
+    public int RecoverStrain { get; init; }
+    public int Cleave { get; init; }
     public SurgeDef[]? EffectSurges { get; init; }
     public SurgeDef[]? AddedSurges { get; init; }
     public string? WeaponAttackType { get; init; }
@@ -146,7 +149,7 @@ internal sealed partial class BoardActions
         hooks.RegisterChoice(CleaveChoice, (rules, option, _) => ResumeAttack(rules).ResolveCleave(rules, option));
     }
 
-    private static BoardActions ResumeAttack(RuleBatchContext rules) =>
+    internal static BoardActions ResumeAttack(RuleBatchContext rules) =>
         new(rules.Room, rules.Board, rules.Board.Attack!.Seat, default);
 
     private static BoardActions? ResumeAttack(RuleBatchContext rules, RuleTrigger trigger) =>
