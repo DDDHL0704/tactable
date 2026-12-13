@@ -490,22 +490,32 @@ public sealed class StoryDeploymentTests
         Assert.All(deployedFigures, figure => Assert.NotNull(figure.X));
     }
 
-    [Fact]
-    public async Task StatusEffectsCanAddASecretFreeDeploymentGroup()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StatusEffectsDeployAnExistingSecretGroupForFree(bool anywhere)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
-        package["scenarios"]![0]!["script"]!["statusPlacementAnywhere"] = true;
-        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["cost"] = 50;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = anywhere;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"bay","name":"出发区","cells":[[2,0],[3,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+        unit["cost"] = 50;
+        unit["figures"] = 2;
         package["effects"] = JsonNode.Parse("""
-            [{"id":"status-reinforcement","schemaVersion":1,
-              "source":{"kind":"mission","ref":"crate-run"},"mode":"script",
-              "visibility":"owner","timing":["round.status"],"operations":[
-                {"type":"addFreeDeploymentGroup","prompt":"选择免费部署组",
-                 "unitDefIds":["p1-unit-2","p1-unit-3"]}]}]
+            [{"id":"opening-patrol","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
+                {"type":"addOpenDeploymentGroup","prompt":"加入巡逻组","unitDefIds":["p1-unit-2"]},
+                {"type":"addOpenDeploymentGroup","prompt":"加入支援组","unitDefIds":["p1-unit-3"]}]},
+             {"id":"status-patrol","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","visibility":"owner","timing":["round.status"],"operations":[
+                {"type":"deployOpenGroupFree","prompt":"选择免费部署组","unitDefIds":["p1-unit-2","p1-unit-4"]}]}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -513,37 +523,36 @@ public sealed class StoryDeploymentTests
         await using var hero = new TableSession(app);
         await using var officer = new TableSession(app);
         var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
-        await hero.Connect(room, "支援队", token);
-        await officer.Join(room, "步兵", "p1", token);
-        var status = await officer.Apply(new { type = "round.end" }, token);
-        var choice = status.Action.Choice!;
-        Assert.Contains(choice.Options!, option => option.Id == "p1-unit-2");
-        var hidden = await hero.View(view => view.Seq == status.Seq, token);
-        Assert.Equal("p1", hidden.Action.WaitingFor);
+        await hero.Connect(room, "运输队", token);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        var patrol = Assert.Single(initial.Groups, group => group.UnitDefId == "p1-unit-2");
+
+        var placing = await officer.Apply(new { type = "round.end" }, token);
+        var choice = Assert.IsType<ChoiceView>(placing.Action.Choice);
+        Assert.StartsWith(anywhere ? "选择部署格" : "选择部署点", choice.Prompt);
+        if (!anywhere)
+            Assert.Equal(["cell:2:0", "cell:3:0"], choice.Options!.Select(option => option.Id));
+        var hidden = await hero.View(view => view.Seq == placing.Seq, token);
         Assert.Null(hidden.Action.Choice?.Options);
+        Assert.DoesNotContain(hidden.Groups, group => group.Id == patrol.Id);
 
-        var added = await officer.Apply(new
-        {
-            type = "choice.resolve", choiceId = choice.Id, optionId = "p1-unit-2",
-            seq = status.Seq, requestId = "add-free-unit"
-        }, token);
-        var group = Assert.Single(added.Groups, item => item.Owner == "p1" && item.UnitDefId == "p1-unit-2");
-        Assert.DoesNotContain((await hero.View(view => view.Seq == added.Seq, token)).Groups,
-            item => item.Id == group.Id);
-        Assert.Contains(group.Id, added.StatusDeployment!.DeployableGroupIds);
-
-        var threat = Threat(added);
-        var deployed = await officer.Apply(new { type = "status.deploy", groupId = group.Id }, token);
-        for (var index = 0; deployed.Action.Choice is { } placement; index++)
-            deployed = await officer.Apply(new
+        for (var index = 0; placing.Action.Choice is { } placement; index++)
+            placing = await officer.Apply(new
             {
                 type = "choice.resolve", choiceId = placement.Id, optionId = placement.Options![0].Id,
-                seq = deployed.Seq, requestId = $"free-deploy-{index}"
+                seq = placing.Seq, requestId = $"free-deploy-{index}"
             }, token);
 
-        Assert.Equal(threat, Threat(deployed));
-        Assert.All(deployed.Figures.Where(figure => figure.GroupId == group.Id),
-            figure => Assert.NotNull(figure.X));
+        Assert.Equal(initial.Groups.Select(group => group.Id), placing.Groups.Select(group => group.Id));
+        var deployed = placing.Figures.Where(figure => figure.GroupId == patrol.Id).ToArray();
+        Assert.Equal(2, deployed.Length);
+        Assert.All(deployed, figure => Assert.NotNull(figure.X));
+        if (!anywhere)
+            Assert.Equal((2, 0), (deployed[0].X, deployed[0].Y));
+        Assert.Equal(Threat(initial) + placing.Trackers.Single(item => item.Id == "threat-level").Value, Threat(placing));
+        // 同一个规则批次的待选与最终桌面共用序号。
+        var revealed = await hero.View(view => view.Seq == placing.Seq && view.Groups.Any(group => group.Id == patrol.Id), token);
+        Assert.All(revealed.Figures.Where(figure => figure.GroupId == patrol.Id), figure => Assert.NotNull(figure.X));
     }
 
     [Fact]

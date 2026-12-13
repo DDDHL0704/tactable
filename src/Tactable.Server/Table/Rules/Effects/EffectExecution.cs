@@ -372,8 +372,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
-        // 先确认要求候选的攻击和移动首步可执行，再扣费。
-        if (!state.CostPaid && (!HasRequiredMovementCandidate()
+        // 首步有明确的候选要求时，先检查再扣费或公开秘密牌。
+        if (!state.CostPaid && (!HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
             || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
                 && !HasRequiredAttackCandidate()))
             return;

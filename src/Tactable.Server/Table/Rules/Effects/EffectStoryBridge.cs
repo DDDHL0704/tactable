@@ -88,14 +88,6 @@ internal sealed partial class StoryEngine
         return new("deploy.addOpenGroup", $"将 {group.Label} 加入开放部署组", "p1");
     }
 
-    internal void MarkFreeDeploymentGroup(string groupId, int round)
-    {
-        foreach (var staleGroup in state.FreeDeploymentGroups.Where(pair => pair.Value != round)
-                     .Select(pair => pair.Key).ToArray())
-            state.FreeDeploymentGroups.Remove(staleGroup);
-        state.FreeDeploymentGroups[groupId] = round;
-    }
-
     internal StoryLog DeployFromEffect(string reference, string? regionId)
     {
         if (script.Setup?.Groups.Any(group => group.Ref == reference) == true)
