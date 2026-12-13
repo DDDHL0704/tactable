@@ -90,7 +90,7 @@ internal sealed partial class BoardActions
     internal static string ActingGroupId(BoardState board, string groupId) =>
         board.Story?.ActivationReplacements.GetValueOrDefault(groupId) ?? groupId;
 
-    private static bool UsesAnotherGroupsActivation(BoardState board, string groupId) =>
+    internal static bool UsesAnotherGroupsActivation(BoardState board, string groupId) =>
         board.Story?.ActivationReplacements.ContainsValue(groupId) == true;
 
     internal static IEnumerable<FigureView> DeployedActivationFigures(BoardState board, string groupId)

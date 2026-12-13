@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
@@ -19,6 +20,39 @@ internal sealed partial class EffectExecution
         return Board.Groups.Where(group => group.Owner is "p1" or "p2" && !group.Activated
             && Board.Activation?.GroupId != group.Id && Board.Activation?.ActingGroupId != group.Id
             && deployed.Contains(group.Id) && StoryVisibility.CanSeeGroup(Board, group.Id, null));
+    }
+
+    private void InsertGroupActivation()
+    {
+        var endingGroup = Reference("activation.groupId");
+        if (Board.Phase != BoardState.ActivationPhase || Board.ActionState.EndingSeat != Seat
+            || Board.ActionState.QueuedGroupActivation is not null || endingGroup is null
+            || Source.FigureId is { } sourceId && EffectRuntime.ActivationGroup(Board, sourceId)?.Id != endingGroup)
+            return;
+
+        var sharedKey = ArgText("oncePerRoundKey");
+        var groupKey = ArgText("suppressGroupKey");
+        var period = Period("round");
+        if ((sharedKey is not null && Board.Effects.Marks.Contains(new("insertGroupActivation:" + Seat, sharedKey, "round", period)))
+            || (groupKey is not null && Board.Effects.Marks.Contains(new("insertGroupActivation", groupKey, "round", period, endingGroup))))
+            return;
+
+        var maxCost = Arg("maxCost").ValueKind == JsonValueKind.Undefined ? (int?)null : Number("maxCost");
+        var unitIds = Read<string[]>("unitIds");
+        var tagsAny = Read<string[]>("tagsAny");
+        var groups = ReadyDeploymentGroups()
+            .Where(group => group.Id != endingGroup && ActionEngine.CanInsertGroup(Board, group, Seat))
+            .Select(group => group.Id).ToHashSet();
+        var target = Target(legal: item => groups.Contains(item.Id)
+            && (maxCost is null || GroupCost(item.Id) is { } cost && cost <= maxCost)
+            && (unitIds is null && tagsAny is null
+                || item.UnitDefId is { } unitId && unitIds?.Contains(unitId) == true
+                || tagsAny?.Any(item.Tags.Contains) == true),
+            prompt: "选择立即激活的部署组", optional: Arg("optional").ValueKind == JsonValueKind.True);
+        if (target is null)
+            return;
+        Board.ActionState = Board.ActionState with { QueuedGroupActivation = new(target.Id, sharedKey, groupKey) };
+        state.Changed = true;
     }
 
     private void ExhaustGroup()

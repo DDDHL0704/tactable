@@ -1,5 +1,7 @@
 namespace Tactable.Server.Table.Rules;
 
+internal sealed record QueuedGroupActivation(string GroupId, string? OncePerRoundKey, string? SuppressGroupKey);
+
 internal sealed record ActivationState
 {
     public int MovementPoints { get; init; }
@@ -15,4 +17,5 @@ internal sealed record ActivationState
     public bool ActionsSpent { get; init; }
     public string? NextFigureId { get; init; }
     public string? EndingSeat { get; init; }
+    public QueuedGroupActivation? QueuedGroupActivation { get; init; }
 }
