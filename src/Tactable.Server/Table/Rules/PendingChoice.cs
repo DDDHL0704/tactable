@@ -56,6 +56,8 @@ internal sealed record RuleBatch(string Id)
     public SuspendedAttack[]? SuspendedAttacks { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HashSet<AttackChainUse>? AttackChainUses { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<EffectMark>? SharedAttackMarks { get; set; }
     public bool InsertedAttack { get; set; }
     public HashSet<string> PendingDefeats { get; init; } = [];
     public Dictionary<string, InstanceMarkerView[]> DefeatedMarkers { get; init; } = [];
@@ -69,6 +71,7 @@ internal sealed record RuleBatch(string Id)
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions],
         PendingGroupAttachments = [.. PendingGroupAttachments], DefeatedMarkers = new(DefeatedMarkers),
-        AttackChainUses = AttackChainUses is null ? null : [.. AttackChainUses]
+        AttackChainUses = AttackChainUses is null ? null : [.. AttackChainUses],
+        SharedAttackMarks = SharedAttackMarks is null ? null : [.. SharedAttackMarks]
     };
 }

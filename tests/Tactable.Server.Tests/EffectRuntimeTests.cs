@@ -109,6 +109,67 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task AdjacentDefendersShareOneResponsePerAttackAcrossBatchResume()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        EffectDef Response(string id, string unit, string key) =>
+            Effect(id, "unit", unit, RuleTiming.DefenseResolve,
+                $$"""{"type":"markOnce","key":"{{key}}","scope":"attack","per":"shared","limit":1}""",
+                """{"type":"modifyRoll","roll":"current","field":"block","delta":1}""") with
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>("""
+                    {"type":"all","all":[
+                      {"type":"hasTargets","target":{"kind":"target","objectKind":"figure","relation":"ally"}},
+                      {"type":"hasTargets","target":{"kind":"adjacent","relation":"self","anchor":"attack.targetCell"}}
+                    ]}
+                    """, Database.Json)
+            };
+
+        const string secondUnit = "training-support";
+        var room = TestRoom(package with
+        {
+            Units = [.. package.Units, package.Units.First(unit => unit.Id == Unit) with { Id = secondUnit }],
+            Effects = [
+                Response("screen-first", Unit, "defense-block"),
+                Response("screen-second", secondUnit, "defense-block"),
+                Response("other-response", secondUnit, "other-defense-block")
+            ]
+        });
+        PackageValidation.Validate(room.Package);
+        room.Board.Figures.AddRange([
+            NoticeFigure("first", "group-a", "p1", Unit, 1, 2),
+            NoticeFigure("second", "group-b", "p1", secondUnit, 2, 1),
+            NoticeFigure("defender", "group-c", "p1", Unit, 2, 2) with { W = 2 },
+            NoticeFigure("attacker", "group-d", "p2", Enemy, 4, 2)
+        ]);
+
+        int Responses(RuleBatch batch, string attackId, Cell targetCell, string? effectId = null)
+        {
+            var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), batch);
+            EffectRuntime.Enqueue(rules, RuleTiming.DefenseResolve, attackId, new("p2", "attacker",
+                AttackId: attackId, EffectId: effectId, Values: EffectRuntime.Fields(
+                    ("attack.attacker", "attacker"), ("attack.target", "defender"),
+                    ("attack.targetKind", "figure"), ("attack.targetCell", targetCell))));
+            rules.Drain();
+            return EffectRuntime.TakeOutputs(rules, attackId).Count(output => output.Type == "modifyRoll");
+        }
+
+        var batch = new RuleBatch("defense");
+        Assert.Equal(1, Responses(batch, "attack-1", new(2, 2), "screen-first"));
+
+        var resumed = JsonSerializer.SerializeToElement(batch, Database.Json)
+            .Deserialize<RuleBatch>(Database.Json)!.Copy();
+        Assert.Equal(2, Responses(resumed, "attack-2", new(2, 2)));
+        Assert.Equal(1, Responses(resumed, "attack-1", new(2, 2)));
+        Assert.Single(batch.SharedAttackMarks!);
+
+        // 另一占格离第一个响应来源两格。即使紧邻防御者，仍按本次指定的格判断。
+        Assert.Equal(0, Responses(new("next-defense"), "attack-3", new(3, 2), "screen-first"));
+    }
+
+    [Fact]
     public async Task TemporaryThreatLevelModifierAffectsStatusGrowthAndExpires()
     {
         await using var app = new TactableApp();

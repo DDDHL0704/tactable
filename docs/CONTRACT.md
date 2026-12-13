@@ -374,7 +374,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围） |
-| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认，或 `group`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；不同组独立计数。 |
+| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group` 或 `shared`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。达到上限会跳过本次效果中剩下的操作。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、涌动、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
 | `emitStorySignal` | `id` 为剧情信号名，`figure` 为棋子实例的上下文引用，例如 `attack.attacker`。将信号排入当前任务的规则队列。效果操作完成后按队列顺序处理，找不到棋子或任务已结束时跳过。 |
 | `replaceAttackTarget` | 只用于 `attack.replaceTarget`。`target` 填棋子目标筛选或棋子引用。按当前武器、视线和射程重新检查。多个合法占格时由效果所属座位选择。 |
