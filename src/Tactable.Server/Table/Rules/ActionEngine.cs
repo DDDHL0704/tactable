@@ -563,7 +563,7 @@ internal static class ActionEngine
         room.Package.Units.Any(unit => unit.Id == figure.UnitDefId && unit.Massive);
 
     internal static bool CanBePushed(RoomState room, FigureView figure) =>
-        figure.IsIncapacitated && !IsMassive(room, figure);
+        !IsMassive(room, figure);
 
     internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null,
         bool allowMassivePush = true)
