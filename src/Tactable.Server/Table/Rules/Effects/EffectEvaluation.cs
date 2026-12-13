@@ -304,7 +304,7 @@ internal sealed partial class EffectExecution
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
                 (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
-                (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item) == los))
+                (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los))
             .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
 
