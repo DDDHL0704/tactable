@@ -159,7 +159,7 @@
 - 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。
 - 单位可用 `rank?: "regular" | "elite"` 记录部署牌的普通或精锐等级。
 - 单位可用 `movementCostExemptions?: string[]` 忽略固定的额外移动点费用。`difficultTerrain` 忽略困难地形费用，`hostileFigure` 忽略敌方占格费用。地图上的该单位棋子随时适用，增援落位后立即生效。格子是否能通过或停留仍按原规则判断。
-- `massive?: boolean` 标记可在移动时推离失去行动能力棋子的巨型单位，省略时视为 false。
+- `massive?: boolean` 标记可在移动结束时推离其他非巨型棋子的巨型单位，省略时视为 false。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
@@ -201,7 +201,7 @@ type EffectDef = {
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
     "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
-    "figure.leaveSpace" | "figure.enterSpace" | "condition.applied" | "condition.discarded")[];
+    "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applied" | "condition.discarded")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
@@ -256,6 +256,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`interact.figure` 和 `rest.figure` 分别指本次发起互动和休息的棋子，可与 `source.figure` 比较。
 - 互动属性检定和效果操作 `test` 都提供 `test.beforeRoll`、`test.roll`、`test.resolve`。`test.beforeRoll` 在检定骰池掷出前触发，可用 `addDie` 增加检定骰。随后 `test.roll` 可用 `rerollDie` 重掷 `test` 骰池。指定 `choose` 时可逐颗选择。`test.rerollable` 为仍可重掷的骰数。结算前的 `test.resolve` 可用 `modifyRoll` 修正成功数。三个时点都提供 `test.attribute`（主要检定属性）、`test.figure`、`test.kind` 和 `test.source`。`test.kind` 区分互动检定与效果检定，`test.source` 分别是互动规则 ID 和发起效果检定的效果 ID，可用于筛选具体来源。单位、状态和绑定棋子的卡牌缺省只为实际检定棋子响应。它们可用 `source.testScope` 按目标筛选规则响应其他检定者，例如相邻友军或敌方棋子的检定。未绑定棋子的卡牌按检定方匹配。响应效果需要能看到本次检定。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
+- `figure.beforeDisplacement` 在巨型棋子的 `figure.move` 最终占格内有其他棋子时触发一次。响应期间，移动棋子仍在起点。窗口提供 `movement.figure`、`movement.figure.owner`、最终占格数组 `movement.toSpaces` 和重叠棋子编号数组 `movement.overlappingFigures`。两个数组可用作 `context` 选择器。响应及其击败替代结算后，只推离原名单中仍在场且仍与落点重叠的棋子。
 - 两个移动窗口都提供 `movement.mode`，普通移动、插入移动和主动效果移动为 `voluntary`，推动效果和被巨型棋子推离为 `push`。`movement.fromSpaces` 和 `movement.toSpaces` 提供该步前后的完整底座占格，含转向产生的占格变化。`movement.leftSpaces` 和 `movement.enteredSpaces` 仅包含该步实际离开和新进入的格。四个字段均为 `cell:x:y` 数组，可作为 `context` 的 `selector` 或空间筛选的 `anchor`。斜移按实际落点算占格。巨型推离只提供起点和落点。
 - `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id` 和 `card.deck`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
@@ -407,6 +408,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `allowMultipleAttacks` | `target`（本次激活中的棋子） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
+| `chooseTargets` | `target`、`maxCount`（1–256）、`storeAs`、`prompt`。所属座位逐个选择，已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
@@ -744,7 +746,7 @@ type Roll = {
 
 效果的“发动 / 跳过”待选标题和 `effect.activate` 按钮标签依次取 `hint.textZh`、`hint.text`、效果名和来源名称。
 
-`figure.move` 允许巨型棋子停入失去行动能力的非巨型棋子占格。按可通行路线的最少步数找空位，先推友方再推其他棋子。一个落点直接使用。并列时，该棋子控制方通过 `choice.kind = "figure.massivePush"` 选 `choice.options[].cell`。中立棋子由移动方选。选完统一搬动，撤销一次恢复原位置和移动点。没有可用落点时拒绝移动。推离发生后，移动方棋子的本次激活不能再移动。
+`figure.move` 允许巨型棋子停入非巨型棋子的占格。先结算 `figure.beforeDisplacement` 响应，再按可通行路线的最少步数找空位，先推友方再推其他棋子。一个落点直接使用。并列时，该棋子控制方通过 `choice.kind = "figure.massivePush"` 选 `choice.options[].cell`。中立棋子由移动方选。选完统一搬动，撤销一次恢复响应、原位置和移动点。没有可用落点且未运行响应时拒绝移动。响应已结算但无可用落点时，巨型棋子留在原位并结束本次激活的移动。停入重叠占格后，本次激活不能再移动。
 
 开始激活项的 `targetLabels` 按组编号给出按钮名称。部署组和棋子的 `displayLabel` 在名称需要带组号时给出，否则用 `label`。同一方的公开同名组按桌面组顺序编号，已激活的组也在编号顺序里。未公开组在指挥官方视图排在公开组之后。激活、插入行动及棋子待选提示沿用同一编号。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
 

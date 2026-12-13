@@ -15,6 +15,7 @@ internal sealed partial class EffectExecution
         ["sequence"] = effect => effect.Insert(effect.Read<EffectOp[]>("operations")!),
         ["resolveAbility"] = effect => effect.ResolveAbility(),
         ["choose"] = effect => effect.Choose(),
+        ["chooseTargets"] = effect => effect.ChooseTargets(),
         ["forEachTarget"] = effect => effect.ForEach(),
         ["markOnce"] = effect => effect.Mark(),
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
@@ -172,6 +173,28 @@ internal sealed partial class EffectExecution
                     Board.Round, Board.Activation?.Id, state.Window.AttackId,
                     ArgText("remember") == "task"));
         }
+    }
+
+    private void ChooseTargets()
+    {
+        var candidates = Candidates(Read<TargetSpec>("target")!, limit: true);
+        var selected = new List<string>();
+        var maxCount = Math.Min(Number("maxCount", 1), candidates.Length);
+        for (var index = 0; index < maxCount; index++)
+        {
+            var options = candidates.Where(candidate => !selected.Contains(candidate.Id))
+                .Select(candidate => new ChoiceOptionView(candidate.Id, candidate.Label)).ToArray();
+            // 现有待选一次提交一项。已选编号随续跑状态保存并从下次候选排除。
+            var choice = Pick($"chooseTargets:{index}", options, ArgText("prompt")!, optional: true);
+            if (rules.IsPaused)
+                return;
+            if (choice is null)
+                break;
+            selected.Add(choice);
+        }
+
+        state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(selected, Database.Json);
+        state.Changed |= selected.Count > 0;
     }
 
     private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, string? excluded)

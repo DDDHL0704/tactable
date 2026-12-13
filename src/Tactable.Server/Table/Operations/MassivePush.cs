@@ -1,29 +1,36 @@
 using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Stories;
+using Tactable.Server.Storage;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
 
 internal sealed partial class BoardActions
 {
     private const string MassivePushChoice = "figure.massivePush";
+    private const string MassivePushContinuation = "figure.continueMassivePush";
 
     private sealed record PushPlacement(string FigureId, Cell Cell);
     private sealed record PushMovement(string MoverId, MovementFootprint Destination, Cell[] Path, MovementFootprint[]? Footprints,
-        string[] Displaced, PushPlacement[] Placements);
+        string[] Displaced, PushPlacement[] Placements, bool ResolvedOverlap = false);
 
-    internal static void RegisterMassivePush(RuleHooks hooks) => hooks.RegisterChoice(MassivePushChoice,
-        (context, option, data) =>
-        {
-            var move = data!.Value.Deserialize<PushMovement>(JsonSerializerOptions.Web)!;
-            var coordinates = option.Split(',');
-            var cell = new Cell(int.Parse(coordinates[0]), int.Parse(coordinates[1]));
-            ContinueMassivePush(context, move with
+    internal static void RegisterMassivePush(RuleHooks hooks)
+    {
+        hooks.RegisterContinuation(MassivePushContinuation, ContinueAfterOverlap);
+        hooks.RegisterChoice(MassivePushChoice,
+            (context, option, data) =>
             {
-                Placements = [.. move.Placements, new(move.Displaced[move.Placements.Length], cell)]
+                var move = data!.Value.Deserialize<PushMovement>(JsonSerializerOptions.Web)!;
+                var coordinates = option.Split(',');
+                var cell = new Cell(int.Parse(coordinates[0]), int.Parse(coordinates[1]));
+                ContinueMassivePush(context, move with
+                {
+                    Placements = [.. move.Placements, new(move.Displaced[move.Placements.Length], cell)]
+                });
             });
-        });
+    }
 
     private bool StartMassivePush(FigureView mover, MovementFootprint destination, IReadOnlyList<Cell> path,
         MovementFootprint[]? footprints, int cost)
@@ -39,8 +46,42 @@ internal sealed partial class BoardActions
 
         // 待选期间保留原棋盘及移动点。所有落点确认后一起写入。
         board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints + cost };
-        ContinueMassivePush(rules!, new(mover.Id, destination, [.. path], footprints, displaced, []));
+        var move = new PushMovement(mover.Id, destination, [.. path], footprints, displaced, []);
+        var data = JsonSerializer.SerializeToElement(new
+        {
+            seat = mover.Owner,
+            figureId = mover.Id,
+            values = EffectRuntime.Fields(("movement.figure", mover.Id), ("movement.figure.owner", mover.Owner),
+                ("movement.toSpaces", EffectRuntime.CellRefs(footprint)), ("movement.overlappingFigures", displaced)),
+            move,
+            origin = MovementFootprint.Of(mover)
+        }, Database.Json);
+        if (!rules!.Enqueue(RuleTiming.FigureBeforeDisplacement, $"movement:{mover.Id}:{rules.Sequence}:overlap", data,
+                MassivePushContinuation))
+            ContinueMassivePush(rules, move);
         return true;
+    }
+
+    private static void ContinueAfterOverlap(RuleBatchContext context, RuleTrigger trigger)
+    {
+        var data = trigger.Data!.Value;
+        var move = data.GetProperty("move").Deserialize<PushMovement>(Database.Json)!;
+        if (move.Displaced.Append(move.MoverId).Any(context.ShouldWaitForDefeat))
+        {
+            // 致命伤可能先提出击败替代待选，等仍在场的棋子确定后再找推离格。
+            context.EnqueueContinuation(MassivePushContinuation, data);
+            return;
+        }
+
+        var figures = context.Board.Figures;
+        if (figures.Find(figure => figure.Id == move.MoverId) is not { } mover || !EffectRuntime.InPlay(mover)
+            || MovementFootprint.Of(mover) != data.GetProperty("origin").Deserialize<MovementFootprint>(Database.Json))
+            return;
+        var footprint = move.Destination.Cells().ToHashSet();
+        var remaining = figures.Where(figure => move.Displaced.Contains(figure.Id) && EffectRuntime.InPlay(figure)
+                && MovementFootprint.Of(figure).Cells().Any(footprint.Contains))
+            .OrderBy(figure => figure.Owner == mover.Owner ? 0 : 1).Select(figure => figure.Id).ToArray();
+        ContinueMassivePush(context, move with { Displaced = remaining, ResolvedOverlap = true });
     }
 
     private static void ContinueMassivePush(RuleBatchContext context, PushMovement move)
@@ -52,7 +93,15 @@ internal sealed partial class BoardActions
             var displaced = board.Figures.Single(figure => figure.Id == move.Displaced[move.Placements.Length]);
             var candidates = ValidPushCells(context.Room, board, mover, move, displaced);
             if (candidates.Length == 0)
-                throw new OperationError("失去行动能力的棋子没有可推离的空位");
+            {
+                if (!move.ResolvedOverlap)
+                    throw new OperationError("棋子没有可推离的空位");
+                // 响应已经结算，不能让玩家卡在最后一个待选。棋子留在原位，结束本次激活的移动。
+                board.ActionState = board.ActionState with { MovementPoints = 0, MovementStoppedByPush = true };
+                context.Log(MassivePushChoice, $"{mover.Label} 留在原位，重叠棋子没有可推离的空位",
+                    StoryVisibility.CanSeeFigure(board, mover.Id, null) ? null : "p1");
+                return;
+            }
             if (candidates.Length > 1)
             {
                 var owner = displaced.Owner is "p1" or "p2" ? displaced.Owner : mover.Owner;
