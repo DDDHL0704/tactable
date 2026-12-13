@@ -8,7 +8,7 @@ namespace Tactable.Server.Content;
 internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
-        string[] Timing, string? GroupAttachment, bool Agenda, bool CampaignReward);
+        string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -27,7 +27,7 @@ internal sealed partial class EffectValidation
             {
                 case "finishAgenda":
                     args.Check("action", value => String(value) is "discard" or "shuffle" or "choose");
-                    Require(scope.Agenda && !scope.Timing.Contains(RuleTiming.CampaignSettle),
+                    Require(scope.AgendaKind is "secret" or "ongoing" && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需要以秘密或持续议程为来源，并在任务结算前处理");
                     break;
                 case "consumeCampaignReward":
@@ -41,6 +41,10 @@ internal sealed partial class EffectValidation
                         && value.GetArrayLength() > 0, optional: true);
                     args.String("faction", optional: true);
                     args.String("storeAs", optional: true);
+                    args.Check("influenceCost", value => Integer(value, 1), optional: true);
+                    if (args.Has("influenceCost"))
+                        Require(scope.AgendaKind == "secret" && OnlyAt(scope.Timing, RuleTiming.DeployAfter),
+                            $"{args.Label}的 influenceCost 只用于部署后的秘密议程");
                     break;
                 case "damage":
                 case "strain":
