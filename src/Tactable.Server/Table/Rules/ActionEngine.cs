@@ -536,14 +536,18 @@ internal static class ActionEngine
     {
         var map = board.Map;
         var settings = room.Package.Settings?.Geometry;
+        var exemptions = room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId)?.MovementCostExemptions;
+        bool IgnoresCost(string cost) => exemptions?.Contains(cost) == true
+            || EffectRuntime.HasModifier(board, figure.Id, $"ignoreMovementCost:{cost}");
+
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
             figures.Single(item => item.Id == figure.Id), figures,
             new(settings?.Diagonal == "bothRoutes" ? "bothRoutes" : "oneRoute",
                 settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true),
-            difficultTerrainCost: EffectRuntime.HasModifier(board, figure.Id, "ignoreMovementCost:difficultTerrain") ? 1 : 2,
+            difficultTerrainCost: IgnoresCost("difficultTerrain") ? 1 : 2,
             ignoreEdge: TableGeometry.TraversalOverride(board, figure), pushableIds: pushableIds,
-            ignoreHostileMovementCost: EffectRuntime.HasModifier(board, figure.Id, "ignoreMovementCost:hostileFigure"),
+            ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
             mobile: EffectRuntime.IsMobile(board, figure));
     }
 }
