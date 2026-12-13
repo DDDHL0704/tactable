@@ -11,8 +11,12 @@ internal sealed partial class BoardActions
 
     private void OfferAttackDie(RuleBatchContext rules, AttackDiceChoice choice)
     {
-        var choices = choice.Limits.Where(limit => CurrentAttack.ChosenDice.Count(id => id == limit.Key) < limit.Value)
+        var chosenDice = CurrentAttack.ChosenDice;
+        var choices = choice.Limits.Where(limit => chosenDice.Count(id => id == limit.Key) < limit.Value)
             .Select(limit => Definition(limit.Key))
+            .Where(die => choice.MaxPerColor is not { } maxPerColor
+                || chosenDice.Count(id => string.Equals(Definition(id).Color, die.Color,
+                    StringComparison.OrdinalIgnoreCase)) < maxPerColor)
             .Select(die => new ChoiceOptionView(die.Id, ContentName.Display(die.Name, die.NameZh))).ToArray();
         if (choices.Length == 1)
         {
