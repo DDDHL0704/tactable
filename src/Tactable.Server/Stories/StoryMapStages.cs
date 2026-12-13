@@ -80,7 +80,7 @@ internal sealed partial class StoryEngine
             var token = board.Tokens[i];
             var point = (token.X, token.Y);
             var cell = tokenMoves.TryGetValue(token.Id, out var move) ? move
-                : stowTokenCells?.Contains(point) == true ? null
+                : stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id) ? null
                 : DefaultLanding(token.X, token.Y, offsetCells is null || offsetCells.Contains(point));
             if (cell is null)
             {

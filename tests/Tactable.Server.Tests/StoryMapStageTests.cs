@@ -378,6 +378,46 @@ public sealed class StoryMapStageTests
     }
 
     [Fact]
+    public async Task AutomaticSwitchStowsLooseTokensAndKeepsTokensCarriedByFigures()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        package["tokens"]![1]!["kind"] = "objective";
+        scenario["tokens"]![0]!["defId"] = "beacon";
+        var loose = scenario["tokens"]![0]!.DeepClone();
+        loose["ref"] = "loose-marker";
+        scenario["tokens"]!.AsArray().Add(loose);
+        var script = scenario["script"]!;
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"loading-area","name":"装货区","cells":[[5,2]]}
+            """));
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[5,2],[4,4],[4,5]]}],
+             "actions":[{"type":"token.carry","ref":"crate","groupRef":"guard","index":1}]}
+            """);
+        var reveal = script["events"]![2]!.AsObject();
+        reveal.Remove("mode");
+        reveal["when"] = JsonNode.Parse("""{"type":"event","eventId":"prepare"}""");
+        reveal["actions"]![0]!["stowTokensInRegionId"] = "loading-area";
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(cancellation));
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(roomId, "守卫", "p1", cancellation);
+        var carried = Assert.Single(before.Tokens, token => token.CarrierFigureId is not null);
+        var marker = Assert.Single(before.Tokens, token => token.Id != carried.Id && token.X == 5 && token.Y == 2);
+        var switched = await officer.Apply(new { type = "story.trigger", eventId = "prepare" }, cancellation);
+        Assert.Equal("east-storage", switched.Story?.MapStageId);
+        Assert.Contains(carried, switched.Tokens);
+        Assert.DoesNotContain(switched.Tokens, token => token.Id == marker.Id);
+    }
+
+    [Fact]
     public async Task ImportRejectsStowingTokensFromRegionAbsentInSourceStages()
     {
         await using var app = new TactableApp();
