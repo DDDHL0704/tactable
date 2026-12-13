@@ -141,6 +141,8 @@ internal static partial class EffectRuntime
             var audience = StoryVisibility.Intersect(defeat.Audience, FigureDamage.Audience(rules.Board, defeat.FigureId));
             values.TryAdd("defeat.audience", JsonSerializer.SerializeToElement(audience, Database.Json));
             values.TryAdd("defeat.figure.owner", JsonSerializer.SerializeToElement(defeat.Seat));
+            if (defeat.SourceFigureId is { } sourceFigureId)
+                values.TryAdd("defeat.source", JsonSerializer.SerializeToElement(sourceFigureId));
             values.TryAdd("defeat.lastInGroup", JsonSerializer.SerializeToElement(defeat.LastInGroup));
             values.TryAdd("defeat.hasAttack", JsonSerializer.SerializeToElement(defeat.Attack is not null));
             values.TryAdd("defeat.kind", JsonSerializer.SerializeToElement(defeat.Kind switch

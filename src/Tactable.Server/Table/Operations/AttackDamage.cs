@@ -179,7 +179,7 @@ internal sealed partial class BoardActions
     }
 
     internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience,
-        string? excludedId, bool includeCenter)
+        string? excludedId, bool includeCenter, string? sourceFigureId)
     {
         if (cell is null || damage <= 0)
             return;
@@ -194,7 +194,7 @@ internal sealed partial class BoardActions
                     continue;
                 var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
                 rules!.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点爆破伤害", targetAudience);
-                FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience);
+                FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience, sourceFigureId: sourceFigureId);
                 continue;
             }
 
@@ -274,7 +274,8 @@ internal sealed partial class BoardActions
             return 0;
 
         audience = StoryVisibility.Intersect(audience, AttackAudience(CurrentAttack.AttackerId, target));
-        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount, out var damageSuffered, audience);
+        FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount, out var damageSuffered, audience,
+            sourceFigureId: CurrentAttack.AttackerId);
         return damageSuffered;
     }
 
@@ -294,7 +295,7 @@ internal sealed partial class BoardActions
 
         rules.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{source}伤害", audience);
         damagedFigures.Add(figure.Id);
-        FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience);
+        FigureDamage.ApplyDamage(rules, figure.Id, suffered, audience, sourceFigureId: CurrentAttack.AttackerId);
         return suffered;
     }
 
