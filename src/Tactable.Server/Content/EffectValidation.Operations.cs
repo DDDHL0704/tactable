@@ -275,6 +275,12 @@ internal sealed partial class EffectValidation
                     args.Check("includeCenter", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     break;
+                case "interact":
+                    args.Target("target", scope.Target);
+                    args.String("figure", optional: true);
+                    Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.EffectActivate, RuleTiming.EffectAfter,
+                        RuleTiming.InteractAfter), $"{position}只能在激活或效果后时点执行");
+                    break;
                 case "move":
                     args.Target("target", scope.Target);
                     if (args["destination"] is { ValueKind: JsonValueKind.Object } destination &&
