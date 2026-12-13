@@ -97,6 +97,8 @@ internal sealed partial class BoardActions
             (rules, trigger) => ResumeAttack(rules, trigger)?.RollAttack(rules));
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
+        hooks.Register(RuleTiming.AttackBeforeSurges, RuleHookScope.AfterSides, 0, "attack.pipeline.offerSurges",
+            (rules, trigger) => ResumeAttack(rules, trigger)?.OfferSurge(rules));
         hooks.Register(RuleTiming.AttackSurgeSpend, RuleHookScope.AfterSides, 0, "attack.pipeline.spend",
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueSurgeResolution(rules, trigger));
         hooks.Register(RuleTiming.AttackSurgeResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.surge",

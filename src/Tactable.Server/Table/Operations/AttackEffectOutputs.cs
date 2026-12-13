@@ -208,6 +208,30 @@ internal sealed partial class BoardActions
         }
     }
 
+    internal static void ApplyBeforeSurgeModifiers(RuleBatchContext rules, string attackId)
+    {
+        if (rules.Board.Attack?.Id != attackId)
+            return;
+
+        var actions = ResumeAttack(rules);
+        actions.UpdateAttackRoll(actions.RefreshResultConditions(rules, actions.CurrentAttackRoll));
+        actions.ApplyAttackResultModifiers(rules);
+    }
+
+    internal static int? ReadAttackResultIcon(RuleBatchContext rules, string? attackId, string field, string? pool)
+    {
+        if (rules.Board.Attack is not { } attack || attack.Id != attackId)
+            return null;
+
+        var actions = ResumeAttack(rules);
+        var roll = actions.RefreshResultConditions(rules, actions.CurrentAttackRoll);
+        if (pool is not null)
+            return actions.ConvertibleIcons(roll, roll.Modifiers, attack.RollConversions, pool, field);
+
+        return Math.Max(0, checked(roll.Dice.Sum(die => IconCount(actions.Face(die), field))
+            + IconModifier(roll.Modifiers, field)));
+    }
+
     private void ApplyAttackResultModifiers(RuleBatchContext rules)
     {
         var outputs = TakeAttackOutputs(rules, "modifyRoll", "pierce", "reducePierce", "convertRoll");
@@ -245,13 +269,7 @@ internal sealed partial class BoardActions
                 var from = args["from"].GetString()!;
                 var to = args["to"].GetString()!;
                 var source = $"{pool}.{from}";
-                // 普通结果修正归到该图标原属的骰池，转换生成的图标保留来源骰池。
-                var nativePool = from is "accuracy" or "damage" or "surge" ? "attack" : "defense";
-                var adjustment = pool == nativePool
-                    ? checked(IconModifier(modifiers, from) - conversions.GetValueOrDefault($"attack.{from}")
-                        - conversions.GetValueOrDefault($"defense.{from}")) : 0;
-                var available = Math.Max(0, checked(roll.Dice.Where(die => die.Pool == pool)
-                    .Sum(die => IconCount(Face(die), from)) + adjustment + conversions.GetValueOrDefault(source)));
+                var available = ConvertibleIcons(roll, modifiers, conversions, pool, from);
                 var converted = Math.Min(available, args["count"].GetInt32());
                 if (converted == 0)
                     continue;
@@ -343,6 +361,18 @@ internal sealed partial class BoardActions
         "dodge" => modifiers.Dodge,
         _ => 0
     };
+
+    private int ConvertibleIcons(RollView roll, RollModifiers modifiers, IReadOnlyDictionary<string, int> conversions,
+        string pool, string field)
+    {
+        // 普通结果修正归到该图标原属的骰池，转换生成的图标保留来源骰池。
+        var nativePool = field is "accuracy" or "damage" or "surge" ? "attack" : "defense";
+        var adjustment = pool == nativePool
+            ? checked(IconModifier(modifiers, field) - conversions.GetValueOrDefault($"attack.{field}")
+                - conversions.GetValueOrDefault($"defense.{field}")) : 0;
+        return Math.Max(0, checked(roll.Dice.Where(die => die.Pool == pool).Sum(die => IconCount(Face(die), field))
+            + adjustment + conversions.GetValueOrDefault($"{pool}.{field}")));
+    }
 
     private EffectOutput[] TakeAttackOutputs(RuleBatchContext rules, params string[] types)
     {
