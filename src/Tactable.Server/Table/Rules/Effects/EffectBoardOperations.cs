@@ -433,7 +433,8 @@ internal sealed partial class EffectExecution
                 ? null : Number("maxGroups", minimum: 1),
             Arg("allowInactiveRegion").ValueKind == JsonValueKind.True,
             Arg("allowReinforcement").ValueKind == JsonValueKind.True,
-            Arg("exhaustGroups").ValueKind == JsonValueKind.True);
+            Arg("exhaustGroups").ValueKind == JsonValueKind.True,
+            Arg("strictRegion").ValueKind == JsonValueKind.True);
         rules.Log(result.Type, result.Text, "p1");
         state.Changed = true;
     }

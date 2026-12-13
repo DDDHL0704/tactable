@@ -233,6 +233,66 @@ public sealed class StatusDeploymentTests
         Assert.False((await commander.Do(reinforce, token)).Ok);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StrictStoryWindowKeepsFullBasesInsideArea(bool reinforce)
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var unit = package["units"]![0]!;
+        unit["size"] = JsonNode.Parse("""{"w":2,"h":1}""");
+        unit["figures"] = reinforce ? 2 : 1;
+        unit["reinforceCost"] = 2;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse(reinforce
+            ? """[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[0,1],[2,1]]}]"""
+            : """[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","reserve":true}]""");
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0],[2,0],[3,0],[6,0],[7,0]],
+              "deployment":{"seat":"p1","active":true}},
+             {"id":"yard","name":"货场","cells":[[0,0],[1,0],[2,0],[3,0],[0,1],[1,1],[2,1],[3,1]],"deploymentUnitDefIds":["p1-unit-1"]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"window","name":"临时支援","when":{"type":"manual"},"mode":"manual","hint":{"text":"开始支援"},
+              "actions":[{"type":"deploy.openWindow","regionId":"depot","allowReinforcement":true,"strictRegion":true}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        var staging = reinforce ? initial : await commander.Apply(
+            new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var group = Assert.Single(staging.Groups, item => item.Owner == "p1");
+        if (reinforce)
+        {
+            Assert.Equal(2, initial.Figures.Count(figure => figure.GroupId == group.Id && figure.X is not null));
+            await commander.Apply(new { type = "figure.defeat", figureId = group.FigureIds[0] }, token);
+        }
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+        var opened = await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+        var type = reinforce ? "status.reinforce" : "status.deploy";
+
+        foreach (var x in new[] { 0, 6 })
+        {
+            var cell = new { x, y = 0 };
+            var request = reinforce ? (object)new { type, groupId = group.Id, cell }
+                : new { type, groupId = group.Id, cells = new[] { cell } };
+            Assert.False((await commander.Do(request, token)).Ok);
+        }
+
+        var placed = await commander.Apply(new { type, groupId = group.Id }, token);
+        var figure = Assert.Single(placed.Figures, item => item.Id == group.FigureIds[0]);
+        Assert.Equal((2, 0), (figure.X, figure.Y));
+        Assert.False(figure.Defeated);
+        Assert.Equal(Threat(opened) - (reinforce ? 2 : (int)unit["cost"]!), Threat(placed));
+    }
+
     [Fact]
     public async Task AutomaticDeploymentRequiresAvailableRegionButExplicitCellsStillWork()
     {
