@@ -416,6 +416,87 @@ public sealed class StoryEngineTests
         Assert.Null(undone.Action.Choice);
     }
 
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(3, 2)]
+    public async Task MoveActionChoiceUsesTheActingFigureAndReducesOnlyNewPoints(int speed, int quietBalance)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var entrance = scenario["zones"]!.AsArray().Single(zone => (string?)zone!["seat"] == "p2")!;
+        var script = scenario["script"]!;
+        script["regions"]![0]!["cells"] = entrance["cells"]!.DeepClone();
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
+        unit["speed"] = speed;
+        unit["strain"] = 3;
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"noise","name":"移动时控制声响","when":{"type":"moveAction","seat":"p2"},
+                "repeat":"eachMatch","choice":{"seat":"p2","options":["quiet","loud"]}},
+              {"id":"quiet","name":"放慢脚步","when":{"type":"manual"},"mode":"manual","hint":{"text":"放慢脚步"},
+                "repeat":"eachMatch",
+                "actions":[{"type":"moveAction.reducePoints","value":2}]},
+              {"id":"loud","name":"照常移动","when":{"type":"manual"},"mode":"manual","hint":{"text":"照常移动"},"repeat":"eachMatch"},
+              {"id":"respond","name":"守卫听见响声","when":{"type":"all","conditions":[
+                {"type":"moveAction","seat":"p2"},
+                {"type":"event","eventId":"loud","timing":"now"},
+                {"type":"figure","state":"inside","regionId":"depot","selector":{"seat":"p2"},"byActor":true}]},
+                "repeat":"eachMatch","choice":{"seat":"p1","options":["alert"]}},
+              {"id":"alert","name":"提高警戒","when":{"type":"moveAction","seat":"p2"},
+                "mode":"manual","hint":{"text":"提高警戒"},"repeat":"eachMatch",
+                "actions":[{"type":"tracker.adjust","id":"threat","delta":3}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var opened = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        await hero.Apply(new { type = "activation.start", groupId = opened.Groups.First(group => group.Owner == "p2").Id }, token);
+        var bought = await hero.Apply(new { type = "action.strainMove" }, token);
+        Assert.Null(bought.Action.Choice);
+        Assert.Equal(1, bought.Action.MovementPoints);
+
+        var pending = await hero.Apply(new { type = "action.move" }, token);
+        Assert.Equal("story.event", pending.Action.Choice!.Kind);
+        Assert.Equal(1 + speed, pending.Action.MovementPoints);
+        var quiet = await Choose(hero, pending, "quiet");
+        Assert.Equal(quietBalance, quiet.Action.MovementPoints);
+        Assert.Equal(1, quiet.Action.ActionsLeft);
+        Assert.Null(quiet.Action.Choice);
+
+        var repeat = await hero.Apply(new { type = "action.move" }, token);
+        var loud = await Choose(hero, repeat, "loud");
+        Assert.Equal("p1", loud.Action.WaitingFor);
+        var response = await guard.View(view => view.Seq == loud.Seq && view.Action.ActiveSeat == "p1", token);
+        Assert.Equal("alert", Assert.Single(response.Action.Choice!.Options!).Id);
+        var done = await Choose(guard, response, "alert");
+        Assert.Equal(quietBalance + speed, done.Action.MovementPoints);
+        Assert.Equal(0, done.Action.ActionsLeft);
+        Assert.Null(done.Action.Choice);
+        var beforeThreat = response.Trackers.Single(tracker => tracker.Id == "threat").Value;
+        Assert.Equal(beforeThreat + 3, done.Trackers.Single(tracker => tracker.Id == "threat").Value);
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(quietBalance, undone.Action.MovementPoints);
+        Assert.Equal(1, undone.Action.ActionsLeft);
+        Assert.Equal(beforeThreat, undone.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Null(undone.Action.Choice);
+
+        Task<TableView> Choose(TableSession player, TableView view, string optionId) => player.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, seq = view.Seq,
+            requestId = $"move-{view.Seq}-{optionId}"
+        }, token);
+    }
+
     [Fact]
     public async Task FailedStoryActionRollsBackUserChangeAndDoesNotAdvanceSeq()
     {

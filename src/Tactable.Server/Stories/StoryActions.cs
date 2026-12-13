@@ -35,6 +35,7 @@ internal sealed partial class StoryEngine
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action, item?.Audience),
         "figure.grantMovement" => GrantRegionMovement(action),
+        "moveAction.reducePoints" => ReduceMoveActionPoints(action.Value.GetInt32(), timing),
         "figure.test" => TestFigure(action, timing, item),
         "figure.evacuate" => EvacuateFigures(action),
         "figure.replace" => ReplaceFigure(action),
@@ -48,6 +49,23 @@ internal sealed partial class StoryEngine
         "mission.end" => EndMission(script.Results.Single(result => result.Id == action.ResultId)),
         _ => throw new OperationError("未知剧本动作")
     };
+
+    private StoryLog? ReduceMoveActionPoints(int amount, string? timing)
+    {
+        if (timing != RuleTiming.AfterAction || moveGrant is not { } grant
+            || board.Activation is not { } active || active.Id != grant.ActivationId || active.FigureId != grant.FigureId)
+            return null;
+
+        // 本次行动最多扣除尚未花掉的新增点数，保留行动前的余额。
+        var balance = board.ActionState.MovementPoints;
+        var reduction = Math.Min(amount, Math.Min(grant.Points, Math.Max(0, balance - grant.PreviousPoints)));
+        if (reduction <= 0)
+            return null;
+
+        board.ActionState = board.ActionState with { MovementPoints = balance - reduction };
+        moveGrant = grant with { Points = grant.Points - reduction };
+        return new("moveAction.reducePoints", $"本次移动行动少获得 {reduction} 点移动");
+    }
 
     private StoryLog HoldHeroCards(string[]? decks, string[]? cardDefIds)
     {
