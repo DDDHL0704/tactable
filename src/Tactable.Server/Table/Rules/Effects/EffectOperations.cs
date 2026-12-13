@@ -140,11 +140,16 @@ internal sealed partial class EffectExecution
                     : new ChoiceOptionView(item.GetProperty("id").GetString()!, item.GetProperty("label").GetString()!))
                 .Where(option => option.Id != excluded).ToArray()
             : ChooseTargetOptions(value.Deserialize<TargetSpec>(Database.Json)!, excluded);
+        var prompt = ArgText("prompt")!;
+        if (DefaultTarget is { } targetId
+            && Stories.StoryVisibility.CanSeeFigure(Board, targetId, Seat)
+            && Board.Figures.Find(figure => figure.Id == targetId) is { X: { } x, Y: { } y } figure)
+            prompt = $"{GroupDisplay.Figure(Board, figure)}（{CellLabel.For(x, y)}） · {prompt}";
         var key = "choice." + ArgText("choiceId");
         var previous = PreviousChoice(key);
         var choice = previous is not null && options.Any(option => option.Id == previous)
             ? previous
-            : Pick("choose", options, ArgText("prompt")!, always: true, optional: !Arg("required").GetBoolean());
+            : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean());
         if (rules.IsPaused)
             return;
         if (choice is not null)
