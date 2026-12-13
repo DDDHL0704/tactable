@@ -181,6 +181,51 @@ public sealed class StoryPlacementTests
     }
 
     [Fact]
+    public async Task DeploymentChoiceOnlyOffersPointsNearestTheOpenedDoorIncludingInactivePoints()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"alert","name":"仓库警报","when":{"type":"door","doorId":"north","state":"opened"},
+             "choice":{"seat":"p1","options":["dispatch"],"optional":true}},
+            {"id":"dispatch","name":"派遣守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"派遣守卫"},
+             "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","nearest":true,
+               "origin":{"kind":"deploymentRegions","regionIds":["west","east","far"],"nearestToOpenedDoor":true}}}]}
+            """, configure: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+            unit["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["regions"] = JsonNode.Parse("""
+                [{"id":"west","name":"西哨","cells":[[4,4]],"deployment":{"seat":"p1","active":false}},
+                 {"id":"east","name":"东哨","cells":[[7,4]],"deployment":{"seat":"p1","active":false}},
+                 {"id":"far","name":"外哨","cells":[[1,4]],"deployment":{"seat":"p1","active":true}}]
+                """);
+        });
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+
+        var opened = await hero.Apply(new { type = "door.toggle", doorId = "north" }, token);
+        var response = await guard.View(view => view.Seq == opened.Seq, token);
+        Assert.Equal("story.event", response.Action.Choice!.Kind);
+        var point = await guard.Apply(Resolve(response, "dispatch"), token);
+        Assert.Equal("story.placeCell", point.Action.Choice!.Kind);
+        Assert.Null(point.Action.Choice.Placement);
+        Assert.Equal(new[] { "4,4", "7,4" }, point.Action.Choice.Options!.Select(option => option.Id));
+        Assert.Equal("choiceOption", (await guard.Do(Resolve(point, "1,4"), token)).Code);
+
+        var placed = await guard.Apply(Resolve(point, "7,4"), token);
+        Assert.Null(placed.Action.Choice);
+        var figure = Assert.Single(placed.Figures, figure => figure.Owner == "p1" && figure.X is not null);
+        Assert.Equal((7, 4), (figure.X, figure.Y));
+        Assert.DoesNotContain("east", placed.Story!.ActiveRegions!);
+    }
+
+    [Fact]
     public async Task OpeningPlacementCompletesBeforeFirstRound()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

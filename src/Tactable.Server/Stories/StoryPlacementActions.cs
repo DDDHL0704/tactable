@@ -130,6 +130,15 @@ internal sealed partial class StoryEngine
                         && region.Cells.Length > 0)
                     .Select(region => new Cell(region.Cells[0][0], region.Cells[0][1]))
                 : StoryDeploymentCells.ActivePoints(room, board, placement.Seat);
+            if (placement.Origin.NearestToOpenedDoor)
+            {
+                // 先按门到部署点的距离找起点，再用部署规则找棋子的落点。
+                var deploymentPoints = originsForChoice.ToHashSet();
+                var nearest = TableGeometry.For(board, room.Package).CellsByDistance(OpenedDoorCells())
+                    .Where(item => deploymentPoints.Contains(item.Cell))
+                    .GroupBy(item => item.Distance).FirstOrDefault();
+                originsForChoice = nearest?.Select(item => item.Cell) ?? [];
+            }
             var points = originsForChoice.Distinct()
                 .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
                 .Where(cell => StoryPlacement.Candidates(room, board, placement, area, [cell], figures[0],
@@ -243,15 +252,18 @@ internal sealed partial class StoryEngine
         { Kind: "cell", Cell: { } cell } => [new(cell[0], cell[1])],
         { Kind: "token", Ref: { } reference } when ObjectToken(reference) is { CarrierFigureId: null } token
             && StoryVisibility.CanSeeToken(state, token.Id, placement.Seat) => [new(token.X, token.Y)],
-        { Kind: "openedDoor" } origin => opened.Where(id => origin.Ref is null || origin.Ref == id)
-            .SelectMany(id => Doors.FirstOrDefault(door => door.Id == id)?.EdgeIds ?? [id])
-            .SelectMany(CellsAtDoor).Distinct().ToArray(),
+        { Kind: "openedDoor" } origin => OpenedDoorCells(origin.Ref),
         { Kind: "defeatedGroup", Ref: { } reference } => (previousFigures ?? [])
             .Where(figure => figure.GroupId == state.Groups.GetValueOrDefault(reference) && IsDeployed(figure)
                 && board.Figures.Any(current => current.Id == figure.Id && current.Defeated))
             .SelectMany(figure => StoryPlacement.Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).Distinct().ToArray(),
         _ => []
     };
+
+    private Cell[] OpenedDoorCells(string? reference = null) => opened
+        .Where(id => reference is null || reference == id)
+        .SelectMany(id => Doors.FirstOrDefault(door => door.Id == id)?.EdgeIds ?? [id])
+        .SelectMany(CellsAtDoor).Distinct().ToArray();
 
     private static Cell[] CellsAtDoor(string id)
     {
