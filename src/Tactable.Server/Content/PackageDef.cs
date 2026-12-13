@@ -47,6 +47,9 @@ public sealed record UnitDef(
     public bool Massive { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? MovementCostExemptions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Mode { get; init; }
 
     private readonly string? source;

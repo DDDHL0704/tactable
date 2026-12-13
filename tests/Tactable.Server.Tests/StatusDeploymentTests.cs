@@ -15,6 +15,8 @@ public sealed class StatusDeploymentTests
         using var http = app.CreateClient();
         var package = await StoryDataTests.StoryPackage(http);
         package["units"]![0]!["reinforceCost"] = 2;
+        package["units"]![0]!["movementCostExemptions"] = JsonNode.Parse("""["difficultTerrain"]""");
+        package["maps"]![0]!["terrain"]![0] = "......~.....";
         var script = package["scenarios"]![0]!["script"]!;
         script["regions"] = JsonNode.Parse("""
             [
@@ -84,6 +86,8 @@ public sealed class StatusDeploymentTests
         var returned = Assert.Single(reinforced.Figures, figure => figure.Id == figureId);
         Assert.False(returned.Defeated);
         Assert.Equal(5, returned.X);
+        var reach = await commander.Invoke<ReachView>("QueryReach", [figureId, 1], token);
+        Assert.Contains(reach.Cells, cell => cell is { X: 6, Y: 0, Cost: 1, CanEnd: true });
         var undone = await commander.Apply(new { type = "undo" }, token);
         Assert.Equal(3, Threat(undone));
         Assert.True(Assert.Single(undone.Figures, figure => figure.Id == figureId).Defeated);

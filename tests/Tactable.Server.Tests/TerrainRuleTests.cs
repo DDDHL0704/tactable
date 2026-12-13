@@ -66,9 +66,11 @@ public sealed class TerrainRuleTests
     }
 
     [Theory]
-    [InlineData("difficultTerrain")]
-    [InlineData("hostileFigure")]
-    public async Task MovementCostEffectUpdatesReachAndPathCostUntilActivationEnds(string cost)
+    [InlineData("difficultTerrain", false)]
+    [InlineData("hostileFigure", false)]
+    [InlineData("difficultTerrain", true)]
+    [InlineData("hostileFigure", true)]
+    public async Task MovementExemptionUpdatesReachAndPathCost(string cost, bool permanent)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -91,7 +93,10 @@ public sealed class TerrainRuleTests
         {
             Id = packageId,
             Maps = [map with { Terrain = terrain, Edges = [] }, .. demo.Maps.Skip(1)],
-            Effects = [effect]
+            Units = permanent
+                ? demo.Units.Select(unit => unit.Id == "p1-unit-1" ? unit with { MovementCostExemptions = [cost] } : unit).ToArray()
+                : demo.Units,
+            Effects = permanent ? [] : [effect]
         };
         using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}", package, token);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -110,7 +115,7 @@ public sealed class TerrainRuleTests
         await red.Apply(new { type = "figure.move", figureId, x = 1, y = 1 }, token);
 
         var before = await red.Invoke<ReachView>("QueryReach", [figureId, 4], token);
-        Assert.Contains(before.Cells, cell => cell is { X: 2, Y: 1, Cost: 3, CanEnd: false });
+        Assert.Contains(before.Cells, cell => cell is { X: 2, Y: 1, CanEnd: false } && cell.Cost == (permanent ? 2 : 3));
         await red.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
         var ready = await red.Apply(new { type = "action.move" }, token);
         var active = await red.Invoke<ReachView>("QueryReach", [figureId, 4], token);
@@ -125,7 +130,7 @@ public sealed class TerrainRuleTests
 
         await red.Apply(new { type = "activation.end" }, token);
         var ended = await red.Invoke<ReachView>("QueryReach", [figureId, 4], token);
-        Assert.Contains(ended.Cells, cell => cell is { X: 2, Y: 1, Cost: 3, CanEnd: false });
+        Assert.Contains(ended.Cells, cell => cell is { X: 2, Y: 1, CanEnd: false } && cell.Cost == (permanent ? 2 : 3));
     }
 
     [Fact]
