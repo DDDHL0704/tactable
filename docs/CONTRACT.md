@@ -157,6 +157,7 @@
 - 单位的 `side` 可省略或填空值，表示两边都可用。
 - 单位可填 `mode: "skirmish" | "campaign"`，限制玩家在哪种房间通过 `group.create` 或 `plan.apply` 加入该单位。缺省或填 `null` 时两种房间均可使用。剧本按自己的开局与部署规则布置棋子。
 - 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。
+- 单位可用 `rank?: "regular" | "elite"` 记录部署牌的普通或精锐等级。
 - 单位可用 `movementCostExemptions?: string[]` 忽略固定的额外移动点费用。`difficultTerrain` 忽略困难地形费用，`hostileFigure` 忽略敌方占格费用。地图上的该单位棋子随时适用，增援落位后立即生效。格子是否能通过或停留仍按原规则判断。
 - `massive?: boolean` 标记可在移动时推离失去行动能力棋子的巨型单位，省略时视为 false。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
@@ -223,7 +224,8 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
-  deploymentState?: "ready" | "used" | "open" | "reserve" | "all";
+  deploymentState?: "ready" | "used" | "deployed" | "open" | "reserve" | "all";
+  unitRank?: "regular" | "elite";
   maxDeploymentCostOf?: string;
   includeSelf?: boolean; lineOfSight?: boolean; excludeRef?: string; minCount?: number;
   includeIncapacitated?: boolean };
@@ -285,6 +287,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。 `includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
 - `objectKind: "deploymentGroup"` 默认按实例列出双方公开、未横置且有棋子在场的非英雄部署组。正在激活的组不进入候选。可用 `seat`、`relation`、单位 `notes` 标签或 `maxDeploymentCostOf` 筛选。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`maxDeploymentCostOf` 填一个可见部署组引用，只保留部署费不高于该组的候选。`deploymentState: "open"` 列出指挥官方可部署且当前座位可见的备战区组，并遵循当前部署窗口的候选限制。`"reserve"` 列出尚未生成的剧本 p1 预备组，`"all"` 合并三类候选。省略时沿用已部署组。`choose` 可用 `maxCost` 按部署组单位费用过滤候选，支持数字或数值引用（可乘系数）；`remember: "task"` 会把选择保留到当前任务结束，使同一效果的其他时点可通过 `choice.<id>` 引用。用 `choice.<id>` 引用已保存的组。剧本预备组候选使用 `setup.groups[].ref`，可直接传给剧本 `deploy` 操作。
 - `sameGroupAs` 用棋子或部署组引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或部署组，或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
+- 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。

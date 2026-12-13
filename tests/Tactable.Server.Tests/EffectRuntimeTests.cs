@@ -1963,6 +1963,58 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task DeploymentGroupChoiceCanSelectAnActivatedRegularGroupAtRoundEnd()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("repair-patrol", "scenario", "supplies", RuleTiming.RoundEnd, """
+            {"type":"choose","choiceId":"group","source":{"kind":"playerChoice","objectKind":"deploymentGroup",
+              "deploymentState":"deployed","unitRank":"regular","seat":"p1"},"required":false,"prompt":"选择巡逻组"}
+            """);
+        var recover = JsonSerializer.Deserialize<EffectOp>("""
+            {"type":"forEachTarget","target":{"kind":"ally","sameGroupAs":"choice.group"},"limit":16,
+              "operations":[{"type":"recover","resource":"damage","amount":1}]}
+            """, Database.Json)!;
+        var room = await Create(http, token, [effect with { Operations = [.. effect.Operations, recover] }], package =>
+        {
+            var unit = package.Units.First(item => item.Id == Unit) with { Notes = "巡逻", Rank = "regular" };
+            return package with
+            {
+                Units = [.. package.Units.Select(item => item.Id == Unit ? unit : item),
+                    unit with { Id = "patrol-elite", Rank = "elite" },
+                    unit with { Id = "patrol-unrated", Rank = null }]
+            };
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var regular = await Place(player, "p1", 1, 1, token);
+        await PlaceOther("patrol-elite", 2);
+        await PlaceOther("patrol-unrated", 3);
+        await player.Apply(new { type = "group.create", unitDefId = Unit, owner = "p1" }, token);
+        await player.Apply(new { type = "figure.adjust", figureId = regular.FigureIds[0], damage = 1 }, token);
+        await player.Apply(new { type = "activation.start", groupId = regular.Id }, token);
+        var ended = await player.Apply(new { type = "activation.end" }, token);
+        Assert.True(ended.Groups.Single(group => group.Id == regular.Id).Activated);
+
+        var waiting = await player.Apply(new { type = "round.end" }, token);
+        Assert.Equal([regular.Id, "@skip"], waiting.Action.Choice!.Options!.Select(option => option.Id));
+        var resolved = await player.Apply(new
+        {
+            type = "choice.resolve", choiceId = waiting.Action.Choice.Id, optionId = regular.Id,
+            seq = waiting.Seq, requestId = "repair-patrol"
+        }, token);
+        Assert.Equal(0, resolved.Figures.Single(figure => figure.Id == regular.FigureIds[0]).Damage);
+
+        async Task PlaceOther(string unitDefId, int x)
+        {
+            var created = await player.Apply(new { type = "group.create", unitDefId, owner = "p1" }, token);
+            await player.Apply(new { type = "figure.move", figureId = created.Groups[^1].FigureIds[0], x, y = 1 }, token);
+        }
+    }
+
+    [Fact]
     public async Task DeploymentGroupChoiceCanSelectAnOpenStagingGroup()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

@@ -84,6 +84,9 @@ public sealed record UnitDef(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Unique { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Rank { get; init; }
 }
 
 public sealed record WoundedUnitDef(

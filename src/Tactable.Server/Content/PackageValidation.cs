@@ -123,6 +123,7 @@ internal static partial class PackageValidation
                 cost is "difficultTerrain" or "hostileFigure"), $"单位 {unit.Id} 的移动费用豁免无效");
             Require(ValidAttributes(unit.Attributes, dice), $"单位 {unit.Id} 的属性检定骰无效");
             Require(unit.FixedAttributeSuccesses is null or 0 or 1, $"单位 {unit.Id} 的固定检定成功数必须是 0 或 1");
+            Require(unit.Rank is null or "regular" or "elite", $"单位 {unit.Id} 的部署牌等级无效");
             if (unit.Wounded is { } wounded)
             {
                 Require(wounded.Health is null or > 0 && wounded.Strain is null or >= 0 && wounded.Speed is null or >= 0
