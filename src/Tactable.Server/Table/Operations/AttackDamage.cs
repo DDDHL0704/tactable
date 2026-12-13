@@ -82,13 +82,15 @@ internal sealed partial class BoardActions
         var roll = CurrentAttackRoll;
         var target = state.Position!.Target;
         var audience = completion.Audience;
+        var targetConditionsApplied = new List<string>();
         if (completion.DamageSuffered > 0)
         {
             if (target.Kind == "figure" && board.Figures.Find(figure => figure.Id == target.Id) is { } defender
                 && CanBeAttacked(defender))
             {
-                ApplyDeferredAttackConditions(rules, defender, audience);
-                AddAttackConditions(FigureDamage.RequireFigure(board, defender.Id), AttackConditionTarget.Defender);
+                targetConditionsApplied.AddRange(ApplyDeferredAttackConditions(rules, defender, audience));
+                targetConditionsApplied.AddRange(AddAttackConditions(FigureDamage.RequireFigure(board, defender.Id),
+                    AttackConditionTarget.Defender));
             }
             if (board.Figures.Find(figure => figure.Id == state.AttackerId) is { } attacker && CanBeAttacked(attacker))
                 AddAttackConditions(attacker, AttackConditionTarget.Attacker);
@@ -102,9 +104,11 @@ internal sealed partial class BoardActions
             DamageSuffered = completion.DamageSuffered
         });
         rules.Log(RuleTiming.AttackAfter, $"{roll.Label}，{completion.Summary} {string.Join(" ", details)}", audience);
-        FinishAttackWindow(rules, state.Id, completion.Window, audience);
+        var values = new Dictionary<string, JsonElement>(completion.Window.Values!);
+        values["attack.target.conditionsApplied"] = JsonSerializer.SerializeToElement(targetConditionsApplied.Distinct().ToArray());
+        FinishAttackWindow(rules, state.Id, completion.Window with { Values = values }, audience);
 
-        void AddAttackConditions(FigureView figure, AttackConditionTarget recipient) =>
+        string[] AddAttackConditions(FigureView figure, AttackConditionTarget recipient) =>
             AddConditionsFromAttack(rules, figure, completion.Conditions.Where(condition => condition.Target == recipient)
                 .Select(condition => condition.Id), audience);
     }
@@ -232,8 +236,9 @@ internal sealed partial class BoardActions
         }
     }
 
-    private void ApplyDeferredAttackConditions(RuleBatchContext rules, FigureView figure, string? audience)
+    private string[] ApplyDeferredAttackConditions(RuleBatchContext rules, FigureView figure, string? audience)
     {
+        var applied = new List<string>();
         foreach (var output in TakeAttackOutputs(rules, "attackCondition"))
         {
             var args = output.Arguments;
@@ -252,10 +257,12 @@ internal sealed partial class BoardActions
                     var added = FigureDamage.Conditions(board, after).Single(item => item.Id == id);
                     board.Effects.TimedConditions.Add(new(figure.Id, added.InstanceId, scope, period));
                 }
+                applied.Add(id);
                 rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames([id])}", audience);
             }
             figure = after;
         }
+        return applied.ToArray();
     }
 
     private void RecoverFromAttack(RuleBatchContext rules, string attackerId, AttackOutcome outcome, string? audience)
@@ -299,7 +306,7 @@ internal sealed partial class BoardActions
         return suffered;
     }
 
-    private void AddConditionsFromAttack(RuleBatchContext rules, FigureView figure, IEnumerable<string> conditions, string? audience)
+    private string[] AddConditionsFromAttack(RuleBatchContext rules, FigureView figure, IEnumerable<string> conditions, string? audience)
     {
         foreach (var condition in conditions.Except(figure.Conditions))
             FigureDamage.AddCondition(rules, figure.Id, condition);
@@ -308,5 +315,6 @@ internal sealed partial class BoardActions
         var added = current.Conditions.Except(figure.Conditions).ToArray();
         if (added.Length > 0)
             rules.Log("attack.condition", $"{GroupDisplay.Figure(board, figure)} 获得 {ConditionNames(added)}", audience);
+        return added;
     }
 }
