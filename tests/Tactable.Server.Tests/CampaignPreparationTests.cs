@@ -93,6 +93,26 @@ public sealed class CampaignPreparationTests
         Assert.Contains(field, await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("unknown-unit")]
+    [InlineData("conflicting-hero-id")]
+    public async Task RejectsInvalidFixedRewardHero(string invalidCase)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await PreparationPackage(http);
+        var reward = package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"]![1]!;
+        reward["chooseHero"] = null;
+        reward["heroUnitDefId"] = invalidCase == "unknown-unit" ? "missing-unit" : "p2-unit-3";
+        if (invalidCase == "conflicting-hero-id")
+            reward["heroId"] = "scout";
+
+        using var response = await StoryDataTests.Import(http, package);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("场景 supplies 的奖励无效", await response.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task SetupRewardsAndOrderedTradesPersistAndKeepAgendaPrivate()
     {
@@ -107,6 +127,10 @@ public sealed class CampaignPreparationTests
         officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
         heroHttp.DefaultRequestHeaders.Add("X-Player-Id", hero.PlayerId);
         var package = await PreparationPackage(officerHttp);
+        package["cards"]!.AsArray().Add(JsonNode.Parse(
+            """{"id":"fixed-reward","name":"固定工具","deck":"奖励","cost":0,"side":"p2"}"""));
+        package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"]!.AsArray().Add(JsonNode.Parse(
+            """{"seat":"p2","kind":"item","cardDefId":"fixed-reward","heroUnitDefId":"p2-unit-3","name":"固定工具","amount":1}"""));
         var decks = package["storybooks"]![0]!["preparation"]!["decks"]!.AsArray();
         decks[1]!["prerequisites"] = JsonNode.Parse("""{"hero-veteran":["hero-advance"]}""");
         decks.Add(JsonNode.Parse("""
@@ -161,12 +185,15 @@ public sealed class CampaignPreparationTests
         Assert.DoesNotContain("密封奖励提示", System.Text.Json.JsonSerializer.Serialize(heroPreview));
         Assert.Contains(preview.Calculations!, line => line.Text.Contains("保密调令"));
         Assert.DoesNotContain(heroPreview.Calculations!, line => line.Text.Contains("保密调令"));
+        var fixedGrant = Assert.Single(heroPreview.CardGrants!, grant => grant.CardDefId == "fixed-reward");
+        Assert.Equal("scout", fixedGrant.HeroId);
+        Assert.Null(fixedGrant.ChooseHero);
         var failed = await hero.Do(new { type = "campaign.settle", campaignVersion = version, sides = preview.Sides }, token);
         Assert.False(failed.Ok);
         var settled = await hero.Apply(new
         {
             type = "campaign.settle", campaignVersion = version, sides = heroPreview.Sides,
-            cardRecipients = new[] { new { grantId = Assert.Single(heroPreview.CardGrants!).Id, heroId = "scout" } }
+            cardRecipients = new[] { new { grantId = Assert.Single(heroPreview.CardGrants!, grant => grant.ChooseHero == true).Id, heroId = "scout" } }
         }, token);
         Assert.DoesNotContain(settled.Log, entry => entry.Text.Contains("保密调令"));
         var officerSettled = await officer.View(view => view.Seq == settled.Seq, token);

@@ -339,12 +339,15 @@ internal static class StoryValidation
                 && (reward.CardDefId is null || cards.Contains(reward.CardDefId))
                 && (reward.Resource is null || reward.Kind == "value" && (reward.Resource, reward.Seat) is
                     ("xp", _) or ("credits", "p2") or ("influence", "p1"))
-                && (reward.HeroId is null && reward.ChooseHero != true || reward.Seat == "p2"
+                && (reward.HeroUnitDefId is null || units.ContainsKey(reward.HeroUnitDefId)
+                    && reward.Seat == "p2" && (reward.CardDefId is not null || reward.Resource == "xp"))
+                && (reward.HeroId is null || reward.HeroUnitDefId is null)
+                && (reward.HeroId is null && reward.HeroUnitDefId is null && reward.ChooseHero != true || reward.Seat == "p2"
                     && (reward.CardDefId is not null || reward.Resource == "xp")
-                    && reward.Unit != "eachHero" && (reward.HeroId is null || reward.ChooseHero != true))
+                    && reward.Unit != "eachHero" && (reward.HeroId is null && reward.HeroUnitDefId is null || reward.ChooseHero != true))
                 && (reward.MayDefer != true || reward.CardDefId is not null || reward.Resource is not null)
                 && (reward.Resource != "xp" || reward.Seat != "p2"
-                    || reward.HeroId is not null || reward.ChooseHero == true || reward.Unit == "eachHero")
+                    || reward.HeroId is not null || reward.HeroUnitDefId is not null || reward.ChooseHero == true || reward.Unit == "eachHero")
                 && reward.Unit is null or "fixed" or "perHero" or "eachHero" or "perTrackerStep"
                 && (reward.Unit != "perTrackerStep" || reward.Step > 0 && reward.TrackerId is not null && trackers.Contains(reward.TrackerId))
                 && (reward.When is null || ValidCondition(reward.When))), $"场景 {scenario.Id} 的奖励无效");
