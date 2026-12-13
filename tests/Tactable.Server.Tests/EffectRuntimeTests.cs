@@ -6034,6 +6034,56 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task AttachedCardCanGrantAnActivatedEffectToItsBoundCompanion()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = package.Cards[0] with { Id = "companion-tool", Name = "同伴工具", NameZh = null };
+        var effect = Effect("companion-tool-effect", "card", card.Id, RuleTiming.EffectActivate,
+            """{"type":"changeMarker","markerId":"tool-charge","delta":1,"target":{"kind":"self"}}""") with
+        {
+            Mode = "activated",
+            Source = new EffectSource("card", card.Id)
+            {
+                GroupAttachment = "attached",
+                GrantTo = new TargetSpec("context") { Selector = "source.companion", ObjectKind = "figure" }
+            }
+        };
+        package = package with { Cards = [.. package.Cards, card], Effects = [effect] };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package);
+        var owner = NoticeFigure("owner", "owner-group", "p1", Unit, 1, 1);
+        var companion = NoticeFigure("companion", "companion-group", "p1", Unit, 1, 1);
+        room.Board.Figures.AddRange([owner, companion]);
+        room.Board.Groups.AddRange([
+            new(owner.GroupId, owner.Owner, Unit, "主人组", false, [owner.Id]),
+            new(companion.GroupId, companion.Owner, Unit, "同伴组", false, [companion.Id])
+            {
+                CompanionOfFigureId = owner.Id
+            }
+        ]);
+        room.Board.Zones.Add(new("p1-play", "p1", "play", "场上牌区", "all", [
+            new CardView("tool-instance", card.Id, true, false) { AttachedToGroupId = owner.GroupId }
+        ]));
+
+        var window = new EffectWindow("p1", companion.Id, EffectId: effect.Id,
+            Values: EffectRuntime.Fields(("activation.figure", companion.Id)));
+        var trigger = new RuleTrigger(RuleTiming.EffectActivate, "activation",
+            JsonSerializer.SerializeToElement(window, Database.Json), "p1");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("companion-tool"));
+        var discovered = Assert.Single(EffectRuntime.Discover(rules, trigger, offerActivated: true));
+
+        Assert.Equal(companion.Id, discovered.FigureId);
+        EffectRuntime.Run(rules, new(discovered.Id, trigger));
+
+        Assert.Equal(1, room.Board.Figures.Single(figure => figure.Id == companion.Id)
+            .Markers!.Single(marker => marker.Id == "tool-charge").Count);
+        Assert.Null(room.Board.Figures.Single(figure => figure.Id == owner.Id).Markers);
+    }
+
+    [Fact]
     public async Task AttackTargetConditionCanMatchTheSelectedWeaponsTraits()
     {
         await using var app = new TactableApp();

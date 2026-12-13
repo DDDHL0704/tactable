@@ -121,10 +121,12 @@ internal sealed partial class EffectValidation
         }
         if (effect.Source.GrantTo is { } grant)
         {
-            Require(effect.Source is { Kind: "card", GroupAttachment: null, SecretAgenda: false }
-                && !manual && (effect.Mode == "activated" && OnlyAt(effect.Timing ?? [], RuleTiming.EffectActivate)
+            Require(effect.Source is { Kind: "card", SecretAgenda: false }
+                && (effect.Source.GroupAttachment is null or "attached") && !manual
+                && (effect.Source.GroupAttachment == "attached"
+                    || effect.Mode == "activated" && OnlyAt(effect.Timing ?? [], RuleTiming.EffectActivate)
                     || effect.Mode == "triggered" && OnlyAt(effect.Timing ?? [], RuleTiming.MoveAction)),
-                $"{label}的 source.grantTo 只用于场上牌的主动能力或移动行动响应");
+                $"{label}的 source.grantTo 只用于场上牌授予能力，或附属牌按目标棋子提供效果");
             ValidateTarget(grant, $"{label}的 source.grantTo");
         }
         Require(effect.FallbackReason is null || manual && Text(effect.FallbackReason),

@@ -217,8 +217,26 @@ internal static partial class EffectRuntime
                                         ?? Text(values.GetValueOrDefault("activation.groupId"));
                                     members = members.Where(item => item.GroupId == actingGroup).Take(1);
                                 }
-                                else if (window.FigureId is { } actor && trigger.Timing != RuleTiming.GroupAttached)
+                                else if (window.FigureId is { } actor && trigger.Timing != RuleTiming.GroupAttached
+                                    && source.GrantTo is null)
                                     members = members.Where(item => item.Id == actor);
+
+                                if (source.GrantTo is { } grantTarget)
+                                {
+                                    foreach (var member in members)
+                                    {
+                                        var holder = Entry($"{card.Id}:{member.Id}", label, seat, member.Id, card.Id,
+                                            hidden || !StoryVisibility.CanSeeGroup(board, groupId, Opponent(seat)));
+                                        var grantWindow = window with { FigureId = member.Id };
+                                        var execution = new EffectExecution(rules, new(holder, trigger, grantWindow));
+                                        foreach (var recipient in board.Figures.Where(item => item.Owner == seat && InPlay(item)
+                                                     && !item.IsIncapacitated
+                                                     && execution.MatchesFigureScope(grantTarget, item.Id)))
+                                            yield return Entry($"{card.Id}:{recipient.Id}", label, seat, recipient.Id, card.Id,
+                                                holder.Hidden || !StoryVisibility.CanSeeGroup(board, recipient.GroupId, Opponent(seat)));
+                                    }
+                                    continue;
+                                }
 
                                 foreach (var member in members)
                                     yield return Entry($"{card.Id}:{member.Id}", label, seat, member.Id, card.Id, hidden:
