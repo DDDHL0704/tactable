@@ -298,6 +298,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     [InlineData("conditions", """{"type":"not"}""", "必填字段")]
     [InlineData("conditions", """{"type":"compare","ref":"damage","operator":"gt","value":"1"}""", "必填字段")]
     [InlineData("conditions", """{"type":"markerCount","ref":"source.figure","card":"source.card","markerId":"charge","operator":"eq","value":0}""", "必填字段")]
+    [InlineData("conditions", """{"type":"markerCount","target":{"kind":"self"},"markerId":"charge","operator":"eq","value":0}""", "必填字段")]
+    [InlineData("conditions", """{"type":"markerCount","ref":"source.figure","target":{"kind":"playerChoice","objectKind":"deploymentGroup"},"markerId":"power","operator":"gte","value":2}""", "必填字段")]
     [InlineData("fallback", "\"automatic\"", "fallback")]
     public async Task InvalidEffectReportsItsSourceAndPosition(string key, string json, string field)
     {
