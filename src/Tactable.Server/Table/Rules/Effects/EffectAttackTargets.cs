@@ -55,19 +55,22 @@ internal static partial class EffectRuntime
         var ignored = new HashSet<string>(sight.IgnoredFigureIds ?? [], StringComparer.Ordinal);
         foreach (var effect in Discover(rules, trigger))
         {
-            if (effect.FigureId is not { } source || effect.Definition.Operations is not [{ Type: "modifyAttackSight" } operation])
+            if (effect.Definition.Operations is not [{ Type: "modifyAttackSight" } operation])
                 continue;
 
             var change = AttackSightChange.Read(operation);
-            var ignoresAll = change.IgnoreFigures && source == attacker.Id;
-            var ignoresSource = change.IgnoreSourceFigure && effect.Seat != attacker.Owner;
+            var scopedCard = effect.Definition.Source is { Kind: "card", GroupAttachment: null, AttackScope: not null };
+            var ignoresAll = change.IgnoreFigures
+                && (effect.FigureId == attacker.Id || scopedCard && effect.Seat == attacker.Owner);
+            var ignoresSource = change.IgnoreSourceFigure && effect.FigureId is not null && effect.Seat != attacker.Owner;
             if ((!ignoresAll && !ignoresSource)
                 || !new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions))
                 continue;
 
             if (ignoresAll)
                 return sight with { IgnoreFigures = true };
-            ignored.Add(source);
+            if (effect.FigureId is { } source)
+                ignored.Add(source);
         }
 
         return sight with { IgnoredFigureIds = [.. ignored] };

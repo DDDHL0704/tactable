@@ -85,6 +85,33 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task TargetChoiceCanIgnoreFigureObstaclesWhileCheckingSight()
+    {
+        var effect = AttackFollowUpEffect.Replace("\"lineOfSight\":true,",
+            "\"lineOfSight\":true,\"ignoreFigures\":true,");
+        var room = await Create(effect);
+        room.Board.Figures.AddRange([
+            Figure("attacker", 1, 1),
+            Figure("original", 1, 0, "p2", "p2-unit-1"),
+            Figure("blocker", 3, 1, "p1", "p1-unit-2"),
+            Figure("hidden", 4, 1, "p2", "p2-unit-1")
+        ]);
+        var batch = new RuleBatch("ignore-figure-obstacles");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new(
+            Seat: "p1", FigureId: "attacker", AttackId: "attack",
+            Values: EffectRuntime.Fields(
+                ("attack.target", "original"),
+                ("attack.targetKind", "figure"),
+                ("attack.damageSuffered", 1))));
+
+        rules.Drain();
+
+        Assert.True(rules.IsPaused);
+        Assert.Contains("hidden", batch.Choice!.Options!.Select(option => option.Id));
+    }
+
+    [Fact]
     public async Task DefeatedFigureRollsOnceFromItsLastFootprint()
     {
         var room = await Create("""

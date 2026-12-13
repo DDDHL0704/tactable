@@ -69,9 +69,10 @@ internal sealed partial class EffectExecution
     private static IEnumerable<MeasureTarget> Points(EffectTarget target) => target.Cells is { } cells
         ? cells.Select(MeasureTarget.At) : [target.Point];
 
-    private static bool HasSight(BoardGeometry geometry, EffectTarget anchor, EffectTarget target) =>
+    private static bool HasSight(BoardGeometry geometry, EffectTarget anchor, EffectTarget target, bool ignoreFigures) =>
         Points(anchor).Any(origin => Points(target).Any(destination =>
-            geometry.Measure(origin, destination, ignoreTargetCellOccupants: target.Kind is "token" or "damageable").Los));
+            geometry.HasSight(origin, destination, ignoreFigures: ignoreFigures,
+                ignoreTargetCellOccupants: target.Kind is "token" or "damageable")));
 }
 
 internal static partial class EffectRuntime

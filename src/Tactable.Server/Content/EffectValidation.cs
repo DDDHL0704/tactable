@@ -191,7 +191,8 @@ internal sealed partial class EffectValidation
             var sightOperation = effect.Operations is [{ Type: "modifyAttackSight" }];
             var sourceAllowed = effect.Source.Kind is "unit" or "condition"
                 || effect.Source is { Kind: "card", SecretAgenda: false, GroupAttachment: null or "attached" }
-                && (!sightOperation || effect.Source.GroupAttachment == "attached"
+                && (!sightOperation || (effect.Source.GroupAttachment == "attached"
+                        || effect.Source.AttackScope is not null)
                     && effect.Operations[0].Arguments?.ContainsKey("ignoreFigures") == true);
             var operationAllowed = effect.Operations is
                 [{ Type: "blockAttackTarget", Arguments: null or { Count: 0 } }]
