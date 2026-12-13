@@ -35,24 +35,29 @@ internal sealed partial class BoardActions
         rules.Log($"status.{order.CostKind}", actions.DeployInStatus(order, finish: true));
     }
 
-    internal static string DeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce,
-        int surgeCost, int alreadyPaid)
+    internal static string DeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid) =>
+        new BoardActions(rules.Room, rules.Board, "p1", default, rules)
+            .DeployInStatus(StatusDeploymentOrder.Automatic(groupId, reinforce), finish: false, surgeAlreadyPaid: alreadyPaid);
+
+    internal static bool CanDeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid)
     {
-        var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
-        var additional = checked(surgeCost - alreadyPaid);
-        if (additional < 0 || actions.FinalAttackResolution().Surges.Remaining < additional)
-            throw new OperationError("涌动不足以支付部署费用");
-        var log = actions.DeployInStatus(new StatusDeploymentOrder(groupId, reinforce, default, null),
-            finish: false, surgeFunded: true, surgeCost);
-        rules.Board.Attack = actions.CurrentAttack with
+        try
         {
-            SurgeFundedDeploymentSpent = checked(actions.CurrentAttack.SurgeFundedDeploymentSpent + additional)
-        };
-        return log;
+            new BoardActions(rules.Room, rules.Board, "p1", default, rules)
+                .DeployInStatus(StatusDeploymentOrder.Automatic(groupId, reinforce), finish: false,
+                    surgeAlreadyPaid: alreadyPaid, previewPlacement: true);
+            return true;
+        }
+        catch (OperationError)
+        {
+            return false;
+        }
     }
 
-    private string DeployInStatus(StatusDeploymentOrder order, bool finish, bool surgeFunded = false, int surgeCost = 0)
+    private string DeployInStatus(StatusDeploymentOrder order, bool finish, int? surgeAlreadyPaid = null,
+        bool previewPlacement = false)
     {
+        var surgeFunded = surgeAlreadyPaid.HasValue;
         var reinforce = order.Reinforce;
         var storyWindow = board.Story?.DeploymentWindowOpen == true;
         var window = storyWindow ? board.Story!.DeploymentWindow : null;
@@ -89,7 +94,8 @@ internal sealed partial class BoardActions
         var price = surgeFunded ? new DeploymentCost(baseCost, 0, [])
             : DeploymentCost.Resolve(board, finish ? rules : null, group, targetId, order.CostKind, baseCost);
         var cost = price.Total;
-        if (surgeFunded && cost != surgeCost)
+        var additionalSurges = surgeFunded ? baseCost - surgeAlreadyPaid!.Value : 0;
+        if (surgeFunded && (additionalSurges < 0 || FinalAttackResolution().Surges.Remaining < additionalSurges))
             throw new OperationError("涌动不足以支付部署费用");
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         var threat = board.Trackers[index];
@@ -111,7 +117,8 @@ internal sealed partial class BoardActions
             var candidates = strictArea is not null
                 ? strictArea.OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
                 : DeploymentCells(requiredRegion ?? regionId).Select(item => item.Cell);
-            PlaceStatusFigures(placing, candidates, automatic: true, strictArea: strictArea);
+            PlaceStatusFigures(placing, candidates, automatic: true, strictArea: strictArea,
+                previewPlacement: previewPlacement);
         }
         else
         {
@@ -126,8 +133,16 @@ internal sealed partial class BoardActions
             PlaceStatusFigures(placing, cells, automatic: false, regionCells, strictArea);
         }
 
-        return PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, price.Delta,
+        if (previewPlacement)
+            return "";
+        var log = PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, price.Delta,
             payThreat: !surgeFunded, costCards: price.Cards);
+        if (surgeFunded)
+            board.Attack = CurrentAttack with
+            {
+                SurgeFundedDeploymentSpent = checked(CurrentAttack.SurgeFundedDeploymentSpent + additionalSurges)
+            };
+        return log;
     }
 
     private string PayForStatusPlacement(GroupView group, int count, bool reinforce, long cost, int index,
@@ -189,7 +204,7 @@ internal sealed partial class BoardActions
     }
 
     private void PlaceStatusFigures(FigureView[] placing, IEnumerable<Cell> cells, bool automatic,
-        (Cell Cell, int Distance)[]? regionCells = null, HashSet<Cell>? strictArea = null)
+        (Cell Cell, int Distance)[]? regionCells = null, HashSet<Cell>? strictArea = null, bool previewPlacement = false)
     {
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
             .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
@@ -225,7 +240,9 @@ internal sealed partial class BoardActions
                     throw new OperationError("指定的部署格必须在剧本部署区最近的可用格内");
             }
             occupied.UnionWith(Footprint(figure, target));
-            WriteStatusPlacement(board, figure, target);
+            // 预览只累加占格，用同一套落点规则校验完整组。
+            if (!previewPlacement)
+                WriteStatusPlacement(board, figure, target);
         }
     }
 
