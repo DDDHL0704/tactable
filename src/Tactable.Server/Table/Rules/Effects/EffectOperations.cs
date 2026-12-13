@@ -282,6 +282,21 @@ internal sealed partial class EffectExecution
         }
     }
 
+    internal bool HasSharedAttackMarkCapacity()
+    {
+        if (state.Window.AttackId is not { } attackId
+            || state.Steps.FirstOrDefault()?.Operation.Type != "markOnce"
+            || ArgText("scope") != "attack" || ArgText("per") != "shared")
+            return true;
+
+        // 询问前只检查剩余次数。玩家跳过时，下一枚符合条件的棋子仍可响应。
+        var mark = new EffectMark(null, ArgText("key")!, "attack", attackId);
+        return HasMarkCapacity(rules.SharedAttackMarks, mark);
+    }
+
+    private bool HasMarkCapacity(List<EffectMark> marks, EffectMark mark) =>
+        marks.Count(item => item == mark) < Number("limit", 1);
+
     private void Mark()
     {
         var scope = ArgText("scope")!;
@@ -303,13 +318,13 @@ internal sealed partial class EffectExecution
         }
         // 攻击后窗口和子攻击都可能暂停。标记随当前批次续跑，按实际攻击编号计数。
         var marks = per == "shared" && scope == "attack" ? rules.SharedAttackMarks : Board.Effects.Marks;
-        if (marks.Count(item => item.EffectId == effectId && item.Key == key && item.Scope == scope
-            && item.Period == period && item.GroupId == groupId) >= Number("limit", 1))
+        var mark = new EffectMark(effectId, key, scope, period, groupId);
+        if (!HasMarkCapacity(marks, mark))
         {
             state.Steps.RemoveRange(1, state.Steps.Count - 1);
             return;
         }
-        marks.Add(new(effectId, key, scope, period, groupId));
+        marks.Add(mark);
         state.Changed = true;
     }
 

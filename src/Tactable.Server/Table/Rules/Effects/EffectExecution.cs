@@ -226,6 +226,7 @@ internal static partial class EffectRuntime
         {
             if (!execution.CanPayPreviewCosts() || !execution.HasRequiredAttackCandidate()
                 || !execution.HasRequiredMovementCandidate()
+                || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || hook.Trigger.Timing == RuleTiming.AttackTargeting
                 && BoardActions.AttackSightOptions(rules, window.AttackId, AttackSightChange.Read(effect.Operations[0])).Length == 0)
