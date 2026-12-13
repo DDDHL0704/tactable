@@ -177,6 +177,12 @@ public sealed record CardPreparation(bool? Sellable, bool? SellUnpriced, string?
     public bool? DeploymentOnly { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AllyUnitDefId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AllyEliteUnitDefId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HeroMods? HeroMods { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

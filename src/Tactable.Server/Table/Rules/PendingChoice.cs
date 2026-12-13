@@ -45,6 +45,8 @@ internal sealed record RuleBatch(string Id)
     public List<PendingGroupAttachment> PendingGroupAttachments { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RuleTrigger? PendingMissionStart { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OpeningAllyOffered { get; set; }
     [JsonPropertyName("afterAttackAction")]
     public RuleTrigger? DeferredAfterAction { get; set; }
     public List<EffectOutput> EffectOutputs { get; init; } = [];

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Stories;
@@ -38,6 +39,8 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public List<StoryReveal> Events { get; init; } = [];
     public List<string> SetupNotes { get; init; } = [];
     public bool OpeningRulesPending { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OpeningAllyDeploymentPending { get; set; }
     public bool SkipStatusThreatIncrease { get; set; }
     public bool BlockStatusDeployment { get; set; }
     public bool DeploymentWindowOpen { get; set; }

@@ -271,7 +271,8 @@ internal sealed partial class EffectExecution
             }
             return;
         }
-        Output("modifyCost", ("costKind", costKind), ("targetId", target.Id), ("delta", delta));
+        Output("modifyCost", ("costKind", costKind), ("targetId", target.Id), ("delta", delta),
+            ("sourceCardId", Source.CardId));
     }
 
     private void Route()

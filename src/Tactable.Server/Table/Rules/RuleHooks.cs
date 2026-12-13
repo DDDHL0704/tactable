@@ -27,6 +27,7 @@ internal sealed class RuleHooks
         RegisterContinuation(EffectExecution.TestResolveContinuationId, EffectExecution.FinishTest);
         RegisterChoice(InsertedAction.HandlerId, InsertedAction.Resolve);
         BoardActions.RegisterStatusPlacement(this);
+        Stories.OpeningAllies.Register(this);
         continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);
         continuations.Add(GroupAttachments.ReturnContinuation, GroupAttachments.ReturnAfterDefeat);
         continuations.Add(BoardActions.DamageDropContinuation, BoardActions.ResolveDamageDrop);
