@@ -104,7 +104,8 @@ internal sealed partial class BoardActions
             throw new OperationError("这个部署组当前不能部署");
 
         FigureView[] placing = reinforce ? [figures.First(figure => figure.Defeated)] : figures;
-        var baseCost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
+        var freeDeployment = !reinforce && board.Story?.FreeDeploymentGroups.GetValueOrDefault(group.Id) == board.Round;
+        var baseCost = reinforce ? unit.ReinforceCost!.Value : freeDeployment ? 0 : unit.Cost;
         var targetId = placing[0].Id;
         if (!surgeFunded && !finish && rules is not null)
         {
@@ -188,6 +189,7 @@ internal sealed partial class BoardActions
         if (!reinforce)
         {
             board.Story?.UnrevealedReserveGroups.Remove(group.Id);
+            board.Story?.FreeDeploymentGroups.Remove(group.Id);
             if (rules is not null && !rules.IsPreview)
                 GroupAttachments.Deployed(rules, group, costCards);
         }

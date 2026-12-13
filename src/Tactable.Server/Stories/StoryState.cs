@@ -10,6 +10,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public Dictionary<string, string[]> UnrevealedReserveGroups { get; init; } = [];
     public HashSet<string>? OpenDeploymentGroups { get; set; }
     public HashSet<string> AdditionalOpenDeploymentGroups { get; init; } = [];
+    public Dictionary<string, int> FreeDeploymentGroups { get; init; } = [];
     public HashSet<string> NoRedeployGroups { get; init; } = [];
     public HashSet<string> NoReinforceGroups { get; init; } = [];
     public Dictionary<string, StoryGroupStats> GroupStats { get; init; } = [];
