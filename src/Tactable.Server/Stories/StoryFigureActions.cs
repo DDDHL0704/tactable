@@ -19,12 +19,7 @@ internal sealed partial class StoryEngine
         if (board.Activation is { } active && active.GroupId == group.Id && active.Seat != owner)
             throw new OperationError("请先结束该部署组的激活");
 
-        board.Groups[index] = group with { Owner = owner };
-        for (var i = 0; i < board.Figures.Count; i++)
-        {
-            if (board.Figures[i].GroupId == group.Id)
-                board.Figures[i] = board.Figures[i] with { Owner = owner };
-        }
+        GroupAttachments.SetOwner(board, group, owner);
 
         var label = owner == "neutral" ? "中立" : room.Seats[owner].Label;
         return new(action.Type, $"{group.Label} 的控制方改为{label}",
@@ -133,6 +128,7 @@ internal sealed partial class StoryEngine
             throw new OperationError("目标标记物已在桌上");
         var audience = action.Audience ?? (StoryVisibility.CanSeeGroup(board, sourceGroup.Id, "p2") ? null : "p1");
         PlaceToken(action.Ref, definitionId, source.X!.Value, source.Y!.Value, action.FaceUp ?? true, audience, default);
+        BoardActions.DropCarriedTokens(board, currentSource!);
         board.Figures.Remove(currentSource!);
         state.UnrevealedReserveGroups.Remove(sourceGroup.Id);
         GroupAttachments.Return(board, sourceGroup.Id);

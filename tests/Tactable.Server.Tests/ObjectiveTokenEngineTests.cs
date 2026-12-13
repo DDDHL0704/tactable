@@ -1,4 +1,6 @@
 using Tactable.Geometry;
+using Tactable.Server.Content;
+using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Tests;
@@ -47,6 +49,42 @@ public sealed class ObjectiveTokenEngineTests
         Assert.Null(dropped.CarrierFigureId);
         Assert.Equal(new Cell(2, 2), dropped.Cell);
         Assert.Equal(carried, ObjectiveTokenEngine.DropOnWoundOrDefeat(carried, "重装兵", new(3, 2)));
+    }
+
+    [Fact]
+    public void RemovingFigureDropsCarriedTokenAndKeepsOtherTokensUntouched()
+    {
+        var board = new BoardState(new MapDef("test", "测试", 4, 4, ["....", "....", "....", "...."], [], null), 1, "p1");
+        var figure = new FigureView("figure", "group", "p1", "unit", "步兵", 2, 1, 1, 1, 0, 0, [], [], false);
+        var carried = new TokenView("carried", "objective", "任务标记", null, 0, 0, true, null);
+        var loose = new TokenView("loose", "objective", "另一枚标记", null, 3, 3, true, null);
+        board.Figures.Add(figure);
+        board.Tokens.AddRange([carried, loose]);
+        board.Interaction.Carriers[carried.Id] = figure.Id;
+
+        BoardActions.DropCarriedTokens(board, figure);
+
+        Assert.Equal((2, 1), (board.Tokens.Single(token => token.Id == carried.Id).X,
+            board.Tokens.Single(token => token.Id == carried.Id).Y));
+        Assert.DoesNotContain(carried.Id, board.Interaction.Carriers.Keys);
+        Assert.Equal((3, 3), (board.Tokens.Single(token => token.Id == loose.Id).X,
+            board.Tokens.Single(token => token.Id == loose.Id).Y));
+    }
+
+    [Fact]
+    public void RemovingOffMapFigureKeepsCarriedTokenAtItsLastCell()
+    {
+        var board = new BoardState(new MapDef("test", "测试", 2, 2, ["..", ".."], [], null), 1, "p1");
+        var figure = new FigureView("figure", "group", "p1", "unit", "步兵", null, null, 1, 1, 0, 0, [], [], true);
+        var carried = new TokenView("carried", "objective", "任务标记", null, 1, 0, true, null);
+        board.Figures.Add(figure);
+        board.Tokens.Add(carried);
+        board.Interaction.Carriers[carried.Id] = figure.Id;
+
+        BoardActions.DropCarriedTokens(board, figure);
+
+        Assert.Equal((1, 0), (board.Tokens.Single().X, board.Tokens.Single().Y));
+        Assert.Empty(board.Interaction.Carriers);
     }
 
     [Fact]
