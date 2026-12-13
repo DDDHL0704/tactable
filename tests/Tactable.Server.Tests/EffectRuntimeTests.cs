@@ -30,6 +30,43 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task TargetSpecCanKeepHealthyFiguresTiedForMinimumDamage()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "practice", 1) } };
+        room.Board.Story!.HeroGroups.Add("hero-a");
+        room.Board.Story.HeroGroups.Add("hero-b");
+        room.Board.Story.HeroGroups.Add("hero-c");
+        room.Board.Story.HeroGroups.Add("hero-d");
+        room.Board.Figures.AddRange([
+            NoticeFigure("hero-a-figure", "hero-a", "p2", Enemy, 1, 1) with { Damage = 1 },
+            NoticeFigure("hero-b-figure", "hero-b", "p2", Enemy, 2, 1) with { Damage = 1 },
+            NoticeFigure("hero-c-figure", "hero-c", "p2", Enemy, 3, 1) with { Damage = 2 },
+            NoticeFigure("hero-d-figure", "hero-d", "p2", Enemy, 4, 1) with
+            {
+                Damage = 0,
+                Flags = new() { ["wounded"] = true }
+            }
+        ]);
+        var effect = Effect("minimum-target", "scenario", "supplies", RuleTiming.ActivationStart);
+        var source = new ActiveEffect("minimum-target", RuleHookScope.P1, 0, effect, "演习效果", "p1", null);
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "activation", null), new("p1"));
+        var execution = new EffectExecution(new(room, room.Board, "p1", null, new RuleHooks(), new("minimum-target")), state);
+        var target = new TargetSpec("enemy")
+        {
+            ObjectKind = "hero",
+            HealthyOnly = true,
+            LowestBy = "damage"
+        };
+
+        Assert.True(execution.Matches(new("hasTargets") { Target = target with { MinCount = 2 } }));
+        Assert.False(execution.Matches(new("hasTargets") { Target = target with { MinCount = 3 } }));
+    }
+
+    [Fact]
     public async Task AttackWindowExposesActualRollValuesToFollowupEffects()
     {
         await using var app = new TactableApp();
