@@ -1082,6 +1082,81 @@ public sealed class EffectRuntimeTests
         Assert.Empty(room.Board.Interaction.ExhaustedCardIds);
     }
 
+    [Theory]
+    [InlineData("oncePerRoundKey")]
+    [InlineData("suppressGroupKey")]
+    public async Task GroupEndInsertsAnEntireFriendlyActivationBeforeHandingOver(string limit)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string recipientUnit = "patrol";
+        EffectDef Relay(string unit) => Effect("relay-" + unit, "unit", unit, RuleTiming.ActivationGroupEnd,
+            $$"""
+                {"type":"insertGroupActivation","target":{"kind":"playerChoice","objectKind":"deploymentGroup"},
+                 "maxCost":4,"unitIds":["patrol"],"tagsAny":["guard"],"optional":true,"{{limit}}":"relay"}
+                """);
+        var room = await Create(http, token, [Relay(Unit), Relay(recipientUnit)], package =>
+        {
+            var original = package.Units.Single(unit => unit.Id == Unit);
+            return package with
+            {
+                Units = [.. package.Units.Select(unit => unit.Id == Enemy ? unit with { Cost = 2, Notes = "guard" } : unit),
+                    original with { Id = recipientUnit, Name = "巡逻队", Figures = 2, Notes = null, Cost = 4 },
+                    original with { Id = "guard", Name = "警卫", Figures = 1, Notes = "guard", Cost = 3 },
+                    original with { Id = "costly-guard", Name = "重装警卫", Figures = 1, Notes = "guard", Cost = 5 },
+                    original with { Id = "scout", Name = "侦察兵", Figures = 1, Notes = "scout", Cost = 2 }]
+            };
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+
+        async Task<GroupView> Deploy(string unit, params (int X, int Y)[] cells)
+        {
+            var created = await red.Apply(new { type = "group.create", unitDefId = unit, owner = "p1" }, token);
+            var group = created.Groups[^1];
+            for (var i = 0; i < cells.Length; i++)
+                await red.Apply(new
+                {
+                    type = "figure.move", figureId = group.FigureIds[i], x = cells[i].X, y = cells[i].Y
+                }, token);
+            return group;
+        }
+
+        var source = await Place(red, "p1", 1, 1, token);
+        var patrol = await Deploy(recipientUnit, (2, 1), (2, 2));
+        var guard = await Deploy("guard", (3, 1));
+        await Deploy("costly-guard", (3, 2));
+        await Deploy("scout", (4, 1));
+        var enemy = await Place(blue, "p2", 4, 2, token);
+        await red.Apply(new { type = "activation.start", groupId = source.Id }, token);
+
+        var ended = await red.Apply(new { type = "activation.end" }, token);
+        Assert.Equal(new[] { patrol.Id, guard.Id, "@skip" }.Order(),
+            ended.Action.Choice!.Options!.Select(option => option.Id).Order());
+        await using var reconnected = new TableSession(app, red.PlayerId);
+        var resumed = await reconnected.Connect(room, "红方", token);
+        var inserted = await reconnected.Apply(Choose(resumed, patrol.Id), token);
+        Assert.Equal(patrol.Id, inserted.Activation?.GroupId);
+        Assert.Equal(patrol.FigureIds[0], inserted.Activation?.FigureId);
+        Assert.Equal(2, inserted.Action.ActionsLeft);
+        Assert.True(inserted.Groups.Single(group => group.Id == source.Id).Activated);
+        Assert.False(inserted.Groups.Single(group => group.Id == patrol.Id).Activated);
+
+        var next = await reconnected.Apply(new { type = "activation.figure", figureId = patrol.FigureIds[1] }, token);
+        Assert.Equal(patrol.FigureIds[1], next.Activation?.FigureId);
+        Assert.Equal(2, next.Action.ActionsLeft);
+        var finished = await reconnected.Apply(new { type = "activation.end" }, token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Null(finished.Activation);
+        Assert.True(finished.Groups.Single(group => group.Id == patrol.Id).Activated);
+        var opponentTurn = await blue.Apply(new { type = "activation.start", groupId = enemy.Id }, token);
+        Assert.Equal(enemy.Id, opponentTurn.Activation?.GroupId);
+    }
+
     [Fact]
     public async Task ReadyGroupOnlyOffersPublicUsedGroupsWithFiguresInPlay()
     {
