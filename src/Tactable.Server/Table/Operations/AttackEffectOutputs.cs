@@ -101,6 +101,18 @@ internal sealed partial class BoardActions
         return roll is null ? 0 : RerollCandidates(roll, pool, null).Length;
     }
 
+    internal static int CountBlankAttackDice(RuleBatchContext rules, string? attackId, string pool)
+    {
+        var roll = rules.Board.Rolls.Find(item => item.Id == attackId);
+        if (roll is null)
+            return 0;
+
+        var actions = ResumeAttack(rules);
+        // 直接读已保存的骰面。汇总修正可能把有图标的结果抵消为零。
+        return roll.Dice.Count(die => die.Pool == pool && actions.Face(die) is
+            { Damage: 0, Surge: 0, Accuracy: 0, Block: 0, Evade: 0, Dodge: 0 });
+    }
+
     internal static void ApplyRollWindowRerolls(RuleBatchContext rules, string? attackId)
     {
         if (rules.Board.Attack is { } attack && attack.Id == attackId)

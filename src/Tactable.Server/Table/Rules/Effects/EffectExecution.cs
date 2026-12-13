@@ -521,6 +521,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         };
         if (rerollPool is not null)
             return JsonSerializer.SerializeToElement(BoardActions.CountRerollableDice(rules, state.Window.AttackId, rerollPool));
+        if (state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.DefenseResolve or RuleTiming.AttackResolve
+            && key is "attack.blankDice.attack" or "attack.blankDice.defense")
+        {
+            var pool = key == "attack.blankDice.attack" ? "attack" : "defense";
+            return JsonSerializer.SerializeToElement(BoardActions.CountBlankAttackDice(rules, state.Window.AttackId, pool));
+        }
         var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));
         return tracker is null ? default : JsonSerializer.SerializeToElement(EffectRuntime.TrackerValue(Board, tracker.Id));
     }
