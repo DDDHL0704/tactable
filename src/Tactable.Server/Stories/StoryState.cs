@@ -45,6 +45,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public bool BlockStatusDeployment { get; set; }
     public bool DeploymentWindowOpen { get; set; }
     public StoryDeploymentWindow? DeploymentWindow { get; set; }
+    public bool StatusStartPending { get; set; }
     public bool AdvanceAfterRoundEnd { get; set; }
     public bool UsesRewardChoices { get; set; }
     public string? ResultId { get; set; }

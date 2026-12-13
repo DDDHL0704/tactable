@@ -49,9 +49,10 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public void RunStoryTiming(string timing)
     {
+        // 旧存档可能停在阶段开始的剧情待选。续跑该时点时也要登记阶段转换。
+        if (timing == RuleTiming.RoundStatus && !IsEnded && board.Phase == BoardState.ActivationPhase)
+            state.StatusStartPending = true;
         Check(timing);
-        if (timing == RuleTiming.RoundStatus && !IsEnded && !batch!.IsPaused)
-            batch.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(room, board));
     }
 
     // 棋子、标记和地图是触发信号的来源。集合可变，保存本钩子之前的引用列表。
@@ -120,6 +121,14 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             if (state.UsesRewardChoices)
                 CampaignRewards.ContinueChoices(batch!, state.Resolution);
             return false;
+        }
+
+        if (state.StatusStartPending)
+        {
+            // 剧情动作排入的效果及其待选也属于阶段开始，先结算完再增加威胁。
+            state.StatusStartPending = false;
+            batch!.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(room, board));
+            return true;
         }
 
         if (!state.AdvanceAfterRoundEnd)
@@ -609,6 +618,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     {
         state.ResultId = result.Id;
         state.UsesRewardChoices = batch is not null && !manual;
+        state.StatusStartPending = false;
         state.AdvanceAfterRoundEnd = false;
         state.DeploymentWindowOpen = false;
         state.DeploymentWindow = null;

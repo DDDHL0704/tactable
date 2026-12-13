@@ -156,6 +156,67 @@ public sealed class StoryAutoTests
     }
 
     [Fact]
+    public async Task StatusStartWaitsForMissionEventChoiceBeforeIncreasingThreatAndReadying()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [{"id":"signal","name":"检查信号","audience":"p2","repeat":"perRound",
+              "when":{"type":"round","timing":"statusStart"}}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"signal-choice","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"script","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"signal"},
+              "operations":[{"type":"choose","choiceId":"signal-cell","required":true,"prompt":"选择信号格",
+                "source":{"kind":"playerChoice","objectKind":"space"}}],"logZh":"已检查信号。"}]
+            """);
+        package["effects"]![0]!["source"]!["ref"] = package["scenarios"]![0]!["id"]!.GetValue<string>();
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var group = (await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token)).Groups[^1];
+        var before = await guard.Apply(new { type = "group.setActivated", groupId = group.Id, activated = true }, token);
+
+        var paused = await hero.Apply(new { type = "round.end" }, token);
+        var choice = Assert.IsType<ChoiceView>(paused.Action.Choice);
+        Assert.Equal("选择信号格", choice.Prompt);
+        var waiting = await guard.View(view => view.Seq == paused.Seq, token);
+        Assert.Equal("p2", waiting.Action.WaitingFor);
+        Assert.Equal(new ChoiceView(choice.OptionCount), waiting.Action.Choice);
+        Assert.Equal("activation", paused.Phase);
+        Assert.Equal(before.Trackers, paused.Trackers);
+        Assert.True(paused.Groups.Single(item => item.Id == group.Id).Activated);
+        Assert.Equal("choicePending", (await guard.Do(new { type = "round.statusDone" }, token)).Code);
+
+        var result = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = choice.Options![0].Id, seq = paused.Seq, requestId = "choose-signal-cell" }, token);
+        Assert.Equal(paused.Seq, result.Seq);
+        Assert.Equal("status", result.Phase);
+        Assert.Null(result.Action.Choice);
+        var level = before.Trackers.Single(tracker => tracker.Id == "threat-level").Value;
+        Assert.Equal(before.Trackers.Single(tracker => tracker.Id == "threat").Value + level,
+            result.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.False(result.Groups.Single(item => item.Id == group.Id).Activated);
+        var log = result.Log.Where(entry => entry.Seq == result.Seq).Select(entry => entry.Text).ToList();
+        Assert.Single(log, entry => entry.Contains("按威胁等级增加"));
+        var effectIndex = log.FindIndex(entry => entry.Contains("已检查信号"));
+        Assert.InRange(effectIndex, 0, log.FindIndex(entry => entry.Contains("按威胁等级增加")) - 1);
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal("activation", undone.Phase);
+        Assert.Equal(before.Trackers, undone.Trackers);
+        Assert.True(undone.Groups.Single(item => item.Id == group.Id).Activated);
+    }
+
+    [Fact]
     public async Task RewardChoicesSurviveRestartAndSettlementDoesNotPayTwice()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
