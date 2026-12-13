@@ -300,8 +300,14 @@ public sealed class CampaignAgendaTests
         Assert.Contains(Cards(resolved, response == "play" ? "p1-play" : "p1-hand"), card => card.Id == held.Id);
     }
 
-    [Fact]
-    public async Task AttachingSecretAgendaAtDeploymentRevealsTheHeldCard()
+    [Theory]
+    [InlineData(null, true, "attach", 4)]
+    [InlineData(1, true, "attach", 3)]
+    [InlineData(1, true, "@skip", 4)]
+    [InlineData(5, true, null, 4)]
+    [InlineData(1, false, null, 4)]
+    public async Task AttachingSecretAgendaAtDeploymentRevealsTheHeldCard(
+        int? cost, bool qualifies, string? response, double expectedInfluence)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -311,11 +317,16 @@ public sealed class CampaignAgendaTests
             package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
                 [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
                 """);
-            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+            var effect = JsonNode.Parse("""
                 {"id":"inspection-attachment","schemaVersion":1,
                  "source":{"kind":"card","ref":"secret-agenda","groupAttachment":"available"},
                  "mode":"triggered","timing":["deploy.after"],"operations":[{"type":"attachToGroup"}]}
-                """));
+                """)!;
+            if (cost is { } influence)
+                effect["operations"]![0]!["influenceCost"] = influence;
+            if (!qualifies)
+                effect["operations"]![0]!["tags"] = new JsonArray("维修");
+            package["effects"]!.AsArray().Add(effect);
         });
         var adjusted = await game.Change(game.OfficerHttp, "adjust", new
         {
@@ -327,18 +338,35 @@ public sealed class CampaignAgendaTests
         await using var officer = new TableSession(app, game.OfficerId);
         var offered = await officer.Connect(room, "守卫", game.Token);
         Assert.Contains(Cards(offered, "p1-hand"), card => card.OwnedCardId == cardId);
+        Assert.Equal(4, await Influence());
+        if (response is null)
+        {
+            Assert.Null(offered.Action.Choice);
+            return;
+        }
         var choice = Assert.IsType<ChoiceView>(offered.Action.Choice);
         var group = Assert.Single(offered.Groups, item => item.UnitDefId == "p1-unit-1");
-        var result = await officer.Do(new
+        if (cost is { } paid)
+            Assert.Contains(choice.Options!, option => option.Id == group.Id && option.Label.Contains($"支付 {paid} 点影响力"));
+        var resolved = await officer.Apply(new
         {
-            type = "choice.resolve", choiceId = choice.Id, optionId = group.Id, offered.Seq, requestId = Guid.NewGuid()
+            type = "choice.resolve", choiceId = choice.Id, optionId = response == "attach" ? group.Id : response,
+            offered.Seq, requestId = Guid.NewGuid()
         }, game.Token);
-        Assert.True(result.Ok, result.Error);
-        var attached = await officer.View(table => table.CampaignVersion > offered.CampaignVersion, game.Token);
-        Assert.Equal(group.Id, Assert.Single(Cards(attached, "p1-play"), card => card.OwnedCardId == cardId).AttachedToGroupId);
+        Assert.Equal(expectedInfluence, await Influence());
+        if (response == "@skip")
+        {
+            Assert.Contains(Cards(resolved, "p1-hand"), card => card.OwnedCardId == cardId && !card.FaceUp);
+            return;
+        }
+
+        Assert.Equal(group.Id, Assert.Single(Cards(resolved, "p1-play"), card => card.OwnedCardId == cardId).AttachedToGroupId);
         await using var hero = new TableSession(app, game.HeroId);
         await hero.Join(room, "运输队", "p2", game.Token);
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
+
+        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+            .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!;
     }
 
     [Theory]
