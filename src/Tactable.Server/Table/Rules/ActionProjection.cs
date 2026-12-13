@@ -1,4 +1,5 @@
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table.Rules;
 
@@ -97,9 +98,10 @@ internal static class ActionProjection
         var actions = new BoardActions(room, board, active.Seat, default);
         var attackReason = ActionReason("attack") ?? attackBlocked;
         var (attacks, weapons) = attackReason is null ? actions.AttackOptions(figure!) : ([], null);
-        var interactReason = ActionReason("interact");
-        var interactions = actorReason is null && (interactReason is null || MissionInteractions.HasMovementCosts(room, board)
-                || actions.HasFreeInteraction(figure!))
+        var interactBlocked = actorReason is null ? EffectRuntime.InteractionBlocked(room, board, figure!) : null;
+        var interactReason = ActionReason("interact") ?? interactBlocked;
+        var interactions = actorReason is null && interactBlocked is null
+            && (interactReason is null || MissionInteractions.HasMovementCosts(room, board) || actions.HasFreeInteraction(figure!))
             ? actions.InteractionTargetIds(figure!) : [];
         var visible = figure is not null && StoryVisibility.CanSeeFigure(board, figure.Id, seat);
         var rest = visible && FigureDamage.IsHero(room, board, figure!)

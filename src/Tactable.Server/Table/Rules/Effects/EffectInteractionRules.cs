@@ -1,0 +1,43 @@
+using System.Text.Json;
+using Tactable.Server.Content;
+using Tactable.Server.Storage;
+
+namespace Tactable.Server.Table.Rules.Effects;
+
+internal static partial class EffectRuntime
+{
+    internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor)
+    {
+        if (room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.InteractCheck)) != true)
+            return null;
+
+        var window = new EffectWindow(actor.Owner, actor.Id, Values: Fields(
+            ("interact.figure", actor.Id), ("interact.figureCost", FigureCost(room, board, actor))));
+        var trigger = new RuleTrigger(RuleTiming.InteractCheck, actor.Id,
+            JsonSerializer.SerializeToElement(window, Database.Json), actor.Owner);
+        var rules = new RuleBatchContext(room, board, actor.Owner, null, ProjectedHooks,
+            new("interact-check"), preview: true);
+        window = ReadWindow(rules, trigger);
+
+        // 候选投影和提交共用只读判定。默认只限制来源棋子，也可限制目标筛选命中的发起者。
+        foreach (var source in Discover(rules, trigger))
+        {
+            var operation = source.Definition.Operations[0];
+            var execution = new EffectExecution(rules, new(source, trigger, window));
+            var applies = operation.Arguments?.TryGetValue("target", out var value) == true
+                ? execution.MatchesFigureScope(value.Deserialize<TargetSpec>(Database.Json)!, actor.Id)
+                : source.FigureId == actor.Id;
+            if (applies && execution.Matches(source.Definition.Conditions))
+                return "该棋子当前不能互动";
+        }
+        return null;
+    }
+
+    private static int? FigureCost(RoomState room, BoardState board, FigureView figure)
+    {
+        if (board.Groups.Find(group => group.Id == figure.GroupId)?.CompanionOfFigureId is not null)
+            return 0;
+        var unit = room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId);
+        return unit is { Figures: 1 } ? unit.Cost : unit?.ReinforceCost;
+    }
+}

@@ -54,6 +54,11 @@ internal static class ActionEngine
         if (kind is null)
             return null;
 
+        if (kind == "interact" && input.OptionalText("figureId") is { } actorId
+            && rules.Board.Figures.Find(item => item.Id == actorId && item.Owner == rules.Seat) is { } actor
+            && EffectRuntime.InteractionBlocked(rules.Room, rules.Board, actor) is { } interactionBlocked)
+            throw new OperationError(interactionBlocked);
+
         // 旧桌面在没有激活时仍可手动掷攻击骰或处理剧情标记。
         if (!payOnSelection && rules.Board.Activation is null && operation is "attack.roll" or "token.interact" or "token.claimSupply")
         {
