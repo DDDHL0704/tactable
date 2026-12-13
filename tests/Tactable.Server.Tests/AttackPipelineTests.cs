@@ -88,6 +88,137 @@ public sealed class AttackPipelineTests
         Assert.Equal(1, Assert.Single(view.Rolls).Modifiers.Pierce);
     }
 
+    [Fact]
+    public async Task RangedAttackModifierIsAvailableAtThreeSpaces()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-ranged-pierce","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"activated",
+                  "timing":["attack.targeting"],"operations":[{"type":"modifyAttack","options":[
+                    {"id":"pierce","label":"穿透修正","pierce":1}]}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 4, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        if (view.Action.Choice?.Kind == "attack.cell")
+            view = await player.Apply(Choose(view, "0"), token);
+        view = await player.Apply(Choose(view, "activate"), token);
+        Assert.Equal("pierce", Assert.Single(view.Action.Choice!.Options!).Id);
+        view = await player.Apply(Choose(view, "pierce"), token);
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+
+        Assert.Equal(3, Assert.Single(view.Rolls).Measure!.Distance);
+        Assert.Equal(1, Assert.Single(view.Rolls).Modifiers.Pierce);
+    }
+
+    [Fact]
+    public async Task AttackModifierPreviewIncludesFollowUpExhaustAndUndoRestoresCard()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-card-reach","schemaVersion":1,
+                  "source":{"kind":"card","ref":"p1-card-01"},"mode":"activated",
+                  "timing":["attack.targeting"],"operations":[
+                    {"type":"modifyAttack","options":[{"id":"reach","label":"延伸攻击","reach":2}]},
+                    {"type":"exhaust","card":"source.card"}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        var added = await player.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        var cardId = Assert.Single(added.Zones.Single(zone => zone.Id == "p1-play").Cards).Id;
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var available = await player.Invoke<TableView>("JoinRoom", [room, player.PlayerId, "红方"], token);
+        Assert.Contains(target.Id, Assert.Single(available.Action.Available, item => item.Type == "attack").TargetIds!);
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        view = await player.Apply(Choose(view, "activate"), token);
+        Assert.Equal("reach", Assert.Single(view.Action.Choice!.Options!).Id);
+        view = await player.Apply(Choose(view, "reach"), token);
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+        Assert.True(view.Zones.Single(zone => zone.Id == "p1-play").Cards.Single(card => card.Id == cardId).Exhausted);
+
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.False(undone.Zones.Single(zone => zone.Id == "p1-play").Cards.Single(card => card.Id == cardId).Exhausted);
+    }
+
+    [Theory]
+    [InlineData(3, false, false, 0)]
+    [InlineData(2, true, false, 0)]
+    [InlineData(2, false, true, 2)]
+    [InlineData(2, false, false, 2)]
+    public async Task AttackModifierCleaveUsesNetDamageAndSuppression(int guardBlock, bool suppress,
+        bool replaceDamage, int expectedAdjacentDamage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
+        {
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "guard")!, block: guardBlock);
+            var effects = new JsonArray(JsonNode.Parse("""
+                {"id":"practice-cleave","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"activated",
+                  "timing":["attack.targeting"],"operations":[{"type":"modifyAttack","options":[
+                    {"id":"cleave","label":"顺劈","cleave":2}]}]}
+                """)!);
+            if (suppress)
+                effects.Add(JsonNode.Parse("""
+                    {"id":"practice-suppress","schemaVersion":1,
+                      "source":{"kind":"unit","ref":"p2-unit-1"},"mode":"triggered",
+                      "timing":["defense.resolve"],"operations":[{"type":"suppressAttackKeyword","keyword":"cleave"}]}
+                    """)!);
+            if (replaceDamage)
+                effects.Add(JsonNode.Parse("""
+                    {"id":"practice-replace","schemaVersion":1,
+                      "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                      "timing":["attack.damage"],"conditions":{"type":"compare","ref":"attack.netDamage","operator":"eq","value":1},
+                      "operations":[{"type":"replaceDamage","resource":"zero"}]}
+                    """)!);
+            package["effects"] = effects;
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var primary = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        var adjacent = await Deploy(opponent, "p2-unit-1", "p2", 1, 2, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await player.Apply(Attack(attacker.Id, primary.Id), token);
+        view = await player.Apply(Choose(view, "activate"), token);
+        view = await player.Apply(Choose(view, "cleave"), token);
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+        if (view.Action.Choice?.Kind == "attack.cleave")
+            view = await player.Apply(Choose(view, "0"), token);
+
+        Assert.Equal(expectedAdjacentDamage, view.Figures.Single(figure => figure.Id == adjacent.Id).Damage);
+    }
+
     [Theory]
     [InlineData(4, 2, false, 1)]
     [InlineData(4, 2, false, 2)]
