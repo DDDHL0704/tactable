@@ -6,6 +6,46 @@ namespace Tactable.Server.Tests;
 public sealed class StoryChoiceTests
 {
     [Fact]
+    public async Task RepeatingStoryChoiceSpendsItsSeatResourceUntilUnaffordable()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["setup"]!["trackers"] = JsonNode.Parse(
+            """[{"id":"supplies","name":"补给","owner":"p1","value":2},{"id":"panic","name":"压力","value":0}]""");
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [
+              {"id":"spend-supplies","name":"使用补给","when":{"type":"round","timing":"end"},
+                "choice":{"seat":"p1","options":["spend-one"],"optional":true,"repeatResourceId":"supplies"}},
+              {"id":"spend-one","name":"补给一次","mode":"manual","when":{"type":"manual"},"hint":{"text":"选择支付补给"},"resourceCost":1,
+                "actions":[{"type":"tracker.adjust","id":"panic","delta":1}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        await hero.Apply(new { type = "round.end" }, token);
+        var first = await officer.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal("spend-one", Assert.Single(first.Action.Choice!.Options!, option => option.Id != "$skip").Id);
+        var second = await officer.Apply(Resolve(first, "spend-one"), token);
+        Assert.Equal("spend-one", Assert.Single(second.Action.Choice!.Options!, option => option.Id != "$skip").Id);
+        Assert.Equal(1, second.Trackers.Single(tracker => tracker.Id == "supplies").Value);
+        Assert.Equal(1, second.Trackers.Single(tracker => tracker.Id == "panic").Value);
+
+        var finished = await officer.Apply(Resolve(second, "spend-one", "repeat-spend-second"), token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(0, finished.Trackers.Single(tracker => tracker.Id == "supplies").Value);
+        Assert.Equal(2, finished.Trackers.Single(tracker => tracker.Id == "panic").Value);
+    }
+
+    [Fact]
     public async Task StoryCanAskASeatToChooseAFigureForDamage()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -293,10 +333,10 @@ public sealed class StoryChoiceTests
         return await officer.Apply(new { type = "round.statusDone" }, token);
     }
 
-    private static object Resolve(TableView view, string optionId = "lock") => new
+    private static object Resolve(TableView view, string optionId = "lock", string? requestId = null) => new
     {
         type = "choice.resolve", choiceId = view.Action.Choice!.Id, seq = view.Seq,
-        optionId, requestId = $"{optionId}-{view.Seq}"
+        optionId, requestId = requestId ?? $"{optionId}-{view.Seq}"
     };
 
     private static async Task Import(HttpClient http, string timing)

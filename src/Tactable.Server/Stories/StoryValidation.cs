@@ -756,6 +756,11 @@ internal static class StoryValidation
                 Require(item.Mode != "manual" && IsSeat(choice.Seat) && choice.Options is { Length: > 0 }
                     && choice.Options.Distinct().Count() == choice.Options.Length
                     && (choice.ExtraThreatCost is null || choice.ExtraThreatCost > 0 && choice.Options.Length > 1)
+                    && (choice.RepeatResourceId is null || choice.Options.Length > 0
+                        && script.Setup?.Trackers?.Any(tracker => tracker.Id == choice.RepeatResourceId
+                            && tracker.Owner == choice.Seat) == true
+                        && choice.Options.All(id => definitions.TryGetValue(id, out var option)
+                            && option.ResourceCost is > 0))
                     && choice.Options.All(id => id is not null && id != StoryEngine.SkipChoiceOption
                         && definitions.TryGetValue(id, out var option)
                         && option.Mode == "manual" && option.Actions is not [{ Type: "map.switch" }, ..]),
@@ -770,6 +775,11 @@ internal static class StoryValidation
             foreach (var item in script.Events.Where(item => item.ThreatCost.HasValue))
                 Require(item.ThreatCost > 0 && options.Contains(item.Id),
                     $"场景 {scenario.Id} 的事件 {item.Id} 的 threatCost 只能用于待选项，且必须是正整数");
+            foreach (var item in script.Events.Where(item => item.ResourceCost.HasValue))
+                Require(item.ResourceCost > 0 && options.Contains(item.Id)
+                    && script.Events.Any(parent => parent.Choice?.RepeatResourceId is not null
+                        && parent.Choice.Options.Contains(item.Id)),
+                    $"场景 {scenario.Id} 的事件 {item.Id} 的 resourceCost 只能用于循环待选项，且必须是正整数");
         }
 
         private void CheckEventCycles()
