@@ -263,10 +263,10 @@ internal sealed partial class EffectValidation
             $"{label}的 deploymentState 无效");
         Require(target.SurgeDeployment is null || target.ObjectKind == "deploymentGroup" && (target.SurgeDeployment switch
         {
-            "deploy" => target.DeploymentState == "open",
-            "reinforce" => target.DeploymentState == "deployed",
+            "deploy" or "deployAtPoint" => target.DeploymentState == "open",
+            "reinforce" or "reinforceAtPoint" => target.DeploymentState == "deployed",
             _ => false
-        }), $"{label}的 surgeDeployment 需要 deploymentGroup 目标。deploy 搭配 open，reinforce 搭配 deployed");
+        }), $"{label}的 surgeDeployment 需要 deploymentGroup 目标。deploy 或 deployAtPoint 搭配 open，reinforce 或 reinforceAtPoint 搭配 deployed");
         Require(target.AttackReplacement is null || target.ObjectKind is "figure" or "hero",
             $"{label}的 attackReplacement 需要 figure 或 hero 目标");
         Require(target.UnitRank is null || target.ObjectKind == "deploymentGroup" && target.UnitRank is "regular" or "elite",
