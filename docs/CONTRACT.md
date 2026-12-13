@@ -1133,6 +1133,8 @@ type StoryResultDef = {
 
 距离用数格规则。填写 `origin` 时须填写非负整数 `within` 或启用 `nearest: true`。两项可一起使用。`minDistance` 和 `within` 一起填，默认 0，可填 1 来排除起点。`nearest: true` 只保留到最近起点距离最小的合法格。多枚棋子每次选格都重新计算。起点可以是 `{kind: "cell", cell: [x,y]}`、`{kind: "token", ref}`、`{kind: "openedDoor", ref?}` 或 `{kind: "defeatedGroup", ref}`。标记物须摆在桌面上并对选择方可见。开门起点取本批次刚打开的门两侧。击败组起点取本批次击败前的占格。`visibleFromSeat` 要求该座位至少一枚选择方可见的棋子对目标格有视线。
 
+`token.move` 的 `placement` 可填非负整数 `pushSpaces`。只提供从该标记物当前格沿合法移动路线能抵达的落点。困难地形和路过棋子各按一格算。落点仍检查占位，可用 `allowOccupied: true` 允许与棋子共格。当前格满足落点条件时也可选。此配置与 `ignoreTerrain: true` 互斥。
+
 一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
 剧本 `deploy` 可用 `origin: {kind: "activeDeployment"}` 和 `nearest: true`。服务器从该座位当前启用的部署区和有效部署标记取起点。每组先选一个起点，整组依次围绕同一个起点找最近的合法落点。起点多于一个时沿用 `story.placeCell`，省略待选的 `placement` 字段。剧本 `deploy` 的距离取棋子底座任一占格到起点的最短距离。区域仍按锚格筛选。

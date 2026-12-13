@@ -381,6 +381,7 @@ internal static class StoryValidation
                 Require((action.Placement is null || action.Type is "deploy" or "deploy.reserved" or "hero.place"
                         or "figure.place" or "token.place" or "token.move")
                     && (action.Placement?.IgnoreTerrain != true || action.Type == "token.move")
+                    && (action.Placement?.PushSpaces is null || action.Type == "token.move")
                     && ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
         }
 
@@ -583,6 +584,7 @@ internal static class StoryValidation
                     : action.X is { } x && action.Y is { } y && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y))),
             "token.move" => Has(tokenRefs, action.Ref)
                 && action.X is null && action.Y is null && action.Placement is { } movePlacement
+                && (movePlacement.PushSpaces is null || movePlacement is { PushSpaces: >= 0, IgnoreTerrain: false })
                 && ValidDynamicPlacement(movePlacement, allowedStages),
             "hero.place" => action.Placement is { Seat: "p2", AllowOccupied: false } heroPlacement
                 && (action.UnitDefId is null || units.ContainsKey(action.UnitDefId))
