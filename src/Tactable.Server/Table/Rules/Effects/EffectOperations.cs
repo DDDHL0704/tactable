@@ -33,6 +33,7 @@ internal sealed partial class EffectExecution
         ["grantMobile"] = effect => effect.GrantMobile(),
         ["move"] = effect => effect.Move(),
         ["place"] = effect => effect.Place(),
+        ["pushOutsideRegion"] = effect => effect.PushOutsideRegion(),
         ["placeToken"] = effect => effect.PlaceToken(),
         ["placeGroupNearDeployment"] = effect => effect.PlaceGroupNearDeployment(),
         ["extraMovement"] = effect => effect.ExtraMovement(),

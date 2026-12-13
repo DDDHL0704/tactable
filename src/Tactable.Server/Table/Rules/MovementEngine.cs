@@ -218,17 +218,22 @@ internal sealed class MovementEngine
         }
     }
 
-    // 推离不花移动点。地形和阻挡边仍限制路线，大底座只能正交平移。
-    public Cell[] ClosestPushCells()
+    public Cell[] ClosestPushCells() => ClosestPushPaths().Select(move => move.Cell).ToArray();
+
+    // 推离不花移动点。排除的格子只限制落点，地形和阻挡边仍限制整条路线。
+    public MovementReach[] ClosestPushPaths(HashSet<Cell>? excluded = null)
     {
         if (_start is not { } start)
             return [];
 
         var frontier = new List<Cell> { start };
-        var seen = new HashSet<Cell> { start };
+        var reached = new Dictionary<Cell, PathNode> { [start] = new(0, null, false) };
         while (frontier.Count > 0)
         {
-            var free = frontier.Where(CanEnd).OrderBy(cell => cell.Y).ThenBy(cell => cell.X).ToArray();
+            var free = frontier.Where(cell => CanEnd(cell)
+                    && (excluded is null || !Footprint(cell).Any(excluded.Contains)))
+                .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+                .Select(cell => new MovementReach(cell, reached[cell].Cost, true, BuildPath(cell, reached))).ToArray();
             if (free.Length > 0)
                 return free;
 
@@ -238,9 +243,9 @@ internal sealed class MovementEngine
             {
                 if (_offsets.Length > 1 && from.X != to.X && from.Y != to.Y)
                     continue;
-                if (!seen.Contains(to) && StepCost(from, to) is not null)
+                if (!reached.ContainsKey(to) && StepCost(from, to) is not null)
                 {
-                    seen.Add(to);
+                    reached.Add(to, new(reached[from].Cost + 1, from, false));
                     next.Add(to);
                 }
             }
