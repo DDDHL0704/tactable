@@ -8,7 +8,7 @@ namespace Tactable.Server.Table;
 internal sealed partial class BoardActions
 {
     private AttackCandidate PreviewAttackSight(BoardGeometry geometry, FigureView attacker, AttackDef attack,
-        AttackCandidate candidate, AttackWeapon? weapon)
+        AttackCandidate candidate, AttackWeapon? weapon, AttackSight current)
     {
         var cellCount = candidate.Target.Kind == "figure"
             ? AttackCells(board.Figures.Single(figure => figure.Id == candidate.Target.Id)).Count()
@@ -23,7 +23,7 @@ internal sealed partial class BoardActions
         var positions = candidate.Positions.ToList();
         foreach (var group in sources.GroupBy(source => AttackSightChange.Read(source.Definition.Operations[0])))
         {
-            foreach (var sight in SightVariants(geometry, attacker, default, group.Key))
+            foreach (var sight in SightVariants(geometry, attacker, current, group.Key))
             {
                 var revised = AssessGeometry(geometry, attacker, attack, candidate.Target, weapon, sight);
                 foreach (var position in revised.Positions)
