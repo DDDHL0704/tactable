@@ -1212,7 +1212,7 @@ type StoryResultDef = {
 
 `placement` 可填 `{seat, regionId?, strictRegion?, activeDeployment?, origin?, within?, minDistance?, nearest?, visibleFromSeat?, allowOccupied?}`。服务器在当前地图找合法格。格子须可站立且无其他棋子占用，多格棋子底座还须能跨过内部边。区域默认筛锚格。指定 `strictRegion: true` 时必须填写 `regionId`，并且底座每格都要落在该区。`activeDeployment: true` 只从该座位当前启用的部署区选锚格，可与 `regionId` 一起使用。省略区域和部署区限制时，在当前整张地图查找。标记物可和别的标记物共格。标记物使用 `allowOccupied: true` 时也可放在棋子占格。仅 `token.move` 的 `placement` 可填 `ignoreTerrain: true`。计距和落点均忽略格子地形、标记物地形和阻挡地形边。墙、关闭的门和地图空白仍阻挡计距。要允许留在原地，可把移动的标记物填为 `origin`，使 `minDistance` 为 0，并用 `allowOccupied: true`。
 
-距离用数格规则。填写 `origin` 时须填写非负整数 `within` 或启用 `nearest: true`。两项可一起使用。`minDistance` 和 `within` 一起填，默认 0，可填 1 来排除起点。`nearest: true` 只保留到最近起点距离最小的合法格。多枚棋子每次选格都重新计算。起点可以是 `{kind: "cell", cell: [x,y]}`、`{kind: "token", ref}`、`{kind: "openedDoor", ref?}` 或 `{kind: "defeatedGroup", ref}`。标记物须摆在桌面上并对选择方可见。开门起点取本批次刚打开的门两侧。击败组起点取本批次击败前的占格。`visibleFromSeat` 要求该座位至少一枚选择方可见的棋子对目标格有视线。
+距离用数格规则。填写 `origin` 时须填写非负整数 `within` 或启用 `nearest: true`。两项可一起使用。`minDistance` 和 `within` 一起填，默认 0，可填 1 来排除起点。`nearest: true` 只保留到最近起点距离最小的合法格。多枚棋子每次选格都重新计算。起点可以是 `{kind: "cell", cell: [x,y]}`、`{kind: "token", ref}`、`{kind: "openedDoor", ref?}` 或 `{kind: "defeatedGroup", ref}`。标记物须摆在桌面上并对选择方可见。也可用 `{kind: "door", ref}` 取指定门当前仍在场的各段门边两侧，门可开可关。开门起点取本批次刚打开的门两侧。击败组起点取本批次击败前的占格。`visibleFromSeat` 要求该座位至少一枚选择方可见的棋子对目标格有视线。
 
 `token.move` 的 `placement` 可填非负整数 `pushSpaces`。只提供从该标记物当前格沿合法移动路线能抵达的落点。困难地形和路过棋子各按一格算。落点仍检查占位，可用 `allowOccupied: true` 允许与棋子共格。当前格满足落点条件时也可选。此配置与 `ignoreTerrain: true` 互斥。
 

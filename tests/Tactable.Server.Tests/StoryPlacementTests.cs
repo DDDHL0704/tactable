@@ -300,6 +300,45 @@ public sealed class StoryPlacementTests
     }
 
     [Fact]
+    public async Task ReservedGroupDeploysBesideEveryEdgeOfTheSpecifiedClosedDoor()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        await Import(http, """
+            {"id":"arrival","name":"增援抵达","when":{"type":"round","timing":"end","rounds":[1]},
+             "actions":[{"type":"deploy","groupRef":"guard","placement":{"seat":"p1","regionId":"depot",
+                "origin":{"kind":"door","ref":"north"},"nearest":true}}]}
+            """, configure: package =>
+        {
+            var script = package["scenarios"]![0]!["script"]!;
+            script["doors"]![0]!["edgeIds"]!.AsArray().Add("v:6,5");
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[5,4],[6,4],[5,5],[6,5],[8,4]]");
+            var doorEdge = package["maps"]![0]!["edges"]!.AsArray()
+                .Single(edge => edge!["id"]!.GetValue<string>() == "v:6,5")!;
+            doorEdge["kind"] = "door";
+            doorEdge["open"] = false;
+        });
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var guard = new TableSession(app);
+        await guard.Join(room, "守卫", "p1", token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Apply(new { type = "round.end" }, token);
+        var first = await guard.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(new[] { "5,4", "6,4", "5,5", "6,5" }, first.Action.Choice!.Options!.Select(option => option.Id));
+        var second = await guard.Apply(Resolve(first, "5,5"), token);
+        var third = await guard.Apply(Resolve(second, "6,5"), token);
+        var placed = await guard.Apply(Resolve(third, "5,4"), token);
+        Assert.Null(placed.Action.Choice);
+        Assert.Equal(new (int?, int?)[] { (5, 5), (6, 5), (5, 4) },
+            placed.Figures.Where(figure => figure.Owner == "p1").Select(figure => (figure.X, figure.Y)));
+        Assert.All(placed.Map.Edges.Where(edge => edge.Id is "v:6,4" or "v:6,5"), edge => Assert.False(edge.Open));
+    }
+
+    [Fact]
     public async Task ReservedGroupChoosesOneActivePointAndMeasuresFromItsFullBase()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

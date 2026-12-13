@@ -252,6 +252,10 @@ internal sealed partial class StoryEngine
         { Kind: "cell", Cell: { } cell } => [new(cell[0], cell[1])],
         { Kind: "token", Ref: { } reference } when ObjectToken(reference) is { CarrierFigureId: null } token
             && StoryVisibility.CanSeeToken(state, token.Id, placement.Seat) => [new(token.X, token.Y)],
+        { Kind: "door", Ref: { } reference } => (Doors.FirstOrDefault(door => door.Id == reference)?.EdgeIds
+                ?? [reference])
+            .Where(id => board.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door"))
+            .SelectMany(CellsAtDoor).Distinct().ToArray(),
         { Kind: "openedDoor" } origin => OpenedDoorCells(origin.Ref),
         { Kind: "defeatedGroup", Ref: { } reference } => (previousFigures ?? [])
             .Where(figure => figure.GroupId == state.Groups.GetValueOrDefault(reference) && IsDeployed(figure)
