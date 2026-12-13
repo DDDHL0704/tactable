@@ -48,6 +48,8 @@ internal static partial class EffectRuntime
         values["window.timing"] = JsonSerializer.SerializeToElement(trigger.Timing);
         if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
             values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
+        if (figure is not null && trigger.Timing == RuleTiming.InteractAfter)
+            values.TryAdd("interact.figure", JsonSerializer.SerializeToElement(figure));
         if (trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve)
         {
             var roll = rules.Board.Rolls.Find(item => item.Id == attackId);
