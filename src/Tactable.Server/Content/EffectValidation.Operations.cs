@@ -343,6 +343,7 @@ internal sealed partial class EffectValidation
                     args.Target("attacker", scope.Target);
                     args.Target("target", optional: true);
                     args.String("excludeTargetRef", optional: true);
+                    args.String("excludeWeaponRef", optional: true);
                     Require(!args.Has("excludeTargetRef") || !args.Has("target"),
                         args.Label + "的 excludeTargetRef 只能用于普通攻击待选，请在 target 内使用 excludeRef");
                     args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);

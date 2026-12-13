@@ -373,7 +373,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `pushToken` | `target` 筛选可见且未被携带的在场标记物，须填 `objectKind: "token"`。`spaces` 为正整数。效果所属座位按剧情标记物推动规则选落点，或跳过并留在原格。`allowOccupied: true` 允许与棋子共格。只更新原标记坐标，后续效果可用新坐标，整批可续跑及撤销。 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
-| `extraAttack` | `attacker`、`target?`、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、穿透、额外攻防骰、涌动能力或移除一颗攻击骰）、`storeAs?`（战果引用前缀） |
+| `extraAttack` | `attacker`、`target?`、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、穿透、额外攻防骰、涌动能力或移除一颗攻击骰）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
 | `extraAction` | `target`、`actionKind?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、穿透、额外攻防骰、涌动能力或移除一颗攻击骰）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）。数组元素可用编号或 `{id, label, condition?}`，可加 `chooseSeat?`。只显示满足条件的选项。没有候选时跳过 |
@@ -658,9 +658,9 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的涌动能力。
 
-用 `storeAs` 保存子攻击战果，当前效果后续步骤可读取 `<前缀>.hit`、`<前缀>.netDamage`、`<前缀>.damageSuffered`、`<前缀>.defeated` 和 `<前缀>.target`。`target` 是本次攻击在结算时的目标实例编号，未命中也会保存。跳过攻击、没有对应战果或来源座位看不到战果时，目标读到 `null`，原有战果字段分别读到 false 或 0。
+用 `storeAs` 保存子攻击战果，当前效果后续步骤可读取 `<前缀>.hit`、`<前缀>.netDamage`、`<前缀>.damageSuffered`、`<前缀>.defeated`、`<前缀>.target` 和 `<前缀>.weaponCardId`。`target` 是本次攻击在结算时的目标实例编号，`weaponCardId` 是实际选用的武器牌实例编号，未命中也会保存。跳过攻击、没有对应战果或来源座位看不到战果时，目标和武器读到 `null`，原有战果字段分别读到 false 或 0。
 
-后续 `extraAttack` 可以用 `target: { kind: "context", selector: "first.target" }` 攻击同一对象。目标已离场或当前攻击不合法时跳过。需要选其他目标时，省略 `target` 并填 `excludeTargetRef: "first.target"`，由攻击方从剩余的合法普通攻击候选中选。若显式填写 `target` 筛选条件，在筛选内用 `excludeRef`。排除引用为空时保留候选。
+后续 `extraAttack` 可以用 `target: { kind: "context", selector: "first.target" }` 攻击同一对象。目标已离场或当前攻击不合法时跳过。需要选其他目标时，省略 `target` 并填 `excludeTargetRef: "first.target"`，由攻击方从剩余的合法普通攻击候选中选。若要改用另一件武器，可填 `excludeWeaponRef: "first.weaponCardId"`，排除前一次实际选择的武器牌实例。若显式填写 `target` 筛选条件，在筛选内用 `excludeRef`。排除引用为空时保留候选。
 
 `attack` 可提供临时攻击类型、骰池及其选骰规则，须省略 `weapon`、`attackType` 和 `attackFrom`。有合法候选后可按 `optional: true` 询问攻击棋子的所属座位。整批共用撤销记录，子攻击本身不另扣行动。需要在当前攻击完成后另发插入行动待选时用 `insertAction`。
 

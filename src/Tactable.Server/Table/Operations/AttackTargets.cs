@@ -85,7 +85,8 @@ internal sealed partial class BoardActions
 
     internal (string[] Targets, AttackWeaponOption[]? Weapons) AttackOptions(
         FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null,
-        string? weaponSelector = null, string? weaponAttackType = null, string? excludedTargetId = null)
+        string? weaponSelector = null, string? weaponAttackType = null, string? excludedTargetId = null,
+        string? excludedWeaponCardId = null)
     {
         if (!IsAttackFigure(attacker))
             return ([], null);
@@ -98,7 +99,8 @@ internal sealed partial class BoardActions
             return ([], null);
         if (weapons.Length > 0)
         {
-            var options = weapons.Where(weapon => MatchesWeapon(weapon, weaponSelector))
+            var options = weapons.Where(weapon => MatchesWeapon(weapon, weaponSelector)
+                    && weapon.CardId != excludedWeaponCardId)
                 .Select(weapon => new AttackWeaponOption(weapon.CardId, weapon.Label,
                     Targets(WeaponAttack(weapon), weapon))).ToArray();
             return (options.SelectMany(weapon => weapon.TargetIds).Distinct().ToArray(), options);
