@@ -5416,6 +5416,77 @@ public sealed class EffectRuntimeTests
         static CardView Card(string id) => new(id, cardDefId, true, false);
     }
 
+    [Fact]
+    public async Task CarriedWeaponSurgesExcludeTheUsedWeaponAndUnselectedDefinitions()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var source = package.Units.First(unit => unit.Id == Enemy);
+        var talent = package.Cards[0] with { Id = "test-talent" };
+        var attackDie = package.Dice.First(die => die.Pool == "attack").Id;
+        var effect = new EffectDef("collect-carried-surges", 1, new("card", talent.Id), "triggered",
+            [RuleTiming.AttackBeforeSurges], [new EffectOp("addSurgesFromCarriedWeapons")
+            {
+                Arguments = new() { ["cardDefIds"] = JsonSerializer.SerializeToElement(new[] { "test-pistol" }) }
+            }])
+        { TextZh = "收集携带武器能力" };
+        var pistol = new CardDef("test-pistol", "测试武器", "item", 1, null, null, null)
+        {
+            ItemCategory = "weapon",
+            Weapon = new(new("ranged", [attackDie]), [new(1, 2, 0, "额外伤害")])
+        };
+        var otherItem = pistol with { Id = "test-other-item" };
+        package = package with { Effects = [effect], Cards = [.. package.Cards, talent, pistol, otherItem] };
+        PackageValidation.Validate(package);
+        var baseRoom = TestRoom(package) with { Mode = "campaign" };
+        var room = baseRoom with { Board = baseRoom.Board with
+        {
+            Story = new StoryState("book", "mission", 1)
+            { HeroGroups = ["hero-group"], HeroIdsByGroup = new() { ["hero-group"] = "hero" } }
+        } };
+        room.Board.Groups.Add(new("hero-group", "p2", source.Id, "测试英雄", false, ["actor"])
+            { HeroId = "hero" });
+        room.Board.Figures.Add(NoticeFigure("actor", "hero-group", "p2", source.Id, 2, 1));
+        room.Board.Zones.Add(new("p2-hero-hero", "p2", "play", "英雄牌区", "all", [
+            new CardView("talent", talent.Id, true, false),
+            Card("selected", "test-pistol", "owned-selected"),
+            Card("other-pistol", "test-pistol", "owned-other"),
+            Card("other-weapon", "test-other-item", "owned-other-weapon"),
+            Card("hidden-pistol", "test-pistol", "owned-hidden") with { FaceUp = false },
+            Card("disabled-pistol", "test-pistol", "owned-disabled") with { Disabled = true }
+        ]));
+
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), new("attack"));
+        var sourceEffect = new ActiveEffect(effect.Id, RuleHookScope.P2, 0, effect, "演习效果", "p2", "actor", "talent");
+        var state = new EffectContinuation(sourceEffect,
+            new(RuleTiming.AttackBeforeSurges, "attack", null, "p2"),
+            new("p2", FigureId: "actor", AttackId: "attack", Values: EffectRuntime.Fields(
+                ("attack.attacker", "actor"), ("attack.weaponCardId", "selected"))));
+        state.Steps.Add(new(effect.Operations[0], null));
+        new EffectExecution(rules, state).Continue();
+
+        var output = Assert.Single(rules.EffectOutputs);
+        Assert.Equal("addSurge", output.Type);
+        var surge = output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!;
+        Assert.Equal((1, 2, 0), (surge.Cost, surge.Damage, surge.Pierce));
+
+        var nonCampaignRoom = room with { Mode = "standard" };
+        var nonCampaignRules = new RuleBatchContext(nonCampaignRoom, nonCampaignRoom.Board, "p2", null,
+            new RuleHooks(), new("attack"));
+        var nonCampaignState = new EffectContinuation(sourceEffect,
+            new(RuleTiming.AttackBeforeSurges, "attack", null, "p2"),
+            new("p2", FigureId: "actor", AttackId: "attack", Values: EffectRuntime.Fields(
+                ("attack.attacker", "actor"), ("attack.weaponCardId", "selected"))));
+        nonCampaignState.Steps.Add(new(effect.Operations[0], null));
+        new EffectExecution(nonCampaignRules, nonCampaignState).Continue();
+        Assert.Empty(nonCampaignRules.EffectOutputs);
+
+        static CardView Card(string id, string defId, string ownedId) =>
+            new(id, defId, true, false) { OwnedCardId = ownedId };
+    }
+
     [Theory]
     [InlineData("actor", "target", "other-weapon", "melee", 1)]
     [InlineData("actor", "target", "other-weapon", "ranged", 0)]
