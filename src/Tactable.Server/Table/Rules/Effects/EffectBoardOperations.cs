@@ -118,8 +118,20 @@ internal sealed partial class EffectExecution
                 throw new OperationError("效果移动无法到达目标格");
             path = [.. reachable.Path];
         }
-        if (path.Length > 0)
-            MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces);
+        if (path.Length == 0)
+            return;
+
+        var resolveHooks = Arg("resolveMovementHooks").ValueKind == JsonValueKind.True;
+        var previousHooks = rules.QueuedHookCount;
+        MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces);
+        if (resolveHooks && rules.QueuedHookCount > previousHooks && state.Steps.Count > 1)
+        {
+            RecordUse();
+            CompleteStep();
+            waitingForMovementHooks = true;
+            rules.ContinueAfterAppendedHooks(previousHooks, EffectRuntime.MovementContinuationId,
+                JsonSerializer.SerializeToElement(state, Database.Json));
+        }
     }
 
     private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool trackRegions)

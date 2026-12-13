@@ -20,6 +20,7 @@ internal sealed record PendingChoice(string Id, string Seat, string Kind, string
 }
 
 internal sealed record RuleHookKey(string Timing, string EffectId, string TriggerKey);
+internal sealed record AttackChainUse(string RootAttackId, string EffectId);
 
 internal sealed record NestedAttackContinuation(JsonElement Effect, string? StoreAs)
 {
@@ -28,7 +29,7 @@ internal sealed record NestedAttackContinuation(JsonElement Effect, string? Stor
 }
 
 internal sealed record SuspendedAttack(AttackState? OuterAttack, string OuterSeat, QueuedRuleHook[] Queue,
-    string[] OuterPendingDefeats, NestedAttackContinuation Continuation);
+    string[] OuterPendingDefeats, NestedAttackContinuation Continuation, string? RootAttackId = null);
 
 internal sealed record RegionMovement(string MapId, string FigureId, Cell Start, Cell[] Steps)
 {
@@ -53,6 +54,8 @@ internal sealed record RuleBatch(string Id)
     public List<InsertedAction> InsertedActions { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SuspendedAttack[]? SuspendedAttacks { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HashSet<AttackChainUse>? AttackChainUses { get; set; }
     public bool InsertedAttack { get; set; }
     public HashSet<string> PendingDefeats { get; init; } = [];
     public Dictionary<string, InstanceMarkerView[]> DefeatedMarkers { get; init; } = [];
@@ -65,6 +68,7 @@ internal sealed record RuleBatch(string Id)
     {
         Queue = [.. Queue], Scheduled = [.. Scheduled], EffectOutputs = [.. EffectOutputs],
         PendingDefeats = [.. PendingDefeats], InsertedActions = [.. InsertedActions],
-        PendingGroupAttachments = [.. PendingGroupAttachments], DefeatedMarkers = new(DefeatedMarkers)
+        PendingGroupAttachments = [.. PendingGroupAttachments], DefeatedMarkers = new(DefeatedMarkers),
+        AttackChainUses = AttackChainUses is null ? null : [.. AttackChainUses]
     };
 }

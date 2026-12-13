@@ -248,6 +248,8 @@ internal sealed partial class EffectValidation
                     }
                     args.Value("points", 0, optional: true);
                     args.Check("mode", value => String(value) is "voluntary" or "voluntarySpaces" or "push", optional: true);
+                    args.Check("resolveMovementHooks", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
                     break;
                 case "place":
                     args.Target("target", scope.Target);
@@ -318,6 +320,8 @@ internal sealed partial class EffectValidation
                         Require(PackageValidation.ValidSurges(surges, conditions), args.Label + "的临时攻击涌动能力无效");
                     }
                     ValidateInsertedAttackModifiers(args);
+                    args.Check("requireCandidate", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
                     args.String("storeAs", optional: true);
                     break;
                 case "insertAction":

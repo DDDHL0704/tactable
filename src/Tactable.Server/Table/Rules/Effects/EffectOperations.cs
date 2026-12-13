@@ -583,6 +583,9 @@ internal sealed partial class EffectExecution
     private AttackDef? DefeatedAttack() =>
         state.Trigger.Data?.Deserialize<FigureDefeatEvent>(Database.Json)?.Attack;
 
+    private bool RequiresAttackCandidate => state.Steps.FirstOrDefault()?.Operation.Type == "extraAttack"
+        && Arg("requireCandidate").ValueKind == JsonValueKind.True;
+
     internal bool HasRequiredAttackCandidate()
     {
         var operation = state.Steps.FirstOrDefault()?.Operation.Type;
@@ -594,7 +597,7 @@ internal sealed partial class EffectExecution
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var borrowed = ArgText("attackFrom") == "defeat.figure";
-        if (!borrowed && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
+        if (!borrowed && !RequiresAttackCandidate && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
         var attack = borrowed ? DefeatedAttack() : Read<AttackDef>("attack");
         return (!borrowed || attack is not null) && TargetCandidates(TargetSpecFor("attacker"))
