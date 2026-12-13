@@ -374,6 +374,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         // 首步有明确的候选要求时，先检查再扣费或公开秘密牌。
         if (!state.CostPaid && (!HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
+            || !HasSecretAgendaOpenDeploymentCandidate()
             || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
                 && !HasRequiredAttackCandidate()))
             return;

@@ -79,12 +79,14 @@ internal sealed partial class StoryEngine
             && (!unit.Unique || !unavailableUnique.Contains(unit.Name))).ToArray();
     }
 
-    internal StoryLog AddOpenDeploymentGroup(UnitDef unit)
+    internal StoryLog AddOpenDeploymentGroup(UnitDef unit, int firstDeployDiscount)
     {
         var group = BoardActions.AddGroup(board, unit, "p1", ContentName.Display(unit.Name, unit.NameZh));
         // 额外组在第一次落位前保密，并保留任务原本的阵容选择方式。
         state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         state.AdditionalOpenDeploymentGroups.Add(group.Id);
+        if (firstDeployDiscount > 0)
+            board.Effects.CostModifiers.Add(new(group.Id, "deploy", -firstDeployDiscount, "task", "task", UntilDeployed: true));
         return new("deploy.addOpenGroup", $"将 {group.Label} 加入开放部署组", "p1");
     }
 
