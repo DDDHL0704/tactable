@@ -116,7 +116,8 @@ internal sealed partial class BoardActions
         board.Attack = null;
     }
 
-    private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius, string? excludedId = null)
+    private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius,
+        string? excludedId = null, bool includeCenter = false)
     {
         if (cell is null)
             yield break;
@@ -125,7 +126,8 @@ internal sealed partial class BoardActions
         var geometry = TableGeometry.For(board, room.Package, ignoredTokenId: centerTokenId);
         var origin = MeasureTarget.At(cell.Value);
         foreach (var figure in board.Figures)
-            if (figure.Id != excludedId && (center.Kind != "figure" || figure.Id != center.Id) && CanBeAttacked(figure)
+            if (figure.Id != excludedId && (includeCenter || center.Kind != "figure" || figure.Id != center.Id)
+                && CanBeAttacked(figure)
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)
                 && (centerTokenId is not null && Occupies(figure, cell.Value)
                     || InRange(geometry, MeasureTarget.ForFigure(figure.Id))))
@@ -133,7 +135,7 @@ internal sealed partial class BoardActions
 
         foreach (var token in board.Tokens)
         {
-            if (token.Id == centerTokenId || !token.Health.HasValue || token.IsIncapacitated
+            if ((!includeCenter && token.Id == centerTokenId) || !token.Health.HasValue || token.IsIncapacitated
                 || board.Story is not null && !StoryVisibility.CanSeeToken(board.Story, token.Id, seat))
                 continue;
             var tokenCell = new Cell(token.X, token.Y);
@@ -151,7 +153,8 @@ internal sealed partial class BoardActions
                 yield return new("door", id);
 
         bool InRange(BoardGeometry targetGeometry, MeasureTarget target) =>
-            targetGeometry.Distance(origin, target) is { } distance && distance <= radius && (radius > 1 || distance > 0);
+            targetGeometry.Distance(origin, target) is { } distance && distance <= radius
+                && (includeCenter || radius > 1 || distance > 0);
 
         // 门在边上。数到与门共边的格后，再数一步到门。
         bool InDoorRange(Cell doorCell) => doorCell == cell.Value || radius > 1
@@ -159,11 +162,11 @@ internal sealed partial class BoardActions
     }
 
     internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience,
-        string? excludedId = null)
+        string? excludedId, bool includeCenter)
     {
         if (cell is null || damage <= 0)
             return;
-        foreach (var target in BlastTargets(center, cell, radius, excludedId).ToArray())
+        foreach (var target in BlastTargets(center, cell, radius, excludedId, includeCenter).ToArray())
         {
             if (target.Kind == "figure")
             {

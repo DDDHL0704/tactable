@@ -195,6 +195,8 @@ internal sealed partial class EffectValidation
                     args.Target("target", scope.Target);
                     args.String("damageType", optional: true);
                     args.String("excludeRef", optional: true);
+                    args.Check("includeCenter", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
                     break;
                 case "move":
                     args.Target("target", scope.Target);

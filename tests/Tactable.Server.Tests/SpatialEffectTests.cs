@@ -244,10 +244,13 @@ public sealed class SpatialEffectTests
         Assert.Equal(1, board.Figures.Single(figure => figure.Id == "large-base").Damage);
     }
 
-    [Fact]
-    public async Task ChosenSpaceBlastDamagesNearbyFigureAndObjectButExcludesSource()
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 2)]
+    public async Task ChosenSpaceBlastCanIncludeCenterAndStillExcludeSource(bool includeCenter, int centerDamage)
     {
-        var room = await Create("""
+        var centerArgument = includeCenter ? ",\"includeCenter\":true" : "";
+        var room = await Create($$$"""
             {
               "id":"parting-burst","schemaVersion":1,
               "source":{"kind":"unit","ref":"p1-unit-1"},
@@ -257,19 +260,20 @@ public sealed class SpatialEffectTests
                 {"type":"choose","choiceId":"center","required":true,"prompt":"选择中心格",
                  "source":{"kind":"range","objectKind":"space","anchor":"source.figure","range":3}},
                 {"type":"blast","target":{"kind":"context","selector":"choice.center","objectKind":"space"},
-                 "radius":1,"amount":{"ref":"burst.damage"},"excludeRef":"source.figure"}
+                 "radius":1,"amount":{"ref":"burst.damage"},"excludeRef":"source.figure"{{{centerArgument}}}
+                }
               ]
             }
             """);
         room.Board.Figures.AddRange([
             Figure("source", 0, 0),
-            Figure("nearby", 1, 0, "p2")
+            Figure("center", 1, 0, "p2"),
+            Figure("nearby", 2, 0, "p2")
         ]);
-        room.Board.Tokens.Add(new("crate", "crate", "补给箱", null, 1, 1, true, null)
-        {
-            Health = 3,
-            Damage = 0
-        });
+        room.Board.Tokens.AddRange([
+            new("center-crate", "crate", "补给箱", null, 1, 0, true, null) { Health = 3, Damage = 0 },
+            new("nearby-crate", "crate", "补给箱", null, 1, 1, true, null) { Health = 3, Damage = 0 }
+        ]);
         var batch = new RuleBatch("parting-burst");
         var rules = Batch(room, batch);
 
@@ -277,13 +281,15 @@ public sealed class SpatialEffectTests
         rules.Drain();
 
         Assert.NotNull(batch.Choice);
-        var center = Assert.Single(batch.Choice!.Options!, option => option.Id == "cell:0:0");
+        var center = Assert.Single(batch.Choice!.Options!, option => option.Id == "cell:1:0");
         rules.Resolve(center.Id);
         rules.Drain();
 
         Assert.Equal(0, room.Board.Figures.Single(figure => figure.Id == "source").Damage);
+        Assert.Equal(centerDamage, room.Board.Figures.Single(figure => figure.Id == "center").Damage);
         Assert.Equal(2, room.Board.Figures.Single(figure => figure.Id == "nearby").Damage);
-        Assert.Equal(2, Assert.Single(room.Board.Tokens).Damage);
+        Assert.Equal(centerDamage, room.Board.Tokens.Single(token => token.Id == "center-crate").Damage);
+        Assert.Equal(2, room.Board.Tokens.Single(token => token.Id == "nearby-crate").Damage);
     }
 
     [Theory]
