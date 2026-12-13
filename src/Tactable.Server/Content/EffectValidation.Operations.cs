@@ -8,7 +8,7 @@ namespace Tactable.Server.Content;
 internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
-        string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward);
+        string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -57,6 +57,14 @@ internal sealed partial class EffectValidation
                     if (args.Has("influenceCost"))
                         Require(scope.AgendaKind == "secret" && OnlyAt(scope.Timing, RuleTiming.DeployAfter),
                             $"{args.Label}的 influenceCost 只用于部署后的秘密议程");
+                    break;
+                case "chooseGroupAttachment":
+                    Require(scope.UnitTrigger && OnlyAt(scope.Timing, RuleTiming.DeployAfter, RuleTiming.RoundStart),
+                        $"{args.Label}需要无费用的单位来源触发效果，时点为 deploy.after 或 round.start");
+                    args.Check("cardDefIds", value => ArrayOf(value, item =>
+                            String(item) is { } id && cards.ContainsKey(id))
+                        && value.GetArrayLength() > 0 && value.EnumerateArray().Select(String).Distinct().Count()
+                        == value.GetArrayLength());
                     break;
                 case "damage":
                 case "strain":

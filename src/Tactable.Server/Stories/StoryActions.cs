@@ -554,6 +554,11 @@ internal sealed partial class StoryEngine
             foreach (var token in carried.ToArray())
                 RemoveStoryToken(token, "claimed", figure.Owner);
         }
+        foreach (var groupId in figures.Select(figure => figure.GroupId).Distinct())
+        {
+            if (GroupAttachments.OffMap(board, groupId))
+                GroupAttachments.ReturnSupply(board, groupId);
+        }
         var labels = string.Join("、", figures.Select(figure => figure.Label));
         var audience = figures.Any(figure => !StoryVisibility.CanSeeFigure(board, figure.Id, null)) ? "p1" : null;
         return new(action.Type, figures.Length == 0 ? "没有棋子撤离" : $"撤离 {labels}", audience);
