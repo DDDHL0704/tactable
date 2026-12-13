@@ -226,6 +226,34 @@ internal sealed partial class EffectExecution
             MoveAlongPath(figure, [.. moves[id].Path], push: true, trackRegions: false);
     }
 
+    private void PushToken()
+    {
+        var target = Target(legal: item => item.Kind == "token" && !Board.Interaction.Carriers.ContainsKey(item.Id));
+        if (target is null)
+            return;
+        var token = Board.Tokens.Single(item => item.Id == target.Id);
+        var placement = new StoryPlacementDef(Seat)
+        {
+            PushSpaces = Number("spaces", 1),
+            AllowOccupied = Read<bool>("allowOccupied")
+        };
+        // 与剧情推动共用通行规则。跳过表示保持原格，后续效果照常结算。
+        var cells = StoryPlacement.Candidates(rules.Room, Board, placement, null, [], null, movingToken: token)
+            .Where(cell => cell.X != token.X || cell.Y != token.Y)
+            .Select(cell => Space(cell.X, cell.Y)).ToArray();
+        var label = Board.Story is { } story && !StoryVisibility.CanSeeTokenFace(story, token, Seat)
+            ? "暗面标记" : target.Label;
+        var selected = Pick("destination", cells.Select(cell => new ChoiceOptionView(cell.Id, cell.Label)).ToArray(),
+            $"选择将 {label} 推到哪一格", optional: true);
+        if (selected is null)
+            return;
+        var cell = cells.Single(item => item.Id == selected).Point.Cell;
+        Board.Tokens[Board.Tokens.IndexOf(token)] = token with { X = cell.X, Y = cell.Y };
+        var audience = StoryVisibility.Intersect(Audience, Board.Story?.Tokens.GetValueOrDefault(token.Id)?.Audience);
+        rules.Log("token.move", $"将 {label} 推到{CellLabel.For(cell.X, cell.Y)}", audience);
+        state.Changed = true;
+    }
+
     private void PlaceToken()
     {
         var definition = rules.Room.Package.Tokens.Single(token => token.Id == ArgText("tokenDefId"));

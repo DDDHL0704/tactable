@@ -344,6 +344,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `move` | `target`、`destination`（格子引用、`{x,y}`、同格式的坐标数组或筛选 `objectKind: "space"` 的 `TargetSpec`）、`points?` ≥ 0、`mode?`（`voluntary`、`voluntarySpaces` 或 `push`）。用格子筛选时可填 `optional: true`，让玩家跳过本次移动，继续结算后续操作。坐标从 0 起，单轴小于 256 |
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点 |
 | `pushOutsideRegion` | `target`（在场棋子）、`regionId`（当前地图区域编号）。底座与区域相交时，按合法推移路线找最近的可占格，完整底座必须在区域外。只有一格时自动落位，并列时由棋子控制方选。没有合法落点时该批次报错 |
+| `pushToken` | `target` 筛选可见且未被携带的在场标记物，须填 `objectKind: "token"`。`spaces` 为正整数。效果所属座位按剧情标记物推动规则选落点，或跳过并留在原格。`allowOccupied: true` 允许与棋子共格。只更新原标记坐标，后续效果可用新坐标，整批可续跑及撤销。 |
 | `placeToken` | `tokenDefId`（包内标记物定义编号）、`destination`（`TargetSpec`，筛选 `objectKind: "space"`，可指定范围等条件）、`count?`（正整数，默认 1）、`optional?`（默认 false）。依次选择不同的地图格，可与棋子同格。候选不足时按实际可用格数放置。设 `optional: true` 可提前结束选择。选完后一次放置全部公开标记物，随效果所在批次撤销。默认沿用定义的生命和防御。可用 `health?`（正整数或数值表达式，如 `{"ref":"threat-level"}`）给当批物件设初始生命，沿用定义中的攻击阵营和防御。 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
