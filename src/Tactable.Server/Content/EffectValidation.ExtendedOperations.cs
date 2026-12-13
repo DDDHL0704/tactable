@@ -117,6 +117,16 @@ internal sealed partial class EffectValidation
             case "reserveDeploymentGroup":
                 args.String("groupRef");
                 break;
+            case "addOpenDeploymentGroup":
+                Require(OnlyAt(scope.Timing, RuleTiming.MissionStart, RuleTiming.RoundStart),
+                    $"{args.Label}只能用于任务开场或轮初");
+                args.String("prompt");
+                args.Check("unitDefIds", value => ArrayOf(value,
+                    id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"), maximum: units.Length)
+                    && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
+                args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                args.Check("maxCopies", value => Integer(value, 1), optional: true);
+                break;
             case "reserveDeploymentGroups":
             case "selectOpenDeploymentGroups":
                 Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),
