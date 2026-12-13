@@ -451,8 +451,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
-| `addOpenDeploymentGroup` | `unitDefIds`、`prompt`，可选 `optional`、`maxCopies`、`firstDeployDiscount`。在 `mission.start` 或 `round.start` 由指挥官方从内容包单位定义中选一项，创建该组并秘密加入开放部署组。首次落位时公开。`firstDeployDiscount` 为可选非负整数，记录在所选组上，只对该组首次成功整组部署的威胁费用生效，之后失效。费用待选、摆放失败或撤销不会消耗。候选排除任务阵容限制、模式不符和已在场的同名唯一单位。默认允许每个非唯一单位定义重复选取，按任务可用模型数量设置 `maxCopies`。 |
-| `deployOpenGroupFree` | `unitDefIds`、`prompt`。仅用于 `round.status`。指挥官方从手牌里能部署的指定组中选一组，按可用部署点和最近合法格完成落位。剧本允许任意空格时直接选格。整组落位后触发 `deploy.after`。花费为 0。用在秘密议程的首步时，若无可完成部署的组，跳过打出提示。 |
+| `addOpenDeploymentGroup` | `unitDefIds`、`prompt`，可选 `optional`、`maxCopies`、`firstDeployDiscount`。在 `mission.start`、`round.start`、`round.end` 或 `activation.end` 由指挥官方从内容包单位定义中选一项，创建该组并秘密加入开放部署组。首次落位时公开。`firstDeployDiscount` 为可选非负整数，记录在所选组上，只对该组首次成功整组部署的威胁费用生效，之后失效。费用待选、摆放失败或撤销不会消耗。候选排除任务阵容限制、模式不符和已在场的同名唯一单位。默认允许每个非唯一单位定义重复选取，按任务可用模型数量设置 `maxCopies`。 |
+| `deployOpenGroupFree` | `unitDefIds`、`prompt`。用于 `round.status`、`round.end` 或 `activation.end`。指挥官方从手牌里能部署的指定组中选一组，按可用部署点和最近合法格完成落位。剧本允许任意空格时直接选格。整组落位后触发 `deploy.after`。花费为 0。用在秘密议程的首步时，若无可完成部署的组，跳过打出提示。 |
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`。在 `mission.start` 由 p1 私下选固定数量的自选部署组。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
