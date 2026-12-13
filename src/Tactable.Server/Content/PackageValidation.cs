@@ -71,6 +71,10 @@ internal static partial class PackageValidation
         Ids(package.Cards, card => card.Id);
         Require(package.Cards.All(card => card.ItemCategory is null or "armor" or "weapon" or "equipment"),
             "物品牌的 itemCategory 须为 armor、weapon 或 equipment");
+        Require(package.Cards.All(card => card.ItemLimitGroup is null
+            || card.ItemCategory is not null && card.Modification is null
+                && PackageId().IsMatch(card.ItemLimitGroup)),
+            "物品牌的 itemLimitGroup 须用于已分类物品，且为有效编号");
         foreach (var card in package.Cards)
         {
             if (card.Weapon is { } weapon)
