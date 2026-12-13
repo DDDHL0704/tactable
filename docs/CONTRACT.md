@@ -198,7 +198,7 @@ type EffectDef = {
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "resource.beforeIncrease" |
-    "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
+    "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.check" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
