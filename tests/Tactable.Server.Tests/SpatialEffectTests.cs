@@ -386,6 +386,57 @@ public sealed class SpatialEffectTests
         Assert.Equal(1, target.Damage);
     }
 
+    [Fact]
+    public async Task ChosenHeroesRecoverUsingTheirOwnCurrentEndurance()
+    {
+        var room = await Create("""
+            {
+              "id":"recovery-drill","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"delivery"},
+              "operations":[
+                {"type":"choose","choiceId":"first","required":true,"prompt":"选第一名队员",
+                 "source":{"kind":"playerChoice","seat":"p2","objectKind":"hero"}},
+                {"type":"choose","choiceId":"second","excludeChoiceId":"first","required":true,"prompt":"选第二名队员",
+                 "source":{"kind":"playerChoice","seat":"p2","objectKind":"hero"}},
+                {"type":"forEachTarget","target":{"kind":"context","selector":"choice.first","objectKind":"hero"},
+                 "limit":1,"operations":[{"type":"recover","resource":"strainThenDamage","amount":{"ref":"iteration.target.endurance"}}]},
+                {"type":"forEachTarget","target":{"kind":"context","selector":"choice.second","objectKind":"hero"},
+                 "limit":1,"operations":[{"type":"recover","resource":"strainThenDamage","amount":{"ref":"iteration.target.endurance"}}]}
+              ]
+            }
+            """);
+        const string unitId = "p2-unit-3";
+        var unitIndex = Array.FindIndex(room.Package.Units, unit => unit.Id == unitId);
+        room.Package.Units[unitIndex] = room.Package.Units[unitIndex] with
+        {
+            Strain = 5,
+            Wounded = new(null, 2, null, null, null, null, null, null, null)
+        };
+        room.Board.Figures.AddRange([
+            Figure("first", 1, 1, "p2", unitId) with { Damage = 6, Strain = 2 },
+            Figure("second", 2, 1, "p2", unitId) with { Damage = 6, Strain = 1, Flags = new() { ["wounded"] = true } },
+            Figure("third", 3, 1, "p2", unitId) with { Damage = 6, Strain = 3 }
+        ]);
+        room.Board.Story!.HeroGroups.UnionWith(["first", "second", "third"]);
+        var batch = new RuleBatch("recovery-drill");
+        var rules = Batch(room, batch);
+        rules.Story!.Trigger("delivery", default);
+        rules.Drain();
+        Assert.Equal(["first", "second", "third"], Assert.IsType<PendingChoice>(batch.Choice).Options.Select(option => option.Id));
+
+        rules.Resolve("first");
+        rules.Drain();
+        Assert.Equal(["second", "third"], Assert.IsType<PendingChoice>(batch.Choice).Options.Select(option => option.Id));
+
+        batch = RoundTrip(batch);
+        rules = Batch(room, batch);
+        rules.Resolve("second");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal([(0, 3), (0, 5), (3, 6)], room.Board.Figures.Select(figure => (figure.Strain, figure.Damage)));
+    }
+
     private static T RoundTrip<T>(T item) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
 
