@@ -92,6 +92,10 @@ public sealed record TargetSpec(string Kind)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? TokenDefIds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TokenProximitySpec? NearToken { get; init; }
+
     public int? Range { get; init; }
     public string? Selector { get; init; }
 
@@ -125,6 +129,8 @@ public sealed record TargetSpec(string Kind)
 
     public int? Limit { get; init; }
 }
+
+public sealed record TokenProximitySpec(string[]? DefIds, int? Range);
 
 [JsonNumberHandling(JsonNumberHandling.Strict)]
 public sealed record CostSpec(string? Type = null, int Amount = 0)

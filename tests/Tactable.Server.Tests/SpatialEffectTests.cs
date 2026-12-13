@@ -199,6 +199,52 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task CandidateFiguresCanBeFilteredByDistanceToAnyVisibleMatchingToken()
+    {
+        var room = await Create("""
+            {
+              "id":"pick-signal-target","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"delivery"},
+              "operations":[
+                {"type":"choose","choiceId":"nearby","required":true,"prompt":"选择信标旁的棋子",
+                 "source":{"kind":"playerChoice","objectKind":"figure","nearToken":{"defIds":["beacon"],"range":1}}},
+                {"type":"damage","target":{"kind":"context","selector":"choice.nearby"},"amount":1}
+              ]
+            }
+            """);
+        var board = room.Board;
+        board.Tokens.AddRange([
+            new("first", "beacon", "信标", null, 0, 0, true, null),
+            new("second", "beacon", "信标", null, 5, 0, true, null),
+            new("private", "beacon", "信标", null, 0, 2, true, null),
+            new("face-down", "beacon", "信标", null, 6, 2, false, null),
+            new("other", "crate", "物资箱", null, 2, 2, true, null)
+        ]);
+        board.Story!.Tokens.Add("private", new("private-beacon", "p1"));
+        board.Figures.AddRange([
+            Figure("same-cell", 0, 0),
+            Figure("large-base", 3, 0) with { W = 2 },
+            Figure("near-second", 6, 0),
+            Figure("near-private", 0, 2),
+            Figure("near-face-down", 6, 2),
+            Figure("near-wrong-def", 2, 2)
+        ]);
+        var batch = new RuleBatch("delivery");
+        var rules = Batch(room, batch);
+        rules.Story!.Trigger("delivery", default);
+        rules.Drain();
+
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", choice.Seat);
+        Assert.Equal(["large-base", "near-second", "same-cell"], choice.Options.Select(option => option.Id));
+        rules.Resolve("large-base");
+        rules.Drain();
+
+        Assert.Equal(1, board.Figures.Single(figure => figure.Id == "large-base").Damage);
+    }
+
+    [Fact]
     public async Task ChosenSpaceBlastDamagesNearbyFigureAndObjectButExcludesSource()
     {
         var room = await Create("""
