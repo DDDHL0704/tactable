@@ -118,8 +118,9 @@ internal sealed partial class EffectValidation
                 args.String("groupRef");
                 break;
             case "addOpenDeploymentGroup":
-                Require(OnlyAt(scope.Timing, RuleTiming.MissionStart, RuleTiming.RoundStart),
-                    $"{args.Label}只能用于任务开场或轮初");
+                Require(OnlyAt(scope.Timing, RuleTiming.MissionStart, RuleTiming.RoundStart,
+                    RuleTiming.RoundEnd, RuleTiming.ActivationEnd),
+                    $"{args.Label}只能用于任务开场、轮初、轮末或激活结束");
                 args.String("prompt");
                 args.Check("unitDefIds", value => ArrayOf(value,
                     id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"), maximum: units.Length)
@@ -129,8 +130,9 @@ internal sealed partial class EffectValidation
                 args.Check("firstDeployDiscount", value => Integer(value, 0), optional: true);
                 break;
             case "deployOpenGroupFree":
-                Require(OnlyAt(scope.Timing, RuleTiming.RoundStatus),
-                    $"{args.Label}只能用于状态阶段");
+                Require(OnlyAt(scope.Timing, RuleTiming.RoundStatus, RuleTiming.RoundEnd,
+                    RuleTiming.ActivationEnd),
+                    $"{args.Label}只能用于状态阶段、轮末或激活结束");
                 args.String("prompt");
                 args.Check("unitDefIds", value => ArrayOf(value,
                     id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"), maximum: units.Length)
