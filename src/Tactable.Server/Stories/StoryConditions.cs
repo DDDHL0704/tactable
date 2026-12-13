@@ -124,6 +124,14 @@ internal sealed partial class StoryEngine
             return count >= (condition.MinCount ?? 1);
         }
 
+        if (condition.State == "checked")
+            return includeSignals && tokenCheck is { } check
+                && condition.Refs!.Contains(state.Tokens.GetValueOrDefault(check.TokenId)?.Ref)
+                && (condition.Seat is null || condition.Seat == check.Seat)
+                && (condition.Passed is null || condition.Passed == check.Passed)
+                && (condition.Selector is null || board.Figures.Any(figure =>
+                    figure.Id == check.FigureId && SelectsFigure(condition.Selector, figure)));
+
         // 动态标记按定义筛选，检定进度仍由互动入口按实例编号分别保存。
         if (condition.Refs is null)
             return board.Tokens.Count(token => token.DefId == condition.DefId && (condition.State switch

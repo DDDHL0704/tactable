@@ -248,6 +248,8 @@ public sealed record StoryCondition(string Type)
     public string? DefId { get; init; }
     public string? Reason { get; init; }
     public string? Seat { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Passed { get; init; }
     public int? MinCount { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GroupRef { get; init; }

@@ -27,7 +27,7 @@ internal sealed partial class StoryEngine
             GroupDisplay.Figure(board, figure))).ToArray();
         var data = new FigureAdjustmentChoice([.. placementFrames],
             new(timing, opened, firstOpenCounts, flipped, previousFigures, interacted,
-                interactionSeat, interactingFigureId, pickedUp));
+                interactionSeat, interactingFigureId, pickedUp, tokenCheck));
         batch!.Ask(seat, FigureAdjustmentChoiceKind, "选择一枚棋子", options,
             FigureAdjustmentChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json));
         return null;
@@ -72,7 +72,7 @@ internal sealed partial class StoryEngine
             return ConsumeToken(action, options[0].Id, seat);
 
         var data = new CarrierChoice([.. placementFrames], new(timing, opened, firstOpenCounts, flipped,
-            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp));
+            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp, tokenCheck));
         batch!.Ask(seat, CarrierChoiceKind, "选择一名携带者", options, CarrierChoiceKind,
             JsonSerializer.SerializeToElement(data, Database.Json));
         return null;
