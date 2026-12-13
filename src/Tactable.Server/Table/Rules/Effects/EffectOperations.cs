@@ -8,7 +8,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record AttackModifierOption(string Id, string Label, int? Reach, int Damage = 0,
-    int RecoverStrain = 0, int Cleave = 0);
+    int RecoverStrain = 0, int Cleave = 0, int Pierce = 0);
 
 internal sealed partial class EffectExecution
 {
@@ -443,7 +443,11 @@ internal sealed partial class EffectExecution
             ModifiedReach = modifier.Reach is { } reach ? Math.Max(currentReach, reach) : attack.ModifiedReach,
             RecoverStrain = checked(attack.RecoverStrain + modifier.RecoverStrain),
             Cleave = checked(attack.Cleave + modifier.Cleave),
-            EffectModifiers = effects with { Damage = checked(effects.Damage + modifier.Damage) }
+            EffectModifiers = effects with
+            {
+                Damage = checked(effects.Damage + modifier.Damage),
+                Pierce = checked(effects.Pierce + modifier.Pierce)
+            }
         };
         state.Changed = true;
     }
