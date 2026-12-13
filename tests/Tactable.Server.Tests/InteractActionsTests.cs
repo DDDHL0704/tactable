@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,92 @@ namespace Tactable.Server.Tests;
 
 public sealed class InteractActionsTests
 {
+    [Fact]
+    public async Task PassiveSelfRestrictionBlocksDoorAndPickupWithoutSpendingAction()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var effect = new EffectDef("no-interaction", 1, new("unit", "p1-unit-1"), "passive",
+            [RuleTiming.InteractCheck], [new("blockInteraction")]);
+        var package = demo with { Id = "locked-interaction-test", Effects = [effect] };
+        using var response = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(token));
+
+        var roomId = await TableSession.Create(http, token, packageId: package.Id);
+        await using var session = new TableSession(app);
+        await session.Join(roomId, "守备队", "p1", token);
+        var placed = await session.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figure = placed.Figures[0];
+        var figureId = figure.Id;
+        var door = Assert.Single(placed.Map.Edges, edge => edge.Kind == "door");
+        await session.Apply(new { type = "figure.move", figureId, x = 5, y = 4 }, token);
+        var withMarker = await session.Apply(new { type = "token.place", label = "校验标记", x = 5, y = 4 }, token);
+        var marker = Assert.Single(withMarker.Tokens, item => item.Label == "校验标记");
+        var active = await session.Apply(new { type = "activation.start", groupId = figure.GroupId }, token);
+
+        var available = Assert.Single(active.Action.Available, option => option.Type == "interact");
+        Assert.False(available.Enabled);
+        Assert.Empty(available.TargetIds!);
+        var interact = new { type = "interact", figureId, target = new { kind = "door", id = door.Id } };
+        var manualDoor = new { type = "door.toggle", figureId, edgeId = door.Id };
+        var pickup = new { type = "token.pickup", figureId, tokenId = marker.Id };
+        Assert.Equal("该棋子当前不能互动", (await session.Do(interact, token)).Error);
+        Assert.Equal("该棋子当前不能互动", (await session.Do(manualDoor, token)).Error);
+        Assert.Equal("该棋子当前不能互动", (await session.Do(pickup, token)).Error);
+        Assert.Equal(2, active.Action.ActionsLeft);
+        var moved = await session.Apply(new { type = "action.move" }, token);
+        Assert.Equal(1, moved.Action.ActionsLeft);
+        Assert.False(Assert.Single(moved.Map.Edges, edge => edge.Id == door.Id).Open);
+        Assert.Null(Assert.Single(moved.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+    }
+
+    [Fact]
+    public void PassiveAuraChecksHostilityDistanceAndIndividualCost()
+    {
+        var original = NewRoom(surge: 0);
+        var squad = original.Package.Units[0] with
+        {
+            Id = "scout-squad", Figures = 2, Cost = 9, ReinforceCost = 4
+        };
+        var guard = squad with { Id = "officer", Figures = 1, Cost = 7 };
+        var source = original.Board.Figures[0];
+        var effect = new EffectDef("jamming-field", 1, new("unit", source.UnitDefId), "passive",
+            [RuleTiming.InteractCheck],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"blockInteraction","target":{"kind":"context","selector":"interact.figure","objectKind":"figure","relation":"enemy","range":2}}""",
+                Database.Json)!])
+        {
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                """{"type":"compare","ref":"interact.figureCost","operator":"lte","value":6}""", Database.Json)
+        };
+        var room = original with
+        {
+            Package = original.Package with { Units = [.. original.Package.Units, squad, guard], Effects = [effect] }
+        };
+        BoardActions.AddGroup(room.Board, squad, "p1", "侦察组");
+        BoardActions.AddGroup(room.Board, guard, "p1", "军官");
+        var scouts = room.Board.Figures.Where(item => item.UnitDefId == squad.Id).ToArray();
+        var officer = room.Board.Figures.Single(item => item.UnitDefId == guard.Id);
+        Place(scouts[0] with { X = 1, Y = 0 });
+        Place(scouts[1] with { X = 3, Y = 0 });
+        Place(officer with { X = 1, Y = 1 });
+
+        Assert.Equal("该棋子当前不能互动", Blocked(scouts[0].Id));
+        Assert.Null(Blocked(scouts[1].Id));
+        Assert.Null(Blocked(officer.Id));
+        Assert.Null(Blocked(source.Id));
+        Place(source with { Defeated = true });
+        Assert.Null(Blocked(scouts[0].Id));
+
+        void Place(FigureView updated) =>
+            room.Board.Figures[room.Board.Figures.FindIndex(item => item.Id == updated.Id)] = updated;
+        string? Blocked(string id) =>
+            EffectRuntime.InteractionBlocked(room, room.Board, room.Board.Figures.Single(item => item.Id == id));
+    }
+
     [Fact]
     public async Task AdjacentDoorOpensThroughSignalRAndCanBeUndone()
     {

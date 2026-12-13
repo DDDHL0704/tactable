@@ -188,7 +188,8 @@ internal sealed partial class BoardActions
             .Select(candidate => candidate.Target.Id).Distinct().ToArray();
 
     internal bool HasFreeInteraction(FigureView figure) =>
-        InteractionOptions(figure, InteractionTargets(), strict: false)
+        EffectRuntime.InteractionBlocked(room, board, figure) is null
+        && InteractionOptions(figure, InteractionTargets(), strict: false)
             .Any(candidate => candidate.Rule.MovementPointCost == 0 || IsMarkedCrate(figure, candidate.Target));
 
     private bool IsMarkedCrate(FigureView figure, AttackTarget target) => target.Kind == "token"
@@ -461,6 +462,8 @@ internal sealed partial class BoardActions
     {
         var context = InteractionBatch;
         var figure = RequireInteractingFigure(selected.FigureId);
+        if (EffectRuntime.InteractionBlocked(room, board, figure) is { } blocked)
+            throw new OperationError(blocked);
         var geometry = TableGeometry.For(board, room.Package);
         var candidate = InteractionOptions(geometry, figure, selected.Target, strict: true)
             .SingleOrDefault(item => item.Rule.Id == selected.RuleId)
