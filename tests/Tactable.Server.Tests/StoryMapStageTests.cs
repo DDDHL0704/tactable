@@ -254,9 +254,30 @@ public sealed class StoryMapStageTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SwitchOffsetsDefaultLandingsAndHonorsExplicitMoves(bool overrideLanding)
+    [InlineData("missing-area", true, false)]
+    [InlineData("loading-area", false, false)]
+    [InlineData("loading-area", true, true)]
+    public async Task ImportRejectsInvalidOffsetRegions(string regionId, bool hasOffset, bool reset)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var transition = SetOffsetRegion(package, regionId);
+        if (hasOffset)
+            SetOffset(package, "[1,-1]");
+        if (reset)
+            transition["reset"] = true;
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("map.switch.offsetRegionId", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SwitchOffsetsDefaultLandingsAndHonorsExplicitMoves(bool overrideLanding, bool regionOnly)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var cancellation = timeout.Token;
@@ -264,6 +285,8 @@ public sealed class StoryMapStageTests
         using var http = app.CreateClient();
         var package = await StagedPackage(http);
         SetOffset(package, "[1,-1]");
+        if (regionOnly)
+            SetOffsetRegion(package, "loading-area");
         using var imported = await StoryDataTests.Import(http, package);
         imported.EnsureSuccessStatusCode();
 
@@ -272,10 +295,18 @@ public sealed class StoryMapStageTests
         var initial = await officer.Join(roomId, "守卫", "p1", cancellation);
         var action = initial.Story!.Script!.Events.Single(item => item.Id == "reveal").Actions![0];
         Assert.Equal(new[] { 1, -1 }, action.Offset.EnumerateArray().Select(value => value.GetInt32()));
+        Assert.Equal(regionOnly ? "loading-area" : null, action.OffsetRegionId);
 
-        var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
-        var figureId = Assert.Single(group.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
+        var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, cancellation);
+        var figureId = group.Figures.First(figure => figure.UnitDefId == "p1-unit-1").Id;
         var before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
+        string? wideId = null;
+        if (regionOnly)
+        {
+            var groupWithWideFigure = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, cancellation);
+            wideId = Assert.Single(groupWithWideFigure.Figures, figure => figure.UnitDefId == "p1-unit-4").Id;
+            before = await officer.Apply(new { type = "figure.move", figureId = wideId, x = 3, y = 3, reason = "布置换图前棋子" }, cancellation);
+        }
         var switched = await officer.Apply(overrideLanding ? new
         {
             type = "story.trigger",
@@ -289,11 +320,13 @@ public sealed class StoryMapStageTests
         } : (object)new { type = "story.trigger", eventId = "reveal" }, cancellation);
 
         Assert.Equal(overrideLanding ? (0, 1) : (2, 2), Position(switched, figureId));
+        if (wideId is not null)
+            Assert.Equal((3, 3), Position(switched, wideId));
         if (overrideLanding)
             Assert.DoesNotContain(switched.Tokens, token => token.Id == before.Tokens[0].Id);
         else
             Assert.Contains(before.Tokens[0] with { X = 6, Y = 1 }, switched.Tokens);
-        Assert.Contains(before.Tokens[1] with { X = 8, Y = 5 }, switched.Tokens);
+        Assert.Contains(regionOnly ? before.Tokens[1] : before.Tokens[1] with { X = 8, Y = 5 }, switched.Tokens);
         Assert.Contains(switched.Tokens, token => token.X == 8 && token.Y == 0);
         Assert.Contains(switched.Log, entry => entry.Seq == switched.Seq && entry.Text == "切换到地图「东侧货仓」");
 
@@ -446,6 +479,17 @@ public sealed class StoryMapStageTests
 
     private static void SetOffset(JsonObject package, string offset) =>
         package["scenarios"]![0]!["script"]!["events"]![2]!["actions"]![0]!["offset"] = JsonNode.Parse(offset);
+
+    private static JsonNode SetOffsetRegion(JsonObject package, string regionId)
+    {
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"loading-area","name":"装货区","cells":[[1,3],[3,3],[5,2]]}
+            """));
+        var transition = script["events"]![2]!["actions"]![0]!;
+        transition["offsetRegionId"] = regionId;
+        return transition;
+    }
 
     [Fact]
     public async Task HeroOnlyReceivesTheRevealedStageAndReconnectAndRestartKeepIt()
