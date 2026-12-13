@@ -1,11 +1,71 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Tactable.Server.Content;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 
 public sealed class GroupAttachmentTests
 {
+    [Fact]
+    public void SupplyAttachmentFollowsOwnerWithoutRequiringNeutralPlayZone()
+    {
+        var board = new BoardState(new MapDef("test", "测试", 2, 2, ["..", ".."], [], null), 1, "p1")
+        {
+            Zones = RoomState.CreateZones()
+        };
+        var group = new GroupView("group", "p1", "unit", "步兵", false, ["figure"]);
+        var figure = new FigureView("figure", group.Id, "p1", "unit", "步兵", 0, 0, 1, 1, 0, 0, [], [], false);
+        var attached = new CardView("supply", "护板", true, false)
+        {
+            SupplyAttachment = true,
+            AttachedToGroupId = group.Id
+        };
+        board.Groups.Add(group);
+        board.Figures.Add(figure);
+        board.Zones.Single(zone => zone.Id == "p1-play").Cards.Add(attached);
+
+        GroupAttachments.SetOwner(board, group, "p2");
+
+        Assert.Equal("p2", board.Groups.Single().Owner);
+        Assert.Equal("p2", board.Figures.Single().Owner);
+        Assert.Contains(attached, board.Zones.Single(zone => zone.Id == "p2-play").Cards);
+
+        GroupAttachments.SetOwner(board, board.Groups.Single(), "neutral");
+
+        Assert.Equal("neutral", board.Groups.Single().Owner);
+        Assert.Equal("neutral", board.Figures.Single().Owner);
+        Assert.DoesNotContain(board.Zones.SelectMany(zone => zone.Cards), card => card.Id == attached.Id);
+        Assert.DoesNotContain(attached.Id, board.Interaction.ExhaustedCardIds);
+    }
+
+    [Fact]
+    public void SupplyAttachmentReturnsOnlyWhenTheWholeGroupLeavesPlay()
+    {
+        var board = new BoardState(new MapDef("test", "测试", 2, 2, ["..", ".."], [], null), 1, "p1")
+        {
+            Zones = RoomState.CreateZones()
+        };
+        var group = new GroupView("group", "p1", "unit", "步兵", false, ["first", "second"]);
+        board.Groups.Add(group);
+        board.Figures.Add(new FigureView("first", group.Id, "p1", "unit", "步兵 1", 0, 0, 1, 1, 0, 0, [], [], false));
+        board.Figures.Add(new FigureView("second", group.Id, "p1", "unit", "步兵 2", null, null, 1, 1, 0, 0, [], [], false));
+        var attached = new CardView("supply", "护板", true, false)
+        {
+            SupplyAttachment = true,
+            AttachedToGroupId = group.Id
+        };
+        board.Zones.Single(zone => zone.Id == "p1-play").Cards.Add(attached);
+
+        Assert.False(GroupAttachments.OffMap(board, group.Id));
+        Assert.Contains(attached, board.Zones.Single(zone => zone.Id == "p1-play").Cards);
+
+        board.Figures[0] = board.Figures[0] with { X = null, Y = null };
+        Assert.True(GroupAttachments.OffMap(board, group.Id));
+        GroupAttachments.ReturnSupply(board, group.Id);
+        Assert.DoesNotContain(attached, board.Zones.SelectMany(zone => zone.Cards));
+    }
+
     [Fact]
     public async Task SupplyAttachmentsSwitchByGroupAndUndoRestoresTheOldEffect()
     {
