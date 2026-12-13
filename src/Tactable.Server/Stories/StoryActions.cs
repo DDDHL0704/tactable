@@ -530,6 +530,14 @@ internal sealed partial class StoryEngine
 
     private StoryLog AdjustFigures(StoryAction action, string? audience)
     {
+        if (action.ByActor)
+        {
+            var actor = board.Figures.Find(figure => figure.Id == interactingFigureId && IsDeployed(figure));
+            return actor is null
+                ? new(action.Type, "当前没有发起互动的在场棋子", "p1")
+                : AdjustFigure(action, actor, audience);
+        }
+
         var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(action.GroupRef!));
         if (group is null)
             return new(action.Type, "部署组当前不在桌上", "p1");
