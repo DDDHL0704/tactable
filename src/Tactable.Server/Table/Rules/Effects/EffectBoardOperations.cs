@@ -183,18 +183,61 @@ internal sealed partial class EffectExecution
             MoveAlongPath(figure, [.. reachable[destination].Path], push: false, trackRegions: true);
     }
 
+    internal bool HasRequiredPlacementCandidate() => state.Steps.FirstOrDefault()?.Operation.Type != "place"
+        || !Read<bool>("requireCandidate") || TargetCandidates(TargetSpecFor("target"), CanPlaceFigure).Length > 0;
+
+    private bool CanPlaceFigure(EffectTarget target) => target.Figure is { X: not null, Y: not null } figure
+        && PlacementOptions(figure).Count > 0;
+
     private void Place()
     {
-        if (Target() is not { Figure: { X: not null, Y: not null } figure })
+        var requireCandidate = Read<bool>("requireCandidate");
+        if (Target(legal: requireCandidate ? CanPlaceFigure : null)?.Figure is not { X: not null, Y: not null } figure)
             return;
-        var movement = ActionEngine.Movement(rules.Room, Board, figure);
-        var destination = Target("destination", item => item.Kind == "space"
-            && movement.CanPlaceAt(item.Point.Cell),
-            $"选择把 {GroupDisplay.Figure(Board, figure)} 放到哪一格");
-        if (destination?.Point.Cell is not { } cell)
+        var placements = PlacementOptions(figure);
+        var prompt = $"选择把 {GroupDisplay.Figure(Board, figure)} 放到哪一格";
+        var destination = Target("destination", item => placements.ContainsKey(item.Id), prompt);
+        if (destination is null)
             return;
-        ReplaceFigure(figure with { X = cell.X, Y = cell.Y });
+
+        var footprints = placements[destination.Id];
+        var options = footprints.Select((footprint, index) => new ChoiceOptionView(index.ToString(),
+            string.Join("、", footprint.Cells().Select(cell => CellLabel.For(cell.X, cell.Y))))).ToArray();
+        var selected = Pick("placementFootprint", options, "选择棋子落地时占据的格子");
+        if (selected is null)
+            return;
+        var placed = footprints[int.Parse(selected)];
+        ReplaceFigure(figure with { X = placed.Cell.X, Y = placed.Cell.Y, W = placed.W, H = placed.H });
         state.Changed = true;
+        Insert(Read<EffectOp[]>("onPlaced") ?? []);
+    }
+
+    private Dictionary<string, MovementFootprint[]> PlacementOptions(FigureView figure)
+    {
+        var movement = ActionEngine.Movement(rules.Room, Board, figure);
+        var fitAroundDestination = Read<bool>("fitAroundDestination");
+        var current = MovementFootprint.Of(figure);
+        var currentCells = current.Cells().ToHashSet();
+        return TargetCandidates(TargetSpecFor("destination"), item => item.Kind == "space")
+            .Select(item => (item.Id, Footprints: FootprintsAt(item.Point.Cell)))
+            .Where(item => item.Footprints.Length > 0).ToDictionary(item => item.Id, item => item.Footprints);
+
+        MovementFootprint[] FootprintsAt(Cell destination)
+        {
+            if (!fitAroundDestination)
+                return movement.CanPlaceAt(destination) ? [current with { Cell = destination }] : [];
+            if (currentCells.Contains(destination))
+                return [];
+            (int W, int H)[] sizes = current.W == current.H ? [(current.W, current.H)]
+                : [(current.W, current.H), (current.H, current.W)];
+            // 筛选中的格子只需被新底座覆盖。底座其余格仍须通过完整落点校验。
+            return [.. from size in sizes
+                from dy in Enumerable.Range(0, size.H)
+                from dx in Enumerable.Range(0, size.W)
+                let footprint = new MovementFootprint(new(destination.X - dx, destination.Y - dy), size.W, size.H)
+                where movement.CanPlaceFootprint(footprint)
+                select footprint];
+        }
     }
 
     private void PushOutsideRegion()

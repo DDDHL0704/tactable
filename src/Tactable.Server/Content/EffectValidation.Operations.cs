@@ -234,6 +234,11 @@ internal sealed partial class EffectValidation
                     args.Target("destination");
                     Require(ReadObject<TargetSpec>(args["destination"], args.Label + "的 destination").ObjectKind == "space",
                         args.Label + "的 destination 必须筛选格子");
+                    args.Check("requireCandidate", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    args.Check("fitAroundDestination", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    ValidateBranch(args, "onPlaced", scope, depth, optional: true);
                     break;
                 case "pushOutsideRegion":
                     args.Target("target", scope.Target);
