@@ -190,6 +190,9 @@ internal sealed partial class EffectExecution
 
     private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null)
     {
+        if (spec.SurgeDeployment is not null && (!InSurgeDeploymentWindow || Seat != "p1"))
+            return [];
+
         string? groupId = null;
         if (spec.SameGroupAs is { } groupReference)
         {
@@ -253,6 +256,8 @@ internal sealed partial class EffectExecution
                 (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
                 (spec.UnitRank is null || rules.Room.Package.Units.Any(unit => unit.Id == item.UnitDefId
                     && unit.Rank == spec.UnitRank)) &&
+                (spec.SurgeDeployment is null
+                    || BoardActions.CanDeployUsingSurges(rules, item.Id, spec.SurgeDeployment == "reinforce", PaidSurges)) &&
                 (spec.BaseSize is null || item.Figure is { } sizedFigure
                     && sizedFigure.W == spec.BaseSize.W && sizedFigure.H == spec.BaseSize.H) &&
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&

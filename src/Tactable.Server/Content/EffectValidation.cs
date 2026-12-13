@@ -238,6 +238,12 @@ internal sealed partial class EffectValidation
             $"{label}的 objectKind 无效");
         Require(target.DeploymentState is null or "ready" or "used" or "deployed" or "open" or "reserve" or "all",
             $"{label}的 deploymentState 无效");
+        Require(target.SurgeDeployment is null || target.ObjectKind == "deploymentGroup" && (target.SurgeDeployment switch
+        {
+            "deploy" => target.DeploymentState == "open",
+            "reinforce" => target.DeploymentState == "deployed",
+            _ => false
+        }), $"{label}的 surgeDeployment 需要 deploymentGroup 目标。deploy 搭配 open，reinforce 搭配 deployed");
         Require(target.UnitRank is null || target.ObjectKind == "deploymentGroup" && target.UnitRank is "regular" or "elite",
             $"{label}的 unitRank 需要 deploymentGroup 目标和 regular 或 elite 等级");
         Require(target.MaxDeploymentCostOf is null || Text(target.MaxDeploymentCostOf),
