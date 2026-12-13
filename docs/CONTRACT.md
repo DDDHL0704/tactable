@@ -1218,7 +1218,9 @@ type StoryResultDef = {
 
 一格可用时自动选，多格时按 `action.choice.kind: "story.placeCell"` 发给指定座位，选项编号为 `"x,y"`。零格时本动作记失败，后续动作照常执行。多枚棋子依次选格，已选格计入占用，全部选完才摆放。棋子放置与状态阶段部署的待选给选择方 `placement`。它带当前棋子、从 1 起的顺序和总数，以及按选取顺序排列的零基落点。标记物放置省略此字段。没选完时，后续剧情动作和首轮开始都会等候。待选可重连和重启后续跑，摆放与触发操作同批撤销。
 
-剧本 `deploy` 可用 `origin: {kind: "activeDeployment"}` 和 `nearest: true`。服务器从该座位当前启用的部署区和有效部署标记取起点。每组先选一个起点，整组依次围绕同一个起点找最近的合法落点。起点多于一个时沿用 `story.placeCell`，省略待选的 `placement` 字段。剧本 `deploy` 的距离取棋子底座任一占格到起点的最短距离。区域仍按锚格筛选。
+`origin: {kind: "activeDeployment"}` 从该座位当前启用的部署区和有效部署标记取起点。剧本 `token.place` 可用此起点和 `within`。每个格取到所有起点的最短距离，按 `within` 和可选的 `minDistance` 筛选，直接让该座位选落点。此用法只接受范围放置，省略 `nearest`。
+
+剧本 `deploy` 可用此起点和 `nearest: true`。每组先选一个起点，整组依次围绕同一个起点找最近的合法落点。起点多于一个时沿用 `story.placeCell`，省略待选的 `placement` 字段。剧本 `deploy` 的距离取棋子底座任一占格到起点的最短距离。区域仍按锚格筛选。
 
 剧本 `deploy` 和 `deploy.reserved` 也可用 `origin: {kind: "deploymentRegions", regionIds: [...]}` 和 `nearest: true`。服务器从当前地图上指定座位的这些部署区各取第一个格作起点，允许部署区暂未启用。多个起点时沿用 `story.placeCell`，选项 ID 为 `"x,y"`，省略 `placement` 字段。选好起点后，同一动作的所有棋子围绕它逐枚找最近合法落点。最近格并列时由同一座位选择。空的预留批次直接跳过，后续剧情照常执行。
 

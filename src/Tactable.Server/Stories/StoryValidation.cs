@@ -413,7 +413,7 @@ internal static class StoryValidation
         }
 
         private bool ValidDynamicPlacement(StoryPlacementDef placement, IEnumerable<StoryMapStage> allowedStages,
-            bool deploy = false)
+            bool deploy = false, bool placeToken = false)
         {
             if (!IsSeat(placement.Seat)
                 || placement.StrictRegion && placement.RegionId is null
@@ -432,7 +432,8 @@ internal static class StoryValidation
                 {
                     null => true,
                     { Kind: "cell", Ref: null, Cell: [var x, var y] } => IsPlayableCell(stage.Map, x, y),
-                    { Kind: "activeDeployment", Ref: null, Cell: null } => deploy && placement.Nearest,
+                    { Kind: "activeDeployment", Ref: null, Cell: null } =>
+                        deploy && placement.Nearest || placeToken && placement.Within.HasValue && !placement.Nearest,
                     { Kind: "deploymentRegions", Ref: null, Cell: null, RegionIds: { Length: > 0 } regionIds } =>
                         deploy && placement.Nearest && ValidNonEmptyIds(regionIds)
                         && regionIds.All(id => stage.Regions?.Any(region => region.Id == id
@@ -592,7 +593,7 @@ internal static class StoryValidation
                 && AttackableOptions.Valid(action.Attackable, dice)
                 && (action.Placement is { } placement
                     ? action.X is null && action.Y is null && StoryVisibility.Allows(action.Audience, placement.Seat)
-                        && ValidDynamicPlacement(placement, allowedStages)
+                        && ValidDynamicPlacement(placement, allowedStages, placeToken: true)
                     : action.X is { } x && action.Y is { } y && allowedStages.Any(stage => IsPlayableCell(stage.Map, x, y))),
             "token.move" => Has(tokenRefs, action.Ref)
                 && action.X is null && action.Y is null && action.Placement is { } movePlacement

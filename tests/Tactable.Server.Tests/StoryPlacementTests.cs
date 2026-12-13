@@ -339,6 +339,72 @@ public sealed class StoryPlacementTests
     }
 
     [Fact]
+    public async Task MarkerChoiceOffersCellsNearAnyActivePointAndResumesAfterRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        var guardId = Guid.NewGuid().ToString();
+        string room;
+        string choiceId;
+        var expected = new[] { "0,0", "1,0", "10,0", "11,0" };
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var package = await StoryDataTests.StoryPackage(http);
+            package["tokens"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"edge-signal","name":"边界信标","edgeDeploymentSeat":"p1"}
+                """));
+            var scenario = package["scenarios"]![0]!;
+            scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""
+                {"defId":"edge-signal","x":11,"y":0,"faceUp":true}
+                """));
+            var script = scenario["script"]!;
+            script["regions"] = JsonNode.Parse("""
+                [{"id":"west","name":"西门","cells":[[0,0]],"deployment":{"seat":"p1","active":true}},
+                 {"id":"closed","name":"侧门","cells":[[5,0]],"deployment":{"seat":"p1","active":false}},
+                 {"id":"arrival","name":"入口","cells":[[7,0]],"deployment":{"seat":"p2","active":true}},
+                 {"id":"road","name":"道路","cells":[[0,0],[1,0],[2,0],[5,0],[7,0],[9,0],[10,0],[11,0]]}]
+                """);
+            script["events"] = JsonNode.Parse("""
+                [{"id":"signal","name":"放置信号","when":{"type":"round","timing":"end","rounds":[1]},
+                  "actions":[{"type":"token.place","ref":"signal","defId":"crate",
+                    "placement":{"seat":"p1","regionId":"road","origin":{"kind":"activeDeployment"},"within":1}},
+                    {"type":"objective.set","objective":{"id":"ready","seat":"p1","text":"信号已就位"}}]}]
+                """);
+            using var imported = await StoryDataTests.Import(http, package);
+            Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+            room = await StoryEngineTests.Start(http, heroId, token);
+            await using var hero = new TableSession(app, heroId);
+            await using var guard = new TableSession(app, guardId);
+            await guard.Join(room, "守卫", "p1", token);
+            await hero.Connect(room, "运输队", token);
+            await guard.Apply(new { type = "round.end" }, token);
+            var paused = await guard.Apply(new { type = "round.statusDone" }, token);
+            var choice = paused.Action.Choice!;
+            Assert.Equal("story.placeCell", choice.Kind);
+            Assert.Null(choice.Placement);
+            Assert.Equal(expected, choice.Options!.Select(option => option.Id));
+            Assert.Equal("choiceOption", (await guard.Do(Resolve(paused, "5,0"), token)).Code);
+            Assert.DoesNotContain(paused.Story!.Objectives!, item => item.Id == "ready");
+            choiceId = choice.Id!;
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var rejoined = new TableSession(restarted, guardId);
+        var restored = await rejoined.Connect(room, "守卫", token);
+        Assert.Equal(choiceId, restored.Action.Choice!.Id);
+        Assert.Equal(expected, restored.Action.Choice.Options!.Select(option => option.Id));
+        var placed = await rejoined.Apply(Resolve(restored, "10,0"), token);
+        Assert.Null(placed.Action.Choice);
+        Assert.Contains(placed.Tokens, item => item.DefId == "crate" && item.X == 10 && item.Y == 0);
+        Assert.Contains(placed.Story!.Objectives!, item => item.Id == "ready");
+        var undone = await rejoined.Apply(new { type = "undo" }, token);
+        Assert.DoesNotContain(undone.Tokens, item => item.DefId == "crate" && item.X == 10 && item.Y == 0);
+    }
+
+    [Fact]
     public async Task ReservedGroupChoosesOneActivePointAndMeasuresFromItsFullBase()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
