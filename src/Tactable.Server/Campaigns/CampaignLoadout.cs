@@ -11,6 +11,7 @@ internal sealed record MissionLoadout(ItemTransfer[] Transfers, string[] LeftBeh
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WeaponAttachment[]? WeaponAttachments = null);
 internal sealed record MissionItem(string OwnedCardId, bool Transferable,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ItemCategory,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ItemLimitGroup,
     bool RequiredForMission);
 internal sealed record MissionLoadoutView(MissionItem[] Items, MissionLoadout? Plan, Dictionary<string, int> Limits);
 
@@ -96,6 +97,12 @@ internal static class CampaignLoadout
             var category = group.Key.Category switch { "armor" => "护甲", "weapon" => "武器", _ => "装备" };
             throw PreparationRules.Conflict($"「{ContentName.Display(name.Name, name.NameZh)}」本关最多携带 {limit} 件{category}，请转交或留下一部分");
         }
+        foreach (var group in carried.Where(card => items.GetValueOrDefault(card.Id)?.ItemLimitGroup is not null)
+                     .GroupBy(card => (card.HeroId, LimitGroup: items[card.Id].ItemLimitGroup!)))
+        {
+            if (group.Count() > 1)
+                throw PreparationRules.Conflict("本关同一物品限制组最多携带 1 件，请转交或留下一部分");
+        }
         return (owned, carried);
     }
 
@@ -155,6 +162,7 @@ internal static class CampaignLoadout
                 item.Owned.Source != "reward" && !awards.Contains(item.Def.Id)
                     && (item.Owned.Source != "manual" || !rewards.Contains(item.Def.Id))
                     && item.Def.Preparation?.RequiredForMission != true,
-                item.Def.ItemCategory, item.Def.Preparation?.RequiredForMission == true)).ToArray();
+                item.Def.ItemCategory, item.Def.ItemLimitGroup,
+                item.Def.Preparation?.RequiredForMission == true)).ToArray();
     }
 }
