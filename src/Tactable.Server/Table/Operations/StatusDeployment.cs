@@ -59,6 +59,8 @@ internal sealed partial class BoardActions
             throw new OperationError(reinforce ? "只能在战役的常规状态阶段增援" : "当前没有可用的部署窗口");
         if (seat != "p1")
             throw new OperationError("仅指挥官方可以部署或增援");
+        if (!reinforce && !storyWindow && !surgeFunded && board.Story?.BlockStatusDeployment == true)
+            throw new OperationError("本次状态阶段不能部署");
 
         var group = board.Groups[GroupIndex(order.GroupId)];
         var unit = Find(room.Package.Units, group.UnitDefId, definition => definition.Id, "单位");

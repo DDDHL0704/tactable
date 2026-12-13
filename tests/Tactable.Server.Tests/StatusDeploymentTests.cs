@@ -92,6 +92,86 @@ public sealed class StatusDeploymentTests
     }
 
     [Fact]
+    public async Task StoryCanLimitStatusThreatAndDeploymentIndependently()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["units"]![0]!["figures"] = 2;
+        package["units"]![0]!["reinforceCost"] = 2;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[4,1],[5,1]]}]
+            """);
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"group.setActivated","groupRef":"guard","activated":true}]
+            """);
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"limit","name":"限制补给","when":{"type":"round","timing":"statusStart","rounds":[1]},
+              "actions":[{"type":"status.setRules","increaseThreat":false,"optionalDeployment":false},
+                         {"type":"tracker.adjust","id":"threat","delta":3}]},
+             {"id":"window","name":"临时支援","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"打开部署窗口"},"actions":[{"type":"deploy.openWindow"}]},
+             {"id":"restore","name":"恢复补给","when":{"type":"round","timing":"statusStart","rounds":[3]},
+              "actions":[{"type":"status.setRules","optionalDeployment":true}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        var initial = await commander.Join(room, "指挥员", "p1", token);
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        Assert.True(guard.Activated);
+        await commander.Apply(new { type = "figure.defeat", figureId = guard.FigureIds[0] }, token);
+        var staging = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var reserve = Assert.Single(staging.Groups, group => group.Owner == "p1" && group.Id != guard.Id);
+        var deploy = new { type = "status.deploy", groupId = reserve.Id };
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
+
+        var status = await commander.Apply(new { type = "round.end" }, token);
+        Assert.Equal(11, Threat(status));
+        Assert.Contains(status.Log, entry => entry.Seq == status.Seq && entry.Text.Contains("跳过按威胁等级增加"));
+        Assert.False(Assert.Single(status.Groups, group => group.Id == guard.Id).Activated);
+        Assert.Empty(status.StatusDeployment!.DeployableGroupIds);
+        Assert.Equal(guard.Id, Assert.Single(status.StatusDeployment.ReinforceableGroupIds));
+        var rejected = await commander.Do(deploy, token);
+        Assert.False(rejected.Ok);
+        Assert.Contains("本次状态阶段不能部署", rejected.Error);
+        var reinforced = await commander.Apply(new { type = "status.reinforce", groupId = guard.Id }, token);
+        Assert.Equal(9, Threat(reinforced));
+        Assert.Empty(reinforced.StatusDeployment!.ReinforceableGroupIds);
+        var beforeReinforcement = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal(11, Threat(beforeReinforcement));
+        var activation = await commander.Apply(new { type = "undo" }, token);
+        Assert.Equal("activation", activation.Phase);
+        Assert.Equal(8, Threat(activation));
+        Assert.True(Assert.Single(activation.Groups, group => group.Id == guard.Id).Activated);
+
+        await commander.Apply(new { type = "round.end" }, token);
+        var roundTwo = await commander.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal(2, roundTwo.Round);
+        var secondStatus = await commander.Apply(new { type = "round.end" }, token);
+        Assert.Equal(11, Threat(secondStatus));
+        Assert.Empty(secondStatus.StatusDeployment!.DeployableGroupIds);
+        await commander.Apply(new { type = "story.trigger", eventId = "window" }, token);
+        var placed = await commander.Apply(deploy, token);
+        Assert.All(placed.Figures.Where(figure => figure.GroupId == reserve.Id), figure => Assert.NotNull(figure.X));
+        await commander.Apply(new { type = "undo" }, token);
+        await commander.Apply(new { type = "status.deployDone" }, token);
+        Assert.False((await commander.Do(deploy, token)).Ok);
+        await commander.Apply(new { type = "round.statusDone" }, token);
+        var restored = await commander.Apply(new { type = "round.end" }, token);
+        Assert.Equal(11, Threat(restored));
+        Assert.Equal(reserve.Id, Assert.Single(restored.StatusDeployment!.DeployableGroupIds));
+    }
+
+    [Fact]
     public async Task AutomaticDeploymentRequiresAvailableRegionButExplicitCellsStillWork()
     {
         await using var app = new TactableApp();

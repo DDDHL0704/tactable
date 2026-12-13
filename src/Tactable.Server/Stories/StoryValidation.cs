@@ -542,6 +542,7 @@ internal static class StoryValidation
                 && (action.ExcludeUnitDefIds ?? []).All(units.ContainsKey)
                 && (action.RegionId is null || allowedStages.Any(stage => stage.Regions?.Any(region =>
                     region.Id == action.RegionId && region.Deployment?.Seat == "p1") == true)),
+            "status.setRules" => action.IncreaseThreat is not null || action.OptionalDeployment is not null,
             "figure.test" => ValidFigureTestSelector(action)
                 && action.Test is { RequiredSuccesses: > 0 } test && !string.IsNullOrWhiteSpace(test.Attribute)
                 && (test.OnSuccessEventId is not null || test.OnFailureEventId is not null)
