@@ -579,7 +579,7 @@ internal static class ActionEngine
         !IsMassive(room, figure);
 
     internal static MovementEngine Movement(RoomState room, BoardState board, FigureView figure, string? visibleTo = null,
-        bool allowMassivePush = true)
+        bool allowMassivePush = true, bool allowMovementLinks = true)
     {
         var canPush = allowMassivePush && IsMassive(room, figure);
         var figures = board.Figures.Where(other => StatusDeployment.IsOnMap(other)
@@ -589,11 +589,11 @@ internal static class ActionEngine
             { Incapacitated = other.IsIncapacitated }).ToArray();
         var pushableIds = canPush ? board.Figures.Where(other => CanBePushed(room, other))
             .Select(other => other.Id).ToHashSet() : [];
-        return MovementFor(room, board, figure, figures, pushableIds);
+        return MovementFor(room, board, figure, figures, pushableIds, allowMovementLinks);
     }
 
     internal static MovementEngine MovementFor(RoomState room, BoardState board, FigureView figure, Figure[] figures,
-        HashSet<string>? pushableIds = null)
+        HashSet<string>? pushableIds = null, bool allowMovementLinks = true)
     {
         var map = board.Map;
         var settings = room.Package.Settings?.Geometry;
@@ -609,6 +609,7 @@ internal static class ActionEngine
             difficultTerrainCost: IgnoresCost("difficultTerrain") ? 1 : 2,
             ignoreEdge: TableGeometry.TraversalOverride(board, figure), pushableIds: pushableIds,
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
-            mobile: EffectRuntime.IsMobile(board, figure));
+            mobile: EffectRuntime.IsMobile(board, figure),
+            movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null);
     }
 }
