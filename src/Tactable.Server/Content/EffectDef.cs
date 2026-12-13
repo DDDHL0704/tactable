@@ -185,6 +185,8 @@ public sealed record EffectLimits(int? PerRound = null, int? PerActivation = nul
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PerRoundByActivationTokens { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OncePerAttackChain { get; init; }
 }
 public sealed record EffectHint(string Text, string? TextZh = null);
 

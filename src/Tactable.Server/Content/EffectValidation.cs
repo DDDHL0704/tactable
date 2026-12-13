@@ -148,6 +148,9 @@ internal sealed partial class EffectValidation
         if (effect.Limits is { PerRoundByActivationTokens: true } roundLimit)
             Require(roundLimit.PerRound is null && effect.Source.Kind != "mission",
                 $"{label}的 perRoundByActivationTokens 需要棋子来源，且不能同时设置 perRound");
+        if (effect.Limits is { OncePerAttackChain: true })
+            Require(effect.Timing.All(timing => timing is RuleTiming.AttackDeclare or RuleTiming.AttackAfter),
+                $"{label}的 oncePerAttackChain 仅用于 attack.declare 或 attack.after");
         if (effect.Cost is { } cost)
         {
             Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && (cost.Strain > 0 || cost.Damage > 0))

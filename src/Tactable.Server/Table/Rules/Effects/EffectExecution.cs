@@ -27,6 +27,7 @@ internal static partial class EffectRuntime
 {
     internal const string ChoiceHandlerId = "content.effect.resume";
     internal const string AttackContinuationId = "content.effect.resumeAfterAttack";
+    internal const string MovementContinuationId = "content.effect.resumeAfterMovement";
     internal const string Skip = "@skip";
     private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated", "target"];
 
@@ -194,7 +195,9 @@ internal static partial class EffectRuntime
             || hook.Trigger.Timing == RuleTiming.FigureBeforeDefeat && effect.Mode == "replacement"
                 && rules.EffectOutputs.Any(output => output.TriggerKey == hook.Trigger.Key && output.Type == "replaceDefeat"))
             return;
-        if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source))
+        if (!execution.Matches(effect.Conditions) || LimitReached(rules.Board, source)
+            || effect.Limits is { OncePerAttackChain: true } && window.AttackId is { } attackId
+                && rules.UsedInAttackChain(attackId, source.Id))
             return;
         if (effect.Fallback == "manual")
         {
@@ -292,6 +295,12 @@ internal static partial class EffectRuntime
         new EffectExecution(rules, state).Continue();
     }
 
+    internal static void ResumeAfterMovement(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var state = trigger.Data!.Value.Deserialize<EffectContinuation>(Database.Json)!;
+        new EffectExecution(rules, state).Continue();
+    }
+
     internal static IEnumerable<ActiveEffect> AttackSurgeOptions(RuleBatchContext rules, RuleTrigger trigger)
     {
         var window = ReadWindow(rules, trigger);
@@ -330,6 +339,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private string Seat => Source.Seat;
     private EffectStep Step => state.Steps[0];
     private bool attackStarted;
+    private bool waitingForMovementHooks;
     private string EffectLabel
     {
         get
@@ -357,8 +367,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
-        // 指定攻击、替代目标和落点先确认合法候选，再扣除效果费用。
-        if (!state.CostPaid && (Definition.Cost is not null || Definition.Source.SecretAgenda)
+        // 先确认指定攻击和放置首步有合法候选，再扣费或执行效果。
+        if (!state.CostPaid && (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
             && (!HasRequiredAttackCandidate() || !HasRequiredPlacementCandidate()))
             return;
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
@@ -371,7 +381,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
             execute(this);
-            if (rules.IsPaused || attackStarted || testStarted || resourceStarted)
+            if (rules.IsPaused || attackStarted || testStarted || resourceStarted || waitingForMovementHooks)
                 return;
             CompleteStep();
         }
@@ -416,9 +426,13 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     private void RecordUse()
     {
-        if (Definition.Limits is null || state.UseRecorded)
+        if (Definition.Limits is not { } limits || state.UseRecorded)
             return;
-        Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
+        if (limits.OncePerAttackChain && state.Window.AttackId is { } attackId)
+            rules.RecordAttackChainUse(attackId, Source.Id);
+        if (limits is { Once: true } or { PerTask: not null } or { PerRound: not null }
+            or { PerRoundByActivationTokens: true } or { PerActivation: not null })
+            Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
         state.UseRecorded = true;
     }
 
