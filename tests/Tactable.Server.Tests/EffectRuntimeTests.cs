@@ -112,6 +112,30 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task EffectCanPayAnAdditionalResourceBeforeReturningRolledIcons()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("resource-roll", "scenario", "supplies", RuleTiming.ActivationStart,
+            """{"type":"roll","dice":["aim"],"storeAs":"result"}""",
+            """{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"result.damage"}}}""") with
+        {
+            Cost = new("vp-p1", 1) { Resource = new("vp-p1", 1, "p1") }
+        };
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Trackers[0] = room.Board.Trackers[0] with { Value = 3 };
+        PackageValidation.Validate(room.Package);
+        var context = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("resource-roll"));
+        EffectRuntime.Enqueue(context, RuleTiming.ActivationStart, "activation", new());
+        context.Drain();
+
+        var result = room.Board.Trackers.Single(item => item.Id == "vp-p1").Value;
+        Assert.InRange(result, 1, 7);
+        Assert.Single(room.Board.Rolls);
+    }
+
+    [Fact]
     public async Task InteractionEffectContinuesWithMovementAfterOpeningDoor()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));

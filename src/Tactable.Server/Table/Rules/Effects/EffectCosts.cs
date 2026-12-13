@@ -30,6 +30,12 @@ internal sealed partial class EffectExecution
             return false;
         if (!CanPayResourceCost(cost, out var resource))
             return false;
+        if (!CanPayAdditionalResourceCost(cost, out var additionalResource))
+            return false;
+        if (resource is not null && additionalResource is not null
+            && resource.Id == additionalResource.Id && resource.Owner == additionalResource.Owner
+            && (long)resource.Value < cost.Amount + cost.Resource!.Amount)
+            return false;
         var payer = FigurePayer(cost);
         if ((cost.Strain is not null || cost.Damage is not null) && payer is null)
             return false;
@@ -64,6 +70,13 @@ internal sealed partial class EffectExecution
             rules.Log("effect.cost", $"使用{EffectLabel}，支付 {cost.Amount} 点{resource.Name}，{resource.Value} → {updated.Value}。",
                 Stories.StoryVisibility.Intersect(Audience, resource.Owner));
         }
+        if (additionalResource is not null && cost.Resource is { } additionalCost)
+        {
+            var updated = ModePreset.SetTracker(rules.Room, Board, Board.Trackers.IndexOf(additionalResource),
+                (long)additionalResource.Value - additionalCost.Amount);
+            rules.Log("effect.cost", $"使用{EffectLabel}，支付 {additionalCost.Amount} 点{additionalResource.Name}，{additionalResource.Value} → {updated.Value}。",
+                Stories.StoryVisibility.Intersect(Audience, additionalResource.Owner));
+        }
         if (actions > 0)
         {
             if (cost.CountsAsAttack)
@@ -95,6 +108,7 @@ internal sealed partial class EffectExecution
     internal bool CanPayPreviewCosts() =>
         CanPayActionCost(ActionCost(Definition.Cost))
         && CanPayResourceCost(Definition.Cost, out _)
+        && CanPayAdditionalResourceCost(Definition.Cost, out _)
         && (Definition.Cost is not { Strain: not null } and not { Damage: not null } || FigurePayer(Definition.Cost) is not null)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
@@ -107,6 +121,22 @@ internal sealed partial class EffectExecution
             return true;
         tracker = Board.Trackers.Find(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat));
         return cost.Amount <= 0 || tracker is not null && tracker.Value >= cost.Amount;
+    }
+
+    private bool CanPayAdditionalResourceCost(CostSpec? cost, out TrackerView? tracker)
+    {
+        tracker = null;
+        if (cost?.Resource is not { } additional)
+            return true;
+        var owner = additional.Target switch
+        {
+            "p1" or "p2" => additional.Target,
+            "owner" or null => Seat,
+            _ => null
+        };
+        tracker = owner is null ? null : Board.Trackers.Find(item => item.Id == additional.Id
+            && (item.Owner is null || item.Owner == owner));
+        return additional.Amount > 0 && tracker is not null && tracker.Value >= additional.Amount;
     }
 
     private static int ActionCost(CostSpec? cost) => cost is null
