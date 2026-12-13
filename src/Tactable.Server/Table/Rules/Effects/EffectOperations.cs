@@ -112,6 +112,7 @@ internal sealed partial class EffectExecution
         ["convertRoll"] = effect => effect.AttackOutput(),
         ["allowPowerMarker"] = effect => effect.PowerMarkerPermission(),
         ["convertPowerMarker"] = effect => effect.PowerMarkerPermission(),
+        ["suppressAttackKeyword"] = effect => effect.SuppressAttackKeyword(),
         ["modifySurgeUses"] = effect => effect.AttackOutput(),
         ["pierce"] = effect => effect.AttackOutput(),
         ["reducePierce"] = effect => effect.AttackOutput(),
@@ -458,6 +459,28 @@ internal sealed partial class EffectExecution
             return;
 
         Output("replaceDamage", ("resource", resource));
+    }
+
+    private void SuppressAttackKeyword()
+    {
+        if (Board.Attack is not { } attack || attack.Id != state.Window.AttackId)
+            throw new OperationError("此效果需要当前攻击");
+
+        var condition = ArgText("conditionId");
+        var keyword = condition is not null ? $"condition.{condition}" : ArgText("keyword")!;
+        if (attack.SuppressedKeywords.Contains(keyword))
+            return;
+
+        Board.Attack = attack with { SuppressedKeywords = [.. attack.SuppressedKeywords, keyword] };
+        var label = keyword switch
+        {
+            "pierce" => "穿透",
+            "blast" => "爆炸",
+            "cleave" => "顺劈",
+            _ => FigureConditionHooks.ConditionName(rules.Room.Package, condition!)
+        };
+        state.Details.Add($"本次攻击取消{label}。");
+        state.Changed = true;
     }
 
     private static string SignedDelta(int delta) => delta < 0 ? $" - {-(long)delta}" : $" + {delta}";

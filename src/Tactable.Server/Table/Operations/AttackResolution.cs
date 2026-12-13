@@ -276,7 +276,25 @@ internal sealed partial class BoardActions
                 definition.RecoverDamage, definition.RecoverStrain, definition.Blast, definition.Cleave),
             checked(definition.MaxUses + CurrentAttack.SurgeUseBonus)))
             .Where(ability => ability.Effects != new SurgeEffects()
-                || CurrentAttack.ContentSurges?.ContainsKey(ability.Id) == true).ToArray();
+                || CurrentAttack.ContentSurges?.ContainsKey(ability.Id) == true)
+            // 关键词被取消后保留原能力和费用，已购买的涌动仍能正常结算。
+            .Select(ability => ability with { Effects = WithoutSuppressedKeywords(ability.Effects) }).ToArray();
+
+    private SurgeEffects WithoutSuppressedKeywords(SurgeEffects effects)
+    {
+        var suppressed = CurrentAttack.SuppressedKeywords;
+        return suppressed.Length == 0 ? effects : effects with
+        {
+            Pierce = suppressed.Contains("pierce") ? 0 : effects.Pierce,
+            Blast = suppressed.Contains("blast") ? 0 : effects.Blast,
+            Cleave = suppressed.Contains("cleave") ? 0 : effects.Cleave,
+            Condition = effects.Condition is { } condition && suppressed.Contains($"condition.{condition.Id}")
+                ? null : effects.Condition
+        };
+    }
+
+    private int EffectivePierce(RollModifiers modifiers) =>
+        CurrentAttack.SuppressedKeywords.Contains("pierce") ? 0 : modifiers.Pierce;
 
     private AttackResolution ResolveAttack(RollView roll, SurgeAbility[] abilities, string[] purchases,
         SurgeTally? closedSurges = null)
@@ -292,7 +310,7 @@ internal sealed partial class BoardActions
         var result = AttackResolver.Resolve(roll.Dice.Where(die => die.Pool == "attack").Select(Face).ToArray(),
             roll.Dice.Where(die => die.Pool == "defense").Select(Face).ToArray(),
             new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade,
-                modifiers.Pierce, modifiers.Dodge),
+                EffectivePierce(modifiers), modifiers.Dodge),
             abilities, purchases, measure.Distance!.Value, measure.Ranged,
             closedSurges: fundedSurges);
         if (result.Rejection is { } rejection)
@@ -347,7 +365,7 @@ internal sealed partial class BoardActions
             details.Add($"伤害 {attack.Sum(face => face.Damage)}（骰面）{Signed(modifiers.Damage)}（修正）"
                 + $"{Signed(effects.Sum(effect => effect.Damage))}（涌动能力）。"
                 + $"格挡 {defense.Sum(face => face.Block)}（骰面）{Signed(modifiers.Block)}（修正）。"
-                + $"穿透 {modifiers.Pierce}（修正）{Signed(effects.Sum(effect => effect.Pierce))}（涌动能力）抵消格挡。"
+                + $"穿透 {EffectivePierce(modifiers)}（修正）{Signed(effects.Sum(effect => effect.Pierce))}（涌动能力）抵消格挡。"
                 + $"结算 {outcome.Damage} 点伤害。");
         }
         else

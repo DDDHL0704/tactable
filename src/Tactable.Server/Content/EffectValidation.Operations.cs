@@ -172,6 +172,13 @@ internal sealed partial class EffectValidation
                     args.Check("markerId", PowerMarkerId, optional: true);
                     args.Check("as", value => PowerMarkerId(value) && String(value) != String(args["markerId"]));
                     break;
+                case "suppressAttackKeyword":
+                    args.Check("keyword", value => String(value) is "pierce" or "blast" or "cleave", optional: true);
+                    args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id), optional: true);
+                    Require(args.Has("keyword") != args.Has("conditionId"), $"{position}的 keyword 和 conditionId 需要二选一");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
+                        $"{position}的关键词抑制需要 attack.roll、defense.resolve 或 attack.resolve 时点");
+                    break;
                 case "modifySurgeUses":
                     args.Value("amount", 1);
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeDeclare),
