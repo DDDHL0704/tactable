@@ -104,8 +104,12 @@ internal static partial class EffectRuntime
                 || ActionEngine.CurrentFigure(rules.Board)?.Owner != rules.Seat)
             || LimitReached(rules.Board, effect))
             return false;
-        var execution = new EffectExecution(rules, new(effect, trigger, ReadWindow(rules, trigger)));
-        return execution.CanPayPreviewCosts() && execution.Matches(effect.Definition.Conditions)
+        var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger));
+        if (effect.Definition.Choices is not { Length: > 0 } &&
+            effect.Definition.Operations.FirstOrDefault() is { Type: "place" } placement)
+            state.Steps.Add(new(placement, null));
+        var execution = new EffectExecution(rules, state);
+        return execution.CanPayPreviewCosts() && execution.HasRequiredPlacementCandidate() && execution.Matches(effect.Definition.Conditions)
             && (effect.Definition.Cost?.CountsAsAttack != true || execution.HasRequiredAttackCandidate());
     }
 
