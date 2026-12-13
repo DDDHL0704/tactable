@@ -186,6 +186,10 @@ internal sealed partial class EffectValidation
                 args.Check("unitDefId", value => String(value) is { } unitId
                     && units.Any(unit => unit.Id == unitId && unit.Figures == 1));
                 args.Target("owner", scope.Target);
+                args.Check("placement", value => String(value) is "adjacent", optional: true);
+                args.Check("sharedActivationWith", value => value.ValueKind == JsonValueKind.Array
+                    && value.GetArrayLength() > 0 && value.EnumerateArray().All(item =>
+                        String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);
                 break;
             case "setRoundInitiative":
                 args.Check("seat", value => String(value) is "p1" or "p2");

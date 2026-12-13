@@ -228,7 +228,7 @@ internal static class ActionEngine
     {
         var board = rules.Board;
         var previous = operation == "round.end" ? null : rules.Room.Board.Activation;
-        if (operation == "activation.start" && board.Activation is { } started)
+        if (operation == "activation.start" && board.Activation is { FigureId: not null } started)
             EnqueueActivation(rules, RuleTiming.ActivationStart, started);
 
         var close = operation == "activation.end"
@@ -338,7 +338,7 @@ internal static class ActionEngine
     }
 
     internal static bool CanInsertGroup(BoardState board, GroupView group, string seat) =>
-        group.Owner == seat && !group.Activated && board.Story?.ResultId is null
+        group.Owner == seat && !group.Activated && group.SharedActivationWith is null && board.Story?.ResultId is null
         && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
         && !BoardActions.UsesAnotherGroupsActivation(board, group.Id)
         && StoryVisibility.CanSeeGroup(board, group.Id, null)
@@ -351,18 +351,20 @@ internal static class ActionEngine
             return null;
 
         // 整组结束钩子都跑完才交接。后续棋子和行动沿用普通激活入口。
-        var figures = BoardActions.DeployedActivationFigures(board, group.Id).ToArray();
-        var figure = figures[0];
-        var active = StartFigure(board, new(group.Id, seat, null, 0, [])
-        {
-            ActingGroupId = figure.GroupId == group.Id ? null : figure.GroupId
-        }, figure);
+        var (activation, figures) = BoardActions.PrepareGroupActivation(board, group);
         var period = EffectRuntime.Period(board, "round")!;
         if (queued.OncePerRoundKey is { } sharedKey)
             board.Effects.Marks.Add(new("insertGroupActivation:" + seat, sharedKey, "round", period));
         if (queued.SuppressGroupKey is { } groupKey)
             board.Effects.Marks.Add(new("insertGroupActivation", groupKey, "round", period, group.Id));
-        rules.Log("activation.start", BoardActions.StartFigureLog(board, figure, 1, figures.Length));
+        if (activation.CompanionFigureIds is not null)
+        {
+            board.Activation = activation;
+            rules.Log("activation.start", $"{GroupDisplay.Group(board, group)} 开始激活，选择先行动的棋子");
+            return activation;
+        }
+        var active = StartFigure(board, activation, figures[0]);
+        rules.Log("activation.start", BoardActions.StartFigureLog(board, figures[0], 1, figures.Length));
         EnqueueActivation(rules, RuleTiming.ActivationStart, active);
         return active;
     }

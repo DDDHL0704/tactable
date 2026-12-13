@@ -61,6 +61,10 @@ internal static partial class EffectRuntime
         var targetKind = Text(values.GetValueOrDefault("attack.targetKind"));
         var participants = attackWindow ? board.Figures.Where(figure => figure.Id == attackerId
             || (targetKind is null or "figure" && figure.Id == targetId)).ToArray() : [];
+        var attacker = participants.FirstOrDefault(figure => figure.Id == attackerId);
+        var surgeProvider = attacker is not null && trigger.Timing is (RuleTiming.AttackSurgeSpend
+            or RuleTiming.AttackSurgeResolve or RuleTiming.AttackSurgeAfter)
+            ? BoardActions.CompanionSurgeProvider(board, attacker) : null;
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
                 zone.Kind == "hand"))
             .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
@@ -148,6 +152,14 @@ internal static partial class EffectRuntime
                 {
                     case "unit":
                         var face = source.Face ?? (manual ? LegacyUnitFace(definition) : null);
+                        if (definition.Cost?.Type == "surge" && attacker is not null && attacker.UnitDefId != source.Ref
+                            && surgeProvider?.UnitDefId == source.Ref
+                            && (face is null || surgeProvider.IsWounded == (face == "wounded")))
+                        {
+                            // 借用的是单位定义。效果和次数都记在实际攻击的同伴上。
+                            yield return Entry(attacker.Id, attacker.Label, attacker.Owner, attacker.Id, hidden:
+                                !StoryVisibility.CanSeeGroup(board, attacker.GroupId, Opponent(attacker.Owner)));
+                        }
                         foreach (var figure in figures[source.Ref].Where(figure => face is null
                             || figure.IsWounded == (face == "wounded")))
                             yield return Entry(figure.Id, figure.Label, figure.Owner, figure.Id, hidden:
