@@ -82,7 +82,7 @@ internal sealed partial class BoardActions
 
     internal (string[] Targets, AttackWeaponOption[]? Weapons) AttackOptions(
         FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null,
-        string? weaponSelector = null, string? weaponAttackType = null)
+        string? weaponSelector = null, string? weaponAttackType = null, string? excludedTargetId = null)
     {
         if (!IsAttackFigure(attacker))
             return ([], null);
@@ -107,7 +107,8 @@ internal sealed partial class BoardActions
 
         string[] Targets(AttackDef attack, AttackWeapon? weapon = null) =>
             AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon, previewSight: true)
-                .Where(candidate => candidate.Positions.Length > 0 && (required is null || candidate.Target == required))
+                .Where(candidate => candidate.Positions.Length > 0 && candidate.Target.Id != excludedTargetId
+                    && (required is null || candidate.Target == required))
                 .Select(candidate => candidate.Target.Id).ToArray();
 
         AttackDef WeaponAttack(AttackWeapon weapon) => weaponAttackType is null ? weapon.Profile.Attack

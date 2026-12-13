@@ -119,14 +119,17 @@ internal static class ActionEngine
                 emitAfterAction: !charge.Inserted);
     }
 
+    internal static void CompleteEffectAttackAction(RuleBatchContext rules, ActivationView active, int actions) =>
+        CompleteAction(rules, "effect.activate", "attack", active, null, emitAfterAction: false, actions: actions);
+
     private static void CompleteAction(RuleBatchContext rules, string operation, string? kind, ActivationView? before,
-        string? target, bool emitAfterAction)
+        string? target, bool emitAfterAction, int actions = 1)
     {
         if (before is null)
             return;
 
         var board = rules.Board;
-        var remaining = before.ActionsLeft - 1;
+        var remaining = before.ActionsLeft - actions;
         if (board.Activation is { } current && current.Id == before.Id)
         {
             board.Activation = current with { ActionsLeft = remaining };
