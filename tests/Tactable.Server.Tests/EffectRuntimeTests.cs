@@ -2018,7 +2018,8 @@ public sealed class EffectRuntimeTests
         {
             Assert.Equal("p2", view.Action.WaitingFor);
             Assert.Null(view.Action.Choice!.Options);
-            var pending = await blue.View(item => item.Seq == view.Seq, token);
+            var pending = await blue.View(item => item.Seq == view.Seq
+                && item.Action.Choice?.Kind == "effect", token);
             var roll = Assert.Single(pending.Rolls);
             Assert.Equal(roll.Id, pending.Action.Choice!.RollId);
             var indices = roll.Dice.Select((die, index) => (die, index)).Where(item => item.die.Pool == "defense")

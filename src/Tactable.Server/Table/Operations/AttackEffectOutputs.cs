@@ -166,7 +166,8 @@ internal sealed partial class BoardActions
                 _ => "攻击或防御"
             };
             rules.Ask(choosingSeat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
-                JsonSerializer.SerializeToElement(choice, Database.Json), rollId: roll.Id);
+                JsonSerializer.SerializeToElement(choice, Database.Json),
+                resumeSeat: chooser.ValueKind == JsonValueKind.String ? rules.Seat : null, rollId: roll.Id);
             return true;
         }
 
