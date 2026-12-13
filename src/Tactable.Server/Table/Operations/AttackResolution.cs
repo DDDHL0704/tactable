@@ -199,7 +199,8 @@ internal sealed partial class BoardActions
     {
         var sources = new Dictionary<string, ActiveEffect>();
         var data = JsonSerializer.SerializeToElement(AttackWindow(), Database.Json);
-        foreach (var timing in new[] { RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve })
+        foreach (var timing in new[] { RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve,
+                     RuleTiming.AttackSurgeAfter })
         {
             var trigger = new RuleTrigger(timing, CurrentAttack.Id, data, seat);
             foreach (var source in EffectRuntime.AttackSurgeOptions(rules, trigger))
