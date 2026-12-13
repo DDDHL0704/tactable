@@ -599,6 +599,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             var pool = key == "attack.blankDice.attack" ? "attack" : "defense";
             return JsonSerializer.SerializeToElement(BoardActions.CountBlankAttackDice(rules, state.Window.AttackId, pool));
         }
+        const string defenseDiePrefix = "attack.defenseDie.";
+        if (state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.DefenseResolve or RuleTiming.AttackResolve
+            && key.StartsWith(defenseDiePrefix, StringComparison.Ordinal)
+            && key.LastIndexOf('.') is var iconSeparator && iconSeparator > defenseDiePrefix.Length)
+        {
+            var dieId = key[defenseDiePrefix.Length..iconSeparator];
+            var icon = key[(iconSeparator + 1)..];
+            return JsonSerializer.SerializeToElement(BoardActions.CountDefenseDieIcons(rules, state.Window.AttackId, dieId, icon));
+        }
         var tracker = Board.Trackers.Find(item => item.Id == key
             && (item.Owner is null || item.Owner == Seat || ModePreset.IsScoreTracker(key)));
         return tracker is null ? default : JsonSerializer.SerializeToElement(EffectRuntime.TrackerValue(Board, tracker.Id));

@@ -649,6 +649,11 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 `attack.roll` 的重掷在当前效果完成后结算。下一项效果用 `compare` 读取 `attack.rerollable.attack` 或 `attack.rerollable.defense`，得到前序效果处理后该骰池尚可重掷的颗数。需要自愿付费重掷时，先检查对应颗数大于 0，再用 `cost.optional` 和 `choose: "required"`。
 
 在 `attack.roll`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、涌动、精度、格挡、闪避和完全闪避均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花涌动前增加闪避时，用 `attack.roll`、`compare` 和 `modifyRoll`。
+攻击掷骰、防御结算和攻击结算时，可用 `attack.defenseDie.<骰子定义编号>.<图标>` 读取指定防御骰的图标总数。图标可用 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`。同编号的骰子合计，按重掷后的骰面读取。未掷出该骰时返回 0。汇总修正不会改动骰面图标。
+
+`attack.beforeSurges` 在首次重掷流程全部结束后触发，每次自动攻击触发一次。`attack.result.accuracy`、`attack.result.damage`、`attack.result.surge`、`attack.result.block`、`attack.result.evade`、`attack.result.dodge` 分别读取当前各图标总数。数值包含当前骰面、状态和已生效的结果修正，最低为 0。格挡、闪避和伤害按各自图标读取。
+
+在该时点执行的 `modifyRoll` 和 `convertRoll` 即时生效，后续条件和数值引用读取更新后的结果。可以先用 `compare` 检查图标数量，再提供 `choose` 或可选发动。检查某一骰池可转换的数量时，用 `attack.result.attack.<图标>` 或 `attack.result.defense.<图标>`。数量采用与 `convertRoll` 相同的骰池归属规则。该时点处理完后按新结果计算可花的涌动。
 
 ### 攻击汇总规则
 
