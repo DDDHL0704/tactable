@@ -70,6 +70,133 @@ public sealed class InstanceMarkerTests
     }
 
     [Fact]
+    public async Task SharedCompanionCanActFirstAndBorrowOnlyTheCurrentGroupsSurges()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
+        var infantry = demo.Units.Single(unit => unit.Id == "p1-unit-1") with
+        {
+            Surges = [new(1, 0, 1, "步兵校准")]
+        };
+        var scout = demo.Units.Single(unit => unit.Id == "p1-unit-2") with
+        {
+            Surges = [new(1, 1, 0, "巡线员校准")]
+        };
+        var companion = infantry with { Id = "practice-drone", Name = "练习无人机", Figures = 1, Surges = [] };
+        var defenderDef = demo.Units.Single(unit => unit.Id == "p2-unit-1") with { Health = 30 };
+        var dice = demo.Dice.Select(die => die.Id == "strike"
+            ? die with { Faces = [.. die.Faces.Select(face => face with { Surge = 3 })] } : die).ToArray();
+        var ownActivation = new ConditionExpr("compare")
+        {
+            Ref = "source.figure", Operator = "eq",
+            Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+        };
+        var effects = new[]
+        {
+            Effect("deploy", "unit", infantry.Id, RuleTiming.ActivationStart, """
+                [{"type":"deployCompanion","unitDefId":"practice-drone","owner":{"kind":"self"},
+                  "placement":"adjacent","sharedActivationWith":["p1-unit-1","p1-unit-2"]}]
+                """) with { Conditions = ownActivation },
+            Effect("reference", "unit", scout.Id, RuleTiming.ActivationStart, """
+                [{"type":"changeMarker","markerId":"companion-charge","delta":1,
+                  "target":{"kind":"context","selector":"source.companion"}}]
+                """) with { Conditions = ownActivation },
+            Effect("assist", "unit", scout.Id, RuleTiming.EffectActivate, """
+                [{"type":"insertAction","target":{"kind":"context","selector":"source.companion"}}]
+                """) with { Mode = "activated", Cost = new("action", 1), Conditions = ownActivation },
+            Effect("surge", "unit", scout.Id, RuleTiming.AttackSurgeResolve, """
+                [{"type":"changeMarker","markerId":"calibration","delta":1,"target":{"kind":"self"}}]
+                """) with { Mode = "activated", Cost = new("surge", 1), NameZh = "现场校准" }
+        };
+        const string packageId = "shared-companion-test";
+        using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}", demo with
+        {
+            Id = packageId, Effects = effects, Dice = dice,
+            Units = [.. demo.Units.Where(unit => unit.Id != infantry.Id && unit.Id != scout.Id
+                && unit.Id != defenderDef.Id), infantry, scout, defenderDef, companion]
+        }, token);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var room = await TableSession.Create(http, token, packageId: packageId);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var first = await Place(red, "p1", 1, token);
+        var second = await Place(red, "p1", 4, token, scout.Id);
+        var third = await Place(red, "p1", 1, token, y: 2);
+        var defender = await Place(blue, "p2", 3, token);
+
+        var deploying = await red.Apply(new { type = "activation.start", groupId = first.Id }, token);
+        Assert.Equal("effect", deploying.Action.Choice?.Kind);
+        Assert.DoesNotContain(deploying.Action.Choice!.Options!, option => option.Id == "cell:1:1");
+        var placed = await Resolve(red, deploying, "cell:2:1", token);
+        var droneGroup = Assert.Single(placed.Groups, group => group.UnitDefId == companion.Id);
+        var drone = Assert.Single(droneGroup.FigureIds);
+        Assert.Null(placed.Activation!.CompanionFigureIds);
+        Assert.Null(placed.Action.Choice);
+        Assert.Equal((2, 1), placed.Figures.Where(figure => figure.Id == drone)
+            .Select(figure => (figure.X, figure.Y)).Single());
+
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await blue.Apply(new { type = "activation.end" }, token);
+        var selecting = await red.Apply(new { type = "activation.start", groupId = second.Id }, token);
+        Assert.Null(selecting.Activation!.FigureId);
+        Assert.Equal(drone, Assert.Single(selecting.Activation.CompanionFigureIds!));
+        Assert.Contains(drone, Assert.Single(selecting.Action.Available!, action => action.Type == "activation.figure").TargetIds!);
+
+        var acting = await red.Apply(new { type = "activation.figure", figureId = drone }, token);
+        Assert.Equal(second.Id, acting.Activation!.GroupId);
+        Assert.Equal(drone, acting.Activation.FigureId);
+        Assert.Equal(2, acting.Activation.ActionsLeft);
+        var attack = await red.Apply(new { type = "attack.declare", attackerFigureId = drone,
+            target = new { kind = "figure", id = defender.FigureIds[0] } }, token);
+        Assert.Equal("surge", attack.Action.Choice?.Kind);
+        Assert.Contains(attack.Action.Choice!.Options!, option => option.Label.Contains("巡线员校准"));
+        Assert.DoesNotContain(attack.Action.Choice.Options!, option => option.Label.Contains("步兵校准"));
+        var ability = Assert.Single(attack.Action.Choice.Options!, option => option.Label.Contains("现场校准"));
+        var purchased = await Resolve(red, attack, ability.Id, token);
+        Assert.Contains(purchased.Figures.Single(figure => figure.Id == drone).Markers!,
+            marker => marker.Id == "calibration");
+        if (purchased.Action.Choice?.Kind == "surge")
+            await Resolve(red, purchased, "finish", token);
+
+        var scoutActing = await red.Apply(new { type = "activation.figure", figureId = second.FigureIds[0] }, token);
+        Assert.Equal(drone, Assert.Single(scoutActing.Activation!.DoneFigureIds));
+        Assert.Contains(scoutActing.Figures.Single(figure => figure.Id == drone).Markers!,
+            marker => marker.Id == "companion-charge");
+        var assist = Assert.Single(scoutActing.Action.Available!, action => action.Type == "effect.activate");
+        var inserting = await red.Apply(new { type = "effect.activate", effectId = assist.Id }, token);
+        Assert.Equal("action.inserted", inserting.Action.Choice?.Kind);
+        Assert.Contains(inserting.Action.Choice!.Options!, option => option.Id == "attack");
+        Assert.Contains(inserting.Action.Choice.Options!, option => option.Id.StartsWith("cell:"));
+        var skipped = await Resolve(red, inserting, "pass", token);
+        Assert.Equal(1, skipped.Activation!.ActionsLeft);
+        await red.Apply(new { type = "activation.end" }, token);
+        var readyAgain = await red.Apply(new { type = "activation.start", groupId = third.Id, figureId = drone }, token);
+        Assert.Equal(drone, readyAgain.Activation!.FigureId);
+        Assert.Empty(readyAgain.Activation.DoneFigureIds);
+
+        var replacing = await red.Apply(new { type = "activation.figure", figureId = third.FigureIds[0] }, token);
+        Assert.Equal("effect", replacing.Action.Choice?.Kind);
+        Assert.Contains(replacing.Figures, figure => figure.Id == drone && (figure.X, figure.Y) == (2, 1));
+        Assert.Contains(replacing.Action.Choice!.Options!, option => option.Id == "cell:2:1");
+        var replaced = await Resolve(red, replacing, "cell:2:1", token);
+        var newGroup = Assert.Single(replaced.Groups, group => group.UnitDefId == companion.Id);
+        Assert.Equal(third.FigureIds[0], newGroup.CompanionOfFigureId);
+        Assert.DoesNotContain(replaced.Figures, figure => figure.Id == drone);
+        var replacement = Assert.Single(replaced.Figures, figure => figure.GroupId == newGroup.Id);
+        Assert.Equal((2, 1), (replacement.X, replacement.Y));
+        Assert.Empty(replacement.Markers ?? []);
+        Assert.DoesNotContain(replaced.Action.Available!, action => action.Type == "activation.figure"
+            && action.TargetIds?.Contains(replacement.Id) == true);
+    }
+
+    [Fact]
     public async Task EffectsTransferReadAndPayFromSpecificInstancesAndUndoTogether()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -1174,11 +1301,12 @@ public sealed class InstanceMarkerTests
         return await TableSession.Create(http, token, mode, packageId);
     }
 
-    private static async Task<GroupView> Place(TableSession player, string seat, int x, CancellationToken token, string? unitDefId = null)
+    private static async Task<GroupView> Place(TableSession player, string seat, int x, CancellationToken token,
+        string? unitDefId = null, int y = 1)
     {
         var created = await player.Apply(new { type = "group.create", unitDefId = unitDefId ?? seat + "-unit-1", owner = seat }, token);
         var group = created.Groups[^1];
-        await player.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y = 1 }, token);
+        await player.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y }, token);
         return group;
     }
 }

@@ -697,19 +697,52 @@ internal sealed partial class EffectExecution
             && rules.Room.Package.Scenarios.Single(scenario => scenario.Id == rules.Room.ScenarioId)
                 .Script?.RosterExclusions?.GetValueOrDefault(owner.Owner)?.Contains(unit.Id) == true)
             return;
-        if (Board.Groups.Any(group => group.CompanionOfFigureId == owner.Id
+        var sharedWith = Read<string[]>("sharedActivationWith");
+        var previous = sharedWith is null ? null : Board.Groups.Find(group =>
+            group.CompanionOfFigureId is not null && group.UnitDefId == unit.Id
+            && (rules.Room.Mode == "campaign" || group.Owner == owner.Owner));
+        var previousFigure = previous is null ? null : Board.Figures.Find(figure => figure.GroupId == previous.Id);
+        if (previous is not null && previous.Owner != owner.Owner
+            && previousFigure is not null && EffectRuntime.InPlay(previousFigure))
+            return;
+        if (sharedWith is null && Board.Groups.Any(group => group.CompanionOfFigureId == owner.Id
+            && group.SharedActivationWith is null
             && Board.Figures.Any(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure))))
             return;
 
         var label = ContentName.Display(unit.Name, unit.NameZh);
+        var cell = new Cell(owner.X.Value, owner.Y.Value);
+        if (ArgText("placement") == "adjacent")
+        {
+            // 原同伴在待选时仍留在地图上，计算新落点时不占格。
+            var prototype = new FigureView(previousFigure?.Id ?? "", "", owner.Owner, unit.Id, label, null, null,
+                unit.Size.W, unit.Size.H, 0, 0, [], [], false);
+            var geometry = Geometry(owner);
+            var ownerTarget = MeasureTarget.ForFigure(owner.Id);
+            var candidates = StoryPlacement.Candidates(rules.Room, Board, new(owner.Owner), null, [], prototype)
+                .Where(anchor => MovementFootprint.Of(prototype with { X = anchor.X, Y = anchor.Y }).Cells()
+                    .Any(point => geometry.IsAdjacent(ownerTarget, MeasureTarget.At(point)))).ToArray();
+            if (PickCell("companionCell", candidates, $"选择 {label} 的部署格", choosingSeat: owner.Owner)
+                is not { } selected)
+                return;
+            cell = selected;
+        }
+        if (previous is not null)
+        {
+            GroupAttachments.Return(Board, previous.Id);
+            Board.Groups.Remove(previous);
+            Board.Figures.RemoveAll(figure => figure.GroupId == previous.Id);
+        }
         var group = BoardActions.AddGroup(Board, unit, owner.Owner, label, activationTokens: 0) with
         {
-            CompanionOfFigureId = owner.Id
+            CompanionOfFigureId = owner.Id,
+            SharedActivationWith = sharedWith,
+            Activated = sharedWith is not null
         };
         Board.Groups[Board.Groups.Count - 1] = group;
         var figureId = group.FigureIds[0];
         var figureIndex = Board.Figures.FindIndex(figure => figure.Id == figureId);
-        var figure = Board.Figures[figureIndex] with { X = owner.X, Y = owner.Y };
+        var figure = Board.Figures[figureIndex] with { X = cell.X, Y = cell.Y };
         Board.Figures[figureIndex] = figure;
         GroupAttachments.Deployed(rules, group);
         state.Changed = true;

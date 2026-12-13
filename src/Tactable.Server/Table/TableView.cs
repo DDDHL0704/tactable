@@ -44,6 +44,9 @@ public sealed record GroupView(string Id, string Owner, string UnitDefId, string
     public string? CompanionOfFigureId { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SharedActivationWith { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InstanceMarkerView[]? Markers { get; init; }
 
     public int ActivationTokens { get; init; } = 1;
@@ -65,6 +68,9 @@ public sealed record ActivationView(string GroupId, string Seat, string? FigureI
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ActingGroupId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? CompanionFigureIds { get; init; }
 }
 public sealed record PendingDefeatView(string FigureId);
 public sealed record StatusDeploymentView(string[] DeployableGroupIds, string[] ReinforceableGroupIds);
