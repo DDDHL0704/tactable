@@ -15,6 +15,7 @@ internal sealed partial class StoryEngine
         if (!StatusDeployment.Options(board, room.Package, group, unit, figures).Deploy)
             throw new OperationError("所选部署组当前不能预留");
         state.OpenDeploymentGroups?.Remove(group.Id);
+        state.AdditionalOpenDeploymentGroups.Remove(group.Id);
         state.UnrevealedReserveGroups[group.Id] = group.FigureIds;
         return new("deploy.reserve", $"预留部署组 {group.Label}", "p1");
     }
@@ -60,6 +61,31 @@ internal sealed partial class StoryEngine
         foreach (var group in groups)
             state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
         return groups.Select(group => new StoryLog("deploy.selectOpen", $"选定自选部署组 {group.Label}", "p1")).ToArray();
+    }
+
+    internal UnitDef[] AvailableAdditionalOpenDeploymentUnits(string[] unitIds, int maxCopies)
+    {
+        var configured = (script.Setup?.Groups ?? []).Where(group => !state.Groups.ContainsKey(group.Ref))
+            .Select(group => group.UnitDefId);
+        var existing = board.Groups.Where(group => group.Owner == "p1").Select(group => group.UnitDefId)
+            .Concat(configured).CountBy(id => id).ToDictionary();
+        var excluded = script.RosterExclusions?.GetValueOrDefault("p1") ?? [];
+        var unavailableUnique = room.Package.Units.Where(unit => unit.Unique && existing.ContainsKey(unit.Id))
+            .Select(unit => unit.Name).Concat(board.DefeatedUniqueUnits).ToHashSet();
+        var units = room.Package.Units.ToDictionary(unit => unit.Id);
+        return unitIds.Select(id => units[id]).Where(unit => !excluded.Contains(unit.Id)
+            && (unit.Mode is null || unit.Mode == room.Mode)
+            && existing.GetValueOrDefault(unit.Id) < maxCopies
+            && (!unit.Unique || !unavailableUnique.Contains(unit.Name))).ToArray();
+    }
+
+    internal StoryLog AddOpenDeploymentGroup(UnitDef unit)
+    {
+        var group = BoardActions.AddGroup(board, unit, "p1", ContentName.Display(unit.Name, unit.NameZh));
+        // 额外组在第一次落位前保密，并保留任务原本的阵容选择方式。
+        state.UnrevealedReserveGroups.Add(group.Id, group.FigureIds);
+        state.AdditionalOpenDeploymentGroups.Add(group.Id);
+        return new("deploy.addOpenGroup", $"将 {group.Label} 加入开放部署组", "p1");
     }
 
     internal StoryLog DeployFromEffect(string reference, string? regionId)

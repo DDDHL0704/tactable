@@ -441,6 +441,56 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task EffectsCanAddASecretUnitDefinitionToOpenDeploymentGroups()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["statusPlacementAnywhere"] = true;
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["cost"] = 0;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-reinforcement","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script",
+              "visibility":"owner","timing":["round.start"],"operations":[
+                {"type":"addOpenDeploymentGroup","prompt":"选择支援组",
+                 "unitDefIds":["p1-unit-2","p1-unit-3"],"optional":true}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var waiting = await officer.Join(room, "守卫", "p1", token);
+        var choice = waiting.Action.Choice!;
+        Assert.Contains(choice.Options!, option => option.Id == "p1-unit-2");
+        var added = await officer.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = "p1-unit-2",
+            seq = waiting.Seq, requestId = "add-open-unit"
+        }, token);
+        var group = Assert.Single(added.Groups, item => item.Owner == "p1" && item.UnitDefId == "p1-unit-2");
+        Assert.DoesNotContain((await hero.View(view => view.Seq == added.Seq, token)).Groups,
+            item => item.Id == group.Id);
+
+        var status = await officer.Apply(new { type = "round.end" }, token);
+        Assert.Contains(group.Id, status.StatusDeployment!.DeployableGroupIds);
+        var deployed = await officer.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        for (var index = 0; deployed.Action.Choice is { } placement; index++)
+            deployed = await officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = placement.Id, optionId = placement.Options![0].Id,
+                seq = deployed.Seq, requestId = $"deploy-open-group-{index}"
+            }, token);
+        var deployedFigures = deployed.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
+        Assert.NotEmpty(deployedFigures);
+        Assert.All(deployedFigures, figure => Assert.NotNull(figure.X));
+    }
+
+    [Fact]
     public async Task OpenDeploymentGroupsStaySecretUntilDeployedAndAreExcludedFromReservations()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
