@@ -1855,6 +1855,34 @@ public sealed class InteractActionsTests
         Assert.Equal(choice == "0", room.Board.Map.Edges[0].Open);
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void ProjectsMovementPointInteractionAfterActionsRunOut(int movementPoints, bool enabled)
+    {
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("collect", new("token", "controls"), null, null, null) { MovementPointCost = 2 });
+        var board = room.Board;
+        var actor = board.Figures[0];
+        var marker = Assert.Single(board.Tokens);
+        board.Activation = new(actor.GroupId, "p2", actor.Id, 0, []);
+        board.ActionState = new() { BaseActions = 2, ActionsSpent = true, MovementPoints = movementPoints };
+
+        var option = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
+
+        Assert.Equal(enabled, option.Enabled);
+        if (enabled)
+        {
+            Assert.Equal(marker.Id, Assert.Single(option.TargetIds!));
+            Assert.Null(option.Reason);
+        }
+        else
+        {
+            Assert.Empty(option.TargetIds!);
+            Assert.NotNull(option.Reason);
+        }
+    }
+
     [Fact]
     public void LegacyPickupRequiresMovementPointsAndAllowsAFreeInteractionAfterTheyRunOut()
     {
