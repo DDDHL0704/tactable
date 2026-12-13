@@ -2037,6 +2037,87 @@ public sealed class EffectRuntimeTests
         Assert.Equal([openGroup.Id, "@skip"], choice.Action.Choice!.Options!.Select(option => option.Id));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SurgeDeploymentChoiceUsesTheRemainingBudgetAndPlacementRules(bool reinforce)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var costKind = reinforce ? "reinforce" : "deploy";
+        var deploymentState = reinforce ? "deployed" : "open";
+        var ability = Effect("training-reserve", "unit", Unit, RuleTiming.AttackSurgeSpend, $$"""
+            {"type":"choose","choiceId":"group","source":{"kind":"playerChoice","objectKind":"deploymentGroup",
+              "deploymentState":"{{deploymentState}}","surgeDeployment":"{{costKind}}"},
+             "required":true,"prompt":"选择演习增援组"}
+            """) with { Mode = "activated", Cost = new("surge", 1), NameZh = "演习增援" };
+        var deploy = JsonSerializer.Deserialize<EffectOp>($$"""
+            {"type":"deployWithSurge","groupRef":"choice.group","costKind":"{{costKind}}"}
+            """, Database.Json)!;
+        var room = await Create(http, token, [ability with { Operations = [.. ability.Operations, deploy] }], package =>
+        {
+            var training = package.Units.Single(unit => unit.Id == Unit);
+            return package with
+            {
+                Units = [.. package.Units.Select(unit => unit.Id == Unit ? unit with
+                {
+                    Figures = 1, Attack = new("ranged", ["aim"]), Surges = []
+                } : unit),
+                    training with { Id = "reserve-crew", Name = "后备小队", Figures = 2, Cost = 3, ReinforceCost = 3 },
+                    training with { Id = "costly-crew", Name = "重装小队", Figures = 2, Cost = 4, ReinforceCost = 4 },
+                    training with { Id = "oversized-crew", Name = "大型小队", Figures = 1, Cost = 3,
+                        Size = new(package.Maps[0].Width + 1, 1) }],
+                Dice = package.Dice.Select(die => die with
+                {
+                    Faces = Enumerable.Repeat(die.Id == "aim"
+                        ? new DieFace(0, 3, 6, 0, 0, 0, null) : new DieFace(0, 0, 0, 0, 0, 0, null), 6).ToArray()
+                }).ToArray()
+            };
+        }, mode: "campaign");
+        await using var commander = new TableSession(app);
+        await using var hero = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        await hero.Join(room, "巡查员", "p2", token);
+        var target = await Place(hero, "p2", 2, 1, token);
+        var attacker = await Place(commander, "p1", 1, 1, token);
+        var eligible = await AddCrew("reserve-crew", 3);
+        await AddCrew("costly-crew", 5);
+        if (!reinforce)
+            await AddCrew("oversized-crew", 7);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 9 }, token);
+        await hero.Apply(new { type = "activation.start", groupId = target.Id }, token);
+        await hero.Apply(new { type = "activation.end" }, token);
+        await commander.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var attack = await commander.Apply(new { type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] } }, token);
+        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习增援");
+        var choice = await commander.Apply(Choose(attack, surge.Id), token);
+        Assert.Equal(eligible.Id, Assert.Single(choice.Action.Choice!.Options!).Id);
+        var finished = await commander.Apply(Choose(choice, eligible.Id), token);
+        Assert.Equal(9, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.All(finished.Figures.Where(figure => figure.GroupId == eligible.Id),
+            figure => Assert.True(figure.X.HasValue && !figure.Defeated));
+        var roll = Assert.Single(finished.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(3, roll.Modifiers.SurgeSpent);
+
+        async Task<GroupView> AddCrew(string unitDefId, int x)
+        {
+            var view = await commander.Apply(new { type = "group.create", unitDefId, owner = "p1" }, token);
+            var group = Assert.Single(view.Groups, item => item.UnitDefId == unitDefId);
+            if (reinforce)
+            {
+                await commander.Apply(new { type = "figure.move", figureId = group.FigureIds[0], x, y = 1 }, token);
+                await commander.Apply(new { type = "figure.move", figureId = group.FigureIds[1], x, y = 2 }, token);
+                await commander.Apply(new { type = "figure.defeat", figureId = group.FigureIds[1] }, token);
+            }
+            return group;
+        }
+    }
+
     [Fact]
     public async Task DeploymentGroupChoiceHonorsCostLimitAndPersistsForTheTask()
     {
