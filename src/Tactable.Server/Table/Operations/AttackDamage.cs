@@ -112,9 +112,25 @@ internal sealed partial class BoardActions
     private void FinishAttackWindow(RuleBatchContext rules, string attackId, EffectWindow window, string? audience)
     {
         EffectRuntime.CaptureNestedAttackResult(rules, attackId, window, audience);
+        var state = CurrentAttack;
         // 后置窗口和子攻击可以各自暂停，随本次攻击保存标记。
-        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, attackId, window with { AttackFlags = CurrentAttack.Flags });
+        window = window with { AttackFlags = state.Flags };
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, attackId, window);
         board.Attack = null;
+
+        // 从已保存的购买顺序恢复，每次购买使用独立的队列键。
+        for (var index = 0; index < state.Purchases.Length; index++)
+        {
+            var option = state.Purchases[index];
+            if (state.ContentSurges?.GetValueOrDefault(option) is not { } effectId)
+                continue;
+            var values = new Dictionary<string, JsonElement>(window.Values!)
+            {
+                ["attack.surgeCost"] = JsonSerializer.SerializeToElement(state.Surges[ChoiceIndex(option)].Cost)
+            };
+            EffectRuntime.Enqueue(rules, RuleTiming.AttackSurgeAfter, $"{attackId}:surgeAfter:{index + 1}",
+                window with { PurchasedEffectId = effectId, Values = values });
+        }
     }
 
     private IEnumerable<AttackTarget> BlastTargets(AttackTarget center, Cell? cell, int radius,

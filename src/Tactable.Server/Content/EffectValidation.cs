@@ -134,6 +134,10 @@ internal sealed partial class EffectValidation
         Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
         foreach (var timing in effect.Timing ?? [])
             Require(RuleTiming.IsKnown(timing), $"{label}的时点「{timing}」无效");
+        if ((effect.Timing ?? []).Contains(RuleTiming.AttackSurgeAfter))
+            Require(!manual && OnlyAt(effect.Timing!, RuleTiming.AttackSurgeAfter)
+                && effect.Mode == "activated" && effect.Cost is { Type: "surge", Amount: > 0, Actions: null },
+                $"{label}的 attack.surgeAfter 只用于仅花费涌动的主动效果，须单独设置该时点");
         Require(effect.Operations is not null, $"{label}缺少 operations 操作");
         Require(effect.Visibility is null || Visibility(effect.Visibility), $"{label}的 visibility 无效");
         Require(effect.Completion is null || !manual
