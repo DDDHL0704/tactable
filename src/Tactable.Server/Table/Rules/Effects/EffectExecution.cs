@@ -28,7 +28,7 @@ internal static partial class EffectRuntime
     internal const string ChoiceHandlerId = "content.effect.resume";
     internal const string AttackContinuationId = "content.effect.resumeAfterAttack";
     internal const string Skip = "@skip";
-    private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated"];
+    private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated", "target"];
 
     internal static Dictionary<string, JsonElement> Fields(params (string Key, object? Value)[] values) =>
         values.ToDictionary(item => item.Key, item => JsonSerializer.SerializeToElement(item.Value, Database.Json));
@@ -263,8 +263,15 @@ internal static partial class EffectRuntime
         if (storeAs is null)
             return;
         foreach (var field in AttackResultFields)
+        {
             state.Values[$"{storeAs}.{field}"] = result?.GetValueOrDefault(field) is { ValueKind: not JsonValueKind.Undefined } value
-                ? value : field is "hit" or "defeated" ? JsonSerializer.SerializeToElement(false) : JsonSerializer.SerializeToElement(0);
+                ? value : field switch
+                {
+                    "target" => JsonSerializer.SerializeToElement<string?>(null),
+                    "hit" or "defeated" => JsonSerializer.SerializeToElement(false),
+                    _ => JsonSerializer.SerializeToElement(0)
+                };
+        }
     }
 
     internal static void ResumeAfterAttack(RuleBatchContext rules, RuleTrigger trigger)
@@ -553,14 +560,20 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         return tracker is null ? default : JsonSerializer.SerializeToElement(EffectRuntime.TrackerValue(Board, tracker.Id));
     }
 
-    private string? Reference(string? key) => EffectRuntime.Text(Value(key)) ?? (key switch
+    private string? Reference(string? key)
     {
-        "self" or "source" or "source.figure" => Source.FigureId,
-        "source.companion" => EffectRuntime.Text(Value("source.companion")),
-        "source.card" => Source.CardId,
-        "iteration.target" => DefaultTarget,
-        _ => key
-    });
+        var value = Value(key);
+        if (value.ValueKind == JsonValueKind.Null)
+            return null;
+        return EffectRuntime.Text(value) ?? (key switch
+        {
+            "self" or "source" or "source.figure" => Source.FigureId,
+            "source.companion" => EffectRuntime.Text(Value("source.companion")),
+            "source.card" => Source.CardId,
+            "iteration.target" => DefaultTarget,
+            _ => key
+        });
+    }
 
     private string? Pick(string key, ChoiceOptionView[] options, string prompt, PlacementChoiceView? placement = null, bool always = false,
         bool optional = false, string? choosingSeat = null)

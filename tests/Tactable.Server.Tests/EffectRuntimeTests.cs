@@ -2617,6 +2617,112 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, finished.Action.ActionsLeft);
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    public async Task ConsecutiveAttacksUseTheActualFirstTarget(bool exclude, bool defeated, bool alternateTarget)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var first = Effect("linked-attacks", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},
+             "attack":{"type":"melee","dice":["strike"]},"storeAs":"first"}
+            """);
+        var followUp = JsonSerializer.Deserialize<EffectOp>(exclude
+            ? """{"type":"extraAttack","attacker":{"kind":"self"},"excludeTargetRef":"first.target"}"""
+            : """
+              {"type":"extraAttack","attacker":{"kind":"self"},
+               "target":{"kind":"context","selector":"first.target"}}
+              """, Database.Json)!;
+        var effect = first with
+        {
+            Mode = "activated",
+            Cost = new("action", 1) { CountsAsAttack = true },
+            Operations = [.. first.Operations, followUp]
+        };
+        var room = await Create(http, token, [effect],
+            package => NestedAttackPackage(package, blueHealth: defeated ? 2 : 20));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var firstTarget = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var otherTarget = alternateTarget ? (await Place(red, "p2", 1, 2, token)).FigureIds[0] : null;
+        var table = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        var option = Assert.Single(table.Action.Available, item => item.Type == "effect.activate");
+        table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        if (alternateTarget)
+        {
+            Assert.Equal("attack.target", table.Action.Choice!.Kind);
+            table = await red.Apply(Choose(table, table.Action.Choice.Options![0].Id), token);
+        }
+        for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
+        {
+            var choiceOption = choice.Options!.FirstOrDefault(item => item.Id == "finish") ?? choice.Options![0];
+            table = await red.Apply(Choose(table, choiceOption.Id), token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        Assert.Equal(firstTarget, table.Rolls[0].Target?.Id);
+        Assert.Single(table.Rolls[0].Dice, die => die.Pool == "attack");
+        var expectedSecond = exclude ? otherTarget : defeated ? null : firstTarget;
+        Assert.Equal(expectedSecond is null ? 1 : 2, table.Rolls.Count);
+        if (expectedSecond is not null)
+            Assert.Equal(expectedSecond, table.Rolls[1].Target?.Id);
+        Assert.DoesNotContain(table.Action.Available, item => item.Type == "effect.activate"
+            || item.Type == "attack" && item.Enabled);
+    }
+
+    [Theory]
+    [InlineData("attack", 2)]
+    [InlineData("@skip", 1)]
+    public async Task AlliedFollowUpAttackCanBeDeclined(string response, int attacks)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("shared-attack", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},"storeAs":"first"}
+            """);
+        var followUp = JsonSerializer.Deserialize<EffectOp>(
+            """
+            {"type":"extraAttack","attacker":{"kind":"ally","range":3},
+             "target":{"kind":"context","selector":"first.target"},"optional":true}
+            """, Database.Json)!;
+        effect = effect with
+        {
+            Mode = "activated",
+            Cost = new("action", 1) { CountsAsAttack = true },
+            Operations = [.. effect.Operations, followUp]
+        };
+        var room = await Create(http, token, [effect], package => NestedAttackPackage(package, blueHealth: 20));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var redGroup = await Place(red, "p1", 1, 1, token);
+        var allyGroup = await Place(red, "p1", 1, 2, token);
+        var targetId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var table = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        var option = Assert.Single(table.Action.Available, item => item.Type == "effect.activate");
+        table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        Assert.Single(table.Rolls);
+        Assert.Equal("effect", table.Action.Choice!.Kind);
+        Assert.Contains(table.Action.Choice.Options!, item => item.Id == "@skip");
+        table = await red.Apply(Choose(table, response), token);
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(attacks, table.Rolls.Count);
+        Assert.All(table.Rolls, roll => Assert.Equal(targetId, roll.Target?.Id));
+        if (attacks == 2)
+            Assert.Equal(allyGroup.FigureIds[0], table.Rolls[1].AttackerFigureId);
+    }
+
     [Fact]
     public async Task ExtraAttackCanUseThePreviousTargetCellAndAddDefenseDice()
     {

@@ -493,9 +493,9 @@ internal sealed partial class EffectExecution
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var borrowed = ArgText("attackFrom") == "defeat.figure";
-        if (!borrowed && !AttackWeapon.IsTraitSelector(weapon))
+        if (!borrowed && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
-        var attack = borrowed ? DefeatedAttack() : null;
+        var attack = borrowed ? DefeatedAttack() : Read<AttackDef>("attack");
         return (!borrowed || attack is not null) && TargetCandidates(TargetSpecFor("attacker"))
             .Any(candidate => CanStartExtraAttack(candidate, attack, weapon, ArgText("attackType")));
     }
@@ -509,7 +509,7 @@ internal sealed partial class EffectExecution
         var actions = new BoardActions(rules.Room, Board, attacker.Owner, default);
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
-                weaponAttackType: weaponAttackType).Targets.Length > 0;
+                weaponAttackType: weaponAttackType, excludedTargetId: Reference(ArgText("excludeTargetRef"))).Targets.Length > 0;
         return TargetCandidates(TargetSpecFor("target")).Any(item => AsAttackTarget(item) is { } target
             && actions.AttackOptions(attacker, target, attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType).Targets.Length > 0);
@@ -521,7 +521,7 @@ internal sealed partial class EffectExecution
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var weaponAttackType = ArgText("attackType");
         var borrowed = ArgText("attackFrom") == "defeat.figure";
-        var attack = borrowed ? DefeatedAttack() : null;
+        var attack = borrowed ? DefeatedAttack() : Read<AttackDef>("attack");
         if (borrowed && attack is null)
         {
             EffectRuntime.StoreNestedAttackResult(state, storeAs);
@@ -553,14 +553,25 @@ internal sealed partial class EffectExecution
             target = AsAttackTarget(candidate);
         }
 
+        if (Arg("optional").ValueKind == JsonValueKind.True
+            && Pick("confirmAttack", [new("attack", "攻击")], "是否执行追加攻击？", optional: true,
+                choosingSeat: attacker.Owner) is null)
+        {
+            if (!rules.IsPaused)
+                EffectRuntime.StoreNestedAttackResult(state, storeAs);
+            return;
+        }
+
         // 同一个限次效果不能在子攻击里再次使用尚未登记的次数。
         state.Changed = true;
         RecordUse();
         var surges = Read<SurgeDef[]>("surges");
         var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
+        var excludedTargetId = Reference(ArgText("excludeTargetRef"));
         CompleteStep();
         rules.InterruptWithAttack(attacker.Owner, state, storeAs);
-        BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers);
+        BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,
+            excludedTargetId);
         attackStarted = true;
     }
 

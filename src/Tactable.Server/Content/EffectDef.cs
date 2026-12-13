@@ -146,6 +146,8 @@ public sealed record CostSpec(string? Type = null, int Amount = 0)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Actions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CountsAsAttack { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Strain { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
