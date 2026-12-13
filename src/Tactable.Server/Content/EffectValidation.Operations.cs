@@ -224,6 +224,10 @@ internal sealed partial class EffectValidation
                     Require(ReadObject<TargetSpec>(args["destination"], args.Label + "的 destination").ObjectKind == "space",
                         args.Label + "的 destination 必须筛选格子");
                     break;
+                case "pushOutsideRegion":
+                    args.Target("target", scope.Target);
+                    args.String("regionId");
+                    break;
                 case "placeToken":
                     args.Check("tokenDefId", value => String(value) is { } id && tokenIds.Contains(id));
                     args.Target("destination");
