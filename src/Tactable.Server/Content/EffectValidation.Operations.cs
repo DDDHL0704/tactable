@@ -373,7 +373,7 @@ internal sealed partial class EffectValidation
                     args.String("key");
                     Require(scope.Timing.All(timing => timing is RuleTiming.AttackBeforeDeclare or RuleTiming.AttackDeclare
                         or RuleTiming.AttackDicePool or RuleTiming.AttackRoll or RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve
-                        or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackDamage),
+                        or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackDamage or RuleTiming.EffectAfter),
                         $"{args.Label}需在攻击结算前执行");
                     break;
                 case "replaceAttackTarget":

@@ -519,6 +519,96 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, room.Board.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
     }
 
+    [Theory]
+    [InlineData("near")]
+    [InlineData("far")]
+    [InlineData("@skip")]
+    public async Task AbilityCompletionUsesTheActualChoiceAfterResuming(string selected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var command = Effect("signal", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"choose","choiceId":"ally","required":false,"prompt":"选择友方棋子",
+             "source":{"kind":"ally","objectKind":"figure"}}
+            """) with { Completion = new("choice.ally") };
+        var response = Effect("follow-signal", "unit", Unit, RuleTiming.EffectAfter, """
+            {"type":"modifyStat","stat":"speed","delta":1,"duration":{"type":"round"},
+             "target":{"kind":"context","selector":"effect.target"}}
+            """) with
+        {
+            Conditions = new("compare") { Ref = "effect.id", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(command.Id) }
+        };
+        var room = TestRoom(package with { Effects = [command, response] });
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1),
+            NoticeFigure("near", "near-group", "p1", Enemy, 2, 1),
+            NoticeFigure("far", "far-group", "p1", Enemy, 4, 1)
+        ]);
+        var hooks = new RuleHooks();
+        var batch = new RuleBatch("completion");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "signal", new(FigureId: "actor"));
+        rules.Drain();
+        Assert.Contains(Assert.IsType<PendingChoice>(batch.Choice).Options, option => option.Id == selected);
+        Assert.Empty(room.Board.Effects.Stats);
+
+        var saved = JsonSerializer.SerializeToUtf8Bytes(batch, Database.Json);
+        var resumed = JsonSerializer.Deserialize<RuleBatch>(saved, Database.Json)!;
+        rules = new(room, room.Board, "p1", null, hooks, resumed);
+        rules.Resolve(selected);
+        rules.Drain();
+
+        if (selected == "@skip")
+            Assert.Empty(room.Board.Effects.Stats);
+        else
+            Assert.Equal(selected, Assert.Single(room.Board.Effects.Stats).FigureId);
+    }
+
+    [Fact]
+    public async Task AbilityCompletionCanRecordFlagForTheSameAttack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("guard", "unit", Enemy, RuleTiming.AttackDeclare,
+                """{"type":"modifyRoll","roll":"current","field":"block","delta":1}""") with
+            {
+                Completion = new()
+            },
+            Effect("record-guard", "unit", Enemy, RuleTiming.EffectAfter,
+                """{"type":"recordAttackFlag","key":"guard"}""") with
+            {
+                Conditions = new("compare") { Ref = "effect.id", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement("guard") }
+            },
+            Effect("reward-guard", "unit", Enemy, RuleTiming.AttackAfter,
+                """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""") with
+            {
+                Conditions = new("compare") { Ref = "attack.flag.guard", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(true) }
+            }
+        ], package => NestedAttackPackage(package));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var target = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var finished = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] }
+        }, token);
+
+        Assert.Null(finished.Action.Choice);
+        Assert.True(Assert.Single(finished.Rolls).Applied);
+        Assert.Equal(1, finished.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
+    }
+
     [Fact]
     public async Task ActionHistoryConditionsMatchFigureGroupAndSeatScopes()
     {
