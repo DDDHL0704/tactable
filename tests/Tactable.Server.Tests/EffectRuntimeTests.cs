@@ -2831,9 +2831,12 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(2, true)]
-    [InlineData(4, false)]
-    public async Task DeclareCounterAttackChecksTheOriginalAttackerAndLimitsEachUnitPerChain(int blueX, bool inRange)
+    [InlineData(RuleTiming.AttackDeclare, 2, true, 2)]
+    [InlineData(RuleTiming.AttackDeclare, 4, false, 2)]
+    [InlineData(RuleTiming.AttackAfter, 2, true, 0)]
+    [InlineData(RuleTiming.AttackAfter, 2, false, 2)]
+    public async Task CounterAttackChecksTheOriginalAttackerAndLimitsEachUnitPerChain(
+        string timing, int blueX, bool canCounter, int damage)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
         var token = timeout.Token;
@@ -2841,18 +2844,24 @@ public sealed class EffectRuntimeTests
         using var http = app.CreateClient();
 
         // 两个训练单位都有同一个反击窗口，各自用完一次后才恢复原攻击。
-        EffectDef Counter(string unit) => Effect($"counter-{unit}", "unit", unit, RuleTiming.AttackDeclare,
+        EffectDef Counter(string unit) => Effect($"counter-{unit}", "unit", unit, timing,
             """
             {"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"attacker"},"requireCandidate":true}
             """) with
         {
             Mode = "activated",
             Limits = new() { OncePerAttackChain = true },
-            Conditions = new("compare")
-            {
-                Ref = "attack.target", Operator = "eq",
-                Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" })
-            }
+            Conditions = timing == RuleTiming.AttackAfter
+                ? JsonSerializer.Deserialize<ConditionExpr>("""
+                    {"type":"all","all":[
+                      {"type":"compare","ref":"attack.target","operator":"eq","value":{"ref":"source.figure"}},
+                      {"type":"compare","ref":"attack.damageSuffered","operator":"eq","value":0}]}
+                    """, Database.Json)
+                : new("compare")
+                {
+                    Ref = "attack.target", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" })
+                }
         };
 
         var room = await Create(http, token, [Counter(Unit), Counter(Enemy)], package =>
@@ -2860,7 +2869,9 @@ public sealed class EffectRuntimeTests
             var configured = NestedAttackPackage(package, redHealth: 20, blueHealth: 20);
             return configured with
             {
-                Units = configured.Units.Select(unit => unit.Id == Enemy && !inRange
+                Dice = damage > 0 ? configured.Dice : configured.Dice.Select(die => die.Pool == "defense"
+                    ? die : die with { Faces = Enumerable.Repeat(new DieFace(0, 0, 6, 0, 0, 0, null), 6).ToArray() }).ToArray(),
+                Units = configured.Units.Select(unit => unit.Id == Enemy && blueX == 4
                     ? unit with { Attack = unit.Attack with { Type = "melee" } } : unit).ToArray()
             };
         });
@@ -2870,7 +2881,7 @@ public sealed class EffectRuntimeTests
         await blue.Join(room, "蓝方", "p2", token);
         var redGroup = await Place(red, "p1", 1, 1, token);
         var redId = redGroup.FigureIds[0];
-        if (!inRange)
+        if (blueX == 4)
             await Place(red, "p1", blueX, 2, token);
         var blueId = (await Place(blue, "p2", blueX, 1, token)).FigureIds[0];
         await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
@@ -2880,11 +2891,13 @@ public sealed class EffectRuntimeTests
         }, token);
         Assert.True(result.Ok, result.Error);
 
-        if (!inRange)
+        if (!canCounter)
         {
             var resolved = await red.View(view => view.Seq == result.Seq && view.Rolls.Any(roll => roll.Applied), token);
             Assert.Null(resolved.Action.Choice);
-            Assert.Equal(redId, Assert.Single(resolved.Rolls).AttackerFigureId);
+            var roll = Assert.Single(resolved.Rolls);
+            Assert.Equal(redId, roll.AttackerFigureId);
+            Assert.True(roll.DamageSuffered > 0);
             return;
         }
 
