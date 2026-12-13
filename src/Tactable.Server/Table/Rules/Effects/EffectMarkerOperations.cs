@@ -141,6 +141,20 @@ internal sealed partial class EffectExecution
 
     private bool MarkerCountMatches(ConditionExpr expression)
     {
+        if (expression.Target is { } target)
+        {
+            // 条件统计全部符合筛选的组，待选数量上限不影响余额。
+            var total = Candidates(target, limit: false).Select(candidate => candidate.Id).Distinct()
+                .Sum(id =>
+                {
+                    var markers = FindMarkerGroup(id)?.Markers;
+                    return expression.MarkerId == "power"
+                        ? InstanceMarkers.Power.Sum(marker => (long)InstanceMarkers.Count(markers, marker.Id))
+                        : InstanceMarkers.Count(markers, expression.MarkerId!);
+                });
+            return Compare(JsonSerializer.SerializeToElement(total), expression.Operator!, expression.Value!.Value);
+        }
+
         var id = Reference(expression.Ref);
         var holder = expression.Card is { } card
             ? FindMarkerCard(card) : FindDefeatedMarkers(id) ?? FindMarkerFigure(id) ?? FindMarkerGroup(id) ?? FindMarkerToken(id);

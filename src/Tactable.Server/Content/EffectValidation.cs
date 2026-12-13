@@ -279,9 +279,12 @@ internal sealed partial class EffectValidation
             "any" => expression.Any is { Length: > 0 },
             "not" => expression.Not is not null,
             "hasTargets" => expression.Target is not null,
-            "markerCount" => MarkerId(expression.MarkerId)
-                && (Text(expression.Ref) && expression.Card is null || expression.Ref is null && Text(expression.Card))
-                && ValidComparison(expression.Operator, expression.Value, numeric: true),
+            "markerCount" => ValidComparison(expression.Operator, expression.Value, numeric: true)
+                && (expression.Target is { } markerTarget
+                    ? markerTarget.ObjectKind == "deploymentGroup" && expression.Ref is null && expression.Card is null
+                        && (MarkerId(expression.MarkerId) || expression.MarkerId == "power")
+                    : MarkerId(expression.MarkerId)
+                        && (Text(expression.Ref) && expression.Card is null || expression.Ref is null && Text(expression.Card))),
             "compare" => Text(expression.Ref) && (ValidComparison(expression.Operator, expression.Value)
                 || expression.Operator is "eq" or "neq" or "in" && expression.Value is { ValueKind: JsonValueKind.Object } reference
                     && reference.EnumerateObject().Count() == 1 && reference.TryGetProperty("ref", out var key)
@@ -315,7 +318,7 @@ internal sealed partial class EffectValidation
 
         if (expression.Target is { } target)
         {
-            Require(expression.Type == "hasTargets", $"{label}的 target 仅用于 hasTargets");
+            Require(expression.Type is "hasTargets" or "markerCount", $"{label}的 target 仅用于 hasTargets 和 markerCount");
             ValidateTarget(target, label);
         }
         foreach (var child in expression.All ?? expression.Any ?? [])

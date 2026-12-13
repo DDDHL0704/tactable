@@ -120,6 +120,64 @@ public sealed class InstanceMarkerTests
             .Single(card => card.DefId == "p1-card-01").Markers!).Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeploymentGroupMarkerConditionTotalsDifferentPowerTypesAcrossOpenGroups(bool stockSecondGroup)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0]],"deployment":{"seat":"p1","active":true}}]
+            """);
+        var operations = JsonSerializer.Deserialize<EffectOp[]>("""
+            [
+              {"type":"choose","choiceId":"first","source":{"kind":"playerChoice",
+                "objectKind":"deploymentGroup","deploymentState":"open"},"required":true,"prompt":"选择备战组"},
+              {"type":"changeMarker","markerId":"power.damage","delta":1,
+                "target":{"kind":"context","objectKind":"deploymentGroup","selector":"choice.first"}},
+              {"type":"changeMarker","markerId":"supply","delta":4,
+                "target":{"kind":"context","objectKind":"deploymentGroup","selector":"choice.first"}},
+              {"type":"changeMarker","markerId":"power.block","delta":1,
+                "target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"open",
+                  "excludeRef":"choice.first"}},
+              {"type":"if","condition":{"type":"markerCount","markerId":"power","operator":"gte","value":2,
+                "target":{"kind":"playerChoice","objectKind":"deploymentGroup","deploymentState":"open","limit":1}},
+                "then":[{"type":"changeMarker","markerId":"ready","delta":1,
+                  "target":{"kind":"context","objectKind":"deploymentGroup","selector":"choice.first"}}]}
+            ]
+            """, Database.Json)!;
+        if (!stockSecondGroup)
+            operations = [.. operations[..3], operations[^1]];
+        package["effects"] = JsonSerializer.SerializeToNode(new[]
+        {
+            new EffectDef("stock", 1, new("scenario", "supplies"), "triggered", [RuleTiming.RoundStatus], operations)
+        }, Database.Json);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输员", token);
+        await using var officer = new TableSession(app);
+        await officer.Join(room, "指挥员", "p1", token);
+        var create = new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" };
+        var first = (await officer.Apply(create, token)).Groups[^1];
+        var second = (await officer.Apply(create, token)).Groups[^1];
+        var picking = await officer.Apply(new { type = "round.end" }, token);
+        var settled = await Resolve(officer, picking, first.Id, token);
+        if (settled.Action.Choice is not null)
+            settled = await Resolve(officer, settled, second.Id, token);
+
+        var firstMarkers = settled.Groups.Single(group => group.Id == first.Id).Markers!;
+        Assert.Equal(1, firstMarkers.Single(marker => marker.Id == "power.damage").Count);
+        Assert.Equal(stockSecondGroup, firstMarkers.Any(marker => marker.Id == "ready"));
+        var secondMarkers = settled.Groups.Single(group => group.Id == second.Id).Markers ?? [];
+        Assert.Equal(stockSecondGroup, secondMarkers.Any(marker => marker.Id == "power.block"));
+    }
+
     [Fact]
     public async Task DeploymentGroupMarkersFollowTheSelectedInstanceThroughPlacementAndUndo()
     {
