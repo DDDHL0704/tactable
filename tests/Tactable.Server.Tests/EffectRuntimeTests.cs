@@ -1014,6 +1014,75 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ExhaustUsesCurrentStoryPreparationAndOnlyRunsFollowUpOnSelection()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var side = new StorySide("演习方", null, null, null, null);
+        var book = new Storybook("practice", "演习", null, new("演习", null), new(side, side), null, [], null, null)
+        {
+            Preparation = new([
+                new("class", "commanderClass", "xp", ["p1-card-01"], null, null, ["p1-card-01"]),
+                new("agenda", "agenda", "influence", ["p1-card-02"], null, null, null)
+            ], null, null, new(0, 0, 0, 0), null)
+        };
+        var otherBook = book with
+        {
+            Id = "other-practice",
+            Preparation = book.Preparation with
+            {
+                Decks = [new("other-class", "commanderClass", "xp", ["p1-card-03"], null, null, ["p1-card-03"])]
+            }
+        };
+        var effect = Effect("choose-class", "scenario", "supplies", RuleTiming.RoundStart, """
+            {"type":"exhaust","zone":"p1-play","deckKind":"commanderClass","chooser":"p2","optional":true,
+             "onSuccess":[{"type":"exhaust","card":"reward","forTask":true}]}
+            """);
+        var room = TestRoom(package with { Storybooks = [book, otherBook], Effects = [effect] }) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "supplies", 1) } };
+        var play = room.Board.Zones.Single(zone => zone.Id == "p1-play");
+        play.Cards.AddRange([
+            new("candidate", "p1-card-01", true, false),
+            new("agenda", "p1-card-02", true, false),
+            new("other-class", "p1-card-03", true, false),
+            new("hidden", "p1-card-01", false, false) { SecretOwner = "p1" }
+        ]);
+        room.Board.Zones.Single(zone => zone.Id == "p2-play").Cards.Add(new("reward", "p1-card-03", true, false));
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P2, 0, effect, "演习效果", "p2");
+
+        RuleBatch StartChoice()
+        {
+            var batch = new RuleBatch("choose-class");
+            var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), batch);
+            var state = new EffectContinuation(source, new(RuleTiming.RoundStart, "choose-class", null), new(Values: []));
+            state.Steps.Add(new(effect.Operations[0], null));
+            new EffectExecution(rules, state).Continue();
+            return batch;
+        }
+
+        void Resolve(RuleBatch batch, string selected)
+        {
+            var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), batch);
+            rules.Resolve(selected);
+        }
+
+        var optional = StartChoice();
+        Assert.Equal("p2", optional.Choice!.Seat);
+        Assert.Equal(["candidate", EffectRuntime.Skip], optional.Choice.Options!.Select(option => option.Id));
+        Resolve(optional, EffectRuntime.Skip);
+        Assert.DoesNotContain(play.Cards, card => card.Exhausted);
+        Assert.Empty(room.Board.Interaction.ExhaustedCardIds);
+
+        Resolve(StartChoice(), "candidate");
+        Assert.Equal(["candidate"], play.Cards.Where(card => card.Exhausted).Select(card => card.Id));
+        Assert.Equal(["reward"], room.Board.Interaction.ExhaustedCardIds);
+        room.Board.Interaction.ExhaustedCardIds.Clear();
+        Assert.Null(StartChoice().Choice);
+        Assert.Empty(room.Board.Interaction.ExhaustedCardIds);
+    }
+
+    [Fact]
     public async Task ReadyGroupOnlyOffersPublicUsedGroupsWithFiguresInPlay()
     {
         await using var app = new TactableApp();

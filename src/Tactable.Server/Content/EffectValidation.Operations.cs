@@ -370,6 +370,8 @@ internal sealed partial class EffectValidation
                     Require(args.Has("zone") != args.Has("card"), $"{args.Label}必须且只能填写 zone 或 card");
                     if (args.Has("card"))
                     {
+                        Require(!args.Has("deckKind") && !args.Has("optional") && !args.Has("onSuccess"),
+                            $"{args.Label}的 deckKind、optional 和 onSuccess 需要按牌区选择");
                         args.String("card");
                         if (operation.Type == "exhaust")
                             args.Check("forTask", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
@@ -380,9 +382,14 @@ internal sealed partial class EffectValidation
                     Require(operation.Type != "exhaust" || !args.Has("forTask"),
                         "按牌区选择横置时不能填写 forTask");
                     args.String("deck", optional: true);
+                    args.Check("deckKind", value => String(value) is "commanderClass" or "heroClass" or "agenda" or "shop",
+                        optional: true);
                     args.Check("cost", value => Integer(value, 0), optional: true);
                     args.String("prompt", optional: true);
                     args.Check("chooser", value => String(value) is "owner" or "p1" or "p2", optional: true);
+                    args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
                 case "reveal":
                     args.String("object");
