@@ -6,7 +6,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record EffectTarget(string Id, string Label, string Kind, string? Owner, MeasureTarget Point,
-    string[] Tags, FigureView? Figure = null, Cell[]? Cells = null);
+    string[] Tags, FigureView? Figure = null, Cell[]? Cells = null, string? TokenDefId = null);
 
 internal sealed partial class EffectExecution
 {
@@ -244,6 +244,7 @@ internal sealed partial class EffectExecution
                 }) &&
                 (spec.Tags is null || spec.Tags.All(item.Tags.Contains)) &&
                 (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
+                (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
                 (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
