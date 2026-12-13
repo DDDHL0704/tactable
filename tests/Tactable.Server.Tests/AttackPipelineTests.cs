@@ -734,6 +734,54 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 2)]
+    public async Task DefenseEffectCountsIconsOnlyOnSpecifiedDice(int evade, int expectedBlock)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var dice = package["dice"]!.AsArray();
+            var guard = dice.Single(die => (string?)die!["id"] == "guard")!;
+            SetFaces(guard, evade: evade);
+            var spare = guard.DeepClone();
+            spare["id"] = "spare-guard";
+            SetFaces(spare, evade: 1);
+            dice.Add(spare);
+            var target = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            target["health"] = 10;
+            target["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            target["defense"] = new JsonArray("guard", "spare-guard", "guard");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-guard","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.roll"],
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"evade","delta":1}]},
+                 {"id":"practice-read-face","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["defense.resolve"],
+                  "conditions":{"type":"compare","ref":"attack.defenseDie.guard.evade","operator":"gt","value":0},
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"block",
+                    "delta":{"ref":"attack.defenseDie.guard.evade"}}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var view = await attacker.Apply(Attack(source.Id, target.Id), token);
+        var roll = Assert.Single(view.Rolls);
+
+        Assert.True(roll.Applied);
+        Assert.Equal(1, roll.Modifiers.Evade);
+        Assert.Equal(expectedBlock, roll.Modifiers.Block);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(2)]
     public async Task BeforeSurgeEffectsReadCurrentResultsAndRunOnceAfterRerolls(int block)
@@ -2343,11 +2391,11 @@ public sealed class AttackPipelineTests
         return await TableSession.Create(http, token, mode: mode, packageId: "attack-test");
     }
 
-    private static void SetFaces(JsonNode die, int damage = 0, int surge = 0, int accuracy = 0, int block = 0, int dodge = 0)
+    private static void SetFaces(JsonNode die, int damage = 0, int surge = 0, int accuracy = 0, int block = 0, int dodge = 0, int evade = 0)
     {
         var faces = Enumerable.Range(0, 6).Select(_ => new JsonObject
         {
-            ["damage"] = damage, ["surge"] = surge, ["accuracy"] = accuracy, ["block"] = block, ["dodge"] = dodge
+            ["damage"] = damage, ["surge"] = surge, ["accuracy"] = accuracy, ["block"] = block, ["dodge"] = dodge, ["evade"] = evade
         }).ToArray();
         die["faces"] = new JsonArray(faces);
     }
