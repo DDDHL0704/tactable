@@ -55,8 +55,10 @@ internal sealed partial class BoardActions
     {
         var reinforce = order.Reinforce;
         var storyWindow = board.Story?.DeploymentWindowOpen == true;
-        if (room.Mode != "campaign" || (!surgeFunded && (storyWindow ? reinforce : board.Phase != BoardState.StatusPhase)))
-            throw new OperationError(reinforce ? "只能在战役的常规状态阶段增援" : "当前没有可用的部署窗口");
+        var window = storyWindow ? board.Story!.DeploymentWindow : null;
+        if (room.Mode != "campaign" || !surgeFunded && (storyWindow
+                ? reinforce && window?.AllowReinforcement != true : board.Phase != BoardState.StatusPhase))
+            throw new OperationError(reinforce ? "当前没有可用的增援窗口" : "当前没有可用的部署窗口");
         if (seat != "p1")
             throw new OperationError("仅指挥官方可以部署或增援");
         if (!reinforce && !storyWindow && !surgeFunded && board.Story?.BlockStatusDeployment == true)
@@ -65,7 +67,6 @@ internal sealed partial class BoardActions
         var group = board.Groups[GroupIndex(order.GroupId)];
         var unit = Find(room.Package.Units, group.UnitDefId, definition => definition.Id, "单位");
         var figures = board.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
-        var window = storyWindow ? board.Story!.DeploymentWindow : null;
         var requiredRegion = window?.RegionId;
         if (requiredRegion is not null && order.RegionId is not null && order.RegionId != requiredRegion)
             throw new OperationError("本次只能在剧本指定的部署区部署");
@@ -135,8 +136,10 @@ internal sealed partial class BoardActions
         long baseCost, long delta, bool payThreat = true)
     {
         var threat = board.Trackers[index];
-        if (!reinforce)
-            UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, 0);
+        var window = board.Story?.DeploymentWindow;
+        var exhaust = window?.ExhaustGroups == true;
+        if (exhaust || !reinforce)
+            UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, exhaust ? group.ActivationTokens : 0);
         if (payThreat)
             ModePreset.SetTracker(room, board, index, threat.Value - cost);
         if (!reinforce)
@@ -145,7 +148,7 @@ internal sealed partial class BoardActions
             if (rules is not null && !rules.IsPreview)
                 GroupAttachments.Deployed(rules, group);
         }
-        if (board.Story?.DeploymentWindow is { MaxGroups: not null } window)
+        if (window is { MaxGroups: not null })
             window.DeployedGroups++;
         var adjustment = delta == 0 ? "" : $"，费用修正 {delta:+0;-0;0}";
         return payThreat
@@ -263,8 +266,7 @@ internal static class StatusDeployment
             // 剧本窗口可手选落点，常规状态阶段的候选对应默认落点的请求。
             if (canDeploy && (canComplete is null || canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: false))))
                 deployable.Add(group.Id);
-            if (canReinforce && room.Board.Story?.DeploymentWindowOpen != true
-                && (canComplete is null || canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: true))))
+            if (canReinforce && (canComplete is null || canComplete(StatusDeploymentOrder.Automatic(group.Id, reinforce: true))))
                 reinforceable.Add(group.Id);
         }
         return new(deployable.ToArray(), reinforceable.ToArray());
@@ -289,12 +291,13 @@ internal static class StatusDeployment
 
         var onMap = figures.Count(IsOnMap);
         var defeated = figures.Count(figure => figure.Defeated);
+        var window = board.Story?.DeploymentWindow;
         if (board.Story?.DeploymentWindowOpen == true)
         {
-            if (onMap > 0 || board.Story.DeploymentWindow?.Allows(unit.Id) == false)
+            if (window?.Allows(unit.Id) == false || onMap > 0 && window?.AllowReinforcement != true)
                 return (false, false);
         }
-        else if (onMap > 0)
+        if (onMap > 0)
             return (false, unit.ReinforceCost is not null && defeated > 0
                 && board.Story?.NoReinforceGroups.Contains(group.Id) != true);
 
