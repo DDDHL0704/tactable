@@ -144,11 +144,12 @@ internal sealed class RuleBatchContext
     public bool Enqueue(string timing, string triggerKey, JsonElement? data = null, string? continuation = null)
     {
         var trigger = new RuleTrigger(timing, triggerKey, data?.Clone(), Seat);
-        var queuedBefore = batch.Queue.Count;
-        if (EnqueueHooks(trigger, queuedBefore) == queuedBefore)
+        var start = AppendedHookIndex;
+        var next = EnqueueHooks(trigger, start);
+        if (next == start)
             return false;
         if (continuation is not null)
-            batch.Queue.Add(new(continuation, trigger, Continuation: true));
+            batch.Queue.Insert(next, new(continuation, trigger, Continuation: true));
         return true;
     }
 
@@ -180,19 +181,28 @@ internal sealed class RuleBatchContext
     internal void EnqueueContinuationNext(string handler, JsonElement? data) =>
         batch.Queue.Insert(0, new(handler, new(handler, handler, data, Seat), Continuation: true));
 
-    internal int QueuedHookCount => batch.Queue.Count;
-
-    internal void ContinueAfterAppendedHooks(int previousCount, string handler, JsonElement data)
+    internal int AppendedHookIndex
     {
-        // 移动响应属于当前效果，先于原时点剩下的效果及攻击收尾。
-        var appended = batch.Queue.GetRange(previousCount, batch.Queue.Count - previousCount);
-        batch.Queue.RemoveRange(previousCount, appended.Count);
+        get
+        {
+            // 击败响应可能继续排入响应。它们也要在伤害效果续跑之前完成。
+            var continuation = batch.Queue.FindIndex(hook => hook.Continuation &&
+                hook.EffectId == EffectRuntime.DamageContinuationId);
+            return continuation >= 0 ? continuation : batch.Queue.Count;
+        }
+    }
+
+    internal void ContinueAfterAppendedHooks(int start, string handler, JsonElement data)
+    {
+        // 当前操作的响应先于原时点剩下的效果及攻击收尾。
+        var appended = batch.Queue.GetRange(start, AppendedHookIndex - start);
+        batch.Queue.RemoveRange(start, appended.Count);
         batch.Queue.InsertRange(0, appended);
         batch.Queue.Insert(appended.Count, new(handler, new(handler, handler, data, Seat), Continuation: true));
     }
 
     internal void EnqueueContinuation(string handler, JsonElement data) =>
-        batch.Queue.Add(new(handler, new(handler, handler, data, Seat), Continuation: true));
+        batch.Queue.Insert(AppendedHookIndex, new(handler, new(handler, handler, data, Seat), Continuation: true));
 
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,

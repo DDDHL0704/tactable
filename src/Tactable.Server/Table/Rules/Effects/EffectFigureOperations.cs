@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Stories;
 
@@ -16,6 +17,8 @@ internal sealed partial class EffectExecution
         if (Target(legal: item => item.Figure is not null || item.Kind == "damageable") is not { } target)
             return;
         var amount = Number("amount");
+        var resolveHooks = Arg("resolveDamageHooks").ValueKind == JsonValueKind.True;
+        var start = resolveHooks ? rules.AppendedHookIndex : 0;
         if (target.Figure is { } figure)
         {
             var suffered = FigureDamage.SufferedDamage(Board, figure, rules.Room.Package, amount);
@@ -25,6 +28,8 @@ internal sealed partial class EffectExecution
         else
             new BoardActions(rules.Room, Board, Seat, default).ApplyEffectTokenDamage(target.Id, amount);
         state.Changed = true;
+        if (resolveHooks)
+            WaitForAppendedHooks(start, EffectRuntime.DamageContinuationId);
     }
 
     private void RestoreHeroFace()
