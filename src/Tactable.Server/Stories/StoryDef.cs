@@ -339,6 +339,8 @@ public sealed record StoryAction(string Type)
     public bool RestoreDoors { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Offset { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OffsetRegionId { get; init; }
     public string? GroupRef { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceGroupRef { get; init; }
