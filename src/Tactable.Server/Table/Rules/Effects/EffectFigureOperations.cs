@@ -109,15 +109,17 @@ internal sealed partial class EffectExecution
     private void Recover()
     {
         var resource = ArgText("resource");
+        var requiresEndurance = resource is "strain" or "strainThenDamage";
         var target = Target(legal: item => item.Figure is { } figure &&
-            (resource != "strain" || FigureDamage.Endurance(rules.Room, Board, figure) is not null));
+            (!requiresEndurance || FigureDamage.Endurance(rules.Room, Board, figure) is not null));
         if (target?.Figure is not { } figure)
             return;
         var amount = Number("amount");
-        if (resource is "strain" or "both" && FigureDamage.Endurance(rules.Room, Board, figure) is not null)
+        if (resource is "strain" or "strainThenDamage" or "both" && FigureDamage.Endurance(rules.Room, Board, figure) is not null)
         {
-            // 疲劳恢复入口会把剩余额度转成伤害恢复，这里让 resource 决定恢复哪一项。
-            FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Recover, Math.Min(figure.Strain, amount));
+            // 疲劳恢复入口会把剩余额度转成伤害恢复，仅 strainThenDamage 传入完整额度。
+            var strainAmount = resource == "strainThenDamage" ? amount : Math.Min(figure.Strain, amount);
+            FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Recover, strainAmount);
         }
         if (resource is "damage" or "both")
             FigureDamage.RecoverDamage(rules, figure.Id, amount);

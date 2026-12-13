@@ -46,7 +46,7 @@ internal sealed partial class EffectValidation
                     args.Value("amount", 0);
                     args.Target("target", scope.Target);
                     if (operation.Type == "recover")
-                        args.Check("resource", value => String(value) is "damage" or "strain" or "both");
+                        args.Check("resource", value => String(value) is "damage" or "strain" or "strainThenDamage" or "both");
                     if (operation.Type == "damage")
                         args.String("damageType", optional: true);
                     break;

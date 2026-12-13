@@ -486,6 +486,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(key == "source.activationsUsed"
                 ? sourceGroup.ActivationsUsed
                 : Math.Max(0, sourceGroup.ActivationTokens - sourceGroup.ActivationsUsed));
+        if (key == "iteration.target.endurance" && FindTarget(DefaultTarget)?.Figure is { } iterationFigure
+            && FigureDamage.Endurance(rules.Room, Board, iterationFigure) is { } endurance)
+            return JsonSerializer.SerializeToElement(endurance);
         if (key is "iteration.target.activationTokens" or "iteration.target.activationsUsed"
             or "iteration.target.availableActivationTokens"
             && EffectRuntime.ActivationGroup(Board, Step.DefaultTarget) is { } iterationGroup)

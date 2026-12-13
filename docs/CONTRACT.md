@@ -303,7 +303,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `destroyToken` | `target` 选一个对效果所属座位可见的地图标记物。移除标记物并清理其互动记录。剧本按 `destroyed` 记录，供标记物移除事件使用。 |
 | `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。每张抵消 1 点疲劳，剩余疲劳转为伤害。待选只显示可弃张数，确认后公开弃置。没有可弃牌时直接结算。 |
 | `cleave` | `amount` ≥ 0、`target` |
-| `recover` | `resource`（`damage`、`strain` 或 `both`）、`amount` ≥ 0、`target` |
+| `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未退出、身上没有伤害的负伤英雄。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，让英雄在翻面后承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项。只有一项时直接弃置，没有状态时跳过 |
@@ -425,6 +425,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `incapacitate` 同时写入 `flags.incapacitated`，清除已有状态，默认给下一次激活 1 个基础行动。用在 `replaceDefeat` 内可让棋子保留位置和控制方。失去行动能力的棋子不挡视线，其他棋子可按普通费用穿过其占格，落点仍受占用限制。它不能成为攻击目标，规则伤害、疲劳和新状态对其跳过。普通效果目标默认跳过该棋子，剧本可用 `includeIncapacitated: true` 把它纳入效果候选。
 - 遍历在子操作执行前取得符合条件的目标快照，按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。
 - 遍历中的 `choose` 遇到当前待选座位可见且在地图上的棋子，会在提示开头加棋子名称和起始格。
+- `iteration.target.endurance` 读取当前遍历英雄当前牌面的耐力。遍历目标须为有耐力的战役英雄。
 - 范围检定用 `forEachTarget` 包住 `test`。服务器按实例编号顺序保存目标，每枚棋子单独掷自己的骰池。检定分支里的待选结束后继续处理下一枚。范围效果共用骰伤时，先在遍历外用 `roll` 保存结果，再让每个目标的 `damage.amount` 引用同一个 `{"ref":"<storeAs>.damage"}`。
 - 回牌使用该牌记录的原区。 `original` 恢复原位置，`top` 或 `bottom` 只对有顺序的原牌堆有效。部署使用剧本部署组，缺省区域沿用该组的剧本配置。返回组将该组在场棋子移回预备部署池并保留组引用。引用和区域可用性由任务上下文检查。
 - 增加额外激活标记时给目标放一个可消耗标记。转交从 `from` 移一个额外标记给 `target`。目标及转出方须是可激活对象，转出方必须持有额外标记，转交本身不刷新标记。放置标记时只记账。
