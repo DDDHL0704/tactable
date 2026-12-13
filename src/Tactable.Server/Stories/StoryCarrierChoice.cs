@@ -49,14 +49,16 @@ internal sealed partial class StoryEngine
         ResumeActionFrames(pending.Signals.Timing);
     }
 
-    private StoryLog AdjustFigure(StoryAction action, FigureView figure)
+    private StoryLog AdjustFigure(StoryAction action, FigureView figure, string? audience = null)
     {
-        FigureDamage.AdjustFromStory(batch!, figure, action.Damage ?? 0, action.Strain ?? 0,
-            action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], null);
+        var damage = action.DamageDice is { } dice ? RollFigureDamage(dice, figure, audience) : action.Damage ?? 0;
+        FigureDamage.AdjustFromStory(batch!, figure, damage, action.Strain ?? 0,
+            action.ConditionsAdd ?? [], action.ConditionsRemove ?? [], audience);
         if (action.MovementPoints.ValueKind != JsonValueKind.Undefined
             && board.Figures.Find(item => item.Id == figure.Id) is { } updated)
             AddMovementPoints(updated, action.MovementPoints);
-        return new(action.Type, $"调整 {figure.Label} 的伤害、体力、状态或移动点");
+        var visibility = StoryVisibility.CanSeeFigure(board, figure.Id, "p2") ? audience : "p1";
+        return new(action.Type, $"调整 {figure.Label} 的伤害、体力、状态或移动点", visibility);
     }
 
     private StoryLog? StartCarrierChoice(StoryAction action, string? timing)

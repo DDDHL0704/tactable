@@ -402,6 +402,8 @@ public sealed record StoryAction(string Type)
     public StoryCardCount? CardCount { get; init; }
     public int? Index { get; init; }
     public int? Damage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? DamageDice { get; init; }
     public int? Strain { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement MovementPoints { get; init; }

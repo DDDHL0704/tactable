@@ -1121,6 +1121,10 @@ type StoryResultDef = {
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
 | `mission.end` | `resultId`。按指定结果结束任务。 |
 
+`figure.adjust` 可用 `byActor: true` 调整本批次发起互动的在场棋子，包括执行互动开门的棋子。剧情待选解决后仍使用同一个发起者。此写法省略 `groupRef`、`index`、`chooseSeat` 和 `selector`。找不到在场发起者时跳过动作，只给指挥官方记原因。
+
+`byActor: true` 可用 `damageDice: [骰子 ID, ...]` 代替固定 `damage`。最多掷 100 枚已登记的骰，只合计骰面伤害。掷骰和调整共用本批次，投影使用现有 `Roll.kind: "dice"`，受事件可见范围限制。即使掷出零伤害，动作里的其他调整仍会执行。
+
 `figure.test` 可用于开局动作或事件，例如状态阶段。用 `selector` 指定一枚在场棋子，例如 `{groupRef: "guard", index: 1}`。在进入区域事件中可用 `selector: {seat: "p2", match: "entered"}, regionId: "depot"` 对本批次进入该区域的棋子检定。用 `refs` 时按地上的标记定位。沿移动路径经过目标格也计为进入。匹配零枚、多枚或当前单位面缺少属性骰池时，记一条仅指挥官方可见的原因，接着处理后续动作。
 
 每个涌动计一次成功。检定会使用专注等检定骰修正，不扣行动，也不保留成功数。骰面与结果沿用 `Roll.test`，`ruleId` 为事件编号，开局动作为 `"figure.test"`。结果只在棋子所属座位和事件受众的可见范围内返回，指挥官方可查阅。分支沿用 `event.run` 的重复次数和手动确认语义。仅由分支调用的自动事件可填 `when: {type: "manual"}`，省略 `mode`。状态阶段每轮都要跑的事件和分支填 `repeat: "perRound"`。

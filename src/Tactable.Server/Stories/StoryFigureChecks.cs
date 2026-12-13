@@ -6,6 +6,17 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
+    private int RollFigureDamage(string[] pool, FigureView target, string? audience)
+    {
+        var definitions = room.Package.Dice.ToDictionary(die => die.Id);
+        var dice = pool.Select(id => new RollDie(id, "free", RandomNumberGenerator.GetInt32(definitions[id].Faces.Length)))
+            .ToArray();
+        var damage = dice.Sum(die => definitions[die.DieId].Faces[die.Face].Damage);
+        board.RecordRoll(new(RoomState.NewId(), seq, target.Owner, "dice", "剧本伤害掷骰", null, target.Id,
+            null, dice, new(0, 0, 0, 0, 0, 0, 0, []), null, true) { TargetAudience = audience }, batch);
+        return damage;
+    }
+
     private StoryLog TestFigure(StoryAction action, string? timing, StoryEventDef? item)
     {
         var selector = action.Selector!;

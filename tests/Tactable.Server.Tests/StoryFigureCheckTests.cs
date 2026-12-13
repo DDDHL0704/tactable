@@ -6,6 +6,65 @@ namespace Tactable.Server.Tests;
 public sealed class StoryFigureCheckTests
 {
     [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task DoorChoiceRollsDamageAndAddsConditionToTheOpeningFigure(int damage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"alarm","name":"仓库警报","when":{"type":"door","doorId":"north","state":"opened"},
+              "choice":{"seat":"p1","options":["trap"],"optional":true}},
+             {"id":"trap","name":"机关","mode":"manual","when":{"type":"manual"},"maxUses":1,
+              "hint":{"text":"触发机关"},"actions":[{"type":"figure.adjust","byActor":true,
+              "damageDice":["trap-die"],"conditionsAdd":["stalled"]}]}]
+            """);
+        package["dice"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "trap-die", ["name"] = "机关骰", ["color"] = "#a11515", ["pool"] = "attack",
+            ["faces"] = new JsonArray(Enumerable.Range(0, 6)
+                .Select(_ => new JsonObject { ["damage"] = damage, ["surge"] = 1 }).ToArray())
+        });
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 5, y = 4, reason = "布置运输队" }, token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队开始任务" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var opened = await hero.Apply(new { type = "interact", figureId = actor.Id,
+            target = new { kind = "door", id = "north" } }, token);
+        var waiting = await guard.View(view => view.Seq == opened.Seq, token);
+        Assert.Empty(waiting.Rolls);
+        var result = await guard.Apply(new { type = "choice.resolve", waiting.Seq,
+            choiceId = waiting.Action.Choice!.Id, optionId = "trap", requestId = "open-trap" }, token);
+
+        var roll = Assert.Single(result.Rolls);
+        Assert.Equal("dice", roll.Kind);
+        Assert.Equal(actor.Id, roll.TargetFigureId);
+        Assert.Equal("trap-die", Assert.Single(roll.Dice).DieId);
+        var affected = Assert.Single(result.Figures, figure => figure.Conditions.Contains("stalled"));
+        Assert.Equal(actor.Id, affected.Id);
+        Assert.Equal(damage, affected.Damage);
+        Assert.All(result.Figures.Where(figure => figure.Id != actor.Id), figure => Assert.Equal(0, figure.Damage));
+
+        var restored = await hero.Apply(new { type = "undo" }, token);
+        Assert.Empty(restored.Rolls);
+        Assert.False(Assert.Single(restored.Map.Edges, edge => edge.Id == "v:6,4").Open);
+        Assert.DoesNotContain(restored.Figures, figure => figure.Conditions.Contains("stalled"));
+    }
+
+    [Theory]
     [InlineData(1, true, null)]
     [InlineData(2, false, null)]
     [InlineData(1, true, 1)]
