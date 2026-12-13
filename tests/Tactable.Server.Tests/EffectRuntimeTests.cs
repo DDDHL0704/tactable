@@ -30,6 +30,22 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public void NestedAttackResultStoresTheSelectedWeaponInstance()
+    {
+        var effect = Effect("nested-attack", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"extraAttack","attacker":{"kind":"self"}}""");
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", null);
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "activation", null), new("p1"));
+
+        EffectRuntime.StoreNestedAttackResult(state, "first", new()
+        {
+            ["weaponCardId"] = JsonSerializer.SerializeToElement("weapon-instance")
+        });
+
+        Assert.Equal("weapon-instance", state.Values["first.weaponCardId"].GetString());
+    }
+
+    [Fact]
     public async Task TargetSpecCanKeepHealthyFiguresTiedForMinimumDamage()
     {
         await using var app = new TactableApp();
@@ -6015,6 +6031,54 @@ public sealed class EffectRuntimeTests
 
         Assert.Contains("target", options.Single(item => item.CardId == "scoped-instance").TargetIds);
         Assert.DoesNotContain("target", options.Single(item => item.CardId == "plain-instance").TargetIds);
+    }
+
+    [Fact]
+    public async Task AttackOptionsCanExcludeASelectedWeaponInstance()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var attackDie = package.Dice.First(die => die.Pool == "attack").Id;
+        var firstWeapon = package.Cards[0] with
+        {
+            Id = "practice-first-weapon",
+            ItemCategory = "weapon",
+            Weapon = new CardWeaponDef(new AttackDef("ranged", [attackDie]))
+        };
+        var secondWeapon = package.Cards[1] with
+        {
+            Id = "practice-second-weapon",
+            ItemCategory = "weapon",
+            Weapon = new CardWeaponDef(new AttackDef("ranged", [attackDie]))
+        };
+        var map = new MapDef("practice-hall", "练习走廊", 5, 1, ["....."], [], null);
+        package = package with
+        {
+            Cards = [firstWeapon, secondWeapon, .. package.Cards.Skip(2)],
+            Maps = [map, .. package.Maps],
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 4 } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var attacker = NoticeFigure("attacker", "hero-group", "p2", Enemy, 0, 0);
+        var target = NoticeFigure("target", "target-group", "p1", Unit, 4, 0);
+        room.Board.Figures.AddRange([attacker, target]);
+        room.Board.Groups.AddRange([
+            new("hero-group", "p2", Enemy, "演习英雄组", false, [attacker.Id]) { HeroId = "practice-hero" },
+            new(target.GroupId, target.Owner, Unit, "目标组", false, [target.Id])
+        ]);
+        room.Board.Zones.Add(new("p2-hero-practice-hero", "p2", "play", "英雄牌区", "all", [
+            new CardView("first-instance", firstWeapon.Id, true, false) { OwnedCardId = "first-owned" },
+            new CardView("second-instance", secondWeapon.Id, true, false) { OwnedCardId = "second-owned" }
+        ]));
+
+        var actions = new BoardActions(room, room.Board, "p2", default);
+        var options = actions.AttackOptions(attacker, weaponSelector: "ranged", excludedWeaponCardId: "first-instance");
+
+        Assert.Equal(["second-instance"], options.Weapons!.Select(item => item.CardId));
+        Assert.Contains(target.Id, options.Targets);
     }
 
     private static FigureView NoticeFigure(string id, string groupId, string seat, string unit, int x, int y) =>
