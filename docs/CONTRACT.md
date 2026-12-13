@@ -396,7 +396,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`。在 `mission.start` 由 p1 私下选固定数量的自选部署组。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
-| `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
+| `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
 | `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）。同伴部署在主人所在格，部署组记录主人棋子编号。主人单位效果可通过 `source.companion` 引用在场同伴 |
@@ -522,7 +522,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `round.end` | 无 | 战役任一方进入状态阶段，保留当前轮号。遭遇战复位双方组和卡牌，回合加一，交换先手 |
 | `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段和剧本部署窗口内由 p1 使用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
 | `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署。同一批次发出 `deploy.windowClosed` |
-| `status.reinforce` | `groupId, cell?, regionId?` | 战役状态阶段仅 p1 可用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
+| `status.reinforce` | `groupId, cell?, regionId?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
@@ -719,7 +719,7 @@ type Roll = {
 
 开始激活项的 `targetLabels` 按组编号给出按钮名称。部署组和棋子的 `displayLabel` 在名称需要带组号时给出，否则用 `label`。同一方的公开同名组按桌面组顺序编号，已激活的组也在编号顺序里。未公开组在指挥官方视图排在公开组之后。激活、插入行动及棋子待选提示沿用同一编号。休息项只给战役英雄。可解除状态时，`figure.conditionDiscard` 项的 `targetIds` 列出当前棋子的状态编号。选定状态后用当前 `figureId` 和该 `conditionId` 提交。
 
-剧本部署窗口打开时，双方和旁观者都从 `action.deploymentWindowSeat` 读取部署方，目前为 `p1`。窗口关闭时该字段为 `null`，旧视图可以省略。激活途中开窗也会给出该字段，等待方可用它显示「等对方部署」。部署方从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。窗口内暂停普通行动和主动效果。部署费用提出待选时，先按 `action.choice` 处理，部署方字段仍然保留。
+剧本部署窗口打开时，双方和旁观者都从 `action.deploymentWindowSeat` 读取部署方，目前为 `p1`。窗口关闭时该字段为 `null`，旧视图可以省略。激活途中开窗也会给出该字段，等待方可用它显示「等对方部署」。部署方从 `action.available` 读取 `status.deploy` 的候选组和 `status.deployDone`。允许增援的窗口还会给出 `status.reinforce` 及其候选组。窗口内暂停普通行动和主动效果。部署费用提出待选时，先按 `action.choice` 处理，部署方字段仍然保留。
 
 `actionIndex` 和 `actionsLeft` 分别是当前棋子本次激活已用和剩余的行动数。`baseActions` 是开始激活时适用的基础行动数，包含失去行动能力或任务限制，不含激活中追加的行动。`movementPoints` 是当前棋子可花的移动点。`strainMoveUses` 是当前棋子本次激活已支付疲劳换点的次数。无激活或正在选择下一枚棋子时均为 0。旧存档的移动点和换点次数默认 0。
 
@@ -1078,7 +1078,7 @@ type StoryResultDef = {
 |---|---|
 | `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.addOpen` | `groupRef` 指向 `script.setup.groups` 中 `seat: "p1", reserve: true` 的组。公开加入备战区，走常规部署流程和费用。已公开的同组再次执行会跳过。可用 `rosterExclusions` 阻止玩家自行加入同定义，剧本动作仍可建立该组。 |
-| `deploy.openWindow` | `regionId?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
+| `deploy.openWindow` | `regionId?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?, allowReinforcement?, exhaustGroups?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
 | `status.setRules` | `increaseThreat?, optionalDeployment?`。至少填一个布尔值，省略的字段保留当前设置。两项初始为 true。设置随房间保存，并随触发批次撤销。 |
 | `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
@@ -1132,7 +1132,7 @@ type StoryResultDef = {
 
 剧本 `deploy` 和 `deploy.reserved` 也可用 `origin: {kind: "deploymentRegions", regionIds: [...]}` 和 `nearest: true`。服务器从当前地图上指定座位的这些部署区各取第一个格作起点，允许部署区暂未启用。多个起点时沿用 `story.placeCell`，选项 ID 为 `"x,y"`，省略 `placement` 字段。选好起点后，同一动作的所有棋子围绕它逐枚找最近合法落点。最近格并列时由同一座位选择。空的预留批次直接跳过，后续剧情照常执行。
 
-窗口的 `regionId` 默认指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。填写 `allowInactiveRegion: true` 时必须指定 `regionId`，可临时使用尚未启用的 p1 部署区。窗口开启期间指挥官方的 `story.deployRegions` 包含该区。地图的 `activeRegions` 保持原状，关闭窗口后按原状态显示和部署。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署扣一个名额。达到上限后仍由 p1 确认关闭。窗口内只开放部署。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。
+窗口的 `regionId` 默认指向当前地图已启用的 p1 部署区，优先于 `script.statusPlacementAnywhere`。填写 `allowInactiveRegion: true` 时必须指定 `regionId`，可临时使用尚未启用的 p1 部署区。窗口开启期间指挥官方的 `story.deployRegions` 包含该区。地图的 `activeRegions` 保持原状，关闭窗口后按原状态显示和部署。服务器从该区自动寻找落点，手选时可从每枚棋子最近的合法格中挑选。 `unitDefIds` 指定允许部署的单位，`excludeUnitDefIds` 从候选中排除指定单位。两者均填单位定义 ID。 `maxGroups` 为正整数，每次成功部署或增援扣一个名额。达到上限后仍由 p1 确认关闭。默认只开放部署。设置 `allowReinforcement: true` 后，可以按同一区域和单位限制花费威胁补回缺员。设置 `exhaustGroups: true` 后，每次成功部署或增援都会用完该组本轮的激活次数。两项默认 false，随窗口保存和撤销。窗口已打开时再次执行 `deploy.openWindow` 会保留当前窗口和剩余名额。
 
 依赖部署完成的剧情可监听 `deploy.windowClosed`。关闭窗口产生的剧情动作和待选与关闭共用同一批次，在首轮开始或轮末换轮前完成。
 

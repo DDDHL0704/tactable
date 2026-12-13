@@ -45,6 +45,7 @@ internal static class ActionEngine
     {
         if (rules.Board.Story?.DeploymentWindowOpen == true
             && !(rules.Seat == "p1" && (operation is "status.deploy" or "status.deployDone" or "plan.apply"
+                || operation == "status.reinforce" && rules.Board.Story.DeploymentWindow?.AllowReinforcement == true
                 || operation == "group.create" && input.OptionalText("owner") == "p1")))
             throw new OperationError("请等待指挥官方完成剧本部署");
 

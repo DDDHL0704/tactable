@@ -24,10 +24,16 @@ internal static class ActionProjection
             {
                 if (seat == deploymentWindowSeat)
                 {
-                    var groups = StatusDeployment.View(room).DeployableGroupIds;
+                    var deployment = StatusDeployment.View(room);
+                    var groups = deployment.DeployableGroupIds;
                     var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
-                    available = [Option("status.deploy", "花费威胁部署", deployReason, groups),
-                        Option("status.deployDone", "完成剧本部署", null)];
+                    var deploy = Option("status.deploy", "花费威胁部署", deployReason, groups);
+                    var done = Option("status.deployDone", "完成剧本部署", null);
+                    var reinforcements = deployment.ReinforceableGroupIds;
+                    available = board.Story?.DeploymentWindow?.AllowReinforcement == true
+                        ? [deploy, Option("status.reinforce", "花费威胁增援",
+                            reinforcements.Length == 0 ? "没有可增援的组" : null, reinforcements), done]
+                        : [deploy, done];
                 }
             }
             else if (phase == BoardState.StatusPhase)
