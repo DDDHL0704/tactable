@@ -550,7 +550,8 @@ internal sealed partial class StoryEngine
     {
         if (action.ByActor)
         {
-            var actor = board.Figures.Find(figure => figure.Id == interactingFigureId && IsDeployed(figure));
+            var actorId = tokenCheck?.FigureId ?? interactingFigureId;
+            var actor = board.Figures.Find(figure => figure.Id == actorId && IsDeployed(figure));
             return actor is null
                 ? new(action.Type, "当前没有发起互动的在场棋子", "p1")
                 : AdjustFigure(action, actor, audience);

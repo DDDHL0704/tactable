@@ -1140,7 +1140,7 @@ type StoryResultDef = {
 | `event.run`、`event.skip` | `eventId`。立即跟进或跳过一次性事件。被调用的手动事件进入等待。 |
 | `mission.end` | `resultId`。按指定结果结束任务。 |
 
-`figure.adjust` 可用 `byActor: true` 调整本批次发起互动的在场棋子，包括执行互动开门的棋子。剧情待选解决后仍使用同一个发起者。此写法省略 `groupRef`、`index`、`chooseSeat` 和 `selector`。找不到在场发起者时跳过动作，只给指挥官方记原因。
+`figure.adjust` 可用 `byActor: true` 调整本批次发起互动的在场棋子，包括执行互动开门的棋子。标记物互动检定通过或失败时使用实际检定者。剧情待选解决后仍使用同一个发起者。此写法省略 `groupRef`、`index`、`chooseSeat` 和 `selector`。找不到在场发起者时跳过动作，只给指挥官方记原因。
 
 `byActor: true` 可用 `damageDice: [骰子 ID, ...]` 代替固定 `damage`。最多掷 100 枚已登记的骰，只合计骰面伤害。掷骰和调整共用本批次，投影使用现有 `Roll.kind: "dice"`，受事件可见范围限制。即使掷出零伤害，动作里的其他调整仍会执行。
 
