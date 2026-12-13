@@ -105,8 +105,8 @@ internal static class FigureDamage
         }
 
         var conditions = Conditions(board, figure);
-        if (!figure.IsIncapacitated && !board.FigureConditions.ImmuneFigureIds.Contains(figure.Id))
-            foreach (var id in added)
+        if (!figure.IsIncapacitated)
+            foreach (var id in added.Where(id => !ConditionBlocked(room, board, figure, id)))
                 conditions = ConditionEngine.Add(conditions, new(id, RoomState.NewId()));
         figure = SetConditions(board, figure, conditions.Where(condition => !removed.Contains(condition.Id)).ToArray());
         if (figure.Damage > before.Damage || damage > 0 && AllowsOrdinaryDamage(board, figure)
@@ -174,11 +174,16 @@ internal static class FigureDamage
         var figure = RequireFigure(context.Board, figureId);
         if (!context.Room.Package.Conditions.Any(condition => condition.Id == conditionId))
             throw new OperationError("找不到状态");
-        if (figure.IsIncapacitated || context.Board.FigureConditions.ImmuneFigureIds.Contains(figureId))
+        if (figure.IsIncapacitated || ConditionBlocked(context.Room, context.Board, figure, conditionId))
             return figure;
         return SetConditions(context.Board, figure,
             ConditionEngine.Add(Conditions(context.Board, figure), new(conditionId, RoomState.NewId())));
     }
+
+    internal static bool ConditionBlocked(RoomState room, BoardState board, FigureView figure, string conditionId) =>
+        board.FigureConditions.ImmuneFigureIds.Contains(figure.Id)
+        || room.Package.Conditions.FirstOrDefault(condition => condition.Id == conditionId)?.Category is { } category
+            && EffectRuntime.ConditionBlocked(room, board, figure, conditionId, category);
 
     internal static FigureView RemoveCondition(RuleBatchContext context, string figureId, string conditionId)
     {

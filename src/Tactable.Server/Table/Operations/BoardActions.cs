@@ -208,7 +208,8 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             }
         }
 
-        var adjusted = ApplyFigureAdjustment(board, figure, input.OptionalInt("damage") ?? 0, input.OptionalInt("strain") ?? 0, added, removed, flags);
+        var adjusted = ApplyFigureAdjustment(room, board, figure, input.OptionalInt("damage") ?? 0,
+            input.OptionalInt("strain") ?? 0, added, removed, flags);
         board.Figures[index] = adjusted;
         FigureConditionHooks.NotifyConditionChanges(rules, adjusted, figure.Conditions, adjusted.Conditions);
         if (board.Story?.HeroGroups.Contains(figure.GroupId) == true)
@@ -263,13 +264,13 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         return string.Join("，", changes);
     }
 
-    internal static FigureView ApplyFigureAdjustment(BoardState board, FigureView figure, int damage, int strain, string[] added,
+    private static FigureView ApplyFigureAdjustment(RoomState room, BoardState board, FigureView figure, int damage, int strain, string[] added,
         string[] removed, Dictionary<string, bool> flags) => figure with
     {
         Damage = Math.Max(0, checked(figure.Damage + damage)),
         Strain = Math.Max(0, checked(figure.Strain + strain)),
-        Conditions = figure.Conditions.Union(board.FigureConditions.ImmuneFigureIds.Contains(figure.Id)
-            ? [] : added).Except(removed).ToArray(),
+        Conditions = figure.Conditions.Union(added.Where(id =>
+            !FigureDamage.ConditionBlocked(room, board, figure, id))).Except(removed).ToArray(),
         Flags = flags
     };
 

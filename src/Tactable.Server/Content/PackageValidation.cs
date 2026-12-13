@@ -49,6 +49,9 @@ internal static partial class PackageValidation
         Require(package.Settings?.Geometry?.Diagonal is null or "oneRoute" or "bothRoutes", "斜走设置无效");
         var dice = Ids(package.Dice, die => die.Id);
         var conditions = Ids(package.Conditions, condition => condition.Id);
+        foreach (var condition in package.Conditions)
+            Require(condition.Category is null || !string.IsNullOrWhiteSpace(condition.Category),
+                $"状态 {condition.Id} 的类别编号无效");
         var attackDice = package.Dice.Where(die => die.Pool == "attack").Select(die => die.Id).ToHashSet();
         var units = Ids(package.Units, unit => unit.Id);
         Ids(package.Cards, card => card.Id);
