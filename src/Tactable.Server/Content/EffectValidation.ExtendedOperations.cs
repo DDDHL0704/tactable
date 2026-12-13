@@ -191,6 +191,22 @@ internal sealed partial class EffectValidation
                 Require(readyGroupTarget is { ObjectKind: "deploymentGroup", DeploymentState: "used" },
                     $"{args.Label}的 target 必须选择 deploymentGroup 的 used 候选");
                 break;
+            case "insertGroupActivation":
+                Require(OnlyAt(scope.Timing, RuleTiming.ActivationGroupEnd),
+                    $"{args.Label}只能用于 activation.groupEnd");
+                args.Target("target", scope.Target);
+                var activationTarget = args.Has("target")
+                    ? ReadObject<TargetSpec>(args["target"], $"{args.Label}的 target") : scope.Target;
+                Require(activationTarget is { ObjectKind: "deploymentGroup", DeploymentState: null or "ready" },
+                    $"{args.Label}的 target 必须选择 deploymentGroup 的 ready 候选");
+                args.Value("maxCost", 0, optional: true);
+                args.Check("unitIds", value => ArrayOf(value, item => String(item) is { } id && units.Any(unit => unit.Id == id)),
+                    optional: true);
+                args.Check("tagsAny", value => ArrayOf(value, item => Text(String(item))), optional: true);
+                args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                args.String("oncePerRoundKey", optional: true);
+                args.String("suppressGroupKey", optional: true);
+                break;
             case "extraActivation":
                 args.Check("action", value => String(value) is "grant" or "transfer");
                 args.Target("target", scope.Target);

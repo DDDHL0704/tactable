@@ -303,9 +303,15 @@ internal static class ActionEngine
             if (board.ActionState.EndingSeat is not { } endedSeat)
                 return;
 
+            var queued = board.ActionState.QueuedGroupActivation;
             board.ActionState = new();
             if (board.Story?.ResultId is not null)
                 return;
+            if (queued is not null && StartQueuedGroup(rules, endedSeat, queued) is { } startedGroup)
+            {
+                previous = startedGroup;
+                continue;
+            }
             board.NextActivationSeat = endedSeat == "p1" ? "p2" : "p1";
             var next = board.NextActivationSeat = BoardActions.ActivationTurn(board);
             if (next is not null)
@@ -316,6 +322,36 @@ internal static class ActionEngine
 
             rules.Log("round.status", StartStatus(rules));
         }
+    }
+
+    internal static bool CanInsertGroup(BoardState board, GroupView group, string seat) =>
+        group.Owner == seat && !group.Activated && board.Story?.ResultId is null
+        && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
+        && !BoardActions.UsesAnotherGroupsActivation(board, group.Id)
+        && StoryVisibility.CanSeeGroup(board, group.Id, null)
+        && BoardActions.DeployedActivationFigures(board, group.Id).Any();
+
+    private static ActivationView? StartQueuedGroup(RuleBatchContext rules, string seat, QueuedGroupActivation queued)
+    {
+        var board = rules.Board;
+        if (board.Groups.Find(group => group.Id == queued.GroupId) is not { } group || !CanInsertGroup(board, group, seat))
+            return null;
+
+        // 整组结束钩子都跑完才交接。后续棋子和行动沿用普通激活入口。
+        var figures = BoardActions.DeployedActivationFigures(board, group.Id).ToArray();
+        var figure = figures[0];
+        var active = StartFigure(board, new(group.Id, seat, null, 0, [])
+        {
+            ActingGroupId = figure.GroupId == group.Id ? null : figure.GroupId
+        }, figure);
+        var period = EffectRuntime.Period(board, "round")!;
+        if (queued.OncePerRoundKey is { } sharedKey)
+            board.Effects.Marks.Add(new("insertGroupActivation:" + seat, sharedKey, "round", period));
+        if (queued.SuppressGroupKey is { } groupKey)
+            board.Effects.Marks.Add(new("insertGroupActivation", groupKey, "round", period, group.Id));
+        rules.Log("activation.start", BoardActions.StartFigureLog(board, figure, 1, figures.Length));
+        EnqueueActivation(rules, RuleTiming.ActivationStart, active);
+        return active;
     }
 
     private static bool BecameWounded(RuleBatchContext rules, FigureView figure) =>
