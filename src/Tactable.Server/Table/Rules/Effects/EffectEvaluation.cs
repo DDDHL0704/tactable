@@ -276,6 +276,7 @@ internal sealed partial class EffectExecution
         var result = pool.Where(item =>
                 item.Id != excludedId &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
+                (spec.HealthyOnly != true || item.Figure is { IsWounded: false, Defeated: false, IsIncapacitated: false }) &&
                 (spec.Seat is null || spec.Seat == item.Owner) &&
                 (groupId is null || item.Figure is { } figure && figure.GroupId == groupId && EffectRuntime.InPlay(figure)) &&
                 (spec.ObjectKind is null || spec.ObjectKind == item.Kind ||
@@ -310,6 +311,11 @@ internal sealed partial class EffectExecution
                 (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
                 (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los))
             .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
+        if (spec.LowestBy == "damage" && result.Length > 0)
+        {
+            var minimumDamage = result.Min(item => item.Figure!.Damage);
+            result = result.Where(item => item.Figure!.Damage == minimumDamage).ToArray();
+        }
         return limit && spec.Limit is { } maximum ? result.Take(maximum).ToArray() : result;
 
         int? Distance(EffectTarget target) =>
