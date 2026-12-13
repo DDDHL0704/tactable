@@ -570,7 +570,8 @@ internal sealed partial class EffectExecution
                 : target.Kind is "space" or "damageable" or "door" ? target.Point.Cell : null;
             var excludedId = ArgText("excludeRef") is { } excludeRef ? Reference(excludeRef) : null;
             new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
-                center, centerCell, Number("radius", 1), Number("amount"), Audience, excludedId);
+                center, centerCell, Number("radius", 1), Number("amount"), Audience, excludedId,
+                includeCenter: Arg("includeCenter").ValueKind == JsonValueKind.True);
             state.Changed = true;
             return;
         }
