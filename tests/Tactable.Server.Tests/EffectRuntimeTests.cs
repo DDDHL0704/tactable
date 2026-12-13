@@ -494,6 +494,32 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task NumericEffectArgumentsCanCapAContextValue()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("capped-reward", "unit", Unit, RuleTiming.ActivationStart, """
+            {
+              "type":"resource", "resourceId":"vp-p1", "target":"p1",
+              "delta":{"min":[{"ref":"threat-level"},3]}
+            }
+            """);
+        var room = TestRoom(package with { Effects = [effect] });
+        PackageValidation.Validate(room.Package);
+        room.Board.Trackers.Add(new("threat-level", "威胁等级", "p1", 5));
+        var actor = NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(actor);
+        room.Board.Activation = new(actor.GroupId, "p1", actor.Id, 2, []);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("capped-reward"));
+
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, actor.Id, new(FigureId: actor.Id));
+        rules.Drain();
+
+        Assert.Equal(3, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
+    [Fact]
     public async Task CompletedActionsAreRecordedWithTheirActivationAndTarget()
     {
         await using var app = new TactableApp();

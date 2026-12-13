@@ -493,6 +493,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 total = CheckNumber(total + NumberValue(item, depth + 1));
             return total;
         }
+        if (value.TryGetProperty("min", out var minimum))
+            return minimum.EnumerateArray().Min(item => NumberValue(item, depth + 1));
         if (value.TryGetProperty("subtract", out var subtract))
         {
             var operands = subtract.EnumerateArray().ToArray();
