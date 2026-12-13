@@ -295,7 +295,6 @@ internal sealed partial class BoardActions
             {
                 var pool = args["pool"].GetString()!;
                 var from = args["from"].GetString()!;
-                var to = args["to"].GetString()!;
                 var source = $"{pool}.{from}";
                 var available = ConvertibleIcons(roll, modifiers, conversions, pool, from);
                 var converted = Math.Min(available, args["count"].GetInt32());
@@ -303,10 +302,18 @@ internal sealed partial class BoardActions
                     continue;
 
                 conversions[source] = checked(conversions.GetValueOrDefault(source) - converted);
-                var destination = $"{pool}.{to}";
-                conversions[destination] = checked(conversions.GetValueOrDefault(destination) + converted);
-                modifiers = ModifyRollField(ModifyRollField(modifiers, from, -converted), to, converted);
-                effects = ModifyRollField(ModifyRollField(effects, from, -converted), to, converted);
+                modifiers = ModifyRollField(modifiers, from, -converted);
+                effects = ModifyRollField(effects, from, -converted);
+                var targets = args["to"].ValueKind == JsonValueKind.Array
+                    ? args["to"].EnumerateArray().Select(item => item.GetString()!).ToArray()
+                    : [args["to"].GetString()!];
+                foreach (var target in targets)
+                {
+                    var destination = $"{pool}.{target}";
+                    conversions[destination] = checked(conversions.GetValueOrDefault(destination) + converted);
+                    modifiers = ModifyRollField(modifiers, target, converted);
+                    effects = ModifyRollField(effects, target, converted);
+                }
                 continue;
             }
             if (!IsCurrentAttackRoll(args["roll"].GetString(), roll.Id))
