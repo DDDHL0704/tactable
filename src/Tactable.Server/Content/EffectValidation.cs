@@ -133,6 +133,10 @@ internal sealed partial class EffectValidation
             Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && cost.Strain > 0)
                 && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0,
                 $"{label}的 cost 需要费用类型和非负整数，或只填疲劳费用。附加行动数和疲劳费用必须大于 0");
+            if (cost.CountsAsAttack)
+                Require(cost is { Type: "action", Amount: > 0 } && effect.Mode == "activated"
+                    && effect.Timing is [RuleTiming.EffectActivate],
+                    $"{label}的 countsAsAttack 需要正数行动费用，只用于主动效果");
             Require(cost.Marker is null ||
                 cost is { Type: "marker", Amount: > 0, Marker: { } marker }
                 && MarkerId(marker.Id) && (Text(marker.Figure) && marker.Card is null

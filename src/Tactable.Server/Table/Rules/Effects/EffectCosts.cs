@@ -66,10 +66,15 @@ internal sealed partial class EffectExecution
         }
         if (actions > 0)
         {
-            Board.Activation = active! with { ActionsLeft = active.ActionsLeft - actions };
-            rules.Log("effect.cost", $"使用{EffectLabel}，花费 {actions} 个行动，剩余 {Board.Activation.ActionsLeft} 个。", Audience);
-            if (Board.Activation.ActionsLeft == 0)
-                Board.ActionState = Board.ActionState with { ActionsSpent = true };
+            if (cost.CountsAsAttack)
+                ActionEngine.CompleteEffectAttackAction(rules, active!, actions);
+            else
+            {
+                Board.Activation = active! with { ActionsLeft = active.ActionsLeft - actions };
+                if (Board.Activation.ActionsLeft == 0)
+                    Board.ActionState = Board.ActionState with { ActionsSpent = true };
+            }
+            rules.Log("effect.cost", $"使用{EffectLabel}，花费 {actions} 个行动，剩余 {Board.Activation!.ActionsLeft} 个。", Audience);
         }
         state.Selections.Clear();
         state.SkipOption = null;
@@ -96,6 +101,11 @@ internal sealed partial class EffectExecution
         if (actions <= 0)
             return true;
         if (Board.Activation is not { } active || active.Seat != Seat || ActionEngine.UnrestrictedActions(Board, active) < actions)
+            return false;
+        if (Definition.Cost?.CountsAsAttack == true &&
+            (ActionEngine.CurrentFigure(Board) is not { } figure || figure.Id != Source.FigureId
+             || ActionEngine.ActionReason(rules.Room, Board, active, figure, "attack") is not null
+             || FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is not null))
             return false;
         if (active.FigureId is not { } actor || Board.Effects.ActivationLimits.GetValueOrDefault(actor)?.AllowedEffects is not { } allowed)
             return true;
