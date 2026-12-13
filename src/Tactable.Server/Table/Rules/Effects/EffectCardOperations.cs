@@ -129,11 +129,15 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private string SourceDeckId => $"{Seat}-deck";
+
+    private ZoneState? FindDeck(string? id) =>
+        Board.Zones.Find(zone => zone.Id == id && zone.Kind == "deck" && !zone.Disabled);
+
     private void Draw()
     {
         var deckId = Reference(ArgText("deck"));
-        var deck = Board.Zones.Find(zone => zone.Id == deckId && zone.Kind == "deck" && !zone.Disabled)
-            ?? throw new OperationError("找不到效果的牌堆");
+        var deck = FindDeck(deckId) ?? throw new OperationError("找不到效果的牌堆");
         var number = Number("count", 1);
         if (number > deck.Cards.Count || deck.Cards.Take(number).Any(card => card.Disabled))
             throw new OperationError("牌堆没有足够可抽取的牌");
