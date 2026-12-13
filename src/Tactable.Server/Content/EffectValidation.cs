@@ -279,6 +279,7 @@ internal sealed partial class EffectValidation
             "any" => expression.Any is { Length: > 0 },
             "not" => expression.Not is not null,
             "hasTargets" => expression.Target is not null,
+            "canAttack" => Text(expression.Ref) && (expression.TargetRef is null || Text(expression.TargetRef)),
             "markerCount" => ValidComparison(expression.Operator, expression.Value, numeric: true)
                 && (expression.Target is { } markerTarget
                     ? markerTarget.ObjectKind == "deploymentGroup" && expression.Ref is null && expression.Card is null
@@ -313,8 +314,8 @@ internal sealed partial class EffectValidation
             && (expression.Not is null || expression.Type == "not"), $"{label}的逻辑分支与 type 不符");
         Require((expression.Scope is null || expression.Type is "actionHistory" or "firstActivation")
             && (expression.Action is null || expression.Type == "actionHistory")
-            && (expression.TargetRef is null || expression.Type == "actionHistory"),
-            $"{label}的 actionHistory 字段与 type 不符");
+            && (expression.TargetRef is null || expression.Type is "actionHistory" or "canAttack"),
+            $"{label}的 scope、action 或 targetRef 与 type 不符");
 
         if (expression.Target is { } target)
         {

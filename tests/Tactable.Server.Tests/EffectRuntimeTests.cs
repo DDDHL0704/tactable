@@ -2698,6 +2698,47 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(2, true, 1)]
+    [InlineData(4, true, 0)]
+    [InlineData(4, false, 1)]
+    public async Task AttackConditionChecksTheRequestedTargetBeforeApplyingEffects(
+        int targetX, bool requireSpecificTarget, int expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("check-counter", "unit", Enemy, RuleTiming.AttackDeclare,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("canAttack")
+            {
+                Ref = "source.figure", TargetRef = requireSpecificTarget ? "attack.attacker" : null
+            }
+        };
+        package = package with
+        {
+            Effects = [effect],
+            Units = package.Units.Select(unit => unit.Id == Enemy
+                ? unit with { Attack = new AttackDef("melee", ["strike"]) } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package);
+        room.Board.Figures.AddRange([
+            NoticeFigure("counter", "counter-group", "p2", Enemy, 1, 1),
+            NoticeFigure("attacker", "attacker-group", "p1", Unit, targetX, 1),
+            NoticeFigure("alternative", "alternative-group", "p1", Unit, 1, 2)
+        ]);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("attack"));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackDeclare, "attack", new(FigureId: "attacker", AttackId: "attack",
+            Values: EffectRuntime.Fields(("attack.attacker", "attacker"), ("attack.target", "counter"),
+                ("attack.targetKind", "figure"))));
+        rules.Drain();
+
+        Assert.Equal(expected, Assert.Single(rules.Board.Trackers).Value);
+    }
+
+    [Theory]
     [InlineData(RuleTiming.AttackDeclare)]
     [InlineData(RuleTiming.AttackRoll)]
     public async Task NestedAttackCanDefeatOriginalAttackerWithoutRefundingAction(string timing)
