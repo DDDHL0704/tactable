@@ -467,7 +467,9 @@ internal sealed partial class BoardActions
         var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
             ?? (state.Weapon is { } weapon ? weapon.Profile.Surges ?? []
                 : state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
-        SurgeDef[] surges = [.. baseSurges, .. (state.AddedSurges ?? []),
+        var companionSurges = CompanionSurgeProvider(board, attacker) is { } provider
+            ? AttackFace(provider).Surges : [];
+        SurgeDef[] surges = [.. baseSurges, .. companionSurges, .. (state.AddedSurges ?? []),
             .. extraSurges.Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!)];
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))

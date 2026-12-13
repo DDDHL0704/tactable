@@ -546,11 +546,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 && Board.Figures.Find(figure => figure.Id == damageSourceId) is { } damageSource
                 ? JsonSerializer.SerializeToElement(damageSource.Damage)
                 : default;
-        if (key == "source.companion" && Source.FigureId is { } ownerFigureId
-            && Board.Groups.Find(group => group.CompanionOfFigureId == ownerFigureId
-                && Board.Figures.Any(figure => figure.GroupId == group.Id && EffectRuntime.InPlay(figure))) is { } companion
-            && Board.Figures.Find(figure => figure.GroupId == companion.Id && EffectRuntime.InPlay(figure)) is { } companionFigure)
-            return JsonSerializer.SerializeToElement(companionFigure.Id);
+        if (key == "source.companion" && Board.Figures.Find(figure => figure.Id == Source.FigureId) is { } owner)
+        {
+            var companion = Board.Groups.Where(group => group.SharedActivationWith is null
+                    ? group.CompanionOfFigureId == owner.Id
+                    : group.Owner == owner.Owner && group.SharedActivationWith.Contains(owner.UnitDefId))
+                .SelectMany(group => group.FigureIds)
+                .FirstOrDefault(id => Board.Figures.Any(figure => figure.Id == id && EffectRuntime.InPlay(figure)));
+            if (companion is not null)
+                return JsonSerializer.SerializeToElement(companion);
+        }
         if (key == "attack.sourceDistance" && Source.FigureId is { } sourceId
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.attacker")) is { } attackerId
             && Board.Figures.Find(figure => figure.Id == sourceId) is { } source

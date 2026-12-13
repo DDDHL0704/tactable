@@ -57,7 +57,7 @@ internal sealed partial class BoardActions
             throw new OperationError("已有部署组正在激活");
         if (group.Activated)
             throw new OperationError("这个部署组已用完激活标记");
-        var figures = DeployedActivationFigures(board, group.Id).ToArray();
+        var (activation, figures) = PrepareGroupActivation(board, group);
         if (figures.Length == 0)
             throw new OperationError("这个部署组没有可激活的棋子");
         var available = AvailableActivationGroups(board).ToArray();
@@ -75,15 +75,19 @@ internal sealed partial class BoardActions
             throw new OperationError("请先让其他在场英雄完成第一次激活");
         }
         var figureId = input.OptionalText("figureId");
-        var figure = figureId is null ? figures[0] : Find(figures, figureId, item => item.Id, "组内可激活棋子");
+        var figure = figureId is not null ? Find(figures, figureId, item => item.Id, "本次可激活棋子")
+            : activation.CompanionFigureIds is null ? figures[0] : null;
         // 先手例外只用于这一轮的第一次常规激活。
         if (board.Story is { PriorityActivation: { } priority } story && priority.Round <= board.Round)
             story.PriorityActivation = null;
         board.NextActivationSeat = seat;
-        ActionEngine.StartFigure(board, new(group.Id, seat, null, 0, [])
+        if (figure is null)
         {
-            ActingGroupId = figure.GroupId == group.Id ? null : figure.GroupId
-        }, figure);
+            board.Activation = activation;
+            board.ActionState = new();
+            return $"{GroupDisplay.Group(board, group)} 开始激活，选择先行动的棋子";
+        }
+        ActionEngine.StartFigure(board, activation, figure);
         return StartFigureLog(board, figure, 1, figures.Length);
     }
 
@@ -98,8 +102,40 @@ internal sealed partial class BoardActions
         return ActivationFigures(board, ActingGroupId(board, groupId));
     }
 
+    internal static (ActivationView Activation, FigureView[] Figures) PrepareGroupActivation(BoardState board, GroupView group)
+    {
+        var actingGroupId = ActingGroupId(board, group.Id);
+        var figures = ActivationFigures(board, actingGroupId).ToArray();
+        var actingGroup = board.Groups.Find(item => item.Id == actingGroupId);
+        var companions = figures.Length == 0 || actingGroup is null ? [] : board.Groups
+            .Where(companion => SharesActivation(companion, actingGroup))
+            .SelectMany(companion => ActivationFigures(board, companion.Id)).ToArray();
+        return (new(group.Id, group.Owner, null, 0, [])
+        {
+            ActingGroupId = actingGroupId == group.Id ? null : actingGroupId,
+            // 只登记组开始时在场的同伴。中途部署的同伴等下一组开始。
+            CompanionFigureIds = companions.Length == 0 ? null : companions.Select(figure => figure.Id).ToArray()
+        }, [.. figures, .. companions]);
+    }
+
     internal static IEnumerable<FigureView> ActiveGroupFigures(BoardState board, ActivationView active) =>
-        ActivationFigures(board, active.ActingGroupId ?? active.GroupId);
+        board.Figures.Where(figure => CanAct(figure) && (figure.GroupId == (active.ActingGroupId ?? active.GroupId)
+            || active.CompanionFigureIds?.Contains(figure.Id) == true));
+
+    private static bool SharesActivation(GroupView companion, GroupView group) =>
+        companion.Id != group.Id && companion.Owner == group.Owner
+        && companion.SharedActivationWith?.Contains(group.UnitDefId) == true;
+
+    internal static FigureView? CompanionSurgeProvider(BoardState board, FigureView attacker)
+    {
+        if (board.Activation is not { } active
+            || board.Groups.Find(group => group.Id == (active.ActingGroupId ?? active.GroupId)) is not { } group
+            || board.Groups.Find(group => group.Id == attacker.GroupId) is not { } companion
+            || !SharesActivation(companion, group))
+            return null;
+        return board.Figures.Find(figure => figure.GroupId == group.Id && figure.Id == active.FigureId)
+            ?? board.Figures.Find(figure => figure.GroupId == group.Id);
+    }
 
     private static IEnumerable<FigureView> ActivationFigures(BoardState board, string groupId) =>
         board.Figures.Where(figure => figure.GroupId == groupId && CanAct(figure));
@@ -111,7 +147,7 @@ internal sealed partial class BoardActions
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
         var ready = board.Groups.Where(group => group.Owner is "p1" or "p2"
-            && !group.Activated && !UsesAnotherGroupsActivation(board, group.Id)
+            && !group.Activated && group.SharedActivationWith is null && !UsesAnotherGroupsActivation(board, group.Id)
             && deployedGroups.Contains(ActingGroupId(board, group.Id))
             && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
             && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();

@@ -450,7 +450,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）、`chooseDeploymentPoint?`（布尔值）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
-| `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）。同伴部署在主人所在格，部署组记录主人棋子编号。主人单位效果可通过 `source.companion` 引用在场同伴 |
+| `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）、`placement?`（`adjacent`）、`sharedActivationWith?`（共享激活的单位定义编号，非空数组）。部署组记录主人棋子编号 |
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
 | `insertGroupActivation` | `target`（`deploymentGroup` 的 `ready` 候选）、`maxCost?`（部署费上限，数字或数值引用）、`unitIds?`（单位定义编号数组）、`tagsAny?`（单位特性数组）、`optional?`、`oncePerRoundKey?`、`suppressGroupKey?` |
@@ -496,6 +496,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 两种牌区待选的 `deckKind` 按当前战役的整备牌堆分类筛选，支持 `commanderClass`、`heroClass`、`agenda` 和 `shop`。可与 `deck`、`cost` 一起使用。没有对应整备分类时，候选为空。`optional: true` 增加跳过选项。只有选中且改变牌状态后才执行 `onSuccess`，跳过或候选为空时直接继续下一操作。
 - `readyGroup` 的待选只列出场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
+- `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。没有合法格时略过。未设 `sharedActivationWith` 时，一个主人保留一个在场的绑定同伴。单位效果的 `source.companion` 引用绑定给来源棋子的同伴，或来源方允许与该单位定义共享激活的同伴。
+- 设置 `sharedActivationWith` 的同伴无独立激活标记。战役每种共享同伴全场最多一枚，遭遇战每方每种最多一枚。重新部署时，选定合法落点后移除本方原实例，按新实例放入地图。同一格可重新选作落点。
+- 共享同伴可随本方匹配的任意组激活。常规和插入的小组激活均在组开始时登记在场同伴。后来入场的同伴从下一次匹配的组激活起才登记。每个登记的同伴可在本次组激活中选一次，行动顺序由所属座位决定。共享同伴在匹配的组激活中攻击时可借该组单位面的基础涌动和该单位定义的结构化涌动。效果以实际攻击的同伴为来源。
 - `insertGroupActivation` 只在 `activation.groupEnd` 运行。棋子来源只在本组结束时执行。候选为本方其他公开、在场且可用的部署组。填写 `unitIds` 或 `tagsAny` 时，满足任一编号或标签即可，且仍须满足 `target` 和费用筛选。`optional: true` 提供跳过。所有本组结束钩子跑完后开始选中的组，最先激活其第一枚可行动棋子。用正常行动和组内切换流程，结束后消耗该组一个激活标记，再让下一方行动。
 - 同一座位的 `insertGroupActivation` 共享 `oncePerRoundKey` 时，每轮至多成功插入一次。若填写 `suppressGroupKey`，被选组在本轮结束其激活时跳过使用同一键的插入操作。两项都在所选组实际开始时生效。
 - `activation.end` 按棋子触发。`activation.groupEnd` 在最后一枚棋子的结束钩子之后触发，每次组激活一次。透露给效果的上下文为 `activation.seat`、`activation.groupId`、`activation.groupRef`（有剧本引用时）及 `activation.hero`（是否为英雄阵容组）。可据此匹配一名英雄或一整个部署组的结束。插入行动结算完毕再交棒。
@@ -533,8 +536,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `group.remove` | `groupId` | 删组和它的棋子 |
 | `group.setActivated` | `groupId, activated` | true 用掉一个激活标记，false 恢复一个，已用次数限制在 0 到标记总数 |
 | `group.setActivationTokens` | `groupId, tokens` | 调整本方部署组的标记总数，范围 1～3，已用次数最多保留到新的总数 |
-| `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定组内可行动的棋子。省略时取第一个可行动棋子。初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
-| `activation.figure` | `figureId` | 选择同组尚未激活的棋子。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
+| `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定本次可行动的棋子。省略时取第一个可行动棋子。有共享同伴可行动时，省略后等待用 `activation.figure` 选择首枚棋子。每枚初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
+| `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
 | `activation.setActions` | `actionsLeft` | 手动修正剩余行动，范围 0～2。普通操作由服务器扣减 |
 | `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒 |
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
@@ -821,6 +824,8 @@ type Roll = {
 剧本设置激活替换后，行动候选列出原组，原组即使暂未上场也可激活。替代组必须有可行动棋子，并从常规激活候选中移除。一次替代激活只消耗原组的标记。`activation.groupId` 是原组，存在 `activation.actingGroupId` 时由该组的棋子实际行动。激活中解除替换只影响后续的激活。本次激活仍使用记下的行动组，并按正常规则结束。替换不可串联，同一个组不能代替多个组。正在激活、参与攻击或处于激活替换关系的部署组须先结束相关流程或解除替换，再改变控制方。
 
 `figureId` 指向正在行动的棋子。`doneFigureIds` 按结束激活的顺序记录棋子。组内逐枚激活，每枚开始时有 2 个行动和 0 移动点。等待选择下一枚时 `figureId` 为 null，从 `action.available` 中 `activation.figure` 的 `targetIds` 取候选。旧快照载入时使用原有剩余行动，并选择组里第一枚可行动的棋子补上缺失的 `figureId`。
+
+`groups[].sharedActivationWith` 记录同伴可随哪些单位定义激活。`activation.companionFigureIds` 记录组开始时登记的共享同伴棋子编号。首枚、下一枚的服务器候选都可能属于其他部署组。待选期间可结合 `companionFigureIds`、当前在场棋子和 `doneFigureIds` 显示尚未行动的同伴。
 
 每轮激活阶段优先由先手方开始。组须已公开、有可用的激活标记，且至少有一枚在地图上、未击败且未退出任务的棋子。战役英雄须等其他能激活的英雄完成第一次激活，才能使用额外标记。预备组部署后才参与轮转。
 
