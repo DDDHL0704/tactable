@@ -136,6 +136,8 @@ internal sealed partial class EffectExecution
 
     private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool trackRegions)
     {
+        if (!push && Board.Activation?.FigureId == figure.Id && Board.ActionState.BlockedActions.Contains("move"))
+            throw new OperationError("本次激活不能执行移动");
         var end = path[^1];
         ReplaceFigure(figure with { X = end.X, Y = end.Y });
         if (trackRegions && rules.Story is not null)
@@ -374,6 +376,21 @@ internal sealed partial class EffectExecution
             var flags = new Dictionary<string, bool>(figure.Flags) { ["incapacitated"] = true };
             FigureDamage.SetConditions(Board, figure with { Flags = flags }, []);
         }
+        state.Changed = true;
+    }
+
+    private void SetActivationActionAvailability()
+    {
+        if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure
+            || Board.Activation?.FigureId != figure.Id)
+            return;
+        var actions = Read<string[]>("actions")!;
+        var blocked = Board.ActionState.BlockedActions;
+        var available = Read<bool>("available");
+        var updated = available
+            ? blocked.Where(action => !actions.Contains(action)).ToArray()
+            : blocked.Concat(actions).Distinct(StringComparer.Ordinal).ToArray();
+        Board.ActionState = Board.ActionState with { BlockedActions = updated };
         state.Changed = true;
     }
 

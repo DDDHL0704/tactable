@@ -68,6 +68,11 @@ internal sealed partial class EffectValidation
                 args.Check("limits", value => value.ValueKind == JsonValueKind.Object &&
                     value.EnumerateObject().All(item => IsActionKind(item.Name) && Integer(item.Value, 0)), optional: true);
                 break;
+            case "setActivationActionAvailability":
+                args.Target("target", scope.Target);
+                args.Check("actions", value => ArrayOf(value, item => IsActionKind(String(item))));
+                args.Check("available", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
+                break;
             case "incapacitate":
                 args.Target("target", scope.Target);
                 args.Check("actions", value => Integer(value, 1) && value.GetInt32() <= 1, optional: true);

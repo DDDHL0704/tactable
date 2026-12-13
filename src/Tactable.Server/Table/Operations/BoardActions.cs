@@ -144,6 +144,9 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var reason = input.OptionalText("reason");
         if (reason is not null && string.IsNullOrWhiteSpace(reason))
             throw new OperationError("手动修正须填写理由");
+        if (reason is null && rules?.Board.Activation?.FigureId == figure.Id
+            && board.ActionState.BlockedActions.Contains("move"))
+            throw new OperationError("本次激活不能执行移动");
         var destination = x is { } left && y is { } top ? CellLabel.For(left, top) : "备战区";
         var label = GroupDisplay.Figure(board, figure);
         var path = input.Property("path");

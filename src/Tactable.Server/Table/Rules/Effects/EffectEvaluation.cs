@@ -37,6 +37,7 @@ internal sealed partial class EffectExecution
                 Board.Story?.LastTriggered.GetValueOrDefault(expression.Ref!, -1) == Board.Round,
             "missionEvent" => Board.Story?.Events.Any(item => item.Id == expression.Ref) == true,
             "actionHistory" => HasActionHistory(expression),
+            "activationMovement" => HasActivationMovement(expression),
             "firstActivation" => IsFirstActivation(expression.Scope!),
             _ => false
         };
@@ -78,6 +79,17 @@ internal sealed partial class EffectExecution
             actions = actions.Where(item => item.TargetId == targetId);
         }
         return actions.Any();
+    }
+
+    private bool HasActivationMovement(ConditionExpr expression)
+    {
+        var activation = Board.Activation;
+        var figureId = Reference("source.figure") ?? Source.FigureId ?? state.Window.FigureId;
+        if (activation?.FigureId is null || activation.FigureId != figureId)
+            return false;
+        return expression.State == "leftStartingSpace"
+            ? Board.ActionState.LeftStartingSpace
+            : !Board.ActionState.LeftStartingSpace;
     }
 
     private bool IsFirstActivation(string scope)
