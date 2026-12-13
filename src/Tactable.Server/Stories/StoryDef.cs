@@ -71,6 +71,9 @@ public sealed record MissionScript(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, StoryCarrierStats>? CarrierStats { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryMovementLink[]? MovementLinks { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StatusPlacementAnywhere { get; init; }
 
@@ -81,6 +84,7 @@ public sealed record MissionScript(
         ? new(id, initialMap, Regions, Doors)
         : MapStages?.FirstOrDefault(stage => stage.Id == id);
 }
+public sealed record StoryMovementLink(string FromRef, string ToRef);
 public sealed record StoryMapStage(string Id, MapDef Map, StoryRegion[]? Regions, StoryDoor[]? Doors)
 {
     internal const string Initial = "initial";

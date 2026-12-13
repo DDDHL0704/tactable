@@ -249,6 +249,61 @@ public sealed class TerrainRuleTests
     }
 
     [Fact]
+    public async Task MovementLinksFollowPublicMarkersAndValidateTheSubmittedPath()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var script = scenario["script"]!;
+        var first = scenario["tokens"]![0]!;
+        var second = scenario["tokens"]![1]!;
+        first["ref"] = "west";
+        first["faceUp"] = true;
+        first["x"] = 4;
+        first["y"] = 4;
+        second["ref"] = "east";
+        second["x"] = 10;
+        second["faceUp"] = true;
+        second["y"] = 8;
+        script["movementLinks"] = JsonNode.Parse("""[{"fromRef":"west","toRef":"missing"}]""");
+        using var invalid = await StoryDataTests.Import(http, package);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, invalid.StatusCode);
+        script["movementLinks"] = JsonNode.Parse("""[{"fromRef":"west","toRef":"east"}]""");
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var view = await hero.Connect(room, "运输队", token);
+        var mover = view.Figures.First(figure => figure.Owner == "p2");
+        var endpoint = view.Tokens.Single(item => item is { X: 10, Y: 8 });
+        await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4, reason = "布置起点" }, token);
+
+        Task<ReachView> Reach() => hero.Invoke<ReachView>("QueryReach", [mover.Id, 1], token);
+        Assert.Contains((await Reach()).Cells, item => item is { X: 10, Y: 8, Cost: 1, CanEnd: true });
+        Assert.NotEqual(1, (await hero.Invoke<MeasureResult>("QueryMeasure",
+            [new { figureId = mover.Id }, new { x = 10, y = 8 }], token)).Distance);
+        await hero.Apply(new { type = "token.move", tokenId = endpoint.Id, x = 9, y = 8 }, token);
+        Assert.DoesNotContain((await Reach()).Cells, item => item is { X: 10, Y: 8 });
+        Assert.Contains((await Reach()).Cells, item => item is { X: 9, Y: 8, Cost: 1, CanEnd: true });
+        await hero.Apply(new { type = "token.flip", tokenId = endpoint.Id }, token);
+        Assert.DoesNotContain((await Reach()).Cells, item => item is { X: 9, Y: 8 });
+        await hero.Apply(new { type = "undo" }, token);
+
+        await hero.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
+        var ready = await hero.Apply(new { type = "action.move" }, token);
+        var moved = await hero.Apply(new
+        {
+            type = "figure.move", figureId = mover.Id, x = 9, y = 8, path = new[] { new { x = 9, y = 8 } }
+        }, token);
+        Assert.Equal(ready.Action.MovementPoints - 1, moved.Action.MovementPoints);
+        Assert.Contains((await Reach()).Cells, item => item is { X: 4, Y: 4, Cost: 1, CanEnd: true });
+    }
+
+    [Fact]
     public async Task TerrainUsesUnitScopeAndTracksPublicFaceUpMarkers()
     {
         await using var app = new TactableApp();

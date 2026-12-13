@@ -42,11 +42,12 @@ internal sealed class MovementEngine
     private readonly HashSet<string> _terrainEdges;
     private readonly HashSet<string> _startingTerrainEdges;
     private readonly Func<string, IReadOnlyList<Cell>, bool>? _ignoreEdge;
+    private readonly ILookup<Cell, Cell>? _movementLinks;
 
     public MovementEngine(int width, int height, IReadOnlyList<string> terrain, IEnumerable<MapEdge> edges,
         Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2,
         Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null, HashSet<string>? pushableIds = null,
-        bool ignoreHostileMovementCost = false, bool mobile = false)
+        bool ignoreHostileMovementCost = false, bool mobile = false, ILookup<Cell, Cell>? movementLinks = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -71,6 +72,8 @@ internal sealed class MovementEngine
             .SelectMany(figure => figure.Cells).ToHashSet();
         var cells = mover.Cells.ToArray();
         _startingCells = cells.ToHashSet();
+        // 一对端点只能连接单格底座。
+        _movementLinks = cells.Length == 1 ? movementLinks : null;
         _startingTerrainEdges = [];
         // 机动结束后，底座可离开它原先跨过的地形边。
         foreach (var cell in cells)
@@ -107,7 +110,7 @@ internal sealed class MovementEngine
             if (cost != reached[from].Cost)
                 continue;
 
-            foreach (var to in Neighbors(from, Footprint(from)))
+            foreach (var to in MovementNeighbors(from, Footprint(from)))
             {
                 if (StepCost(from, to, countSpaces) is not { } stepCost)
                     continue;
@@ -266,7 +269,7 @@ internal sealed class MovementEngine
             return null;
         var before = Footprint(from);
         var after = Footprint(to);
-        if (before.Zip(after).Any(pair => !Neighbors(pair.First, before).Contains(pair.Second))
+        if (before.Zip(after).Any(pair => !MovementNeighbors(pair.First, before).Contains(pair.Second))
             || (_offsets.Length > 1 && !CanOccupy(after, leavingOrigin: true)))
             return null;
         if (countSpaces)
@@ -311,6 +314,13 @@ internal sealed class MovementEngine
             id => _terrainEdges.Contains(id) || (allowStartingEdges && leavingOrigin && _startingTerrainEdges.Contains(id))
                 || _ignoreEdge?.Invoke(id, footprint) == true,
             point => AllowTerrain(point, leavingOrigin));
+
+    private IEnumerable<Cell> MovementNeighbors(Cell cell, Cell[] footprint)
+    {
+        var local = Neighbors(cell, footprint);
+        return _movementLinks is null ? local : local.Union(_movementLinks[cell].Where(destination =>
+            TerrainAt(destination) is '.' or '~' || AllowTerrain(destination, leavingOrigin: true)));
+    }
 
     private Cell[] Footprint(Cell anchor) =>
         _offsets.Select(offset => new Cell(anchor.X + offset.X, anchor.Y + offset.Y)).ToArray();
