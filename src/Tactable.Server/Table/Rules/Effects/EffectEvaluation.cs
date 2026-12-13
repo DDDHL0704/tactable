@@ -6,7 +6,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed record EffectTarget(string Id, string Label, string Kind, string? Owner, MeasureTarget Point,
-    string[] Tags, FigureView? Figure = null, Cell[]? Cells = null, string? TokenDefId = null);
+    string[] Tags, FigureView? Figure = null, Cell[]? Cells = null, string? TokenDefId = null, string? UnitDefId = null);
 
 internal sealed partial class EffectExecution
 {
@@ -251,6 +251,8 @@ internal sealed partial class EffectExecution
                 }) &&
                 (spec.Tags is null || spec.Tags.All(item.Tags.Contains)) &&
                 (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
+                (spec.UnitRank is null || rules.Room.Package.Units.Any(unit => unit.Id == item.UnitDefId
+                    && unit.Rank == spec.UnitRank)) &&
                 (spec.BaseSize is null || item.Figure is { } sizedFigure
                     && sizedFigure.W == spec.BaseSize.W && sizedFigure.H == spec.BaseSize.H) &&
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
@@ -295,8 +297,7 @@ internal sealed partial class EffectExecution
                 : [Reference(key)];
             return Board.Groups.Where(group => ids.Contains(group.Id)
                     && StoryVisibility.CanSeeGroup(Board, group.Id, Seat))
-                .Select(group => new EffectTarget(group.Id, GroupDisplay.Group(Board, group), "deploymentGroup",
-                    group.Owner, default, UnitTags(group.UnitDefId)));
+                .Select(group => DeploymentGroupTarget(group, GroupDisplay.Group(Board, group)));
         }
         if (value.ValueKind != JsonValueKind.Array)
             return Single(Reference(key));
@@ -376,14 +377,24 @@ internal sealed partial class EffectExecution
         if (stateFilter == "used")
         {
             foreach (var group in UsedDeploymentGroups())
-                yield return new(group.Id, GroupDisplay.Group(Board, group), "deploymentGroup", group.Owner,
-                    default, UnitTags(group.UnitDefId));
+                yield return DeploymentGroupTarget(group, GroupDisplay.Group(Board, group));
+            yield break;
+        }
+
+        if (stateFilter == "deployed")
+        {
+            // 轮末效果可能仍要选已用完激活标记的组。
+            var deployed = Board.Figures.Where(figure => EffectRuntime.InPlay(figure)
+                    && !FigureDamage.IsHero(rules.Room, Board, figure)).Select(figure => figure.GroupId).ToHashSet();
+            foreach (var group in Board.Groups.Where(group => group.Owner is "p1" or "p2"
+                         && deployed.Contains(group.Id) && StoryVisibility.CanSeeGroup(Board, group.Id, null)))
+                yield return DeploymentGroupTarget(group, GroupDisplay.Group(Board, group));
             yield break;
         }
 
         if (stateFilter is "ready" or "all")
             foreach (var group in ReadyDeploymentGroups())
-                yield return new(group.Id, group.Label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId));
+                yield return DeploymentGroupTarget(group, group.Label);
 
         if (stateFilter is "open" or "all")
         {
@@ -396,8 +407,7 @@ internal sealed partial class EffectExecution
                 if (unit is null || !StatusDeployment.Options(Board, rules.Room.Package, group, unit, figures).Deploy
                     || !DeploymentWindowAllows(unit.Id))
                     continue;
-                yield return new(group.Id, GroupDisplay.Group(Board, group), "deploymentGroup", group.Owner,
-                    default, UnitTags(group.UnitDefId));
+                yield return DeploymentGroupTarget(group, GroupDisplay.Group(Board, group));
             }
         }
 
@@ -412,10 +422,13 @@ internal sealed partial class EffectExecution
                 if (unit is null || !DeploymentWindowAllows(unit.Id))
                     continue;
                 yield return new(definition.Ref, ContentName.Display(unit.Name, unit.NameZh),
-                    "deploymentGroup", "p1", default, UnitTags(unit.Id));
+                    "deploymentGroup", "p1", default, UnitTags(unit.Id), UnitDefId: unit.Id);
             }
         }
     }
+
+    private EffectTarget DeploymentGroupTarget(GroupView group, string label) =>
+        new(group.Id, label, "deploymentGroup", group.Owner, default, UnitTags(group.UnitDefId), UnitDefId: group.UnitDefId);
 
     private bool DeploymentWindowAllows(string unitDefId)
     {
