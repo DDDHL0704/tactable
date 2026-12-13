@@ -94,17 +94,7 @@ internal sealed partial class EffectExecution
                 || attack.Position is { Target.Kind: "figure" } position && group.FigureIds.Contains(position.Target.Id)))
             throw new OperationError("请等部署组的激活或攻击结算完毕再改变控制方");
 
-        var index = Board.Groups.IndexOf(group);
-        Board.Groups[index] = group with { Owner = seat };
-        foreach (var figure in Board.Figures.Where(figure => figure.GroupId == group.Id).ToArray())
-            ReplaceFigure(figure with { Owner = seat });
-        var previousPlay = Board.Zones.Single(zone => zone.Id == $"{group.Owner}-play");
-        var supplyAttachment = previousPlay.Cards.Find(card => card.SupplyAttachment && card.AttachedToGroupId == group.Id);
-        if (supplyAttachment is not null)
-        {
-            previousPlay.Cards.Remove(supplyAttachment);
-            Board.Zones.Single(zone => zone.Id == $"{seat}-play").Cards.Add(supplyAttachment);
-        }
+        GroupAttachments.SetOwner(Board, group, seat);
         state.Changed = true;
     }
 

@@ -129,4 +129,29 @@ internal static class GroupAttachments
             }
         }
     }
+
+    internal static void SetOwner(BoardState board, GroupView group, string owner)
+    {
+        var index = board.Groups.FindIndex(item => item.Id == group.Id);
+        if (index < 0)
+            throw new OperationError("找不到要移交控制的部署组");
+
+        board.Groups[index] = group with { Owner = owner };
+        foreach (var figure in board.Figures.Where(figure => figure.GroupId == group.Id).ToArray())
+        {
+            var figureIndex = board.Figures.IndexOf(figure);
+            board.Figures[figureIndex] = figure with { Owner = owner };
+        }
+
+        var attachment = board.Zones.SelectMany(zone => zone.Cards.Select(card => (Zone: zone, Card: card)))
+            .FirstOrDefault(item => item.Card.SupplyAttachment && item.Card.AttachedToGroupId == group.Id);
+        if (attachment.Card is null)
+            return;
+
+        attachment.Zone.Cards.Remove(attachment.Card);
+        if (board.Zones.Find(zone => zone.Id == $"{owner}-play") is { } target)
+            target.Cards.Add(attachment.Card);
+        else
+            board.Interaction.ExhaustedCardIds.Remove(attachment.Card.Id);
+    }
 }

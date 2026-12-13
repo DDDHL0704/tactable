@@ -120,11 +120,22 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var index = GroupIndex(input.Text("groupId"));
         var group = board.Groups[index];
         GroupAttachments.Return(board, group.Id);
+        foreach (var figure in board.Figures.Where(figure => figure.GroupId == group.Id).ToArray())
+            DropCarriedTokens(board, figure);
         board.Groups.RemoveAt(index);
         board.Figures.RemoveAll(figure => figure.GroupId == group.Id);
         if (board.Activation?.GroupId == group.Id)
             board.Activation = null;
         return $"移除部署组 {group.Label}";
+    }
+
+    internal static void DropCarriedTokens(BoardState board, FigureView figure)
+    {
+        foreach (var token in board.Tokens.Where(token => board.Interaction.Carriers.GetValueOrDefault(token.Id) == figure.Id).ToArray())
+        {
+            var cell = figure.X is { } x && figure.Y is { } y ? new Cell(x, y) : new(token.X, token.Y);
+            ChangeTokenCarrier(board, token, new(token.Id, cell));
+        }
     }
 
     private string MoveFigure()

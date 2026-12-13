@@ -731,6 +731,8 @@ internal sealed partial class EffectExecution
         {
             GroupAttachments.Return(Board, previous.Id);
             Board.Groups.Remove(previous);
+            foreach (var oldFigure in Board.Figures.Where(figure => figure.GroupId == previous.Id).ToArray())
+                BoardActions.DropCarriedTokens(Board, oldFigure);
             Board.Figures.RemoveAll(figure => figure.GroupId == previous.Id);
         }
         var group = BoardActions.AddGroup(Board, unit, owner.Owner, label, activationTokens: 0) with
