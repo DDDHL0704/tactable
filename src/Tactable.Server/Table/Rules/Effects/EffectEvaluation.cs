@@ -251,6 +251,8 @@ internal sealed partial class EffectExecution
                 }) &&
                 (spec.Tags is null || spec.Tags.All(item.Tags.Contains)) &&
                 (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
+                (spec.BaseSize is null || item.Figure is { } sizedFigure
+                    && sizedFigure.W == spec.BaseSize.W && sizedFigure.H == spec.BaseSize.H) &&
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
                 (spec.NearToken is null || nearbyTokens.Any(token =>
                     geometry!.Distance(item.Point, token.Point) is { } distanceToToken

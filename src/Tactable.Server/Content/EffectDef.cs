@@ -96,6 +96,9 @@ public sealed record TargetSpec(string Kind)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TokenProximitySpec? NearToken { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UnitSize? BaseSize { get; init; }
+
     public int? Range { get; init; }
     public string? Selector { get; init; }
 

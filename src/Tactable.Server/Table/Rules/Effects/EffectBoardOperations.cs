@@ -69,13 +69,14 @@ internal sealed partial class EffectExecution
         var push = mode == "push";
         var voluntarySpaces = mode == "voluntarySpaces";
         var countSpaces = push || voluntarySpaces;
+        var optional = Arg("optional").ValueKind == JsonValueKind.True;
         var blocked = voluntarySpaces && Board.Activation?.FigureId == figure.Id
             ? ActionEngine.MoveBlocked(rules.Room, Board, figure)
             : FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: !push);
         if (blocked is not null)
         {
-            // 按格移动可走零格，受限时继续结算效果的后续操作。
-            if (voluntarySpaces)
+            // 允许移动零格时，受限也继续结算后续操作。
+            if (voluntarySpaces || optional)
                 return;
             throw new OperationError(blocked);
         }
@@ -97,7 +98,7 @@ internal sealed partial class EffectExecution
                 .Where(item => item.CanEnd && item.Path.Count > 0).ToDictionary(item => item.Cell);
             var destination = Target("destination", item => item.Kind == "space" && reachable.ContainsKey(item.Point.Cell),
                 $"选择把 {GroupDisplay.Figure(Board, figure)} 移到哪一格",
-                optional: voluntarySpaces && EffectRuntime.Text(EffectRuntime.Field(raw, "kind")) == "playerChoice");
+                optional: optional || voluntarySpaces && EffectRuntime.Text(EffectRuntime.Field(raw, "kind")) == "playerChoice");
             if (destination is null)
                 return;
             path = [.. reachable[destination.Point.Cell].Path];

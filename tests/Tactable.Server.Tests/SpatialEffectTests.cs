@@ -334,6 +334,55 @@ public sealed class SpatialEffectTests
         Assert.Equal([1, secondDamage], room.Board.Figures.Select(figure => figure.Damage));
     }
 
+    [Theory]
+    [InlineData(1, 1, "@skip", 2)]
+    [InlineData(1, 1, "cell:3:1", 3)]
+    [InlineData(2, 1, null, 2)]
+    [InlineData(1, 2, null, 2)]
+    public async Task PushCanBeSkippedAndApplyOnlyToChosenSingleSpaceFigure(
+        int width, int height, string? destination, int finalX)
+    {
+        var room = await Create("""
+            {
+              "id":"training-push","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["activation.start"],
+              "operations":[
+                {"type":"choose","choiceId":"nearby","required":true,"prompt":"选择相邻棋子",
+                 "source":{"kind":"playerChoice","objectKind":"figure","range":1,"relation":"enemy"}},
+                {"type":"move","mode":"push","points":1,"optional":true,
+                 "target":{"kind":"context","selector":"choice.nearby","objectKind":"figure","baseSize":{"w":1,"h":1}},
+                 "destination":{"kind":"playerChoice","objectKind":"space"}},
+                {"type":"damage","target":{"kind":"context","selector":"choice.nearby"},"amount":1}
+              ]
+            }
+            """);
+        room.Board.Figures.AddRange([
+            Figure("source", 1, 1),
+            Figure("target", 2, 1, "p2", "p2-unit-1") with { W = width, H = height }
+        ]);
+        var batch = new RuleBatch("training-push");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "source", new(FigureId: "source"));
+        rules.Drain();
+
+        Assert.Equal("target", Assert.Single(Assert.IsType<PendingChoice>(batch.Choice).Options).Id);
+        rules.Resolve("target");
+        rules.Drain();
+
+        if (destination is not null)
+        {
+            var options = Assert.IsType<PendingChoice>(batch.Choice).Options;
+            Assert.Contains(options, option => option.Id == "@skip");
+            Assert.Contains(options, option => option.Id == "cell:3:1");
+            rules.Resolve(destination);
+            rules.Drain();
+        }
+        Assert.Null(batch.Choice);
+        var target = room.Board.Figures.Single(figure => figure.Id == "target");
+        Assert.Equal(finalX, target.X);
+        Assert.Equal(1, target.Damage);
+    }
+
     private static T RoundTrip<T>(T item) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
 
