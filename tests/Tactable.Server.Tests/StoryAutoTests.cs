@@ -156,6 +156,61 @@ public sealed class StoryAutoTests
     }
 
     [Fact]
+    public async Task MissionEventEffectCanCheckThisRoundWithoutLosingTaskHistory()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"beacon","name":"点亮信标","mode":"manual","repeat":"perRound",
+                "when":{"type":"manual"},"hint":{"text":"点亮信标"}},
+              {"id":"record","name":"登记信号","repeat":"perRound",
+                "when":{"type":"round","timing":"statusStart"}}
+            ]
+            """);
+        script["setup"]!["trackers"] = JsonNode.Parse("""
+            [{"id":"signal-count","name":"信号记录","value":0}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"record-beacon","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"script","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"record"},
+              "operations":[
+                {"type":"if","condition":{"type":"missionEvent","ref":"beacon"},
+                  "then":[{"type":"resource","target":"p1","resourceId":"signal-count","delta":1}]},
+                {"type":"if","condition":{"type":"missionEvent","ref":"beacon","scope":"round"},
+                  "then":[{"type":"resource","target":"p1","resourceId":"signal-count","delta":2}]}
+              ]}]
+            """);
+        package["effects"]![0]!["source"]!["ref"] = package["scenarios"]![0]!["id"]!.GetValue<string>();
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+
+        async Task<int> CountSignals()
+        {
+            var status = await hero.Apply(new { type = "round.end" }, token);
+            await guard.Apply(new { type = "round.statusDone" }, token);
+            return status.Trackers.Single(tracker => tracker.Id == "signal-count").Value;
+        }
+
+        Assert.Equal(0, await CountSignals());
+        await guard.Apply(new { type = "story.trigger", eventId = "beacon" }, token);
+        Assert.Equal(3, await CountSignals());
+        Assert.Equal(4, await CountSignals());
+        await guard.Apply(new { type = "story.trigger", eventId = "beacon" }, token);
+        Assert.Equal(7, await CountSignals());
+    }
+
+    [Fact]
     public async Task StatusStartWaitsForMissionEventChoiceBeforeIncreasingThreatAndReadying()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
