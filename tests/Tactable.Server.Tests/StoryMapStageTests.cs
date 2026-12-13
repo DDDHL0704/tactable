@@ -337,6 +337,101 @@ public sealed class StoryMapStageTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwitchStowsSourceRegionTokensAndHonorsExplicitMoves(bool explicitMove)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"loading-area","name":"装货区","cells":[[5,2]]}
+            """));
+        script["events"]![2]!["actions"]![0]!["stowTokensInRegionId"] = "loading-area";
+        using var imported = await StoryDataTests.Import(http, package);
+        imported.EnsureSuccessStatusCode();
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(roomId, "守卫", "p1", cancellation);
+        var crate = Assert.Single(before.Tokens, token => token.X == 5 && token.Y == 2);
+        var switched = await officer.Apply(explicitMove ? new
+        {
+            type = "story.trigger",
+            eventId = "reveal",
+            mapMoves = new { seq = before.Seq, tokens = new[] { new { tokenId = crate.Id, cell = new[] { 3, 2 } } } }
+        } : (object)new { type = "story.trigger", eventId = "reveal" }, cancellation);
+
+        Assert.Equal("east-storage", switched.Story?.MapStageId);
+        Assert.DoesNotContain(switched.Story!.Events, item => item.Id == "wrong-removal");
+        if (explicitMove)
+            Assert.Contains(crate with { X = 3, Y = 2 }, switched.Tokens);
+        else
+            Assert.DoesNotContain(switched.Tokens, token => token.Id == crate.Id);
+        Assert.All(before.Tokens.Where(token => token.Id != crate.Id), token => Assert.Contains(token, switched.Tokens));
+
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        Assert.Equal(before.Tokens, undone.Tokens);
+    }
+
+    [Fact]
+    public async Task AutomaticSwitchStowsLooseTokensAndKeepsTokensCarriedByFigures()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        package["tokens"]![1]!["kind"] = "objective";
+        scenario["tokens"]![0]!["defId"] = "beacon";
+        var loose = scenario["tokens"]![0]!.DeepClone();
+        loose["ref"] = "loose-marker";
+        scenario["tokens"]!.AsArray().Add(loose);
+        var script = scenario["script"]!;
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"loading-area","name":"装货区","cells":[[5,2]]}
+            """));
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[5,2],[4,4],[4,5]]}],
+             "actions":[{"type":"token.carry","ref":"crate","groupRef":"guard","index":1}]}
+            """);
+        var reveal = script["events"]![2]!.AsObject();
+        reveal.Remove("mode");
+        reveal["when"] = JsonNode.Parse("""{"type":"event","eventId":"prepare"}""");
+        reveal["actions"]![0]!["stowTokensInRegionId"] = "loading-area";
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(cancellation));
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(roomId, "守卫", "p1", cancellation);
+        var carried = Assert.Single(before.Tokens, token => token.CarrierFigureId is not null);
+        var marker = Assert.Single(before.Tokens, token => token.Id != carried.Id && token.X == 5 && token.Y == 2);
+        var switched = await officer.Apply(new { type = "story.trigger", eventId = "prepare" }, cancellation);
+        Assert.Equal("east-storage", switched.Story?.MapStageId);
+        Assert.Contains(carried, switched.Tokens);
+        Assert.DoesNotContain(switched.Tokens, token => token.Id == marker.Id);
+    }
+
+    [Fact]
+    public async Task ImportRejectsStowingTokensFromRegionAbsentInSourceStages()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var transition = package["scenarios"]![0]!["script"]!["events"]![2]!["actions"]![0]!;
+        transition["stowTokensInRegionId"] = "landing";
+
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("map.switch.stowTokensInRegionId", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
     [InlineData("[2,0]", 5)]
     [InlineData("[1,-1]", 6)]
     [InlineData("[2147483647,0]", 5)]
