@@ -948,6 +948,8 @@ public sealed class InteractActionsTests
             new("inspect", new("token", "controls"), null, null,
                 new(["skill"], 1) { StrainReroll = hero ? 1 : null, StrainRerollLimit = hero ? 1 : null }));
         var actor = room.Board.Figures[0];
+        BoardActions.AddGroup(room.Board, room.Package.Units.Single(), "p2", "另一名步兵");
+        var other = room.Board.Figures[^1] = room.Board.Figures[^1] with { X = 2, Y = 1 };
         if (hero)
             room.Board.Story!.HeroGroups.Add(actor.GroupId);
         var token = Assert.Single(room.Board.Tokens);
@@ -959,12 +961,13 @@ public sealed class InteractActionsTests
         };
         var confirm = new StoryEventDef("continue", "确认", null, new("manual"), null, "manual", null, null,
             new("确认读数", null), []);
+        var adjust = new StoryAction("figure.adjust") { ByActor = true, Damage = 1 };
         var claim = new StoryEventDef("claim", "拿取", null, check with { Passed = true }, "eachMatch", null, null, null, null,
-            [new("token.remove") { ByActor = true, Reason = "claimed" }]);
+            [adjust, new("token.remove") { ByActor = true, Reason = "claimed" }]);
         var discard = claim with
         {
             Id = "discard", Name = "弃置", When = check with { Passed = false },
-            Actions = [new("token.remove") { ByActor = true, Reason = "removed" }]
+            Actions = [adjust, new("token.remove") { ByActor = true, Reason = "removed" }]
         };
         var heroCheck = new StoryEventDef("hero-check", "英雄操作", null,
             check with { Selector = new(null, null, null, null, true, null) },
@@ -1005,6 +1008,8 @@ public sealed class InteractActionsTests
         restored.Drain();
 
         Assert.Empty(room.Board.Tokens);
+        Assert.Equal(1, Assert.Single(room.Board.Figures, figure => figure.Id == actor.Id).Damage);
+        Assert.Equal(0, Assert.Single(room.Board.Figures, figure => figure.Id == other.Id).Damage);
         var story = room.Board.Story!;
         Assert.Equal(new StoryTokenRemoval(passed ? "claimed" : "removed", "p2"), story.RemovedTokens["controls"]);
         Assert.Single(story.Events, entry => entry.Id == (passed ? "claim" : "discard"));
