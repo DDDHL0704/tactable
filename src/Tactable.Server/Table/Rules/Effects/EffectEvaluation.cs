@@ -33,6 +33,8 @@ internal sealed partial class EffectExecution
             "lineOfSight" => SightTo(expression.Ref) is { } sight && sight == expression.LineOfSight,
             "figureState" => FigureHasState(expression.Ref, expression.State!),
             "cardState" => CardHasState(expression.Ref, expression.State!),
+            "missionEvent" when expression.Scope == "round" =>
+                Board.Story?.LastTriggered.GetValueOrDefault(expression.Ref!, -1) == Board.Round,
             "missionEvent" => Board.Story?.Events.Any(item => item.Id == expression.Ref) == true,
             "actionHistory" => HasActionHistory(expression),
             "firstActivation" => IsFirstActivation(expression.Scope!),
