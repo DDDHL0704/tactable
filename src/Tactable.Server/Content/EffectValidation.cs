@@ -253,6 +253,8 @@ internal sealed partial class EffectValidation
             "reinforce" => target.DeploymentState == "deployed",
             _ => false
         }), $"{label}的 surgeDeployment 需要 deploymentGroup 目标。deploy 搭配 open，reinforce 搭配 deployed");
+        Require(target.AttackReplacement is null || target.ObjectKind is "figure" or "hero",
+            $"{label}的 attackReplacement 需要 figure 或 hero 目标");
         Require(target.UnitRank is null || target.ObjectKind == "deploymentGroup" && target.UnitRank is "regular" or "elite",
             $"{label}的 unitRank 需要 deploymentGroup 目标和 regular 或 elite 等级");
         Require(target.MaxDeploymentCostOf is null || Text(target.MaxDeploymentCostOf),

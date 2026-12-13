@@ -8,6 +8,33 @@ internal sealed partial class BoardActions
 {
     private const string AttackRedirectChoice = "attack.redirect";
 
+    internal static AttackPosition[] AttackReplacementPositions(RuleBatchContext rules, string? attackId, string figureId)
+    {
+        var board = rules.Board;
+        if (board.Attack is not { Position: { Target.Kind: "figure" } position, TargetReplaced: false, Completion: null } state
+            || state.Id != attackId || position.Target.Id == figureId
+            || board.Figures.Find(figure => figure.Id == figureId) is not { } target || !CanBeAttacked(target)
+            || !StoryVisibility.CanSeeFigure(board, figureId, state.Seat)
+            || board.Figures.Find(figure => figure.Id == state.AttackerId) is not { } attacker || !CanBeAttacked(attacker)
+            || target.Owner == attacker.Owner)
+            return [];
+
+        var actions = ResumeAttack(rules);
+        var geometry = TableGeometry.For(board, rules.Room.Package, attacker);
+        return actions.AssessTarget(geometry, attacker, actions.CurrentAttackDefinition(attacker),
+            new("figure", figureId), weapon: state.Weapon, sight: state.Sight).Positions;
+    }
+
+    internal static void ReplaceAttackTarget(RuleBatchContext rules, AttackPosition position)
+    {
+        var actions = ResumeAttack(rules);
+        var state = actions.CurrentAttack;
+        rules.Board.Attack = state with { Position = position, TargetReplaced = true };
+        var figure = rules.Board.Figures.Single(item => item.Id == position.Target.Id);
+        rules.Log(RuleTiming.AttackReplaceTarget, $"{GroupDisplay.Figure(rules.Board, figure)} 成为本次攻击的新目标",
+            actions.AttackAudience(state.AttackerId, position.Target));
+    }
+
     private bool OfferAttackRedirect(RuleBatchContext rules)
     {
         var target = CurrentAttack.Position!.Target;

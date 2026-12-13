@@ -159,6 +159,8 @@ internal static partial class EffectRuntime
 
     internal static void Run(RuleBatchContext rules, QueuedRuleHook hook)
     {
+        if (hook.Trigger.Timing == RuleTiming.AttackReplaceTarget && rules.Board.Attack?.TargetReplaced == true)
+            return;
         // 入队后可能先执行弃牌或移除棋子的效果。
         var attackWindow = hook.Trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
@@ -350,7 +352,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
-        // 指定武器特性或借来的攻击，先检查合法目标再扣费。
+        // 指定武器、借来的攻击和目标替代都先检查合法目标再扣费。
         if (!state.CostPaid && (Definition.Cost is not null || Definition.Source.SecretAgenda)
             && !HasRequiredAttackCandidate())
             return;

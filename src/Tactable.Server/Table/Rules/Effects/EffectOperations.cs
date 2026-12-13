@@ -29,6 +29,7 @@ internal sealed partial class EffectExecution
         ["markOnce"] = effect => effect.Mark(),
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
         ["recordAttackFlag"] = effect => effect.RecordAttackFlag(),
+        ["replaceAttackTarget"] = effect => effect.ReplaceAttackTarget(),
         ["discardSupplyCrate"] = effect => effect.Output("discardSupplyCrate"),
         ["discardSupplyDraw"] = effect => effect.DiscardSupplyDraw(),
         ["changeMarker"] = effect => effect.ChangeMarker(),
@@ -573,7 +574,12 @@ internal sealed partial class EffectExecution
 
     internal bool HasRequiredAttackCandidate()
     {
-        if (state.Steps.FirstOrDefault()?.Operation.Type != "extraAttack")
+        var operation = state.Steps.FirstOrDefault()?.Operation.Type;
+        if (operation == "replaceAttackTarget")
+            return ArgText("target") is { } reference
+                ? FindTarget(Reference(reference)) is { } target && CanReplaceAttackTargetWith(target)
+                : TargetCandidates(TargetSpecFor("target")).Any(CanReplaceAttackTargetWith);
+        if (operation != "extraAttack")
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var borrowed = ArgText("attackFrom") == "defeat.figure";

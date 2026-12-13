@@ -198,7 +198,7 @@ type EffectDef = {
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "resource.beforeIncrease" |
-    "attack.targetCheck" | "attack.targeting" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" |
+    "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
@@ -230,6 +230,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
   deploymentState?: "ready" | "used" | "deployed" | "open" | "reserve" | "all";
   surgeDeployment?: "deploy" | "reinforce";
+  attackReplacement?: boolean;
   unitRank?: "regular" | "elite";
   maxDeploymentCostOf?: string;
   includeSelf?: boolean; lineOfSight?: boolean; excludeRef?: string; minCount?: number;
@@ -356,6 +357,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认，或 `group`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；不同组独立计数。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、涌动、防御和伤害窗口登记本次攻击标记。 |
 | `emitStorySignal` | `id` 为剧情信号名，`figure` 为棋子实例的上下文引用，例如 `attack.attacker`。将信号排入当前任务的规则队列。效果操作完成后按队列顺序处理，找不到棋子或任务已结束时跳过。 |
+| `replaceAttackTarget` | 只用于 `attack.replaceTarget`。`target` 填棋子目标筛选或棋子引用。按当前武器、视线和射程重新检查。多个合法占格时由效果所属座位选择。 |
 | `discardSupplyCrate` | 无参数。在 `interact.beforeSupplyDraw` 将本次互动的补给箱按普通移除记录。英雄照常抽牌，领取计数不增加。 |
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区待选参数同 `readyCard`。直接引用可填 `forTask?` |
@@ -611,6 +613,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 `convertPowerMarker` 为符合条件的强化添加一种支付方式，借来的强化也可以转换。省略 `markerId` 时适用于所有强化种类。可同时提供多种转换方式。确认后从选中的棋子扣除一枚实际标记，只将选中的图标加入本次攻击。
 
 自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、重掷、`attack.beforeSurges`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
+
+攻击棋子时，可在确认占格后、`attack.beforeDeclare` 前响应 `attack.replaceTarget`。此时 `attack.target` 指向原目标。`TargetSpec.attackReplacement: true` 可用于 `figure` 或 `hero` 候选，按当前攻击筛选其他合法目标。可搭配 `hasTargets` 在询问费用前检查候选。第一笔成功的替代结束该时点的后续响应，后续时点读取新目标及其占格和距离。
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
 

@@ -258,6 +258,7 @@ internal sealed partial class EffectExecution
                     && unit.Rank == spec.UnitRank)) &&
                 (spec.SurgeDeployment is null
                     || BoardActions.CanDeployUsingSurges(rules, item.Id, spec.SurgeDeployment == "reinforce", PaidSurges)) &&
+                (spec.AttackReplacement != true || CanReplaceAttackTargetWith(item)) &&
                 (spec.BaseSize is null || item.Figure is { } sizedFigure
                     && sizedFigure.W == spec.BaseSize.W && sizedFigure.H == spec.BaseSize.H) &&
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
