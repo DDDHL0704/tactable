@@ -1177,6 +1177,40 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task AttackDicePoolCanBeReplacedWithTheAttackerAttributeDice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["attributes"] =
+                JsonNode.Parse("""{"insight":["aim","strike"]}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"attribute-pool","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                  "timing":["attack.dicePool"],"operations":[
+                    {"type":"setDiceFromAttribute","pool":"attack","attribute":"insight"}
+                  ]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+
+        var rolled = await attacker.Apply(Attack(patrol.Id, target.Id), token);
+        while (rolled.Rolls.Count == 0 && rolled.Action.Choice is { } choice)
+            rolled = await attacker.Apply(Choose(rolled, choice.Options![0].Id), token);
+
+        Assert.Equal(new[] { "aim", "strike" },
+            Assert.Single(rolled.Rolls).Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
+    }
+
+    [Fact]
     public async Task ScenarioAttackChangesBothTargetProjectionAndRoll()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

@@ -150,6 +150,12 @@ internal sealed partial class EffectValidation
                     if (operation.Type == "rerollDie" && String(args["pool"]) == "attackOrDefense")
                         Require(args.Has("choose"), $"{args.Label}的 attackOrDefense 重掷需要 choose");
                     break;
+                case "setDiceFromAttribute":
+                    args.Check("pool", value => String(value) == "attack");
+                    args.String("attribute");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackDicePool),
+                        $"{position}需要 attack.dicePool 时点");
+                    break;
                 case "blockInteraction":
                     Require(OnlyAt(scope.Timing, RuleTiming.InteractCheck), $"{position}需要 interact.check 时点");
                     args.Target("target", optional: true);

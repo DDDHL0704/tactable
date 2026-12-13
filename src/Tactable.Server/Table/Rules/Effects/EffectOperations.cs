@@ -107,6 +107,7 @@ internal sealed partial class EffectExecution
         ["cleave"] = effect => effect.AreaDamageOutput(),
         ["blast"] = effect => effect.AreaDamageOutput(),
         ["addDie"] = effect => effect.AttackOutput(),
+        ["setDiceFromAttribute"] = effect => effect.AttackOutput(),
         ["removeDie"] = effect => effect.RemoveAttackDice(),
         ["rerollDie"] = effect => effect.RerollDice(),
         ["replaceDie"] = effect => effect.ReplaceAttackDie(),

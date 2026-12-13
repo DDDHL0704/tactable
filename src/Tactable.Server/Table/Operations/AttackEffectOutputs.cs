@@ -11,7 +11,7 @@ internal sealed partial class BoardActions
 {
     private const string EffectRerollChoice = "attack.effectReroll";
     private sealed record EffectReroll(EffectOutput Output, int Remaining, string Timing, bool WithinWindow = false);
-    private static readonly string[] DicePoolOutputs = ["addDie", "removeDie", "replaceDie"];
+    private static readonly string[] DicePoolOutputs = ["addDie", "removeDie", "replaceDie", "setDiceFromAttribute"];
 
     internal static string[] PreviewAttackDicePool(RuleBatchContext rules, string? attackId, string pool)
     {
@@ -28,7 +28,7 @@ internal sealed partial class BoardActions
         var (attack, defense, _, _) = actions.AttackDicePools(rules, attacker,
             actions.CurrentAttackDefinition(attacker), defender, position.Target);
         // 前面的效果已确定改骰结果，预览照同一顺序应用，留到掷骰时才取走。
-        ApplyAttackDicePool(attack, defense,
+        ApplyAttackDicePool(attack, defense, attacker, rules.Room,
             rules.EffectOutputs.Where(output => actions.MatchesAttackOutput(output, DicePoolOutputs)));
         return (pool == "attack" ? attack : defense).ToArray();
     }
@@ -45,7 +45,8 @@ internal sealed partial class BoardActions
             [.. baseDefenseDice, .. CurrentAttack.DefenseDice], fixedBlock, offense);
     }
 
-    private static void ApplyAttackDicePool(List<string> attack, List<string> defense, IEnumerable<EffectOutput> outputs)
+    private static void ApplyAttackDicePool(List<string> attack, List<string> defense, FigureView attacker,
+        RoomState room, IEnumerable<EffectOutput> outputs)
     {
         foreach (var output in outputs)
         {
@@ -61,6 +62,16 @@ internal sealed partial class BoardActions
 
             switch (output.Type)
             {
+                case "setDiceFromAttribute":
+                    var unit = ActionEngine.Unit(room, attacker);
+                    var face = FigureRules.CurrentFace(unit, attacker.IsWounded);
+                    var attribute = args["attribute"].GetString()!;
+                    var attributeDice = face.Attributes?.GetValueOrDefault(attribute)
+                        ?? throw new OperationError("棋子缺少效果所需的攻击属性骰池");
+                    CheckDiceCount(checked(attributeDice.Length + defense.Count));
+                    attack.Clear();
+                    attack.AddRange(attributeDice);
+                    break;
                 case "addDie":
                     var count = args["count"].GetInt32();
                     CheckDiceCount(checked(attack.Count + defense.Count + count));
