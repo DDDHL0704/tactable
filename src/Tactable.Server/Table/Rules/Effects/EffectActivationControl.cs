@@ -55,6 +55,36 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void InsertCompanionActivation()
+    {
+        if (Board.Phase != BoardState.ActivationPhase
+            || Board.ActionState.QueuedCompanionActivation is not null
+            || Source.FigureId is not { } ownerId
+            || Board.Figures.Find(figure => figure.Id == ownerId && EffectRuntime.InPlay(figure)) is not { } owner
+            || Reference("source.companion") is not { } companionId
+            || Board.Figures.Find(figure => figure.Id == companionId && EffectRuntime.InPlay(figure)) is not { } companion
+            || Board.Groups.Find(group => group.Id == companion.GroupId
+                && group.Owner == owner.Owner && group.CompanionOfFigureId == owner.Id) is not { } group
+            || BoardActions.DeployedActivationFigures(Board, group.Id).Count() != 1)
+            return;
+
+        var activationGroupId = Reference("activation.groupId");
+        var isActivationStart = state.Trigger.Timing == RuleTiming.ActivationStart;
+        var isActivationGroupEnd = state.Trigger.Timing == RuleTiming.ActivationGroupEnd;
+        var hostGroup = activationGroupId is null ? null : Board.Groups.Find(item => item.Id == activationGroupId);
+        if (hostGroup?.Owner != Seat || hostGroup.Id != owner.GroupId
+            || isActivationStart && Board.Activation?.GroupId != hostGroup.Id
+            || isActivationGroupEnd && Board.ActionState.EndingSeat != Seat
+            || !isActivationStart && !isActivationGroupEnd)
+            return;
+
+        Board.ActionState = Board.ActionState with
+        {
+            QueuedCompanionActivation = new(group.Id, isActivationStart)
+        };
+        state.Changed = true;
+    }
+
     private void ExhaustGroup()
     {
         var id = Reference(ArgText("groupRef"));

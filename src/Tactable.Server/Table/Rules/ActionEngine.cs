@@ -260,6 +260,13 @@ internal static class ActionEngine
                 return;
             }
 
+            if (board.ActionState.QueuedCompanionActivation is { } queuedCompanion
+                && StartQueuedCompanion(rules, queuedCompanion) is { } startedCompanion)
+            {
+                previous = startedCompanion;
+                continue;
+            }
+
             if (previous is { FigureId: not null } && (CurrentFigure(board) is not { } remaining || BecameWounded(rules, remaining)))
             {
                 EndActivation(rules, previous);
@@ -316,10 +323,25 @@ internal static class ActionEngine
             if (board.ActionState.EndingSeat is not { } endedSeat)
                 return;
 
+            if (board.ActionState.SuspendedActivation is { } suspended)
+            {
+                board.Activation = suspended.Activation;
+                board.ActionState = suspended.ActionState;
+                previous = suspended.Activation;
+                continue;
+            }
+
+            var endingQueuedCompanion = board.ActionState.QueuedCompanionActivation;
             var queued = board.ActionState.QueuedGroupActivation;
             board.ActionState = new();
             if (board.Story?.ResultId is not null)
                 return;
+            if (endingQueuedCompanion is not null
+                && StartQueuedCompanion(rules, endingQueuedCompanion) is { } endingCompanion)
+            {
+                previous = endingCompanion;
+                continue;
+            }
             if (queued is not null && StartQueuedGroup(rules, endedSeat, queued) is { } startedGroup)
             {
                 previous = startedGroup;
@@ -369,6 +391,39 @@ internal static class ActionEngine
         return active;
     }
 
+    private static ActivationView? StartQueuedCompanion(RuleBatchContext rules, QueuedCompanionActivation queued)
+    {
+        var board = rules.Board;
+        board.ActionState = board.ActionState with { QueuedCompanionActivation = null };
+        if (board.Groups.Find(group => group.Id == queued.GroupId) is not { } group
+            || BoardActions.DeployedActivationFigures(board, group.Id).FirstOrDefault() is not { } figure)
+            return null;
+
+        if (queued.ResumeActivation && board.Activation is { FigureId: not null } suspended)
+        {
+            board.ActionState = board.ActionState with
+            {
+                QueuedCompanionActivation = null,
+                SuspendedActivation = new(suspended, board.ActionState with
+                {
+                    QueuedCompanionActivation = null,
+                    SuspendedActivation = null
+                })
+            };
+        }
+        else
+            board.ActionState = new();
+
+        var suspendedActivation = board.ActionState.SuspendedActivation;
+        var activation = new ActivationView(group.Id, group.Owner, null, 0, []);
+        var started = StartFigure(board, activation, figure);
+        if (suspendedActivation is not null)
+            board.ActionState = board.ActionState with { SuspendedActivation = suspendedActivation };
+        rules.Log("activation.start", $"{GroupDisplay.Group(board, group)} 开始独立激活");
+        EnqueueActivation(rules, RuleTiming.ActivationStart, started);
+        return started;
+    }
+
     private static bool BecameWounded(RuleBatchContext rules, FigureView figure) =>
         figure.IsWounded && rules.Room.Board.Figures.Find(item => item.Id == figure.Id) is { IsWounded: false };
 
@@ -398,7 +453,11 @@ internal static class ActionEngine
             BoardActions.UpdateActivations(board, index, group.ActivationTokens, group.ActivationsUsed + 1);
         }
         board.Activation = null;
-        board.ActionState = new() { EndingSeat = active.Seat };
+        board.ActionState = new()
+        {
+            EndingSeat = active.Seat,
+            SuspendedActivation = board.ActionState.SuspendedActivation
+        };
         if (active.FigureId is not null)
             EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
         var count = index < 0 ? null : board.Groups[index].ActivationCount(board);
