@@ -1824,6 +1824,44 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ReplaceDieCanChooseAnAttackDieAndItsReplacement()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("choose-die-replacement", "unit", Enemy, RuleTiming.AttackDicePool,
+            """{"type":"replaceDie","pool":"attack","chooseFrom":"required","chooseTo":true}""")
+            with { LogZh = "选择替换一颗攻击骰" };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "演习红方", "p1", token);
+        await blue.Join(room, "演习蓝方", "p2", token);
+        var defender = await Place(red, "p1", 1, 1, token);
+        var attacker = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = defender.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        await blue.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var choosingFrom = await blue.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        Assert.Equal("effect", choosingFrom.Action.Choice?.Kind);
+        var sourceDie = choosingFrom.Action.Choice!.Options!.First().Id;
+        var choosingTo = await blue.Apply(Choose(choosingFrom, sourceDie), token);
+        Assert.Equal("effect", choosingTo.Action.Choice?.Kind);
+        Assert.Contains(choosingTo.Action.Choice!.Options!, option => option.Id == "strike");
+        var rolled = await blue.Apply(Choose(choosingTo, "strike"), token);
+        if (rolled.Action.Choice?.Kind == "surge")
+            rolled = await blue.Apply(Choose(rolled, "finish"), token);
+
+        Assert.Contains(Assert.Single(rolled.Rolls).Dice, die => die.Pool == "attack" && die.DieId == "strike");
+    }
+
+    [Fact]
     public async Task AttackEffectsRunMissionThenAttackerThenDefenderBeforeRolling()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

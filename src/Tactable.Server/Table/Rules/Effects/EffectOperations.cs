@@ -106,7 +106,7 @@ internal sealed partial class EffectExecution
         ["addDie"] = effect => effect.AttackOutput(),
         ["removeDie"] = effect => effect.RemoveAttackDice(),
         ["rerollDie"] = effect => effect.RerollDice(),
-        ["replaceDie"] = effect => effect.AttackOutput(),
+        ["replaceDie"] = effect => effect.ReplaceAttackDie(),
         ["addSurge"] = effect => effect.AttackOutput(),
         ["addSurgeFromFigure"] = effect => effect.AddSurgeFromFigure(),
         ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),
@@ -539,6 +539,36 @@ internal sealed partial class EffectExecution
         }
         foreach (var die in selected)
             Output("removeDie", ("pool", pool), ("count", 1), ("selector", die));
+    }
+
+    private void ReplaceAttackDie()
+    {
+        var pool = ArgText("pool")!;
+        var from = ArgText("from");
+        if (ArgText("chooseFrom") is { } mode)
+        {
+            var candidates = PreviewAttackDicePool(pool).Where(die => from is null || die == from).Distinct()
+                .Select(die => new ChoiceOptionView(die, ContentName.Display(
+                    rules.Room.Package.Dice.Single(definition => definition.Id == die).Name,
+                    rules.Room.Package.Dice.Single(definition => definition.Id == die).NameZh))).ToArray();
+            from = Pick("replaceDie.from", candidates, "请选择要替换的骰子",
+                always: true, optional: mode == "optional");
+            if (rules.IsPaused || from is null)
+                return;
+        }
+
+        var to = Arg("to");
+        if (Arg("chooseTo").ValueKind == JsonValueKind.True)
+        {
+            var options = rules.Room.Package.Dice.Where(die => die.Pool == "attack")
+                .Select(die => new ChoiceOptionView(die.Id, ContentName.Display(die.Name, die.NameZh))).ToArray();
+            var selected = Pick("replaceDie.to", options, "请选择替换骰", always: true);
+            if (rules.IsPaused || selected is null)
+                return;
+            to = JsonSerializer.SerializeToElement(selected, Database.Json);
+        }
+
+        Output("replaceDie", ("pool", pool), ("from", from!), ("to", to));
     }
 
     private void InsertAction()

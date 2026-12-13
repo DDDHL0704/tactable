@@ -115,8 +115,19 @@ internal sealed partial class EffectValidation
                     }
                     else if (operation.Type == "replaceDie")
                     {
-                        args.String("from");
-                        args.Check("to", value => Die(value) || ArrayOf(value, Die));
+                        var chooseFrom = args.Has("chooseFrom");
+                        var chooseTo = args.Has("chooseTo");
+                        args.String("from", optional: chooseFrom);
+                        args.Check("to", value => Die(value) || ArrayOf(value, Die), optional: chooseTo);
+                        args.Check("chooseFrom", value => String(value) is "optional" or "required", optional: true);
+                        args.Check("chooseTo", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                            optional: true);
+                        Require(args.Has("from") || chooseFrom, $"{args.Label}需要 from 或 chooseFrom");
+                        Require(args.Has("to") || chooseTo && args["chooseTo"].ValueKind == JsonValueKind.True,
+                            $"{args.Label}需要 to 或 chooseTo");
+                        if (chooseFrom || chooseTo)
+                            Require(String(args["pool"]) == "attack" && OnlyAt(scope.Timing, RuleTiming.AttackDicePool),
+                                $"{args.Label}的骰子待选需要 attack.dicePool 时点");
                     }
                     else
                         args.String("selector", optional: true);
