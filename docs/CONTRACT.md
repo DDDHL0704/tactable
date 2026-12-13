@@ -1300,7 +1300,7 @@ type StoryMapStage = {
   regions?: StoryRegion[];
   doors?: StoryDoor[];
 };
-type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string };
+type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; stowTokensInRegionId?: string };
 type StoryMapMoves = {
   seq: number;
   figures?: { figureId: string; cell: [number, number] | null }[];
@@ -1316,6 +1316,7 @@ type StoryMapMoves = {
 - `map.switch` 写在事件的第一个动作，每个事件至多一次，目标须与当前阶段不同，也可切回 `initial`。自动事件在条件满足时换图，落点使用 `reset`、`offset` 和默认规则。需要恢复已毁门时填写 `restoreDoors: true`。手动事件由指挥官方用 `Do({type: "story.trigger", eventId, mapMoves?})` 触发。只有含 `map.switch` 的事件接收 `mapMoves`。提供该字段时，`seq` 必须等于当前桌面的 `seq`，棋子和标记物的 ID 分别指当前地图上的实例且各填一次。省略 `mapMoves` 时按默认规则处理所有实例。自动事件落点无效时整批失败，可修正桌面后重试原操作。
 - 场上棋子和标记物的默认落点为 `[x + dx, y + dy]`。`offset` 缺省时取 `[0, 0]`，导入时检查该字段由两个整数组成。同一事件的后续动作仍使用目标阶段的坐标。指定 `cell` 时直接使用该目标格。棋子的 `cell: null` 表示回备战区，标记物的 `cell: null` 表示从旧地图收起。`reset: true` 时忽略偏移，未列出的场上棋子和标记物分别回备战区及收起。保留或移动的实例沿用 ID、引用、归属、状态和可见性。回备战区的棋子也沿用这些数据。清图和迁移只更新布置状态，轮次、计数器、任务进度和已揭示剧情随房间延续。
 - 填写 `offsetRegionId` 时，偏移只用于完整占格都在来源区域内的棋子，以及格子在区域内的标记物。区域使用切换前阶段声明的 `cells`。其余对象使用原坐标，显式 `mapMoves` 优先。该字段要求填写 `offset` 且关闭 `reset`。导入时区域须在至少一个可用的来源阶段中声明。切换时当前阶段须有该区域。
+- 填写 `stowTokensInRegionId` 时，切换前收起该来源区域格内的标记物。检查位置时使用偏移前的坐标。显式 `mapMoves.tokens` 优先。该字段要求关闭 `reset`，导入时区域须在至少一个可用的来源阶段中声明，切换时当前阶段须有该区域。收起操作只改变布置，可随换图一起撤销。
 - 每个留下的标记物格及棋子的完整占格必须在目标地图的有效格内。玩家选合法落点并处理重叠、最近可用格、特殊移动等书上规则。偏移或指定落点无效时整批回退，返回“有棋子或标记物在新地图外，请指定位置或收起”之类的中文短句。指挥官方可通过 `mapMoves` 改落点或收起。权限、地图和实例查询错误沿用本节的可见范围。
 - 新板块上的标记、部署组及目标更新用同一事件后续的已有动作。切换只更新当前状态，可与 `mapStage` 一起触发后续事件。换图迁移本身不产生走进区域、开门、击败或移除标记物的操作信号。旧地图收起的标记物也不新增任务中的 `removed` 记录。需要同时记录撤离、伤亡或目标销毁时，用相应的剧本动作或人工确认。
 - 公开动作摘要和日志写“切换到地图「北侧仓库」”，名称从目标地图取，沿用中文优先。换图日志和当前地图一起公开。其他动作逐条按本节过滤。发起操作、换图、迁移、后续动作和结局沿用同一 `seq` 和同一批撤销。一次 `undo` 恢复旧地图、门、区域、实例位置和可见剧情。服务重启从最后的房间快照恢复当前阶段。

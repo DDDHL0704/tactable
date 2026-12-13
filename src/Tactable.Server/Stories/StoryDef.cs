@@ -353,6 +353,8 @@ public sealed record StoryAction(string Type)
     public JsonElement Offset { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? OffsetRegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StowTokensInRegionId { get; init; }
     public string? GroupRef { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceGroupRef { get; init; }

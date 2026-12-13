@@ -33,11 +33,17 @@ internal sealed partial class StoryEngine
         var offset = action.Offset;
         var (dx, dy) = !reset && offset.ValueKind == JsonValueKind.Array
             ? (offset[0].GetInt32(), offset[1].GetInt32()) : (0, 0);
-        var offsetCells = action.OffsetRegionId is { } regionId
-            ? (CurrentStage.Regions?.SingleOrDefault(region => region.Id == regionId)
-                ?? throw new OperationError("当前地图找不到平移区域")).Cells
-                    .Select(cell => (cell[0], cell[1])).ToHashSet()
-            : null;
+        var offsetCells = SourceCells(action.OffsetRegionId, "当前地图找不到平移区域");
+        var stowTokenCells = SourceCells(action.StowTokensInRegionId, "当前地图找不到标记物收起区域");
+
+        HashSet<(int, int)>? SourceCells(string? regionId, string error)
+        {
+            if (regionId is null)
+                return null;
+            var region = CurrentStage.Regions?.SingleOrDefault(region => region.Id == regionId)
+                ?? throw new OperationError(error);
+            return region.Cells.Select(cell => (cell[0], cell[1])).ToHashSet();
+        }
 
         (int X, int Y)? DefaultLanding(int x, int y, bool applyOffset)
         {
@@ -72,8 +78,10 @@ internal sealed partial class StoryEngine
         for (var i = board.Tokens.Count - 1; i >= 0; i--)
         {
             var token = board.Tokens[i];
+            var point = (token.X, token.Y);
             var cell = tokenMoves.TryGetValue(token.Id, out var move) ? move
-                : DefaultLanding(token.X, token.Y, offsetCells is null || offsetCells.Contains((token.X, token.Y)));
+                : stowTokenCells?.Contains(point) == true ? null
+                : DefaultLanding(token.X, token.Y, offsetCells is null || offsetCells.Contains(point));
             if (cell is null)
             {
                 // 收起只改变布置，避免被剧情当作已拿取或摧毁的标记物。
