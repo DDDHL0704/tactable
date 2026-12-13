@@ -758,6 +758,7 @@ internal sealed partial class EffectExecution
             if (figure.GroupId == group.Id)
                 Board.Figures[i] = figure with { X = null, Y = null };
         }
+        GroupAttachments.ReturnSupply(Board, group.Id);
         state.Changed = true;
     }
 
@@ -820,18 +821,25 @@ internal static partial class EffectRuntime
                 zone.Cards.Any(card => card.Id == stat.Period && card.AttachedToGroupId is not null && card.FaceUp && !card.Disabled))
             : stat.Period != Period(board, stat.Scope);
 
-        var expired = board.Effects.Stats.Where(Ended).ToArray();
-        if (expired.Length > 0)
-        {
-            board.Effects.Stats.RemoveAll(Ended);
-            foreach (var id in expired.Where(stat => stat.Stat == "health").Select(stat => stat.FigureId).Distinct())
-                RefreshHealth(room, board, id);
-        }
+        ExpireStats(room, board, Ended);
         board.Effects.TrackerModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.CostModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         ExpireConditions(board);
         board.Effects.Choices.RemoveAll(choice => !choice.PersistForTask
             && (choice.Round != board.Round || choice.ActivationId != board.Activation?.Id));
         board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
+    }
+
+    internal static void ExpireAttachmentStats(RoomState room, BoardState board, string cardId) =>
+        ExpireStats(room, board, stat => stat.Scope == "attachment" && stat.Period == cardId);
+
+    private static void ExpireStats(RoomState room, BoardState board, Func<EffectStat, bool> ended)
+    {
+        var expired = board.Effects.Stats.Where(ended).ToArray();
+        if (expired.Length == 0)
+            return;
+        board.Effects.Stats.RemoveAll(stat => ended(stat));
+        foreach (var id in expired.Where(stat => stat.Stat == "health").Select(stat => stat.FigureId).Distinct())
+            RefreshHealth(room, board, id);
     }
 }

@@ -1,9 +1,54 @@
 using System.Text.Json;
+using Tactable.Server.Content;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private void ChooseGroupAttachment()
+    {
+        var figure = Board.Figures.Find(item => item.Id == Source.FigureId);
+        if (figure is null || !EffectRuntime.InPlay(figure)
+            || Board.Groups.Find(item => item.Id == figure.GroupId) is not { } group)
+            return;
+
+        var deploying = state.Trigger.Timing == RuleTiming.DeployAfter;
+        if (deploying && Reference("deploy.groupId") != group.Id)
+            return;
+        var face = Definition.Source.Face;
+        // 供应附牌属于整组。同一时点只由第一枚匹配来源面的在场棋子提出选择。
+        if (Board.Figures.Find(item => item.GroupId == group.Id && EffectRuntime.InPlay(item)
+            && (face is null || item.IsWounded == (face == "wounded")))?.Id != figure.Id)
+            return;
+
+        var play = Board.Zones.Single(zone => zone.Id == $"{group.Owner}-play");
+        var current = play.Cards.Find(card => card.SupplyAttachment && card.AttachedToGroupId == group.Id);
+        if (deploying == (current is not null))
+            return;
+
+        // 战役共用一份供应。遭遇战双方各有一份。
+        var occupied = Board.Zones.Where(zone => zone.Kind == "play" && (rules.Room.Mode != "skirmish" || zone == play))
+            .SelectMany(zone => zone.Cards).Where(card => card.SupplyAttachment).Select(card => card.DefId).ToHashSet();
+        var options = Read<string[]>("cardDefIds")!.Where(id => !occupied.Contains(id))
+            .Select(id => rules.Room.Package.Cards.First(card => card.Id == id))
+            .Select(card => new ChoiceOptionView(card.Id, ContentName.Display(card.Name, card.NameZh))).ToArray();
+        var verb = deploying ? "选择" : "更换";
+        if (Pick("groupAttachment", options, $"为 {GroupDisplay.Group(Board, group)} {verb}附属牌。",
+                optional: true) is not { } selected)
+            return;
+
+        if (current is not null)
+        {
+            GroupAttachments.ReturnSupply(Board, group.Id);
+            EffectRuntime.ExpireAttachmentStats(rules.Room, Board, current.Id);
+        }
+        var card = new CardView(RoomState.NewId(), selected, true, false) { SupplyAttachment = true };
+        play.Cards.Add(card);
+        var window = state.Window with { Seat = group.Owner, FigureId = figure.Id };
+        GroupAttachments.Attach(rules, group, (play, play.Cards.Count - 1, card), null, window);
+        state.Changed = true;
+    }
+
     private void AttachToGroup()
     {
         var result = ArgText("storeAs");

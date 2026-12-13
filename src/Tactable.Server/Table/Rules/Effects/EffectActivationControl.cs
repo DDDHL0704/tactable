@@ -98,6 +98,13 @@ internal sealed partial class EffectExecution
         Board.Groups[index] = group with { Owner = seat };
         foreach (var figure in Board.Figures.Where(figure => figure.GroupId == group.Id).ToArray())
             ReplaceFigure(figure with { Owner = seat });
+        var previousPlay = Board.Zones.Single(zone => zone.Id == $"{group.Owner}-play");
+        var supplyAttachment = previousPlay.Cards.Find(card => card.SupplyAttachment && card.AttachedToGroupId == group.Id);
+        if (supplyAttachment is not null)
+        {
+            previousPlay.Cards.Remove(supplyAttachment);
+            Board.Zones.Single(zone => zone.Id == $"{seat}-play").Cards.Add(supplyAttachment);
+        }
         state.Changed = true;
     }
 

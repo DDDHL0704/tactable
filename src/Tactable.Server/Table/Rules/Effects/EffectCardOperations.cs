@@ -145,7 +145,7 @@ internal sealed partial class EffectExecution
 
     private void DiscardCard()
     {
-        if (FindCard(ArgText("card")) is not { } entry)
+        if (FindCard(ArgText("card")) is not { } entry || entry.Card.SupplyAttachment)
             return;
         var destination = Board.Zones.Find(zone => zone.Id == (Reference(ArgText("destination")) ??
             $"{entry.Zone.Owner ?? Seat}-discard")) ?? throw new OperationError("找不到效果的弃牌区");

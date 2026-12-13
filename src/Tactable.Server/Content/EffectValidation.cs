@@ -235,7 +235,8 @@ internal sealed partial class EffectValidation
             effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var card)
                 ? card.Preparation?.AgendaKind : null,
             effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var reward)
-                && reward.Deck == "奖励");
+                && reward.Deck == "奖励",
+            effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 using Tactable.Geometry;
 using Tactable.Server.Stories;
 
@@ -176,6 +177,12 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
             && !StoryPlacement.Footprint(figure, new(deploymentX, deploymentY)).All(area.Contains))
             throw new OperationError("指定的部署格不在该单位的可部署范围内");
         board.Figures[index] = figure with { X = x, Y = y };
+        if (x is null && GroupAttachments.OffMap(board, figure.GroupId))
+            GroupAttachments.ReturnSupply(board, figure.GroupId);
+        if (room.Mode == "skirmish" && rules is not null && reason is null && figure.X is null && x is not null
+            && board.Figures.Where(item => item.GroupId == figure.GroupId && !item.Defeated && !item.IsWithdrawn)
+                .All(EffectRuntime.InPlay))
+            GroupAttachments.Deployed(rules, board.Groups.Single(group => group.Id == figure.GroupId));
         return reason is null ? $"移动 {label} 到{destination}" : $"手动修正 {label} 到 {destination}，理由：{reason}";
     }
 

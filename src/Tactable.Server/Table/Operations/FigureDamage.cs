@@ -328,7 +328,8 @@ internal static class FigureDamage
     private static void EnqueueDefeat(RuleBatchContext context, FigureView before, FigureDefeatResult result,
         string? audience, int? activationTokens, string? sourceFigureId)
     {
-        var release = result.Kind == FigureDefeatKind.Defeated && GroupAttachments.LastDefeated(context.Board, before.GroupId);
+        var lastDefeated = result.Kind == FigureDefeatKind.Defeated && GroupAttachments.LastDefeated(context.Board, before.GroupId);
+        var release = lastDefeated || result.Kind != FigureDefeatKind.Wounded && GroupAttachments.OffMap(context.Board, before.GroupId);
         // 负伤会翻面，后续响应读的是本次击败前的单位面。
         var faceAttack = FigureRules.CurrentFace(Unit(context.Room.Package, before), before.IsWounded).Attack;
         var attack = faceAttack.Dice.Length > 0 || faceAttack.DiceChoice is not null
@@ -336,7 +337,7 @@ internal static class FigureDamage
             : null;
         var data = new FigureDefeatEvent(before.Id, before.GroupId, before.Owner, result.Kind,
             result.EndActivation, result.TokenDropOrigin, BoardActions.OccupiedCells(context.Board, before), audience,
-            activationTokens, release, attack, sourceFigureId);
+            activationTokens, lastDefeated, attack, sourceFigureId);
         var key = $"defeat:{before.Id}:{RoomState.NewId()}";
         var queued = context.Enqueue(RuleTiming.FigureDefeated, key,
             JsonSerializer.SerializeToElement(data, Database.Json), release ? GroupAttachments.ReturnContinuation : null);
@@ -344,7 +345,7 @@ internal static class FigureDamage
         if (queued && result.Kind != FigureDefeatKind.Wounded)
             context.DefeatedMarkers[key] = before.Markers ?? [];
         if (release && !queued)
-            GroupAttachments.Return(context.Board, before.GroupId);
+            GroupAttachments.AfterDefeat(context.Board, before.GroupId, result.Kind);
         context.Log(RuleTiming.FigureDefeated, DescribeDefeat(result),
             StoryVisibility.Intersect(audience, Audience(context.Board, before.Id)));
     }
