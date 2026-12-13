@@ -479,6 +479,81 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    public async Task PurchasedSurgesGrantMovementAfterAttack(int purchases, bool duringActivation)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"repeatable-surge","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeDeclare"],
+                  "operations":[{"type":"modifySurgeUses","amount":1}]},
+                 {"id":"advance-after-attack","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.surgeAfter"],"cost":{"type":"surge","amount":1},
+                  "operations":[{"type":"if","condition":{"type":"compare","ref":"attack.damageSuffered","operator":"eq","value":1},
+                    "then":[{"type":"extraMovement","target":{"kind":"self"},"points":2,"immediateOutsideActivation":true}]}]},
+                 {"id":"independent-attack","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["effect.activate"],
+                  "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack"}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var defender = await Deploy(player, "p2-unit-1", "p2", 2, 1, token);
+
+        TableView view;
+        if (duringActivation)
+        {
+            await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+            view = await player.Apply(Attack(attacker.Id, defender.Id), token);
+        }
+        else
+        {
+            var available = await player.Invoke<TableView>("JoinRoom", [room, player.PlayerId, "红方"], token);
+            var action = Assert.Single(available.Action.Available, option => option.Type == "effect.activate");
+            var inserted = await player.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+            Assert.Equal("action.inserted", inserted.Action.Choice?.Kind);
+            view = await player.Apply(Choose(inserted, "attack"), token);
+            if (view.Action.Choice?.Kind == "attack.target")
+                view = await player.Apply(Choose(view, defender.Id), token);
+        }
+
+        for (var index = 0; index < purchases; index++)
+        {
+            Assert.Equal("surge", view.Action.Choice?.Kind);
+            Assert.False(Assert.Single(view.Rolls).Applied);
+            Assert.Equal(0, view.Action.MovementPoints);
+            view = await player.Apply(Choose(view, "0"), token);
+        }
+        if (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(purchases, roll.Modifiers.SurgeSpent);
+        Assert.Equal(1, view.Figures.Single(figure => figure.Id == defender.Id).Damage);
+        if (!duringActivation)
+        {
+            Assert.Contains(view.Action.Choice!.Options!, option => option.Id == "cell:1:2");
+            view = await player.Apply(Choose(view, "cell:1:2"), token);
+            Assert.Equal(2, view.Figures.Single(figure => figure.Id == attacker.Id).Y);
+        }
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(duringActivation ? purchases * 2 : 0, view.Action.MovementPoints);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task OnlyPurchasedSurgeRecordsItsSourcesAttackFlag(bool purchase)

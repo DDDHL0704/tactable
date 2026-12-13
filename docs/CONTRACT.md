@@ -198,7 +198,7 @@ type EffectDef = {
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "resource.beforeIncrease" |
-    "attack.targetCheck" | "attack.targeting" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
+    "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.check" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
@@ -633,6 +633,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 用 `removeDie.choose` 让效果所属座位逐颗选择要移除的骰，最多选择 `count` 颗。防御骰可在 `attack.declare`、`attack.powerMarker` 或 `attack.dicePool` 选，攻击骰在 `attack.dicePool` 选。`selector` 可按骰子编号筛选。`optional` 可以提前结束并保留已经选中的移除。`required` 会继续选到指定颗数或候选耗尽。候选已应用前序骰池改动。对应时点可用 `compare` 读取 `attack.dicePool.attack` 或 `attack.dicePool.defense` 判断当前颗数。需要自愿付费移骰时，可先检查骰池非空，再用 `cost.optional` 和 `choose: "required"`。
 
 每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。涌动待选会列出费用为 `surge` 的当前攻击者效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的涌动预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
+
+只花费涌动的主动效果可单独设置 `timing: ["attack.surgeAfter"]`。按普通涌动规则选择并一次支付。攻击伤害、状态和 `attack.after` 响应结算后，按购买顺序执行，每次购买各执行一次。继续使用 `attack.surgeCost` 和攻击结果引用。效果的 `conditions` 用于购买和执行资格，依赖结算结果的分支写在操作的 `if` 中。需要在激活外当场花掉移动点时，用 `extraMovement` 的 `immediateOutsideActivation: true`。
 
 `deployWithSurge` 只能在当前攻击的涌动窗口执行。它沿用状态阶段的部署或增援资格、部署区和自动落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余涌动扣除，已支付的涌动能力费用计入该费用，威胁计数器不变。部署放置整组，增援放置一枚棋子。设 `chooseDeploymentPoint: true` 时，从可以完成落位的启用部署点向指挥官方发出格子待选。`choice.resolve` 提交选项 ID，服务器从所选点按距离摆放棋子。只有一个合法点时直接用该点。
 
