@@ -271,7 +271,7 @@ internal static class StoryValidation
             "all" or "any" => condition.Conditions!.All(IsBoardCondition),
             "not" => IsBoardCondition(condition.Condition!),
             "round" or "timing" or "manual" => false,
-            "figure" => condition.State is not ("entered" or "interacted"),
+            "figure" => condition.ByActor != true && condition.State is not ("entered" or "interacted"),
             "door" => condition.State != "opened",
             "token" => condition.State is "present" or "faceUp" or "controlled" or "inside"
                 || condition.State == "carried" && condition.ByActor != true,
@@ -480,6 +480,8 @@ internal static class StoryValidation
                     _ => false
                 }),
             "figure" => ValidSelector(condition.Selector)
+                && (condition.ByActor != true || condition.State == "inside" && condition.Op is null
+                    && condition.Selector!.Match != "all")
                 && (condition.Op is null || condition.Op is "eq" or "gte" or "lte" && condition.Number is >= 0
                     && condition.Selector!.Match is null)
                 && (condition.State switch

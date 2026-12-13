@@ -1302,6 +1302,65 @@ public sealed class InteractActionsTests
         Assert.Equal(1, board.Rolls[^1].Test!.Required);
     }
 
+    [Fact]
+    public void StoryDistanceAfterFailedCheckUsesOnlyTheTesterAcrossAChoice()
+    {
+        var room = WithMissionRules(NewRoom(surge: 0),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 1)));
+        var actor = Assert.Single(room.Board.Figures);
+        BoardActions.AddGroup(room.Board, room.Package.Units.Single(), "p2", "观察员");
+        room.Board.Figures[1] = room.Board.Figures[1] with { X = 3, Y = 0 };
+        var scene = room.Package.Scenarios.Single();
+        var story = room.Board.Story!;
+        foreach (var (id, x) in new[] { ("near", 0), ("far", 3) })
+        {
+            room.Board.Tokens.Add(new(id, "terminal", "信标", null, x, 1, true, null));
+            story.Tokens.Add(id, new(id, null));
+        }
+
+        var failed = new StoryCondition("token") { Refs = ["controls"], State = "checked", Passed = false };
+        var near = new StoryCondition("figure")
+        {
+            State = "inside", ByActor = true, Within = 1, Refs = ["near"],
+            Selector = new(null, null, null, "p2", null, null)
+        };
+        var choose = new StoryEventDef("choose", "检查读数", null, failed, null, null, null, null, null, [])
+        {
+            Choice = new("p2", ["continue"])
+        };
+        var confirm = new StoryEventDef("continue", "确认", null, new("manual"), null, "manual", null, null,
+            new("确认读数", null), []);
+        var match = new StoryEventDef("near", "靠近信标", null, near, null, null, null, null, null, []);
+        scene = scene with
+        {
+            Tokens = [.. scene.Tokens, new("terminal", 0, 1) { Ref = "near" }, new("terminal", 3, 1) { Ref = "far" }],
+            Script = scene.Script! with { Events = [choose, confirm, match, match with { Id = "far", When = near with { Refs = ["far"] } }] }
+        };
+        room = room with { Package = room.Package with { Scenarios = [scene] } };
+        StoryValidation.Validate(room.Package, room.Package.Maps.ToDictionary(map => map.Id));
+        Assert.False(StoryEngine.MatchesBoard(room, room.Board, near));
+
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        StoryBatch.Register(hooks);
+        var batch = new RuleBatch("检定批次");
+        var context = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, 1), hooks, batch);
+        var input = new OperationInput(JsonSerializer.SerializeToElement(new
+        {
+            figureId = actor.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id }
+        }, Database.Json));
+        new BoardActions(room, room.Board, "p2", input, context).Apply("interact");
+        context.Drain();
+        Assert.Equal("story.event", batch.Choice?.Kind);
+
+        room = Restore(room);
+        var restored = new RuleBatchContext(room, room.Board, "p2", new StoryEngine(room, room.Board, 1), hooks, Restore(batch));
+        restored.Resolve("continue");
+        restored.Drain();
+        Assert.Contains(room.Board.Story!.Events, entry => entry.Id == "near");
+        Assert.DoesNotContain(room.Board.Story.Events, entry => entry.Id == "far");
+    }
+
     private static void InteractInStory(RoomState room, object payload, int seq = 1)
     {
         var hooks = new RuleHooks();
