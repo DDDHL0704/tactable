@@ -165,7 +165,7 @@
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
-- 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。关前整理和旧内容的处理见第 12 节。
+- 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。可再用 `itemLimitGroup` 把不同定义的物品归入同一个关前携带限制组，每名英雄每组最多携带 1 件。关前整理和旧内容的处理见第 12 节。
 - 战役武器牌填 `itemCategory: "weapon"` 及 `weapon: {attack, surges?, modificationSlots?, traits?}`。`attack` 与 `surges` 沿用单位的定义。骰池至少有一颗攻击骰或一组自选攻击骰。省略 `surges` 时武器没有自带涌动能力。改装槽为非负整数，默认 0。`traits` 是该武器的特性编号。
 - 改装牌填 `modification: {weaponType, traits}`。类型填 `melee` 或 `ranged`，只可装到同类型武器。特性用内容包约定的小写编号，例如 `["sight"]`。同一武器的改装不可重复使用任一特性。通用的「改装」特性不用填。改装牌省略 `itemCategory`，不计入携带上限。
 - 通用补给箱的标记物定义填 `tokens[].kind: "crate"`，供第 12 节领取操作识别。字段可省略。
@@ -1541,7 +1541,7 @@ type OwnedCard = {
 
 #### 关前整理物品
 
-- 第 6 节的物品牌可加 `cards[].itemCategory`，取 `armor`（护甲）、`weapon`（武器）或 `equipment`（装备）。每名英雄每关最多携带 1 件护甲、2 件武器、3 件装备。奖励牌若属于物品，按类别计数且不可转交。依据《规则参考手册》第 15、22 页。
+- 第 6 节的物品牌可加 `cards[].itemCategory`，取 `armor`（护甲）、`weapon`（武器）或 `equipment`（装备）。每名英雄每关最多携带 1 件护甲、2 件武器、3 件装备。可用 `cards[].itemLimitGroup` 把不同定义的物品合并成额外的限制组，每名英雄每组最多携带 1 件。该字段须填写有效编号，且物品必须有 `itemCategory`。奖励牌若属于物品，按类别和限制组计数且不可转交。依据《规则参考手册》第 15、22 页。
 - 旧卡省略分类可照常上桌且不计入上限。未分类的商店物品及标有 `preparation.sellUnpriced: true` 的旧物品仍可参加整理。团队牌、议程和专用于部署选择的牌沿用原流程。
 - 完成开局设置及所需整备后，有可开启的任务、且没有活跃房间时，英雄方的存档详情提供 `preparation.loadout`。用 `items[].ownedCardId` 查 `ownedCards` 得到当前持有英雄和卡定义。下列 `plan` 为空时，可以直接开房，使用当前持有者和全部物品。超出上限时，保存方案及开房均返回 409，`error` 写明英雄、类别和上限。
 
@@ -1553,7 +1553,7 @@ type MissionLoadout = {
   weaponAttachments?: { modificationOwnedCardId: string; weaponOwnedCardId: string }[];
 };
 type MissionLoadoutView = {
-  items: { ownedCardId: string; itemCategory?: ItemCategory; transferable: boolean }[];
+  items: { ownedCardId: string; itemCategory?: ItemCategory; itemLimitGroup?: string; transferable: boolean }[];
   plan: MissionLoadout | null;
   limits: Record<ItemCategory, number>;
 };

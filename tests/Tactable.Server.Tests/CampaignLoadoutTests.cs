@@ -159,6 +159,41 @@ public sealed class CampaignLoadoutTests
     }
 
     [Fact]
+    public async Task EnforcesSharedLimitGroupAcrossDifferentItemDefinitions()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            Card(package, "hero-start")["itemCategory"] = "armor";
+            Card(package, "hero-start")["itemLimitGroup"] = "headgear";
+            Card(package, "shop-item")["itemCategory"] = "equipment";
+            Card(package, "shop-item")["itemLimitGroup"] = "headgear";
+        });
+        var campaign = await JoinHeroes(game);
+        var startingItemId = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        campaign = await game.Change(game.HeroHttp, "adjust", new
+        {
+            reason = "补记库房物品",
+            addCards = new[] { new { cardDefId = "shop-item", heroId = "scout" } }
+        });
+        var shopItemId = (string)Owned(campaign, "shop-item", "scout")["id"]!;
+        var loadoutItems = campaign["preparation"]!["loadout"]!["items"]!.AsArray();
+        Assert.Equal("headgear", (string?)Assert.Single(loadoutItems,
+            item => (string?)item!["ownedCardId"] == startingItemId)!["itemLimitGroup"]);
+
+        using var rejected = await Save(game, new { });
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.Contains("同一物品限制组最多携带 1 件",
+            (string)(await rejected.Content.ReadFromJsonAsync<JsonObject>(game.Token))!["error"]!);
+
+        using var accepted = await Save(game, new { leftBehindCardIds = new[] { startingItemId } });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var saved = (await accepted.Content.ReadFromJsonAsync<JsonObject>(game.Token))!;
+        Assert.Equal(shopItemId, (string?)Owned(saved, "shop-item", "scout")["id"]);
+    }
+
+    [Fact]
     public async Task RejectsTransferOfStartingRewardEvenWhenItHasAnItemCategory()
     {
         await using var app = new TactableApp();
