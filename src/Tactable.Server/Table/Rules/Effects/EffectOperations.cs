@@ -432,7 +432,9 @@ internal sealed partial class EffectExecution
         var attacker = Board.Figures.Single(figure => figure.Id == attack.AttackerId);
         var currentReach = current.CurrentAttackDefinition(attacker).Reach ?? 1;
         var choices = Read<AttackModifierOption[]>("options") ?? [];
-        var legal = choices.Where(option => Math.Max(currentReach, option.Reach ?? currentReach) >= position.Distance)
+        var legalIds = BoardActions.AttackModifierOptions(rules, state.Window.AttackId, Step.Operation)
+            .Select(option => option.Id).ToHashSet(StringComparer.Ordinal);
+        var legal = choices.Where(option => legalIds.Contains(option.Id))
             .Select(option => new ChoiceOptionView(option.Id, option.Label)).ToArray();
         var selected = Pick("attackModifier", legal, "请选择本次攻击修正", always: true);
         if (selected is null)
