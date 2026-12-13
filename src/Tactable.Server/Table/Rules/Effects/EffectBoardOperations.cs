@@ -612,7 +612,7 @@ internal sealed partial class EffectExecution
         if (choice is null)
             return;
         var result = story.AddOpenDeploymentGroup(available.Single(unit => unit.Id == choice),
-            Number("firstDeployDiscount", minimum: 1, fallback: 0));
+            Number("firstDeployDiscount", minimum: 0, fallback: 0));
         rules.Log(result.Type, result.Text, result.Audience);
         state.Changed = true;
     }

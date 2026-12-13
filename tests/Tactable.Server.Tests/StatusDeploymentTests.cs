@@ -7,6 +7,66 @@ namespace Tactable.Server.Tests;
 public sealed class StatusDeploymentTests
 {
     [Fact]
+    public async Task ManualDeploymentAllowsGroundAndDifficultTerrainButRejectsPitAndBlockingTerrain()
+    {
+        await using var app = new TactableApp();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["maps"]![0]!["terrain"]![0] = "..~x#.......";
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["figures"] = 1;
+        unit["cost"] = 2;
+        unit["unique"] = false;
+        package["scenarios"]![0]!["script"]!["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0],[2,0],[3,0],[4,0]],
+              "deployment":{"seat":"p1","active":true}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await using var commander = new TableSession(app);
+        await commander.Join(room, "指挥员", "p1", token);
+        var groups = new List<string>();
+        foreach (var _ in Enumerable.Range(0, 4))
+        {
+            var created = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+            groups.Add(Assert.Single(created.Groups, group => group.Owner == "p1" && !groups.Contains(group.Id)).Id);
+        }
+        await commander.Apply(new { type = "round.end" }, token);
+        var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 20 }, token);
+
+        foreach (var (groupId, x) in new[] { (groups[2], 3), (groups[3], 4) })
+        {
+            var rejected = await commander.Do(new
+            {
+                type = "status.deploy", groupId, cells = new[] { new { x, y = 0 } }
+            }, token);
+            Assert.False(rejected.Ok);
+        }
+
+        var ground = await commander.Apply(new
+        {
+            type = "status.deploy", groupId = groups[0], cells = new[] { new { x = 0, y = 0 } }
+        }, token);
+        Assert.Equal(18, Threat(ground));
+        Assert.Null(Assert.Single(ground.Figures, figure => figure.GroupId == groups[2]).X);
+        Assert.Null(Assert.Single(ground.Figures, figure => figure.GroupId == groups[3]).X);
+
+        var difficult = await commander.Apply(new
+        {
+            type = "status.deploy", groupId = groups[1], cells = new[] { new { x = 2, y = 0 } }
+        }, token);
+        Assert.Equal(16, Threat(difficult));
+        Assert.Equal(20, Threat(funded));
+        Assert.Equal(0, Assert.Single(difficult.Figures, figure => figure.GroupId == groups[0]).X);
+        Assert.Equal(2, Assert.Single(difficult.Figures, figure => figure.GroupId == groups[1]).X);
+    }
+
+    [Fact]
     public async Task DeployAndReinforceChargeThreatAndUndoPlacement()
     {
         await using var app = new TactableApp();

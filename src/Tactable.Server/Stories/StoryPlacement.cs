@@ -84,7 +84,7 @@ internal static class StoryPlacement
             var footprint = Footprint(figure, cell).ToHashSet();
             if (footprint.Any(point => point.X >= map.Width || point.Y >= map.Height
                     || (placement.IgnoreTerrain ? terrain[point.Y][point.X] == '_'
-                        : terrain[point.Y][point.X] is not ('.' or '~')) || occupied.Contains(point)
+                        : !TableGeometry.IsDeployableTerrain(terrain[point.Y][point.X])) || occupied.Contains(point)
                     || deploymentArea?.Contains(point) == false
                     || placement.StrictRegion && area?.Contains(point) == false))
                 continue;

@@ -5,6 +5,40 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryDeploymentTests
 {
+    [Theory]
+    [InlineData(false, 0, true)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 2, true)]
+    [InlineData(true, -1, false)]
+    public async Task OpenDeploymentGroupAcceptsNonnegativeFirstDeploymentDiscount(
+        bool includeDiscount, int discount, bool valid)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var operation = new JsonObject
+        {
+            ["type"] = "addOpenDeploymentGroup",
+            ["prompt"] = "选择支援组",
+            ["unitDefIds"] = new JsonArray("p1-unit-2")
+        };
+        if (includeDiscount)
+            operation["firstDeployDiscount"] = discount;
+        package["effects"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "opening-support",
+            ["schemaVersion"] = 1,
+            ["source"] = new JsonObject { ["kind"] = "mission", ["ref"] = "crate-run" },
+            ["mode"] = "script",
+            ["visibility"] = "owner",
+            ["timing"] = new JsonArray("round.start"),
+            ["operations"] = new JsonArray(operation)
+        });
+
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.Equal(valid, imported.IsSuccessStatusCode);
+    }
+
     [Fact]
     public async Task StoryAddsAFixedGroupToNormalDeploymentWhenItsEventRuns()
     {
