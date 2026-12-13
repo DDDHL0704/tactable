@@ -218,11 +218,15 @@ internal static class StoryValidation
                         $"场景 {scenario.Id} 的事件 {item.Id} 必须切换到已定义的地图阶段");
                     Require(ValidOffset(transition.Offset),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.offset 必须是两个整数");
+                    bool HasSourceRegion(string id) => stages.Values.Any(stage => stage.Id != transition.StageId
+                        && stage.Regions?.Any(region => region.Id == id) == true);
                     Require(transition.OffsetRegionId is not { } regionId
                         || transition.Offset.ValueKind == JsonValueKind.Array && transition.Reset != true
-                        && stages.Values.Any(stage => stage.Id != transition.StageId
-                            && stage.Regions?.Any(region => region.Id == regionId) == true),
+                        && HasSourceRegion(regionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.offsetRegionId 必须引用来源阶段的区域、填写 offset 且关闭 reset");
+                    Require(transition.StowTokensInRegionId is not { } stowRegionId
+                        || transition.Reset != true && HasSourceRegion(stowRegionId),
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.stowTokensInRegionId 必须引用来源阶段的区域且关闭 reset");
                     ValidateActions(item.Actions[1..], [stages[transition.StageId!]], $"事件 {item.Id}");
                 }
                 else
