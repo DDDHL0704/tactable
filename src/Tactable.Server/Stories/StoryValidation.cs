@@ -382,6 +382,7 @@ internal static class StoryValidation
                         or "figure.place" or "token.place" or "token.move")
                     && (action.Placement?.IgnoreTerrain != true || action.Type == "token.move")
                     && (action.Placement?.PushSpaces is null || action.Type == "token.move")
+                    && (action.DamageDice is null || action is { Type: "figure.adjust", ByActor: true })
                     && ValidAction(action, allowedStages), $"场景 {scenario.Id} 的{label}动作 {action.Type} 无效或引用不存在");
         }
 
@@ -639,7 +640,7 @@ internal static class StoryValidation
             "figure.grantMovement" => ValidSelector(action.Selector) && action.Selector!.Match is null
                 && Has(regions, action.RegionId) && action.MovementPoints.ValueKind != JsonValueKind.Undefined
                 && ValidMovementPoints(action.MovementPoints),
-            "figure.adjust" => action.ChooseSeat is not null
+            "figure.adjust" => action.ByActor ? ValidActorAdjustment(action) : action.ChooseSeat is not null
                 ? IsSeat(action.ChooseSeat) && action.Selector is { Match: null or "all" }
                     && ValidSelector(action.Selector) && action.GroupRef is null && action.Index is null
                     && action.Damage is null or >= 0 && action.Strain is null or >= 0
@@ -661,6 +662,14 @@ internal static class StoryValidation
             "mission.end" => Has(results, action.ResultId),
             _ => false
         };
+
+        private bool ValidActorAdjustment(StoryAction action) => action.GroupRef is null && action.Index is null
+            && action.ChooseSeat is null && action.Selector is null
+            && (action.DamageDice is null || action.Damage is null
+                && action.DamageDice.Length is > 0 and <= 100 && action.DamageDice.All(dice.Contains))
+            && ValidMovementPoints(action.MovementPoints)
+            && (action.ConditionsAdd ?? []).All(conditionDefs.Contains)
+            && (action.ConditionsRemove ?? []).All(conditionDefs.Contains);
 
         private bool ValidFigureTestSelector(StoryAction action) => action.Selector is { } selector
             && selector.Match is null or "entered"
