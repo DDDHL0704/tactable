@@ -772,6 +772,121 @@ public sealed class StoryEngineTests
     }
 
     [Theory]
+    [InlineData("quiet", 3, 0)]
+    [InlineData("loud", 4, 2)]
+    public async Task AttackCanTradeDamageForAvoidingAStorySignal(string option, int expectedDamage, int expectedSignals)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var script = scenario["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[1,1]]},
+             {"id":"hallway","name":"过道","cells":[[2,1]]}]
+            """);
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"hear","name":"守卫听见声响","when":{"type":"all","conditions":[
+                  {"type":"storySignal","id":"noise"},
+                  {"type":"figure","state":"inside","regionId":"hallway","selector":{"seat":"p2"},"byActor":true}]},
+                "repeat":"eachMatch","choice":{"seat":"p1","options":["alert"]}},
+              {"id":"alert","name":"提高警戒","when":{"type":"all","conditions":[
+                  {"type":"storySignal","id":"noise"},
+                  {"type":"figure","state":"inside","regionId":"hallway","selector":{"seat":"p2"},"byActor":true}]},
+                "mode":"manual","hint":{"text":"提高警戒"},"repeat":"eachMatch",
+                "actions":[{"type":"tracker.adjust","id":"threat","delta":3}]}
+            ]
+            """);
+        foreach (var unit in package["units"]!.AsArray().Where(item => (string?)item!["id"] is "p1-unit-1" or "p2-unit-3"))
+        {
+            unit!["figures"] = 1;
+            unit["health"] = 20;
+            unit["surges"] = new JsonArray();
+        }
+        foreach (var die in package["dice"]!.AsArray().Where(item => (string?)item!["id"] is "strike" or "guard"))
+            foreach (var face in die!["faces"]!.AsArray())
+            {
+                face!["damage"] = (string?)die["id"] == "strike" ? 2 : 0;
+                face["surge"] = 0;
+                face["block"] = 0;
+                face["dodge"] = 0;
+            }
+        package["effects"] = JsonNode.Parse("""
+            [
+              {"id":"attack-noise","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+                "mode":"triggered","timing":["attack.declare"],
+                "conditions":{"type":"compare","ref":"attack.seat","operator":"eq","value":"p2"},
+                "operations":[
+                  {"type":"choose","choiceId":"noise","required":true,"prompt":"选择攻击方式","source":["quiet","loud"]},
+                  {"type":"if","condition":{"type":"compare","ref":"choice.noise","operator":"eq","value":"quiet"},
+                    "then":[{"type":"modifyRoll","roll":"current","field":"damage","delta":-1},
+                      {"type":"recordAttackFlag","key":"quiet"}]}]},
+              {"id":"attack-finished","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+                "mode":"triggered","timing":["attack.after"],
+                "conditions":{"type":"all","all":[
+                  {"type":"compare","ref":"attack.seat","operator":"eq","value":"p2"},
+                  {"type":"not","not":{"type":"compare","ref":"attack.flag.quiet","operator":"eq","value":true}}]},
+                "operations":[{"type":"emitStorySignal","id":"noise","figure":"attack.attacker"},
+                  {"type":"emitStorySignal","id":"noise","figure":"attack.attacker"}]}
+            ]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var opened = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var attacker = opened.Figures.Last(figure => figure.Owner == "p2");
+        var defender = Assert.Single(opened.Figures, figure => figure.Owner == "p1");
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = 2, y = 1, reason = "布置棋子" }, token);
+        var active = await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var offered = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.Id, target = new { kind = "figure", id = defender.Id }
+        }, token);
+        Assert.Equal(["quiet", "loud"], offered.Action.Choice!.Options!.Select(item => item.Id));
+        Assert.Empty(offered.Rolls);
+        var done = await Choose(hero, offered, option);
+        if (expectedSignals > 0)
+        {
+            Assert.Equal("p1", done.Action.WaitingFor);
+            done = await guard.View(view => view.Seq == done.Seq && view.Action.Choice?.Options is not null, token);
+        }
+        for (var resolved = 0; resolved < expectedSignals; resolved++)
+        {
+            Assert.Equal("story.event", done.Action.Choice!.Kind);
+            Assert.Equal("alert", Assert.Single(done.Action.Choice.Options!).Id);
+            Assert.Equal(expectedDamage, done.Figures.Single(figure => figure.Id == defender.Id).Damage);
+            Assert.Equal(Threat(active) + 3 * resolved, Threat(done));
+            var resolvedChoiceId = done.Action.Choice.Id;
+            done = await Choose(guard, done, "alert");
+            Assert.NotEqual(resolvedChoiceId, done.Action.Choice?.Id);
+        }
+
+        Assert.Null(done.Action.Choice);
+        Assert.Equal(expectedDamage, done.Figures.Single(figure => figure.Id == defender.Id).Damage);
+        Assert.Equal(Threat(active) + 3 * expectedSignals, Threat(done));
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Figures.Single(figure => figure.Id == defender.Id).Damage);
+        Assert.Equal(Threat(active), Threat(undone));
+        Assert.Equal(active.Action.ActionsLeft, undone.Action.ActionsLeft);
+
+        static int Threat(TableView view) => view.Trackers.Single(tracker => tracker.Id == "threat").Value;
+        Task<TableView> Choose(TableSession player, TableView view, string optionId) => player.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, view.Seq, requestId = Guid.NewGuid()
+        }, token);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task EvacuatedHeroesStayOffMapAndCountAfterRestart(bool legacySnapshot)

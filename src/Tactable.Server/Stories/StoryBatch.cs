@@ -4,8 +4,12 @@ using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
+internal sealed record StorySignal(string Id, string FigureId);
+
 internal static class StoryBatch
 {
+    internal const string SignalTiming = "story.signal";
+
     private static readonly string[] Timings =
     [
         RuleTiming.RoundStart, RuleTiming.ActivationStart, RuleTiming.ActivationEnd, RuleTiming.AfterAction,
@@ -34,6 +38,9 @@ internal static class StoryBatch
                         story.RunStoryTiming(trigger.Timing);
                 });
         }
+
+        hooks.RegisterContinuation(SignalTiming,
+            (context, trigger) => context.Story?.RunSignal(trigger.Data!.Value.Deserialize<StorySignal>(Database.Json)!));
 
         hooks.RegisterChoice(StoryEngine.ChoiceKind, (context, option, data) =>
             context.Story!.ResumeStoryChoice(option, data!.Value));
