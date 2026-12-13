@@ -309,6 +309,7 @@ internal sealed partial class BoardActions
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
             ("attack.weaponType", attacker is null ? null : CurrentAttackDefinition(attacker).Type),
+            ("attack.weapon.traits", state.Weapon?.Profile.Traits),
             ("attack.unarmed", state.AttackOverride?.Unarmed == true),
             ("attack.weaponCardId", state.Weapon?.CardId),
             ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId));
