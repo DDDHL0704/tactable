@@ -154,7 +154,7 @@ internal static class ActionEngine
         {
             before.Seat, before.GroupId, before.FigureId, kind, operation
         }, Storage.Database.Json);
-        if (operation is "attack.declare" or "interact")
+        if (operation is "attack.declare" or "interact" or "token.claimSupply")
             rules.DeferAfterAction(triggerKey, data);
         else
             rules.Enqueue(RuleTiming.AfterAction, triggerKey, data);

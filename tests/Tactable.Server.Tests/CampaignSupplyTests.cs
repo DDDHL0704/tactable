@@ -121,6 +121,105 @@ public sealed class CampaignSupplyTests
         Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "threat").Value);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task HeroChoosesTheTestAndDrawsSupplyEvenWhenTheCrateIsDiscarded(int successes)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+            unit.AsObject().Remove("attributes");
+            unit["fixedAttributeSuccesses"] = successes;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"check-supply","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
+                  "mode":"triggered","timing":["interact.beforeSupplyDraw"],"operations":[
+                    {"type":"test","target":{"kind":"context","selector":"interact.figure"},"attributes":["strength","insight"],
+                     "difficulty":1,"onFailure":[{"type":"discardSupplyCrate"}]}]}]
+                """);
+        });
+        var crate = start.Tokens[0];
+        var scout = Hero(start, "scout");
+        await game.Hero.Apply(new { type = "figure.move", figureId = scout.Id, x = crate.X, y = crate.Y, reason = "布置互动桌面" }, token);
+        await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        var waiting = await game.Hero.Apply(new { type = "interact", figureId = scout.Id, target = new { kind = "token", id = crate.Id } }, token);
+        Assert.Contains(waiting.Tokens, item => item.Id == crate.Id);
+        AssertHiddenDeck(waiting, 1);
+        var restored = await game.ReconnectHero();
+        var choice = Assert.IsType<ChoiceView>(restored.Action.Choice);
+        Assert.Equal(waiting.Action.Choice!.Id, choice.Id);
+        Assert.Equal("effect", choice.Kind);
+        Assert.Equal(["strength", "insight"], choice.Options!.Select(option => option.Id));
+        var resolved = await game.Hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = "insight",
+            seq = restored.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        Assert.Null(resolved.Action.Choice);
+        Assert.DoesNotContain(resolved.Tokens, item => item.Id == crate.Id);
+        AssertHiddenDeck(resolved, 0);
+        Assert.Single(HeroZone(resolved).Cards, card => card.Supply == true);
+        var board = game.SavedBoard();
+        Assert.Equal(successes, board.ClaimedSupplyCrates);
+        Assert.Equal("insight", Assert.Single(board.Rolls).Label);
+        Assert.Equal(1, resolved.Action.ActionsLeft);
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Contains(undone.Tokens, item => item.Id == crate.Id);
+        AssertHiddenDeck(undone, 1);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Fact]
+    public async Task SupplyDrawResponseAfterRestartDiscardsOnlyTheCurrentPrivateCard()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"travel-kit","name":"行路包","deck":"补给","side":"p2"}"""));
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] = JsonNode.Parse("""["field-kit","travel-kit"]""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"intercept-supply","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
+                  "mode":"activated","timing":["interact.supplyDraw"],"operations":[{"type":"discardSupplyDraw"}]}]
+                """);
+        });
+        var scout = Hero(start, "scout");
+        var claim = new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id };
+        var first = await game.Hero.Apply(claim, token);
+        var firstCard = Assert.Single(HeroZone(first).Cards, card => card.Supply == true);
+        await Respond(first, "@skip");
+        var second = await game.Hero.Apply(claim with { tokenId = start.Tokens[1].Id }, token);
+        var secondCard = Assert.Single(HeroZone(second).Cards, card => card.Supply == true && card.Id != firstCard.Id);
+        var restored = await game.ReconnectHero();
+        Assert.Equal(second.Seq, restored.Seq);
+        var response = await Respond(restored, "activate");
+        Assert.DoesNotContain(response.Zones.SelectMany(zone => zone.Cards), card => card.Id == secondCard.Id);
+        var resolved = await game.Hero.View(view => view.Seq == response.Seq && view.Action.Choice is null, token);
+
+        Assert.Equal(firstCard, Assert.Single(HeroZone(resolved).Cards, card => card.Supply == true));
+        Assert.Equal(secondCard, Assert.Single(resolved.Zones.Single(zone => zone.Id == "p2-discard").Cards));
+        Assert.Equal(2, game.SavedBoard().ClaimedSupplyCrates);
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(firstCard, Assert.Single(HeroZone(undone).Cards, card => card.Supply == true));
+        Assert.Empty(undone.Zones.Single(zone => zone.Id == "p2-discard").Cards);
+        AssertHiddenDeck(undone, 1);
+
+        async Task<TableView> Respond(TableView heroView, string option)
+        {
+            var officerView = await game.Officer.View(view => view.Seq == heroView.Seq && view.Action.Choice?.Kind == "effect", token);
+            Assert.DoesNotContain(HeroZone(officerView).Cards, card => card.Supply == true);
+            return await game.Officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = officerView.Action.Choice!.Id, optionId = option,
+                seq = officerView.Seq, requestId = Guid.NewGuid().ToString()
+            }, token);
+        }
+    }
+
     [Fact]
     public async Task ReconMarkerOnCrateMakesTheHeroInteractionFree()
     {
@@ -355,7 +454,7 @@ public sealed class CampaignSupplyTests
         public TableSession Hero { get; private set; } = null!;
         public TableView? OfficerStart { get; private set; }
 
-        public async Task<TableView> Open(bool configured = true, bool markCrate = false)
+        public async Task<TableView> Open(bool configured = true, bool markCrate = false, Action<JsonObject>? customize = null)
         {
             Officer = new TableSession(app);
             Hero = new TableSession(app);
@@ -376,6 +475,7 @@ public sealed class CampaignSupplyTests
                         {"type":"changeMarker","markerId":"recon","label":"侦察标记","delta":1,
                          "target":{"kind":"context","selector":"mission.token.crate","objectKind":"token"}}]}]
                     """);
+            customize?.Invoke(package);
             var scenario = package["scenarios"]![0]!;
             scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""{"defId":"beacon","x":6,"y":2}"""));
             var script = scenario["script"]!;

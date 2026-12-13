@@ -33,7 +33,17 @@ internal sealed partial class EffectExecution
         if (Target() is not { Figure: { } figure })
             return;
         var unit = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, figure), figure.IsWounded);
-        var attribute = ArgText("attribute")!;
+        var attribute = ArgText("attribute");
+        if (attribute is null)
+        {
+            if (rules.IsPreview)
+                throw new OperationError("费用窗口不能选择检定属性");
+            var options = Read<string[]>("attributes")!
+                .Select(id => new ChoiceOptionView(id, AttributeNames.Display(id))).ToArray();
+            attribute = Pick("testAttribute", options, "请选择检定属性", choosingSeat: figure.Owner);
+            if (attribute is null)
+                return;
+        }
         var pool = unit.Attributes?.GetValueOrDefault(attribute);
         var automatic = pool is null ? unit.FixedAttributeSuccesses
             ?? throw new OperationError("棋子缺少效果所需的检定属性") : (int?)null;

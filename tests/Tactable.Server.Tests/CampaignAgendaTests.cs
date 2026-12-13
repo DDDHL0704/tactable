@@ -230,6 +230,76 @@ public sealed class CampaignAgendaTests
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "supply-token"));
     }
 
+    [Theory]
+    [InlineData("play", 1)]
+    [InlineData("@skip", 0)]
+    public async Task AttackAfterReadsFlagFromTheSameRevealedAgenda(string response, int expectedDamage)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var attacker = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+            attacker["attack"] = JsonNode.Parse("""{"type":"melee","dice":["strike"]}""");
+            attacker["surges"] = new JsonArray();
+            var strike = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!;
+            foreach (var face in strike["faces"]!.AsArray())
+                face!["surge"] = 0;
+            var guard = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            guard["figures"] = 1;
+            guard["health"] = 20;
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            var effects = package["effects"]!.AsArray();
+            effects.Add(JsonNode.Parse("""
+                {"id":"play-defense-response","schemaVersion":1,
+                 "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                 "mode":"triggered","timing":["defense.resolve"],
+                 "operations":[{"type":"recordAttackFlag","key":"response-played"}]}
+                """));
+            effects.Add(JsonNode.Parse("""
+                {"id":"resolve-defense-response","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                 "mode":"triggered","timing":["attack.after"],
+                 "conditions":{"type":"compare","ref":"attack.flag.response-played","operator":"eq","value":true},
+                 "operations":[{"type":"damage","target":{"kind":"attacker"},"amount":1}]}
+                """));
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var ownedId = OwnedId(adjusted, "secret-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", game.Token);
+        var held = Assert.Single(Cards(initial, "p1-hand"), card => card.OwnedCardId == ownedId);
+        var defender = Assert.Single(initial.Figures, figure => figure.Owner == "p1");
+        var joined = await hero.Join(room, "运输队", "p2", game.Token);
+        var attackerFigure = Assert.Single(joined.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        await hero.Apply(new { type = "figure.move", figureId = attackerFigure.Id, x = 2, y = 1, reason = "布置棋子" }, game.Token);
+        await hero.Apply(new { type = "activation.start", groupId = attackerFigure.GroupId }, game.Token);
+        var attacking = await hero.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attackerFigure.Id, target = new { kind = "figure", id = defender.Id }
+        }, game.Token);
+        var offered = await officer.View(table => table.Seq == attacking.Seq && table.Action.Choice?.Options is not null,
+            game.Token);
+        var choice = Assert.IsType<ChoiceView>(offered.Action.Choice);
+        Assert.Equal("effect", choice.Kind);
+        Assert.Equal(["play", "@skip"], choice.Options!.Select(option => option.Id));
+        var resolved = await officer.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = response, offered.Seq, requestId = Guid.NewGuid()
+        }, game.Token);
+
+        Assert.Null(resolved.Action.Choice);
+        Assert.Equal(expectedDamage, resolved.Figures.Single(figure => figure.Id == attackerFigure.Id).Damage);
+        Assert.Contains(Cards(resolved, response == "play" ? "p1-play" : "p1-hand"), card => card.Id == held.Id);
+    }
+
     [Fact]
     public async Task AttachingSecretAgendaAtDeploymentRevealsTheHeldCard()
     {
