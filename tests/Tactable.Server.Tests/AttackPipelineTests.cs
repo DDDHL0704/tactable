@@ -1997,6 +1997,60 @@ public sealed class AttackPipelineTests
             FigureDamage.RecoverDamage(rules, defenderId, 1));
     }
 
+    [Theory]
+    [InlineData("pierce", 2, 3)]
+    [InlineData("blast", 4, 1)]
+    [InlineData("cleave", 4, 2)]
+    [InlineData("stun", 4, 3)]
+    public async Task DefenseCanSuppressOneKeywordWithoutUndoingSurgePurchase(string keyword, int damage, int splash)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, accuracy: 8, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = JsonNode.Parse("""
+                [{"cost":1,"damage":1,"pierce":1,"blast":2,"cleave":1,"condition":"stun"}]
+                """);
+            var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["health"] = 10;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            var argument = keyword == "stun" ? "conditionId" : "keyword";
+            package["effects"] = JsonNode.Parse($$"""
+                [{"id":"practice-pierce","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.roll"],"operations":[{"type":"pierce","roll":"current","amount":1}]},
+                 {"id":"practice-suppress","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["defense.resolve"],
+                  "operations":[{"type":"suppressAttackKeyword","{{argument}}":"{{keyword}}"}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var primary = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        var adjacent = await Deploy(defender, "p2-unit-1", "p2", 3, 0, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var window = await attacker.Apply(Attack(source.Id, primary.Id), token);
+        Assert.Equal("surge", window.Action.Choice?.Kind);
+        var settled = await attacker.Apply(Choose(window, "0"), token);
+        if (keyword != "cleave")
+        {
+            Assert.Equal("attack.cleave", settled.Action.Choice?.Kind);
+            settled = await attacker.Apply(Choose(settled, "0"), token);
+        }
+
+        Assert.Null(settled.Action.Choice);
+        Assert.Equal(1, Assert.Single(settled.Rolls).Modifiers.SurgeSpent);
+        var target = settled.Figures.Single(figure => figure.Id == primary.Id);
+        Assert.Equal(damage, target.Damage);
+        Assert.Equal(keyword != "stun", target.Conditions.Contains("stun"));
+        Assert.Equal(splash, settled.Figures.Single(figure => figure.Id == adjacent.Id).Damage);
+    }
+
     private static object Attack(string attacker, string defender) =>
         new { type = "attack.declare", attackerFigureId = attacker, target = new { kind = "figure", id = defender } };
 

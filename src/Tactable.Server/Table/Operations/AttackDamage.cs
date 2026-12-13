@@ -193,6 +193,8 @@ internal sealed partial class BoardActions
         var cleaveTargets = CleaveCandidates().Select(candidate => candidate.Target).ToHashSet();
         foreach (var output in TakeAttackOutputs(rules, "blast", "cleave"))
         {
+            if (CurrentAttack.SuppressedKeywords.Contains(output.Type))
+                continue;
             var args = output.Arguments;
             var id = args["targetId"].GetString()!;
             var damage = args["amount"].GetInt32();
@@ -222,6 +224,8 @@ internal sealed partial class BoardActions
             if (args["targetId"].GetString() != figure.Id)
                 continue;
             var id = args["conditionId"].GetString()!;
+            if (CurrentAttack.SuppressedKeywords.Contains($"condition.{id}"))
+                continue;
             var before = FigureDamage.Conditions(board, figure);
             var after = FigureDamage.AddCondition(rules, figure.Id, id);
             if (after.Conditions.Contains(id) && before.All(item => item.Id != id))
