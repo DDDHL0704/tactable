@@ -534,6 +534,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 ? attack.Flags : state.Window.AttackFlags;
             return JsonSerializer.SerializeToElement(flags?.Contains(Source.Flag(key[attackFlagPrefix.Length..])) == true);
         }
+        const string appliedConditionPrefix = "attack.target.conditionApplied.";
+        if (key.StartsWith(appliedConditionPrefix, StringComparison.Ordinal)
+            && state.Window.Values!.TryGetValue("attack.target.conditionsApplied", out var appliedConditions))
+            return JsonSerializer.SerializeToElement(appliedConditions.EnumerateArray()
+                .Any(condition => condition.GetString() == key[appliedConditionPrefix.Length..]));
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
         if (key is "activation.strain" or "activation.conditionCount"
