@@ -1421,6 +1421,52 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(2, 2)]
+    [InlineData(3, 1)]
+    public async Task StoryGroupBlockBonusAppliesOnlyToConfiguredGroup(int targetX, int expectedBlock)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"armored","unitDefId":"p1-unit-1","seat":"p1","cells":[[2,1]],"stats":{"blockBonus":1}},
+             {"ref":"ordinary","unitDefId":"p1-unit-1","seat":"p1","cells":[[3,1]]}]
+            """);
+        scenario["attackOverrides"] = JsonNode.Parse("""
+            [{"unitDefId":"p2-unit-3","unarmed":true,"attack":{"type":"melee","dice":["strike","green"]}}]
+            """);
+        var guard = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+        guard["defense"] = new JsonArray("guard");
+        guard["health"] = 8;
+        guard["figures"] = 1;
+        var dice = package["dice"]!.AsArray();
+        SetFaces(dice.Single(die => (string?)die!["id"] == "strike")!, damage: 2);
+        var secondDie = new JsonObject { ["id"] = "green", ["name"] = "绿骰", ["color"] = "green", ["pool"] = "attack" };
+        SetFaces(secondDie, damage: 2);
+        dice.Add(secondDie);
+        SetFaces(dice.Single(die => (string?)die!["id"] == "guard")!, block: 1);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var commander = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        await commander.Join(roomId, "守卫", "p1", token);
+        var attacker = initial.Figures.First(figure => figure.UnitDefId == "p2-unit-3" && figure.X is not null);
+        var target = Assert.Single(initial.Figures, figure => figure.Owner == "p1" && figure.X == targetX);
+        await hero.Apply(new { type = "figure.move", figureId = attacker.Id, x = targetX, y = 2, reason = "布置测试棋子" }, token);
+        await hero.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var resolved = await hero.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal(expectedBlock, Assert.Single(resolved.Rolls).Tally!.Block);
+        Assert.Equal(4 - expectedBlock, Assert.Single(resolved.Figures, figure => figure.Id == target.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(0, false, false, 1)]
     [InlineData(2, false, false, 2)]
     [InlineData(2, true, false, 3)]
