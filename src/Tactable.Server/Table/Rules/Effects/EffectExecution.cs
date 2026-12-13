@@ -215,6 +215,7 @@ internal static partial class EffectRuntime
             && !OffersOnDeclaration(effect, hook.Trigger.Timing))
         {
             if (!execution.CanPayPreviewCosts() || !execution.HasRequiredAttackCandidate()
+                || !execution.HasRequiredPlacementCandidate()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || hook.Trigger.Timing == RuleTiming.AttackTargeting
                 && BoardActions.AttackSightOptions(rules, window.AttackId, AttackSightChange.Read(effect.Operations[0])).Length == 0)
@@ -354,9 +355,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
 
     internal void Continue()
     {
-        // 指定武器、借来的攻击和目标替代都先检查合法目标再扣费。
+        // 指定攻击、替代目标和落点先确认合法候选，再扣除效果费用。
         if (!state.CostPaid && (Definition.Cost is not null || Definition.Source.SecretAgenda)
-            && !HasRequiredAttackCandidate())
+            && (!HasRequiredAttackCandidate() || !HasRequiredPlacementCandidate()))
             return;
         if (!(Definition.Source.SecretAgenda ? PlaySecretAgenda() : PayCost()))
             return;

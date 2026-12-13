@@ -863,6 +863,98 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task PlacementFitsEachLegalOrientationAroundTheSelectedCell()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("placement", "unit", Unit, RuleTiming.ActivationStart,
+            """
+            {"type":"place","target":{"kind":"self"},"fitAroundDestination":true,
+             "destination":{"kind":"playerChoice","objectKind":"space","range":1,"anchor":"source.figure"}}
+            """);
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Map = room.Board.Map with { Width = 5, Height = 3, Terrain = [".....", ".....", "....."], Edges = [] };
+        var figure = NoticeFigure("large", "group", "p1", Unit, 0, 1) with { W = 2 };
+        room.Board.Figures.AddRange([figure, NoticeFigure("right", "enemy", "p2", Enemy, 3, 1),
+            NoticeFigure("below", "enemy", "p2", Enemy, 2, 2)]);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p1", figure.Id);
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "placement", null), new(Values: []));
+        state.Steps.Add(new(effect.Operations[0], null));
+        state.Selections["destination"] = "cell:2:1";
+        var batch = new RuleBatch("placement");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+
+        new EffectExecution(rules, state).Continue();
+
+        Assert.Equal(new[] { "第 2 行第 2 列、第 2 行第 3 列", "第 1 行第 3 列、第 2 行第 3 列" },
+            batch.Choice!.Options.Select(option => option.Label));
+        state.Selections["placementFootprint"] = batch.Choice.Options[1].Id;
+        var resumed = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new RuleBatch("placement"));
+        new EffectExecution(resumed, state).Continue();
+
+        var placed = Assert.Single(room.Board.Figures, item => item.Id == figure.Id);
+        Assert.Equal((2, 0, 1, 2), (placed.X, placed.Y, placed.W, placed.H));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    public async Task PlacementMustSucceedBeforeTheOptionalAttack(int range, bool attack)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("advance-and-attack", "unit", Unit, RuleTiming.EffectActivate,
+            $$"""
+            {"type":"place","target":{"kind":"self"},"requireCandidate":true,"fitAroundDestination":true,
+             "destination":{"kind":"playerChoice","objectKind":"space","anchor":"source.figure","range":{{range}}},
+             "onPlaced":[{"type":"extraAttack","attacker":{"kind":"self"},"optional":true,
+                          "attack":{"type":"melee","dice":["strike"] } }]}
+            """) with
+        {
+            Mode = "activated",
+            Cost = new("action", 1) { CountsAsAttack = true }
+        };
+        var room = await Create(http, token, [effect], package => NestedAttackPackage(package, blueHealth: 20));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var enemy = (await Place(red, "p2", 3, 1, token)).FigureIds[0];
+        var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (range == 0)
+        {
+            Assert.DoesNotContain(table.Action.Available, option => option.Type == "effect.activate");
+            Assert.Equal(2, table.Action.ActionsLeft);
+            return;
+        }
+
+        var option = Assert.Single(table.Action.Available, option => option.Type == "effect.activate");
+        table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        Assert.DoesNotContain(table.Action.Choice!.Options!, candidate => candidate.Id is "cell:1:1" or "attack");
+        table = await red.Apply(Choose(table, "cell:2:1"), token);
+        var moved = Assert.Single(table.Figures, figure => figure.Id == group.FigureIds[0]);
+        Assert.Equal((2, 1), (moved.X, moved.Y));
+        Assert.Contains(table.Action.Choice!.Options!, candidate => candidate.Id == "attack");
+        table = await red.Apply(Choose(table, attack ? "attack" : "@skip"), token);
+        for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
+        {
+            var response = choice.Options!.FirstOrDefault(candidate => candidate.Id == "finish") ?? choice.Options![0];
+            table = await red.Apply(Choose(table, response.Id), token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        Assert.DoesNotContain(table.Action.Available, candidate => candidate.Enabled && candidate.Type is "attack" or "effect.activate");
+        if (attack)
+            Assert.Equal(enemy, Assert.Single(table.Rolls).Target?.Id);
+        else
+            Assert.Empty(table.Rolls);
+    }
+
+    [Fact]
     public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
