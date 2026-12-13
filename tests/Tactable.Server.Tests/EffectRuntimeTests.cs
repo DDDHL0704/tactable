@@ -119,7 +119,7 @@ public sealed class EffectRuntimeTests
         var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
         var effect = Effect("resource-roll", "scenario", "supplies", RuleTiming.ActivationStart,
             """{"type":"roll","dice":["aim"],"storeAs":"result"}""",
-            """{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"result.damage"}}}""") with
+            """{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"result.damage"}}""") with
         {
             Cost = new("vp-p1", 1) { Resource = new("vp-p1", 1, "p1") }
         };

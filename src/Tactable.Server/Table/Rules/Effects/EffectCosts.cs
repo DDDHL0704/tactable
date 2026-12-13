@@ -42,6 +42,9 @@ internal sealed partial class EffectExecution
         var strainAsDamage = payer is not null && cost.Strain is not null
             && FigureDamage.Endurance(rules.Room, Board, payer) is null;
         var damage = cost.Damage ?? (strainAsDamage ? cost.Strain : null);
+        var resourceIndex = resource is null ? -1 : Board.Trackers.IndexOf(resource);
+        var additionalResourceIndex = additionalResource is null ? -1
+            : Board.Trackers.FindIndex(item => item.Id == additionalResource.Id && item.Owner == additionalResource.Owner);
 
         if (cost.Optional == true || onDeclaration)
         {
@@ -66,13 +69,13 @@ internal sealed partial class EffectExecution
         }
         if (resource is not null)
         {
-            var updated = ModePreset.SetTracker(rules.Room, Board, Board.Trackers.IndexOf(resource), resource.Value - cost.Amount);
+            var updated = ModePreset.SetTracker(rules.Room, Board, resourceIndex, resource.Value - cost.Amount);
             rules.Log("effect.cost", $"使用{EffectLabel}，支付 {cost.Amount} 点{resource.Name}，{resource.Value} → {updated.Value}。",
                 Stories.StoryVisibility.Intersect(Audience, resource.Owner));
         }
         if (additionalResource is not null && cost.Resource is { } additionalCost)
         {
-            var updated = ModePreset.SetTracker(rules.Room, Board, Board.Trackers.IndexOf(additionalResource),
+            var updated = ModePreset.SetTracker(rules.Room, Board, additionalResourceIndex,
                 (long)additionalResource.Value - additionalCost.Amount);
             rules.Log("effect.cost", $"使用{EffectLabel}，支付 {additionalCost.Amount} 点{additionalResource.Name}，{additionalResource.Value} → {updated.Value}。",
                 Stories.StoryVisibility.Intersect(Audience, additionalResource.Owner));
