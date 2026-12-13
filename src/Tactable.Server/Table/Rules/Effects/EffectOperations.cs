@@ -398,6 +398,9 @@ internal sealed partial class EffectExecution
                 arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue
                     : key == "count" || operation.Type is "modifySurgeUses" or "reducePierce" ? 1 : 0));
         RecordOutput(operation.Type, arguments);
+        // 这一步可有多个响应。先结算当前修正，之后的条件读取更新后的结果。
+        if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges)
+            BoardActions.ApplyBeforeSurgeModifiers(rules, state.Window.AttackId);
         if (operation.Type == "modifyRoll")
         {
             var isTest = state.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;

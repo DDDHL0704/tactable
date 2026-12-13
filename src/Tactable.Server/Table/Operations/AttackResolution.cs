@@ -49,7 +49,7 @@ internal sealed partial class BoardActions
             .Where(item => item.die.Pool == "attack" && !item.die.Rerolled).ToArray();
         if (CurrentAttack.Rerolls == 0 || available.Length == 0)
         {
-            OfferSurge(rules);
+            BeginBeforeSurges(rules);
             return;
         }
 
@@ -62,7 +62,7 @@ internal sealed partial class BoardActions
     {
         if (option == Pass)
         {
-            OfferSurge(rules);
+            BeginBeforeSurges(rules);
             return;
         }
 
@@ -88,15 +88,20 @@ internal sealed partial class BoardActions
             roll.TargetAudience);
     }
 
-    private void OfferSurge(RuleBatchContext rules)
+    private void BeginBeforeSurges(RuleBatchContext rules)
     {
         ApplyAttackResultModifiers(rules);
-        var roll = CurrentAttackRoll;
+        UpdateAttackRoll(RefreshResultConditions(rules, CurrentAttackRoll));
+        EnqueueAttackWindow(rules, RuleTiming.AttackBeforeSurges);
+    }
+
+    private RollView RefreshResultConditions(RuleBatchContext rules, RollView roll)
+    {
         // 重掷结束后按当前状态汇总，掷骰时已经确定的骰池照常保留。
         var offense = AttackResultModifier(rules, roll.AttackerFigureId, ConditionRollRole.Attack);
         var defense = AttackResultModifier(rules, roll.TargetFigureId, ConditionRollRole.Defense);
         var effects = CurrentAttack.EffectModifiers;
-        roll = roll with
+        return roll with
         {
             Modifiers = roll.Modifiers with
             {
@@ -105,6 +110,12 @@ internal sealed partial class BoardActions
                 Evade = checked(defense.Evade + (effects?.Evade ?? 0))
             }
         };
+    }
+
+    private void OfferSurge(RuleBatchContext rules)
+    {
+        ApplyAttackResultModifiers(rules);
+        var roll = RefreshResultConditions(rules, CurrentAttackRoll);
         var contentSurges = FindContentSurges(rules);
         RegisterContentSurges(contentSurges.Values);
         var definitions = CurrentAttack.Surges;

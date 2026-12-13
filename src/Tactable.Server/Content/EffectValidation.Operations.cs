@@ -157,8 +157,9 @@ internal sealed partial class EffectValidation
                     args.Check("to", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge");
                     args.Value("count", 1);
                     Require(String(args["from"]) != String(args["to"]), $"{args.Label}不能转换为相同图标");
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
-                        $"{position}的图标转换需要 attack.roll、defense.resolve 或 attack.resolve 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll, RuleTiming.AttackBeforeSurges,
+                        RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
+                        $"{position}的图标转换需要 attack.roll、attack.beforeSurges、defense.resolve 或 attack.resolve 时点");
                     break;
                 case "allowPowerMarker":
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforePowerMarker),
