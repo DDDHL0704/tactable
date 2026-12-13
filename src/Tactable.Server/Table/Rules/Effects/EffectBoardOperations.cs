@@ -555,6 +555,24 @@ internal sealed partial class EffectExecution
         return selected;
     }
 
+    private void AddOpenDeploymentGroup()
+    {
+        var story = rules.Story;
+        if (story is null || story.IsEnded)
+            return;
+        var maxCopies = Arg("maxCopies").ValueKind == JsonValueKind.Undefined ? 256 : Number("maxCopies", minimum: 1);
+        var available = story.AvailableAdditionalOpenDeploymentUnits(Read<string[]>("unitDefIds")!, maxCopies);
+        var options = available.Select(unit => new ChoiceOptionView(unit.Id,
+            $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
+        var choice = Pick("openDeploymentGroup", options, ArgText("prompt")!,
+            optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: "p1");
+        if (choice is null)
+            return;
+        var result = story.AddOpenDeploymentGroup(available.Single(unit => unit.Id == choice));
+        rules.Log(result.Type, result.Text, result.Audience);
+        state.Changed = true;
+    }
+
     private void OpenDeploymentWindow()
     {
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
