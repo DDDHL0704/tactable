@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
@@ -387,6 +388,37 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task RegionPushOffersOnlyTheNearestLandingsToTheFigureController()
+    {
+        var room = await Create("""
+            {
+              "id":"clear-loading-bay","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "operations":[
+                {"type":"forEachTarget","target":{"kind":"region","selector":"loading-bay","objectKind":"figure","seat":"p2"},
+                 "limit":4,"operations":[{"type":"pushOutsideRegion","regionId":"loading-bay"},{"type":"damage","amount":3}]}
+              ]
+            }
+            """, regions: [new("loading-bay", "装卸区", null, [[2, 1], [3, 1]], null)]);
+        room.Board.Figures.Add(Figure("cart", 2, 1, "p2", "p2-unit-1") with { W = 2 });
+        var batch = new RuleBatch("clear-loading-bay");
+        var rules = Batch(room, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionEvent, "supplies", new(Seat: "p1"));
+        rules.Drain();
+
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", choice.Seat);
+        Assert.Equal([new Cell(2, 0), new Cell(2, 2)], choice.Options.Select(option => option.Cell!.Value));
+        Assert.Equal(0, Assert.Single(room.Board.Figures).Damage);
+        rules.Resolve("cell:2:2");
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        var cart = Assert.Single(room.Board.Figures);
+        Assert.Equal((2, 2, 2, 1, 3), (cart.X, cart.Y, cart.W, cart.H, cart.Damage));
+    }
+
+    [Fact]
     public async Task ChosenHeroesRecoverUsingTheirOwnCurrentEndurance()
     {
         var room = await Create("""
@@ -446,7 +478,7 @@ public sealed class SpatialEffectTests
     private static RuleBatchContext Batch(RoomState room, RuleBatch batch) =>
         new(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), new RuleHooks(), batch);
 
-    private static async Task<RoomState> Create(string json, bool door = false)
+    private static async Task<RoomState> Create(string json, bool door = false, StoryRegion[]? regions = null)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -457,7 +489,7 @@ public sealed class SpatialEffectTests
         };
         var map = new MapDef("spatial-effect-yard", "练习场", 7, 3, Enumerable.Repeat(".......", 3).ToArray(),
             door ? [new("v:2,1", "door", false)] : [], null);
-        var script = new MissionScript(new("物资演习", null), [], null, null, null,
+        var script = new MissionScript(new("物资演习", null), [], regions, null, null,
             [new("delivery", "送达物资", null, new("manual"), null, "manual", "p2", null, null, null)], [], null);
         var scenario = new ScenarioDef("supplies", "物资演习", map.Id, [], [], null) { Script = script };
         var effect = JsonSerializer.Deserialize<EffectDef>(json, Database.Json)!;

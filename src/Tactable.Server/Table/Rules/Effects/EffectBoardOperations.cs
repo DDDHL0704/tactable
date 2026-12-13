@@ -197,6 +197,35 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void PushOutsideRegion()
+    {
+        if (Target(legal: item => item.Figure is { X: not null, Y: not null })?.Figure is not { } figure)
+            return;
+        var regionId = ArgText("regionId");
+        var region = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).FirstOrDefault(item => item.Id == regionId)
+            ?? throw new OperationError("当前地图找不到推离区域");
+        var excluded = region.Cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
+        if (!MovementFootprint.Of(figure).Cells().Any(excluded.Contains))
+            return;
+
+        var blocked = FigureConditionHooks.MoveBlocked(rules.Room.Package, figure, voluntary: false);
+        if (blocked is not null)
+            throw new OperationError(blocked);
+        var moves = ActionEngine.Movement(rules.Room, Board, figure, allowMassivePush: false)
+            .ClosestPushPaths(excluded).ToDictionary(move => $"cell:{move.Cell.X}:{move.Cell.Y}");
+        if (moves.Count == 0)
+            throw new OperationError("棋子没有可推离到区域外的合法格");
+
+        var options = moves.Select(item => new ChoiceOptionView(item.Key, CellLabel.For(item.Value.Cell.X, item.Value.Cell.Y))
+        {
+            Cell = item.Value.Cell
+        }).ToArray();
+        var id = Pick("pushCell", options, $"为 {GroupDisplay.Figure(Board, figure)} 选择最近的区域外空位",
+            choosingSeat: figure.Owner is "p1" or "p2" ? figure.Owner : Seat);
+        if (id is not null)
+            MoveAlongPath(figure, [.. moves[id].Path], push: true, trackRegions: false);
+    }
+
     private void PlaceToken()
     {
         var definition = rules.Room.Package.Tokens.Single(token => token.Id == ArgText("tokenDefId"));
