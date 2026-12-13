@@ -26,11 +26,12 @@ internal sealed partial class StoryEngine
 
     private void OfferStoryChoice(StoryEventDef parent, StoryChoiceDef choice, string? timing, bool extra = false)
     {
-        var surcharge = extra ? choice.ExtraThreatCost!.Value : 0;
+        var surcharge = extra ? choice.ExtraThreatCost ?? 0 : 0;
         var options = choice.Options.Select(id => script.Events.Single(item => item.Id == id))
-            .Where(item => CanUseChoiceOption(item, timing) && Matches(item.When, timing, manual: true)
-                && CanPayChoiceCost(ChoiceCost(item, surcharge)))
-            .Select(item => new ChoiceOptionView(item.Id, ChoiceLabel(item, ChoiceCost(item, surcharge)))).ToList();
+            .Where(item => CanUseChoiceOption(item, timing, repeatResource: extra && choice.RepeatResourceId is not null)
+                && Matches(item.When, timing, manual: true)
+                && CanPayChoiceCost(item, choice, surcharge))
+            .Select(item => new ChoiceOptionView(item.Id, ChoiceLabel(item, choice, surcharge))).ToList();
         if (options.Count == 0)
             return;
         if (choice.Optional || extra)
@@ -63,21 +64,40 @@ internal sealed partial class StoryEngine
     {
         var choice = script.Events.SingleOrDefault(item => item.Id == continuation.ParentId)?.Choice;
         var item = script.Events.Single(item => item.Id == option);
-        var cost = ChoiceCost(item, continuation.Extra ? choice!.ExtraThreatCost!.Value : 0);
-        if (!CanUseChoiceOption(item, continuation.Timing) || !Matches(item.When, continuation.Timing, manual: true) || !CanPayChoiceCost(cost))
+        var surcharge = continuation.Extra ? choice!.ExtraThreatCost ?? 0 : 0;
+        if (!CanUseChoiceOption(item, continuation.Timing,
+                repeatResource: continuation.Extra && choice?.RepeatResourceId is not null)
+            || !Matches(item.When, continuation.Timing, manual: true)
+            || !CanPayChoiceCost(item, choice!, surcharge))
             throw new OperationError("该剧情选项已不可用");
-        if (cost > 0)
-            logs.Add(SetTracker(ModePreset.Threat, -cost, true));
+        var threatCost = ChoiceCost(item, surcharge);
+        if (threatCost > 0)
+            logs.Add(SetTracker(ModePreset.Threat, -threatCost, true));
+        if (item.ResourceCost is { } resourceCost)
+        {
+            var tracker = board.Trackers.Single(tracker => tracker.Id == choice!.RepeatResourceId);
+            var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), tracker.Value - resourceCost);
+            logs.Add(new("tracker.adjust", $"剧情支付 {resourceCost} 点{updated.Name}，剩余 {updated.Value}。", tracker.Owner));
+        }
         if (item.MaxUses.HasValue)
             state.ChoiceUses[option] = state.ChoiceUses.GetValueOrDefault(option) + 1;
-        var followUp = !continuation.Extra && choice?.ExtraThreatCost is not null ? continuation.ParentId : null;
+        var canRepeat = choice?.RepeatResourceId is not null && choice.Options
+            .Select(id => script.Events.Single(candidate => candidate.Id == id))
+            .Any(candidate => CanUseChoiceOption(candidate, continuation.Timing, repeatResource: true)
+                && Matches(candidate.When, continuation.Timing, manual: true)
+                && CanPayChoiceCost(candidate, choice, choice.ExtraThreatCost ?? 0));
+        var followUp = choice is not null && (!continuation.Extra && choice.ExtraThreatCost is not null || canRepeat)
+            ? continuation.ParentId : null;
         RunEvent(item, timing: continuation.Timing, followUpChoiceId: followUp);
     }
 
     private static long ChoiceCost(StoryEventDef item, int surcharge) => (long)(item.ThreatCost ?? 0) + surcharge;
 
-    private bool CanPayChoiceCost(long cost) => cost == 0
-        || board.Trackers.Any(tracker => tracker.Id == ModePreset.Threat && tracker.Value >= cost);
+    private bool CanPayChoiceCost(StoryEventDef item, StoryChoiceDef choice, int surcharge) =>
+        (ChoiceCost(item, surcharge) == 0 || board.Trackers.Any(tracker => tracker.Id == ModePreset.Threat
+            && tracker.Value >= ChoiceCost(item, surcharge)))
+        && (item.ResourceCost is not { } cost || board.Trackers.Any(tracker =>
+            tracker.Id == choice.RepeatResourceId && tracker.Owner == choice.Seat && tracker.Value >= cost));
 
     private static string ChoiceLabel(StoryEventDef item, long cost)
     {
@@ -85,9 +105,17 @@ internal sealed partial class StoryEngine
         return cost == 0 ? name : $"{name}（花费 {cost} 威胁）";
     }
 
-    private bool CanUseChoiceOption(StoryEventDef item, string? timing) =>
+    private static string ChoiceLabel(StoryEventDef item, StoryChoiceDef choice, int surcharge)
+    {
+        var label = ChoiceLabel(item, ChoiceCost(item, surcharge));
+        return item.ResourceCost is { } cost
+            ? $"{label}（花费 {cost} 点{choice.RepeatResourceId}）"
+            : label;
+    }
+
+    private bool CanUseChoiceOption(StoryEventDef item, string? timing, bool repeatResource = false) =>
         (item.MaxUses is not { } limit || state.ChoiceUses.GetValueOrDefault(item.Id) < limit)
-        && CanRun(item, item.MaxUses.HasValue ? "eachMatch" : "once", timing);
+        && (repeatResource || CanRun(item, item.MaxUses.HasValue ? "eachMatch" : "once", timing));
 
     private void RestoreChoiceSignals(ChoiceContinuation continuation)
     {

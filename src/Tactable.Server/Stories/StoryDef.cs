@@ -228,6 +228,8 @@ public sealed record StoryEventDef(
     public int? MaxUses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ThreatCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ResourceCost { get; init; }
 }
 public sealed record StoryChoiceDef(string Seat, string[] Options)
 {
@@ -235,6 +237,8 @@ public sealed record StoryChoiceDef(string Seat, string[] Options)
     public bool Optional { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ExtraThreatCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepeatResourceId { get; init; }
 }
 public sealed record StoryResultDef(string Id, StoryCondition When, string? Mode, string? Winner, StoryText Story, Reward[]? Rewards);
 
