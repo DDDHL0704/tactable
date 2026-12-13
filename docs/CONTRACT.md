@@ -170,6 +170,7 @@
 - 标记物定义可加 `tokens[].terrain`，取 `~`、`x` 或 `#`。公开且正面的标记随当前位置增加地形限制，叠放时取较强限制，再按第 2 节应用单位覆盖。移走、移除或翻回暗面即取消限制。攻击该标记时可以测量到它占据的阻挡格。
 - 标记物定义可加 `tokens[].edgeDeploymentSeat: "p1" | "p2"`。公开、正面且摆在地图外缘上的标记物可作该座位的启用部署点。外缘格须与地图外或通向地图外的空白格共边。移走、移除、翻面或拿起时随桌面更新。剧情 `activeDeployment: true` 和省略位置的状态阶段部署、增援会读取这些部署点。
 - 可携带的任务标记定义填 `tokens[].kind: "objective"`。标记实例的携带关系保存在房间里。
+- 任务标记定义可填 `allowVoluntaryDrop: false`，携带者提交 `token.drop` 时会被拒绝。缺省或填 `true` 时可主动放下。负伤、击败、伤害门槛和剧本事件引起的掉落仍按各自规则结算。
 - 任务标记定义可加正整数 `dropOnDamage`。携带者单次实际承受的伤害达到门槛时，标记掉在受伤时的占格内。多格沿用 `token.chooseDropCell`。伤害和掉落在同一批次保存和撤销。手动修正伤害仍走原有流程。
 - 标记定义可填 `backImage` 和 `backColor`。背面图沿用 `image` 的资源编号及 ZIP 路径格式，颜色沿用 `color` 的格式。字段都可省略。
 - 桌面的 `TableView.tokens[]` 随可见实例返回背面字段。暗面实例按原有权限隐藏正面。前端按投影的 `faceUp` 决定是否使用背面图和颜色，两项都缺省时画默认背面。剧本 `token.assign` 分配正面时保留原实例的背面。
@@ -517,7 +518,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `interact` | `figureId, target?: {kind: "door" \| "token" \| "figure", id}` | 用本方棋子做一次互动行动。可指定目标。多个合法选项时用待选完成 |
 | `token.claimSupply` | `tokenId, figureId` | 领取补给箱并抽牌，见第 12 节 |
 | `token.pickup` | `tokenId, figureId` | 用当前激活棋子拾取同格或相邻的任务标记，花 1 个互动行动 |
-| `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
+| `token.drop` | `tokenId, figureId, x?, y?` | 放下该棋子携带且定义允许主动放下的任务标记。坐标同时填且须在棋子占格内。省略时单格直接放下，多格显示待选 |
 | `door.toggle` | `edgeId` | 手动开关门。配置了 `openSeats` 或剧本互动规则的门须用 `interact` 打开 |
 | `card.add` | `defId, zoneId, count?` | 往区域里加卡（组卡组用） |
 | `card.removeInstance` | `cardId` | 从游戏里拿掉一张 |

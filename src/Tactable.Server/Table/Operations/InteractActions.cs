@@ -681,6 +681,8 @@ internal sealed partial class BoardActions
         var token = RequireInteractionToken(input.Text("tokenId"));
         if (board.Interaction.Carriers.GetValueOrDefault(token.Id) != figure.Id)
             throw new OperationError("该棋子没有携带任务标记");
+        if (room.Package.Tokens.Any(def => def.Id == token.DefId && def.AllowVoluntaryDrop == false))
+            throw new OperationError("该任务标记不能主动放下");
         var cells = OccupiedCells(board, figure);
         var x = input.OptionalInt("x");
         var y = input.OptionalInt("y");
