@@ -448,6 +448,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         if (key is null)
             return default;
+        if (key == "room.mode")
+            return JsonSerializer.SerializeToElement(rules.Room.Mode);
         if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
             return local;
         if (key == "source.card" && Source.CardId is { } cardId)

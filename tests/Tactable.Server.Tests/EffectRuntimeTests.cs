@@ -500,6 +500,32 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
     }
 
+    [Theory]
+    [InlineData("campaign", 1)]
+    [InlineData("skirmish", 2)]
+    public async Task EffectBranchesOnRoomMode(string mode, int points)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("movement", "unit", Unit, RuleTiming.ActivationStart,
+            """
+            {"type":"if","condition":{"type":"compare","ref":"room.mode","operator":"eq","value":"campaign"},
+             "then":[{"type":"extraMovement","target":{"kind":"self"},"points":1}],
+             "else":[{"type":"extraMovement","target":{"kind":"self"},"points":2}]}
+            """);
+        var room = TestRoom(package with { Effects = [effect] }) with { Mode = mode };
+        var recipient = NoticeFigure("recipient", "recipient-group", "p1", Unit, 1, 1);
+        room.Board.Figures.Add(recipient);
+        room.Board.Activation = ActionEngine.StartFigure(room.Board, new("recipient-group", "p1", recipient.Id, 2, []), recipient);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("movement"));
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "movement", new(FigureId: recipient.Id));
+
+        rules.Drain();
+
+        Assert.Equal(points, room.Board.ActionState.MovementPoints);
+    }
+
     [Fact]
     public async Task ImmediateExtraMovementStillAddsToTheRecipientsCurrentActivation()
     {
