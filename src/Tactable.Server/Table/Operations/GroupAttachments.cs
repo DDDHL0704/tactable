@@ -56,7 +56,7 @@ internal static class GroupAttachments
             : null;
 
     internal static void Attach(RuleBatchContext rules, GroupView group, (ZoneState Zone, int Index, CardView Card) entry,
-        OwnedCard? agenda, EffectWindow window)
+        OwnedCard? agenda, EffectWindow window, int influenceCost = 0)
     {
         var attached = entry.Card with { AttachedToGroupId = group.Id, FaceUp = true, SecretOwner = null };
         var play = rules.Board.Zones.Single(zone => zone.Id == $"{group.Owner}-play");
@@ -73,7 +73,7 @@ internal static class GroupAttachments
         if (agenda is not null)
         {
             CampaignCards.Reveal(rules.Board, agenda, placeIfMissing: false);
-            rules.Board.AgendaEffects.Add(new(agenda, "reveal"));
+            rules.Board.AgendaEffects.Add(new(agenda, "reveal", influenceCost));
             rules.Log("agenda.reveal", $"公开议程「{label}」。");
         }
 

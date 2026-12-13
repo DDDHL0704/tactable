@@ -29,9 +29,7 @@ internal sealed partial class EffectExecution
             return false;
 
         var influence = Definition.Cost?.Amount ?? 0;
-        // 开场期间先执行规则再保存。已写入战役的批次由存档余额直接反映。
-        var current = campaign.Sides.P1.Values.SingleOrDefault(value => value.Resource == "influence")?.Value ?? 0;
-        current -= Board.AgendaEffects.Skip(rules.Room.Board.AgendaEffects.Count).Sum(change => change.Influence);
+        var current = AvailableInfluence(campaign);
         if (current < influence)
             return false;
 
@@ -49,6 +47,13 @@ internal sealed partial class EffectExecution
         if (influence > 0)
             rules.Log("effect.cost", $"使用议程「{Source.Label}」，支付 {influence} 点影响力，{current} → {current - influence}。", audience);
         return true;
+    }
+
+    private double AvailableInfluence(Campaign campaign)
+    {
+        // 开场期间先执行规则再保存。已写入战役的批次由存档余额直接反映。
+        var current = campaign.Sides.P1.Values.SingleOrDefault(value => value.Resource == "influence")?.Value ?? 0;
+        return current - Board.AgendaEffects.Skip(rules.Room.Board.AgendaEffects.Count).Sum(change => change.Influence);
     }
 
     private void RevealAgenda(OwnedCard owned, int influence = 0)
