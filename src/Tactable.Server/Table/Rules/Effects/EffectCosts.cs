@@ -94,12 +94,8 @@ internal sealed partial class EffectExecution
 
     internal bool CanPayPreviewCosts() =>
         CanPayActionCost(ActionCost(Definition.Cost))
-<<<<<<< HEAD
         && CanPayResourceCost(Definition.Cost, out _)
-        && (Definition.Cost?.Strain is not { } strain || StrainPayer(strain) is not null)
-=======
         && (Definition.Cost is not { Strain: not null } and not { Damage: not null } || FigurePayer(Definition.Cost) is not null)
->>>>>>> cfbb72c6 (支持棋子标记扣除响应与授予能力)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
 
