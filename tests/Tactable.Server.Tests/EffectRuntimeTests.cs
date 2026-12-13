@@ -132,6 +132,96 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(1, "activate", 0)]
+    [InlineData(3, "activate", 1)]
+    [InlineData(3, "@skip", 3)]
+    public async Task StatusThreatResponseReducesOnlyThisIncrease(int level, string response, int gained)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [ThreatReduction("status")], mode: "campaign");
+        await using var guard = new TableSession(app);
+        await guard.Join(room, "守卫", "p1", token);
+        await guard.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await guard.Apply(new { type = "tracker.set", trackerId = "threat-level", value = level }, token);
+        await guard.Apply(new { type = "tracker.set", trackerId = "threat", value = 4 }, token);
+
+        await using var hero = new TableSession(app);
+        await hero.Join(room, "运输队", "p2", token);
+        var started = await hero.Apply(new { type = "round.end" }, token);
+        var pending = await guard.View(view => view.Seq == started.Seq, token);
+        Assert.NotNull(pending.Action.Choice);
+        Assert.Equal(4, pending.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        var finished = await guard.Apply(Choose(pending, response), token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(4 + gained, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.True((await guard.Do(new { type = "round.statusDone" }, token)).Ok);
+    }
+
+    [Fact]
+    public async Task EffectReadsThreatAfterTheIncreaseResponse()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var increase = Effect("supply-delivery", "card", "p1-card-01", RuleTiming.RoundBeforeStatus,
+            """{"type":"resource","resourceId":"threat","target":"p1","delta":3}""");
+        increase = increase with
+        {
+            Operations = [.. increase.Operations, Effect("record", "card", "p1-card-01", RuleTiming.RoundBeforeStatus,
+                """{"type":"modifyThreatLevel","delta":{"ref":"threat"},"duration":{"type":"round"}}""").Operations[0]]
+        };
+        var room = await Create(http, token, [increase, ThreatReduction("effect")], mode: "campaign");
+        await using var guard = new TableSession(app);
+        await guard.Join(room, "守卫", "p1", token);
+        await guard.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await guard.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 1 }, token);
+
+        await using var hero = new TableSession(app);
+        await hero.Join(room, "运输队", "p2", token);
+        var started = await hero.Apply(new { type = "round.end" }, token);
+        var pending = await guard.View(view => view.Seq == started.Seq, token);
+        Assert.NotNull(pending.Action.Choice);
+        Assert.Equal(0, pending.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        var finished = await guard.Apply(Choose(pending, "activate"), token);
+        Assert.Null(finished.Action.Choice);
+        // 效果先实收 1，再用当前威胁把等级调到 2，状态阶段随后发放 2。
+        Assert.Equal(3, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
+    }
+
+    [Fact]
+    public async Task ManualThreatAtCapDoesNotOfferReduction()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [ThreatReduction("adjust")], mode: "campaign");
+        await using var guard = new TableSession(app);
+        await guard.Join(room, "守卫", "p1", token);
+        await guard.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await guard.Apply(new { type = "tracker.set", trackerId = "threat", value = 19 }, token);
+        var pending = await guard.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 3 }, token);
+        var full = await guard.Apply(Choose(pending, "activate"), token);
+        Assert.Equal(20, full.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        var unchanged = await guard.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = 3 }, token);
+        Assert.Null(unchanged.Action.Choice);
+        Assert.Equal(20, unchanged.Trackers.Single(tracker => tracker.Id == "threat").Value);
+    }
+
+    private static EffectDef ThreatReduction(string source) =>
+        Effect("supply-delay", "card", "p1-card-01", RuleTiming.ResourceBeforeIncrease,
+            """{"type":"reduceResourceIncrease","amount":2}""") with
+        {
+            Mode = "activated",
+            Conditions = new("compare") { Ref = "resource.source", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(source) }
+        };
+
+    [Theory]
     [InlineData("activate", 2)]
     [InlineData("@skip", 3)]
     public async Task BeforeStatusResponseChangesThreatBeforeCreditAndResumesAfterRestart(string response, int gained)

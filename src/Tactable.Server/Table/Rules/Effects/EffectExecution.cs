@@ -46,6 +46,8 @@ internal static partial class EffectRuntime
         var attackId = raw.AttackId ?? Text(Field(data, "rollId"));
         var values = raw.Values is null ? new Dictionary<string, JsonElement>() : new(raw.Values);
         values["window.timing"] = JsonSerializer.SerializeToElement(trigger.Timing);
+        if (trigger.Timing == RuleTiming.ResourceBeforeIncrease)
+            ResourceIncrease.ReadWindow(rules, trigger, values);
         if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
             values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
         if (figure is not null && trigger.Timing == RuleTiming.InteractAfter)
@@ -362,7 +364,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
             execute(this);
-            if (rules.IsPaused || attackStarted || testStarted)
+            if (rules.IsPaused || attackStarted || testStarted || resourceStarted)
                 return;
             CompleteStep();
         }

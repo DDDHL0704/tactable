@@ -8,6 +8,19 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
+    internal const string TrackerAdjustmentContinuation = "story.tracker.adjust.continue";
+    private sealed record TrackerAdjustment(PlacementFrame[] Frames, ChoiceContinuation Signals);
+
+    internal void ResumeTrackerAdjustment(JsonElement data)
+    {
+        var pending = data.Deserialize<TrackerAdjustment>(Storage.Database.Json)!;
+        state.TrackerAdjustmentPending = false;
+        RestoreChoiceSignals(pending.Signals);
+        placementFrames.AddRange(pending.Frames);
+        CheckResult(placementFrames[^1].Timing);
+        ResumeActionFrames(pending.Signals.Timing);
+    }
+
     private StoryLog? Apply(StoryAction action, JsonElement mapMoves, string? timing, StoryEventDef? item) => action.Type switch
     {
         "map.switch" => SwitchMap(action, mapMoves),
@@ -31,7 +44,7 @@ internal sealed partial class StoryEngine
         "map.edge.set" => SetMapEdge(action.EdgeId!, action.State!),
         "tracker.set" => SetTracker(action.Id!, Amount(action.Value), false),
         "tracker.adjust" => SetTracker(action.Id!, action.FigureCount is { } count
-            ? FigureCount(count) : action.CardCount is { } cards ? CardCount(cards) : Amount(action.Delta), true),
+            ? FigureCount(count) : action.CardCount is { } cards ? CardCount(cards) : Amount(action.Delta), true, timing),
         "tracker.blockIncrease" => BlockTrackerIncrease(action.Id!, action.Active!.Value),
         "figure.adjust" => AdjustFigures(action, item?.Audience),
         "figure.grantMovement" => GrantRegionMovement(action),
@@ -489,10 +502,20 @@ internal sealed partial class StoryEngine
         ? tracker with { Value = EffectRuntime.TrackerValue(board, id) }
         : throw new OperationError("找不到剧本计数器");
 
-    private StoryLog SetTracker(string id, long amount, bool adjust)
+    private StoryLog SetTracker(string id, long amount, bool adjust, string? timing = null)
     {
         var tracker = board.Trackers.Find(item => item.Id == id)
             ?? throw new OperationError("找不到剧本计数器");
+        if (adjust && ResourceIncrease.CanRespond(batch, tracker, amount, "mission"))
+        {
+            var pending = new TrackerAdjustment([.. placementFrames], SaveChoiceSignals(timing));
+            state.TrackerAdjustmentPending = true;
+            ResourceIncrease.Begin(batch!, tracker, amount, "mission", TrackerAdjustmentContinuation,
+                JsonSerializer.SerializeToElement(pending, Storage.Database.Json));
+            // 同批次直接续跑时也要从保存的信号恢复，避免重复记录开门和翻面。
+            ClearSignals();
+            return new("tracker.adjust", $"剧情计划增加 {amount} 点{tracker.Name}。", tracker.Owner);
+        }
         var updated = ModePreset.SetTracker(room, board, board.Trackers.IndexOf(tracker), adjust ? tracker.Value + amount : amount);
         var instruction = adjust ? $"计划调整 {amount:+0;-0;0}" : $"计划设为 {amount}";
         return new(adjust ? "tracker.adjust" : "tracker.set",

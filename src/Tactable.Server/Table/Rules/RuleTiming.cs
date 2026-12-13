@@ -12,6 +12,7 @@ internal static class RuleTiming
     public const string ActivationEnd = "activation.end";
     public const string ActivationGroupEnd = "activation.groupEnd";
     public const string RoundBeforeStatus = "round.beforeStatus";
+    public const string ResourceBeforeIncrease = "resource.beforeIncrease";
     public const string RoundStatus = "round.status";
     public const string RoundEnd = "round.end";
     public const string MissionEnd = "mission.end";
@@ -52,7 +53,7 @@ internal static class RuleTiming
 
     private static readonly HashSet<string> Names = [
         RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
-        FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
+        FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackTargeting, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve, AttackDamage,
         DefenseResolve, FigureBeforeDefeat, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, RestAfter, MissionStart, MissionEvent, EffectActivate,
         DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
@@ -60,7 +61,7 @@ internal static class RuleTiming
 
     public static bool IsSupplyResponse(string timing) => timing is BeforeSupplyDraw or SupplyDraw;
 
-    public static bool IsResourceResponse(string timing) => timing == RoundBeforeStatus;
+    public static bool IsResourceResponse(string timing) => timing is RoundBeforeStatus or ResourceBeforeIncrease;
 
     public static bool IsKnown(string timing) => Names.Contains(timing);
 }

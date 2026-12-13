@@ -149,9 +149,17 @@ internal static class OpeningAllies
             board.Figures[board.Figures.FindIndex(figure => figure.Id == figures[i].Id)] = figures[i] with { X = cell.X, Y = cell.Y };
         }
         var index = board.Trackers.FindIndex(tracker => tracker.Id == ModePreset.Threat);
-        var before = board.Trackers[index].Value;
-        var after = ModePreset.SetTracker(rules.Room, board, index, (long)before + cost.Total);
-        rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}，威胁 {before} → {after.Value}。");
+        var tracker = board.Trackers[index];
+        if (ResourceIncrease.CanRespond(rules, tracker, cost.Total, "openingAlly"))
+        {
+            ResourceIncrease.Begin(rules, tracker, cost.Total, "openingAlly");
+            rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}。");
+        }
+        else
+        {
+            var updated = ModePreset.SetTracker(rules.Room, board, index, (long)tracker.Value + cost.Total);
+            rules.Log("deploy", $"部署盟友 {group.Label} ×{figures.Length}，威胁 {tracker.Value} → {updated.Value}。");
+        }
         board.Story!.OpeningAllyDeploymentPending = true;
         GroupAttachments.Deployed(rules, group, cost.Cards);
     }

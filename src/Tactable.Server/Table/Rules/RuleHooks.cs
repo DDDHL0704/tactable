@@ -29,6 +29,9 @@ internal sealed class RuleHooks
         BoardActions.RegisterStatusPlacement(this);
         Stories.OpeningAllies.Register(this);
         continuations.Add(ModePreset.StatusContinuation, ModePreset.ContinueStatus);
+        continuations.Add(ModePreset.StatusReadyContinuation, ModePreset.ReadyAfterStatusThreat);
+        continuations.Add(ResourceIncrease.Continuation, ResourceIncrease.Complete);
+        continuations.Add(EffectExecution.ResourceContinuation, EffectExecution.ContinueAfterResource);
         continuations.Add(FigureDamage.DefeatContinuation, FigureDamage.CompleteDefeat);
         continuations.Add(GroupAttachments.ReturnContinuation, GroupAttachments.ReturnAfterDefeat);
         continuations.Add(BoardActions.DamageDropContinuation, BoardActions.ResolveDamageDrop);
