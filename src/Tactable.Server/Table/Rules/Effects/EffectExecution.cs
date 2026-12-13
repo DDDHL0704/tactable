@@ -28,6 +28,7 @@ internal static partial class EffectRuntime
     internal const string ChoiceHandlerId = "content.effect.resume";
     internal const string AttackContinuationId = "content.effect.resumeAfterAttack";
     internal const string MovementContinuationId = "content.effect.resumeAfterMovement";
+    internal const string DamageContinuationId = "content.effect.resumeAfterDamage";
     internal const string Skip = "@skip";
     private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated", "target"];
 
@@ -299,7 +300,7 @@ internal static partial class EffectRuntime
         new EffectExecution(rules, state).Continue();
     }
 
-    internal static void ResumeAfterMovement(RuleBatchContext rules, RuleTrigger trigger)
+    internal static void ResumeAfterHooks(RuleBatchContext rules, RuleTrigger trigger)
     {
         var state = trigger.Data!.Value.Deserialize<EffectContinuation>(Database.Json)!;
         new EffectExecution(rules, state).Continue();
@@ -343,7 +344,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     private string Seat => Source.Seat;
     private EffectStep Step => state.Steps[0];
     private bool attackStarted;
-    private bool waitingForMovementHooks;
+    private bool waitingForHooks;
     private string EffectLabel
     {
         get
@@ -386,7 +387,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
             execute(this);
-            if (rules.IsPaused || attackStarted || testStarted || resourceStarted || waitingForMovementHooks)
+            if (rules.IsPaused || attackStarted || testStarted || resourceStarted || waitingForHooks)
                 return;
             CompleteStep();
         }
@@ -419,6 +420,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         };
         EffectRuntime.Enqueue(rules, RuleTiming.EffectAfter, $"effect-after:{state.Trigger.Key}:{Source.Id}",
             new(Seat, state.Window.FigureId, AttackId: state.Window.AttackId, Values: values));
+    }
+
+    private void WaitForAppendedHooks(int start, string continuation)
+    {
+        if (rules.AppendedHookIndex == start)
+            return;
+        RecordUse();
+        CompleteStep();
+        waitingForHooks = true;
+        rules.ContinueAfterAppendedHooks(start, continuation, JsonSerializer.SerializeToElement(state, Database.Json));
     }
 
     private void CompleteStep()

@@ -67,7 +67,11 @@ internal sealed partial class EffectValidation
                     if (operation.Type == "recover")
                         args.Check("resource", value => String(value) is "damage" or "strain" or "strainThenDamage" or "both");
                     if (operation.Type == "damage")
+                    {
                         args.String("damageType", optional: true);
+                        args.Check("resolveDamageHooks", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                            optional: true);
+                    }
                     break;
                 case "restoreHeroFace":
                     args.Target("target", scope.Target);
