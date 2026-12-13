@@ -713,6 +713,9 @@ internal sealed partial class EffectValidation
 
             if (value.EnumerateObject().Count() != 1)
                 return false;
+            if (value.TryGetProperty("min", out var minimum))
+                return minimum.ValueKind == JsonValueKind.Array && minimum.GetArrayLength() is >= 1 and <= 16
+                    && minimum.EnumerateArray().All(item => NumberExpression(item, depth + 1));
             if (value.TryGetProperty("sum", out var sum))
                 return sum.ValueKind == JsonValueKind.Array && sum.GetArrayLength() is >= 1 and <= 16
                     && sum.EnumerateArray().All(item => NumberExpression(item, depth + 1));
