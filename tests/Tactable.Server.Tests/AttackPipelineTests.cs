@@ -531,6 +531,45 @@ public sealed class AttackPipelineTests
         Assert.Equal(0, undone.Figures.Single(figure => figure.Id == target.Id).Damage);
     }
 
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 0)]
+    public async Task DefenseEffectCountsOnlyBlankDefenseFaces(int block, int expectedBlankCount)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var dice = package["dice"]!.AsArray();
+            var guard = dice.Single(die => (string?)die!["id"] == "guard")!;
+            SetFaces(guard, block: block);
+            var units = package["units"]!.AsArray();
+            var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["defense"] = JsonNode.Parse("""["guard","guard"]""");
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["attack"]!["dice"] =
+                JsonNode.Parse("""["strike","green"]""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-roll-check","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.roll"],
+                  "conditions":{"type":"compare","ref":"attack.blankDice.defense","operator":"gt","value":0},
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"evade",
+                    "delta":{"ref":"attack.blankDice.defense"}}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var view = await attacker.Apply(Attack(source.Id, target.Id), token);
+        Assert.Equal(expectedBlankCount, Assert.Single(view.Rolls).Modifiers.Evade);
+    }
+
     [Fact]
     public async Task ConversionCountCanUseAnOptionalNumericChoice()
     {

@@ -600,6 +600,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `attack.roll` 的重掷在当前效果完成后结算。下一项效果用 `compare` 读取 `attack.rerollable.attack` 或 `attack.rerollable.defense`，得到前序效果处理后该骰池尚可重掷的颗数。需要自愿付费重掷时，先检查对应颗数大于 0，再用 `cost.optional` 和 `choose: "required"`。
 
+在 `attack.roll`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、涌动、精度、格挡、闪避和完全闪避均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花涌动前增加闪避时，用 `attack.roll`、`compare` 和 `modifyRoll`。
+
 ### 攻击汇总规则
 
 `attack.roll` 的结果里服务器算好 `tally`：
