@@ -33,14 +33,19 @@ internal sealed partial class StoryEngine
         var offset = action.Offset;
         var (dx, dy) = !reset && offset.ValueKind == JsonValueKind.Array
             ? (offset[0].GetInt32(), offset[1].GetInt32()) : (0, 0);
+        var offsetCells = action.OffsetRegionId is { } regionId
+            ? (CurrentStage.Regions?.SingleOrDefault(region => region.Id == regionId)
+                ?? throw new OperationError("当前地图找不到平移区域")).Cells
+                    .Select(cell => (cell[0], cell[1])).ToHashSet()
+            : null;
 
-        (int X, int Y)? DefaultLanding(int x, int y)
+        (int X, int Y)? DefaultLanding(int x, int y, bool applyOffset)
         {
             if (reset)
                 return null;
             // 先用长整数相加，极大的偏移也走同一条落点错误。
-            var left = (long)x + dx;
-            var top = (long)y + dy;
+            var left = (long)x + (applyOffset ? dx : 0);
+            var top = (long)y + (applyOffset ? dy : 0);
             if (left < 0 || left >= target.Map.Width || top < 0 || top >= target.Map.Height)
                 throw new OperationError(InvalidLanding);
             return ((int)left, (int)top);
@@ -52,8 +57,10 @@ internal sealed partial class StoryEngine
 
         foreach (var figure in placedFigures)
         {
+            var x = figure.X!.Value;
+            var y = figure.Y!.Value;
             var cell = figureMoves.TryGetValue(figure.Id, out var move) ? move
-                : DefaultLanding(figure.X!.Value, figure.Y!.Value);
+                : DefaultLanding(x, y, offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains));
             if (cell is { } point && (!PackageValidation.IsPlayableCell(target.Map, point.X, point.Y)
                 || figure.W > target.Map.Width - point.X || figure.H > target.Map.Height - point.Y
                 || !Footprint(figure, point.X, point.Y).All(p => PackageValidation.IsPlayableCell(target.Map, p.X, p.Y))))
@@ -65,7 +72,8 @@ internal sealed partial class StoryEngine
         for (var i = board.Tokens.Count - 1; i >= 0; i--)
         {
             var token = board.Tokens[i];
-            var cell = tokenMoves.TryGetValue(token.Id, out var move) ? move : DefaultLanding(token.X, token.Y);
+            var cell = tokenMoves.TryGetValue(token.Id, out var move) ? move
+                : DefaultLanding(token.X, token.Y, offsetCells is null || offsetCells.Contains((token.X, token.Y)));
             if (cell is null)
             {
                 // 收起只改变布置，避免被剧情当作已拿取或摧毁的标记物。
