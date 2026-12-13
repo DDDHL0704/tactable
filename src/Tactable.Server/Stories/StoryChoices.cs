@@ -13,7 +13,8 @@ internal sealed partial class StoryEngine
     private sealed record ChoiceContinuation(string? Timing, HashSet<string> Opened,
         Dictionary<string, int> FirstOpenCounts, Dictionary<string, string?> Flipped,
         IReadOnlyList<FigureView>? PreviousFigures, string? Interacted, string? InteractionSeat,
-        string? InteractingFigureId, string? PickedUp, string? ParentId = null, bool Extra = false);
+        string? InteractingFigureId, string? PickedUp, TokenCheckSignal? TokenCheck,
+        string? ParentId = null, bool Extra = false);
 
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
 
@@ -31,7 +32,7 @@ internal sealed partial class StoryEngine
 
         // 同一时点的其余剧情还会用到开门、互动和进区域等本批次信号。
         var continuation = new ChoiceContinuation(timing, opened, firstOpenCounts, flipped,
-            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp, parent.Id, extra);
+            previousFigures, interacted, interactionSeat, interactingFigureId, pickedUp, tokenCheck, parent.Id, extra);
         var prompt = ContentName.Display(parent.Name, parent.NameZh);
         if (extra)
             prompt = $"{prompt}（再选一项）";
@@ -95,5 +96,6 @@ internal sealed partial class StoryEngine
         interactionSeat = continuation.InteractionSeat;
         interactingFigureId = continuation.InteractingFigureId;
         pickedUp = continuation.PickedUp;
+        tokenCheck = continuation.TokenCheck;
     }
 }

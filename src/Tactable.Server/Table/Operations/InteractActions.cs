@@ -1053,6 +1053,8 @@ internal sealed partial class BoardActions
         board.Rolls[index] = roll with { Test = test, Applied = true, Seed = state.Seed };
         var figure = FigureDamage.RequireFigure(board, state.Selection.FigureId);
         CommitInteractionCheck(context, figure, state.Candidate, result, state.AutomaticSuccesses);
+        if (state.Selection.Target.Kind == "token")
+            context.Story?.RecordTokenCheck(state.Selection.Target.Id, figure.Id, seat, result.Passed);
         if (result.Passed)
         {
             var audience = state.Selection.Target.Kind == "token" ? TokenInteractionAudience(state.Selection.Target.Id) : null;

@@ -18,7 +18,7 @@ internal sealed partial class StoryEngine
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
         "object.set" => SetObject(action),
-        "token.remove" or "token.flip" => ChangeToken(action.Ref, action.Type, action.Reason),
+        "token.remove" or "token.flip" => ChangeToken(action.Ref, action.Type, action.Reason, action.ByActor),
         "token.assign" => AssignTokenFaces(action),
         "token.reveal" => RevealTokenFace(action.Ref),
         "token.carry" => CarryToken(action),
@@ -295,12 +295,19 @@ internal sealed partial class StoryEngine
         return (int)Math.Clamp(health.Value + Amount(delta), 1, int.MaxValue);
     }
 
-    private StoryLog ChangeToken(string? reference, string action, string? reason)
+    private StoryLog ChangeToken(string? reference, string action, string? reason, bool byActor)
     {
-        if (reference is null && interacted is null)
+        var tokenId = interacted;
+        string? actorSeat = null;
+        if (action == "token.remove" && reference is null && byActor)
+        {
+            tokenId = tokenCheck?.TokenId ?? interacted;
+            actorSeat = tokenCheck?.Seat ?? interactionSeat;
+        }
+        if (reference is null && tokenId is null)
             throw new OperationError("当前没有互动的标记物");
         var index = board.Tokens.FindIndex(item => reference is null
-            ? item.Id == interacted : state.Tokens.GetValueOrDefault(item.Id)?.Ref == reference);
+            ? item.Id == tokenId : state.Tokens.GetValueOrDefault(item.Id)?.Ref == reference);
         if (index < 0)
             return new(action, "标记物当前不在桌上", "p1");
         var token = board.Tokens[index];
@@ -308,7 +315,7 @@ internal sealed partial class StoryEngine
         var label = token.FaceUp ? token.Label : "暗面标记";
         if (action == "token.remove")
         {
-            RemoveStoryToken(token, reason ?? "removed", null);
+            RemoveStoryToken(token, reason ?? "removed", actorSeat);
             return new(action, $"{BoardActions.TokenRemovalVerb(reason)}标记物 {label}", audience);
         }
 

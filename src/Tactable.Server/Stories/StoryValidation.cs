@@ -446,6 +446,7 @@ internal static class StoryValidation
                     || condition.Refs is null && condition.DefId is not null
                         && condition.State is "present" or "faceUp" or "interacted" or "inside")
                 && ValidReason(condition.Reason) && (condition.Seat is null || IsSeat(condition.Seat)) && condition.MinCount is null or > 0
+                && (condition.Passed is null || condition.State == "checked")
                 && (condition.DefId is null || tokenDefs.Contains(condition.DefId)
                     && (condition.State is "interacted" or "flipped" or "faceUp" or "present"
                         || condition.State == "inside" && condition.Refs is null))
@@ -462,6 +463,9 @@ internal static class StoryValidation
                         && (condition.RegionId is null || Has(regions, condition.RegionId))
                         && (condition.Nearby is null || condition.Nearby is { Distance: >= 0, Figure: not null } nearby
                             && ValidInteractionFigure(nearby.Figure)),
+                    "checked" => ValidCarrierSelector(condition.Selector) && condition.MinCount is null or 1
+                        && condition.Reason is null && condition.Nearby is null && condition.ByActor is null
+                        && condition.RegionId is null && condition.Within is null,
                     "pickedUp" => ValidCarrierSelector(condition.Selector)
                         && condition.RegionId is null && condition.Nearby is null && condition.ByActor is null,
                     "interacted" => condition.Nearby is null || condition.Nearby is { Distance: >= 0, Figure: not null } interactionNearby
