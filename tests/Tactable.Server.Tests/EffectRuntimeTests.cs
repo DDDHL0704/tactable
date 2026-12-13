@@ -626,6 +626,49 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ActivatedEffectRequiresAnAdjacentFaceUpTokenOfAnAllowedDefinition()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("read-panel", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"draw","deck":"p1-deck","count":1,"visibility":"owner"}""") with
+        {
+            Mode = "activated",
+            Cost = new("action", 1),
+            Conditions = new("hasTargets")
+            {
+                Target = new("adjacent") { ObjectKind = "token", TokenDefIds = ["practice-panel", "practice-relay"] }
+            }
+        };
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Tokens = [.. package.Tokens, new("practice-panel", "演习控制台", null, null),
+                new("practice-relay", "演习中继台", null, null), new("practice-crate", "演习箱", null, null)]
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        await red.Apply(new { type = "card.add", zoneId = "p1-deck", defId = "p1-card-01" }, token);
+        await red.Apply(new { type = "token.place", defId = "practice-panel", x = 5, y = 5 }, token);
+        await red.Apply(new { type = "token.place", defId = "practice-crate", x = 2, y = 1 }, token);
+        var hidden = await red.Apply(new { type = "token.place", defId = "practice-relay", x = 1, y = 2, faceUp = false }, token);
+        var relay = hidden.Tokens.Single(item => item.X == 1 && item.Y == 2);
+
+        var started = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.DoesNotContain(started.Action.Available, option => option.Type == "effect.activate");
+
+        var revealed = await red.Apply(new { type = "token.flip", tokenId = relay.Id }, token);
+        var action = Assert.Single(revealed.Action.Available, option => option.Type == "effect.activate");
+        var used = await red.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+        Assert.Equal(1, used.Action.ActionsLeft);
+        Assert.Empty(used.Zones.Single(zone => zone.Id == "p1-deck").Cards);
+        var drawn = Assert.Single(used.Zones.Single(zone => zone.Id == "p1-hand").Cards);
+        Assert.Equal("p1-card-01", drawn.DefId);
+    }
+
+    [Fact]
     public async Task DropAttackableMarkersInDistinctSpacesAndUndoTogether()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
