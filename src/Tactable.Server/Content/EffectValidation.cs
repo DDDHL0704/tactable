@@ -269,7 +269,7 @@ internal sealed partial class EffectValidation
                 && (Text(expression.Ref) && expression.Card is null || expression.Ref is null && Text(expression.Card))
                 && ValidComparison(expression.Operator, expression.Value, numeric: true),
             "compare" => Text(expression.Ref) && (ValidComparison(expression.Operator, expression.Value)
-                || expression.Operator is "eq" or "neq" && expression.Value is { ValueKind: JsonValueKind.Object } reference
+                || expression.Operator is "eq" or "neq" or "in" && expression.Value is { ValueKind: JsonValueKind.Object } reference
                     && reference.EnumerateObject().Count() == 1 && reference.TryGetProperty("ref", out var key)
                     && Text(String(key))),
             "tag" => Text(expression.Tag),

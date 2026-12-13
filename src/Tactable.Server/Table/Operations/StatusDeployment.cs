@@ -78,26 +78,17 @@ internal sealed partial class BoardActions
 
         FigureView[] placing = reinforce ? [figures.First(figure => figure.Defeated)] : figures;
         var baseCost = reinforce ? unit.ReinforceCost!.Value : unit.Cost;
-        var triggerKey = $"{order.CostKind}:{group.Id}";
         var targetId = placing[0].Id;
         if (!surgeFunded && !finish && rules is not null)
         {
-            EffectRuntime.Enqueue(rules, RuleTiming.DeployCost, triggerKey, new(Seat: seat, FigureId: targetId,
-                Values: EffectRuntime.Fields(("deploy.figure", targetId), ("deploy.groupId", group.Id),
-                    ("deploy.costKind", order.CostKind), ("deploy.baseCost", baseCost))));
+            DeploymentCost.Enqueue(rules, group, targetId, order.CostKind, baseCost);
             if (rules.DeferStatusDeployment(order))
                 return $"{(reinforce ? "准备增援" : "准备部署")} {group.Label}，进入费用窗口";
         }
 
-        var persistentDelta = surgeFunded ? 0 : board.Effects.CostModifiers
-            .Where(item => item.GroupId == group.Id && item.CostKind == order.CostKind)
-            .Sum(item => (long)item.Delta);
-        var delta = persistentDelta + (finish ? EffectRuntime.TakeOutputs(rules!, triggerKey)
-            .Where(output => output.Type == "modifyCost"
-                && EffectRuntime.Text(output.Arguments["targetId"]) == targetId
-                && EffectRuntime.Text(output.Arguments["costKind"]) == order.CostKind)
-            .Sum(output => (long)output.Arguments["delta"].GetInt32()) : 0);
-        var cost = surgeFunded ? baseCost : Math.Max(0, baseCost + delta);
+        var price = surgeFunded ? new DeploymentCost(baseCost, 0, [])
+            : DeploymentCost.Resolve(board, finish ? rules : null, group, targetId, order.CostKind, baseCost);
+        var cost = price.Total;
         if (surgeFunded && cost != surgeCost)
             throw new OperationError("涌动不足以支付部署费用");
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
@@ -112,7 +103,7 @@ internal sealed partial class BoardActions
         {
             if (regionId is not null)
                 throw new OperationError("此任务的状态阶段部署请选择空格");
-            return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, delta), requested);
+            return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, price.Delta, price.Cards), requested);
         }
         var strictArea = window?.StrictRegion == true ? DeploymentOrigins(requiredRegion) : null;
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
@@ -135,12 +126,12 @@ internal sealed partial class BoardActions
             PlaceStatusFigures(placing, cells, automatic: false, regionCells, strictArea);
         }
 
-        return PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, delta,
-            payThreat: !surgeFunded);
+        return PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, price.Delta,
+            payThreat: !surgeFunded, costCards: price.Cards);
     }
 
     private string PayForStatusPlacement(GroupView group, int count, bool reinforce, long cost, int index,
-        long baseCost, long delta, bool payThreat = true)
+        long baseCost, long delta, bool payThreat = true, string[]? costCards = null)
     {
         var threat = board.Trackers[index];
         var window = board.Story?.DeploymentWindow;
@@ -153,7 +144,7 @@ internal sealed partial class BoardActions
         {
             board.Story?.UnrevealedReserveGroups.Remove(group.Id);
             if (rules is not null && !rules.IsPreview)
-                GroupAttachments.Deployed(rules, group);
+                GroupAttachments.Deployed(rules, group, costCards);
         }
         if (window is { MaxGroups: not null })
             window.DeployedGroups++;

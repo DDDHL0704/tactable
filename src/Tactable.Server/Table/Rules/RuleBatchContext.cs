@@ -277,6 +277,13 @@ internal sealed class RuleBatchContext
         if (batch.PendingMissionStart is not { } start)
             return false;
 
+        if (!batch.OpeningAllyOffered && Story?.IsEnded == false)
+        {
+            batch.OpeningAllyOffered = true;
+            if (OpeningAllies.Offer(this, Story.TryActiveCampaign()))
+                return true;
+        }
+
         // 布置时的附属牌及其待选已经结算，这时才找开场效果的来源。
         batch.PendingMissionStart = null;
         Enqueue(start.Timing, start.Key, start.Data);

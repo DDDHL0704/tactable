@@ -80,7 +80,7 @@ internal sealed partial class EffectExecution
         if (actual.ValueKind == JsonValueKind.Undefined || expected.ValueKind == JsonValueKind.Undefined)
             return false;
         if (comparison == "in")
-            return expected.EnumerateArray().Any(item => Compare(actual, "eq", item));
+            return expected.ValueKind == JsonValueKind.Array && expected.EnumerateArray().Any(item => Compare(actual, "eq", item));
         if (comparison is "eq" or "neq")
             return JsonElement.DeepEquals(actual, expected) == (comparison == "eq");
         if (actual.ValueKind != JsonValueKind.Number || !actual.TryGetInt64(out var left) ||
@@ -98,6 +98,10 @@ internal sealed partial class EffectExecution
         var id = Reference(reference) ?? Source.FigureId;
         if (FindTarget(id) is { } target)
             return target.Tags.Contains(tag);
+
+        if (state.Trigger.Timing == RuleTiming.DeployCost && id == Reference("deploy.figure")
+            && Board.Figures.Find(item => item.Id == id && StoryVisibility.CanSeeFigure(Board, item.Id, Seat)) is { } placing)
+            return UnitTags(placing.UnitDefId).Contains(tag);
 
         // 被击败的棋子已离开普通候选，击败窗口仍可检查它的单位特性。
         return state.Trigger.Timing == RuleTiming.FigureDefeated && id == Reference("defeat.figure")
@@ -309,8 +313,8 @@ internal sealed partial class EffectExecution
             return target;
         // 费用还未确认，待部署棋子没有落点。仅改价操作可引用它。
         if (state.Trigger.Timing == RuleTiming.DeployCost && state.Steps.FirstOrDefault()?.Operation.Type == "modifyCost"
-            && id == Reference("deploy.figure") && Board.Figures.Find(figure => figure.Id == id) is { } deployment)
-            return new(id, deployment.Label, "figure", deployment.Owner, default, [], deployment);
+            && id == Reference("deploy.figure") && StoryVisibility.CanSeeFigure(Board, id, Seat) && Board.Figures.Find(figure => figure.Id == id) is { } deployment)
+            return new(id, deployment.Label, "figure", deployment.Owner, default, UnitTags(deployment.UnitDefId), deployment);
         if (state.Trigger.Timing == RuleTiming.FigureDefeated && state.Steps.FirstOrDefault()?.Operation is { Type: "modifyCost" }
             && Arg("duration").ValueKind == JsonValueKind.Object && id == Reference("defeat.figure")
             && Board.Figures.Find(figure => figure.Id == id && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat)) is { } defeated)
