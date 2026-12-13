@@ -13,6 +13,47 @@ namespace Tactable.Server.Tests;
 
 public sealed class AttackPipelineTests
 {
+    [Fact]
+    public async Task AttackModifierChoiceCanExtendMeleeReachBeforeTargetValidation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, melee: true, customize: package =>
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-attack-modifier","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"activated",
+                  "timing":["attack.targeting"],
+                  "operations":[{"type":"modifyAttack","options":[
+                    {"id":"reach","label":"延伸攻击","reach":2},
+                    {"id":"cleave","label":"顺劈","cleave":2}]}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var available = await player.Invoke<TableView>("JoinRoom", [room, player.PlayerId, "红方"], token);
+        Assert.Contains(target.Id, Assert.Single(available.Action.Available, item => item.Type == "attack").TargetIds!);
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("effect", view.Action.Choice?.Kind);
+        view = await player.Apply(Choose(view, "activate"), token);
+
+        Assert.Single(view.Action.Choice!.Options!);
+        Assert.Equal("reach", view.Action.Choice.Options![0].Id);
+        view = await player.Apply(Choose(view, "reach"), token);
+        while (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+
+        Assert.Equal(2, Assert.Single(view.Rolls).Measure!.Distance);
+    }
+
     [Theory]
     [InlineData(4, 2, false, 1)]
     [InlineData(4, 2, false, 2)]

@@ -224,12 +224,20 @@ internal static partial class EffectRuntime
         if (effect.Mode == "activated" && responseWindow && effect.Cost?.Type != "surge"
             && !OffersOnDeclaration(effect, hook.Trigger.Timing))
         {
+            var hasAttackTargetOption = hook.Trigger.Timing != RuleTiming.AttackTargeting
+                || effect.Operations[0].Type switch
+                {
+                    "modifyAttackSight" => BoardActions.AttackSightOptions(rules, window.AttackId,
+                        AttackSightChange.Read(effect.Operations[0])).Length > 0,
+                    "modifyAttack" => BoardActions.AttackModifierOptions(rules, window.AttackId,
+                        effect.Operations[0]).Length > 0,
+                    _ => false
+                };
             if (!execution.CanPayPreviewCosts() || !execution.HasRequiredAttackCandidate()
                 || !execution.HasRequiredMovementCandidate()
                 || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
-                || hook.Trigger.Timing == RuleTiming.AttackTargeting
-                && BoardActions.AttackSightOptions(rules, window.AttackId, AttackSightChange.Read(effect.Operations[0])).Length == 0)
+                || !hasAttackTargetOption)
                 return;
             state.Awaiting = "$response";
             rules.Ask(source.Seat, "effect", source.PromptLabel,

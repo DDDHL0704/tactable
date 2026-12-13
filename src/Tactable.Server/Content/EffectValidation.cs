@@ -232,13 +232,16 @@ internal sealed partial class EffectValidation
         }
         if (effectTimings.Contains(RuleTiming.AttackTargeting))
         {
+            var attackModifier = effect.Operations is [{ Type: "modifyAttack" }, ..]
+                && effect.Operations.Skip(1).All(operation => operation is { Type: "exhaust" or "modifyRoll" });
+            var sightModifier = effect.Operations is [{ Type: "modifyAttackSight" }, ..]
+                && effect.Operations.Skip(1).All(operation => operation is { Type: "exhaust" or "modifyRoll" });
             Require(OnlyAt(effectTimings, RuleTiming.AttackTargeting)
                 && effect.Source is { Kind: "unit" or "condition" or "card", SecretAgenda: false, GroupAttachment: null or "attached" }
-                && effect is { Mode: "activated", Fallback: null, Choices: null,
-                    Operations: [{ Type: "modifyAttackSight" }, ..] }
-                && effect.Operations.Skip(1).All(operation => operation is { Type: "exhaust" or "modifyRoll" })
+                && effect is { Mode: "activated", Fallback: null, Choices: null }
+                && (attackModifier || sightModifier)
                 && effect.Cost is null or { Type: null, Strain: > 0, Damage: null, Actions: null, Optional: not true },
-                $"{label}的 attack.targeting 需要攻击方主动执行视线修正，可附加疲劳费用、横置和掷骰修正");
+                $"{label}的 attack.targeting 需要攻击方主动执行视线或攻击修正，可附加费用和掷骰修正");
         }
         var scope = new OperationScope(effect.Target, manual,
             effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),

@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Tactable.Geometry;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
@@ -42,6 +44,17 @@ internal sealed partial class BoardActions
         {
             Positions = positions.OrderBy(position => position.Cell?.Y).ThenBy(position => position.Cell?.X).ToArray()
         };
+    }
+
+    private AttackCandidate PreviewAttackReach(BoardGeometry geometry, FigureView attacker, AttackDef attack,
+        AttackCandidate candidate, AttackWeapon? weapon, AttackSight sight)
+    {
+        var reach = EffectRuntime.PreviewAttackReach(room, board, geometry, attacker, attack.Type, candidate, weapon);
+        if (reach is null || reach <= attack.Reach.GetValueOrDefault(1))
+            return candidate;
+
+        var updated = AssessGeometry(geometry, attacker, attack with { Reach = reach }, candidate.Target, weapon, sight);
+        return updated.Positions.Length > candidate.Positions.Length ? updated : candidate;
     }
 
     private IEnumerable<AttackSight> SightVariants(BoardGeometry geometry, FigureView attacker, AttackSight current,
@@ -101,6 +114,20 @@ internal sealed partial class BoardActions
         ActionEngine.CompleteAttackDeclaration(rules, state.ActionCharge);
         if (!OfferAttackRedirect(rules))
             BeginAttackDeclaration(rules);
+    }
+
+    internal static AttackModifierOption[] AttackModifierOptions(RuleBatchContext rules, string? attackId,
+        EffectOp operation)
+    {
+        if (rules.Board.Attack is not { Position: { } position } state || state.Id != attackId
+            || operation.Arguments?.GetValueOrDefault("options") is not { } optionsJson)
+            return [];
+
+        var actions = ResumeAttack(rules);
+        var attacker = rules.Board.Figures.Single(figure => figure.Id == state.AttackerId);
+        var currentReach = actions.CurrentAttackDefinition(attacker).Reach ?? 1;
+        return (optionsJson.Deserialize<AttackModifierOption[]>(Database.Json) ?? [])
+            .Where(option => Math.Max(currentReach, option.Reach ?? currentReach) >= position.Distance).ToArray();
     }
 
     private static bool SameAttackCell(AttackPosition option, AttackPosition selected) =>

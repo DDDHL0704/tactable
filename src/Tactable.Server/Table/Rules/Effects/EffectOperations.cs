@@ -7,6 +7,9 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
+internal sealed record AttackModifierOption(string Id, string Label, int? Reach, int Damage = 0,
+    int RecoverStrain = 0, int Cleave = 0);
+
 internal sealed partial class EffectExecution
 {
     internal const string ResourceContinuation = "content.effect.resumeAfterResource";
@@ -116,6 +119,7 @@ internal sealed partial class EffectExecution
         ["addSurgesFromCarriedWeapons"] = effect => effect.AddSurgesFromCarriedWeapons(),
         ["addSurgeFromFigure"] = effect => effect.AddSurgeFromFigure(),
         ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),
+        ["modifyAttack"] = effect => effect.ModifyAttack(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
         ["convertRoll"] = effect => effect.AttackOutput(),
         ["allowPowerMarker"] = effect => effect.PowerMarkerPermission(),
@@ -414,6 +418,33 @@ internal sealed partial class EffectExecution
         Board.Attack = stateAttack with { Sight = variants[int.Parse(selected)] };
         if (change.ForActivation && Board.Activation?.FigureId == state.Window.FigureId)
             Board.ActionState = Board.ActionState with { IgnoreAttackFigureBlockers = true };
+        state.Changed = true;
+    }
+
+    private void ModifyAttack()
+    {
+        if (Board.Attack is not { Position: { } position } attack || attack.Id != state.Window.AttackId)
+            throw new OperationError("此效果需要攻击目标窗口");
+
+        var current = BoardActions.ResumeAttack(rules);
+        var attacker = Board.Figures.Single(figure => figure.Id == attack.AttackerId);
+        var currentReach = current.CurrentAttackDefinition(attacker).Reach ?? 1;
+        var choices = Read<AttackModifierOption[]>("options") ?? [];
+        var legal = choices.Where(option => Math.Max(currentReach, option.Reach ?? currentReach) >= position.Distance)
+            .Select(option => new ChoiceOptionView(option.Id, option.Label)).ToArray();
+        var selected = Pick("attackModifier", legal, "请选择本次攻击修正", always: true);
+        if (selected is null)
+            return;
+
+        var modifier = choices.Single(option => option.Id == selected);
+        var effects = attack.EffectModifiers ?? new RollModifiers(0, 0, 0, 0, 0, 0, 0, []);
+        Board.Attack = attack with
+        {
+            ModifiedReach = modifier.Reach is { } reach ? Math.Max(currentReach, reach) : attack.ModifiedReach,
+            RecoverStrain = checked(attack.RecoverStrain + modifier.RecoverStrain),
+            Cleave = checked(attack.Cleave + modifier.Cleave),
+            EffectModifiers = effects with { Damage = checked(effects.Damage + modifier.Damage) }
+        };
         state.Changed = true;
     }
 
