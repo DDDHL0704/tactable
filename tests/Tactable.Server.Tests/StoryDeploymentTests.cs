@@ -69,7 +69,7 @@ public sealed class StoryDeploymentTests
             """[{"type":"tracker.set","id":"threat","value":10}]""");
         package["effects"] = JsonNode.Parse("""
             [{"id":"opening-deployment","schemaVersion":1,
-              "source":{"kind":"mission","ref":"crate-run"},"mode":"triggered",
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script",
               "timing":["mission.start"],"operations":[
                 {"type":"createDeploymentGroup","unitDefId":"p1-unit-2","owner":"p1","label":"临时支援"},
                 {"type":"openDeploymentWindow","regionId":"depot","unitDefIds":["p1-unit-2"],"maxGroups":1}]}]
@@ -237,7 +237,7 @@ public sealed class StoryDeploymentTests
             """);
         package["effects"] = JsonNode.Parse("""
             [{"id":"shuttle-guard","schemaVersion":1,
-              "source":{"kind":"mission","ref":"crate-run"},"mode":"script",
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"triggered",
               "timing":["mission.start","mission.event"],"operations":[
                 {"type":"if","condition":{"type":"compare","ref":"mission.eventId",
                   "operator":"eq","value":"deploy-guard"},
@@ -488,6 +488,62 @@ public sealed class StoryDeploymentTests
         var deployedFigures = deployed.Figures.Where(figure => figure.GroupId == group.Id).ToArray();
         Assert.NotEmpty(deployedFigures);
         Assert.All(deployedFigures, figure => Assert.NotNull(figure.X));
+    }
+
+    [Fact]
+    public async Task StatusEffectsCanAddASecretFreeDeploymentGroup()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["statusPlacementAnywhere"] = true;
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["cost"] = 50;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"status-reinforcement","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script",
+              "visibility":"owner","timing":["round.status"],"operations":[
+                {"type":"addFreeDeploymentGroup","prompt":"选择免费部署组",
+                 "unitDefIds":["p1-unit-2","p1-unit-3"]}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "支援队", token);
+        await officer.Join(room, "步兵", "p1", token);
+        var status = await officer.Apply(new { type = "round.end" }, token);
+        var choice = status.Action.Choice!;
+        Assert.Contains(choice.Options!, option => option.Id == "p1-unit-2");
+        var hidden = await hero.View(view => view.Seq == status.Seq, token);
+        Assert.Equal("p1", hidden.Action.WaitingFor);
+        Assert.Null(hidden.Action.Choice?.Options);
+
+        var added = await officer.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = "p1-unit-2",
+            seq = status.Seq, requestId = "add-free-unit"
+        }, token);
+        var group = Assert.Single(added.Groups, item => item.Owner == "p1" && item.UnitDefId == "p1-unit-2");
+        Assert.DoesNotContain((await hero.View(view => view.Seq == added.Seq, token)).Groups,
+            item => item.Id == group.Id);
+        Assert.Contains(group.Id, added.StatusDeployment!.DeployableGroupIds);
+
+        var threat = Threat(added);
+        var deployed = await officer.Apply(new { type = "status.deploy", groupId = group.Id }, token);
+        for (var index = 0; deployed.Action.Choice is { } placement; index++)
+            deployed = await officer.Apply(new
+            {
+                type = "choice.resolve", choiceId = placement.Id, optionId = placement.Options![0].Id,
+                seq = deployed.Seq, requestId = $"free-deploy-{index}"
+            }, token);
+
+        Assert.Equal(threat, Threat(deployed));
+        Assert.All(deployed.Figures.Where(figure => figure.GroupId == group.Id),
+            figure => Assert.NotNull(figure.X));
     }
 
     [Fact]

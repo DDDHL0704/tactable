@@ -617,6 +617,31 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void AddFreeDeploymentGroup()
+    {
+        var story = rules.Story;
+        if (story is null || story.IsEnded)
+            return;
+        if (state.Trigger.Timing != RuleTiming.RoundStatus)
+            throw new OperationError("免费部署组只能在状态阶段加入");
+
+        var maxCopies = Arg("maxCopies").ValueKind == JsonValueKind.Undefined ? 256 : Number("maxCopies", minimum: 1);
+        var available = story.AvailableAdditionalOpenDeploymentUnits(Read<string[]>("unitDefIds")!, maxCopies);
+        var options = available.Select(unit => new ChoiceOptionView(unit.Id,
+            ContentName.Display(unit.Name, unit.NameZh))).ToArray();
+        var choice = Pick("freeDeploymentGroup", options, ArgText("prompt")!,
+            optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: "p1");
+        if (choice is null)
+            return;
+
+        var unit = available.Single(item => item.Id == choice);
+        story.AddOpenDeploymentGroup(unit);
+        var group = Board.Groups[^1];
+        story.MarkFreeDeploymentGroup(group.Id, Board.Round);
+        rules.Log("deploy.addFreeGroup", $"将 {group.Label} 加入免费部署组", "p1");
+        state.Changed = true;
+    }
+
     private void OpenDeploymentWindow()
     {
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
