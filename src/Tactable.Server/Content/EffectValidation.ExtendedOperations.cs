@@ -127,15 +127,13 @@ internal sealed partial class EffectValidation
                 args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("maxCopies", value => Integer(value, 1), optional: true);
                 break;
-            case "addFreeDeploymentGroup":
+            case "deployOpenGroupFree":
                 Require(OnlyAt(scope.Timing, RuleTiming.RoundStatus),
                     $"{args.Label}只能用于状态阶段");
                 args.String("prompt");
                 args.Check("unitDefIds", value => ArrayOf(value,
                     id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"), maximum: units.Length)
                     && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
-                args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
-                args.Check("maxCopies", value => Integer(value, 1), optional: true);
                 break;
             case "reserveDeploymentGroups":
             case "selectOpenDeploymentGroups":
