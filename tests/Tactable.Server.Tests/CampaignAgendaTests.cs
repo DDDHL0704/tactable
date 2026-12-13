@@ -123,7 +123,7 @@ public sealed class CampaignAgendaTests
             package["effects"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"dispatch-discount","schemaVersion":1,"source":{"kind":"card","ref":"dispatch-slip"},
                  "mode":"triggered","timing":["deploy.cost"],
-                 "conditions":{"type":"tag","ref":"deploy.figure","tag":"patrol"},
+                 "conditions":{"type":"compare","ref":"deploy.unitDefId","operator":"eq","value":"p1-unit-1"},
                  "operations":[
                    {"type":"choose","choiceId":"discount","source":[{"id":"use","label":"使用调度凭条"},{"id":"skip","label":"保留"}],
                     "required":true,"prompt":"是否使用调度凭条？"},
@@ -134,13 +134,18 @@ public sealed class CampaignAgendaTests
             package["effects"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"dispatch-settle","schemaVersion":1,"source":{"kind":"card","ref":"dispatch-slip"},
                  "mode":"triggered","timing":["deploy.after"],
-                 "conditions":{"type":"compare","ref":"source.card","operator":"in","value":{"ref":"deploy.costCards"}},
+                 "conditions":{"type":"all","all":[
+                   {"type":"compare","ref":"deploy.unitDefId","operator":"eq","value":"p1-unit-1"},
+                   {"type":"compare","ref":"source.card","operator":"in","value":{"ref":"deploy.costCards"}}
+                 ]},
                  "operations":[
                    {"type":"consumeCampaignReward"},
                    {"type":"forEachTarget","limit":8,"target":{"kind":"context","selector":"deploy.figures"},
                     "operations":[{"type":"applyCondition","conditionId":"stun"}]}]}
                 """));
             package["units"]![0]!["notes"] = "patrol";
+            package["units"]![1]!["notes"] = "patrol";
+            package["units"]![1]!["cost"] = 3;
             package["scenarios"]![0]!["script"]!["setup"]!["actions"] = JsonNode.Parse("""
                 [{"type":"tracker.set","id":"threat","value":8},{"type":"deploy.openWindow"}]
                 """);
@@ -171,6 +176,12 @@ public sealed class CampaignAgendaTests
         var undone = await officer.Apply(new { type = "undo" }, game.Token);
         Assert.Contains(Cards(undone, "p1-play"), card => card.OwnedCardId == cardId);
         Assert.Equal(cardId, OwnedId(await game.Read(game.OfficerHttp), "dispatch-slip"));
+
+        var otherGroupId = staged.Groups.Single(group => group.UnitDefId == "p1-unit-2").Id;
+        var otherDeployment = await officer.Apply(new { type = "status.deploy", groupId = otherGroupId }, game.Token);
+        Assert.Null(otherDeployment.Action.Choice);
+        Assert.Equal(Threat(ready) - 3, Threat(otherDeployment));
+        Assert.Contains(Cards(otherDeployment, "p1-play"), card => card.OwnedCardId == cardId);
     }
 
     private static Task<TableView> Pick(TableSession session, TableView view, string optionId, CancellationToken token) =>

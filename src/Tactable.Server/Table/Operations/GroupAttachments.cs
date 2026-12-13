@@ -21,7 +21,8 @@ internal static class GroupAttachments
 
         var window = new EffectWindow(Seat: group.Owner, FigureId: figures[0],
             Values: EffectRuntime.Fields(("deploy.groupId", group.Id), ("deploy.figure", figures[0]),
-                ("deploy.figures", figures), ("deploy.seat", group.Owner), ("deploy.costCards", costCards ?? [])));
+                ("deploy.figures", figures), ("deploy.unitDefId", group.UnitDefId),
+                ("deploy.seat", group.Owner), ("deploy.costCards", costCards ?? [])));
         ApplyPending(rules, group, window);
         EffectRuntime.Enqueue(rules, RuleTiming.DeployAfter, $"deploy:{group.Id}:{RoomState.NewId()}",
             window);
