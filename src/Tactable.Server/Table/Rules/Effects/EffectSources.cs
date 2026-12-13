@@ -97,7 +97,7 @@ internal static partial class EffectRuntime
                     if (effect.Source.TestScope is { } testScope)
                     {
                         if (window.FigureId is not { } tester
-                            || !new EffectExecution(rules, new(source, trigger, window)).MatchesTestScope(testScope, tester))
+                            || !new EffectExecution(rules, new(source, trigger, window)).MatchesFigureScope(testScope, tester))
                             continue;
                     }
                     else if (!(source.FigureId is { } tester
@@ -221,7 +221,8 @@ internal static partial class EffectRuntime
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
-                            if ((testWindow || checkCard) && zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
+                            if ((testWindow || checkCard || source.GrantTo is not null)
+                                && zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
                                 heroId ??= zone.Id[heroZonePrefix.Length..];
                             if (checkCard)
                             {
@@ -236,6 +237,24 @@ internal static partial class EffectRuntime
                             var hero = heroId is null ? null : board.Groups.Find(group =>
                                 (group.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(group.Id)) == heroId);
                             var figure = hero is null ? null : board.Figures.Find(item => item.GroupId == hero.Id && InPlay(item));
+                            if (source.GrantTo is { } grant)
+                            {
+                                if (zone.Kind != "play" || !card.FaceUp || card.SecretOwner is not null
+                                    || window.FigureId is not { } recipientId || heroId is not null && figure is null
+                                    || board.Figures.Find(item => item.Id == recipientId && item.Owner == seat && InPlay(item)
+                                        && !item.IsIncapacitated) is not { } recipient)
+                                    continue;
+                                var holder = Entry(card.Id, label, seat, figure?.Id, card.Id, hidden);
+                                // 公共牌没有持有棋子，不能把待判断的发动者当成持有者。
+                                var grantWindow = window with { FigureId = figure?.Id };
+                                if (new EffectExecution(rules, new(holder, trigger, grantWindow)).MatchesFigureScope(grant, recipient.Id))
+                                {
+                                    // 费用与效果次数都跟实际发动的棋子走。
+                                    yield return Entry($"{card.Id}:{recipient.Id}", label, seat, recipient.Id, card.Id,
+                                        hidden || !StoryVisibility.CanSeeGroup(board, recipient.GroupId, Opponent(seat)));
+                                }
+                                continue;
+                            }
                             if (figure is null && (hero is not null
                                 || (testWindow || manual || selectingSight || checkingTarget || onDeclaration) && heroId is not null))
                                 continue;

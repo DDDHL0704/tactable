@@ -99,7 +99,7 @@ internal sealed partial class EffectValidation
             Require(effect.Source.Kind == "card" && effect.Source.GroupAttachment is null
                 && effect.Mode == "triggered" && effect.Fallback is null
                 && !(effect.Timing ?? []).Contains(RuleTiming.CampaignSettle)
-                && (effect.Cost is null or { Type: "influence", Marker: null, Actions: null, Strain: null })
+                && (effect.Cost is null or { Type: "influence", Marker: null, Actions: null, Strain: null, Damage: null })
                 && cards.TryGetValue(effect.Source.Ref, out var agenda) && agenda.Preparation?.AgendaKind == "secret",
                 $"{label}的 secretAgenda 需要秘密议程、触发模式和可选的影响力费用");
         if (effect.Source.AttackScope is { } attackScope)
@@ -121,6 +121,14 @@ internal sealed partial class EffectValidation
                 $"{label}的 source.testScope 只用于检定时点");
             ValidateTarget(testScope, $"{label}的 source.testScope");
         }
+        if (effect.Source.GrantTo is { } grant)
+        {
+            Require(effect.Source is { Kind: "card", GroupAttachment: null, SecretAgenda: false }
+                && !manual && (effect.Mode == "activated" && OnlyAt(effect.Timing ?? [], RuleTiming.EffectActivate)
+                    || effect.Mode == "triggered" && OnlyAt(effect.Timing ?? [], RuleTiming.MoveAction)),
+                $"{label}的 source.grantTo 只用于场上牌的主动能力或移动行动响应");
+            ValidateTarget(grant, $"{label}的 source.grantTo");
+        }
         Require(effect.FallbackReason is null || manual && Text(effect.FallbackReason),
             $"{label}的 fallbackReason 只用于人工兜底且不能为空");
         Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
@@ -138,9 +146,10 @@ internal sealed partial class EffectValidation
                 $"{label}的 perRoundByActivationTokens 需要棋子来源，且不能同时设置 perRound");
         if (effect.Cost is { } cost)
         {
-            Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && cost.Strain > 0)
-                && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0,
-                $"{label}的 cost 需要费用类型和非负整数，或只填疲劳费用。附加行动数和疲劳费用必须大于 0");
+            Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && (cost.Strain > 0 || cost.Damage > 0))
+                && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0
+                && cost.Damage is null or > 0 && (cost.Damage is null || cost.Strain is null),
+                $"{label}的 cost 需要费用类型和非负整数，或只填疲劳或伤害费用。附加费用必须大于 0，疲劳和伤害费用只能填一项");
             if (cost.CountsAsAttack)
                 Require(cost is { Type: "action", Amount: > 0 } && effect.Mode == "activated"
                     && effect.Timing is [RuleTiming.EffectActivate],
@@ -150,8 +159,8 @@ internal sealed partial class EffectValidation
                 && MarkerId(marker.Id) && (Text(marker.Figure) && marker.Card is null
                     || Text(marker.Card) && marker.Figure is null),
                 $"{label}的标记费用需要标记 ID、正数数量，以及 figure 或 card 引用之一");
-            Require(cost.Type != "surge" || cost.Strain is null && cost.Optional != true,
-                $"{label}的涌动费用由购买窗口一次确认，不可再附加疲劳或另行确认");
+            Require(cost.Type != "surge" || cost.Strain is null && cost.Damage is null && cost.Optional != true,
+                $"{label}的涌动费用由购买窗口一次确认，不可再附加疲劳、伤害或另行确认");
         }
         if (effect.Duration is { } duration)
             ValidateDuration(duration, $"{label}的 duration");
@@ -194,7 +203,7 @@ internal sealed partial class EffectValidation
                 && effect is { Mode: "activated", Fallback: null, Choices: null,
                     Operations: [{ Type: "modifyAttackSight" }, ..] }
                 && effect.Operations.Skip(1).All(operation => operation is { Type: "exhaust" or "modifyRoll" })
-                && effect.Cost is null or { Type: null, Strain: > 0, Actions: null, Optional: not true },
+                && effect.Cost is null or { Type: null, Strain: > 0, Damage: null, Actions: null, Optional: not true },
                 $"{label}的 attack.targeting 需要攻击方主动执行视线修正，可附加疲劳费用、横置和掷骰修正");
         }
         var scope = new OperationScope(effect.Target, manual,

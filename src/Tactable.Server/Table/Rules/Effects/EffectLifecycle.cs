@@ -18,6 +18,10 @@ internal static partial class EffectRuntime
             case "activation.setActions":
                 rules.Board.ActionState = rules.Board.ActionState with { GrantedActions = 0, RestrictedActions = [] };
                 break;
+            case "action.move" when actor is not null:
+                Enqueue(rules, RuleTiming.MoveAction, $"move:{rules.Sequence}",
+                    new(rules.Seat, actor, Values: Fields(("movement.figure", actor))));
+                break;
             case "figure.rest":
                 Enqueue(rules, RuleTiming.RestAfter, $"rest:{rules.Sequence}",
                     new(rules.Seat, actor, Values: Fields(("rest.figure", actor))));

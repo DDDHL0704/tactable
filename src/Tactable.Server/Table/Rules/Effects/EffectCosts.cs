@@ -30,13 +30,17 @@ internal sealed partial class EffectExecution
             return false;
         if (!CanPayResourceCost(cost, out var resource))
             return false;
-        var payer = cost.Strain is { } strain ? StrainPayer(strain) : null;
-        if (cost.Strain is not null && payer is null)
+        var payer = FigurePayer(cost);
+        if ((cost.Strain is not null || cost.Damage is not null) && payer is null)
             return false;
+        var strainAsDamage = payer is not null && cost.Strain is not null
+            && FigureDamage.Endurance(rules.Room, Board, payer) is null;
+        var damage = cost.Damage ?? (strainAsDamage ? cost.Strain : null);
 
         if (cost.Optional == true || onDeclaration)
         {
-            var label = cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用" : "支付并使用";
+            var label = damage is { } damageAmount ? $"承受 {damageAmount} 点伤害并使用"
+                : cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用" : "支付并使用";
             if (!ConfirmUse(label, "pay"))
                 return false;
         }
@@ -44,7 +48,7 @@ internal sealed partial class EffectExecution
             && Pick("pay", [new("pay", "支付并替代")], "是否支付效果费用？", optional: true) is null)
             return false;
 
-        if (payer is not null && cost.Strain is { } paidStrain)
+        if (payer is not null && cost.Strain is { } paidStrain && !strainAsDamage)
         {
             var changed = FigureDamage.ChangeStrain(rules, payer.Id, StrainMode.Pay, paidStrain);
             LogFigureResult(payer, $"支付 {paidStrain} 点疲劳，{payer.Strain} → {changed.Strain}。", "effect.cost");
@@ -72,6 +76,11 @@ internal sealed partial class EffectExecution
             }
             rules.Log("effect.cost", $"使用{EffectLabel}，花费 {actions} 个行动，剩余 {Board.Activation!.ActionsLeft} 个。", Audience);
         }
+        if (payer is not null && damage is { } paidDamage)
+        {
+            FigureDamage.ApplyDamage(rules, payer.Id, paidDamage, Audience);
+            LogFigureResult(payer, $"承受 {paidDamage} 点伤害作为费用。", "effect.cost");
+        }
         state.Selections.Clear();
         state.SkipOption = null;
         state.CostPaid = true;
@@ -86,7 +95,7 @@ internal sealed partial class EffectExecution
     internal bool CanPayPreviewCosts() =>
         CanPayActionCost(ActionCost(Definition.Cost))
         && CanPayResourceCost(Definition.Cost, out _)
-        && (Definition.Cost?.Strain is not { } strain || StrainPayer(strain) is not null)
+        && (Definition.Cost is not { Strain: not null } and not { Damage: not null } || FigurePayer(Definition.Cost) is not null)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
 
@@ -119,11 +128,22 @@ internal sealed partial class EffectExecution
         return allowed.Contains(Definition.Id) && (Source.FigureId is null || Source.FigureId == actor);
     }
 
-    private FigureView? StrainPayer(int amount)
+    private FigureView? FigurePayer(CostSpec cost)
     {
-        // 费用由效果所属英雄支付。强制承受的疲劳走 strain 操作，可溢出为伤害（规则参考第 23 页）。
-        var figure = Board.Figures.Find(item => item.Id == Source.FigureId && item.Owner == Seat && EffectRuntime.InPlay(item));
-        return figure is not null && FigureDamage.Endurance(rules.Room, Board, figure) is { } endurance
-            && amount <= endurance - figure.Strain ? figure : null;
+        if ((cost.Strain ?? cost.Damage) is not { } amount)
+            return null;
+        var figure = Board.Figures.Find(item => item.Id == Source.FigureId && item.Owner == Seat
+            && EffectRuntime.InPlay(item) && !item.IsIncapacitated);
+        if (figure is null)
+            return null;
+        if (cost.Strain is not null)
+        {
+            if (FigureDamage.Endurance(rules.Room, Board, figure) is { } endurance)
+                return amount <= endurance - figure.Strain ? figure : null;
+            // 场上牌授予的费用由实际发动的战役棋子承受。非英雄的疲劳按等量伤害结算。
+            if (Definition.Source.GrantTo is null || rules.Room.Mode != "campaign")
+                return null;
+        }
+        return FigureDamage.SufferedDamage(Board, figure, rules.Room.Package, amount) == amount ? figure : null;
     }
 }

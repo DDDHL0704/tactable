@@ -206,8 +206,8 @@ internal sealed partial class EffectExecution
         Candidates(scope, limit: false).Any(target => target.Figure is not null
             && participants.Any(figure => figure.Id == target.Id));
 
-    internal bool MatchesTestScope(TargetSpec scope, string testerId) =>
-        Candidates(scope, limit: false).Any(target => target.Figure is not null && target.Id == testerId);
+    internal bool MatchesFigureScope(TargetSpec scope, string figureId) =>
+        Candidates(scope, limit: false).Any(target => target.Figure is not null && target.Id == figureId);
 
     private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null)
     {

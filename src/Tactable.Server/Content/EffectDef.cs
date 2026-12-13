@@ -50,6 +50,9 @@ public sealed record EffectSource(string Kind, string Ref)
     public TargetSpec? TestScope { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TargetSpec? GrantTo { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GroupAttachment { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -160,6 +163,9 @@ public sealed record CostSpec(string? Type = null, int Amount = 0)
     public bool CountsAsAttack { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Strain { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Damage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Optional { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

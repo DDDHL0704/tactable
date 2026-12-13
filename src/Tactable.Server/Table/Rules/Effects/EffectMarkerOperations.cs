@@ -190,6 +190,14 @@ internal sealed partial class EffectExecution
     {
         StoreMarkers(holder, InstanceMarkers.Change(holder.Markers, id, label, -amount));
         LogMarkerChange(holder, id, label, -amount, "effect.cost");
+        NotifyMarkerDiscard(holder, id, amount);
+    }
+
+    private void NotifyMarkerDiscard(MarkerHolder holder, string id, int amount)
+    {
+        if (holder is { IsFigure: true, IsDefeatSnapshot: false, Owner: { } owner })
+            EffectRuntime.EnqueueMarkerDiscard(rules, holder.Id, owner, id, amount,
+                StoryVisibility.Intersect(Audience, holder.Audience));
     }
 
     private void SpendMarker()
@@ -295,6 +303,8 @@ internal sealed partial class EffectExecution
         if (rules.IsPaused)
             return;
         StoreMarkers(holder, updated);
+        if (delta < 0)
+            NotifyMarkerDiscard(holder, id, -delta);
         var suffix = delta > 0 && holder.IsFigure && InstanceMarkers.IsPower(id)
             ? PowerSummary(updated) : null;
         if (suffix is null)
