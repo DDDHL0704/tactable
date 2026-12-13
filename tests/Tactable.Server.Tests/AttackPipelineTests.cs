@@ -479,6 +479,64 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("ready")]
+    [InlineData("exhausted")]
+    [InlineData("task-used")]
+    [InlineData("face-down")]
+    public async Task CardSurgeCanReadyOnlyTheEligibleExhaustedCard(string readiness)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["health"] = 10;
+            var reset = JsonNode.Parse("""
+                {"id":"ready-after-surge","schemaVersion":1,
+                 "source":{"kind":"card","ref":"p1-card-01","allowExhausted":true},
+                 "mode":"activated","timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+                 "conditions":{"type":"cardState","state":"exhausted"},
+                 "operations":[{"type":"readyCard","card":"source.card"}]}
+                """)!;
+            if (readiness == "task-used")
+                reset.AsObject().Remove("conditions");
+            var ordinary = reset.DeepClone();
+            ordinary["id"] = "ordinary-card-surge";
+            ordinary["source"]!.AsObject().Remove("allowExhausted");
+            package["effects"] = new JsonArray(reset, ordinary);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 2, 1, token);
+        var added = await player.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        var cardId = Assert.Single(added.Zones.Single(zone => zone.Id == "p1-play").Cards).Id;
+        if (readiness != "ready")
+            await player.Apply(new { type = "card.exhaust", cardId, forTask = readiness == "task-used" }, token);
+        if (readiness == "face-down")
+            await player.Apply(new { type = "card.move", cardId, toZoneId = "p1-play", faceUp = false }, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        if (readiness == "exhausted")
+        {
+            var choice = Assert.IsType<ChoiceView>(view.Action.Choice);
+            Assert.Equal("surge", choice.Kind);
+            var option = Assert.Single(choice.Options!, option => option.Id != "finish");
+            view = await player.Apply(Choose(view, option.Id), token);
+            Assert.False(view.Zones.Single(zone => zone.Id == "p1-play").Cards.Single(card => card.Id == cardId).Exhausted);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.True(Assert.Single(view.Rolls).Applied);
+    }
+
+    [Theory]
     [InlineData(0, true)]
     [InlineData(1, true)]
     [InlineData(2, true)]

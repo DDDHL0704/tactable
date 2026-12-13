@@ -636,6 +636,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 只花费涌动的主动效果可单独设置 `timing: ["attack.surgeAfter"]`。按普通涌动规则选择并一次支付。攻击伤害、状态和 `attack.after` 响应结算后，按购买顺序执行，每次购买各执行一次。继续使用 `attack.surgeCost` 和攻击结果引用。效果的 `conditions` 用于购买和执行资格，依赖结算结果的分支写在操作的 `if` 中。需要在激活外当场花掉移动点时，用 `extraMovement` 的 `immediateOutsideActivation: true`。
 
+付涌动的场上牌效果可设 `source.allowExhausted: true`，使该效果在来源牌横置时仍可购买和结算。停用或本任务已耗用的牌仍不会提供该效果。只在横置时提供该选项的效果可加 `cardState` 条件检查来源牌的 `exhausted` 状态。
+
 `deployWithSurge` 只能在当前攻击的涌动窗口执行。它沿用状态阶段的部署或增援资格、部署区和自动落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余涌动扣除，已支付的涌动能力费用计入该费用，威胁计数器不变。部署放置整组，增援放置一枚棋子。设 `chooseDeploymentPoint: true` 时，从可以完成落位的启用部署点向指挥官方发出格子待选。`choice.resolve` 提交选项 ID，服务器从所选点按距离摆放棋子。只有一个合法点时直接用该点。
 
 在涌动花费或结算窗口选组时，`TargetSpec.surgeDeployment: "deploy"` 搭配 `objectKind: "deploymentGroup"` 和 `deploymentState: "open"`，筛出指挥官方当前付得起且能自动落位的开放组。`surgeDeployment: "reinforce"` 搭配 `deploymentState: "deployed"`，筛出当前付得起且能自动增援的在场组。启用部署点选择时，分别用 `deployAtPoint` 和 `reinforceAtPoint` 筛出至少有一个合法点的组。筛选与提交用同一费用和落点校验。

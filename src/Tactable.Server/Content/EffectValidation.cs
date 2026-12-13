@@ -179,6 +179,10 @@ internal sealed partial class EffectValidation
             ValidateCondition(expression, $"{label}的 conditions", 0);
 
         var effectTimings = effect.Timing ?? [];
+        if (effect.Source.AllowExhausted)
+            Require(effect.Source.Kind == "card" && effect.Cost?.Type == "surge"
+                && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
+                $"{label}的 source.allowExhausted 只用于场上牌的付涌动效果");
         if (effectTimings.Contains(RuleTiming.AttackTargetCheck))
         {
             var sightOperation = effect.Operations is [{ Type: "modifyAttackSight" }];

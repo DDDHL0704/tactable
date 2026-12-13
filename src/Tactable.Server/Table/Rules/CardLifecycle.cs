@@ -5,11 +5,11 @@ internal sealed record LifecycleCard(CardView Card, string? OwnerSeat, string? H
 
 internal static class CardLifecycle
 {
-    public static string? UnavailableReason(LifecycleCard card) => card switch
+    public static string? UnavailableReason(LifecycleCard card, bool allowExhausted = false) => card switch
     {
         { ZoneDisabled: true } or { Card.Disabled: true } => "这张牌已停用",
         { ExhaustedForTask: true } => "这张牌本任务已耗用",
-        { Card.Exhausted: true } => "这张牌已横置",
+        { Card.Exhausted: true } when !allowExhausted => "这张牌已横置",
         _ => null
     };
 
