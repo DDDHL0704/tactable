@@ -4436,6 +4436,45 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task VoluntaryMovementPathCanRestrictAnActionForTheCurrentActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var restriction = Effect("limit-after-departure", "unit", Unit, RuleTiming.FigureLeaveSpace, """
+            {"type":"setActivationActionAvailability","target":{"kind":"self"},"actions":["attack"],"available":false}
+            """) with
+        {
+            Conditions = new("activationMovement") { State = "leftStartingSpace" }
+        };
+        var room = await Create(http, token, [restriction]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var figureId = group.FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        await red.Apply(new { type = "action.move" }, token);
+        var moved = await red.Apply(new
+        {
+            type = "figure.move", figureId, x = 2, y = 1,
+            path = new[] { new { x = 2, y = 1 } }
+        }, token);
+        var returned = await red.Apply(new
+        {
+            type = "figure.move", figureId, x = 1, y = 1,
+            path = new[] { new { x = 1, y = 1 } }
+        }, token);
+
+        Assert.Equal((1, 1), (returned.Figures.Single(figure => figure.Id == figureId).X,
+            returned.Figures.Single(figure => figure.Id == figureId).Y));
+        var attack = Assert.Single(returned.Action.Available, option => option.Type == "attack");
+        Assert.False(attack.Enabled);
+        Assert.Equal("本次激活不能执行该行动", attack.Reason);
+        Assert.Equal(attack.Reason, (await red.Do(new { type = "attack.declare", attackerFigureId = figureId }, token)).Error);
+    }
+
+    [Fact]
     public async Task MissionLimitCountsMoveActionsSeparatelyFromTheOrdinaryBudget()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

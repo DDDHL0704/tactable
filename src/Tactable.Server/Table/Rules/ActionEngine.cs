@@ -30,7 +30,13 @@ internal static class ActionEngine
         var actions = board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.Actions ?? 2;
         var movementPoints = board.StoredMovementPoints.GetValueOrDefault(figure.Id);
         board.StoredMovementPoints.Remove(figure.Id);
-        board.ActionState = new() { BaseActions = actions, MovementPoints = movementPoints };
+        board.ActionState = new()
+        {
+            BaseActions = actions,
+            MovementPoints = movementPoints,
+            StartingSpaces = MovementFootprint.Of(figure).Cells()
+                .Select(cell => $"cell:{cell.X}:{cell.Y}").ToArray()
+        };
         var started = activation with
         {
             Id = RoomState.NewId(),
@@ -192,6 +198,8 @@ internal static class ActionEngine
 
     internal static string? ActionReason(RoomState room, BoardState board, ActivationView active, FigureView figure, string kind)
     {
+        if (board.ActionState.BlockedActions.Contains(kind))
+            return "本次激活不能执行该行动";
         if (active.ActionsLeft <= 0)
             return "本次激活的行动已用完";
         if (UnrestrictedActions(board, active) <= 0 && !board.ActionState.RestrictedActions.Contains(kind))

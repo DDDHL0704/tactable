@@ -318,6 +318,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。也可填 `target`，与 `ref`、`card` 三选一。`target` 需要 `objectKind: "deploymentGroup"`，合计座位可见且符合筛选的所有部署组余额。没有符合的组时按 0 比较。用 `markerId: "power"` 合计四类强化标记。用 `deploymentState: "open"` 只统计备战组。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
 - `canAttack` 用 `ref` 引用发起棋子，可用 `targetRef` 指定目标棋子。省略目标时只需有一个合法目标。按当前可用攻击、视线、射程和棋子状态检查，可以在发出效果待选和支付费用前使用。攻击目标或视线候选预检中该条件返回 false。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
+- `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。
 - `tag` 需要 `tag`，`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
 
 **冻结的操作参数**
@@ -431,6 +432,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `ignoreMovementCost` | `cost`（`difficultTerrain` 或 `hostileFigure`）、`target`、`duration: {type}`。在有效期内，目标棋子忽略进入困难地形的额外移动点，或忽略进入敌方占格的额外移动点 |
 | `grantMobile` | `target`（棋子）或 `groupRef`（部署组实例引用，涵盖增援棋子），以及 `duration: {type}`。有效期支持 `attack`、`activation`、`round`、`task`，附属牌在 `group.attached` 可填 `attachment`。机动忽略困难地形和敌方占格的额外移动点，可穿过阻挡边和不可通行边，也可进入及停在 `#` 和 `x`。墙、关闭的门、地图外和其他棋子的落点限制照常生效。阻挡地形中的机动棋子可作为视线和数格端点 |
 | `setActivationLimits`、`incapacitate` | `target`、`actions?`（`setActivationLimits` 可填 1 至 3，`incapacitate` 可填 1）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象）、`allowedEffects?`（可花行动的效果定义 ID 数组） |
+| `setActivationActionAvailability` | `target`、`actions`（行动类型数组）、`available`（布尔值） |
 | `allowMultipleAttacks` | `target`（本次激活中的棋子） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
@@ -461,6 +463,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 替代击败只用于时点为 `figure.beforeDefeat` 的 `replacement` 效果。子操作默认指向待击败棋子，同一次替代的子操作不能再使用 `replaceDefeat`。子操作成功后跳过原击败流程及其后续事件。如果替代条件不满足或未支付费用，继续原击败流程。
 - 防守单位可在 `attack.declare` 配置带计数器费用的 `replacement` 效果，用 `modifyRoll` 的 `roll: "current"` 和 `field: "block"` 增加本次格挡。指定单位成为防守方且余额足够时，服务器在掷骰前向防守方发出 `effect` 待选。选 `pay` 才扣费并加格挡，选 `@skip` 或余额不足时直接继续攻击。扣费与本次攻击一起撤销。
 - `setActivationLimits` 按棋子实例保存整套限制，持续到本场任务结束。基础行动数在开始激活时读取，默认为 2。行动类型和次数限制立即生效。行动类型可用 `move`、`attack`、`interact`、`rest` 或 `special`。移动行动和花费已有移动点分别处理，次数按实际花费的行动计算。
+- `setActivationActionAvailability` 只影响当前激活。`available: false` 会禁止指定行动，`true` 会解除限制。限制移动时也会阻止本次激活中的主动移动；击退等强制移动不受影响。新棋子或下一次激活不会继承限制。
 - `allowedKinds: []` 禁止花行动做常规操作。`allowedEffects` 限制该棋子激活时能用哪些效果支付行动。填内容包里的效果定义 ID。空数组禁止所有效果支付行动，省略字段沿用普通费用规则。带棋子来源的效果由当前激活的棋子自己发动。主动效果的候选和提交共用费用判定。
 - `allowMultipleAttacks` 只对目标棋子当前激活生效，允许非英雄在花费一个攻击行动后继续攻击。仍受剩余行动数及其他行动限制约束。效果可用 `figureState` 的 `state: "damaged"` 判断来源棋子是否已受伤。
 - `incapacitate` 同时写入 `flags.incapacitated`，清除已有状态，默认给下一次激活 1 个基础行动。用在 `replaceDefeat` 内可让棋子保留位置和控制方。失去行动能力的棋子不挡视线，其他棋子可按普通费用穿过其占格，落点仍受占用限制。它不能成为攻击目标，规则伤害、疲劳和新状态对其跳过。普通效果目标默认跳过该棋子，剧本可用 `includeIncapacitated: true` 把它纳入效果候选。

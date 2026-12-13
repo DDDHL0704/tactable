@@ -88,6 +88,10 @@ internal static class FigureConditionHooks
             var next = footprints?[step] ?? (previous with { Cell = steps[step] });
             var from = previous.Cells();
             var to = next.Cells();
+            var action = context.Board.ActionState;
+            if (mode == "voluntary" && context.Board.Activation?.FigureId == figure.Id
+                && from.Except(to).Any(cell => action.StartingSpaces.Contains(SpaceId(cell))))
+                context.Board.ActionState = action with { LeftStartingSpace = true };
             // 路线已在棋盘上落到终点。逐步保留真实底座及占格差异，供后续响应读取。
             var values = EffectRuntime.Fields(("movement.figure", figure.Id), ("movement.figure.owner", figure.Owner),
                 ("movement.mode", mode),
