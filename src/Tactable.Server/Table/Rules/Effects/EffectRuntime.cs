@@ -68,7 +68,7 @@ internal sealed record RecordedActivation(int Round, string ActivationId, string
         _ => false
     };
 }
-internal sealed record EffectMark(string EffectId, string Key, string Scope, string Period, string? GroupId = null);
+internal sealed record EffectMark(string? EffectId, string Key, string Scope, string Period, string? GroupId = null);
 internal sealed record EffectStat(string FigureId, string Stat, int Delta, string Scope, string Period)
 {
     public string? GroupId { get; init; }
