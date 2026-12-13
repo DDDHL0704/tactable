@@ -28,11 +28,7 @@ internal sealed partial class EffectExecution
         if (cost.Marker is { } markerCost && (markerHolder is null ||
             InstanceMarkers.Count(markerHolder.Markers, markerCost.Id) < cost.Amount))
             return false;
-        // 旧内容可以把 marker 当作普通计数器编号。
-        var paysResource = cost.Marker is null && cost.Type is not (null or "action" or "surge");
-        var resource = paysResource
-            ? Board.Trackers.Find(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat)) : null;
-        if (paysResource && cost.Amount > 0 && (resource is null || resource.Value < cost.Amount))
+        if (!CanPayResourceCost(cost, out var resource))
             return false;
         var payer = cost.Strain is { } strain ? StrainPayer(strain) : null;
         if (cost.Strain is not null && payer is null)
@@ -89,9 +85,20 @@ internal sealed partial class EffectExecution
 
     internal bool CanPayPreviewCosts() =>
         CanPayActionCost(ActionCost(Definition.Cost))
+        && CanPayResourceCost(Definition.Cost, out _)
         && (Definition.Cost?.Strain is not { } strain || StrainPayer(strain) is not null)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
+
+    private bool CanPayResourceCost(CostSpec? cost, out TrackerView? tracker)
+    {
+        // 旧内容可以把 marker 当作普通计数器编号。
+        tracker = null;
+        if (cost is not { Marker: null, Type: not (null or "action" or "surge") })
+            return true;
+        tracker = Board.Trackers.Find(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat));
+        return cost.Amount <= 0 || tracker is not null && tracker.Value >= cost.Amount;
+    }
 
     private static int ActionCost(CostSpec? cost) => cost is null
         ? 0 : checked((cost.Actions ?? 0) + (cost.Type == "action" ? cost.Amount : 0));
