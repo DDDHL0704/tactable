@@ -2190,6 +2190,29 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void ObjectiveCanRejectVoluntaryDropAndStillDropOnDefeat()
+    {
+        var room = NewRoom(surge: 1);
+        var cargo = room.Package.Tokens[0] with { Kind = "objective", AllowVoluntaryDrop = false };
+        room = room with { Package = room.Package with { Tokens = [cargo] } };
+        var carrier = room.Board.Figures[0];
+        var token = room.Board.Tokens[0];
+        var request = new { figureId = carrier.Id, tokenId = token.Id };
+        Apply(room, "token.pickup", request);
+
+        Assert.Equal("该任务标记不能主动放下",
+            Assert.Throws<OperationError>(() => Apply(room, "token.drop", request)).Message);
+        Assert.Equal(carrier.Id, room.Board.Interaction.Carriers[token.Id]);
+
+        var context = Context(room, new("击败批次"));
+        FigureDamage.ApplyDamage(context, carrier.Id, 99);
+        context.Drain();
+
+        Assert.Empty(room.Board.Interaction.Carriers);
+        Assert.Equal((carrier.X, carrier.Y), (room.Board.Tokens[0].X, room.Board.Tokens[0].Y));
+    }
+
+    [Fact]
     public void DropChecksCarrierAndOccupiedCell()
     {
         var room = NewRoom(surge: 1);

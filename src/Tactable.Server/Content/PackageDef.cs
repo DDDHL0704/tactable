@@ -270,6 +270,9 @@ public sealed record TokenDef(string Id, string Name, string? Color, string? Ima
     public int? DropOnDamage { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AllowVoluntaryDrop { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AttackableDef? Attackable { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
