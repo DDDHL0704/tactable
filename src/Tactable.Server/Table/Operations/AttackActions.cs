@@ -314,6 +314,12 @@ internal sealed partial class BoardActions
         var state = CurrentAttack;
         var position = state.Position!;
         var attacker = board.Figures.Find(figure => figure.Id == state.AttackerId);
+        var target = position.Target.Kind == "figure"
+            ? board.Figures.Find(figure => figure.Id == position.Target.Id)
+            : null;
+        var targetHasMelee = target is not null
+            && (AttackFace(target).Attack.Type == "melee"
+                || CarriedWeapons(target).Any(weapon => weapon.Profile.Attack.Type == "melee"));
         var values = EffectRuntime.Fields(
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),
@@ -321,7 +327,8 @@ internal sealed partial class BoardActions
             ("attack.weapon.traits", state.Weapon?.Profile.Traits),
             ("attack.unarmed", state.AttackOverride?.Unarmed == true),
             ("attack.weaponCardId", state.Weapon?.CardId),
-            ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId));
+            ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId),
+            ("attack.targetHasMelee", targetHasMelee));
         foreach (var payment in state.PowerMarkerPayments)
             values[$"attack.powerMarker.{payment.Key}"] = JsonSerializer.SerializeToElement(payment.Value);
         return new(seat, state.AttackerId, AttackId: state.Id, Values: values);

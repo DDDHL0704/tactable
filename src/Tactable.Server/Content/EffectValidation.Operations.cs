@@ -219,10 +219,14 @@ internal sealed partial class EffectValidation
                     break;
                 case "convertRoll":
                     args.Check("pool", value => String(value) is "attack" or "defense");
-                    args.Check("from", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge");
-                    args.Check("to", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge");
+                    args.Check("from", value => RollIcon(String(value)));
+                    args.Check("to", value => String(value) is not null
+                        || ArrayOf(value, item => String(item) is not null));
                     args.Value("count", 1);
-                    Require(String(args["from"]) != String(args["to"]), $"{args.Label}不能转换为相同图标");
+                    Require(args["to"].ValueKind == JsonValueKind.String
+                            ? RollIcon(String(args["to"])) && String(args["to"]) != String(args["from"])
+                            : args["to"].EnumerateArray().All(item => RollIcon(String(item))),
+                        $"{args.Label}的目标图标无效");
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll, RuleTiming.AttackBeforeSurges,
                         RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
                         $"{position}的图标转换需要 attack.roll、attack.beforeSurges、defense.resolve 或 attack.resolve 时点");
@@ -704,6 +708,8 @@ internal sealed partial class EffectValidation
     private static bool ArrayOf(JsonElement value, Func<JsonElement, bool> valid, int maximum = 32) =>
         value.ValueKind == JsonValueKind.Array && value.GetArrayLength() > 0
         && value.GetArrayLength() <= maximum && value.EnumerateArray().All(valid);
+
+    private static bool RollIcon(string? icon) => icon is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge";
 
     private static bool Cell(JsonElement value) =>
         value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Count() == 2
