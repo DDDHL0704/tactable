@@ -784,6 +784,7 @@ type Roll = {
 
 战役 `round.end` 先处理剧本的状态阶段开始事件。任务仍进行时，威胁值加威胁等级，日志给出等级和计数前后值。部署、增援费用带基础值、修正和剩余威胁。随后清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
 
+- 剧本可用第 11 节的 `status.setRules` 调整状态阶段。`increaseThreat: false` 只跳过按威胁等级增加威胁。`optionalDeployment: false` 禁止常规状态阶段的整组部署，候选 `deployableGroupIds` 为空，提交部署请求会报错。增援、独立的剧本部署窗口、涌动付费的效果和换轮仍照常处理。
 - 备战区的部署组可通过手动建组或载入方案准备。未揭示的剧本预备组继续等剧本部署。首次部署付整组费用，非独特组全灭后回手，再部署也付整组费用。独特组按名称限制重复上场，全灭后本任务不能再次部署。旧房间从仍保存的全灭组补记独特组。依据《规则参考手册》第 10–11、25 页。
 - 增援按每枚棋子的费用支付。费用缺省时不能增援。威胁不足时操作报错。扣费和摆放一起保存和撤销。候选投影按组的状态列出，余额在执行时校验。依据《规则参考手册》第 22–23 页。
 - 指挥官方可指定落点或 `regionId`。省略落点时，从当前地图第一个启用的 p1 部署区按数格距离由近到远摆放，也可用 `regionId` 选另一个启用区。初始地图未定义 p1 剧本部署区时用场景的第一个 p1 部署区。没有可用区或自动摆不下时请指定落点。
@@ -1074,6 +1075,7 @@ type StoryResultDef = {
 | `deploy` | `groupRef, regionId?, cells?, placement?`。放入预备组或按配置部署已定义的组。用 `placement` 时只填 `groupRef`，座位须与组的座位一致。 |
 | `deploy.addOpen` | `groupRef` 指向 `script.setup.groups` 中 `seat: "p1", reserve: true` 的组。公开加入备战区，走常规部署流程和费用。已公开的同组再次执行会跳过。可用 `rosterExclusions` 阻止玩家自行加入同定义，剧本动作仍可建立该组。 |
 | `deploy.openWindow` | `regionId?, allowInactiveRegion?, unitDefIds?, excludeUnitDefIds?, maxGroups?`。在 `setup.actions` 或事件动作中打开剧本部署窗口。 |
+| `status.setRules` | `increaseThreat?, optionalDeployment?`。至少填一个布尔值，省略的字段保留当前设置。两项初始为 true。设置随房间保存，并随触发批次撤销。 |
 | `deploy.reserved` | `reservationId` 和 `regionId` 或 `placement`。按选择顺序部署同一批预留组。指定 `regionId` 时在该区部署，已成功部署的组公开。使用 `placement` 时座位为 `p1`，整批落位后一起公开。 |
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
