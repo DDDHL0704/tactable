@@ -1976,6 +1976,132 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AttackerMayAskDefenderToRerollOneDie(bool activate)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var reroll = Effect("force-reroll", "unit", Unit, RuleTiming.AttackRoll, """
+            {"type":"rerollDie","pool":"defense","count":1,"choose":"required","chooseSeat":"attack.target.owner"}
+            """) with
+        {
+            Mode = "activated",
+            Conditions = new("compare")
+            {
+                Ref = "attack.rerollable.defense", Operator = "gt", Value = JsonSerializer.SerializeToElement(0)
+            }
+        };
+        var room = await Create(http, token, [reroll], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Defense = ["guard", "guard"] } : unit).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        await blue.Join(room, "守备队", "p2", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var view = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        Assert.Equal(new[] { "activate", "@skip" }, view.Action.Choice!.Options!.Select(item => item.Id));
+        view = await red.Apply(Choose(view, activate ? "activate" : "@skip"), token);
+        var pickedIndex = -1;
+        if (activate)
+        {
+            Assert.Equal("p2", view.Action.WaitingFor);
+            Assert.Null(view.Action.Choice!.Options);
+            var pending = await blue.View(item => item.Seq == view.Seq
+                && item.Action.Choice?.Kind == "effect", token);
+            var roll = Assert.Single(pending.Rolls);
+            Assert.Equal(roll.Id, pending.Action.Choice!.RollId);
+            var indices = roll.Dice.Select((die, index) => (die, index)).Where(item => item.die.Pool == "defense")
+                .Select(item => item.index).ToArray();
+            Assert.Equal(2, indices.Length);
+            Assert.Equal(indices.Select(index => index.ToString()), pending.Action.Choice.Options!.Select(item => item.Id));
+            pickedIndex = indices[1];
+            var pick = Choose(pending, pickedIndex.ToString());
+            Assert.Equal("choiceSeat", (await red.Do(pick, token)).Code);
+            pending = await blue.Apply(pick, token);
+            view = await red.View(item => item.Seq == pending.Seq, token);
+        }
+        if (view.Action.Choice is { Kind: "surge" })
+            view = await red.Apply(Choose(view, "finish"), token);
+
+        var result = Assert.Single(view.Rolls);
+        Assert.True(result.Applied);
+        Assert.Equal(pickedIndex, Array.FindIndex(result.Dice, die => die.Rerolled));
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpponentChoosesWhetherToPayDuringAttack(bool canPay)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("offer-payment", "unit", Unit, RuleTiming.AttackDeclare,
+            """
+            {"type":"choose","choiceId":"payment","chooseSeat":"opponent","required":false,"prompt":"支付 2 点计分？",
+             "source":[{"id":"pay","label":"支付","condition":{"type":"compare","ref":"vp-p2","operator":"gte","value":2}}]}
+            """,
+            """
+            {"type":"if","condition":{"type":"compare","ref":"choice.payment","operator":"eq","value":"pay"},
+             "then":[{"type":"resource","resourceId":"vp-p2","delta":-2,"target":"p2"},
+                     {"type":"resource","resourceId":"vp-p1","delta":2,"target":"owner"}],
+             "else":[{"type":"modifyRoll","roll":"current","field":"damage","delta":2}]}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        await blue.Join(room, "守备队", "p2", token);
+        await blue.Apply(new { type = "tracker.set", trackerId = "vp-p2", value = canPay ? 2 : 1 }, token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(blue, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var view = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+        if (canPay)
+        {
+            Assert.Equal("p2", view.Action.WaitingFor);
+            Assert.Empty(view.Rolls);
+            Assert.Null(view.Action.Choice!.Options);
+            var pending = await blue.View(item => item.Seq == view.Seq, token);
+            Assert.Equal(new[] { "pay", "@skip" }, pending.Action.Choice!.Options!.Select(item => item.Id));
+            pending = await blue.Apply(Choose(pending, "pay"), token);
+            view = await red.View(item => item.Seq == pending.Seq, token);
+        }
+        Assert.NotEqual("p2", view.Action.WaitingFor);
+        if (view.Action.Choice is { Kind: "surge" })
+            view = await red.Apply(Choose(view, "finish"), token);
+
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(canPay ? 0 : 2, roll.Modifiers.Damage);
+        Assert.Equal(canPay ? 2 : 0, view.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(canPay ? 0 : 1, view.Trackers.Single(item => item.Id == "vp-p2").Value);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(0, undone.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(canPay ? 2 : 1, undone.Trackers.Single(item => item.Id == "vp-p2").Value);
+    }
+
+    [Theory]
     [InlineData(false, null)]
     [InlineData(true, "pay")]
     [InlineData(true, "@skip")]
@@ -5068,8 +5194,9 @@ public sealed class EffectRuntimeTests
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
         { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
 
-    private static EffectDef Effect(string id, string kind, string source, string timing, string operation) =>
-        new(id, 1, new(kind, source), "triggered", [timing], [JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!]);
+    private static EffectDef Effect(string id, string kind, string source, string timing, params string[] operations) =>
+        new(id, 1, new(kind, source), "triggered", [timing],
+            operations.Select(operation => JsonSerializer.Deserialize<EffectOp>(operation, Database.Json)!).ToArray());
 
     private static string EffectLogText(string text) =>
         text.Split("生效，", 2).Last().Split('。', 2)[0];

@@ -152,6 +152,10 @@ internal sealed partial class BoardActions
             return false;
         if (args.TryGetValue("choose", out var mode))
         {
+            var choosingSeat = args.TryGetValue("chooseSeat", out var chooser)
+                ? chooser.GetString()! : choice.Output.Seat ?? seat;
+            if (args.ContainsKey("chooseSeat") && !StoryVisibility.CanSeeRoll(board, roll, choosingSeat))
+                return false;
             var options = candidates.Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die])}")).ToArray();
             if (mode.GetString() == "optional")
                 options = [.. options, new(Pass, "结束重掷")];
@@ -161,8 +165,9 @@ internal sealed partial class BoardActions
                 "defense" => "防御",
                 _ => "攻击或防御"
             };
-            rules.Ask(choice.Output.Seat ?? seat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
-                JsonSerializer.SerializeToElement(choice, Database.Json));
+            rules.Ask(choosingSeat, "effect", $"请选择要重掷的{poolName}骰", options, EffectRerollChoice,
+                JsonSerializer.SerializeToElement(choice, Database.Json),
+                resumeSeat: chooser.ValueKind == JsonValueKind.String ? rules.Seat : null, rollId: roll.Id);
             return true;
         }
 
