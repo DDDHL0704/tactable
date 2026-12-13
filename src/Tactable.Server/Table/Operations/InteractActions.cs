@@ -39,7 +39,7 @@ internal sealed partial class BoardActions
     private const string InteractWithClosedDoor = "door.interact";
 
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId,
-        string? Operation = null, bool? PayStrainBonus = null);
+        string? Operation = null, bool? PayStrainBonus = null, EffectContinuation? Continuation = null);
     private sealed record InteractionCandidate(AttackTarget Target, InteractionRule Rule, string Label,
         int PaidSuccesses = 0);
     private sealed record InteractionReroll(InteractionSelection Selection, InteractionCandidate Candidate,
@@ -145,6 +145,27 @@ internal sealed partial class BoardActions
 
     internal string InteractWithMissionToken(string tokenId, string figureId) =>
         StartInteraction(RequireInteractingFigure(figureId), [new("token", tokenId)], requested: true);
+
+    internal void BeginEffectInteraction(string figureId, AttackTarget target, EffectContinuation continuation)
+    {
+        var figure = RequireInteractingFigure(figureId);
+        var candidates = InteractionOptions(figure, [target], strict: true).ToArray();
+        if (candidates.Length == 0)
+            throw new OperationError("目标当前不能互动");
+
+        var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, target,
+            candidate.Rule.Id, Continuation: continuation)).ToArray();
+        if (choices.Length == 1)
+        {
+            ResolveInteraction(choices[0]);
+            return;
+        }
+
+        InteractionBatch.Ask(seat, InteractionChoice, "请选择要进行的互动",
+            candidates.Select((candidate, index) => new ChoiceOptionView(
+                index.ToString(System.Globalization.CultureInfo.InvariantCulture), candidate.Label)).ToArray(),
+            InteractionChoice, JsonSerializer.SerializeToElement(choices, Database.Json));
+    }
 
     private string StartInteraction(FigureView figure, AttackTarget[] targets, bool requested)
     {
@@ -614,7 +635,11 @@ internal sealed partial class BoardActions
             context.Log("interact", text, audience);
         }
 
+        var hookStart = context.AppendedHookIndex;
         EnqueueInteractionAfter(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses);
+        if (selected.Continuation is { } continuation)
+            context.ContinueAfterAppendedHooks(hookStart, EffectRuntime.MovementContinuationId,
+                JsonSerializer.SerializeToElement(continuation, Database.Json));
     }
 
     private static void EnqueueInteractionAfter(RuleBatchContext context, string figureId, AttackTarget target,
