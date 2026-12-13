@@ -120,6 +120,9 @@ internal static partial class PackageValidation
                 && unit.Surges is not null && ValidSurges(unit.Surges, conditions),
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
             Require(unit.Mode is null or "skirmish" or "campaign", $"单位 {unit.Id} 的可用模式无效");
+            Require(unit.Faction is null || !string.IsNullOrWhiteSpace(unit.Faction), $"单位 {unit.Id} 的阵营编号无效");
+            Require(unit.Tags is null || unit.Tags.All(tag => !string.IsNullOrWhiteSpace(tag)),
+                $"单位 {unit.Id} 的特性标签无效");
             Require(unit.Cost >= 0 && unit.ReinforceCost is null or >= 0, $"单位 {unit.Id} 的部署或增援费用无效");
             Require(unit.MovementCostExemptions is null || unit.MovementCostExemptions.All(cost =>
                 cost is "difficultTerrain" or "hostileFigure"), $"单位 {unit.Id} 的移动费用豁免无效");

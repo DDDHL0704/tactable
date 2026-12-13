@@ -280,9 +280,14 @@ internal static partial class EffectRuntime
     internal static bool InPlay(FigureView figure) => !figure.Defeated && !figure.IsWithdrawn
         && figure.X.HasValue && figure.Y.HasValue;
 
-    internal static string[] UnitTags(PackageDef package, string unitDefId) =>
-        (package.Units.FirstOrDefault(unit => unit.Id == unitDefId)?.Notes ?? "")
+    internal static string[] UnitTags(PackageDef package, string unitDefId)
+    {
+        var unit = package.Units.FirstOrDefault(unit => unit.Id == unitDefId);
+        // 旧内容包把特性写在备注中，效果仍可以引用这些标签。
+        var notes = (unit?.Notes ?? "")
             .Split([',', '，', ';', '；'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return unit?.Tags is { } tags ? notes.Union(tags).ToArray() : notes;
+    }
 
     internal static string Opponent(string seat) => seat == "p1" ? "p2" : "p1";
 }
