@@ -108,6 +108,7 @@ internal static partial class EffectRuntime
             ("attack.targetCell", position?.Cell), ("attack.seat", attacker.Owner),
             ("attack.targetCanSeeAttacker", targetCanSeeAttacker),
             ("attack.weaponType", weaponType), ("attack.distance", distance),
+            ("attack.weapon.traits", weapon?.Profile.Traits),
             ("attack.weaponCardId", weapon?.CardId), ("attack.weaponOwnedCardId", weapon?.OwnedCardId)));
         var trigger = new RuleTrigger(timing, candidate.Target.Id,
             JsonSerializer.SerializeToElement(window, Database.Json), attacker.Owner);

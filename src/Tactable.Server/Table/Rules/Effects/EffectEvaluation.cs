@@ -128,6 +128,10 @@ internal sealed partial class EffectExecution
 
     private bool HasTag(string? reference, string tag)
     {
+        if (reference == "attack.weapon")
+            return Value("attack.weapon.traits") is { ValueKind: JsonValueKind.Array } traits
+                && traits.EnumerateArray().Any(item => EffectRuntime.Text(item) == tag);
+
         var id = Reference(reference) ?? Source.FigureId;
         if (FindTarget(id) is { } target)
             return target.Tags.Contains(tag);

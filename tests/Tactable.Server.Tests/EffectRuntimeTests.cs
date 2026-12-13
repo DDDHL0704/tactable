@@ -5923,6 +5923,63 @@ public sealed class EffectRuntimeTests
         Assert.Equal(visible, actions.AttackOptions(attacker).Targets.Contains(target.Id));
     }
 
+    [Fact]
+    public async Task AttackTargetConditionCanMatchTheSelectedWeaponsTraits()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var attackDie = package.Dice.First(die => die.Pool == "attack").Id;
+        var scopedWeapon = package.Cards[0] with
+        {
+            Id = "practice-scoped-weapon",
+            ItemCategory = "weapon",
+            Weapon = new CardWeaponDef(new AttackDef("ranged", [attackDie])) { Traits = ["scoped"] }
+        };
+        var plainWeapon = package.Cards[1] with
+        {
+            Id = "practice-plain-weapon",
+            ItemCategory = "weapon",
+            Weapon = new CardWeaponDef(new AttackDef("ranged", [attackDie])) { Traits = ["plain"] }
+        };
+        var clearSight = Effect("trait-sight", "unit", Enemy, RuleTiming.AttackTargetCheck,
+            """{"type":"modifyAttackSight","ignoreFigures":true}""") with
+        {
+            Mode = "passive",
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                """{"type":"tag","ref":"attack.weapon","tag":"scoped"}""", Database.Json)
+        };
+        var map = new MapDef("practice-hall", "练习走廊", 5, 1, ["....."], [], null);
+        package = package with
+        {
+            Cards = [scopedWeapon, plainWeapon, .. package.Cards.Skip(2)],
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 4 } : unit).ToArray(),
+            Effects = [clearSight],
+            Maps = [map, .. package.Maps]
+        };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var attacker = NoticeFigure("attacker", "hero-group", "p2", Enemy, 0, 0);
+        var blocker = NoticeFigure("blocker", "blocker-group", "p1", Unit, 2, 0);
+        var target = NoticeFigure("target", "target-group", "p1", Unit, 4, 0);
+        room.Board.Figures.AddRange([attacker, blocker, target]);
+        room.Board.Groups.AddRange([
+            new("hero-group", "p2", Enemy, "练习英雄组", false, [attacker.Id]) { HeroId = "practice-hero" },
+            new(blocker.GroupId, blocker.Owner, Unit, "阻挡组", false, [blocker.Id]),
+            new(target.GroupId, target.Owner, Unit, "目标组", false, [target.Id])
+        ]);
+        room.Board.Zones.Add(new("p2-hero-practice-hero", "p2", "play", "英雄牌区", "all", [
+            new CardView("scoped-instance", scopedWeapon.Id, true, false) { OwnedCardId = "scoped-owned" },
+            new CardView("plain-instance", plainWeapon.Id, true, false) { OwnedCardId = "plain-owned" }
+        ]));
+
+        var options = new BoardActions(room, room.Board, "p2", default).AttackOptions(attacker).Weapons!;
+
+        Assert.Contains("target", options.Single(item => item.CardId == "scoped-instance").TargetIds);
+        Assert.DoesNotContain("target", options.Single(item => item.CardId == "plain-instance").TargetIds);
+    }
+
     private static FigureView NoticeFigure(string id, string groupId, string seat, string unit, int x, int y) =>
         new(id, groupId, seat, unit, "演习棋子", x, y, 1, 1, 0, 0, [], [], false);
 
