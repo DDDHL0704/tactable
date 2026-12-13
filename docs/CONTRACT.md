@@ -195,7 +195,7 @@ type EffectDef = {
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
   timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
-    "round.status" | "round.end" | "mission.end" | "campaign.settle" |
+    "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "attack.targetCheck" | "attack.targeting" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
@@ -816,6 +816,7 @@ type Roll = {
 
 战役 `round.end` 或最后一组激活结束后，先结算阶段开始事件、`round.status` 效果及它们引出的效果和待选。任务仍进行时，威胁值加威胁等级，日志给出等级和计数前后值。部署、增援费用带基础值、修正和剩余威胁。随后清空当前激活和各组已用次数，复位 p1 的卡牌。桌面停在 `phase: "status"`，指挥官方可从备战区部署整组，或给仍有棋子在场的缺员组补回一枚棋子。指挥官方确认后处理轮末事件。任务仍进行时，按第 12 节轮转额外激活标记，回合加一，切回 `phase: "activation"`。状态阶段期间重复发送 `round.end` 会报错。
 
+- 战役 `round.beforeStatus` 在计算本轮应得威胁和复位指挥官方卡牌前触发。可用主动效果响应并使用 `modifyThreatLevel` 影响本轮发放。待选完成后才进入部署和增援。
 - 剧本可用第 11 节的 `status.setRules` 调整状态阶段。`increaseThreat: false` 只跳过按威胁等级增加威胁。`optionalDeployment: false` 禁止常规状态阶段的整组部署，候选 `deployableGroupIds` 为空，提交部署请求会报错。增援、独立的剧本部署窗口、涌动付费的效果和换轮仍照常处理。
 - 备战区的部署组可通过手动建组或载入方案准备。未揭示的剧本预备组继续等剧本部署。首次部署付整组费用，非独特组全灭后回手，再部署也付整组费用。独特组按名称限制重复上场，全灭后本任务不能再次部署。旧房间从仍保存的全灭组补记独特组。依据《规则参考手册》第 10–11、25 页。
 - 增援按每枚棋子的费用支付。费用缺省时不能增援。威胁不足时操作报错。扣费和摆放一起保存和撤销。候选投影按组的状态列出，余额在执行时校验。依据《规则参考手册》第 22–23 页。

@@ -1,4 +1,5 @@
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
@@ -8,6 +9,7 @@ internal static class ModePreset
     private const string RedScore = "vp-p1";
     private const string BlueScore = "vp-p2";
     public const string Threat = "threat";
+    internal const string StatusContinuation = "round.status.continue";
     private const string ThreatLevel = "threat-level";
 
     public static List<TrackerView> Trackers(string mode) => mode == "campaign"
@@ -45,6 +47,27 @@ internal static class ModePreset
         if (updated.Value != before.Value)
             MissionValues.RefreshHealth(room, board, updated.Id);
         return updated;
+    }
+
+    public static string StartStatus(RuleBatchContext rules)
+    {
+        if (rules.Enqueue(RuleTiming.RoundBeforeStatus, $"status-start:{rules.Board.Round}", continuation: StatusContinuation))
+            return $"第 {rules.Board.Round} 回合准备进入状态阶段";
+        return FinishStatusStart(rules);
+    }
+
+    internal static void ContinueStatus(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        if (rules.Story?.IsEnded != true)
+            rules.Log(RuleTiming.RoundStatus, FinishStatusStart(rules));
+    }
+
+    private static string FinishStatusStart(RuleBatchContext rules)
+    {
+        var text = StartStatus(rules.Room, rules.Board);
+        if (rules.Story is null)
+            rules.Enqueue(RuleTiming.RoundStatus, $"round:{rules.Board.Round}");
+        return text;
     }
 
     public static string StartStatus(RoomState room, BoardState board)

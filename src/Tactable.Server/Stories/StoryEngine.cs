@@ -139,7 +139,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         {
             // 剧情动作排入的效果及其待选也属于阶段开始，先结算完再增加威胁。
             state.StatusStartPending = false;
-            batch!.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(room, board));
+            batch!.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(batch));
             return true;
         }
 

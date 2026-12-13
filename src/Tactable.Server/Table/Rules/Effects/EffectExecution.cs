@@ -162,8 +162,8 @@ internal static partial class EffectRuntime
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
         var testWindow = hook.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
-        var supplyWindow = RuleTiming.IsSupplyResponse(hook.Trigger.Timing);
-        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || supplyWindow,
+        var otherResponse = RuleTiming.IsSupplyResponse(hook.Trigger.Timing) || RuleTiming.IsResourceResponse(hook.Trigger.Timing);
+        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
                 offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId);
         if (source is null)
@@ -171,7 +171,7 @@ internal static partial class EffectRuntime
         var window = ReadWindow(rules, hook.Trigger);
         var trigger = hook.Trigger;
         var activationChoice = activationStart && source.Definition.Mode == "activated";
-        var responseWindow = attackWindow || testWindow || supplyWindow || activationChoice;
+        var responseWindow = attackWindow || testWindow || otherResponse || activationChoice;
         if (source.Definition.Mode == "activated" && responseWindow
             && source.Definition.Cost?.Type != "surge"
             && !OffersOnDeclaration(source.Definition, hook.Trigger.Timing))

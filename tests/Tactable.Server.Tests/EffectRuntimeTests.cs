@@ -132,6 +132,55 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("activate", 2)]
+    [InlineData("@skip", 3)]
+    public async Task BeforeStatusResponseChangesThreatBeforeCreditAndResumesAfterRestart(string response, int gained)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var heroId = Guid.NewGuid().ToString();
+        var officerId = Guid.NewGuid().ToString();
+        string room;
+        long seq;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var effect = Effect("supply-plan", "card", "p2-card-01", RuleTiming.RoundBeforeStatus,
+                """{"type":"modifyThreatLevel","delta":-1,"duration":{"type":"round"}}""") with { Mode = "activated" };
+            room = await Create(http, token, [effect], mode: "campaign");
+            await using var hero = new TableSession(app, heroId);
+            await using var officer = new TableSession(app, officerId);
+            await hero.Join(room, "斥候", "p2", token);
+            await officer.Join(room, "守卫", "p1", token);
+            await hero.Apply(new { type = "card.add", zoneId = "p2-play", defId = "p2-card-01" }, token);
+            await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, token);
+            var pending = await hero.Apply(new { type = "round.end" }, token);
+            Assert.NotNull(pending.Action.Choice?.Id);
+            var visible = await officer.View(view => view.Seq == pending.Seq, token);
+            Assert.Equal("p2", visible.Action.WaitingFor);
+            Assert.Equal(0, visible.Trackers.Single(tracker => tracker.Id == "threat").Value);
+            seq = pending.Seq;
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var resumed = new TableSession(restarted, heroId);
+        await using var officerAgain = new TableSession(restarted, officerId);
+        await resumed.Connect(room, "斥候", token);
+        await officerAgain.Connect(room, "守卫", token);
+        var pendingAgain = await resumed.View(view => view.Seq == seq, token);
+        var finished = await resumed.Apply(Choose(pendingAgain, response), token);
+        Assert.Null(finished.Action.Choice);
+        var officerView = await officerAgain.View(view => view.Seq == finished.Seq && view.Action.Choice is null, token);
+        Assert.Equal(gained, officerView.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        await officerAgain.Apply(new { type = "round.statusDone" }, token);
+        var nextStatus = await resumed.Apply(new { type = "round.end" }, token);
+        var nextFinished = await resumed.Apply(Choose(nextStatus, "@skip"), token);
+        officerView = await officerAgain.View(view => view.Seq == nextFinished.Seq && view.Action.Choice is null, token);
+        Assert.Equal(gained + 3, officerView.Trackers.Single(tracker => tracker.Id == "threat").Value);
+    }
+
+    [Theory]
     [InlineData(false, 1)]
     [InlineData(false, 2)]
     [InlineData(true, 1)]
