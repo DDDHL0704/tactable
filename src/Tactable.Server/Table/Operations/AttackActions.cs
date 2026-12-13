@@ -161,10 +161,12 @@ internal sealed partial class BoardActions
 
     internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
         AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null,
-        string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null, string? excludedTargetId = null) =>
+        string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null, string? excludedTargetId = null,
+        string? excludedWeaponCardId = null) =>
         new BoardActions(rules.Room, rules.Board, figure.Owner, default)
             .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon,
-                initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetId: excludedTargetId);
+                initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetId: excludedTargetId,
+                excludedWeaponCardId: excludedWeaponCardId);
 
     private string DeclareAttack(RuleBatchContext rules)
     {
@@ -178,10 +180,11 @@ internal sealed partial class BoardActions
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
         AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null,
         string? weaponSelector = null, InsertedAttackModifiers? initialModifiers = null, string? weaponAttackType = null,
-        string? excludedTargetId = null)
+        string? excludedTargetId = null, string? excludedWeaponCardId = null)
     {
         var profile = ScenarioAttack(attacker);
         var weapons = effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : [];
+        var hadCarriedWeapons = weapons.Length > 0;
         if (weaponCardId is not null)
         {
             var selected = weapons.SingleOrDefault(weapon => weapon.CardId == weaponCardId)
@@ -190,6 +193,8 @@ internal sealed partial class BoardActions
         }
         if (weaponSelector is not null)
             weapons = weapons.Where(weapon => MatchesWeapon(weapon, weaponSelector)).ToArray();
+        if (excludedWeaponCardId is not null)
+            weapons = weapons.Where(weapon => weapon.CardId != excludedWeaponCardId).ToArray();
 
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var unarmed = profile?.Unarmed == true;
@@ -209,7 +214,8 @@ internal sealed partial class BoardActions
         if (weapons.Length <= 1)
         {
             var weapon = weapons.SingleOrDefault();
-            if (weapon is null && (weaponAttackType is not null || AttackWeapon.IsTraitSelector(weaponSelector)))
+            if (weapon is null && (weaponAttackType is not null || AttackWeapon.IsTraitSelector(weaponSelector)
+                || hadCarriedWeapons && excludedWeaponCardId is not null))
                 throw new OperationError("没有可用于本次攻击的武器");
             board.Attack = CurrentAttack with { Weapon = weapon };
             var attack = effectAttack ?? profile?.Attack ?? WeaponAttack(weapon) ?? AttackFace(attacker).Attack;
