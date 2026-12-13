@@ -2234,6 +2234,30 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void ARedeployedFigureCanPickUpTokenDroppedByItsRemovedPredecessor()
+    {
+        var room = NewRoom(surge: 1);
+        var tokenDef = room.Package.Tokens[0] with { Kind = "objective" };
+        room = room with { Package = room.Package with { Tokens = [tokenDef] } };
+        var oldGroup = room.Board.Groups[0];
+        var oldFigure = room.Board.Figures[0] = room.Board.Figures[0] with { X = 1, Y = 0 };
+        var token = room.Board.Tokens[0] with { DefId = tokenDef.Id, X = 1, Y = 0 };
+        room.Board.Tokens[0] = token;
+
+        Apply(room, "token.pickup", new { figureId = oldFigure.Id, tokenId = token.Id });
+        var beforeRemoval = Restore(room);
+        Apply(room, "group.remove", new { groupId = oldGroup.Id });
+        var replacement = BoardActions.AddGroup(room.Board, room.Package.Units[0], "p2", "重装兵");
+        var replacementFigure = room.Board.Figures[^1] = room.Board.Figures[^1] with { X = 1, Y = 0 };
+
+        Apply(room, "token.pickup", new { figureId = replacementFigure.Id, tokenId = token.Id });
+
+        Assert.Equal(replacementFigure.Id, room.Board.Interaction.Carriers[token.Id]);
+        var undone = Restore(beforeRemoval);
+        Assert.Equal(oldFigure.Id, undone.Board.Interaction.Carriers[token.Id]);
+    }
+
+    [Fact]
     public void CarriedTokenDropsOnlyForOneDamagePaymentThatMeetsItsThreshold()
     {
         var room = NewRoom(surge: 1);

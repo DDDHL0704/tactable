@@ -75,6 +75,12 @@ internal sealed partial class StoryEngine
             board.Figures[board.Figures.IndexOf(figure)] = figure with { X = cell?.X, Y = cell?.Y };
         }
 
+        foreach (var groupId in placedFigures.Select(figure => figure.GroupId).Distinct())
+        {
+            if (GroupAttachments.OffMap(board, groupId))
+                GroupAttachments.ReturnSupply(board, groupId);
+        }
+
         for (var i = board.Tokens.Count - 1; i >= 0; i--)
         {
             var token = board.Tokens[i];
