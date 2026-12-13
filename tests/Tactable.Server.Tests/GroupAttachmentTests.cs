@@ -118,9 +118,11 @@ public sealed class GroupAttachmentTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OpeningAttachmentSurvivesRestartAndCanReturnAfterLastDefeat(bool skipFirst)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task OpeningAttachmentSurvivesRestartAndCanReturnAfterLastDefeat(bool skipFirst, bool useFactionAndTags)
     {
         await using var app = new TactableApp();
         using var game = new CampaignAgendaTests.PreparationGame(app);
@@ -156,6 +158,26 @@ public sealed class GroupAttachmentTests
                    "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}]}
                 ]
                 """);
+            if (useFactionAndTags)
+            {
+                package["units"]![0]!["faction"] = "coastal";
+                package["units"]![0]!["tags"] = JsonNode.Parse("""["guard"]""");
+                package["units"]![1]!["faction"] = "inland";
+                package["units"]![1]!["tags"] = JsonNode.Parse("""["guard", "scout"]""");
+                package["units"]![1]!["notes"] = "巡逻";
+                var wrongTraits = package["units"]![1]!.DeepClone();
+                wrongTraits["id"] = "p1-wrong-traits";
+                wrongTraits["faction"] = "coastal";
+                wrongTraits["tags"] = JsonNode.Parse("""["crew"]""");
+                package["units"]!.AsArray().Add(wrongTraits);
+                script["regions"]![0]!["cells"]!.AsArray().Add(JsonNode.Parse("[6,1]"));
+                script["setup"]!["groups"]!.AsArray().Insert(1, JsonNode.Parse("""
+                    {"ref":"crew","unitDefId":"p1-wrong-traits","seat":"p1","regionId":"depot"}
+                    """));
+                var attach = package["effects"]![0]!["operations"]![0]!;
+                attach["faction"] = "coastal";
+                attach["tagsAny"] = JsonNode.Parse("""["guard", "scout"]""");
+            }
         });
         var room = await game.Open("first");
         await using var commander = new TableSession(app, game.OfficerId);

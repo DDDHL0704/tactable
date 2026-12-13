@@ -24,9 +24,19 @@ internal sealed partial class EffectExecution
                 : !Board.Figures.Any(item => item.GroupId == group.Id && EffectRuntime.InPlay(item))))
             return;
 
-        var tags = Read<string[]>("tags");
-        if (tags is not null && !tags.All(UnitTags(group.UnitDefId).Contains))
+        if (ArgText("faction") is { } faction
+            && !rules.Room.Package.Units.Any(unit => unit.Id == group.UnitDefId && unit.Faction == faction))
             return;
+
+        var requiredTags = Read<string[]>("tags");
+        var tagsAny = Read<string[]>("tagsAny");
+        if (requiredTags is not null || tagsAny is not null)
+        {
+            var tags = UnitTags(group.UnitDefId);
+            if (requiredTags is not null && !requiredTags.All(tags.Contains)
+                || tagsAny is not null && !tagsAny.Any(tags.Contains))
+                return;
+        }
         var agenda = GroupAttachments.SecretAgenda(rules, entry.Card, Seat);
         if (entry.Card.SecretOwner == Seat && entry.Card.OwnedCardId is not null && agenda is null)
             return;

@@ -155,6 +155,7 @@
 - `nameZh` 和 `textZh` 都是可选字符串。值为 `null` 或缺省时，GET 响应省略该字段。
 - 单位可带 `source?: string`，填中文出处名。缺省、`null` 或全空白时，GET 响应省略该字段。
 - 单位的 `side` 可省略或填空值，表示两边都可用。
+- 单位可填 `faction?: string` 记录部署牌阵营，和控制座位 `side` 各自独立。`tags?: string[]` 记录单位特性编号。效果匹配标签时合并 `tags` 和原有的 `notes` 标签，按原值匹配。
 - 单位可填 `mode: "skirmish" | "campaign"`，限制玩家在哪种房间通过 `group.create` 或 `plan.apply` 加入该单位。缺省或填 `null` 时两种房间均可使用。剧本按自己的开局与部署规则布置棋子。
 - 单位的 `cost` 是整组部署费用。`reinforceCost?: number` 是补回一枚棋子的费用，省略时不能增援。费用是非负整数。独特单位填 `unique?: true`，按单位定义的 `name` 识别同一角色。
 - 单位可用 `rank?: "regular" | "elite"` 记录部署牌的普通或精锐等级。
@@ -291,7 +292,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 棋子离场时，它的单位效果在本次 `figure.defeated` 仍能匹配。用 `{"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}}` 限定为来源棋子自身。等于和不等于支持用 `{"ref":"..."}` 引用第二个值。引用缺失时条件不成立。
 - 规则击败窗口提供 `defeat.activationTokens`，取受影响棋子所在组在处理本次击败前的激活标记总数。 `figure.defeated` 的 `defeat.kind` 区分 `wounded`（负伤）、`withdrawn`（退出）和 `defeated`（普通击败）。 `defeat.figure.owner` 是被击败时的所属座位，可与 `source.seat`（效果所属座位）比较。`tag` 可用 `ref: "defeat.figure"` 检查离场棋子的特性。用 `hasTargets` 筛选 `kind: "self"` 并指定 `anchor: "defeat.origin"`，可判断效果来源与击败前位置是否相邻或在范围内。`defeat.lastInGroup` 在该组最后一枚棋子被击败时为真。击败效果结算后，附属牌留在持有方场上区并解除附属，下次部署可以再附。
 - `objectKind` 可筛选棋子、英雄、格子或可受伤物件（含棋子）。 `lineOfSight` 筛选相对 `anchor` 的视线，缺省以来源棋子为准。 `includeSelf: true` 将来源棋子加入友方候选，仍需符合其他筛选。`range: 1` 包含距离 0 和 1 的目标，`adjacent` 只选相邻对象。
-- `objectKind: "deploymentGroup"` 默认按实例列出双方公开、未横置且有棋子在场的非英雄部署组。正在激活的组不进入候选。可用 `seat`、`relation`、单位 `notes` 标签或 `maxDeploymentCostOf` 筛选。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`maxDeploymentCostOf` 填一个可见部署组引用，只保留部署费不高于该组的候选。`deploymentState: "open"` 列出指挥官方可部署且当前座位可见的备战区组，并遵循当前部署窗口的候选限制。`"reserve"` 列出尚未生成的剧本 p1 预备组，`"all"` 合并三类候选。省略时沿用已部署组。`choose` 可用 `maxCost` 按部署组单位费用过滤候选，支持数字或数值引用（可乘系数）；`remember: "task"` 会把选择保留到当前任务结束，使同一效果的其他时点可通过 `choice.<id>` 引用。用 `choice.<id>` 引用已保存的组。剧本预备组候选使用 `setup.groups[].ref`，可直接传给剧本 `deploy` 操作。
+- `objectKind: "deploymentGroup"` 默认按实例列出双方公开、未横置且有棋子在场的非英雄部署组。正在激活的组不进入候选。可用 `seat`、`relation`、单位标签或 `maxDeploymentCostOf` 筛选。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`maxDeploymentCostOf` 填一个可见部署组引用，只保留部署费不高于该组的候选。`deploymentState: "open"` 列出指挥官方可部署且当前座位可见的备战区组，并遵循当前部署窗口的候选限制。`"reserve"` 列出尚未生成的剧本 p1 预备组，`"all"` 合并三类候选。省略时沿用已部署组。`choose` 可用 `maxCost` 按部署组单位费用过滤候选，支持数字或数值引用（可乘系数）；`remember: "task"` 会把选择保留到当前任务结束，使同一效果的其他时点可通过 `choice.<id>` 引用。用 `choice.<id>` 引用已保存的组。剧本预备组候选使用 `setup.groups[].ref`，可直接传给剧本 `deploy` 操作。
 - `sameGroupAs` 用棋子或部署组引用筛选同一组的在场棋子。参考棋子可以已离场，例如 `figure.defeated` 中的 `defeat.figure`。引用找不到棋子或部署组，或所在组对效果座位不可见时，候选为空。配合 `relation: "ally"` 可排除来源棋子。
 - 部署组目标可用 `unitRank` 筛出有匹配等级的单位。`deploymentState: "deployed"` 列出至少有一枚非英雄棋子在场的公开部署组，包含已用完激活标记的组。
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
@@ -374,7 +375,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `readMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card` |
 | `spendMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card`。由效果所属座位从 0 到余额选择数量并支付 |
 | `spendMarkerForRoll` | `markerId`、参战棋子引用 `figure`（`attack.attacker` 或 `attack.target`）、非空且不重复的 `fields`（`damage`、`accuracy`、`block`、`evade`） |
-| `attachToGroup` | `tags?`（部署组必须同时具备的单位 `notes` 标签）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区 |
+| `attachToGroup` | `faction?`（单位阵营编号）、`tags?`（必须具备的全部标签）、`tagsAny?`（至少匹配一项的非空标签列表）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）。给出的筛选须同时满足。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区 |
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
 | `consumeCampaignReward` | 无参数。当前效果来源是战役奖励牌时，将牌从桌面和战役存档一并移除。撤销操作会恢复存档中的牌。任务结算后不能执行。 |
 

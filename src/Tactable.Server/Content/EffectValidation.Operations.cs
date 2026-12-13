@@ -37,6 +37,9 @@ internal sealed partial class EffectValidation
                 case "attachToGroup":
                     Require(scope.GroupAttachment == "available", $"{args.Label}需要 source.groupAttachment 为 available");
                     args.Check("tags", value => ArrayOf(value, tag => Text(String(tag))), optional: true);
+                    args.Check("tagsAny", value => ArrayOf(value, tag => Text(String(tag)))
+                        && value.GetArrayLength() > 0, optional: true);
+                    args.String("faction", optional: true);
                     args.String("storeAs", optional: true);
                     break;
                 case "damage":
