@@ -658,6 +658,79 @@ public sealed class AttackPipelineTests
         Assert.Equal(expectedBlankCount, Assert.Single(view.Rolls).Modifiers.Evade);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task BeforeSurgeEffectsReadCurrentResultsAndRunOnceAfterRerolls(int block)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 1, customize: package =>
+        {
+            var guard = package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "guard")!;
+            SetFaces(guard, block: block);
+            foreach (var face in guard["faces"]!.AsArray())
+                face!["evade"] = 1;
+            var defender = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["health"] = 10;
+            package["conditions"]!.AsArray().Add(JsonNode.Parse("""{"id":"weakened","name":"虚弱","color":"gray"}"""));
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"trade-damage-for-surge","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],"operations":[
+                    {"type":"convertRoll","pool":"attack","from":"damage","to":"surge","count":1},
+                    {"type":"convertRoll","pool":"attack","from":"accuracy","to":"block","count":1}]},
+                 {"id":"convert-block","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "conditions":{"type":"compare","ref":"attack.result.defense.block","operator":"gt","value":0},
+                  "operations":[
+                    {"type":"choose","choiceId":"blocks","source":["1"],"required":false,"prompt":"选择转换数量"},
+                    {"type":"convertRoll","pool":"defense","from":"block","to":"evade","count":{"ref":"choice.blocks"}}]},
+                 {"id":"match-evade","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"block","delta":{"ref":"attack.result.evade"}}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await defender.Apply(new { type = "figure.adjust", figureId = target.Id, conditionsAdd = new[] { "weakened" } }, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var reroll = await attacker.Apply(Attack(source.Id, target.Id), token);
+        Assert.Equal("attack.reroll", reroll.Action.Choice?.Kind);
+        Assert.Equal(0, Assert.Single(reroll.Rolls).Modifiers.Surge);
+        var afterReroll = await attacker.Apply(Choose(reroll, "0"), token);
+        Assert.Equal(1, Assert.Single(afterReroll.Rolls).Dice[0].RerollCount);
+        var surge = afterReroll;
+        if (block > 0)
+        {
+            Assert.Equal("p2", afterReroll.Action.WaitingFor);
+            var conversion = await defender.View(view => view.Seq == afterReroll.Seq
+                && view.Action.Choice?.Kind == "effect", token);
+            await defender.Apply(Choose(conversion, "1"), token);
+            surge = await attacker.View(view => view.Action.Choice?.Kind == "surge", token);
+        }
+        Assert.Equal("surge", surge.Action.Choice?.Kind);
+        var tally = Assert.Single(surge.Rolls).Tally!;
+        Assert.Equal(2, tally.Damage);
+        Assert.Equal(block + 1, tally.Block);
+        Assert.Equal(block > 0 ? 1 : 0, tally.Evade);
+        Assert.Equal(3 - tally.Evade, tally.NetSurge);
+        var purchase = surge.Action.Choice!.Options!.First(option => option.Id != "finish");
+        var next = await attacker.Apply(Choose(surge, purchase.Id), token);
+        Assert.Equal("surge", next.Action.Choice?.Kind);
+        var settled = await attacker.Apply(Choose(next, "finish"), token);
+        var result = Assert.Single(settled.Rolls).Tally!;
+        Assert.Equal(tally.Damage, result.Damage);
+        Assert.Equal(tally.Block, result.Block);
+        Assert.Equal(tally.Evade, result.Evade);
+    }
+
     [Fact]
     public async Task ConversionCountCanUseAnOptionalNumericChoice()
     {

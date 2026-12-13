@@ -543,6 +543,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         };
         if (dicePool is not null)
             return JsonSerializer.SerializeToElement(PreviewAttackDicePool(dicePool).Length);
+        const string resultPrefix = "attack.result.";
+        if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges && key.StartsWith(resultPrefix, StringComparison.Ordinal))
+        {
+            var field = key[resultPrefix.Length..];
+            var separator = field.IndexOf('.');
+            var pool = separator < 0 ? null : field[..separator];
+            field = field[(separator + 1)..];
+            if (pool is null or "attack" or "defense" && field is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge")
+                return JsonSerializer.SerializeToElement(BoardActions.ReadAttackResultIcon(rules, state.Window.AttackId, field, pool));
+        }
         var rerollPool = key switch
         {
             "attack.rerollable.attack" when state.Trigger.Timing == RuleTiming.AttackRoll => "attack",
