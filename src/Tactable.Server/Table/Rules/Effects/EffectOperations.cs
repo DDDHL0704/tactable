@@ -287,8 +287,9 @@ internal sealed partial class EffectExecution
         var period = Period(scope);
         var key = ArgText("key")!;
         string? groupId = null;
-        var effectId = Source.Id;
-        if (ArgText("per") == "group")
+        var per = ArgText("per");
+        var effectId = per == "shared" ? null : Source.Id;
+        if (per == "group")
         {
             groupId = Source.FigureId is { } figureId
                 ? Board.Figures.Find(figure => figure.Id == figureId)?.GroupId
@@ -299,7 +300,8 @@ internal sealed partial class EffectExecution
             // 组内不同棋子的效果实例 ID 不同，组范围改用稳定的效果定义 ID。
             effectId = Definition.Id;
         }
-        var marks = Board.Effects.Marks;
+        // 攻击后窗口和子攻击都可能暂停。标记随当前批次续跑，按实际攻击编号计数。
+        var marks = per == "shared" && scope == "attack" ? rules.SharedAttackMarks : Board.Effects.Marks;
         if (marks.Count(item => item.EffectId == effectId && item.Key == key && item.Scope == scope
             && item.Period == period && item.GroupId == groupId) >= Number("limit", 1))
         {
