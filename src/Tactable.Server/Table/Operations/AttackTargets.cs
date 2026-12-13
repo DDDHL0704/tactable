@@ -52,11 +52,14 @@ internal sealed partial class BoardActions
                 && (rule.Tracker is null || board.Trackers.Any(tracker => tracker.Id == rule.Tracker.Id
                     && tracker.Owner is null && tracker.Value == rule.Tracker.Value)));
 
-    private AttackDef CurrentAttackDefinition(FigureView attacker) =>
-        CurrentAttack.EffectAttack ?? CurrentAttack.AttackOverride?.Attack
-        ?? (CurrentAttack.Weapon is { } weapon
-            ? weapon.Profile.Attack with { Type = CurrentAttack.WeaponAttackType ?? weapon.Profile.Attack.Type }
-            : AttackFace(attacker).Attack);
+    internal AttackDef CurrentAttackDefinition(FigureView attacker)
+    {
+        var attack = CurrentAttack.EffectAttack ?? CurrentAttack.AttackOverride?.Attack
+            ?? (CurrentAttack.Weapon is { } weapon
+                ? weapon.Profile.Attack with { Type = CurrentAttack.WeaponAttackType ?? weapon.Profile.Attack.Type }
+                : AttackFace(attacker).Attack);
+        return CurrentAttack.ModifiedReach is { } reach ? attack with { Reach = reach } : attack;
+    }
 
     internal string AttackLabel(FigureView attacker) => ScenarioAttack(attacker)?.Unarmed == true ? "徒手攻击" : "攻击";
 
@@ -123,7 +126,10 @@ internal sealed partial class BoardActions
         sight = CurrentAttackSight(geometry, attacker, attack, target, weapon, sight);
         var candidate = AssessGeometry(geometry, attacker, attack, target, weapon, sight);
         if (previewSight && EffectRuntime.HasAttackTargeting(room))
+        {
+            candidate = PreviewAttackReach(geometry, attacker, attack, candidate, weapon, sight);
             candidate = PreviewAttackSight(geometry, attacker, attack, candidate, weapon, sight);
+        }
         return candidate.Positions.Length > 0 && EffectRuntime.HasPassiveAttackTargets(room)
             && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, attack.Type,
                 candidate, weapon, "blockAttackTarget")

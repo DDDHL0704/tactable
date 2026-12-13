@@ -276,7 +276,20 @@ internal sealed partial class BoardActions
     private AttackResolution FinalAttackResolution()
     {
         var roll = CurrentAttackRoll;
-        return ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), CurrentAttack.Purchases);
+        var result = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"), CurrentAttack.Purchases);
+        if (result.Outcome is not { } outcome)
+            return result;
+
+        var cleave = outcome.Cleave;
+        if (outcome.Hit && CurrentAttack.Cleave > 0)
+            cleave = cleave is null
+                ? new(CurrentAttack.Cleave, null)
+                : cleave with { DamagePerTarget = checked(cleave.DamagePerTarget + CurrentAttack.Cleave) };
+        return result with { Outcome = outcome with
+        {
+            RecoverStrain = checked(outcome.RecoverStrain + CurrentAttack.RecoverStrain),
+            Cleave = cleave
+        } };
     }
 
     private SurgeAbility[] SurgeAbilities(bool figureTarget) =>
