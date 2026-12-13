@@ -271,6 +271,54 @@ public sealed class AttackPipelineTests
         }
     }
 
+    [Theory]
+    [InlineData("p1-unit-1", false, true)]
+    [InlineData("p1-unit-2", false, false)]
+    [InlineData("p1-unit-1", true, false)]
+    public async Task PassiveSightIgnoresFiguresForItsSourceOnly(string sourceId, bool wall, bool visible)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 4, rerolls: 0, customize: package =>
+        {
+            foreach (var id in new[] { "p2-unit-1", "p2-unit-2" })
+                package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == id)!["size"] =
+                    JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse($$"""
+                [{"id":"clear-figure-sight","schemaVersion":1,"source":{"kind":"unit","ref":"{{sourceId}}"},
+                  "mode":"passive","timing":["attack.targetCheck"],
+                  "operations":[{"type":"modifyAttackSight","ignoreFigures":true}]}]
+                """);
+            if (wall)
+                package["maps"]![0]!["edges"] = JsonNode.Parse("""
+                    [{"id":"v:4,0","kind":"wall"},{"id":"v:4,1","kind":"wall"},{"id":"v:4,2","kind":"wall"}]
+                    """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        await Deploy(player, "p1-unit-2", "p1", 2, 1, token);
+        await Deploy(opponent, "p2-unit-2", "p2", 3, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 5, 1, token);
+        var active = await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var attack = active.Action.Available.SingleOrDefault(item => item.Type == "attack");
+        Assert.Equal(visible, attack?.TargetIds?.Contains(target.Id) == true);
+        if (visible)
+        {
+            var resolved = await player.Apply(Attack(attacker.Id, target.Id), token);
+            Assert.True(Assert.Single(resolved.Rolls).Measure!.Los);
+        }
+        else
+        {
+            var result = await player.Do(Attack(attacker.Id, target.Id), token);
+            Assert.False(result.Ok);
+        }
+    }
+
     [Fact]
     public async Task TargetCanRequireVisibilityOfTheAttacker()
     {

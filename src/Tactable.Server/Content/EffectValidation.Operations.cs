@@ -121,7 +121,7 @@ internal sealed partial class EffectValidation
                         && (args.Has("ignoreFigures") || args.Has("originRange"))
                         && !args.Has("ignoreSourceFigure");
                     var passiveSight = OnlyAt(scope.Timing, RuleTiming.AttackTargetCheck)
-                        && args.Has("ignoreSourceFigure") && !args.Has("ignoreFigures")
+                        && args.Has("ignoreSourceFigure") != args.Has("ignoreFigures")
                         && !args.Has("originRange") && !args.Has("forActivation");
                     Require(activeSight && (!args.Has("forActivation") || args.Has("ignoreFigures")) || passiveSight,
                         $"{position}需要攻击视线时点和有效的视线修正");

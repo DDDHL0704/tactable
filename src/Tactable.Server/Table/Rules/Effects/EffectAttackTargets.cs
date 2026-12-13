@@ -44,17 +44,33 @@ internal static partial class EffectRuntime
             && new EffectExecution(rules, new(source, trigger, window)).CanPayPreviewCosts()).ToArray();
     }
 
-    internal static string[] AttackSightBlockers(RoomState room, BoardState board, BoardGeometry geometry,
-        FigureView attacker, string weaponType, AttackCandidate candidate, AttackWeapon? weapon)
+    internal static AttackSight ApplyPassiveAttackSight(RoomState room, BoardState board, BoardGeometry geometry,
+        FigureView attacker, string weaponType, AttackCandidate candidate, AttackWeapon? weapon, AttackSight sight)
     {
+        if (sight.IgnoreFigures)
+            return sight;
+
         var (rules, trigger, window) = TargetPreview(room, board, geometry, attacker, weaponType, candidate, weapon,
             RuleTiming.AttackTargetCheck);
-        return Discover(rules, trigger)
-            .Where(effect => effect.FigureId is not null && effect.Seat != attacker.Owner
-                && effect.Definition.Operations is [{ Type: "modifyAttackSight" }]
-                && AttackSightChange.Read(effect.Definition.Operations[0]).IgnoreSourceFigure
-                && new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions))
-            .Select(effect => effect.FigureId!).Distinct(StringComparer.Ordinal).ToArray();
+        var ignored = new HashSet<string>(sight.IgnoredFigureIds ?? [], StringComparer.Ordinal);
+        foreach (var effect in Discover(rules, trigger))
+        {
+            if (effect.FigureId is not { } source || effect.Definition.Operations is not [{ Type: "modifyAttackSight" } operation])
+                continue;
+
+            var change = AttackSightChange.Read(operation);
+            var ignoresAll = change.IgnoreFigures && source == attacker.Id;
+            var ignoresSource = change.IgnoreSourceFigure && effect.Seat != attacker.Owner;
+            if ((!ignoresAll && !ignoresSource)
+                || !new EffectExecution(rules, new(effect, trigger, window)).Matches(effect.Definition.Conditions))
+                continue;
+
+            if (ignoresAll)
+                return sight with { IgnoreFigures = true };
+            ignored.Add(source);
+        }
+
+        return sight with { IgnoredFigureIds = [.. ignored] };
     }
 
     internal static bool MatchesAttackSightPreview(RoomState room, BoardState board, BoardGeometry geometry,
