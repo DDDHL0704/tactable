@@ -64,5 +64,8 @@ internal static class RuleTiming
 
     public static bool IsResourceResponse(string timing) => timing is RoundBeforeStatus or ResourceBeforeIncrease;
 
+    public static bool IsAttackWindow(string? timing) =>
+        timing?.StartsWith("attack.", StringComparison.Ordinal) == true || timing == DefenseResolve;
+
     public static bool IsKnown(string timing) => Names.Contains(timing);
 }

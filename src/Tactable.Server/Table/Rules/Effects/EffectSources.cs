@@ -51,8 +51,7 @@ internal static partial class EffectRuntime
             .ToLookup(figure => figure.UnitDefId);
         var selectingSight = trigger.Timing == RuleTiming.AttackTargeting;
         var checkingTarget = trigger.Timing == RuleTiming.AttackTargetCheck;
-        var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
-            || trigger.Timing == RuleTiming.DefenseResolve;
+        var attackWindow = RuleTiming.IsAttackWindow(trigger.Timing);
         var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var values = window.Values!;
         var attackerId = Text(values.GetValueOrDefault("attack.attacker"));
@@ -216,7 +215,9 @@ internal static partial class EffectRuntime
                             if (zone.Kind is "hand" or "discard" &&
                                 (trigger.Timing is not (RuleTiming.CardDraw or RuleTiming.CardDiscard) || card.Id != window.CardId))
                                 continue;
-                            var checkCard = manual || selectingSight || checkingTarget || onDeclaration || effect.Cost?.Type == "surge";
+                            var holderAttack = source.WeaponScope == "holderAttack";
+                            var checkCard = holderAttack || manual || selectingSight || checkingTarget
+                                || onDeclaration || effect.Cost?.Type == "surge";
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
@@ -225,7 +226,8 @@ internal static partial class EffectRuntime
                             if (checkCard)
                             {
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
-                                    || !checkingTarget && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
+                                    || (holderAttack || !checkingTarget)
+                                        && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
                                     continue;
 
                                 if (heroId is not null && zone.Id != heroZonePrefix + heroId)
@@ -237,7 +239,8 @@ internal static partial class EffectRuntime
                             if (figure is null && (hero is not null
                                 || (testWindow || manual || selectingSight || checkingTarget || onDeclaration) && heroId is not null))
                                 continue;
-                            if (def?.Weapon is not null && attackWindow && card.Id != weaponCardId
+                            if (holderAttack && (!attackWindow || figure is null || figure.Id != attackerId)
+                                || !holderAttack && def?.Weapon is not null && attackWindow && card.Id != weaponCardId
                                 || def?.Modification is not null && (!attackWindow || figure is null
                                     || !participants.Any(participant => participant.Id == figure.Id)
                                     || figure.Id == attackerId && card.AttachedToOwnedCardId != weaponOwnedCardId

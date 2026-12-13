@@ -4541,6 +4541,58 @@ public sealed class EffectRuntimeTests
         static CardView Card(string id) => new(id, cardDefId, true, false);
     }
 
+    [Theory]
+    [InlineData("actor", "target", "other-weapon", "melee", 1)]
+    [InlineData("actor", "target", "other-weapon", "ranged", 0)]
+    [InlineData("actor", "target", "ready", "melee", 3)]
+    [InlineData("target", "actor", "other-weapon", "melee", 0)]
+    public async Task WeaponAbilityCanFollowItsHolderAcrossWeapons(
+        string attacker, string target, string weaponCardId, string weaponType, int expected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        const string weaponId = "test-weapon";
+        var weapon = package.Cards[0] with
+        {
+            Id = weaponId, ItemCategory = "weapon",
+            Weapon = new CardWeaponDef(new AttackDef("melee", ["strike"]))
+        };
+        var ordinary = Effect("weapon-only", "card", weaponId, RuleTiming.AttackRoll,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":2}""");
+        var shared = Effect("holder-attack", "card", weaponId, RuleTiming.AttackRoll,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Source = ordinary.Source with { WeaponScope = "holderAttack" },
+            Conditions = new("compare")
+            {
+                Ref = "attack.weaponType", Operator = "eq", Value = JsonSerializer.SerializeToElement("melee")
+            }
+        };
+        package = package with { Cards = [.. package.Cards, weapon], Effects = [ordinary, shared] };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package);
+        room.Board.Groups.Add(new("hero-group", "p2", Enemy, "演习员", false, ["actor"]) { HeroId = "hero" });
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "hero-group", "p2", Enemy, 2, 1),
+            NoticeFigure("target", "guards", "p1", Unit, 1, 1)
+        ]);
+        room.Board.Zones.Add(new("p2-hero-hero", "p2", "play", "英雄牌区", "all", [
+            new CardView("ready", weaponId, true, false),
+            new CardView("exhausted", weaponId, true, true),
+            new CardView("face-down", weaponId, false, false)
+        ]));
+
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), new("attack"));
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackRoll, "attack", new(FigureId: attacker, AttackId: "attack",
+            Values: EffectRuntime.Fields(("attack.attacker", attacker), ("attack.target", target),
+                ("attack.targetKind", "figure"), ("attack.weaponCardId", weaponCardId), ("attack.weaponType", weaponType))));
+        rules.Drain();
+
+        Assert.Equal(expected, Assert.Single(rules.Board.Trackers).Value);
+    }
+
     [Fact]
     public async Task AttachedModificationCanRespondWhenItsHolderIsDefending()
     {
