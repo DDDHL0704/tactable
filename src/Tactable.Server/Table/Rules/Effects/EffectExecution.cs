@@ -162,14 +162,16 @@ internal static partial class EffectRuntime
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
         var testWindow = hook.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
-        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow, offerActivationChoices: activationStart)
+        var supplyWindow = RuleTiming.IsSupplyResponse(hook.Trigger.Timing);
+        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || supplyWindow,
+                offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId);
         if (source is null)
             return;
         var window = ReadWindow(rules, hook.Trigger);
         var trigger = hook.Trigger;
         var activationChoice = activationStart && source.Definition.Mode == "activated";
-        var responseWindow = attackWindow || testWindow || activationChoice;
+        var responseWindow = attackWindow || testWindow || supplyWindow || activationChoice;
         if (source.Definition.Mode == "activated" && responseWindow
             && source.Definition.Cost?.Type != "surge"
             && !OffersOnDeclaration(source.Definition, hook.Trigger.Timing))
@@ -456,6 +458,13 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return local;
         if (key == "source.card" && Source.CardId is { } cardId)
             return JsonSerializer.SerializeToElement(cardId);
+        const string attackFlagPrefix = "attack.flag.";
+        if (key.StartsWith(attackFlagPrefix, StringComparison.Ordinal) && state.Window.AttackId is { } flagAttackId)
+        {
+            var flags = Board.Attack is { } attack && attack.Id == flagAttackId
+                ? attack.Flags : state.Window.AttackFlags;
+            return JsonSerializer.SerializeToElement(flags?.Contains(Source.Flag(key[attackFlagPrefix.Length..])) == true);
+        }
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
         if (key is "activation.strain" or "activation.conditionCount"

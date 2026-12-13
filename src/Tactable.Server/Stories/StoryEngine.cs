@@ -402,7 +402,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         CheckOutsideBatch();
     }
 
-    public string ClaimSupplyCrate(string tokenId, string figureId, string seat)
+    public CardView ClaimSupplyCrate(string tokenId, string figureId, string seat, bool discardCrate)
     {
         if (seat != "p2")
             throw new OperationError("仅英雄方可领取补给箱");
@@ -418,13 +418,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
         var card = CampaignSupply.Draw(board, heroId);
         board.Tokens.Remove(token);
-        board.ClaimedSupplyCrates++;
+        if (!discardCrate)
+            board.ClaimedSupplyCrates++;
         interacted = tokenId;
         interactionSeat = seat;
         interactingFigureId = figure!.Id;
-        AfterOperation(room.Board, seat, tokenId, "claimed");
-        var definition = room.Package.Cards.Single(item => item.Id == card.DefId);
-        return $"{group.Label} 领取补给箱，抽到「{ContentName.Display(definition.Name, definition.NameZh)}」";
+        AfterOperation(room.Board, seat, tokenId, discardCrate ? "removed" : "claimed");
+        return card;
     }
 
     public string ToggleDoor(string id, string seat)

@@ -8,6 +8,9 @@ namespace Tactable.Server.Table.Rules.Effects;
 internal sealed record ActiveEffect(string Id, RuleHookScope Scope, int Order, EffectDef Definition,
     string Label, string Seat, string? FigureId = null, string? CardId = null, bool Hidden = false)
 {
+    internal AttackFlag Flag(string key) => new(Definition.Source.Kind, Definition.Source.Ref, CardId,
+        CardId is null || Definition.Source.GroupAttachment == "attached" ? FigureId : null, key);
+
     internal string? AbilityName => Named(Definition.NameZh) ?? Named(Definition.Name)
         ?? Heading(Definition.TextZh) ?? Heading(Definition.Text);
     internal string PromptLabel => Named(Definition.Hint?.TextZh) ?? Named(Definition.Hint?.Text) ?? AbilityName ?? Label;

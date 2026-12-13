@@ -126,6 +126,23 @@ internal sealed partial class EffectExecution
             ? definition : null;
     }
 
+    private void DiscardSupplyDraw()
+    {
+        if (state.Trigger.Timing != RuleTiming.SupplyDraw || state.Window.CardId is not { } id)
+            return;
+        // 可以拦截这次抽牌，但牌身份对另一方保持隐藏。只能移动窗口绑定的补给实例。
+        var zone = Board.Zones.Find(zone => zone.Kind == "play" && zone.Owner == "p2"
+            && zone.Cards.Any(card => card.Id == id && card.Supply == true));
+        if (zone is null)
+            return;
+        var index = zone.Cards.FindIndex(card => card.Id == id);
+        var card = zone.Cards[index];
+        var discard = Board.Zones.Single(zone => zone.Id == "p2-discard");
+        zone.Cards.RemoveAt(index);
+        discard.Cards.Add(card);
+        state.Changed = true;
+    }
+
     private void DiscardCard()
     {
         if (FindCard(ArgText("card")) is not { } entry)
