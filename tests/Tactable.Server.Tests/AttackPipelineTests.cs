@@ -1904,6 +1904,48 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 2)]
+    [InlineData(5, 3)]
+    public async Task DeclarationEffectReadsCurrentTargetStrain(int strain, int bonusDamage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, mode: "campaign", customize: package =>
+        {
+            var definition = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            definition["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            definition["strain"] = 6;
+            definition["health"] = 10;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-fatigue","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.declare"],
+                  "conditions":{"type":"hasTargets","target":{"kind":"context","selector":"attack.target","objectKind":"hero"}},
+                  "operations":[{"type":"if",
+                    "condition":{"type":"compare","ref":"attack.target.strain","operator":"gte","value":3},
+                    "then":[{"type":"modifyRoll","roll":"current","field":"damage","delta":3}],
+                    "else":[{"type":"modifyRoll","roll":"current","field":"damage","delta":{"ref":"attack.target.strain"}}]}]}]
+                """);
+        });
+        await using var commander = new TableSession(app);
+        await using var heroes = new TableSession(app);
+        await commander.Join(room, "红方", "p1", token);
+        await heroes.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(commander, "p1-unit-1", "p1", 1, 1, token);
+        var defender = await Deploy(heroes, "p2-unit-1", "p2", 2, 1, token);
+        await heroes.Apply(new { type = "figure.adjust", figureId = defender.Id, strain }, token);
+        await heroes.Apply(new { type = "activation.start", groupId = defender.GroupId }, token);
+        await heroes.Apply(new { type = "activation.end" }, token);
+        await commander.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await commander.Apply(Attack(attacker.Id, defender.Id), token);
+        view = await commander.Apply(Choose(view, "finish"), token);
+
+        Assert.Equal(bonusDamage, Assert.Single(view.Rolls).Modifiers.Damage);
+    }
+
+    [Theory]
     [InlineData(4, 10, 3, 0, false)]
     [InlineData(2, 10, 2, 1, false)]
     [InlineData(2, 1, 2, 1, true)]

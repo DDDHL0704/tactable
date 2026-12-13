@@ -541,6 +541,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 "iteration.target.activationsUsed" => iterationGroup.ActivationsUsed,
                 _ => Math.Max(0, iterationGroup.ActivationTokens - iterationGroup.ActivationsUsed)
             });
+        if (key == "attack.target.strain"
+            && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.targetKind")) == "figure"
+            && EffectRuntime.Text(state.Window.Values.GetValueOrDefault("attack.target")) is { } strainTarget
+            && Board.Figures.Find(figure => figure.Id == strainTarget
+                && Stories.StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } strained)
+            return JsonSerializer.SerializeToElement(strained.Strain);
         if (key is "attack.targetGroup.inPlayCount" or "attack.targetGroup.initialCount"
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.target")) is { } targetId
             && Board.Figures.Find(figure => figure.Id == targetId) is { } targetFigure
