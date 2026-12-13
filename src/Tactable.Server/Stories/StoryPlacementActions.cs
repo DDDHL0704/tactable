@@ -27,7 +27,7 @@ internal sealed partial class StoryEngine
         var action = actions![frame.NextAction - 1];
         var selected = pending.Selected;
         var cell = pending.Candidates.Single(cell => PlacementOptionId(cell) == option);
-        var entry = ChoosesDeploymentOrigin(action.Placement!) && pending.SelectedOrigin is null
+        var entry = ChoosesDeploymentOrigin(action) && pending.SelectedOrigin is null
             ? ContinuePlacement(action, pending.Figures, selected, frame.Timing, cell)
             : SelectPlacement(action, pending.Figures, cell, ref selected)
                 ?? ContinuePlacement(action, pending.Figures, selected, frame.Timing, pending.SelectedOrigin);
@@ -123,7 +123,7 @@ internal sealed partial class StoryEngine
 
         var area = PlacementArea(placement);
         var deploy = action.Type is "deploy" or "deploy.reserved";
-        if (ChoosesDeploymentOrigin(placement) && selectedOrigin is null)
+        if (ChoosesDeploymentOrigin(action) && selectedOrigin is null)
         {
             var originsForChoice = placement.Origin!.RegionIds is { } regions
                 ? Regions.Where(region => regions.Contains(region.Id) && region.Deployment?.Seat == placement.Seat
@@ -182,8 +182,9 @@ internal sealed partial class StoryEngine
         }
     }
 
-    private static bool ChoosesDeploymentOrigin(StoryPlacementDef placement) =>
-        placement.Origin?.Kind is "activeDeployment" or "deploymentRegions";
+    private static bool ChoosesDeploymentOrigin(StoryAction action) =>
+        action.Type is "deploy" or "deploy.reserved"
+        && action.Placement?.Origin?.Kind is "activeDeployment" or "deploymentRegions";
 
     private void AskPlacement(string seat, string prompt, FigureView[] figures, Cell[] selected, Cell[] candidates,
         string? timing, Cell? selectedOrigin = null, PlacementChoiceView? figurePlacement = null)
@@ -257,6 +258,7 @@ internal sealed partial class StoryEngine
             .Where(id => board.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door"))
             .SelectMany(CellsAtDoor).Distinct().ToArray(),
         { Kind: "openedDoor" } origin => OpenedDoorCells(origin.Ref),
+        { Kind: "activeDeployment" } => [.. StoryDeploymentCells.ActivePoints(room, board, placement.Seat)],
         { Kind: "defeatedGroup", Ref: { } reference } => (previousFigures ?? [])
             .Where(figure => figure.GroupId == state.Groups.GetValueOrDefault(reference) && IsDeployed(figure)
                 && board.Figures.Any(current => current.Id == figure.Id && current.Defeated))
