@@ -12,6 +12,93 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignAgendaTests
 {
+    [Fact]
+    public async Task OngoingAgendaAddsAnOpenGroupAfterMissionSetup()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"support-agenda","name":"支援名额","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"dispatch-support","schemaVersion":1,"source":{"kind":"card","ref":"support-agenda"},
+                 "mode":"triggered","timing":["mission.start"],
+                 "operations":[{"type":"addOpenDeploymentGroup","prompt":"加入支援组","unitDefIds":["p1-unit-2"]}]}
+                """));
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程", addCards = new[] { new { cardDefId = "support-agenda" } }
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        var opening = await officer.Connect(room, "守卫", game.Token);
+        Assert.Null(opening.Action.Choice);
+        Assert.Contains(Cards(opening, "p1-play"), card => card.DefId == "support-agenda" && card.FaceUp);
+        var group = Assert.Single(opening.Groups, item => item.Owner == "p1" && item.UnitDefId == "p1-unit-2");
+        Assert.All(opening.Figures.Where(figure => figure.GroupId == group.Id), figure => Assert.Null(figure.X));
+
+        await using var hero = new TableSession(app, game.HeroId);
+        var heroView = await hero.Join(room, "运输队", "p2", game.Token);
+        Assert.DoesNotContain(heroView.Groups, item => item.Id == group.Id);
+    }
+
+    [Fact]
+    public async Task SecretAgendaDiscountFollowsOnlyTheAddedGroupAndSurvivesUndo()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"scout-dispatch","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                 "mode":"triggered","timing":["mission.start"],"operations":[
+                   {"type":"addOpenDeploymentGroup","prompt":"选择巡逻组","unitDefIds":["p1-unit-2","p1-unit-3"],
+                    "firstDeployDiscount":2}]}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"scout-dispatch-finish","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                 "mode":"triggered","timing":["mission.end"],"operations":[{"type":"finishAgenda","action":"choose"}]}
+                """));
+            var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-2")!;
+            unit["cost"] = 3;
+            unit["unique"] = false;
+            unit["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["setup"]!["actions"] = JsonNode.Parse("""
+                [{"type":"tracker.set","id":"threat","value":12},{"type":"deploy.openWindow"}]
+                """);
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程", addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var cardId = OwnedId(adjusted, "secret-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        var opening = await officer.Connect(room, "守卫", game.Token);
+        var choosing = await Pick(officer, opening, "play", game.Token);
+        Assert.Equal(["p1-unit-2", "p1-unit-3"], choosing.Action.Choice!.Options!.Select(option => option.Id));
+        var added = await Pick(officer, choosing, "p1-unit-2", game.Token);
+        var discounted = Assert.Single(added.Groups, group => group.UnitDefId == "p1-unit-2");
+        Assert.Contains(Cards(added, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
+
+        var staged = await officer.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-2" }, game.Token);
+        var other = Assert.Single(staged.Groups, group => group.UnitDefId == "p1-unit-2" && group.Id != discounted.Id);
+        var normal = await officer.Apply(new { type = "status.deploy", groupId = other.Id }, game.Token);
+        Assert.Equal(Threat(staged) - 3, Threat(normal));
+
+        var first = await officer.Apply(new { type = "status.deploy", groupId = discounted.Id }, game.Token);
+        Assert.Equal(Threat(normal) - 1, Threat(first));
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(Threat(normal), Threat(undone));
+        var retried = await officer.Apply(new { type = "status.deploy", groupId = discounted.Id }, game.Token);
+        Assert.Equal(Threat(normal) - 1, Threat(retried));
+
+        Assert.Contains(Cards(retried, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
