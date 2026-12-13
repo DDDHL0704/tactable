@@ -13,6 +13,8 @@ public sealed record EffectDef(
     public ChoiceSpec[]? Choices { get; init; }
     public DurationSpec? Duration { get; init; }
     public EffectLimits? Limits { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EffectCompletion? Completion { get; init; }
     public string? Visibility { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Name { get; init; }
@@ -30,6 +32,8 @@ public sealed record EffectDef(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FallbackReason { get; init; }
 }
+
+public sealed record EffectCompletion(string? TargetRef = null);
 
 public sealed record EffectSource(string Kind, string Ref)
 {

@@ -42,6 +42,7 @@ internal static class RuleTiming
     public const string MissionStart = "mission.start";
     public const string MissionEvent = "mission.event";
     public const string EffectActivate = "effect.activate";
+    public const string EffectAfter = "effect.after";
     public const string DeployCost = "deploy.cost";
     public const string DeployAfter = "deploy.after";
     public const string GroupAttached = "group.attached";
@@ -59,7 +60,7 @@ internal static class RuleTiming
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackResolve, AttackDamage,
         DefenseResolve, FigureBeforeDefeat, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, RestAfter, MissionStart, MissionEvent, EffectActivate,
-        DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
+        EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
         FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplied, ConditionDiscarded];
 
     public static bool IsSupplyResponse(string timing) => timing is BeforeSupplyDraw or SupplyDraw;

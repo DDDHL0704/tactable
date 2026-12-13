@@ -519,6 +519,53 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, room.Board.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
     }
 
+    [Theory]
+    [InlineData("near")]
+    [InlineData("far")]
+    [InlineData("@skip")]
+    public async Task AbilityCompletionUsesTheActualChoiceAfterResuming(string selected)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var command = Effect("signal", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"choose","choiceId":"ally","required":false,"prompt":"选择友方棋子",
+             "source":{"kind":"ally","objectKind":"figure"}}
+            """) with { Completion = new("choice.ally") };
+        var response = Effect("follow-signal", "unit", Unit, RuleTiming.EffectAfter, """
+            {"type":"modifyStat","stat":"speed","delta":1,"duration":{"type":"round"},
+             "target":{"kind":"context","selector":"effect.target"}}
+            """) with
+        {
+            Conditions = new("compare") { Ref = "effect.id", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(command.Id) }
+        };
+        var room = TestRoom(package with { Effects = [command, response] });
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1),
+            NoticeFigure("near", "near-group", "p1", Enemy, 2, 1),
+            NoticeFigure("far", "far-group", "p1", Enemy, 4, 1)
+        ]);
+        var hooks = new RuleHooks();
+        var batch = new RuleBatch("completion");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "signal", new(FigureId: "actor"));
+        rules.Drain();
+        Assert.Contains(Assert.IsType<PendingChoice>(batch.Choice).Options, option => option.Id == selected);
+        Assert.Empty(room.Board.Effects.Stats);
+
+        var saved = JsonSerializer.SerializeToUtf8Bytes(batch, Database.Json);
+        var resumed = JsonSerializer.Deserialize<RuleBatch>(saved, Database.Json)!;
+        rules = new(room, room.Board, "p1", null, hooks, resumed);
+        rules.Resolve(selected);
+        rules.Drain();
+
+        if (selected == "@skip")
+            Assert.Empty(room.Board.Effects.Stats);
+        else
+            Assert.Equal(selected, Assert.Single(room.Board.Effects.Stats).FigureId);
+    }
+
     [Fact]
     public async Task ActionHistoryConditionsMatchFigureGroupAndSeatScopes()
     {
