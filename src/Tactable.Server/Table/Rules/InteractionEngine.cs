@@ -11,7 +11,7 @@ internal sealed record InteractionTarget(string Id, InteractionTargetKind Kind, 
 
 internal sealed record InteractionRule(string Id, InteractionTargetKind TargetKind, string ResultActionId,
     string? TargetId = null, AttributeCheck? Check = null, bool CanUseOnLockedDoor = false, string? ProgressId = null,
-    int? MovementPointCost = null);
+    int? MovementPointCost = null, bool ActorInTargetRegion = false);
 
 internal sealed record AttributeCheck(string Attribute, int RequiredSuccesses, int Penalty = 0,
     bool RetainSuccesses = true, string? Reveal = null, bool OncePassed = false)
@@ -49,14 +49,12 @@ internal static class InteractionEngine
         {
             var distance = target.Cells.Select(cell => geometry.Distance(origin, MeasureTarget.At(cell))).Min();
             // 门的候选格是与门共边的格子，棋子必须占其中一格。标记物则允许隔一格边互动。
-            if (target.Kind == InteractionTargetKind.Door ? distance != 0 : distance is not (0 or 1))
-                continue;
-
+            var inRange = target.Kind == InteractionTargetKind.Door ? distance == 0 : distance is 0 or 1;
             foreach (var rule in rules)
             {
                 if (rule.TargetKind == target.Kind && (rule.TargetId is null || rule.TargetId == target.Id)
-                    && (!target.Locked || rule.CanUseOnLockedDoor))
-                    options.Add(new(target.Id, rule, distance!.Value));
+                    && (inRange || rule.ActorInTargetRegion) && (!target.Locked || rule.CanUseOnLockedDoor))
+                    options.Add(new(target.Id, rule, inRange ? distance!.Value : 0));
             }
         }
         return options;

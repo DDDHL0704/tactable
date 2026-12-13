@@ -120,6 +120,10 @@ public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, 
     public StoryInteractionFigure[]? Actors { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MovementPointCost { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActorRegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool KeepDoorClosed { get; init; }
 }
 public sealed record StoryInteractionTarget(string Kind, string? Ref)
 {

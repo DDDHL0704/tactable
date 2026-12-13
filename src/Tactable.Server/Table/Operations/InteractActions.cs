@@ -35,6 +35,7 @@ internal sealed partial class BoardActions
     private const string InteractWithFigure = "figure.interact";
     private const string ClaimSupply = "token.claimSupply";
     private const string OpenDoor = "door.open";
+    private const string InteractWithClosedDoor = "door.interact";
 
     private sealed record InteractionSelection(string FigureId, AttackTarget Target, string RuleId,
         string? Operation = null, bool? PayStrainBonus = null);
@@ -231,8 +232,10 @@ internal sealed partial class BoardActions
                 return [];
             }
             var doorTarget = new InteractionTarget(target.Id, InteractionTargetKind.Door, DoorObjects.Cells(board, door));
-            var label = $"打开{DoorLabel.For(board.Map, door)}";
-            if (MissionOptions(geometry, actor, target, doorTarget, door.Id, OpenDoor, label, strict) is { } options)
+            var doorLabel = DoorLabel.For(board.Map, door);
+            var label = $"打开{doorLabel}";
+            if (MissionOptions(geometry, actor, target, doorTarget, door.Id, OpenDoor, label, strict,
+                    closedDoorLabel: $"互动：{doorLabel}") is { } options)
                 return options;
             if (DoorObjects.OpeningBlockReason(board, door, seat) is { } reason)
             {
@@ -286,7 +289,8 @@ internal sealed partial class BoardActions
     }
 
     private InteractionCandidate[]? MissionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target,
-        InteractionTarget position, string? reference, string result, string label, bool strict, FigureView? targetFigure = null)
+        InteractionTarget position, string? reference, string result, string label, bool strict,
+        FigureView? targetFigure = null, string? closedDoorLabel = null)
     {
         var definitions = (targetFigure is null
             ? MissionInteractions.For(room, board, target.Kind, reference, target.Id)
@@ -300,11 +304,15 @@ internal sealed partial class BoardActions
             if (!MissionInteractions.Allows(room, board, geometry, actor, position.Cells, definition))
                 continue;
             var ruleId = $"mission:{definition.Id.Length}:{definition.Id}";
-            var rule = new InteractionRule(ruleId, position.Kind, result, target.Id,
-                MovementPointCost: definition.MovementPointCost);
+            var action = definition.KeepDoorClosed ? InteractWithClosedDoor : result;
+            var actionLabel = definition.KeepDoorClosed ? closedDoorLabel! : label;
+            var rule = new InteractionRule(ruleId, position.Kind, action, target.Id,
+                MovementPointCost: definition.MovementPointCost,
+                ActorInTargetRegion: definition.ActorRegionId is { } regionId
+                    && MissionInteractions.ActorOccupiesRegion(room, board, actor, regionId));
             if (definition.Check is not { } check)
             {
-                choices.Add((rule, label));
+                choices.Add((rule, actionLabel));
                 continue;
             }
             if ((check.OncePassed || check.OncePerTarget) && board.Interaction.UsedChecks.GetValueOrDefault(target.Id)?.Contains(ruleId) == true)
@@ -354,14 +362,14 @@ internal sealed partial class BoardActions
                 {
                     var combined = string.Join(" + ", attributes);
                     choices.Add((rule with { Check = Test(combined, required) with { CombinedAttributes = attributes } },
-                        $"{label}（{combined}检定）"));
+                        $"{actionLabel}（{combined}检定）"));
                 }
                 continue;
             }
             foreach (var attribute in attributes.Where(attribute => FigureRules.CanTestAttribute(face, attribute)))
             {
                 choices.Add((rule with { Id = $"{ruleId}:{attribute}", Check = Test(attribute, required), ProgressId = ruleId },
-                    $"{label}（{attribute}检定）"));
+                    $"{actionLabel}（{attribute}检定）"));
             }
         }
         if (strict && choices.Count == 0)
@@ -543,8 +551,14 @@ internal sealed partial class BoardActions
         var cells = door is not null ? DoorObjects.Cells(board, door)
             : selected.Target.Kind == "token" && board.Tokens.Find(item => item.Id == selected.Target.Id) is { } targetToken
                 ? [new Cell(targetToken.X, targetToken.Y)] : [];
-        if (candidate.Rule.ResultActionId == OpenDoor)
+        if (candidate.Rule.ResultActionId == InteractWithClosedDoor)
         {
+            context.Story!.RecordDoorInteraction(door!.Id, figure, seat);
+            context.Log("interact", $"{figure.Label} 与 {DoorLabel.For(board.Map, door)} 互动");
+        }
+        else if (candidate.Rule.ResultActionId == OpenDoor)
+        {
+            context.Story?.RecordDoorInteraction(door!.Id, figure, seat);
             board.Map = board.Map with
             {
                 Edges = board.Map.Edges.Select(edge => door!.EdgeIds.Contains(edge.Id) ? edge with { Open = true } : edge).ToArray()
