@@ -24,15 +24,29 @@ internal static partial class PackageValidation
         attributes is null || attributes.All(item => !string.IsNullOrWhiteSpace(item.Key)
             && item.Value is not null && item.Value.All(dice.Contains));
 
-    internal static bool ValidAttack(AttackDef? attack, HashSet<string> dice, HashSet<string> attackDice) =>
+    internal static bool ValidAttack(AttackDef? attack, IReadOnlyDictionary<string, DieDef> dice, bool attackOnly = false) =>
         attack is { Type: "melee" or "ranged", Dice: { }, Reach: null or > 0, Rerolls: >= 0 and <= 100 }
-        && attack.Dice.All(dice.Contains) && (attack.FocusDie is null || attackDice.Contains(attack.FocusDie))
-        && (attack.DiceChoice is null || ValidAttackDiceChoice(attack.DiceChoice, attackDice));
+        && attack.Dice.All(id => id is not null && dice.TryGetValue(id, out var die) && (!attackOnly || die.Pool == "attack"))
+        && (attack.FocusDie is null || dice.GetValueOrDefault(attack.FocusDie)?.Pool == "attack")
+        && (attack.DiceChoice is null || ValidAttackDiceChoice(attack.DiceChoice, dice));
 
-    private static bool ValidAttackDiceChoice(AttackDiceChoice choice, HashSet<string> attackDice) =>
-        choice is { Count: >= 1 and <= 100, Limits: { Count: > 0 } }
-        && choice.Limits.All(limit => attackDice.Contains(limit.Key) && limit.Value is >= 1 && limit.Value <= choice.Count)
-        && choice.Limits.Values.Sum(value => (long)value) >= choice.Count;
+    private static bool ValidAttackDiceChoice(AttackDiceChoice choice, IReadOnlyDictionary<string, DieDef> dice)
+    {
+        if (choice is not { Count: >= 1 and <= 100, Limits.Count: > 0 }
+            || choice.Limits.Any(limit => dice.GetValueOrDefault(limit.Key)?.Pool != "attack"
+                || limit.Value < 1 || limit.Value > choice.Count))
+            return false;
+
+        if (choice.MaxPerColor is not { } maxPerColor)
+            return choice.Limits.Values.Sum(value => (long)value) >= choice.Count;
+
+        if (maxPerColor < 1 || maxPerColor > choice.Count
+            || choice.Limits.Keys.Any(id => string.IsNullOrWhiteSpace(dice[id].Color)))
+            return false;
+
+        return choice.Limits.GroupBy(limit => dice[limit.Key].Color, StringComparer.OrdinalIgnoreCase)
+            .Sum(color => Math.Min(maxPerColor, color.Sum(limit => (long)limit.Value))) >= choice.Count;
+    }
 
     internal static bool ValidSurges(SurgeDef[] surges, HashSet<string> conditions) =>
         surges.All(surge => surge is
@@ -48,11 +62,11 @@ internal static partial class PackageValidation
             "内容包编号、名称或版本无效");
         Require(package.Settings?.Geometry?.Diagonal is null or "oneRoute" or "bothRoutes", "斜走设置无效");
         var dice = Ids(package.Dice, die => die.Id);
+        var diceDefinitions = package.Dice.ToDictionary(die => die.Id);
         var conditions = Ids(package.Conditions, condition => condition.Id);
         foreach (var condition in package.Conditions)
             Require(condition.Category is null || !string.IsNullOrWhiteSpace(condition.Category),
                 $"状态 {condition.Id} 的类别编号无效");
-        var attackDice = package.Dice.Where(die => die.Pool == "attack").Select(die => die.Id).ToHashSet();
         var units = Ids(package.Units, unit => unit.Id);
         Ids(package.Cards, card => card.Id);
         Require(package.Cards.All(card => card.ItemCategory is null or "armor" or "weapon" or "equipment"),
@@ -61,7 +75,7 @@ internal static partial class PackageValidation
         {
             if (card.Weapon is { } weapon)
                 Require(card.ItemCategory == "weapon" && card.Modification is null
-                    && ValidAttack(weapon.Attack, attackDice, attackDice)
+                    && ValidAttack(weapon.Attack, diceDefinitions, attackOnly: true)
                     && (weapon.Attack.Dice.Length > 0 || weapon.Attack.DiceChoice is not null)
                     && weapon.ModificationSlots >= 0
                     && (weapon.Traits is null || weapon.Traits.All(trait => !string.IsNullOrWhiteSpace(trait))
@@ -118,7 +132,7 @@ internal static partial class PackageValidation
         foreach (var unit in package.Units)
         {
             Require(unit.Side is null or "" or "p1" or "p2" && unit.Figures is > 0 and <= 200
-                && unit.Size is { W: > 0, H: > 0 } && ValidAttack(unit.Attack, dice, attackDice)
+                && unit.Size is { W: > 0, H: > 0 } && ValidAttack(unit.Attack, diceDefinitions)
                 && unit.Defense is not null && unit.Defense.All(dice.Contains)
                 && unit.Surges is not null && ValidSurges(unit.Surges, conditions),
                 $"单位 {unit.Id} 的座位、棋子或骰子无效");
@@ -135,7 +149,7 @@ internal static partial class PackageValidation
             if (unit.Wounded is { } wounded)
             {
                 Require(wounded.Health is null or > 0 && wounded.Strain is null or >= 0 && wounded.Speed is null or >= 0
-                    && (wounded.Attack is null || ValidAttack(wounded.Attack, dice, attackDice))
+                    && (wounded.Attack is null || ValidAttack(wounded.Attack, diceDefinitions))
                     && (wounded.Defense is null || wounded.Defense.All(dice.Contains))
                     && ValidAttributes(wounded.Attributes, dice)
                     && (wounded.Surges is null || ValidSurges(wounded.Surges, conditions)),
@@ -160,9 +174,8 @@ internal static partial class PackageValidation
 
             Require((scenario.AttackOverrides ?? []).All(rule =>
                 rule is { UnitDefId: not null, Seat: null or "p1" or "p2" } && units.Contains(rule.UnitDefId)
-                && ValidAttack(rule.Attack, dice, attackDice)
-                && (!rule.Unarmed || rule.Attack is { Type: "melee", Reach: null or 1, DiceChoice: null, Dice.Length: 2 }
-                    && rule.Attack.Dice.All(attackDice.Contains))
+                && ValidAttack(rule.Attack, diceDefinitions, attackOnly: rule.Unarmed)
+                && (!rule.Unarmed || rule.Attack is { Type: "melee", Reach: null or 1, DiceChoice: null, Dice.Length: 2 })
                 && (rule.Surges is null || ValidSurges(rule.Surges, conditions))
                 && (rule.Tracker is null || !string.IsNullOrWhiteSpace(rule.Tracker.Id))),
                 $"场景 {scenario.Id} 的攻击定义无效");
@@ -184,7 +197,7 @@ internal static partial class PackageValidation
         foreach (var scenario in package.Scenarios)
             foreach (var stage in scenario.Script?.MapStages ?? [])
                 ValidateGeometryReferences(stage.Map, units, tokens);
-        EffectValidation.Validate(package, dice, attackDice);
+        EffectValidation.Validate(package, diceDefinitions);
     }
 
     internal static void ValidateMap(MapDef map, string label, HashSet<string> dice)

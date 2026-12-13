@@ -124,7 +124,11 @@ public sealed record AttackDef(string Type, string[] Dice)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FocusDie { get; init; }
 }
-public sealed record AttackDiceChoice(int Count, Dictionary<string, int> Limits);
+public sealed record AttackDiceChoice(int Count, Dictionary<string, int> Limits)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxPerColor { get; init; }
+}
 
 public sealed record SurgeDef(int Cost, int Damage, int Pierce, string? Text)
 {

@@ -585,8 +585,7 @@ public sealed class SpatialEffectTests
             Units = demo.Units.Select(item => item.Id == unit.Id ? unit : item).ToArray(),
             Maps = [.. demo.Maps, map], Scenarios = [scenario], Effects = [effect]
         };
-        EffectValidation.Validate(package, package.Dice.Select(die => die.Id).ToHashSet(),
-            package.Dice.Where(die => die.Pool == "attack").Select(die => die.Id).ToHashSet());
+        EffectValidation.Validate(package, package.Dice.ToDictionary(die => die.Id));
         var board = new BoardState(map, 1, "p1") { Story = new("book", "mission", 1) };
         return new("room", "code", "练习场", "campaign", package, scenario.Id, DateTimeOffset.UtcNow, [], board);
     }

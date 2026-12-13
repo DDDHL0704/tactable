@@ -345,7 +345,7 @@ internal sealed partial class EffectValidation
                     {
                         var attack = ReadObject<AttackDef>(args["attack"], args.Label + "的 attack");
                         Require(!args.Has("weapon") && !args.Has("attackFrom")
-                            && PackageValidation.ValidAttack(attack, attackDice, attackDice),
+                            && PackageValidation.ValidAttack(attack, dice, attackOnly: true),
                             args.Label + "的临时攻击定义无效，且不能同时配置 weapon 或 attackFrom");
                     }
                     args.String("weapon", optional: true);
@@ -396,7 +396,7 @@ internal sealed partial class EffectValidation
                     if (args.Has("attack"))
                     {
                         var attack = ReadObject<AttackDef>(args["attack"], args.Label + "的 attack");
-                        Require(PackageValidation.ValidAttack(attack, dice, attackDice), args.Label + "的临时攻击定义无效");
+                        Require(PackageValidation.ValidAttack(attack, dice), args.Label + "的临时攻击定义无效");
                         Require(!args.Has("actionKind") || String(args["actionKind"]) is "attack" or "moveThenAttack",
                             args.Label + "配置临时攻击时 actionKind 必须是 attack 或 moveThenAttack");
                     }
@@ -652,7 +652,7 @@ internal sealed partial class EffectValidation
 
     private static bool PowerMarkerId(JsonElement value) => String(value) is { } id && InstanceMarkers.IsPower(id);
 
-    private bool Die(JsonElement value) => String(value) is { } id && dice.Contains(id);
+    private bool Die(JsonElement value) => String(value) is { } id && dice.ContainsKey(id);
 
     private static void ValidateChoiceOptions(Arguments args)
     {
@@ -689,7 +689,8 @@ internal sealed partial class EffectValidation
                 "accuracy" or "pierce" => Integer(field.Value, 0),
                 "damage" => Integer(field.Value, int.MinValue),
                 "removeAttackDie" => field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                "attackDice" => ArrayOf(field.Value, die => Text(String(die)) && attackDice.Contains(String(die)!)),
+                "attackDice" => ArrayOf(field.Value, die => String(die) is { } id && Text(id)
+                    && dice.GetValueOrDefault(id)?.Pool == "attack"),
                 "defenseDice" => ArrayOf(field.Value, die => Text(String(die)) && defenseDice.Contains(String(die)!)),
                 "surges" => ArrayOf(field.Value, surge => ValidSurges(
                     [ReadObject<SurgeDef>(surge, args.Label + "的涌动能力")], conditions)),
