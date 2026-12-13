@@ -49,6 +49,54 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private bool HasRequiredFreeDeploymentCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "deployOpenGroupFree"
+        || FreeDeploymentCandidates().Length > 0;
+
+    private GroupView[] FreeDeploymentCandidates() =>
+        rules.Story is { IsEnded: false } && state.Trigger.Timing == RuleTiming.RoundStatus
+            ? BoardActions.FreeDeploymentGroups(rules, Read<string[]>("unitDefIds")!)
+            : [];
+
+    private void DeployOpenGroupFree()
+    {
+        var candidates = FreeDeploymentCandidates();
+        var options = candidates.Select(group => new ChoiceOptionView(group.Id, GroupDisplay.Group(Board, group))).ToArray();
+        if (Pick("freeDeploymentGroup", options, ArgText("prompt")!, choosingSeat: "p1") is not { } groupId)
+            return;
+
+        var figures = Board.Figures.Where(figure => figure.GroupId == groupId).ToArray();
+        var origins = BoardActions.FreeDeploymentOrigins(rules);
+        Cell? origin = null;
+        if (origins is not null)
+        {
+            var usable = origins.Where(point => BoardActions.FreeDeploymentCells(rules.Room, Board,
+                figures[0], figures.Length - 1, point).Length > 0).ToArray();
+            origin = PickCell("freeDeploymentPoint", usable, "选择部署点", choosingSeat: "p1");
+            if (origin is null)
+                return;
+        }
+
+        // 选完所有棋子的落点再放上桌。待选过程中对手仍看不到这个组。
+        var planned = Board with { Figures = [.. Board.Figures] };
+        var selected = new List<Cell>();
+        foreach (var (figure, index) in figures.Select((figure, index) => (figure, index)))
+        {
+            var cells = BoardActions.FreeDeploymentCells(rules.Room, planned, figure, figures.Length - index - 1, origin);
+            if (PickCell($"freeDeploy:{figure.Id}", cells, "选择部署格",
+                new(figure.Id, GroupDisplay.Figure(Board, figure), index + 1, figures.Length, [.. selected]),
+                choosingSeat: "p1") is not { } cell)
+                return;
+            planned.Figures[planned.Figures.FindIndex(item => item.Id == figure.Id)] =
+                figure with { X = cell.X, Y = cell.Y, Defeated = false };
+            selected.Add(cell);
+        }
+
+        var log = BoardActions.PlaceFreeDeploymentGroup(rules, groupId, figures, selected);
+        rules.Log("status.deploy", log);
+        state.Changed = true;
+    }
+
     private Cell? PickCell(string key, Cell[] candidates, string prompt, PlacementChoiceView? placement = null,
         string? choosingSeat = null)
     {
