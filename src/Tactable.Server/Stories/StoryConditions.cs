@@ -191,10 +191,18 @@ internal sealed partial class StoryEngine
     private bool MatchFigures(StoryCondition condition, bool includeSignals)
     {
         var selector = condition.Selector!;
-        if (!includeSignals && condition.State is "entered" or "interacted")
+        if (!includeSignals && (condition.ByActor == true || condition.State is "entered" or "interacted"))
             return false;
         if (FigureStateMatcher(condition) is not { } match)
             return false;
+        if (condition.ByActor == true)
+        {
+            // 失败的检定没有成功互动信号，检定信号仍保留发起棋子。
+            var actorId = tokenCheck?.FigureId ?? interactingFigureId;
+            return actorId is not null
+                && board.Figures.Find(figure => figure.Id == actorId) is { } actor
+                && SelectsFigure(selector, actor) && match(actor);
+        }
         var figures = board.Figures.Where(figure => SelectsFigure(selector, figure)).ToArray();
         if (selector is { Heroes: true, Match: "all", OnMap: false, WasDeployed: false, Wounded: null, CarryingRef: null }
             && condition.State is "wounded" or "inside" or "evacuated")
