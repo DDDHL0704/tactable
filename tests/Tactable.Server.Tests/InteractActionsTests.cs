@@ -244,16 +244,27 @@ public sealed class InteractActionsTests
         Assert.Equal(0, room.Board.Figures.Single(item => item.Id == bystander.Id).Damage);
     }
 
-    [Fact]
-    public void CheckUsesAndDiscardsFocusFromTheRoll()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CheckUsesAndDiscardsFocusFromTheRoll(bool alreadyFocused)
     {
         var room = NewRoom(surge: 1);
         var green = room.Package.Dice[0] with { Id = "green", Name = "绿骰" };
+        var actor = room.Board.Figures[0];
+        var focus = new EffectDef("focus-check", 1, new("unit", actor.UnitDefId), "triggered", [RuleTiming.TestBeforeRoll],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"applyCondition","conditionId":"focus","target":{"kind":"self"}}""", Database.Json)!]);
         room = room with
         {
-            Package = room.Package with { Dice = [.. room.Package.Dice, green], Conditions = [new("focus", "专注", "")] }
+            Package = room.Package with
+            {
+                Dice = [.. room.Package.Dice, green],
+                Conditions = [new("focus", "专注", "")],
+                Effects = [.. room.Package.Effects!, focus]
+            }
         };
-        var figure = room.Board.Figures[0] = room.Board.Figures[0] with { Conditions = ["focus"] };
+        var figure = room.Board.Figures[0] = actor with { Conditions = alreadyFocused ? ["focus"] : [] };
         Apply(room, "interact", new
         {
             figureId = figure.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id }

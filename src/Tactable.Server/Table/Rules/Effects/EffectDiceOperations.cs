@@ -12,7 +12,8 @@ internal sealed partial class EffectExecution
     internal const string TestBeforeRollContinuationId = "content.effect.continueTestBeforeRoll";
     internal const string TestResolveContinuationId = "content.effect.finishTest";
 
-    private sealed record EffectTest(string Seat, string FigureId, string AttackId, string? Seed, EffectContinuation Effect);
+    private sealed record EffectTest(string Seat, string FigureId, string AttackId, string? Seed, EffectContinuation Effect,
+        bool ApplyConditions = false);
 
     private bool testStarted;
 
@@ -59,14 +60,12 @@ internal sealed partial class EffectExecution
         RollDie[] dice = [];
         byte[]? seed = null;
         string? seedText = null;
-        ConditionRollSnapshot? conditions = null;
         if (pool is not null)
         {
             seed = RandomNumberGenerator.GetBytes(32);
             seedText = Convert.ToHexStringLower(seed);
-            conditions = FigureConditionHooks.CaptureRoll(rules, figure.Id, ConditionRollRole.Test);
             var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
-            dice = pool.Concat(conditions.Modifier.AddedDice)
+            dice = pool
                 .Select((id, index) => actions.CastAttackDie(id, "test", seed, index)).ToArray();
         }
 
@@ -82,11 +81,9 @@ internal sealed partial class EffectExecution
                 AutomaticSuccesses = automatic
             }
         }, rules);
-        if (conditions is not null)
-            FigureConditionHooks.ResolveRoll(rules, figure.Id, conditions, Seat);
 
         // 检定出现在其他效果中时，须先完成响应和分支，再继续原时点的队列。
-        var test = new EffectTest(figure.Owner, figure.Id, rollId, seedText, state);
+        var test = new EffectTest(figure.Owner, figure.Id, rollId, seedText, state, ApplyConditions: true);
         rules.EnqueueNext(RuleTiming.TestBeforeRoll, rollId, JsonSerializer.SerializeToElement(test, Database.Json),
             TestBeforeRollContinuationId);
         testStarted = true;
@@ -96,7 +93,7 @@ internal sealed partial class EffectExecution
     {
         var test = trigger.Data!.Value.Deserialize<EffectTest>(Database.Json)!;
         var actions = new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules);
-        var seed = actions.ApplyTestDicePool(rules, test.AttackId, test.Seed, trigger.Key);
+        var seed = actions.ApplyTestDicePool(rules, test.AttackId, test.Seed, trigger.Key, test.ApplyConditions);
         test = test with { Seed = seed };
         rules.EnqueueNext(RuleTiming.TestRoll, trigger.Key, JsonSerializer.SerializeToElement(test, Database.Json),
             TestRollContinuationId);
