@@ -1021,6 +1021,63 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData("ranged", 3, 0, 0)]
+    [InlineData("melee", 2, 1, 1)]
+    public async Task DefenseRerollCanExpandAnEvadeAndCheckTargetMelee(string targetAttackType, int expectedBlock,
+        int expectedNetDamage, int expectedTargetDamage)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var defender = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            defender["health"] = 10;
+            defender["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            defender["attack"] = JsonNode.Parse($$"""
+                {"type":"{{targetAttackType}}","dice":["strike"],"rerolls":0}
+                """);
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!, damage: 3, accuracy: 3);
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "aim")!, damage: 1, accuracy: 3);
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "guard")!, evade: 1);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"defensive-conversion","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p2-unit-1"},"mode":"triggered",
+                  "timing":["attack.roll"],"operations":[
+                    {"type":"rerollDie","pool":"defense","count":1,"choose":"required"},
+                    {"type":"convertRoll","pool":"defense","from":"evade","to":["block","block","evade"],"count":1},
+                    {"type":"if","condition":{"type":"compare","ref":"attack.targetHasMelee","operator":"eq","value":false},
+                     "then":[{"type":"modifyRoll","roll":"current","field":"block","delta":1}]}] }]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(room, "红方", "p1", token);
+        await defender.Join(room, "蓝方", "p2", token);
+        var source = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 2, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = source.GroupId }, token);
+
+        var attackView = await attacker.Apply(Attack(source.Id, target.Id), token);
+        Assert.Equal("p2", attackView.Action.WaitingFor);
+        var offered = await defender.View(view => view.Action.Choice?.Kind == "effect", token);
+        var reroll = await defender.Apply(Choose(offered, "1"), token);
+        while (reroll.Action.Choice?.Kind == "surge")
+            reroll = await attacker.Apply(Choose(reroll, "finish"), token);
+        var roll = Assert.Single(reroll.Rolls);
+        Assert.True(roll.Dice.Single(die => die.Pool == "defense").Rerolled);
+        Assert.Equal(expectedBlock, roll.Tally!.Block);
+        Assert.Equal(1, roll.Tally.Evade);
+        Assert.Equal(expectedNetDamage, roll.Tally.NetDamage);
+        Assert.Equal(expectedTargetDamage, reroll.Figures.Single(figure => figure.Id == target.Id).Damage);
+
+        var undone = await attacker.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(0, undone.Figures.Single(figure => figure.Id == target.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(false, 2, false, 0, 0, 1)]
     [InlineData(true, 1, false, 0, 0, 3)]
     [InlineData(true, 2, true, -2, 1, 2)]
