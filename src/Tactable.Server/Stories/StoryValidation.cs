@@ -438,6 +438,7 @@ internal static class StoryValidation
                         && regionIds.All(id => stage.Regions?.Any(region => region.Id == id
                             && region.Deployment?.Seat == placement.Seat && region.Cells.Length > 0) == true),
                     { Kind: "token", Cell: null } source => Has(tokenRefs, source.Ref),
+                    { Kind: "door", Ref: { } id, Cell: null } => HasDoor(stage, id),
                     { Kind: "openedDoor", Cell: null } source => source.Ref is null || HasDoor(stage, source.Ref),
                     { Kind: "defeatedGroup", Cell: null } source => source.Ref is not null && groups.ContainsKey(source.Ref),
                     _ => false
