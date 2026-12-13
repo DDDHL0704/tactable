@@ -3496,6 +3496,123 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task MultipleSelectedTargetsShareOneRoll(int count)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await Create(http, token,
+        [
+            Effect("training-sweep", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"sequence","operations":[
+                    {"type":"chooseTargets","target":{"kind":"enemy","anchor":"source.figure","range":1},
+                     "maxCount":2,"storeAs":"selected","prompt":"选择演习目标"},
+                    {"type":"if","condition":{"type":"hasTargets","target":{"kind":"context","selector":"selected"}},
+                     "then":[
+                        {"type":"roll","dice":["strike"],"storeAs":"sweep"},
+                        {"type":"forEachTarget","target":{"kind":"context","selector":"selected"},"limit":2,
+                         "operations":[{"type":"damage","amount":{"ref":"sweep.damage"}}]}
+                     ]}
+                ]}
+                """)
+        ], package => NestedAttackPackage(package));
+
+        await using var player = new TableSession(app);
+        await player.Join(roomId, "红方", "p1", token);
+        var mover = await Place(player, "p1", 1, 1, token);
+        var first = (await Place(player, "p2", 2, 1, token)).FigureIds[0];
+        var second = (await Place(player, "p2", 1, 2, token)).FigureIds[0];
+        var third = (await Place(player, "p2", 0, 1, token)).FigureIds[0];
+        var view = await player.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        Assert.Equal(new[] { first, second, third, "@skip" }.Order(),
+            view.Action.Choice!.Options!.Select(option => option.Id).Order());
+        if (count > 0)
+        {
+            view = await player.Apply(Choose(view, first), token);
+            Assert.Empty(view.Rolls);
+            Assert.Equal(new[] { second, third, "@skip" }.Order(),
+                view.Action.Choice!.Options!.Select(option => option.Id).Order());
+        }
+        view = await player.Apply(Choose(view, count == 2 ? second : "@skip"), token);
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(count > 0 ? 1 : 0, view.Rolls.Count);
+        Assert.Equal(count > 0 ? 2 : 0, view.Figures.Single(figure => figure.Id == first).Damage);
+        Assert.Equal(count == 2 ? 2 : 0, view.Figures.Single(figure => figure.Id == second).Damage);
+        Assert.Equal(0, view.Figures.Single(figure => figure.Id == third).Damage);
+        var undone = await player.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.All(undone.Figures, figure => Assert.Equal(0, figure.Damage));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MassiveMovementDamagesOccupantBeforeDisplacement(bool lethal)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await Create(http, token,
+        [
+            Effect("training-overlap", "unit", Unit, RuleTiming.FigureBeforeDisplacement, """
+                {"type":"forEachTarget","target":{"kind":"context","selector":"movement.overlappingFigures"},
+                 "limit":8,"operations":[{"type":"damage","amount":1}]}
+                """) with
+            {
+                Conditions = new("compare") { Ref = "movement.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            }
+        ], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Massive = true },
+                Enemy => unit with { Health = lethal ? 1 : 8 },
+                _ => unit
+            }).ToArray()
+        });
+
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(roomId, "红方", "p1", token);
+        await blue.Join(roomId, "蓝方", "p2", token);
+        var mover = await Place(red, "p1", 1, 1, token);
+        var figureId = mover.FigureIds[0];
+        var occupant = (await Place(blue, "p2", 2, 1, token)).FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        var ready = await red.Apply(new { type = "action.move" }, token);
+        var moved = await red.Apply(new { type = "figure.move", figureId, x = 2, y = 1 }, token);
+        if (!lethal)
+        {
+            var waiting = await blue.View(view => view.Seq == moved.Seq &&
+                view.Action.Choice?.Kind == "figure.massivePush", token);
+            Assert.Equal(1, waiting.Figures.Single(figure => figure.Id == occupant).Damage);
+            Assert.Equal(1, waiting.Figures.Single(figure => figure.Id == figureId).X);
+            var option = Assert.Single(waiting.Action.Choice!.Options!, item => item.Cell is { X: 3, Y: 1 });
+            moved = await blue.Apply(Choose(waiting, option.Id), token);
+            Assert.Equal(3, moved.Figures.Single(figure => figure.Id == occupant).X);
+        }
+
+        Assert.Null(moved.Action.Choice);
+        Assert.Equal(lethal, moved.Figures.Single(figure => figure.Id == occupant).Defeated);
+        Assert.Equal(2, moved.Figures.Single(figure => figure.Id == figureId).X);
+        Assert.Equal(0, moved.Action.MovementPoints);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        var restored = undone.Figures.Single(figure => figure.Id == occupant);
+        Assert.Equal(0, restored.Damage);
+        Assert.False(restored.Defeated);
+        Assert.Equal(2, restored.X);
+        Assert.Equal(1, undone.Figures.Single(figure => figure.Id == figureId).X);
+        Assert.Equal(ready.Action.MovementPoints, undone.Action.MovementPoints);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task OnlyMassiveMoverCanPushIncapacitatedFigure(bool massive)

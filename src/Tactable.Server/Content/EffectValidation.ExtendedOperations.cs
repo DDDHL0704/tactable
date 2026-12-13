@@ -86,6 +86,12 @@ internal sealed partial class EffectValidation
                 ValidateBranch(args, "operations",
                     scope with { Target = new("context") { Selector = "defeat.figure" }, ReplaceDefeat = false }, depth);
                 break;
+            case "chooseTargets":
+                args.Target("target");
+                args.Check("maxCount", value => Integer(value, 1) && value.GetInt32() <= 256);
+                args.String("storeAs");
+                args.String("prompt");
+                break;
             case "forEachTarget":
                 args.Target("target", scope.Target);
                 args.Check("limit", value => Integer(value, 1) && value.GetInt32() <= 256);
