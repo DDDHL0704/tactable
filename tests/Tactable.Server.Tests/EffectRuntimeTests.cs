@@ -567,6 +567,49 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task AbilityCompletionCanRecordFlagForTheSameAttack()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("guard", "unit", Enemy, RuleTiming.AttackDeclare,
+                """{"type":"modifyRoll","field":"block","delta":1}""") with
+            {
+                Completion = new()
+            },
+            Effect("record-guard", "unit", Enemy, RuleTiming.EffectAfter,
+                """{"type":"recordAttackFlag","key":"guard"}""") with
+            {
+                Conditions = new("compare") { Ref = "effect.id", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement("guard") }
+            },
+            Effect("reward-guard", "unit", Enemy, RuleTiming.AttackAfter,
+                """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""") with
+            {
+                Conditions = new("compare") { Ref = "attack.flag.guard", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(true) }
+            }
+        ], package => NestedAttackPackage(package));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var target = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var finished = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = target.FigureIds[0] }
+        }, token);
+
+        Assert.Null(finished.Action.Choice);
+        Assert.True(Assert.Single(finished.Rolls).Applied);
+        Assert.Equal(1, finished.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
+    }
+
+    [Fact]
     public async Task ActionHistoryConditionsMatchFigureGroupAndSeatScopes()
     {
         await using var app = new TactableApp();
