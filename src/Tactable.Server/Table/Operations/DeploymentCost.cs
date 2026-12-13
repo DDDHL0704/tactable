@@ -10,7 +10,8 @@ internal sealed record DeploymentCost(int Base, long Delta, string[] Cards)
     public static void Enqueue(RuleBatchContext rules, GroupView group, string figureId, string kind, int baseCost) =>
         EffectRuntime.Enqueue(rules, RuleTiming.DeployCost, Key(group, kind), new(Seat: group.Owner, FigureId: figureId,
             Values: EffectRuntime.Fields(("deploy.figure", figureId), ("deploy.groupId", group.Id),
-                ("deploy.seat", group.Owner), ("deploy.costKind", kind), ("deploy.baseCost", baseCost))));
+                ("deploy.unitDefId", group.UnitDefId), ("deploy.seat", group.Owner),
+                ("deploy.costKind", kind), ("deploy.baseCost", baseCost))));
 
     public static DeploymentCost Resolve(BoardState board, RuleBatchContext? rules, GroupView group, string figureId,
         string kind, int baseCost)
