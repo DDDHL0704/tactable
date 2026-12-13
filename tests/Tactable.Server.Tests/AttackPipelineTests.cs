@@ -1655,9 +1655,13 @@ public sealed class AttackPipelineTests
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
 
         var defeats = new List<FigureDefeatEvent>();
+        var sourceIds = new List<string?>();
         var hooks = app.Services.GetRequiredService<RuleHooks>();
-        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0, "test.defeat", (_, trigger) =>
-            defeats.Add(trigger.Data!.Value.Deserialize<FigureDefeatEvent>(Database.Json)!));
+        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0, "test.defeat", (rules, trigger) =>
+        {
+            defeats.Add(trigger.Data!.Value.Deserialize<FigureDefeatEvent>(Database.Json)!);
+            sourceIds.Add(EffectRuntime.Text(EffectRuntime.ReadWindow(rules, trigger).Values!["defeat.source"]));
+        });
 
         await using var heroes = new TableSession(app);
         await using var commander = new TableSession(app);
@@ -1700,6 +1704,8 @@ public sealed class AttackPipelineTests
         }
         var defeat = Assert.Single(defeats);
         Assert.Equal(defender.Id, defeat.FigureId);
+        Assert.Equal(attacker.Id, defeat.SourceFigureId);
+        Assert.Equal(attacker.Id, Assert.Single(sourceIds));
         var kind = alreadyWounded ? FigureDefeatKind.Withdrawn
             : isHero ? FigureDefeatKind.Wounded : FigureDefeatKind.Defeated;
         Assert.Equal(kind, defeat.Kind);

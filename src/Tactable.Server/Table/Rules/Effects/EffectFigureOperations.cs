@@ -19,7 +19,7 @@ internal sealed partial class EffectExecution
         if (target.Figure is { } figure)
         {
             var suffered = FigureDamage.SufferedDamage(Board, figure, rules.Room.Package, amount);
-            FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience);
+            FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience, sourceFigureId: Source.FigureId);
             LogFigureResult(figure, $"结算 {amount} 点伤害，实际承受 {suffered} 点。");
         }
         else
@@ -51,7 +51,7 @@ internal sealed partial class EffectExecution
         if (rules.IsPaused)
             return;
         var changed = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount - prevented,
-            out var damageSuffered, Audience);
+            out var damageSuffered, Audience, sourceFigureId: Source.FigureId);
         LogFigureResult(figure, $"结算 {amount} 点疲劳，疲劳 {figure.Strain} → {changed.Strain}，实际承受 {damageSuffered} 点伤害。");
         state.Changed = true;
     }
@@ -217,7 +217,7 @@ internal sealed partial class EffectExecution
         var health = FigureRules.CurrentHealth(figure, FigureDamage.Unit(rules.Room.Package, figure));
         if (health <= 0)
             throw new OperationError("没有生命值的棋子不能被击败");
-        FigureDamage.ApplyDamage(rules, figure.Id, Math.Max(1, health - figure.Damage), Audience);
+        FigureDamage.ApplyDamage(rules, figure.Id, Math.Max(1, health - figure.Damage), Audience, sourceFigureId: Source.FigureId);
         state.Changed = true;
     }
 }

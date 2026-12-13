@@ -6,6 +6,7 @@ using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
@@ -132,9 +133,10 @@ public sealed class FigureWiringTests
     }
 
     [Theory]
-    [InlineData("recover", false)]
-    [InlineData("pass", true)]
-    public async Task BeforeDefeatChoiceSurvivesRestartAndControlsRemoval(string option, bool defeated)
+    [InlineData("recover", false, true)]
+    [InlineData("pass", true, true)]
+    [InlineData("pass", true, false)]
+    public async Task BeforeDefeatChoiceSurvivesRestartAndControlsRemoval(string option, bool defeated, bool hasSource)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -171,7 +173,8 @@ public sealed class FigureWiringTests
             figureId = created.Figures[0].Id;
             await player.Apply(new { type = "figure.move", figureId, x = 3, y = 1 }, token);
             app.Services.GetRequiredService<RuleHooks>().Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0,
-                "test.lethalDamage", (rules, _) => FigureDamage.ApplyDamage(rules, figureId, 8));
+                "test.lethalDamage", (rules, _) =>
+                    FigureDamage.ApplyDamage(rules, figureId, 8, sourceFigureId: hasSource ? figureId : null));
 
             var paused = await player.Apply(new { type = "round.end" }, token);
             var figure = paused.Figures.Single(item => item.Id == figureId);
@@ -185,7 +188,12 @@ public sealed class FigureWiringTests
 
         await using var restarted = new TactableApp(storage.DataPath);
         restarted.Services.GetRequiredService<RuleHooks>().Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, 0,
-            "test.defeatObserved", (rules, _) => rules.Log("test.defeatObserved", "棋子已移除"));
+            "test.defeatObserved", (rules, trigger) =>
+            {
+                var values = EffectRuntime.ReadWindow(rules, trigger).Values!;
+                Assert.Equal(hasSource ? figureId : null, EffectRuntime.Text(values.GetValueOrDefault("defeat.source")));
+                rules.Log("test.defeatObserved", "棋子已移除");
+            });
         await using var playerAfterRestart = new TableSession(restarted, playerId);
         Assert.Equal(choiceId, (await playerAfterRestart.Connect(roomId, "指挥官", token)).Action.Choice!.Id);
         var finished = await playerAfterRestart.Apply(new { type = "choice.resolve", choiceId, optionId = option, seq,
