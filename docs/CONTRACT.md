@@ -230,7 +230,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   sameGroupAs?: string; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
   deploymentState?: "ready" | "used" | "deployed" | "open" | "reserve" | "all";
-  surgeDeployment?: "deploy" | "reinforce";
+  surgeDeployment?: "deploy" | "reinforce" | "deployAtPoint" | "reinforceAtPoint";
   attackReplacement?: boolean;
   unitRank?: "regular" | "elite";
   maxDeploymentCostOf?: string;
@@ -432,7 +432,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
-| `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
+| `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）、`chooseDeploymentPoint?`（布尔值）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
 | `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）。同伴部署在主人所在格，部署组记录主人棋子编号。主人单位效果可通过 `source.companion` 引用在场同伴 |
 | `returnGroup` | `groupRef`（剧本部署组引用或战役英雄 ID）。收起该组棋子，保留棋子实例与状态。 |
 | `exhaustGroup` | `groupRef`（公开部署组的实例编号或待选引用） |
@@ -642,9 +642,9 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 每次确认花费都会触发 `attack.surgeSpend`，接着触发 `attack.surgeResolve`。涌动待选会列出费用为 `surge` 的当前攻击者效果。每项每击可买一次，结构化效果和单位旧的 `surges` 共用一次攻击的涌动预算。用 `attack.surgeCost` 读取本次花费。`attack.cleaveCandidates` 提供主目标以外、按该攻击类型可合法指定的棋子候选。副目标依顺劈规则承受指定伤害，不再以本次攻击的精度值检查射程。
 
-`deployWithSurge` 只能在当前攻击的涌动窗口执行。它沿用状态阶段的部署或增援资格、部署区和自动落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余涌动扣除，已支付的涌动能力费用计入该费用，威胁计数器不变。部署放置整组，增援放置一枚棋子。
+`deployWithSurge` 只能在当前攻击的涌动窗口执行。它沿用状态阶段的部署或增援资格、部署区和自动落点规则，部署组须由效果或 `choose` 提供。单位费用从本次攻击剩余涌动扣除，已支付的涌动能力费用计入该费用，威胁计数器不变。部署放置整组，增援放置一枚棋子。设 `chooseDeploymentPoint: true` 时，从可以完成落位的启用部署点向指挥官方发出格子待选。`choice.resolve` 提交选项 ID，服务器从所选点按距离摆放棋子。只有一个合法点时直接用该点。
 
-在涌动花费或结算窗口选组时，`TargetSpec.surgeDeployment: "deploy"` 搭配 `objectKind: "deploymentGroup"` 和 `deploymentState: "open"`，筛出指挥官方当前付得起且能自动落位的开放组。`surgeDeployment: "reinforce"` 搭配 `deploymentState: "deployed"`，筛出当前付得起且能自动增援的在场组。筛选与提交用同一费用和落点校验。
+在涌动花费或结算窗口选组时，`TargetSpec.surgeDeployment: "deploy"` 搭配 `objectKind: "deploymentGroup"` 和 `deploymentState: "open"`，筛出指挥官方当前付得起且能自动落位的开放组。`surgeDeployment: "reinforce"` 搭配 `deploymentState: "deployed"`，筛出当前付得起且能自动增援的在场组。启用部署点选择时，分别用 `deployAtPoint` 和 `reinforceAtPoint` 筛出至少有一个合法点的组。筛选与提交用同一费用和落点校验。
 
 效果可以用 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.targetCell`、`attack.seat`、`attack.attacker.owner`、`attack.target.owner`、`attack.distance`、`attack.weaponType` 读取本次攻击。`attack.attacker.owner` 和棋子目标的 `attack.target.owner` 是双方座位 ID。攻击物件时没有 `attack.target.owner`。主目标实际承受伤害后，涌动附带的状态在伤害和击败结算后、`attack.after` 效果前施加。结构化爆破和顺劈在主目标承伤后结算。爆破按指定中心和半径查找对象。 `attack.after` 提供 `attack.hit`、`attack.netDamage`、`attack.damageSuffered` 和棋子目标的 `attack.defeated`。棋子实际承受的伤害封顶于其剩余生命，超出的部分只记在 `attack.netDamage`，`attack.damageSuffered` 记实际承受量。如果宣告或掷骰前的效果让目标棋子离场，先处理击败替代和离场，再结束本次攻击。服务器跳过剩余的攻防掷骰流程，直接触发 `attack.after`，此时 `attack.hit` 为 false，`attack.netDamage` 和 `attack.damageSuffered` 为 0。攻击待选与攻击后钩子处理完才触发 `action.after`。整批撤销会退回攻击结果及宣告消耗的行动。
 

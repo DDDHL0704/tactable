@@ -153,6 +153,8 @@ internal sealed partial class EffectValidation
             case "deployWithSurge":
                 args.String("groupRef");
                 args.Check("costKind", value => String(value) is "deploy" or "reinforce");
+                args.Check("chooseDeploymentPoint", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                    optional: true);
                 Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
                     $"{args.Label}只能用于攻击涌动窗口");
                 break;
