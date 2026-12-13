@@ -113,6 +113,18 @@ internal sealed partial class BoardActions
             { Damage: 0, Surge: 0, Accuracy: 0, Block: 0, Evade: 0, Dodge: 0 });
     }
 
+    internal static int CountDefenseDieIcons(RuleBatchContext rules, string? attackId, string dieId, string icon)
+    {
+        var roll = rules.Board.Rolls.Find(item => item.Id == attackId);
+        if (roll is null)
+            return 0;
+
+        var actions = ResumeAttack(rules);
+        // 按最新的实体骰面计数，结果修正和其他骰子都不计入。
+        return roll.Dice.Where(die => die.Pool == "defense" && die.DieId == dieId)
+            .Sum(die => IconCount(actions.Face(die), icon));
+    }
+
     internal static void ApplyRollWindowRerolls(RuleBatchContext rules, string? attackId)
     {
         if (rules.Board.Attack is { } attack && attack.Id == attackId)
