@@ -201,18 +201,25 @@ internal sealed partial class EffectExecution
     {
         if (FigureTarget() is not { } figure)
             return;
+        var category = ArgText("category");
         var conditions = FigureDamage.Conditions(Board, figure);
-        foreach (var condition in conditions)
-        {
-            FigureDamage.RemoveCondition(rules, figure.Id, condition.Id);
-            FigureConditionHooks.NotifyConditionChange(rules, figure, condition.Id, applied: false);
-        }
-        Board.Effects.TimedConditions.RemoveAll(item => item.FigureId == figure.Id);
-        if (conditions.Length > 0)
-        {
-            LogFigureResult(figure, $"移除全部状态（{conditions.Length} 项）。");
-            state.Changed = true;
-        }
+        var ids = rules.Room.Package.Conditions.Where(definition => definition.Category == category)
+            .Select(definition => definition.Id).ToHashSet(StringComparer.Ordinal);
+        var removed = category is null ? conditions : conditions.Where(condition => ids.Contains(condition.Id)).ToArray();
+        var removedInstances = removed.Select(condition => condition.InstanceId).ToHashSet(StringComparer.Ordinal);
+        // 按实例清理到期记录。保留类别外的状态及其原有到期时间。
+        Board.Effects.TimedConditions.RemoveAll(item => item.FigureId == figure.Id
+            && (category is null || removedInstances.Contains(item.InstanceId)));
+        if (removed.Length == 0)
+            return;
+
+        var remaining = conditions.Where(condition => !removedInstances.Contains(condition.InstanceId)).ToArray();
+        var changed = FigureDamage.SetConditions(Board, figure, remaining);
+        foreach (var condition in removed)
+            FigureConditionHooks.NotifyConditionChange(rules, changed, condition.Id, applied: false);
+        var scope = category is null ? "全部状态" : $"类别 {category} 的状态";
+        LogFigureResult(figure, $"移除{scope}（{removed.Length} 项）。");
+        state.Changed = true;
     }
 
     private void Defeat()

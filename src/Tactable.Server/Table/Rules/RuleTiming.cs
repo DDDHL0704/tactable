@@ -55,6 +55,7 @@ internal static class RuleTiming
     public const string FigureLeaveSpace = "figure.leaveSpace";
     public const string FigureEnterSpace = "figure.enterSpace";
     public const string FigureBeforeDisplacement = "figure.beforeDisplacement";
+    public const string ConditionApplyCheck = "condition.applyCheck";
     public const string ConditionApplied = "condition.applied";
     public const string ConditionDiscarded = "condition.discarded";
     public const string FigureMarkerDiscarded = "figure.markerDiscarded";
@@ -65,7 +66,7 @@ internal static class RuleTiming
         AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
         DefenseResolve, FigureBeforeDefeat, InteractCheck, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, MoveAction, RestAfter, MissionStart, MissionEvent, EffectActivate,
         EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
-        FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplied, ConditionDiscarded, FigureMarkerDiscarded];
+        FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureMarkerDiscarded];
 
     public static bool IsSupplyResponse(string timing) => timing is BeforeSupplyDraw or SupplyDraw;
 

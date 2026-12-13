@@ -208,6 +208,17 @@ internal sealed partial class EffectValidation
                     effectTimings, effect.Source.GroupAttachment, null, false), 0);
             return;
         }
+        if (effectTimings.Contains(RuleTiming.ConditionApplyCheck))
+        {
+            Require(OnlyAt(effectTimings, RuleTiming.ConditionApplyCheck)
+                && effect.Source.Kind == "unit"
+                && effect is
+                {
+                    Mode: "passive", Fallback: null, Cost: null, Limits: null,
+                    Duration: null, Choices: null, Target: null,
+                    Operations: [{ Type: "blockCondition", Arguments.Count: 1 }]
+                }, $"{label}的 condition.applyCheck 只接受单位来源的单个被动状态限制");
+        }
         if (effectTimings.Contains(RuleTiming.InteractCheck))
         {
             Require(OnlyAt(effectTimings, RuleTiming.InteractCheck)
