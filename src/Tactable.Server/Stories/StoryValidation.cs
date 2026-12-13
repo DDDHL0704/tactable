@@ -413,6 +413,7 @@ internal static class StoryValidation
                 || (placement.Origin is not null) != (placement.Within.HasValue || placement.Nearest)
                 || placement.Within < 0
                 || (placement.Origin?.Kind == "deploymentRegions") != (placement.Origin?.RegionIds is not null)
+                || placement.Origin is { NearestToOpenedDoor: true, Kind: not "deploymentRegions" }
                 || placement.MinDistance is { } min && (placement.Within is not { } max || min < 0 || min > max))
                 return false;
 
