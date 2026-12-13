@@ -387,6 +387,64 @@ public sealed class SpatialEffectTests
         Assert.Equal(1, target.Damage);
     }
 
+    [Theory]
+    [InlineData("cell:2:0", 0, 0)]
+    [InlineData("@skip", 1, 1)]
+    public async Task TokenPushResumesWithLegalCellsAndContinuesFromTheResult(string option, int finalY, int damage)
+    {
+        var room = await Create("""
+            {
+              "id":"delivery","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"triggered","timing":["mission.event"],
+              "operations":[
+                {"type":"choose","choiceId":"box","required":true,"prompt":"选物资箱",
+                 "source":{"kind":"playerChoice","objectKind":"token"}},
+                {"type":"pushToken","spaces":1,
+                 "target":{"kind":"context","selector":"choice.box","objectKind":"token"}},
+                {"type":"damage","amount":1,
+                 "target":{"kind":"range","anchor":"choice.box","range":1,"objectKind":"figure","limit":1}}
+              ]
+            }
+            """);
+        var board = room.Board;
+        board.Map = board.Map with
+        {
+            Edges = [new("v:2,0", "wall", false), new("v:2,1", "wall", false), new("v:2,2", "wall", false)]
+        };
+        board.Tokens.AddRange([
+            new("private", null, "隐藏物资箱", null, 0, 1, true, null),
+            new("box", null, "物资箱", null, 2, 1, true, null) { Health = 3, Damage = 1 }
+        ]);
+        board.Story!.Tokens.Add("private", new("supplies", "p1"));
+        board.Story.Tokens.Add("box", new("supplies", null));
+        board.Figures.Add(Figure("target", 2, 2));
+        var batch = new RuleBatch("delivery");
+        var rules = Batch(room, batch);
+        rules.Story!.Trigger("delivery", default);
+        rules.Drain();
+
+        Assert.Equal("box", Assert.Single(Assert.IsType<PendingChoice>(batch.Choice).Options).Id);
+        rules.Resolve("box");
+        rules.Drain();
+
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", choice.Seat);
+        Assert.Contains(choice.Options, candidate => candidate.Id == "cell:2:0");
+        Assert.DoesNotContain(choice.Options, candidate => candidate.Id is "cell:1:1" or "cell:2:2" or "cell:4:1");
+        Assert.Equal(1, board.Tokens.Single(token => token.Id == "box").Y);
+
+        batch = RoundTrip(batch);
+        rules = Batch(room, batch);
+        rules.Resolve(option);
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        var box = board.Tokens.Single(token => token.Id == "box");
+        Assert.Equal((2, finalY, 3, 1), (box.X, box.Y, box.Health, box.Damage));
+        Assert.Equal(1, board.Tokens.Single(token => token.Id == "private").Y);
+        Assert.Equal(damage, Assert.Single(board.Figures).Damage);
+    }
+
     [Fact]
     public async Task RegionPushOffersOnlyTheNearestLandingsToTheFigureController()
     {

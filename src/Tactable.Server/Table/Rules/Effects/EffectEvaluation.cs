@@ -301,9 +301,11 @@ internal sealed partial class EffectExecution
         ? cell[0] >= figure.X && cell[0] < figure.X + figure.W && cell[1] >= figure.Y && cell[1] < figure.Y + figure.H
         : item.Point.Cell == new Cell(cell[0], cell[1]);
 
-    private IEnumerable<EffectTarget> Single(string? id)
+    private IEnumerable<EffectTarget> Single(string? id, string? kind = null)
     {
-        if (FindTarget(id) is { } target)
+        // 显式选择标记物时保留标记物定义和坐标，即使它也可以受到伤害。
+        var target = kind == "token" && id is not null ? SpatialObject(id) : FindTarget(id);
+        if (target is not null)
             yield return target;
     }
 
@@ -324,8 +326,8 @@ internal sealed partial class EffectExecution
                 .Select(group => DeploymentGroupTarget(group, GroupDisplay.Group(Board, group)));
         }
         if (value.ValueKind != JsonValueKind.Array)
-            return Single(Reference(key));
-        return value.EnumerateArray().SelectMany(item => Single(EffectRuntime.Text(item))).DistinctBy(item => item.Id);
+            return Single(Reference(key), kind);
+        return value.EnumerateArray().SelectMany(item => Single(EffectRuntime.Text(item), kind)).DistinctBy(item => item.Id);
     }
 
     private EffectTarget? FindTarget(string? id)

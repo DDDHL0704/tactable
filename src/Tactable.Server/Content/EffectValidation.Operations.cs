@@ -239,6 +239,14 @@ internal sealed partial class EffectValidation
                     args.Target("target", scope.Target);
                     args.String("regionId");
                     break;
+                case "pushToken":
+                    args.Target("target");
+                    Require(ReadObject<TargetSpec>(args["target"], args.Label + "的 target").ObjectKind == "token",
+                        args.Label + "的 target 必须筛选标记物");
+                    args.Check("spaces", value => Integer(value, 1));
+                    args.Check("allowOccupied", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    break;
                 case "placeToken":
                     args.Check("tokenDefId", value => String(value) is { } id && tokenIds.Contains(id));
                     args.Target("destination");
