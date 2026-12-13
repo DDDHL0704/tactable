@@ -126,7 +126,7 @@ internal sealed partial class EffectValidation
                     && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
                 args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("maxCopies", value => Integer(value, 1), optional: true);
-                args.Check("firstDeployDiscount", value => Integer(value, 1), optional: true);
+                args.Check("firstDeployDiscount", value => Integer(value, 0), optional: true);
                 break;
             case "deployOpenGroupFree":
                 Require(OnlyAt(scope.Timing, RuleTiming.RoundStatus),

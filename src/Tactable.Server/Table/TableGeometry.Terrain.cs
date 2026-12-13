@@ -6,6 +6,8 @@ namespace Tactable.Server.Table;
 
 internal static partial class TableGeometry
 {
+    public static bool IsDeployableTerrain(char terrain) => terrain is '.' or '~';
+
     public static string[] Terrain(BoardState board, PackageDef package, FigureView? actor,
         bool moving = false, string? ignoredTokenId = null, string? ignoredTargetTokenId = null)
     {
