@@ -593,7 +593,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             var pool = key == "attack.blankDice.attack" ? "attack" : "defense";
             return JsonSerializer.SerializeToElement(BoardActions.CountBlankAttackDice(rules, state.Window.AttackId, pool));
         }
-        var tracker = Board.Trackers.Find(item => item.Id == key && (item.Owner is null || item.Owner == Seat));
+        var tracker = Board.Trackers.Find(item => item.Id == key
+            && (item.Owner is null || item.Owner == Seat || ModePreset.IsScoreTracker(key)));
         return tracker is null ? default : JsonSerializer.SerializeToElement(EffectRuntime.TrackerValue(Board, tracker.Id));
     }
 
@@ -610,6 +611,19 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             "iteration.target" => DefaultTarget,
             _ => key
         });
+    }
+
+    private string? ResolveChoiceSeat()
+    {
+        var selector = ArgText("chooseSeat");
+        var seat = selector switch
+        {
+            null => Seat,
+            "p1" or "p2" => selector,
+            "opponent" => EffectRuntime.Opponent(Seat),
+            _ => EffectRuntime.Text(Value(selector))
+        };
+        return seat is "p1" or "p2" && (seat == Seat || StoryVisibility.Allows(Audience, seat)) ? seat : null;
     }
 
     private string? Pick(string key, ChoiceOptionView[] options, string prompt, PlacementChoiceView? placement = null, bool always = false,

@@ -17,7 +17,9 @@ internal static class ModePreset
         ? [new(Threat, "威胁值", "p1", 0), new(ThreatLevel, "威胁等级", "p1", 1)]
         : [new(RedScore, "胜利点", "p1", 0), new(BlueScore, "胜利点", "p2", 0)];
 
-    public static bool IsPresetTracker(string id) => id is RedScore or BlueScore or Threat or ThreatLevel;
+    public static bool IsPresetTracker(string id) => IsScoreTracker(id) || id is Threat or ThreatLevel;
+
+    internal static bool IsScoreTracker(string id) => id is RedScore or BlueScore;
 
     public static TrackerView WithTrackerValue(TrackerView tracker, long value) =>
         tracker with { Value = tracker.Id == Threat ? (int)Math.Clamp(value, 0, 20) : checked((int)value) };

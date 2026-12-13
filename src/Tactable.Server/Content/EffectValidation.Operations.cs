@@ -23,6 +23,18 @@ internal sealed partial class EffectValidation
                 throw new InvalidDataException($"{position}缺少 type");
 
             var args = new Arguments(operation.Arguments ?? [], $"{position}「{operation.Type}」");
+            if (args.Has("chooseSeat"))
+            {
+                Require(operation.Type switch
+                {
+                    "choose" => args["source"].ValueKind == JsonValueKind.Array,
+                    "rerollDie" => args.Has("choose") && OnlyAt(scope.Timing, RuleTiming.AttackRoll)
+                        && String(args["pool"]) is "attack" or "defense" or "attackOrDefense",
+                    _ => false
+                }, $"{args.Label}的 chooseSeat 需要显式选项或攻击掷骰时点的重掷待选");
+                args.Check("chooseSeat", value => String(value)
+                    is "p1" or "p2" or "opponent" or "attack.attacker.owner" or "attack.target.owner");
+            }
             switch (operation.Type)
             {
                 case "finishAgenda":

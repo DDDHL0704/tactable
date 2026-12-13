@@ -149,6 +149,8 @@ internal sealed partial class EffectExecution
 
     private void Choose()
     {
+        if (ResolveChoiceSeat() is not { } choosingSeat)
+            return;
         var value = Arg("source");
         var excluded = ArgText("excludeChoiceId") is { } excludeChoiceId
             ? EffectRuntime.Text(Value("choice." + excludeChoiceId)) : null;
@@ -164,13 +166,15 @@ internal sealed partial class EffectExecution
         var prompt = ArgText("prompt")!;
         if (DefaultTarget is { } targetId
             && Stories.StoryVisibility.CanSeeFigure(Board, targetId, Seat)
+            && Stories.StoryVisibility.CanSeeFigure(Board, targetId, choosingSeat)
             && Board.Figures.Find(figure => figure.Id == targetId) is { X: { } x, Y: { } y } figure)
             prompt = $"{GroupDisplay.Figure(Board, figure)}（{CellLabel.For(x, y)}） · {prompt}";
         var key = "choice." + ArgText("choiceId");
         var previous = PreviousChoice(key);
         var choice = previous is not null && options.Any(option => option.Id == previous)
             ? previous
-            : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean());
+            : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean(),
+                choosingSeat: choosingSeat);
         if (rules.IsPaused)
             return;
         if (choice is not null)
@@ -400,6 +404,12 @@ internal sealed partial class EffectExecution
             if (arguments.ContainsKey(key))
                 arguments[key] = JsonSerializer.SerializeToElement(Number(key, key == "delta" ? int.MinValue
                     : key == "count" || operation.Type is "modifySurgeUses" or "reducePierce" ? 1 : 0));
+        if (arguments.ContainsKey("chooseSeat"))
+        {
+            if (ResolveChoiceSeat() is not { } choosingSeat)
+                return;
+            arguments["chooseSeat"] = JsonSerializer.SerializeToElement(choosingSeat);
+        }
         RecordOutput(operation.Type, arguments);
         // 这一步可有多个响应。先结算当前修正，之后的条件读取更新后的结果。
         if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges)
