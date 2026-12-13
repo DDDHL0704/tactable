@@ -22,6 +22,7 @@ internal sealed partial class EffectExecution
             "any" => expression.Any!.Any(Matches),
             "not" => !Matches(expression.Not),
             "hasTargets" => Candidates(expression.Target!, limit: false).Length >= (expression.Target!.MinCount ?? 1),
+            "canAttack" => CanAttack(expression),
             "markerCount" => MarkerCountMatches(expression),
             "compare" => Compare(Value(expression.Ref), expression.Operator!, ComparisonValue(expression.Value!.Value)),
             "counter" or "storyVariable" => Compare(Value(expression.Ref), expression.Operator!, expression.Value!.Value),
@@ -37,6 +38,24 @@ internal sealed partial class EffectExecution
             "firstActivation" => IsFirstActivation(expression.Scope!),
             _ => false
         };
+    }
+
+    private bool CanAttack(ConditionExpr expression)
+    {
+        // 攻击候选本身会发现被动规则和视线能力，避免候选检查再次发起攻击预检。
+        if (state.Trigger.Timing is RuleTiming.AttackTargetCheck or RuleTiming.AttackTargeting
+            || Board.Figures.Find(figure => figure.Id == Reference(expression.Ref)) is not { IsIncapacitated: false } attacker
+            || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
+            return false;
+
+        AttackTarget? target = null;
+        if (expression.TargetRef is { } targetRef)
+        {
+            if (Reference(targetRef) is not { } targetId)
+                return false;
+            target = new("figure", targetId);
+        }
+        return new BoardActions(rules.Room, Board, attacker.Owner, default).AttackOptions(attacker, target).Targets.Length > 0;
     }
 
     private bool HasActionHistory(ConditionExpr expression)
