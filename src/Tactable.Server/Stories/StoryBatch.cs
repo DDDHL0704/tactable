@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Tactable.Server.Storage;
 using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
@@ -17,7 +19,20 @@ internal static class StoryBatch
         {
             // 同一个处理器按房间剧本的数组顺序检查，避免为每份内容包修改全局注册表。
             hooks.Register(timing, RuleHookScope.Mission, int.MinValue, $"story:{timing}",
-                (context, trigger) => context.Story?.RunStoryTiming(trigger.Timing));
+                (context, trigger) =>
+                {
+                    if (context.Story is not { } story)
+                        return;
+
+                    if (trigger.Timing == RuleTiming.AfterAction)
+                    {
+                        var moveGrant = trigger.Data is { } data && data.TryGetProperty("moveGrant", out var grant)
+                            ? grant.Deserialize<MoveActionGrant>(Database.Json) : null;
+                        story.RunAfterAction(moveGrant);
+                    }
+                    else
+                        story.RunStoryTiming(trigger.Timing);
+                });
         }
 
         hooks.RegisterChoice(StoryEngine.ChoiceKind, (context, option, data) =>
