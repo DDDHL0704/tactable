@@ -376,6 +376,14 @@ internal sealed partial class EffectValidation
                         or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackDamage),
                         $"{args.Label}需在攻击结算前执行");
                     break;
+                case "replaceAttackTarget":
+                    if (args["target"].ValueKind == JsonValueKind.String)
+                        args.String("target");
+                    else
+                        args.Target("target", scope.Target);
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackReplaceTarget),
+                        $"{args.Label}只能在 attack.replaceTarget 时点执行");
+                    break;
                 case "markOnce":
                     args.String("key");
                     args.Check("scope", value => String(value) is "round" or "activation" or "attack" or "task");

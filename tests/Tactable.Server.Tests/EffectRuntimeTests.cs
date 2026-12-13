@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
@@ -3180,6 +3181,109 @@ public sealed class EffectRuntimeTests
         }, token);
         Assert.Equal(0, second.Action.ActionsLeft);
         Assert.Equal(2, second.Rolls.Count(roll => roll.AttackerFigureId == attacker));
+    }
+
+    [Theory]
+    [InlineData(true, 1, "activate", false)]
+    [InlineData(true, 1, "activate", true)]
+    [InlineData(true, 1, "@skip", false)]
+    [InlineData(false, 1, null, false)]
+    [InlineData(true, 0, null, false)]
+    public async Task AttackReplacementChecksCandidatesAndUsesNewDefender(
+        bool inReach, int balance, string? response, bool chooseFirst)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string candidates = """
+            {"kind":"playerChoice","objectKind":"figure","seat":"p1","anchor":"attack.target",
+             "range":1,"attackReplacement":true}
+            """;
+        var replacement = new EffectDef("cover-protocol", 1, new("card", "p1-card-01"), "activated",
+            [RuleTiming.AttackReplaceTarget], JsonSerializer.Deserialize<EffectOp[]>(chooseFirst
+                ? $$"""
+                    [{"type":"choose","choiceId":"cover","source":{{candidates}},"required":true,"prompt":"选择掩护棋子"},
+                     {"type":"replaceAttackTarget","target":"choice.cover"}]
+                    """
+                : $$"""[{"type":"replaceAttackTarget","target":{{candidates}}}]""", Database.Json)!)
+        {
+            Cost = new("threat", 1),
+            Conditions = new("hasTargets") { Target = JsonSerializer.Deserialize<TargetSpec>(candidates, Database.Json) }
+        };
+        var defense = Effect("field-armor", "unit", "p1-unit-2", RuleTiming.AttackDeclare,
+            """{"type":"modifyRoll","roll":"current","field":"block","delta":1}""") with
+        {
+            Conditions = new("compare")
+            {
+                Ref = "source.figure",
+                Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "attack.target" })
+            }
+        };
+        var room = await Create(http, token, [replacement, defense], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                "p2-unit-1" => unit with { Attack = new("melee", ["strike"]), Surges = [] },
+                "p1-unit-2" => unit with { Figures = 1, Size = new(1, 2) },
+                _ => unit
+            }).ToArray(),
+            Dice = package.Dice.Select(die => die with
+            {
+                Faces = Enumerable.Repeat(new DieFace(die.Id == "strike" ? 2 : 0, 0, 0, 0, 0, 0, null),
+                    die.Faces.Length).ToArray()
+            }).ToArray()
+        }, mode: "campaign");
+        await using var commander = new TableSession(app);
+        await using var scout = new TableSession(app);
+        await commander.Join(room, "守卫", "p1", token);
+        await scout.Join(room, "巡线员", "p2", token);
+        var attacker = await Place(scout, "p2", 1, 1, token);
+        var original = (await Place(commander, "p1", 2, 2, token)).FigureIds[0];
+        var creation = await commander.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var guard = creation.Groups[^1].FigureIds[0];
+        await commander.Apply(new { type = "figure.move", figureId = guard, x = inReach ? 2 : 3, y = inReach ? 0 : 1 }, token);
+        await commander.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = balance }, token);
+        await scout.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var view = await scout.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0], target = new { kind = "figure", id = original }
+        }, token);
+        if (response is not null)
+        {
+            Assert.Empty(view.Rolls);
+            Assert.Equal("p1", view.Action.WaitingFor);
+            view = await commander.View(item => item.Seq == view.Seq, token);
+            view = await commander.Apply(Choose(view, response), token);
+        }
+
+        var replaced = response == "activate";
+        if (replaced)
+        {
+            Assert.Equal(guard, Assert.Single(view.Action.Choice!.Options!).Id);
+            view = await commander.Apply(Choose(view, guard), token);
+            var cells = view.Action.Choice!.Options!;
+            Assert.Equal(2, cells.Length);
+            var cell = Assert.Single(cells, option => option.Cell == new Cell(2, 0));
+            view = await commander.Apply(Choose(view, cell.Id), token);
+        }
+
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(replaced ? guard : original, roll.TargetFigureId);
+        Assert.Equal(replaced ? new Cell(2, 0) : new Cell(2, 2), roll.TargetCell);
+        Assert.Equal(replaced ? 1 : 0, roll.Modifiers.Block);
+        Assert.Equal(balance - (replaced ? 1 : 0), view.Trackers.Single(item => item.Id == "threat").Value);
+        if (replaced)
+        {
+            var undone = await scout.Apply(new { type = "undo" }, token);
+            Assert.Empty(undone.Rolls);
+            Assert.Null(undone.Action.Choice);
+            Assert.Equal(balance, undone.Trackers.Single(item => item.Id == "threat").Value);
+        }
     }
 
     private static object Choose(TableView view, string optionId) => new

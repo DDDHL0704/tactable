@@ -21,6 +21,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackSight Sight { get; init; }
     public AttackActionCharge? ActionCharge { get; init; }
     public AttackPosition? Position { get; init; }
+    public bool TargetReplaced { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
     public AttackWeapon? Weapon { get; init; }
     public AttackWeaponChoice[]? WeaponChoices { get; init; }
@@ -79,6 +80,8 @@ internal sealed partial class BoardActions
         // 流水线在同一时点的房间和座位效果运行后继续。待选会自动暂停剩余队列。
         hooks.Register(RuleTiming.AttackTargeting, RuleHookScope.AfterSides, 0, "attack.pipeline.targetConfirmed",
             (rules, trigger) => ResumeAttack(rules, trigger)?.FinishAttackTargeting(rules));
+        hooks.Register(RuleTiming.AttackReplaceTarget, RuleHookScope.AfterSides, 0, "attack.pipeline.beforeDeclare",
+            (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackWindow(rules, RuleTiming.AttackBeforeDeclare));
         hooks.Register(RuleTiming.AttackBeforeDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.declare",
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueAttackDeclaration(rules));
         hooks.Register(RuleTiming.AttackDeclare, RuleHookScope.AfterSides, 0, "attack.pipeline.prepare",
@@ -286,7 +289,9 @@ internal sealed partial class BoardActions
 
     private void BeginAttackDeclaration(RuleBatchContext rules)
     {
-        EnqueueAttackWindow(rules, RuleTiming.AttackBeforeDeclare);
+        var canReplace = CurrentAttack.Position?.Target.Kind == "figure"
+            && room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.AttackReplaceTarget)) == true;
+        EnqueueAttackWindow(rules, canReplace ? RuleTiming.AttackReplaceTarget : RuleTiming.AttackBeforeDeclare);
     }
 
     private void EnqueueAttackDeclaration(RuleBatchContext rules) =>
