@@ -141,16 +141,19 @@ public sealed class SpatialEffectTests
 
         Assert.True(board.Map.Edges[0].Open);
         Assert.Single(board.Rolls);
-        var choiceId = Assert.IsType<PendingChoice>(batch.Choice).Id;
+        var first = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("演习步兵（第 2 行第 1 列） · 确认未通过", first.Prompt);
         board = RoundTrip(board);
         batch = RoundTrip(batch);
         room = room with { Board = board };
         rules = Batch(room, batch);
-        Assert.Equal(choiceId, batch.Choice?.Id);
+        Assert.Equal(first.Id, batch.Choice?.Id);
+        Assert.Equal(first.Prompt, batch.Choice?.Prompt);
 
         rules.Resolve("confirm");
         rules.Drain();
-        Assert.NotNull(batch.Choice);
+        var second = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("演习步兵（第 2 行第 4 列） · 确认未通过", second.Prompt);
         Assert.Equal([0, 1, 0, 0], board.Figures.Select(figure => figure.Damage));
         Assert.Equal(2, board.Rolls.Count);
 
