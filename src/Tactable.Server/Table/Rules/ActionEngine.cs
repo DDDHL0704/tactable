@@ -7,6 +7,7 @@ using Tactable.Server.Stories;
 namespace Tactable.Server.Table.Rules;
 
 internal sealed record AttackActionCharge(ActivationView Activation, string? TargetId, bool Inserted);
+internal sealed record MoveActionGrant(string? ActivationId, string FigureId, string Seat, int PreviousPoints, int Points);
 
 internal static class ActionEngine
 {
@@ -150,9 +151,16 @@ internal static class ActionEngine
             return;
 
         var triggerKey = $"action:{before.Id}:{RoomState.NewId()}";
+        MoveActionGrant? moveGrant = null;
+        if (operation == "action.move" && before.FigureId is { } mover)
+        {
+            var previousPoints = rules.Room.Board.ActionState.MovementPoints;
+            moveGrant = new(before.Id, mover, before.Seat, previousPoints,
+                board.ActionState.MovementPoints - previousPoints);
+        }
         var data = JsonSerializer.SerializeToElement(new
         {
-            before.Seat, before.GroupId, before.FigureId, kind, operation
+            before.Seat, before.GroupId, before.FigureId, kind, operation, moveGrant
         }, Storage.Database.Json);
         if (operation is "attack.declare" or "interact" or "token.claimSupply")
             rules.DeferAfterAction(triggerKey, data);

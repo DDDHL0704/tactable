@@ -273,7 +273,7 @@ internal static class StoryValidation
         {
             "all" or "any" => condition.Conditions!.All(IsBoardCondition),
             "not" => IsBoardCondition(condition.Condition!),
-            "round" or "timing" or "manual" => false,
+            "round" or "timing" or "moveAction" or "manual" => false,
             "figure" => condition.ByActor != true && condition.State is not ("entered" or "interacted"),
             "door" => condition.State is not ("opened" or "interacted"),
             "token" => condition.State is "present" or "faceUp" or "controlled" or "inside"
@@ -452,6 +452,7 @@ internal static class StoryValidation
                     ? condition.EventId is null && (condition.Rounds is null || condition.Rounds.All(round => round > 0))
                     : condition.RoundOffset >= 0 && condition.Rounds is null && Has(events, condition.EventId)),
             "timing" => StoryBatch.IsStoryTiming(condition.Timing),
+            "moveAction" => condition.Seat is null || IsSeat(condition.Seat),
             "door" => (condition.DoorId is null || stages.Values.Any(stage => HasDoor(stage, condition.DoorId)))
                 && condition.State is "opened" or "interacted" or "open" or "closed" or "removed"
                 && condition.Count is null or > 0 && (condition.State != "interacted" || condition.Count is null),
@@ -640,6 +641,8 @@ internal static class StoryValidation
             "figure.grantMovement" => ValidSelector(action.Selector) && action.Selector!.Match is null
                 && Has(regions, action.RegionId) && action.MovementPoints.ValueKind != JsonValueKind.Undefined
                 && ValidMovementPoints(action.MovementPoints),
+            "moveAction.reducePoints" => action.Value.ValueKind == JsonValueKind.Number
+                && action.Value.TryGetInt32(out var reduction) && reduction > 0,
             "figure.adjust" => action.ByActor ? ValidActorAdjustment(action) : action.ChooseSeat is not null
                 ? IsSeat(action.ChooseSeat) && action.Selector is { Match: null or "all" }
                     && ValidSelector(action.Selector) && action.GroupRef is null && action.Index is null

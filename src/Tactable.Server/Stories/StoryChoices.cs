@@ -2,6 +2,7 @@ using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
@@ -14,11 +15,11 @@ internal sealed partial class StoryEngine
         Dictionary<string, int> FirstOpenCounts, Dictionary<string, string?> Flipped,
         IReadOnlyList<FigureView>? PreviousFigures, string? Interacted, string? InteractionSeat,
         string? InteractingFigureId, string? PickedUp, TokenCheckSignal? TokenCheck,
-        string? ParentId = null, bool Extra = false, string? InteractedDoorId = null);
+        string? ParentId = null, bool Extra = false, string? InteractedDoorId = null, MoveActionGrant? MoveGrant = null);
 
     private ChoiceContinuation SaveChoiceSignals(string? timing, string? parentId = null, bool extra = false) =>
         new(timing, opened, firstOpenCounts, flipped, previousFigures, interacted, interactionSeat,
-            interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId);
+            interactingFigureId, pickedUp, tokenCheck, parentId, extra, interactedDoorId, moveGrant);
 
     private bool IsChoiceOption(string id) => script.Events.Any(item => item.Choice?.Options.Contains(id) == true);
 
@@ -101,5 +102,6 @@ internal sealed partial class StoryEngine
         pickedUp = continuation.PickedUp;
         tokenCheck = continuation.TokenCheck;
         interactedDoorId = continuation.InteractedDoorId;
+        moveGrant = continuation.MoveGrant;
     }
 }

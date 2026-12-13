@@ -18,9 +18,11 @@ internal sealed partial class StoryEngine
         "round" => includeSignals && timing == RoundTiming(condition.Timing)
             && MatchRound(condition),
         "timing" => includeSignals && timing == condition.Timing,
+        "moveAction" => includeSignals && timing == RuleTiming.AfterAction && moveGrant is { } grant
+            && (condition.Seat is null || grant.Seat == condition.Seat),
         "door" => MatchDoor(condition, includeSignals),
         "token" => MatchToken(condition, includeSignals),
-        "figure" => MatchFigures(condition, includeSignals),
+        "figure" => MatchFigures(condition, timing, includeSignals),
         "tracker" => board.Trackers.Any(item => item.Id == condition.Id)
             && Compare(EffectRuntime.TrackerValue(board, condition.Id!), condition.Op, condition.Number),
         "objectDamage" => MatchObjectDamage(condition),
@@ -190,7 +192,7 @@ internal sealed partial class StoryEngine
             && !nearby.Any(figure => figure.Owner != seat);
     }
 
-    private bool MatchFigures(StoryCondition condition, bool includeSignals)
+    private bool MatchFigures(StoryCondition condition, string? timing, bool includeSignals)
     {
         var selector = condition.Selector!;
         if (!includeSignals && (condition.ByActor == true || condition.State is "entered" or "interacted"))
@@ -199,8 +201,9 @@ internal sealed partial class StoryEngine
             return false;
         if (condition.ByActor == true)
         {
-            // 失败的检定没有成功互动信号，检定信号仍保留发起棋子。
-            var actorId = tokenCheck?.FigureId ?? interactingFigureId;
+            // 移动行动和失败的检定各自保留发起棋子，供待选续跑使用。
+            var actorId = (timing == RuleTiming.AfterAction ? moveGrant?.FigureId : null)
+                ?? tokenCheck?.FigureId ?? interactingFigureId;
             return actorId is not null
                 && board.Figures.Find(figure => figure.Id == actorId) is { } actor
                 && SelectsFigure(selector, actor) && match(actor);

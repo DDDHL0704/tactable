@@ -1046,6 +1046,7 @@ type StoryResultDef = {
 | `all`、`any`、`not` | `conditions` 或 `condition`。组合触发和当前状态。 |
 | `round` | `timing: "start" \| "end" \| "statusStart"`。可用 `rounds: number[]` 指定轮号，或用 `eventId, roundOffset` 指定距事件上次触发的轮数。两种都省略表示每轮。 |
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed" \| "rest.after"`。只匹配对应的批次时点。 |
+| `moveAction` | 在 `action.move` 发放移动点后的 `action.after` 匹配。可填 `seat` 限定发起座位。花点走格、疲劳换点和插入移动均略过此条件。 |
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
@@ -1059,7 +1060,7 @@ type StoryResultDef = {
 
 `inside` 检查棋子当前占格。`entered` 检查从外到内的变化，普通移动逐步检查，手动摆放或修正只检查起点和终点。使用 `refs` 时，目标是这些引用对应的未被携带标记的格子。各棋子可以抵达不同格子。`within` 默认 0，大于 0 时按数格规则扩展目标。区域不在当前地图或标记都已离场时，空间条件不成立。
 
-`figure` 的 `inside` 可加 `byActor: true`，只检查本批次的互动发起棋子是否符合 `selector` 并占据目标范围。标记物互动检定失败时也能取到发起棋子，剧情待选续跑时沿用该棋子。此用法不能组合人数比较或 `match: "all"`，也不能用作互动入口的 `when`。
+`figure` 的 `inside` 可加 `byActor: true`，只检查本批次的发起棋子是否符合 `selector` 并占据目标范围。适用于移动行动及互动，也包括标记物互动检定失败。剧情待选续跑时沿用同一发起棋子。此用法不能组合人数比较或 `match: "all"`，也不能用作互动入口的 `when`。
 
 `lineOfSight` 用 `refs` 指定观察标记。按当前地图的视线规则检查这些未被携带的在场标记所在格到棋子占格的视线。任一标记能看到在场棋子即匹配，多枚标记看到同一棋子也只计一次。没有可用标记时匹配零枚。
 
@@ -1120,6 +1121,7 @@ type StoryResultDef = {
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
 | `figure.adjust` | `groupRef, index?, damage?, strain?, movementPoints?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。`movementPoints` 可填非负整数或 `{trackerId, multiplier}`，给目标棋子增加可保存的移动点。正在激活的棋子立即增加当前移动点，其他在场棋子在下次激活时获得。也可填写 `chooseSeat`、`selector`，由指定座位从符合条件且可见的在场棋子中选择一枚并应用调整。没有候选时跳过，只有一枚时自动选中，多枚时使用可恢复和撤销的剧情待选。选择模式不能同时填写 `groupRef` 或 `index`。 |
 | `figure.grantMovement` | `selector, regionId, movementPoints`。给区域内符合筛选条件的每枚在场棋子指定数额的移动点。当前激活的棋子直接加点。其他棋子按顺序通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
+| `moveAction.reducePoints` | `value` 为正整数。在移动行动的剧情中减少本次发放的移动点。最多减去本次剩余新增点数，保留行动前的余额。选择、移动行动费用及后续剧情属于同一可撤销批次。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。可填 `selector.match: "entered"` 和 `regionId` 或 `refs`，并可填 `within`。位置字段沿用 `figure` 入格条件。 |
 | `figure.evacuate` | `selector, regionId?, refs?, within?, movementCost?`。让当前占格符合出口条件的在场棋子撤离。`movementCost` 省略时不扣移动点，配置时从每枚实际撤离的棋子扣除对应移动点。当前激活的棋子用当前余额，其他棋子用各自已存的移动点。任一枚余额不足时整批失败。用 `state: "evacuated"` 判定，撤离棋子不能再进场。携带的标记随棋子离场，以 `claimed` 记账。离场状态与批次一起保存和撤销。`TableView.figures[]` 对已撤离棋子发 `evacuated: true`，坐标为空。`evacuatedRound` 是撤离发生的轮次。旧存档仍显示已撤离，轮次字段省略。 |
 | `figure.replace` | 用 `groupRef, sourceGroupRef?` 将在场的单棋子剧情组替换成目标单棋子组。省略来源时取本次互动的发起者。可改用 `sourceTokenRef` 从场上剧情标记替换成目标棋子，并用 `owner?` 指定目标控制方。或用 `sourceGroupRef?, ref, defId` 将来源剧情棋子替换成剧情标记，可选 `audience?`、`faceUp?`。待部署目标使用来源落点，标记和棋子之间替换时保留位置。来源离场，携带的标记随单位替换交给目标。当前激活可移交给同方目标，保留剩余行动和激活编号。 |

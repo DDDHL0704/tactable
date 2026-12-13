@@ -28,6 +28,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private string? interactedDoorId;
     private sealed record TokenCheckSignal(string TokenId, string FigureId, string Seat, bool Passed);
     private TokenCheckSignal? tokenCheck;
+    private MoveActionGrant? moveGrant;
     private string? InteractingGroupId => board.Figures.Find(figure => figure.Id == interactingFigureId)?.GroupId;
 
     public IReadOnlyList<StoryLog> Logs => logs;
@@ -38,6 +39,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     public void BindBatch(RuleBatchContext context) => batch = context;
 
     public bool AllowsHook(string timing) => !IsEnded || timing is RuleTiming.MissionEnd or RuleTiming.CampaignSettle;
+
+    public void RunAfterAction(MoveActionGrant? grant)
+    {
+        moveGrant = grant;
+        RunStoryTiming(RuleTiming.AfterAction);
+        moveGrant = null;
+    }
 
     public void RunStoryTiming(string timing)
     {
@@ -322,6 +330,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         pickedUp = null;
         interactedDoorId = null;
         tokenCheck = null;
+        moveGrant = null;
     }
 
     public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
