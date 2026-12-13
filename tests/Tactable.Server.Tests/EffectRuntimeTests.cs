@@ -3917,6 +3917,115 @@ public sealed class EffectRuntimeTests
     };
 
     [Theory]
+    [InlineData(4, false, false)]
+    [InlineData(4, false, true)]
+    [InlineData(2, false, false)]
+    [InlineData(2, true, false)]
+    public async Task DamageResponsesFinishBeforePushingTheSelectedSmallFigure(int health, bool recover, bool large)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var hit = Effect("training-charge", "unit", Unit, RuleTiming.ActivationStart,
+            """
+            {"type":"chooseTargets","target":{"kind":"enemy","anchor":"source.figure","range":2},
+             "maxCount":1,"storeAs":"selected","prompt":"选择撞击目标"}
+            """,
+            """
+            {"type":"damage","target":{"kind":"context","selector":"selected"},"amount":2,"resolveDamageHooks":true}
+            """,
+            """
+            {"type":"move","target":{"kind":"context","selector":"selected","objectKind":"figure","baseSize":{"w":1,"h":1}},
+             "mode":"push","points":1,"requireCandidate":true,
+             "destination":{"kind":"playerChoice","objectKind":"space"}}
+            """,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""");
+        var before = Effect("brace", "unit", Enemy, RuleTiming.FigureBeforeDefeat,
+            """
+            {"type":"choose","choiceId":"brace","source":[{"id":"recover","label":"恢复"}],
+             "required":false,"prompt":"是否恢复伤害"}
+            """,
+            """
+            {"type":"if","condition":{"type":"compare","ref":"choice.brace","operator":"eq","value":"recover"},
+             "then":[{"type":"replaceDefeat","operations":[{"type":"recover","resource":"damage","amount":1}]}]}
+            """) with
+        {
+            Mode = "replacement",
+            Conditions = new("compare") { Ref = "source.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "defeat.figure" }) }
+        };
+        var after = Effect("report-loss", "unit", Enemy, RuleTiming.FigureDefeated,
+            """
+            {"type":"choose","choiceId":"report","source":[{"id":"report","label":"报告"}],
+             "required":true,"prompt":"报告棋子离场"}
+            """) with
+        {
+            Conditions = new("compare") { Ref = "source.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "defeat.figure" }) }
+        };
+        var room = await Create(http, token, [hit, before, after], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Enemy
+                ? unit with { Figures = 1, Health = health, Size = large ? new(2, 1) : unit.Size }
+                : unit with { Figures = 1 }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var mover = await Place(red, "p1", 1, 1, token);
+        var selected = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var other = (await Place(red, "p2", 1, 2, token)).FigureIds[0];
+        var view = await red.Apply(new { type = "activation.start", groupId = mover.Id }, token);
+        Assert.Contains(view.Action.Choice!.Options!, option => option.Id == other);
+        view = await red.Apply(Choose(view, selected), token);
+        if (health == 2)
+        {
+            Assert.Equal("p2", view.Action.WaitingFor);
+            var pending = await blue.View(table => table.You == "p2"
+                && table.Action.Choice?.Prompt?.EndsWith("是否恢复伤害", StringComparison.Ordinal) == true, token);
+            Assert.Equal(0, VictoryPoints(pending));
+            Assert.False(pending.Figures.Single(figure => figure.Id == selected).Defeated);
+            view = await blue.Apply(Choose(pending, recover ? "recover" : "@skip"), token);
+            if (!recover)
+            {
+                Assert.True(view.Action.Choice?.Prompt?.EndsWith("报告棋子离场", StringComparison.Ordinal) == true);
+                Assert.Equal(0, VictoryPoints(view));
+                Assert.True(view.Figures.Single(figure => figure.Id == selected).Defeated);
+                view = await blue.Apply(Choose(view, "report"), token);
+            }
+        }
+
+        var pushed = !large && (health > 2 || recover);
+        if (pushed)
+        {
+            var pending = view.Action.Choice?.Options?.Any(option => option.Id == "cell:3:1") == true
+                ? view
+                : await red.View(table => table.Seq == view.Seq && table.You == "p1"
+                    && table.Action.Choice?.Options?.Any(option => option.Id == "cell:3:1") == true, token);
+            Assert.Contains(pending.Action.Choice!.Options!, option => option.Id == "cell:3:1");
+            Assert.Equal(0, VictoryPoints(pending));
+            view = await red.Apply(Choose(pending, "cell:3:1"), token);
+            var moved = view.Figures.Single(figure => figure.Id == selected);
+            Assert.Equal((3, 1), (moved.X, moved.Y));
+            Assert.Equal(recover ? 1 : 2, moved.Damage);
+        }
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(1, VictoryPoints(view));
+        var bystander = view.Figures.Single(figure => figure.Id == other);
+        Assert.Equal((1, 2, 0), (bystander.X, bystander.Y, bystander.Damage));
+        var undone = await red.Apply(new { type = "undo" }, token);
+        var restored = undone.Figures.Single(figure => figure.Id == selected);
+        Assert.False(restored.Defeated);
+        Assert.Equal((2, 1, 0), (restored.X, restored.Y, restored.Damage));
+        Assert.Equal(0, VictoryPoints(undone));
+
+        static int VictoryPoints(TableView table) => table.Trackers.Single(tracker => tracker.Id == "vp-p1").Value;
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task DefeatResponseMovesBeforeContinuingTheOriginalAttack(bool stopOnEntry)

@@ -168,16 +168,10 @@ internal sealed partial class EffectExecution
             return;
 
         var resolveHooks = Arg("resolveMovementHooks").ValueKind == JsonValueKind.True;
-        var previousHooks = rules.QueuedHookCount;
+        var start = resolveHooks ? rules.AppendedHookIndex : 0;
         MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces);
-        if (resolveHooks && rules.QueuedHookCount > previousHooks && state.Steps.Count > 1)
-        {
-            RecordUse();
-            CompleteStep();
-            waitingForMovementHooks = true;
-            rules.ContinueAfterAppendedHooks(previousHooks, EffectRuntime.MovementContinuationId,
-                JsonSerializer.SerializeToElement(state, Database.Json));
-        }
+        if (resolveHooks && state.Steps.Count > 1)
+            WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
     }
 
     private void MoveAlongPath(FigureView figure, Cell[] path, bool push, bool trackRegions)

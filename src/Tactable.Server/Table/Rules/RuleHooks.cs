@@ -22,7 +22,8 @@ internal sealed class RuleHooks
     {
         RegisterChoice(EffectRuntime.ChoiceHandlerId, EffectRuntime.Resume);
         RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
-        RegisterContinuation(EffectRuntime.MovementContinuationId, EffectRuntime.ResumeAfterMovement);
+        RegisterContinuation(EffectRuntime.MovementContinuationId, EffectRuntime.ResumeAfterHooks);
+        RegisterContinuation(EffectRuntime.DamageContinuationId, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(EffectExecution.TestRollContinuationId, EffectExecution.ContinueTestRoll);
         RegisterContinuation(EffectExecution.TestBeforeRollContinuationId, EffectExecution.ContinueTestBeforeRoll);
         RegisterContinuation(EffectExecution.TestResolveContinuationId, EffectExecution.FinishTest);
