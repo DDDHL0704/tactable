@@ -40,12 +40,26 @@ internal sealed class RuleBatchContext
     internal Dictionary<string, InstanceMarkerView[]> DefeatedMarkers => batch.DefeatedMarkers;
     internal bool HasInterruptedAttack => batch.SuspendedAttacks is { Length: > 0 };
 
+    // 插入攻击有独立的掷骰编号。限次按仍在等待的最外层攻击计算。
+    private string AttackChainRoot(string attackId) =>
+        batch.SuspendedAttacks?.Select(frame => frame.RootAttackId ?? frame.OuterAttack?.Id)
+            .FirstOrDefault(id => id is not null) ?? attackId;
+
+    internal bool UsedInAttackChain(string attackId, string effectId) =>
+        batch.AttackChainUses?.Contains(new(AttackChainRoot(attackId), effectId)) == true;
+
+    internal void RecordAttackChainUse(string attackId, string effectId) =>
+        (batch.AttackChainUses ??= []).Add(new(AttackChainRoot(attackId), effectId));
+
     internal void InterruptWithAttack(string attackerSeat, EffectContinuation effect, string? storeAs)
     {
+        // 攻击后窗口已经清空 Board.Attack，仍要保存所属攻击连锁。
+        var sourceAttackId = effect.Window.AttackId ?? Board.Attack?.Id;
         // 内层攻击及其后置窗口先跑完。外层队列和效果进度随待选一起存档。
         batch.SuspendedAttacks = [.. batch.SuspendedAttacks ?? [],
             new(Board.Attack, Seat, batch.Queue.ToArray(), [.. batch.PendingDefeats],
-                new(JsonSerializer.SerializeToElement(effect, Storage.Database.Json), storeAs))];
+                new(JsonSerializer.SerializeToElement(effect, Storage.Database.Json), storeAs),
+                sourceAttackId is null ? null : AttackChainRoot(sourceAttackId))];
         batch.Queue = [];
         Seat = attackerSeat;
     }
@@ -165,6 +179,17 @@ internal sealed class RuleBatchContext
 
     internal void EnqueueContinuationNext(string handler, JsonElement? data) =>
         batch.Queue.Insert(0, new(handler, new(handler, handler, data, Seat), Continuation: true));
+
+    internal int QueuedHookCount => batch.Queue.Count;
+
+    internal void ContinueAfterAppendedHooks(int previousCount, string handler, JsonElement data)
+    {
+        // 移动响应属于当前效果，先于原时点剩下的效果及攻击收尾。
+        var appended = batch.Queue.GetRange(previousCount, batch.Queue.Count - previousCount);
+        batch.Queue.RemoveRange(previousCount, appended.Count);
+        batch.Queue.InsertRange(0, appended);
+        batch.Queue.Insert(appended.Count, new(handler, new(handler, handler, data, Seat), Continuation: true));
+    }
 
     internal void EnqueueContinuation(string handler, JsonElement data) =>
         batch.Queue.Add(new(handler, new(handler, handler, data, Seat), Continuation: true));
