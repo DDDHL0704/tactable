@@ -447,7 +447,7 @@ internal sealed partial class BoardActions
         var (attackDice, defenseDice, fixedBlock, offense) = AttackDicePools(rules, attacker, attack, defender, target);
         // 待选可能跨请求。保留骰池效果，恢复时按相同顺序重建候选。
         var dicePoolOutputs = rules.EffectOutputs.Where(output => MatchesAttackOutput(output, DicePoolOutputs)).ToArray();
-        ApplyAttackDicePool(attackDice, defenseDice, dicePoolOutputs);
+        ApplyAttackDicePool(attackDice, defenseDice, attacker, room, dicePoolOutputs);
         if (state.RemoveAttackDie && attackDice.Count > 0)
         {
             if (state.RemovedAttackDieIndex is not { } index)
