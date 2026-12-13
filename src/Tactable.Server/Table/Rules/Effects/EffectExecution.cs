@@ -143,7 +143,11 @@ internal static partial class EffectRuntime
             values.TryAdd("defeat.audience", JsonSerializer.SerializeToElement(audience, Database.Json));
             values.TryAdd("defeat.figure.owner", JsonSerializer.SerializeToElement(defeat.Seat));
             if (defeat.SourceFigureId is { } sourceFigureId)
+            {
                 values.TryAdd("defeat.source", JsonSerializer.SerializeToElement(sourceFigureId));
+                if (rules.Board.Figures.Find(item => item.Id == sourceFigureId) is { } sourceFigure)
+                    values.TryAdd("defeat.source.owner", JsonSerializer.SerializeToElement(sourceFigure.Owner));
+            }
             values.TryAdd("defeat.lastInGroup", JsonSerializer.SerializeToElement(defeat.LastInGroup));
             values.TryAdd("defeat.hasAttack", JsonSerializer.SerializeToElement(defeat.Attack is not null));
             values.TryAdd("defeat.kind", JsonSerializer.SerializeToElement(defeat.Kind switch
