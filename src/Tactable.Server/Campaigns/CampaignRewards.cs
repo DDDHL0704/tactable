@@ -148,19 +148,22 @@ internal static class CampaignRewards
                     ? heroes.Select(hero => (string?)hero.Id).ToArray() : [reward.HeroId];
                 foreach (var heroId in heroIds)
                 {
+                    var heroRecipient = reward.HeroUnitDefId is { } unitDefId
+                        ? heroes.FirstOrDefault(hero => hero.UnitDefId == unitDefId)?.Id
+                        : heroId;
                     var pick = reward.ChooseHero == true ? true : (bool?)null;
                     if (reward.CardDefId is { } cardId)
                     {
                         var visibility = campaign.Story.Package.Cards.Single(card => card.Id == cardId)
                             .Preparation?.AgendaKind == "secret" ? "owner" : "all";
-                        cardGrants.Add(new(RoomState.NewId(), cardId, amount, reward.Seat, heroId, pick, visibility)
+                        cardGrants.Add(new(RoomState.NewId(), cardId, amount, reward.Seat, heroRecipient, pick, visibility)
                         {
                             MayDefer = mayDefer && reward.MayDefer == true
                         });
                     }
                     else if (reward.Resource is { } resource)
                     {
-                        resourceGrants.Add(new(RoomState.NewId(), resource, amount, reward.Seat, heroId, pick)
+                        resourceGrants.Add(new(RoomState.NewId(), resource, amount, reward.Seat, heroRecipient, pick)
                         {
                             MayDefer = mayDefer && reward.MayDefer == true
                         });
