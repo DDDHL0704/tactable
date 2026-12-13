@@ -2343,23 +2343,28 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SurgeDeploymentChoiceUsesTheRemainingBudgetAndPlacementRules(bool reinforce)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SurgeDeploymentChoiceUsesTheRemainingBudgetAndPlacementRules(bool reinforce, bool choosePoint)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var costKind = reinforce ? "reinforce" : "deploy";
+        var groupFilter = choosePoint ? costKind + "AtPoint" : costKind;
+        var pickPoint = choosePoint ? "true" : "false";
         var deploymentState = reinforce ? "deployed" : "open";
         var ability = Effect("training-reserve", "unit", Unit, RuleTiming.AttackSurgeSpend, $$"""
             {"type":"choose","choiceId":"group","source":{"kind":"playerChoice","objectKind":"deploymentGroup",
-              "deploymentState":"{{deploymentState}}","surgeDeployment":"{{costKind}}"},
+              "deploymentState":"{{deploymentState}}","surgeDeployment":"{{groupFilter}}"},
              "required":true,"prompt":"选择演习增援组"}
             """) with { Mode = "activated", Cost = new("surge", 1), NameZh = "演习增援" };
         var deploy = JsonSerializer.Deserialize<EffectOp>($$"""
-            {"type":"deployWithSurge","groupRef":"choice.group","costKind":"{{costKind}}"}
+            {"type":"deployWithSurge","groupRef":"choice.group","costKind":"{{costKind}}",
+             "chooseDeploymentPoint":{{pickPoint}}}
             """, Database.Json)!;
         var room = await Create(http, token, [ability with { Operations = [.. ability.Operations, deploy] }], package =>
         {
@@ -2374,6 +2379,11 @@ public sealed class EffectRuntimeTests
                     training with { Id = "costly-crew", Name = "重装小队", Figures = 2, Cost = 4, ReinforceCost = 4 },
                     training with { Id = "oversized-crew", Name = "大型小队", Figures = 1, Cost = 3,
                         Size = new(package.Maps[0].Width + 1, 1) }],
+                Scenarios = choosePoint ? package.Scenarios.Select(scenario => scenario with
+                {
+                    Zones = scenario.Zones.Select(zone => zone.Seat == "p1" ? zone with { Cells = [[0, 3], [0, 6]] } : zone)
+                        .ToArray()
+                }).ToArray() : package.Scenarios,
                 Dice = package.Dice.Select(die => die with
                 {
                     Faces = Enumerable.Repeat(die.Id == "aim"
@@ -2402,6 +2412,13 @@ public sealed class EffectRuntimeTests
         var choice = await commander.Apply(Choose(attack, surge.Id), token);
         Assert.Equal(eligible.Id, Assert.Single(choice.Action.Choice!.Options!).Id);
         var finished = await commander.Apply(Choose(choice, eligible.Id), token);
+        if (choosePoint)
+        {
+            Assert.Equal(["cell:0:3", "cell:0:6"], finished.Action.Choice!.Options!.Select(option => option.Id));
+            Assert.DoesNotContain(finished.Figures, figure => figure.GroupId == eligible.Id && figure.X == 0 && figure.Y == 6);
+            finished = await commander.Apply(Choose(finished, "cell:0:6"), token);
+            Assert.Contains(finished.Figures, figure => figure.GroupId == eligible.Id && figure.X == 0 && figure.Y == 6);
+        }
         Assert.Equal(9, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
         Assert.All(finished.Figures.Where(figure => figure.GroupId == eligible.Id),
             figure => Assert.True(figure.X.HasValue && !figure.Defeated));

@@ -525,7 +525,19 @@ internal sealed partial class EffectExecution
         if (!InSurgeDeploymentWindow)
             throw new OperationError("涌动部署只能在当前攻击的涌动窗口使用");
         var groupId = Reference(ArgText("groupRef")) ?? throw new OperationError("找不到部署组");
-        var log = BoardActions.DeployUsingSurges(rules, groupId, ArgText("costKind") == "reinforce", PaidSurges);
+        var reinforce = ArgText("costKind") == "reinforce";
+        Cell? deploymentPoint = null;
+        if (Arg("chooseDeploymentPoint").ValueKind == JsonValueKind.True)
+        {
+            var points = BoardActions.EligibleSurgeDeploymentPoints(rules, groupId, reinforce, PaidSurges);
+            if (points.Length == 0)
+                throw new OperationError("这个组没有可用的涌动部署点");
+            deploymentPoint = PickCell("surgeDeploymentPoint", points, "选择部署点", choosingSeat: "p1");
+            if (deploymentPoint is null)
+                return;
+        }
+
+        var log = BoardActions.DeployUsingSurges(rules, groupId, reinforce, PaidSurges, deploymentPoint);
         state.Details.Add(log);
         state.Changed = true;
     }

@@ -278,7 +278,9 @@ internal sealed partial class EffectExecution
                 (spec.UnitRank is null || rules.Room.Package.Units.Any(unit => unit.Id == item.UnitDefId
                     && unit.Rank == spec.UnitRank)) &&
                 (spec.SurgeDeployment is null
-                    || BoardActions.CanDeployUsingSurges(rules, item.Id, spec.SurgeDeployment == "reinforce", PaidSurges)) &&
+                    || BoardActions.CanDeployUsingSurges(rules, item.Id,
+                        spec.SurgeDeployment is "reinforce" or "reinforceAtPoint", PaidSurges,
+                        choosePoint: spec.SurgeDeployment is "deployAtPoint" or "reinforceAtPoint")) &&
                 (spec.AttackReplacement != true || CanReplaceAttackTargetWith(item)) &&
                 (spec.BaseSize is null || item.Figure is { } sizedFigure
                     && sizedFigure.W == spec.BaseSize.W && sizedFigure.H == spec.BaseSize.H) &&

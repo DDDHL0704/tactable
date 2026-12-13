@@ -49,10 +49,12 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private Cell? PickCell(string key, Cell[] candidates, string prompt, PlacementChoiceView? placement = null)
+    private Cell? PickCell(string key, Cell[] candidates, string prompt, PlacementChoiceView? placement = null,
+        string? choosingSeat = null)
     {
         var options = candidates.Select(cell => new ChoiceOptionView(
             $"cell:{cell.X}:{cell.Y}", CellLabel.For(cell.X, cell.Y)) { Cell = cell }).ToArray();
-        return Pick(key, options, prompt, placement) is { } id && TryCell(id, out var cell) ? cell : null;
+        return Pick(key, options, prompt, placement, choosingSeat: choosingSeat) is { } id && TryCell(id, out var cell)
+            ? cell : null;
     }
 }

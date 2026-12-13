@@ -35,17 +35,39 @@ internal sealed partial class BoardActions
         rules.Log($"status.{order.CostKind}", actions.DeployInStatus(order, finish: true));
     }
 
-    internal static string DeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid) =>
+    internal static string DeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid,
+        Cell? deploymentPoint = null) =>
         new BoardActions(rules.Room, rules.Board, "p1", default, rules)
-            .DeployInStatus(StatusDeploymentOrder.Automatic(groupId, reinforce), finish: false, surgeAlreadyPaid: alreadyPaid);
+            .DeployInStatus(StatusDeploymentOrder.Automatic(groupId, reinforce), finish: false, surgeAlreadyPaid: alreadyPaid,
+                deploymentPoint: deploymentPoint);
 
-    internal static bool CanDeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid)
+    internal static bool CanDeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid,
+        bool choosePoint = false)
+    {
+        var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
+        var order = StatusDeploymentOrder.Automatic(groupId, reinforce);
+        return choosePoint
+            ? actions.SurgeDeploymentPoints().Any(point => actions.CanPlaceUsingSurges(order, alreadyPaid, point))
+            : actions.CanPlaceUsingSurges(order, alreadyPaid);
+    }
+
+    internal static Cell[] EligibleSurgeDeploymentPoints(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid)
+    {
+        var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
+        var order = StatusDeploymentOrder.Automatic(groupId, reinforce);
+        return actions.SurgeDeploymentPoints().Where(point => actions.CanPlaceUsingSurges(order, alreadyPaid, point))
+            .OrderBy(point => point.Y).ThenBy(point => point.X).ToArray();
+    }
+
+    private HashSet<Cell> SurgeDeploymentPoints() =>
+        DeploymentOrigins(board.Story?.DeploymentWindow?.RegionId, allActive: true);
+
+    private bool CanPlaceUsingSurges(StatusDeploymentOrder order, int alreadyPaid, Cell? deploymentPoint = null)
     {
         try
         {
-            new BoardActions(rules.Room, rules.Board, "p1", default, rules)
-                .DeployInStatus(StatusDeploymentOrder.Automatic(groupId, reinforce), finish: false,
-                    surgeAlreadyPaid: alreadyPaid, previewPlacement: true);
+            DeployInStatus(order, finish: false, surgeAlreadyPaid: alreadyPaid, previewPlacement: true,
+                deploymentPoint: deploymentPoint);
             return true;
         }
         catch (OperationError)
@@ -55,7 +77,7 @@ internal sealed partial class BoardActions
     }
 
     private string DeployInStatus(StatusDeploymentOrder order, bool finish, int? surgeAlreadyPaid = null,
-        bool previewPlacement = false)
+        bool previewPlacement = false, Cell? deploymentPoint = null)
     {
         var surgeFunded = surgeAlreadyPaid.HasValue;
         var reinforce = order.Reinforce;
@@ -111,12 +133,20 @@ internal sealed partial class BoardActions
                 throw new OperationError("此任务的状态阶段部署请选择空格");
             return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, price.Delta, price.Cards), requested);
         }
-        var strictArea = window?.StrictRegion == true ? DeploymentOrigins(requiredRegion) : null;
+        var strictArea = window?.StrictRegion == true ? RequireDeploymentOrigins(requiredRegion) : null;
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
-            var candidates = strictArea is not null
-                ? strictArea.OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
-                : DeploymentCells(requiredRegion ?? regionId).Select(item => item.Cell);
+            IEnumerable<Cell> candidates;
+            if (deploymentPoint is { } point)
+            {
+                candidates = TableGeometry.For(board, room.Package).CellsByDistance([point]).Select(item => item.Cell);
+            }
+            else
+            {
+                candidates = strictArea is not null
+                    ? strictArea.OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+                    : DeploymentCells(requiredRegion ?? regionId).Select(item => item.Cell);
+            }
             PlaceStatusFigures(placing, candidates, automatic: true, strictArea: strictArea,
                 previewPlacement: previewPlacement);
         }
@@ -172,9 +202,17 @@ internal sealed partial class BoardActions
 
     // 普通部署从启用区向外数格，棋子占位只影响落点。
     private IEnumerable<(Cell Cell, int Distance)> DeploymentCells(string? regionId) =>
-        TableGeometry.For(board, room.Package).CellsByDistance(DeploymentOrigins(regionId));
+        TableGeometry.For(board, room.Package).CellsByDistance(RequireDeploymentOrigins(regionId));
 
-    private HashSet<Cell> DeploymentOrigins(string? regionId)
+    private HashSet<Cell> RequireDeploymentOrigins(string? regionId)
+    {
+        var origins = DeploymentOrigins(regionId);
+        if (origins.Count == 0)
+            throw new OperationError("没有可用部署区，请指定落点");
+        return origins;
+    }
+
+    private HashSet<Cell> DeploymentOrigins(string? regionId, bool allActive = false)
     {
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
         var story = board.Story;
@@ -182,18 +220,15 @@ internal sealed partial class BoardActions
         var stage = StoryDeploymentCells.CurrentStage(room, board);
         var regions = StoryDeploymentCells.ResolveRegions(stage, board)
             .Where(region => region.Deployment?.Seat == "p1").ToArray();
-        var region = regions.FirstOrDefault(region => (regionId is null || region.Id == regionId)
+        var active = regions.Where(region => (regionId is null || region.Id == regionId)
             && (story?.ActiveRegions.Contains(region.Id) == true
                 || story?.DeploymentWindow?.AllowsInactiveRegion(region.Id) == true));
-        var cells = region?.Cells ?? [];
+        var cells = allActive ? active.SelectMany(region => region.Cells) : active.FirstOrDefault()?.Cells ?? [];
         if (regionId is null && regions.Length == 0 && stageId == StoryMapStage.Initial)
             cells = scenario.Zones.FirstOrDefault(zone => zone.Seat == "p1")?.Cells ?? [];
         var origins = cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet();
         if (regionId is null && story is not null)
             origins.UnionWith(StoryDeploymentCells.FromTokens(board, room.Package, "p1"));
-        if (origins.Count == 0)
-            throw new OperationError("没有可用部署区，请指定落点");
-
         return origins;
     }
 
