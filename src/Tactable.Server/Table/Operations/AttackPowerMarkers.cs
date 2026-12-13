@@ -130,18 +130,23 @@ internal sealed partial class BoardActions
             var payer = GroupDisplay.Figure(board, figure);
             var detail = source.Id == figure.Id ? $"{payer} 花费 1 枚{marker.Label}"
                 : $"{payer} 花费{GroupDisplay.Figure(board, source)}的 1 枚{marker.Label}";
-            rules.Log(AttackPowerChoice, $"{detail}，{before} → {before - 1}，本次攻击 +1【{result.ResultLabel}】。",
-                StoryVisibility.Intersect(AttackAudience(CurrentAttack.AttackerId, CurrentAttack.Position!.Target),
-                    FigureDamage.Audience(board, source.Id)));
+            var audience = StoryVisibility.Intersect(AttackAudience(CurrentAttack.AttackerId, CurrentAttack.Position!.Target),
+                FigureDamage.Audience(board, source.Id));
+            rules.Log(AttackPowerChoice, $"{detail}，{before} → {before - 1}，本次攻击 +1【{result.ResultLabel}】。", audience);
 
             var window = PowerMarkerWindow(figure, defending);
             window.Values!["attack.powerMarker.source"] = JsonSerializer.SerializeToElement(source.Id);
             window.Values["attack.powerMarker.id"] = JsonSerializer.SerializeToElement(marker.Id);
             window.Values["attack.powerMarker.field"] = JsonSerializer.SerializeToElement(result.Field);
             window.Values["attack.powerMarker.count"] = JsonSerializer.SerializeToElement(1);
-            if (rules.Enqueue(RuleTiming.AttackPowerMarker, PowerMarkerKey(defending),
-                JsonSerializer.SerializeToElement(window, Database.Json), PowerMarkerContinuation))
+            var windowData = JsonSerializer.SerializeToElement(window, Database.Json);
+            var attackResponse = rules.Enqueue(RuleTiming.AttackPowerMarker, PowerMarkerKey(defending), windowData);
+            var discardResponse = EffectRuntime.EnqueueMarkerDiscard(rules, source.Id, source.Owner, marker.Id, 1, audience);
+            if (attackResponse || discardResponse)
+            {
+                rules.EnqueueContinuation(PowerMarkerContinuation, windowData);
                 return;
+            }
         }
         ContinueAfterPowerMarker(rules, defending);
     }

@@ -38,6 +38,7 @@ internal static class RuleTiming
     public const string TestBeforeRoll = "test.beforeRoll";
     public const string TestRoll = "test.roll";
     public const string TestResolve = "test.resolve";
+    public const string MoveAction = "move.action";
     public const string RestAfter = "rest.after";
     public const string MissionStart = "mission.start";
     public const string MissionEvent = "mission.event";
@@ -54,14 +55,15 @@ internal static class RuleTiming
     public const string FigureBeforeDisplacement = "figure.beforeDisplacement";
     public const string ConditionApplied = "condition.applied";
     public const string ConditionDiscarded = "condition.discarded";
+    public const string FigureMarkerDiscarded = "figure.markerDiscarded";
 
     private static readonly HashSet<string> Names = [
         RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackResolve, AttackDamage,
-        DefenseResolve, FigureBeforeDefeat, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, RestAfter, MissionStart, MissionEvent, EffectActivate,
+        DefenseResolve, FigureBeforeDefeat, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, MoveAction, RestAfter, MissionStart, MissionEvent, EffectActivate,
         EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
-        FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplied, ConditionDiscarded];
+        FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplied, ConditionDiscarded, FigureMarkerDiscarded];
 
     public static bool IsSupplyResponse(string timing) => timing is BeforeSupplyDraw or SupplyDraw;
 
