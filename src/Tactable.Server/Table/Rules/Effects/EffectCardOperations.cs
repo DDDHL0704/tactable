@@ -76,13 +76,23 @@ internal sealed partial class EffectExecution
             "p2" => "p2",
             _ => zone.Owner ?? Seat
         };
-        var options = zone.Cards.Select(card => (Card: card, Definition: CardReadinessCandidate(zone, card, chooser, exhausted)))
+        // 牌堆分类读取当前战役的整备定义，场上牌区还可能混有其他来源的牌。
+        HashSet<string>? deckCards = null;
+        if (ArgText("deckKind") is { } deckKind)
+        {
+            var book = rules.Room.Package.Storybooks.FirstOrDefault(item => item.Id == Board.Story?.StorybookId);
+            deckCards = (book?.Preparation?.Decks ?? []).Where(deck => deck.Kind == deckKind)
+                .SelectMany(deck => deck.CardIds).ToHashSet();
+        }
+        var options = zone.Cards.Where(card => deckCards is null || card.DefId is { } id && deckCards.Contains(id))
+            .Select(card => (Card: card, Definition: CardReadinessCandidate(zone, card, chooser, exhausted)))
             .Where(item => item.Definition is not null)
             .Select(item => new ChoiceOptionView(item.Card.Id,
                 ContentName.Display(item.Definition!.Name, item.Definition.NameZh)))
             .ToArray();
         var prompt = ArgText("prompt") ?? (exhausted ? "选择一张要横置的牌" : "选择一张要重置的牌");
-        if (Pick("card", options, prompt, always: true, choosingSeat: chooser) is not { } selected)
+        if (Pick("card", options, prompt, always: true,
+                optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser) is not { } selected)
             return;
 
         var index = zone.Cards.FindIndex(card => card.Id == selected
@@ -91,6 +101,7 @@ internal sealed partial class EffectExecution
             throw new OperationError("所选牌已不能更改状态");
         zone.Cards[index] = zone.Cards[index] with { Exhausted = exhausted };
         state.Changed = true;
+        Insert(Read<EffectOp[]>("onSuccess") ?? []);
     }
 
     private string? CardZoneReference(string? reference) => reference == "source.cardZone"
