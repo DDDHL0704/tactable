@@ -250,11 +250,11 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 互动属性检定和效果操作 `test` 都提供 `test.beforeRoll`、`test.roll`、`test.resolve`。`test.beforeRoll` 在检定骰池掷出前触发，可用 `addDie` 增加检定骰。随后 `test.roll` 可用 `rerollDie` 重掷 `test` 骰池。指定 `choose` 时可逐颗选择。`test.rerollable` 为仍可重掷的骰数。结算前的 `test.resolve` 可用 `modifyRoll` 修正成功数。三个时点都提供 `test.attribute`（主要检定属性）、`test.figure`、`test.kind` 和 `test.source`。`test.kind` 区分互动检定与效果检定，`test.source` 分别是互动规则 ID 和发起效果检定的效果 ID，可用于筛选具体来源。单位、状态和绑定棋子的卡牌缺省只为实际检定棋子响应。它们可用 `source.testScope` 按目标筛选规则响应其他检定者，例如相邻友军或敌方棋子的检定。未绑定棋子的卡牌按检定方匹配。响应效果需要能看到本次检定。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - 两个移动窗口都提供 `movement.mode`，普通移动、插入移动和主动效果移动为 `voluntary`，推动效果和被巨型棋子推离为 `push`。`movement.fromSpaces` 和 `movement.toSpaces` 提供该步前后的完整底座占格，含转向产生的占格变化。`movement.leftSpaces` 和 `movement.enteredSpaces` 仅包含该步实际离开和新进入的格。四个字段均为 `cell:x:y` 数组，可作为 `context` 的 `selector` 或空间筛选的 `anchor`。斜移按实际落点算占格。巨型推离只提供起点和落点。
-- `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援扣除威胁前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id` 和 `card.deck`。
+- `mission.start` 在任务布置完毕后发一次。开场效果及待选完成后进入首轮。 `effect.activate` 在玩家主动确认使用某项效果时。 `deploy.cost` 在部署或增援的威胁入账前。 `card.draw` 在结算一次抽牌并记录牌实例以后。 `card.discard` 在牌实例实际进入弃牌区后触发，窗口提供 `card.id` 和 `card.deck`。
 - `mission.event` 在剧情事件执行完动作后入队，包括剧情待选选中的事件。用 `compare` 检查 `mission.eventId` 以匹配本次事件。事件仅对指定座位可见时，由该座位结算任务效果。公开事件沿用互动座位或批次座位。
-- `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.costKind` 和 `deploy.baseCost`。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
+- `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind` 和 `deploy.baseCost`。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
 - 在 `deploy.cost` 或 `figure.defeated` 给 `modifyCost` 加 `duration: {"type":"task"}`，按目标所属组保存修正，到本任务结束为止。击败窗口可用 `context` 目标的 `selector: "defeat.figure"` 引用刚被击败的棋子。修正计入该组同类的威胁费用，含当前费用窗口。
-- `deploy.after` 在整组成功摆放后提供 `deploy.groupId` 和第一枚在场棋子 `deploy.figure`。开局部署的附属牌待选先于 `mission.start`。增援时沿用该组已有的附属牌。 `group.attached` 在附上成功后为本次附属牌和该组各在场棋子结算，可用 `modifyStat` 和 `duration: {"type":"attachment"}` 持续增减属性。牌脱离该组时结束属性修正。整组部署的 `deploy.cost` 中确认附牌后，等该组成功落位再把牌附到场上并触发 `group.attached`。
+- `deploy.after` 在整组成功摆放后提供 `deploy.groupId`、`deploy.seat`、第一枚在场棋子 `deploy.figure` 和本次在场棋子的 ID 列表 `deploy.figures`。`deploy.costCards` 列出本次费用结算采纳的一次性 `modifyCost` 的来源牌实例 ID。可用 `compare` 的 `in` 检查 `source.card` 是否在 `{"ref":"deploy.costCards"}` 中，再按需消耗奖励牌。开局部署的附属牌待选先于 `mission.start`。增援时沿用该组已有的附属牌。 `group.attached` 在附上成功后为本次附属牌和该组各在场棋子结算，可用 `modifyStat` 和 `duration: {"type":"attachment"}` 持续增减属性。牌脱离该组时结束属性修正。整组部署的 `deploy.cost` 中确认附牌后，等该组成功落位再把牌附到场上并触发 `group.attached`。
 - 服务端按当前在场实例调度效果。通常按任务、p1、p2 排序。攻击时点（`attack.*` 和 `defense.resolve`）按任务、攻击方、防守方排序。同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
 
 **目标和条件**
@@ -283,7 +283,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
-- `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`counter` 只接收整数。
+- `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`compare` 的 `in` 也可用 `{"ref":"..."}` 读取列表，例如 `deploy.costCards`。`counter` 只接收整数。
 - `markerCount` 比较指定实例上某类标记的数量。填 `markerId`、`operator`、`value`，以及棋子引用 `ref` 或牌实例引用 `card`，两者选一。比较方式与 `counter` 相同。实例可见但没有该标记时按 0 比较，实例缺失或不可见时条件不成立。标记物也可作为 `ref`，例如 `interact.target`。可在发动提示和扣费前检查，例如 `{"type":"markerCount","ref":"attack.target","markerId":"spotted","operator":"gte","value":1}`。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `tag` 需要 `tag`，`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref`。
@@ -1419,6 +1419,13 @@ type OwnedCard = {
 - 拥有的职业牌、装备、奖励、公开议程和已启用的任务公开。未翻牌库、议程候选、未打出的秘密议程按《规则参考手册》第 4、13–14 页过滤。对另一方和观战者省略秘密牌条目及其交易明细。保存的牌和历史按同一规则投影，包括存档详情、任务前后快照、奖励预填、冲突响应和日志。双方仍可看到公开的总余额。普通内容目录可以显示卡定义，抽取和持有状态由存档和房间按座位提供。
 - 每次开启任务用存档持有牌初始化桌面。英雄职业牌、装备和可摆放的奖励进该英雄的公开场上区（`id: "p2-hero-" + heroId`），团队牌进英雄方公开区。指挥官方职业牌、公开奖励及持续议程进己方公开区，秘密议程进 `visibility: "owner"` 的己方手牌。已启用的任务型议程随任务候选显示。与部署选择相关的奖励仅供选用。依据《入门规则书》第 10–11、13–14 页、《规则参考手册》第 4、13、18 页。
 - 自动摆卡实例加 `ownedCardId?`，只在该卡可见时返回。按持有实例摆一次。重连读桌面当前状态，下一任务按存档重新摆。桌面用 `Do({type: "campaign.useAgenda", campaignVersion, ownedCardId, action: "reveal" | "discard"})` 将秘密议程翻开到公开区，或将已公开的议程移出本战役。只允许拥有者提交。内容包可按上述效果契约配置自动公开、影响力费用和弃置或洗回。桌面与跨关状态同批写入，视图发出新的 `campaignVersion`，日志按可见范围显示牌名、费用和处理结果。普通卡区操作只改当局。撤销恢复费用、桌面与持有及牌堆记录。撤销打出时议程回到原持有区域，公开状态保留。任务型议程在对应任务结算后移出，放弃房间时保留。
+
+#### 开场盟友
+
+- 英雄方奖励牌可设 `preparation.deploymentOnly: true` 和 `allyUnitDefId`。填英雄方可用于战役的普通单位 ID。可用 `allyEliteUnitDefId` 指定对应的精英单位。战役已持有两张关联同一普通单位的奖励时，精英也可进入候选。
+- 布置完毕后，`p2` 在 `story.openingAlly` 待选中选择一组或跳过。按剧本的英雄方入口计算距离，没有入口时用英雄方部署区。逐枚从最近且能容纳剩余组员的合法格中选择，沿用 `story.placeCell`，唯一合法落点直接采用。
+- 选齐后结算 `deploy.cost`，整组落位时将实际费用加到指挥官方威胁，再发 `deploy.after`。开场效果结算完毕后，`p1` 可立即部署或结束部署。关闭窗口后进入首轮。剧本布置赠送的小组沿用剧本的落位和费用流程。
+- 选组、选格和费用选择可重连继续。撤销该次开场部署时，恢复开场选组、落位前的棋子和威胁值。
 
 #### 关前整理物品
 

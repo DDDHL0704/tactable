@@ -66,6 +66,7 @@ internal sealed partial class RoomService
                 var step = room.UndoSnapshots.LastOrDefault() ?? throw new OperationError("没有可撤销的操作");
                 undoneSeq = step.Seq;
                 board = step.Board;
+                pending = step.PendingBatch;
                 audience = step.Audience;
                 if (step.DiscardedAgenda is { } card)
                     agenda = new(client.PlayerId, card, "restore", null);
@@ -152,22 +153,28 @@ internal sealed partial class RoomService
         if (!choice.Options.Any(option => option.Id == optionId))
             return Remember(room, player, requestId, new(false, "这个待选没有该选项", Code: "choiceOption"));
 
+        // 开场待选来自开房。选盟友时建立可撤销的一步，后面的选格和费用沿用这一步。
+        var startsDeployment = choice.HandlerId == OpeningAllies.ChooseAlly;
+        var seq = startsDeployment ? room.Seq + 1 : room.Seq;
         var batch = pending.Copy();
         var board = CopyBoard(room.Board);
-        var rules = CreateRules(room, board, seat, room.Seq, batch);
+        var rules = CreateRules(room, board, seat, seq, batch);
         rules.Resolve(optionId!);
         ActionEngine.Drain(rules, () => batch.Choice is not null, "choice.resolve");
         EffectRuntime.Expire(room, board);
         var storyActions = RuleLogs(rules);
-        var result = new TableResult(true, Seq: room.Seq);
+        var result = new TableResult(true, Seq: seq);
         // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
         var snapshots = room.UndoSnapshots.ToList();
+        if (startsDeployment)
+            snapshots.Add(new(batch.Id, seq, room.Board) { PendingBatch = pending });
         KeepAgendasPublic(room.Board, board, snapshots);
         var resumed = room with { Board = board, PendingBatch = batch.Choice is null ? null : batch,
             UndoSnapshots = snapshots };
         resumed = RecordOperation(resumed, seat, "完成规则选择", storyActions: storyActions,
-            batchId: batch.Id, continuing: true);
-        room = Save(WithReplay(resumed, requestId, player, result), storyActions: storyActions);
+            batchId: batch.Id, continuing: !startsDeployment);
+        room = Save(WithReplay(resumed, requestId, player, result),
+            startsDeployment ? OpeningAllies.ChooseAlly : null, storyActions: storyActions);
         Log(room, seat, "choice.resolve");
         if (storyActions.Any(action => action.Type == "map.switch"))
             Log(room, seat, "map.switch");

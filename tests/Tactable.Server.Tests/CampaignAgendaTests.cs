@@ -12,6 +12,173 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignAgendaTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpeningAllyPlacesTheWholeGroupBeforeAddingThreatAndCanBeUndoneAfterRestart(bool secondAward)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"survey-crew-clearance","name":"测绘队通行证","deck":"奖励","side":"p2",
+                 "preparation":{"deploymentOnly":true,"allyUnitDefId":"p2-unit-2","allyEliteUnitDefId":"p2-unit-4"}}
+                """));
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"supply-grant","name":"运输补贴","deck":"奖励","side":"p2"}"""));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"opening-discount","schemaVersion":1,"source":{"kind":"card","ref":"supply-grant"},
+                 "mode":"triggered","timing":["deploy.cost"],
+                 "conditions":{"type":"compare","ref":"deploy.seat","operator":"eq","value":"p2"},
+                 "operations":[{"type":"modifyCost","costKind":"deploy","delta":-4,"limit":4,
+                                "target":{"kind":"playerChoice","selector":"deploy.figure"}}]}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"opening-threat","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["round.start"],
+                 "operations":[{"type":"resource","target":"p1","resourceId":"threat","delta":1}]}
+                """));
+        });
+        await game.JoinHero();
+        var adjusted = await game.Change(game.HeroHttp, "adjust", new
+        {
+            reason = "补记已获盟友",
+            addCards = new[] { new { cardDefId = "survey-crew-clearance" }, new { cardDefId = "supply-grant" } }
+        });
+        var award = OwnedId(adjusted, "survey-crew-clearance");
+        if (secondAward)
+            await game.Change(game.HeroHttp, "adjust", new
+            {
+                reason = "补记第二次获得盟友",
+                addCards = new[] { new { cardDefId = "survey-crew-clearance" } }
+            });
+        var room = await game.Open("first");
+        string groupId;
+        string choiceId;
+        await using (var hero = new TableSession(app, game.HeroId))
+        {
+            var opening = await hero.Connect(room, "运输队", game.Token);
+            string[] expected = secondAward ? ["unit:p2-unit-2", "unit:p2-unit-4", "skip"] : ["unit:p2-unit-2", "skip"];
+            Assert.Equal(expected, opening.Action.Choice!.Options!.Select(option => option.Id));
+            Assert.DoesNotContain(Cards(opening, "p2-play"), card => card.OwnedCardId == award);
+            if (secondAward)
+            {
+                var skipped = await Pick(hero, opening, "skip", game.Token);
+                Assert.Null(skipped.Action.Choice);
+                Assert.Null(skipped.Action.DeploymentWindowSeat);
+                Assert.DoesNotContain(skipped.Groups, group => group.UnitDefId is "p2-unit-2" or "p2-unit-4");
+                Assert.Equal(1, Threat(skipped));
+                return;
+            }
+            var pending = await Pick(hero, opening, "unit:p2-unit-2", game.Token);
+            var group = Assert.Single(pending.Groups, item => item.UnitDefId == "p2-unit-2");
+            groupId = group.Id;
+            Assert.Equal("story.placeCell", pending.Action.Choice!.Kind);
+            while (pending.Action.Choice is { Kind: "story.placeCell" } placement)
+            {
+                Assert.Equal(0, Threat(pending));
+                Assert.All(pending.Figures.Where(figure => figure.GroupId == groupId), figure => Assert.Null(figure.X));
+                pending = await Pick(hero, pending, placement.Options![0].Id, game.Token);
+            }
+            choiceId = pending.Action.Choice!.Id!;
+            Assert.Equal(0, Threat(pending));
+            Assert.Equal(group.FigureIds[0], Assert.Single(pending.Action.Choice.Options!).Id);
+        }
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, game.HeroId);
+        await using var officer = new TableSession(restarted, game.OfficerId);
+        var resumed = await restored.Connect(room, "运输队", game.Token);
+        Assert.Equal(choiceId, resumed.Action.Choice!.Id);
+        var deployed = await Pick(restored, resumed, Assert.Single(resumed.Action.Choice.Options!).Id, game.Token);
+        Assert.Equal(2, Threat(deployed));
+        Assert.Equal("p1", deployed.Action.DeploymentWindowSeat);
+        Assert.Equal(2, deployed.Figures.Where(figure => figure.GroupId == groupId)
+            .Select(figure => (figure.X!.Value, figure.Y!.Value)).Distinct().Count());
+        var undone = await restored.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(0, Threat(undone));
+        Assert.DoesNotContain(undone.Groups, item => item.Id == groupId);
+        Assert.Equal("story.openingAlly", undone.Action.Choice!.Kind);
+        var selectedAgain = await Pick(restored, undone, "unit:p2-unit-2", game.Token);
+        while (selectedAgain.Action.Choice is { } choice)
+            selectedAgain = await Pick(restored, selectedAgain, choice.Options![0].Id, game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var closed = await officer.Apply(new { type = "status.deployDone" }, game.Token);
+        Assert.Equal(3, Threat(closed));
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeploymentRewardIsConsumedOnlyWhenItsCostModifierIsUsed(bool useReward)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"dispatch-slip","name":"调度凭条","deck":"奖励","side":"p1"}"""));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"dispatch-discount","schemaVersion":1,"source":{"kind":"card","ref":"dispatch-slip"},
+                 "mode":"triggered","timing":["deploy.cost"],
+                 "conditions":{"type":"tag","ref":"deploy.figure","tag":"patrol"},
+                 "operations":[
+                   {"type":"choose","choiceId":"discount","source":[{"id":"use","label":"使用调度凭条"},{"id":"skip","label":"保留"}],
+                    "required":true,"prompt":"是否使用调度凭条？"},
+                   {"type":"if","condition":{"type":"compare","ref":"choice.discount","operator":"eq","value":"use"},
+                    "then":[{"type":"modifyCost","costKind":"deploy","delta":-4,"limit":4,
+                             "target":{"kind":"context","selector":"deploy.figure"}}]}]}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"dispatch-settle","schemaVersion":1,"source":{"kind":"card","ref":"dispatch-slip"},
+                 "mode":"triggered","timing":["deploy.after"],
+                 "conditions":{"type":"compare","ref":"source.card","operator":"in","value":{"ref":"deploy.costCards"}},
+                 "operations":[
+                   {"type":"consumeCampaignReward"},
+                   {"type":"forEachTarget","limit":8,"target":{"kind":"context","selector":"deploy.figures"},
+                    "operations":[{"type":"applyCondition","conditionId":"stun"}]}]}
+                """));
+            package["units"]![0]!["notes"] = "patrol";
+            package["scenarios"]![0]!["script"]!["setup"]!["actions"] = JsonNode.Parse("""
+                [{"type":"tracker.set","id":"threat","value":8},{"type":"deploy.openWindow"}]
+                """);
+            package["conditions"] = JsonNode.Parse("""[{"id":"stun","name":"迟滞"}]""");
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记奖励牌",
+            addCards = new[] { new { cardDefId = "dispatch-slip" } }
+        });
+        var cardId = OwnedId(adjusted, "dispatch-slip");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        var ready = await officer.Connect(room, "守卫", game.Token);
+        await officer.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-1" }, game.Token);
+        var staged = await officer.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-2" }, game.Token);
+        var groupId = staged.Groups.Single(group => group.UnitDefId == "p1-unit-1").Id;
+        var pending = await officer.Apply(new { type = "status.deploy", groupId }, game.Token);
+        Assert.Equal(Threat(ready), Threat(pending));
+        Assert.Contains(Cards(pending, "p1-play"), card => card.OwnedCardId == cardId);
+        var deployed = await Pick(officer, pending, useReward ? "use" : "skip", game.Token);
+        Assert.Equal(Threat(ready) - (useReward ? 1 : 5), Threat(deployed));
+        Assert.Equal(!useReward, Cards(deployed, "p1-play").Any(card => card.OwnedCardId == cardId));
+        Assert.All(deployed.Figures.Where(figure => figure.GroupId == groupId), figure =>
+            Assert.Equal(useReward, figure.Conditions.Contains("stun")));
+        var campaign = await game.Read(game.OfficerHttp);
+        Assert.Equal(!useReward, campaign["ownedCards"]!.AsArray().Any(card => (string?)card!["id"] == cardId));
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Contains(Cards(undone, "p1-play"), card => card.OwnedCardId == cardId);
+        Assert.Equal(cardId, OwnedId(await game.Read(game.OfficerHttp), "dispatch-slip"));
+    }
+
+    private static Task<TableView> Pick(TableSession session, TableView view, string optionId, CancellationToken token) =>
+        session.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId,
+            view.Seq, requestId = Guid.NewGuid() }, token);
+
+    private static int Threat(TableView view) => view.Trackers.Single(tracker => tracker.Id == "threat").Value;
+
     [Fact]
     public async Task ConsumingCampaignRewardRemovesItFromBoardAndCampaignAndUndoRestoresIt()
     {
@@ -529,6 +696,14 @@ public sealed class CampaignAgendaTests
             response.EnsureSuccessStatusCode();
             id = (string)(await response.Content.ReadFromJsonAsync<JsonObject>(Token))!["id"]!;
             await Change(OfficerHttp, "setup", new { commanderDeckId = "commander", agendaSetIds = new[] { "agenda" } });
+        }
+
+        public async Task JoinHero()
+        {
+            using var response = await HeroHttp.PostAsync($"{Path}/join", null, Token);
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Token));
+            var campaign = (await response.Content.ReadFromJsonAsync<JsonObject>(Token))!;
+            Assert.Equal(++Version, (int)campaign["version"]!);
         }
 
         public Task<HttpResponseMessage> TryOpen(HttpClient client, string missionId) => client.PostAsJsonAsync("/api/rooms",

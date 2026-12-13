@@ -450,6 +450,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return default;
         if (state.Values.TryGetValue(key, out var local) || state.Window.Values!.TryGetValue(key, out local))
             return local;
+        if (key == "source.card" && Source.CardId is { } cardId)
+            return JsonSerializer.SerializeToElement(cardId);
         if (key == "source.figure" && Source.FigureId is { } figureId)
             return JsonSerializer.SerializeToElement(figureId);
         if (key is "activation.strain" or "activation.conditionCount"

@@ -87,6 +87,14 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
         if (state.OpeningRulesPending)
         {
+            if (state.OpeningAllyDeploymentPending && !IsEnded)
+            {
+                state.OpeningAllyDeploymentPending = false;
+                logs.Add(OpenDeploymentWindow(null, null, null, null, allowInactiveRegion: false,
+                    allowReinforcement: false, exhaustGroups: false, strictRegion: false));
+                return false;
+            }
+
             state.OpeningRulesPending = false;
             Check();
             if (state.DeploymentWindowOpen)

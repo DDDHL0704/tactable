@@ -74,6 +74,17 @@ internal static partial class PackageValidation
         }
         Require(package.Cards.All(card => card.Preparation?.HeroMods?.Activation is null or "extra" or "rotatingExtra"),
             "英雄激活标记补偿无效");
+        var allyUnits = package.Units.Where(unit => unit.Side == "p2" && unit.Mode is null or "campaign")
+            .Select(unit => unit.Id).ToHashSet();
+        foreach (var card in package.Cards)
+        {
+            if (card.Preparation is { } preparation
+                && (preparation.AllyUnitDefId is not null || preparation.AllyEliteUnitDefId is not null))
+                Require(card.Deck == "奖励" && card.Side == "p2" && preparation.DeploymentOnly == true
+                    && preparation.AllyUnitDefId is { } regular && allyUnits.Contains(regular)
+                    && (preparation.AllyEliteUnitDefId is not { } elite || elite != regular && allyUnits.Contains(elite)),
+                    $"奖励牌「{ContentName.Display(card.Name, card.NameZh)}」的盟友部署定义无效");
+        }
         foreach (var card in package.Cards)
             Require(PreparationEffect.IsValid(card), $"卡牌「{ContentName.Display(card.Name, card.NameZh)}」的整备效果无效");
         var tokens = Ids(package.Tokens, token => token.Id);
