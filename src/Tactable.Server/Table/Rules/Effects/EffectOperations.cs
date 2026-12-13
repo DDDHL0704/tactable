@@ -9,6 +9,15 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    internal const string ResourceContinuation = "content.effect.resumeAfterResource";
+    private bool resourceStarted;
+
+    internal static void ContinueAfterResource(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var state = trigger.Data!.Value.Deserialize<EffectContinuation>(Database.Json)!;
+        new EffectExecution(rules, state).Continue();
+    }
+
     private static readonly Dictionary<string, Action<EffectExecution>> Operations = new(StringComparer.Ordinal)
     {
         ["if"] = effect => effect.Branch(),
@@ -27,6 +36,7 @@ internal sealed partial class EffectExecution
         ["spendMarker"] = effect => effect.SpendMarker(),
         ["spendMarkerForRoll"] = effect => effect.SpendMarkerForRoll(),
         ["resource"] = effect => effect.Resource(),
+        [ResourceIncrease.Reduction] = effect => effect.Output(ResourceIncrease.Reduction, ("amount", effect.Number("amount", 1))),
         ["modifyThreatLevel"] = effect => effect.ModifyThreatLevel(),
         ["modifyStat"] = effect => effect.ModifyStat(),
         ["ignoreMovementCost"] = effect => effect.IgnoreMovementCost(),
@@ -281,6 +291,15 @@ internal sealed partial class EffectExecution
             throw new OperationError($"找不到效果使用的资源「{id}」");
         var tracker = Board.Trackers[index];
         var delta = Number("delta", int.MinValue);
+        if (ResourceIncrease.CanRespond(rules, tracker, delta, "effect"))
+        {
+            state.Changed = true;
+            CompleteStep();
+            ResourceIncrease.Begin(rules, tracker, delta, "effect", ResourceContinuation,
+                JsonSerializer.SerializeToElement(state, Database.Json));
+            resourceStarted = true;
+            return;
+        }
         var updated = ModePreset.SetTracker(rules.Room, Board, index, (long)tracker.Value + delta);
         var detail = $"{tracker.Name} {tracker.Value}{SignedDelta(delta)}，结算后 {updated.Value}。";
         if (tracker.Owner is null || tracker.Owner == Audience)

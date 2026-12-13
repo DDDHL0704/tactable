@@ -401,12 +401,13 @@ internal static class ActionEngine
         var board = rules.Board;
         board.ActionState = new();
         var text = rules.Room.Mode == "campaign"
-            ? rules.Story?.StartStatus() ?? ModePreset.StartStatus(rules.Room, board)
+            ? rules.Story?.StartStatus() ?? ModePreset.StartStatus(rules)
             : $"第 {board.Round} 回合进入状态阶段";
         if (rules.Room.Mode != "campaign")
+        {
             board.Phase = BoardState.StatusPhase;
-        if (board.Phase == BoardState.StatusPhase && board.Story?.ResultId is null)
             rules.Enqueue(RuleTiming.RoundStatus, $"round:{board.Round}");
+        }
         return text;
     }
 

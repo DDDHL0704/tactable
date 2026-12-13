@@ -11,7 +11,7 @@ internal sealed partial class StoryEngine
     internal const string PlacementChoiceKind = "story.placeCell";
 
     private sealed record PlacementFrame(string? EventId, int NextAction, string? Timing, bool OfferChoice,
-        string? FollowUpChoiceId = null);
+        string? FollowUpChoiceId = null, JsonElement? MapMoves = null);
     private sealed record PlacementChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
         FigureView[] Figures, Cell[] Selected, Cell[] Candidates, Cell? SelectedOrigin = null);
 
@@ -43,14 +43,14 @@ internal sealed partial class StoryEngine
     private void ResumeActionFrames(string? originalTiming)
     {
         // 先续跑提出待选的事件，再由内到外续跑调用它的事件。
-        while (placementFrames.Count > 0 && !IsEnded && !batch!.IsPaused)
+        while (placementFrames.Count > 0 && !IsEnded && !StoryActionsPaused)
         {
             var frame = placementFrames[^1];
             placementFrames.RemoveAt(placementFrames.Count - 1);
             RunActions(frame);
         }
         placementFrames.Clear();
-        if (batch!.IsPaused || state.OpeningRulesPending)
+        if (StoryActionsPaused || state.OpeningRulesPending)
             return;
         if (originalTiming is { } timing)
             RunStoryTiming(timing);

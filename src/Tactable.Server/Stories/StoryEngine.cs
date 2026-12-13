@@ -36,6 +36,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     public IReadOnlyList<StoryLog> Logs => logs;
     public void RecordLog(StoryLog entry) => logs.Add(entry);
     public bool IsEnded => state.ResultId is not null;
+
+    private bool StoryActionsPaused => state.TrackerAdjustmentPending || batch?.IsPaused == true;
     public bool RestRecoversDamage => script.RestDamageRecoveryThroughRound is not { } lastRound || board.Round <= lastRound;
 
     public void BindBatch(RuleBatchContext context) => batch = context;
@@ -82,7 +84,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 || previous.Map != board.Map)
                 CaptureChanges(previous, batch!.Seat);
 
-            if (!state.OpeningRulesPending && !CheckResult(timing) && canRunEvents)
+            if (!state.OpeningRulesPending && !state.TrackerAdjustmentPending && !CheckResult(timing) && canRunEvents)
                 Check();
         }
 
@@ -91,7 +93,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     public bool CheckState(bool canRunEvents)
     {
-        if (IsEnded || state.OpeningRulesPending)
+        if (IsEnded || state.OpeningRulesPending || state.TrackerAdjustmentPending)
             return false;
 
         if (canRunEvents)
@@ -139,7 +141,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         {
             // 剧情动作排入的效果及其待选也属于阶段开始，先结算完再增加威胁。
             state.StatusStartPending = false;
-            batch!.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(room, board));
+            batch!.Log(RuleTiming.RoundStatus, ModePreset.StartStatus(batch));
             return true;
         }
 
@@ -499,7 +501,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private void Check(string? timing = null)
     {
-        while (!IsEnded && batch?.IsPaused != true && !CheckResult(timing))
+        while (!IsEnded && !StoryActionsPaused && !CheckResult(timing))
         {
             var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item, timing: timing)
                 && (item.Choice is null || batch is not null)
@@ -512,7 +514,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             RunEvent(match, timing: timing, offerChoice: true);
         }
 
-        if (batch?.IsPaused != true)
+        if (!StoryActionsPaused)
             state.Matched = PersistentMatches();
     }
 
@@ -555,7 +557,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             name = $"事件 {item.Id}";
         var reason = item.Mode == "manual" ? "手动触发" : DescribeEventTrigger(item.When, timing);
         logs.Add(new("event", $"{reason}，触发剧情「{name}」。", item.Audience));
-        RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId), mapMoves);
+        RunActions(new(item.Id, 0, timing, offerChoice, followUpChoiceId,
+            mapMoves.ValueKind == JsonValueKind.Undefined ? null : mapMoves));
     }
 
     private string DescribeEventTrigger(StoryCondition condition, string? timing) => timing switch
@@ -574,14 +577,14 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         }
     };
 
-    private void RunActions(PlacementFrame frame, JsonElement mapMoves = default)
+    private void RunActions(PlacementFrame frame)
     {
         var item = frame.EventId is { } id ? script.Events.Single(item => item.Id == id) : null;
         var actions = item is null ? script.Setup?.Actions ?? [] : item.Actions ?? [];
         placementFrames.Add(frame);
         try
         {
-            for (var i = frame.NextAction; i < actions.Length && !IsEnded && batch?.IsPaused != true; i++)
+            for (var i = frame.NextAction; i < actions.Length && !IsEnded && !StoryActionsPaused; i++)
             {
                 var action = actions[i];
                 placementFrames[^1] = frame with { NextAction = i + 1 };
@@ -590,14 +593,14 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                     { Placement: not null } => StartPlacement(action, item?.Audience, frame.Timing),
                     { Type: "token.consume", ChooseSeat: not null } => StartCarrierChoice(action, frame.Timing),
                     { Type: "figure.adjust", ChooseSeat: not null } => StartFigureAdjustmentChoice(action, frame, frame.Timing),
-                    _ => Apply(action, mapMoves, frame.Timing, item)
+                    _ => Apply(action, frame.MapMoves ?? default, frame.Timing, item)
                 };
                 if (entry is not null)
                     RecordAction(frame, entry);
-                if (batch?.IsPaused != true)
+                if (!StoryActionsPaused)
                     CheckResult(frame.Timing);
             }
-            if (!IsEnded && batch?.IsPaused != true && item is not null)
+            if (!IsEnded && !StoryActionsPaused && item is not null)
             {
                 if (batch is not null)
                 {

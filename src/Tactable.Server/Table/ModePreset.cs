@@ -1,4 +1,5 @@
 using Tactable.Server.Stories;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Table;
@@ -8,6 +9,8 @@ internal static class ModePreset
     private const string RedScore = "vp-p1";
     private const string BlueScore = "vp-p2";
     public const string Threat = "threat";
+    internal const string StatusContinuation = "round.status.continue";
+    internal const string StatusReadyContinuation = "round.status.ready";
     private const string ThreatLevel = "threat-level";
 
     public static List<TrackerView> Trackers(string mode) => mode == "campaign"
@@ -47,6 +50,47 @@ internal static class ModePreset
         return updated;
     }
 
+    public static string StartStatus(RuleBatchContext rules)
+    {
+        if (rules.Enqueue(RuleTiming.RoundBeforeStatus, $"status-start:{rules.Board.Round}", continuation: StatusContinuation))
+            return $"第 {rules.Board.Round} 回合准备进入状态阶段";
+        return FinishStatusStart(rules);
+    }
+
+    internal static void ContinueStatus(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        if (rules.Story?.IsEnded != true)
+            rules.Log(RuleTiming.RoundStatus, FinishStatusStart(rules));
+    }
+
+    private static string FinishStatusStart(RuleBatchContext rules)
+    {
+        var board = rules.Board;
+        var threat = board.Trackers.Single(tracker => tracker.Id == Threat);
+        var level = EffectRuntime.TrackerValue(board, ThreatLevel);
+        if (board.Story?.SkipStatusThreatIncrease != true && ResourceIncrease.CanRespond(rules, threat, level, "status"))
+        {
+            ResourceIncrease.Begin(rules, threat, level, "status", StatusReadyContinuation);
+            return $"第 {board.Round} 回合开始发放威胁";
+        }
+
+        var text = StartStatus(rules.Room, board);
+        EnqueueStatusForStandaloneRoom(rules);
+        return text;
+    }
+
+    internal static void ReadyAfterStatusThreat(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        rules.Log(RuleTiming.RoundStatus, EnterDeploymentPhase(rules.Board) + "。");
+        EnqueueStatusForStandaloneRoom(rules);
+    }
+
+    private static void EnqueueStatusForStandaloneRoom(RuleBatchContext rules)
+    {
+        if (rules.Story is null)
+            rules.Enqueue(RuleTiming.RoundStatus, $"round:{rules.Board.Round}");
+    }
+
     public static string StartStatus(RoomState room, BoardState board)
     {
         var threatLog = "跳过按威胁等级增加威胁";
@@ -58,11 +102,16 @@ internal static class ModePreset
             var updated = SetTracker(room, board, index, (long)threat.Value + level);
             threatLog = $"按威胁等级增加 {level} 点威胁，{threat.Value} → {updated.Value}";
         }
+        return $"{EnterDeploymentPhase(board)}，{threatLog}。";
+    }
+
+    private static string EnterDeploymentPhase(BoardState board)
+    {
         ReadyGroups(board);
         foreach (var zone in board.Zones.Where(zone => zone.Owner == "p1"))
             ReadyCards(zone);
         board.Phase = BoardState.StatusPhase;
-        return $"第 {board.Round} 回合进入部署和增援，复位指挥官方卡牌和激活标记，{threatLog}。";
+        return $"第 {board.Round} 回合进入部署和增援，复位指挥官方卡牌和激活标记";
     }
 
     public static string AdvanceCampaignRound(BoardState board)

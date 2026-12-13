@@ -46,6 +46,8 @@ internal static partial class EffectRuntime
         var attackId = raw.AttackId ?? Text(Field(data, "rollId"));
         var values = raw.Values is null ? new Dictionary<string, JsonElement>() : new(raw.Values);
         values["window.timing"] = JsonSerializer.SerializeToElement(trigger.Timing);
+        if (trigger.Timing == RuleTiming.ResourceBeforeIncrease)
+            ResourceIncrease.ReadWindow(rules, trigger, values);
         if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
             values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
         if (figure is not null && trigger.Timing == RuleTiming.InteractAfter)
@@ -162,8 +164,8 @@ internal static partial class EffectRuntime
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
         var testWindow = hook.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
-        var supplyWindow = RuleTiming.IsSupplyResponse(hook.Trigger.Timing);
-        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || supplyWindow,
+        var otherResponse = RuleTiming.IsSupplyResponse(hook.Trigger.Timing) || RuleTiming.IsResourceResponse(hook.Trigger.Timing);
+        var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
                 offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId);
         if (source is null)
@@ -171,7 +173,7 @@ internal static partial class EffectRuntime
         var window = ReadWindow(rules, hook.Trigger);
         var trigger = hook.Trigger;
         var activationChoice = activationStart && source.Definition.Mode == "activated";
-        var responseWindow = attackWindow || testWindow || supplyWindow || activationChoice;
+        var responseWindow = attackWindow || testWindow || otherResponse || activationChoice;
         if (source.Definition.Mode == "activated" && responseWindow
             && source.Definition.Cost?.Type != "surge"
             && !OffersOnDeclaration(source.Definition, hook.Trigger.Timing))
@@ -362,7 +364,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
             execute(this);
-            if (rules.IsPaused || attackStarted || testStarted)
+            if (rules.IsPaused || attackStarted || testStarted || resourceStarted)
                 return;
             CompleteStep();
         }
