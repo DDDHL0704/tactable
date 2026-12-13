@@ -273,7 +273,7 @@ internal static class StoryValidation
         {
             "all" or "any" => condition.Conditions!.All(IsBoardCondition),
             "not" => IsBoardCondition(condition.Condition!),
-            "round" or "timing" or "moveAction" or "manual" => false,
+            "round" or "timing" or "moveAction" or "storySignal" or "manual" => false,
             "figure" => condition.ByActor != true && condition.State is not ("entered" or "interacted"),
             "door" => condition.State is not ("opened" or "interacted"),
             "token" => condition.State is "present" or "faceUp" or "controlled" or "inside"
@@ -453,6 +453,7 @@ internal static class StoryValidation
                     : condition.RoundOffset >= 0 && condition.Rounds is null && Has(events, condition.EventId)),
             "timing" => StoryBatch.IsStoryTiming(condition.Timing),
             "moveAction" => condition.Seat is null || IsSeat(condition.Seat),
+            "storySignal" => !string.IsNullOrWhiteSpace(condition.Id),
             "door" => (condition.DoorId is null || stages.Values.Any(stage => HasDoor(stage, condition.DoorId)))
                 && condition.State is "opened" or "interacted" or "open" or "closed" or "removed"
                 && condition.Count is null or > 0 && (condition.State != "interacted" || condition.Count is null),

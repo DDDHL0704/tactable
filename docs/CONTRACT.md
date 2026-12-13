@@ -348,6 +348,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围） |
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认，或 `group`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；不同组独立计数。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、涌动、防御和伤害窗口登记本次攻击标记。 |
+| `emitStorySignal` | `id` 为剧情信号名，`figure` 为棋子实例的上下文引用，例如 `attack.attacker`。将信号排入当前任务的规则队列。效果操作完成后按队列顺序处理，找不到棋子或任务已结束时跳过。 |
 | `discardSupplyCrate` | 无参数。在 `interact.beforeSupplyDraw` 将本次互动的补给箱按普通移除记录。英雄照常抽牌，领取计数不增加。 |
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区待选参数同 `readyCard`。直接引用可填 `forTask?` |
@@ -1054,6 +1055,7 @@ type StoryResultDef = {
 | `round` | `timing: "start" \| "end" \| "statusStart"`。可用 `rounds: number[]` 指定轮号，或用 `eventId, roundOffset` 指定距事件上次触发的轮数。两种都省略表示每轮。 |
 | `timing` | `timing: "round.start" \| "activation.start" \| "activation.end" \| "action.after" \| "figure.defeated" \| "round.status" \| "round.end" \| "deploy.windowClosed" \| "rest.after"`。只匹配对应的批次时点。 |
 | `moveAction` | 在 `action.move` 发放移动点后的 `action.after` 匹配。可填 `seat` 限定发起座位。花点走格、疲劳换点和插入移动均略过此条件。 |
+| `storySignal` | `id` 匹配效果用 `emitStorySignal` 发出的同名信号。可配合 `figure.inside` 的 `byActor: true` 检查发出信号的棋子。信号和棋子随剧情待选续跑，`repeat: "eachMatch"` 可在同一批次的不同信号分别匹配。 |
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
 | `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |

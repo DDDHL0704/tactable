@@ -29,6 +29,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private sealed record TokenCheckSignal(string TokenId, string FigureId, string Seat, bool Passed);
     private TokenCheckSignal? tokenCheck;
     private MoveActionGrant? moveGrant;
+    private StorySignal? storySignal;
+    private int signalEventStart;
     private string? InteractingGroupId => board.Figures.Find(figure => figure.Id == interactingFigureId)?.GroupId;
 
     public IReadOnlyList<StoryLog> Logs => logs;
@@ -45,6 +47,16 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         moveGrant = grant;
         RunStoryTiming(RuleTiming.AfterAction);
         moveGrant = null;
+    }
+
+    internal void RunSignal(StorySignal signal)
+    {
+        if (IsEnded)
+            return;
+
+        storySignal = signal;
+        signalEventStart = state.Events.Count;
+        RunStoryTiming(StoryBatch.SignalTiming);
     }
 
     public void RunStoryTiming(string timing)
@@ -340,6 +352,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         interactedDoorId = null;
         tokenCheck = null;
         moveGrant = null;
+        storySignal = null;
+        signalEventStart = 0;
     }
 
     public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
@@ -487,7 +501,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     {
         while (!IsEnded && batch?.IsPaused != true && !CheckResult(timing))
         {
-            var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item)
+            var match = script.Events.FirstOrDefault(item => item.Mode != "manual" && CanRun(item, timing: timing)
                 && (item.Choice is null || batch is not null)
                 && Matches(item.When, timing) && (!Matches(item.When, null, includeSignals: false) || !state.Matched.Contains(item.Id)));
             if (match is null)
@@ -511,15 +525,20 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         return state.ResultId is not null;
     }
 
-    private bool TriggeredThisBatch(string id) => state.Events.Any(entry => entry.Seq == seq && entry.Id == id);
+    private bool TriggeredThisBatch(string id, string? timing = null) =>
+        state.Events.Skip(timing == StoryBatch.SignalTiming ? signalEventStart : 0)
+            .Any(entry => entry.Seq == seq && entry.Id == id);
 
     private HashSet<string> PersistentMatches() => script.Events
         .Where(item => Matches(item.When, null, includeSignals: false)).Select(item => item.Id).ToHashSet();
 
-    private bool CanRun(StoryEventDef item, string defaultRepeat = "once")
+    private bool CanRun(StoryEventDef item, string defaultRepeat = "once", string? timing = null)
     {
         var repeat = item.Repeat ?? defaultRepeat;
-        return !TriggeredThisBatch(item.Id) && !state.Skipped.Contains(item.Id)
+        // 同批可以结算多次攻击。每个信号可重复触发依赖该信号的剧情，
+        // 门、标记物等同批已经处理的条件仍按整个批次去重。
+        var eventTiming = timing == StoryBatch.SignalTiming && !Matches(item.When, null) ? timing : null;
+        return !TriggeredThisBatch(item.Id, eventTiming) && !state.Skipped.Contains(item.Id)
             && (!state.LastTriggered.TryGetValue(item.Id, out var round) || repeat == "eachMatch"
                 || repeat == "perRound" && round != board.Round);
     }
@@ -581,10 +600,14 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             if (!IsEnded && batch?.IsPaused != true && item is not null)
             {
                 if (batch is not null)
-                    EffectRuntime.Enqueue(batch, RuleTiming.MissionEvent, $"mission-event:{item.Id}",
+                {
+                    var key = frame.Timing == StoryBatch.SignalTiming
+                        ? $"mission-event:{item.Id}:{signalEventStart}" : $"mission-event:{item.Id}";
+                    EffectRuntime.Enqueue(batch, RuleTiming.MissionEvent, key,
                         new(Seat: item.Audience is "p1" or "p2" ? item.Audience : interactionSeat ?? batch.Seat,
                             Values: EffectRuntime.Fields(("mission.id", state.MissionId),
                                 ("mission.eventId", item.Id), ("mission.eventAudience", item.Audience))));
+                }
                 if (frame.OfferChoice && item.Choice is { } choice)
                     OfferStoryChoice(item, choice, frame.Timing);
                 if (frame.FollowUpChoiceId is { } parentId)
