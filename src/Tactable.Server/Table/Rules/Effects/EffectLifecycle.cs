@@ -11,7 +11,7 @@ internal static partial class EffectRuntime
         if (rules.Room.Package.Effects is not { Length: > 0 } && (operation != "figure.rest" || rules.Story is null))
             return;
         var actor = action?.FigureId;
-        if (actor is null && operation is "figure.rest" or "token.interact" or "token.claimSupply" or "door.toggle")
+        if (actor is null && operation is "figure.rest" or "token.interact" or "door.toggle")
             actor = input.OptionalText("figureId");
         switch (operation)
         {
@@ -23,7 +23,6 @@ internal static partial class EffectRuntime
                     new(rules.Seat, actor, Values: Fields(("rest.figure", actor))));
                 break;
             case "token.interact":
-            case "token.claimSupply":
             case "door.toggle" when actor is not null:
                 Enqueue(rules, RuleTiming.InteractAfter, $"interact:{rules.Sequence}", new(rules.Seat, actor,
                     Values: Fields(("interact.target", input.OptionalText("tokenId") ?? input.OptionalText("doorId")))));

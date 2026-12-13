@@ -2141,6 +2141,7 @@ public sealed class EffectRuntimeTests
             room = await Create(http, token, [
                 Effect("counter", "unit", Enemy, timing, """
                     {"type":"sequence","operations":[
+                        {"type":"recordAttackFlag","key":"counter"},
                         {"type":"extraAttack","attacker":{"kind":"self"},"weapon":"ranged","storeAs":"counter"},
                         {"type":"if","condition":{"type":"compare","ref":"counter.damageSuffered","operator":"eq","value":4},
                          "then":[{"type":"resource","target":"p2","resourceId":"vp-p2","delta":2}]}
@@ -2160,6 +2161,14 @@ public sealed class EffectRuntimeTests
                     {
                         Mode = "activated",
                         Conditions = new("compare") { Ref = "attack.seat", Operator = "eq", Value = JsonSerializer.SerializeToElement("p1") }
+                    },
+                Effect("recorded-counter", "unit", Enemy, RuleTiming.AttackAfter,
+                    """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":4}""") with
+                    {
+                        Conditions = new("compare")
+                        {
+                            Ref = "attack.flag.counter", Operator = "eq", Value = JsonSerializer.SerializeToElement(true)
+                        }
                     },
                 Effect("action-complete", "scenario", "supplies", RuleTiming.AfterAction,
                     """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""")
@@ -2224,7 +2233,7 @@ public sealed class EffectRuntimeTests
         Assert.Equal(4, completed.Figures.Single(figure => figure.Id == blueId).Damage);
         Assert.Equal(1, completed.Action.ActionsLeft);
         Assert.Equal(1, completed.Trackers.Single(item => item.Id == "vp-p1").Value);
-        Assert.Equal(3, completed.Trackers.Single(item => item.Id == "vp-p2").Value);
+        Assert.Equal(7, completed.Trackers.Single(item => item.Id == "vp-p2").Value);
 
         var undone = await redAgain.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);

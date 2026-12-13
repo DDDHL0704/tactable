@@ -29,6 +29,8 @@ internal static class RuleTiming
     public const string DefenseResolve = "defense.resolve";
     public const string FigureBeforeDefeat = "figure.beforeDefeat";
     public const string InteractAfter = "interact.after";
+    public const string BeforeSupplyDraw = "interact.beforeSupplyDraw";
+    public const string SupplyDraw = "interact.supplyDraw";
     public const string TestBeforeRoll = "test.beforeRoll";
     public const string TestRoll = "test.roll";
     public const string TestResolve = "test.resolve";
@@ -51,9 +53,11 @@ internal static class RuleTiming
         RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackTargeting, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackSurgeSpend, AttackSurgeResolve, AttackResolve, AttackDamage,
-        DefenseResolve, FigureBeforeDefeat, InteractAfter, TestBeforeRoll, TestRoll, TestResolve, RestAfter, MissionStart, MissionEvent, EffectActivate,
+        DefenseResolve, FigureBeforeDefeat, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, RestAfter, MissionStart, MissionEvent, EffectActivate,
         DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
         FigureLeaveSpace, FigureEnterSpace, ConditionApplied, ConditionDiscarded];
+
+    public static bool IsSupplyResponse(string timing) => timing is BeforeSupplyDraw or SupplyDraw;
 
     public static bool IsKnown(string timing) => Names.Contains(timing);
 }

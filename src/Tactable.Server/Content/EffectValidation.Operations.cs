@@ -329,11 +329,26 @@ internal sealed partial class EffectValidation
                 case "sequence":
                     ValidateBranch(args, "operations", scope, depth);
                     break;
+                case "recordAttackFlag":
+                    args.String("key");
+                    Require(scope.Timing.All(timing => timing is RuleTiming.AttackBeforeDeclare or RuleTiming.AttackDeclare
+                        or RuleTiming.AttackDicePool or RuleTiming.AttackRoll or RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve
+                        or RuleTiming.DefenseResolve or RuleTiming.AttackResolve or RuleTiming.AttackDamage),
+                        $"{args.Label}需在攻击结算前执行");
+                    break;
                 case "markOnce":
                     args.String("key");
                     args.Check("scope", value => String(value) is "round" or "activation" or "attack" or "task");
                     args.Check("per", value => String(value) is "source" or "group", optional: true);
                     args.Check("limit", value => Integer(value, 1));
+                    break;
+                case "discardSupplyCrate":
+                    Require(scope.Timing.All(timing => timing == RuleTiming.BeforeSupplyDraw),
+                        $"{args.Label}只能在补给抽牌前弃置本次互动的箱子");
+                    break;
+                case "discardSupplyDraw":
+                    Require(scope.Timing.All(timing => timing == RuleTiming.SupplyDraw),
+                        $"{args.Label}只能拦截本次领取抽出的补给牌");
                     break;
                 case "discard":
                     args.String("card");
@@ -439,7 +454,14 @@ internal sealed partial class EffectValidation
                     args.Check("visibility", value => Visibility(String(value)), optional: true);
                     break;
                 case "test":
-                    args.String("attribute");
+                    if (args.Has("attributes"))
+                    {
+                        Require(!args.Has("attribute"), $"{args.Label}只能填写 attribute 或 attributes");
+                        args.Check("attributes", value => ArrayOf(value, item => Text(String(item)))
+                            && value.EnumerateArray().Select(String).Distinct().Count() == value.GetArrayLength());
+                    }
+                    else
+                        args.String("attribute");
                     args.Target("target", scope.Target);
                     args.Value("difficulty", 1);
                     args.String("storeAs", optional: true);

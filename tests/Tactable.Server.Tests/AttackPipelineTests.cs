@@ -478,6 +478,46 @@ public sealed class AttackPipelineTests
         Assert.Equal(3, roll.Tally.NetDamage);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyPurchasedSurgeRecordsItsSourcesAttackFlag(bool purchase)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"purchase-boost","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+                  "operations":[{"type":"recordAttackFlag","key":"boost"}]},
+                 {"id":"pay-boost","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.after"],
+                  "conditions":{"type":"compare","ref":"attack.flag.boost","operator":"eq","value":true},
+                  "operations":[{"type":"damage","target":{"kind":"self"},"amount":1}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(player, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+        var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("surge", offered.Action.Choice!.Kind);
+        if (purchase)
+            offered = await player.Apply(Choose(offered, "0"), token);
+        var resolved = offered.Action.Choice is null
+            ? offered : await player.Apply(Choose(offered, "finish"), token);
+
+        Assert.Null(resolved.Action.Choice);
+        Assert.True(Assert.Single(resolved.Rolls).Applied);
+        Assert.Equal(purchase ? 1 : 0, resolved.Figures.Single(figure => figure.Id == attacker.Id).Damage);
+    }
+
     [Fact]
     public async Task AttackRollConvertsCurrentSymbolsInSequence()
     {

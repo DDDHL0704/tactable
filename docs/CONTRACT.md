@@ -195,7 +195,8 @@ type EffectDef = {
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "attack.targetCheck" | "attack.targeting" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.surgeSpend" | "attack.surgeResolve" |
-    "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" | "test.beforeRoll" | "test.roll" | "test.resolve" |
+    "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.after" |
+    "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
     "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "deploy.cost" |
     "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
     "figure.leaveSpace" | "figure.enterSpace" | "condition.applied" | "condition.discarded")[];
@@ -276,6 +277,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
 - `context` 目标的 `selector` 是执行上下文中的对象引用。 `defeat.figure` 指待击败棋子，`iteration.target` 指当前遍历对象。 `choice.<id>` 引用同一效果中已完成的 `choose`，`attack.attacker` 和 `attack.target` 引用当前攻击对象。距离和相邻筛选的 `anchor` 可以指定同类引用，省略时以来源棋子为中心。关系以来源所属方判定。执行器确认引用有效且对象类型符合操作要求。
 - `attack.damage` 和 `attack.after` 时点可用 `attack.hit`、`attack.damage`、`attack.netDamage`、`attack.surge`、`attack.netSurge`、`attack.accuracy`、`attack.block`、`attack.evade` 和 `attack.dodge` 读取本次攻防结果。`attack.damage` 引用是总伤害图标数，`attack.netDamage` 是替代前的净伤害。`attack.after` 另提供 `attack.damageSuffered`，读取主目标实际承受的伤害，以及 `attack.damagedFigures`，列出本次攻击实际造成伤害的棋子 ID，包含爆破、顺劈和疲劳溢出。同一棋子只列一次，未造成伤害时为空数组。该数组可用作 `forEachTarget` 的 `context` 选择器。数值可作为参数的 `{"ref":"..."}`，这些引用也可用于 `compare`。
+- `recordAttackFlag` 用 `key` 在本次攻击记一项标记。后续攻击窗口可用 `attack.flag.<key>` 比较布尔值。同一个来源实例的不同效果定义可以读写同一项。卡牌按牌实例区分，组附属牌还按棋子区分。跳过主动响应或涌动购买的情况下不会登记，子攻击从空标记开始。后置窗口和攻击内的待选随存档恢复。
 - 攻击目标检查和结算窗口可读取 `attack.targetGroup.inPlayCount` 与 `attack.targetGroup.initialCount`，分别表示攻击目标所属部署组当前在场棋子数和该组创建时的棋子数。
 - 范围中心 `anchor` 支持在场实例、`cell:x:y`、`choice.<id>` 和当前事件提供的位置，也支持事件字段里的 `{ "x": 数字, "y": 数字 }` 格坐标，例如 `attack.targetCell`。按格坐标作为中心时，以该格计算距离和视线，可用于按本次选中的目标占格判断相邻。`defeat.origin` 保留击败或退出前的占格，`interact.origin` 保留成功互动目标的位置。门以全部门边两侧的可用格为中心。读取 `interact.targetKind` 可区分 `door`、`token` 和 `figure`。棋子互动可直接用 `interact.target`。多格中心按最短距离筛选，视线满足任一占格即可。找不到指定中心时没有候选。
 - 标记物互动可用 `interact.targetRef` 读取目标的剧本引用。通过检定的互动可用 `interact.testSuccesses` 读取判定时的成功数，含累计并已扣除本次罚点。
@@ -341,6 +343,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `sequence` | `operations`（操作数组） |
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围） |
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认，或 `group`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；不同组独立计数。 |
+| `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、涌动、防御和伤害窗口登记本次攻击标记。 |
+| `discardSupplyCrate` | 无参数。在 `interact.beforeSupplyDraw` 将本次互动的补给箱按普通移除记录。英雄照常抽牌，领取计数不增加。 |
+| `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区待选参数同 `readyCard`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，常用于直接发给英雄） |
@@ -352,7 +357,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
 | `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?` |
-| `test` | `attribute`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。 |
+| `test` | `attribute` 或 `attributes`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。`attributes` 是不重复的属性编号数组，由实际检定棋子的控制方选一项。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。 |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正） |
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子或部署组 `target`，或牌实例引用 `card` |
 | `transferMarker` | `markerId`、正整数或 `"all"` 的 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子或部署组）或 `destinationCard`（牌实例引用）。`markerId: "power"` 时选余额足够的强化类型 |
@@ -1474,6 +1479,7 @@ type MissionLoadoutView = {
 - 启用整备的书可在 `preparation.supply` 配置补给牌堆，随故事书固定在存档中，通过 ZIP 更新。`cardIds` 按实体牌份数列定义 ID，同一 ID 可写多次。`creditsPerCrate` 是每箱团队信用点，为非负整数。补给牌用英雄方或不限阵营的卡定义，与同一本书的可购牌分开。
 - 开任务时洗好整副补给牌。桌面用 `id: "supply-deck"`、`kind: "deck"`、`owner: null`、`visibility: "none"` 表示公开的牌堆位置和张数。抽牌前对所有人隐藏牌的身份与顺序，普通加牌、抽牌和移动操作不能操作此区。已登记的英雄组带 `heroId`。可见的补给箱带 `kind: "crate"`，暗面箱子的颜色和定义仍按剧情可见性返回。
 - `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。领取日志只写领取者，牌名在 `p2` 看到的英雄牌区显示。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
+- 领取前处理 `interact.beforeSupplyDraw`。可用 `interact.figure` 找到领取者，执行 `test` 后在 `onFailure` 用 `discardSupplyCrate`。弃箱时仍花已支付的行动并照常抽补给牌，箱子记为普通移除。抽牌后先处理 `interact.supplyDraw`，再处理 `interact.after`。双方可配置主动响应，待选走通用 `effect`。另一方可用 `discardSupplyDraw` 拦截本次牌实例，牌面仍只对英雄方可见。
 - 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。补给牌不能转交，且只在本任务使用。确认结算时用原配置收回并洗匀整副牌，含本局已经用掉的牌。
 - 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。该行的 `crateCount` 是领取箱数，零箱时也返回。默认金额为箱数乘每箱金额。编辑金额时箱数沿用原值。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
 - 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。

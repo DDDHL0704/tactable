@@ -33,6 +33,7 @@ internal sealed partial class BoardActions
     private const string PickUp = "token.pickup";
     private const string InteractWithToken = "token.interact";
     private const string InteractWithFigure = "figure.interact";
+    private const string SupplyClaimContinuation = "interact.pipeline.claimSupply";
     private const string ClaimSupply = "token.claimSupply";
     private const string OpenDoor = "door.open";
     private const string InteractWithClosedDoor = "door.interact";
@@ -79,6 +80,11 @@ internal sealed partial class BoardActions
         hooks.Register(RuleTiming.TestResolve, RuleHookScope.AfterSides, 0, InteractionTestResolveHook,
             (context, trigger) => FinishInteractionTest(context, trigger));
 
+        hooks.RegisterContinuation(SupplyClaimContinuation, (context, trigger) =>
+        {
+            var claim = trigger.Data!.Value.Deserialize<SupplyClaim>(Database.Json)!;
+            new BoardActions(context.Room, context.Board, claim.Seat, default, context).FinishSupplyClaim(context, claim);
+        });
         hooks.RegisterChoice(DropChoice, ResolveDropChoice);
         CampaignCards.RegisterLifecycleHooks(hooks);
         hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.Mission, int.MaxValue, DropChoice, OnFigureDefeated);
@@ -94,7 +100,13 @@ internal sealed partial class BoardActions
                 throw new OperationError("请选择补给箱");
             return StartInteraction(figure, [new("token", tokenId)], requested: true);
         }
-        ClaimSupplyAt(InteractionBatch, figure, tokenId);
+        var token = RequireInteractionToken(tokenId);
+        if (!CampaignSupply.IsCrate(room.Package, token))
+            throw new OperationError("请选择补给箱");
+        if (SupplyUnavailable(figure) is { } reason)
+            throw new OperationError(reason);
+        StartSupplyClaim(InteractionBatch, figure, tokenId,
+            new(seat, figure.Id, Values: EffectRuntime.Fields(("interact.target", tokenId))));
         return "领取补给箱";
     }
 
@@ -567,7 +579,11 @@ internal sealed partial class BoardActions
             context.Log("interact", $"打开{DoorLabel.For(board.Map, door!)}");
         }
         else if (candidate.Rule.ResultActionId == ClaimSupply)
-            ClaimSupplyAt(context, figure, selected.Target.Id);
+        {
+            StartSupplyClaim(context, figure, selected.Target.Id,
+                InteractionWindow(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses));
+            return;
+        }
         else if (candidate.Rule.ResultActionId == PickUp)
             ApplyTokenPickup(figure, RequireInteractionToken(selected.Target.Id));
         else if (candidate.Rule.ResultActionId == InteractWithFigure)
@@ -599,10 +615,14 @@ internal sealed partial class BoardActions
 
     private static void EnqueueInteractionAfter(RuleBatchContext context, string figureId, AttackTarget target,
         Cell[] cells, string? audience, string? tokenRef = null, int? testSuccesses = null) =>
-        EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}", new(context.Seat, figureId,
+        EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}",
+            InteractionWindow(context, figureId, target, cells, audience, tokenRef, testSuccesses));
+
+    private static EffectWindow InteractionWindow(RuleBatchContext context, string figureId, AttackTarget target,
+        Cell[] cells, string? audience, string? tokenRef = null, int? testSuccesses = null) => new(context.Seat, figureId,
             Values: EffectRuntime.Fields(("interact.target", target.Id), ("interact.targetKind", target.Kind),
                 ("interact.origin", EffectRuntime.CellRefs(cells)), ("interact.audience", audience),
-                ("interact.targetRef", tokenRef), ("interact.testSuccesses", testSuccesses))));
+                ("interact.targetRef", tokenRef), ("interact.testSuccesses", testSuccesses)));
 
     private static string ActivationCheckKey(string figureId, string ruleId) =>
         $"{figureId.Length}:{figureId}{ruleId}";
@@ -834,15 +854,35 @@ internal sealed partial class BoardActions
         };
     }
 
-    private void ClaimSupplyAt(RuleBatchContext context, FigureView figure, string tokenId)
+    private sealed record SupplyClaim(string Seat, string FigureId, string TokenId, string Key, EffectWindow After);
+
+    private void StartSupplyClaim(RuleBatchContext context, FigureView figure, string tokenId, EffectWindow after)
     {
+        var key = $"supply:{context.Sequence}:{tokenId}";
+        var claim = new SupplyClaim(seat, figure.Id, tokenId, key, after);
+        var window = new EffectWindow(seat, figure.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id)));
+        if (context.Enqueue(RuleTiming.BeforeSupplyDraw, key, JsonSerializer.SerializeToElement(window, Database.Json)))
+            context.EnqueueContinuation(SupplyClaimContinuation, JsonSerializer.SerializeToElement(claim, Database.Json));
+        else
+            FinishSupplyClaim(context, claim);
+    }
+
+    private void FinishSupplyClaim(RuleBatchContext context, SupplyClaim claim)
+    {
+        var outputs = EffectRuntime.TakeOutputs(context, claim.Key);
+        if (board.Tokens.Find(token => token.Id == claim.TokenId) is not { } crate)
+            return;
         var story = context.Story ?? throw new OperationError("当前没有战役任务");
-        // 剧本入口在同一次检查里处理 interacted、claimed 和领取数。
-        story.ClaimSupplyCrate(tokenId, figure.Id, seat);
-        context.MarkTokenRemovalRecorded(tokenId);
+        var discardCrate = outputs.Any(output => output.Type == "discardSupplyCrate");
+        var card = story.ClaimSupplyCrate(crate.Id, claim.FigureId, seat, discardCrate);
+        context.MarkTokenRemovalRecorded(crate.Id);
         // 指挥官能看见剧本日志。牌名只通过英雄的牌区返回。
+        var figure = board.Figures.Single(item => item.Id == claim.FigureId);
         var hero = board.Groups.Single(group => group.Id == figure.GroupId);
-        context.Log(ClaimSupply, $"{hero.Label} 领取补给箱");
+        context.Log(ClaimSupply, discardCrate ? $"{hero.Label} 弃置补给箱并抽取补给牌" : $"{hero.Label} 领取补给箱");
+        EffectRuntime.Enqueue(context, RuleTiming.SupplyDraw, claim.Key,
+            new(seat, figure.Id, card.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id))));
+        EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}", claim.After);
     }
 
     private string? TokenInteractionAudience(string id)

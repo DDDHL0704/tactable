@@ -16,6 +16,9 @@ internal sealed partial class EffectExecution
         ["choose"] = effect => effect.Choose(),
         ["forEachTarget"] = effect => effect.ForEach(),
         ["markOnce"] = effect => effect.Mark(),
+        ["recordAttackFlag"] = effect => effect.RecordAttackFlag(),
+        ["discardSupplyCrate"] = effect => effect.Output("discardSupplyCrate"),
+        ["discardSupplyDraw"] = effect => effect.DiscardSupplyDraw(),
         ["changeMarker"] = effect => effect.ChangeMarker(),
         ["transferMarker"] = effect => effect.TransferMarker(),
         ["readMarker"] = effect => effect.ReadMarker(),
@@ -203,6 +206,18 @@ internal sealed partial class EffectExecution
             throw new OperationError("效果的遍历目标超过上限");
         var operations = Read<EffectOp[]>("operations")!;
         state.Steps.InsertRange(1, targets.SelectMany(target => operations.Select(operation => new EffectStep(operation, target.Id))));
+    }
+
+    private void RecordAttackFlag()
+    {
+        if (Board.Attack is not { } attack || attack.Id != state.Window.AttackId)
+            return;
+        var flag = Source.Flag(ArgText("key")!);
+        if (!attack.Flags.Contains(flag))
+        {
+            Board.Attack = attack with { Flags = [.. attack.Flags, flag] };
+            state.Changed = true;
+        }
     }
 
     private void Mark()
