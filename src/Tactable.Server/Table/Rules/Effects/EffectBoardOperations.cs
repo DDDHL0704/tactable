@@ -604,18 +604,26 @@ internal sealed partial class EffectExecution
         var story = rules.Story;
         if (story is null || story.IsEnded)
             return;
-        var maxCopies = Arg("maxCopies").ValueKind == JsonValueKind.Undefined ? 256 : Number("maxCopies", minimum: 1);
-        var available = story.AvailableAdditionalOpenDeploymentUnits(Read<string[]>("unitDefIds")!, maxCopies);
+        var available = AdditionalOpenDeploymentUnits(story);
         var options = available.Select(unit => new ChoiceOptionView(unit.Id,
             $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
         var choice = Pick("openDeploymentGroup", options, ArgText("prompt")!,
             optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: "p1");
         if (choice is null)
             return;
-        var result = story.AddOpenDeploymentGroup(available.Single(unit => unit.Id == choice));
+        var result = story.AddOpenDeploymentGroup(available.Single(unit => unit.Id == choice),
+            Number("firstDeployDiscount", minimum: 1, fallback: 0));
         rules.Log(result.Type, result.Text, result.Audience);
         state.Changed = true;
     }
+
+    private UnitDef[] AdditionalOpenDeploymentUnits(StoryEngine story) =>
+        story.AvailableAdditionalOpenDeploymentUnits(Read<string[]>("unitDefIds")!,
+            Number("maxCopies", minimum: 1, fallback: 256));
+
+    private bool HasSecretAgendaOpenDeploymentCandidate() =>
+        !Definition.Source.SecretAgenda || state.Steps.FirstOrDefault()?.Operation.Type != "addOpenDeploymentGroup"
+        || rules.Story is { IsEnded: false } story && AdditionalOpenDeploymentUnits(story).Length > 0;
 
     private void OpenDeploymentWindow()
     {
