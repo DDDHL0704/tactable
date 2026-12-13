@@ -33,9 +33,15 @@ internal static class MissionValues
         return (int)Math.Clamp((decimal)basis + Amount(stats.HealthBonus, TrackerValue), 1, int.MaxValue);
     }
 
-    internal static int CarrierBlock(BoardState board, string figureId) => board.Story is { } story
-        ? (int)Math.Clamp(CarrierStats(board, story, figureId).Sum(item => (long)item.BlockBonus), int.MinValue, int.MaxValue)
-        : 0;
+    internal static int DefenseBlockBonus(BoardState board, FigureView figure)
+    {
+        if (board.Story is not { } story)
+            return 0;
+
+        var groupBonus = story.GroupStats.GetValueOrDefault(figure.GroupId)?.BlockBonus ?? 0;
+        var carrierBonus = CarrierStats(board, story, figure.Id).Sum(item => (long)item.BlockBonus);
+        return (int)Math.Clamp(groupBonus + carrierBonus, int.MinValue, int.MaxValue);
+    }
 
     private static IEnumerable<StoryCarrierStats> CarrierStats(BoardState board, StoryState story, string figureId)
     {
