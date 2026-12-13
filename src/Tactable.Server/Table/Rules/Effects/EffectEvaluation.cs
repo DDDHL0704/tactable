@@ -211,7 +211,10 @@ internal sealed partial class EffectExecution
         var anchor = needsGeometry ? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
             return [];
-        var geometry = needsGeometry ? Geometry(anchor?.Figure) : null;
+        var geometry = needsGeometry || spec.NearToken is not null ? Geometry(anchor?.Figure) : null;
+        var nearbyTokens = spec.NearToken is { DefIds: { } tokenIds }
+            ? SpatialObjects("token").Where(token => token.TokenDefId is { } id && tokenIds.Contains(id)).ToArray()
+            : [];
         var region = StoryDeploymentCells.ResolveRegions(CurrentStage(), Board).FirstOrDefault(item => item.Id == spec.Selector);
         var relation = spec.Relation ?? (spec.Kind is "self" or "ally" or "enemy" ? spec.Kind : "any");
         var excludedId = spec.ExcludeRef is null ? null : Reference(spec.ExcludeRef);
@@ -245,6 +248,9 @@ internal sealed partial class EffectExecution
                 (spec.Tags is null || spec.Tags.All(item.Tags.Contains)) &&
                 (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
+                (spec.NearToken is null || nearbyTokens.Any(token =>
+                    geometry!.Distance(item.Point, token.Point) is { } distanceToToken
+                    && distanceToToken <= spec.NearToken.Range)) &&
                 (maximumCost is null || GroupCost(item.Id) is { } candidateCost && candidateCost <= maximumCost) &&
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
