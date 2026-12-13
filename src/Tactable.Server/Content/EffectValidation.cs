@@ -164,6 +164,9 @@ internal sealed partial class EffectValidation
                 && MarkerId(marker.Id) && (Text(marker.Figure) && marker.Card is null
                     || Text(marker.Card) && marker.Figure is null),
                 $"{label}的标记费用需要标记 ID、正数数量，以及 figure 或 card 引用之一");
+            Require(cost.Resource is null || Text(cost.Resource.Id) && cost.Resource.Amount > 0
+                && cost.Resource.Target is null or "owner" or "p1" or "p2",
+                $"{label}的附加资源费用需要资源 ID、正数数量和有效付款方");
             Require(cost.Type != "surge" || cost.Strain is null && cost.Damage is null && cost.Optional != true,
                 $"{label}的涌动费用由购买窗口一次确认，不可再附加疲劳、伤害或另行确认");
         }
