@@ -575,7 +575,7 @@ public sealed class EffectRuntimeTests
         using var http = app.CreateClient();
         var room = await Create(http, token, [
             Effect("guard", "unit", Enemy, RuleTiming.AttackDeclare,
-                """{"type":"modifyRoll","field":"block","delta":1}""") with
+                """{"type":"modifyRoll","roll":"current","field":"block","delta":1}""") with
             {
                 Completion = new()
             },
