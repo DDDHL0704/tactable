@@ -14,6 +14,9 @@ internal sealed record ActivationState
     public bool AttackActionUsed { get; init; }
     public bool IgnoreAttackFigureBlockers { get; init; }
     public bool MultipleAttacksAllowed { get; init; }
+    public string[] StartingSpaces { get; init; } = [];
+    public bool LeftStartingSpace { get; init; }
+    public string[] BlockedActions { get; init; } = [];
     public bool ActionsSpent { get; init; }
     public string? NextFigureId { get; init; }
     public string? EndingSeat { get; init; }

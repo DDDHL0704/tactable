@@ -339,6 +339,7 @@ internal sealed partial class EffectValidation
             "distance" => expression.Distance.HasValue,
             "lineOfSight" => expression.LineOfSight.HasValue,
             "figureState" or "cardState" => Text(expression.State),
+            "activationMovement" => expression.State is "leftStartingSpace" or "atStartingSpace",
             "missionEvent" => Text(expression.Ref) && expression.Scope is null or "round",
             "actionHistory" => expression.Scope is "figure" or "group" or "seat"
                 && (expression.Action is null || expression.Action is "move" or "attack" or "interact" or "rest" or "special")
@@ -357,7 +358,8 @@ internal sealed partial class EffectValidation
             && (expression.Not is null || expression.Type == "not"), $"{label}的逻辑分支与 type 不符");
         Require((expression.Scope is null || expression.Type is "actionHistory" or "firstActivation" or "missionEvent")
             && (expression.Action is null || expression.Type == "actionHistory")
-            && (expression.TargetRef is null || expression.Type is "actionHistory" or "canAttack"),
+            && (expression.TargetRef is null || expression.Type is "actionHistory" or "canAttack")
+            && (expression.State is null || expression.Type is "figureState" or "cardState" or "activationMovement"),
             $"{label}的 scope、action 或 targetRef 与 type 不符");
 
         if (expression.Target is { } target)

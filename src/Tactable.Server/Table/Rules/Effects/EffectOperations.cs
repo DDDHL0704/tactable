@@ -51,6 +51,7 @@ internal sealed partial class EffectExecution
         ["placeGroupNearDeployment"] = effect => effect.PlaceGroupNearDeployment(),
         ["extraMovement"] = effect => effect.ExtraMovement(),
         ["setActivationLimits"] = effect => effect.SetActivationLimits(incapacitate: false),
+        ["setActivationActionAvailability"] = effect => effect.SetActivationActionAvailability(),
         ["allowMultipleAttacks"] = effect => effect.AllowMultipleAttacks(),
         ["incapacitate"] = effect => effect.SetActivationLimits(incapacitate: true),
         ["extraAction"] = effect => effect.ExtraAction(),
