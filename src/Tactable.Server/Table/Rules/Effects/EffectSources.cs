@@ -189,7 +189,8 @@ internal static partial class EffectRuntime
                                 if (zone.Kind != "play" || !card.FaceUp || card.AttachedToGroupId is not { } groupId
                                     || trigger.Timing == RuleTiming.GroupAttached && window.CardId != card.Id
                                     || (manual || selectingSight || onDeclaration || effect.Cost?.Type == "surge")
-                                        && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
+                                        && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card),
+                                            source.AllowExhausted) is not null)
                                     continue;
 
                                 var groupOwner = board.Groups.Find(item => item.Id == groupId)?.Owner;
@@ -228,7 +229,8 @@ internal static partial class EffectRuntime
                             {
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
                                     || (holderAttack || !checkingTarget)
-                                        && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card)) is not null)
+                                        && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card),
+                                            source.AllowExhausted) is not null)
                                     continue;
 
                                 if (heroId is not null && zone.Id != heroZonePrefix + heroId)
