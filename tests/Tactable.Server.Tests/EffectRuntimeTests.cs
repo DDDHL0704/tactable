@@ -954,6 +954,151 @@ public sealed class EffectRuntimeTests
             Assert.Empty(table.Rolls);
     }
 
+    [Theory]
+    [InlineData(4, null, false)]
+    [InlineData(2, "cell:2:1", false)]
+    [InlineData(3, "cell:2:1", false)]
+    [InlineData(3, "cell:2:1", true)]
+    [InlineData(3, "@skip", false)]
+    public async Task PushAndAttackRequiresAnAdjacentLandingAndKeepsTheChosenTarget(
+        int enemyX, string? destination, bool stunOnPush)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("pull-and-strike", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"move","target":{"kind":"enemy","objectKind":"figure","range":3,"lineOfSight":true,"baseSize":{"w":1,"h":1}},
+             "mode":"push","points":1,"requireCandidate":true,"allowStay":true,"optional":true,
+             "resolveMovementHooks":true,"storeAs":"pulled",
+             "destination":{"kind":"adjacent","objectKind":"space","anchor":"source.figure"}}
+            """,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"context","selector":"pulled"},
+             "weapon":"melee"}
+            """) with { Mode = "activated", Cost = new("action", 1) { CountsAsAttack = true } };
+        var entry = Effect("stall", "scenario", "supplies", RuleTiming.FigureEnterSpace,
+            """{"type":"applyCondition","conditionId":"stun","target":{"kind":"context","selector":"activation.figure"}}""") with
+        {
+            Conditions = new("compare") { Ref = "movement.mode", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("push") }
+        };
+        var room = await Create(http, token, stunOnPush ? [effect, entry] : [effect], package =>
+        {
+            var configured = NestedAttackPackage(package, blueHealth: 20);
+            var map = configured.Maps[0];
+            return configured with
+            {
+                Conditions = [.. configured.Conditions, new("stun", "眩晕", "#8866aa")],
+                Units = configured.Units.Select(unit => unit.Id == Unit
+                    ? unit with { Figures = 1, Attack = new("melee", ["strike"]) }
+                    : unit with { Figures = 1 }).ToArray(),
+                Maps = [map with { Edges = [],
+                    Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() },
+                    .. configured.Maps.Skip(1)]
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var enemy = (await Place(red, "p2", enemyX, 1, token)).FigureIds[0];
+        var other = destination is null ? null : (await Place(red, "p2", 1, 0, token)).FigureIds[0];
+        var table = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        if (destination is null)
+        {
+            Assert.DoesNotContain(table.Action.Available, option => option.Type == "effect.activate");
+            Assert.Equal(2, table.Action.ActionsLeft);
+            return;
+        }
+
+        // 另一枚近战目标同样可攻击，后续攻击仍须锁定选中的棋子。
+        var option = Assert.Single(table.Action.Available, item => item.Type == "effect.activate");
+        table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        Assert.Contains(table.Action.Choice!.Options!, candidate => candidate.Id == other);
+        table = await red.Apply(Choose(table, enemy), token);
+        Assert.DoesNotContain(table.Action.Choice!.Options!, candidate => candidate.Id == $"cell:{enemyX}:1" && enemyX > 2);
+        table = await red.Apply(Choose(table, destination), token);
+        for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
+        {
+            var response = choice.Options!.FirstOrDefault(candidate => candidate.Id == "finish") ?? choice.Options![0];
+            table = await red.Apply(Choose(table, response.Id), token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        if (destination == "@skip" || stunOnPush)
+            Assert.Empty(table.Rolls);
+        else
+            Assert.Equal(enemy, Assert.Single(table.Rolls).Target?.Id);
+        if (stunOnPush)
+            Assert.Contains("stun", table.Figures.Single(figure => figure.Id == actor.FigureIds[0]).Conditions);
+        var target = Assert.Single(table.Figures, figure => figure.Id == enemy);
+        Assert.Equal((destination == "@skip" ? enemyX : 2, 1), (target.X, target.Y));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnterSpacePushUsesTheEnteredCellAndIsOptionalOncePerActivation(bool skipFirst)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var push = Effect("make-room", "unit", Unit, RuleTiming.FigureEnterSpace, """
+            {"type":"move","target":{"kind":"adjacent","objectKind":"figure","anchor":"movement.enteredSpaces",
+             "baseSize":{"w":1,"h":1},"excludeRef":"source.figure"},
+             "mode":"push","points":1,"optional":true,"requireCandidate":true,
+             "destination":{"kind":"playerChoice","objectKind":"space"}}
+            """) with
+        {
+            Conditions = new("all") { All = [
+                new("compare") { Ref = "movement.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) },
+                new("compare") { Ref = "activation.figure", Operator = "eq",
+                    Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" }) }
+            ] },
+            Limits = new(PerActivation: 1)
+        };
+        var room = await Create(http, token, [push], package =>
+        {
+            var map = package.Maps[0];
+            return package with
+            {
+                Units = package.Units.Select(unit => unit with { Figures = 1, Speed = 4 }).ToArray(),
+                Maps = [map with { Edges = [],
+                    Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() },
+                    .. package.Maps.Skip(1)]
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var figureId = actor.FigureIds[0];
+        var first = (await Place(red, "p2", 2, 2, token)).FigureIds[0];
+        var second = (await Place(red, "p2", 4, 2, token)).FigureIds[0];
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        await red.Apply(new { type = "action.move" }, token);
+
+        // 最终停在 4:1。第一个响应仍以实际进入的 2:1 查相邻棋子。
+        var table = await red.Apply(new { type = "figure.move", figureId, x = 4, y = 1,
+            path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 }, new { x = 4, y = 1 } } }, token);
+        Assert.Contains(table.Action.Choice!.Options!, option => option.Id == "cell:2:3");
+        table = await red.Apply(Choose(table, skipFirst ? "@skip" : "cell:2:3"), token);
+        if (skipFirst)
+        {
+            table = await red.Apply(Choose(table, second), token);
+            Assert.DoesNotContain(table.Action.Choice!.Options!, option => option.Id == "cell:4:4");
+            table = await red.Apply(Choose(table, "cell:4:3"), token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(skipFirst ? 2 : 3, table.Figures.Single(figure => figure.Id == first).Y);
+        Assert.Equal(skipFirst ? 3 : 2, table.Figures.Single(figure => figure.Id == second).Y);
+        Assert.Equal(1, table.Action.MovementPoints);
+    }
+
     [Fact]
     public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
     {
