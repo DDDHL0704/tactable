@@ -4,7 +4,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal sealed record AttackModifiers(
     int Damage = 0, int Surge = 0, int Accuracy = 0, int Block = 0, int Evade = 0, int Pierce = 0,
-    int Dodge = 0);
+    int Dodge = 0, int Blast = 0);
 
 internal sealed record SurgeAbility(string Id, int Cost, SurgeEffects Effects, int MaxUses = 1);
 
@@ -92,7 +92,7 @@ internal static class AttackResolver
         // 参考手册第 6、7、8 页。攻击状态、爆炸和顺劈需要主目标至少受到 1 点伤害。
         var conditions = damage == 0 ? [] : purchased.Select(effect => effect.Condition).OfType<AttackCondition>()
             .Distinct().ToArray();
-        var blast = damage == 0 ? 0 : purchased.Sum(effect => effect.Blast);
+        var blast = damage == 0 ? 0 : checked(modifiers.Blast + purchased.Sum(effect => effect.Blast));
         var cleave = damage == 0 || suppressCleave ? 0
             : checked(purchased.Sum(effect => effect.Cleave) + additionalCleave);
         // 规则参考手册第 17、22 页。

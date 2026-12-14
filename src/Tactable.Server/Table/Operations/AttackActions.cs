@@ -34,6 +34,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public int Cleave { get; init; }
     public SurgeDef[]? EffectSurges { get; init; }
     public SurgeDef[]? AddedSurges { get; init; }
+    public int AddedBlast { get; init; }
     public string? WeaponAttackType { get; init; }
     public string[] DefenseDice { get; init; } = [];
     public string[] AttackDice { get; init; } = [];
@@ -214,7 +215,8 @@ internal sealed partial class BoardActions
             DefenseDice = initialModifiers?.DefenseDice ?? [],
             RemoveAttackDie = initialModifiers?.RemoveAttackDie ?? false,
             SuppressAbilities = initialModifiers?.SuppressAbilities ?? false,
-            AddedSurges = initialModifiers?.Surges
+            AddedSurges = initialModifiers?.Surges,
+            AddedBlast = initialModifiers?.Blast ?? 0
         };
         if (weapons.Length <= 1)
         {

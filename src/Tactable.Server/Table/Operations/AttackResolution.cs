@@ -354,10 +354,11 @@ internal sealed partial class BoardActions
             : CurrentAttack.SurgeFundedDeploymentSpent > 0
                 ? new SurgeTally(0, 0, CurrentAttack.SurgeFundedDeploymentSpent)
                 : null;
+        var blast = CurrentAttack.SuppressedKeywords.Contains("blast") ? 0 : CurrentAttack.AddedBlast;
         var result = AttackResolver.Resolve(roll.Dice.Where(die => die.Pool == "attack").Select(Face).ToArray(),
             roll.Dice.Where(die => die.Pool == "defense").Select(Face).ToArray(),
             new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade,
-                EffectivePierce(modifiers), modifiers.Dodge),
+                EffectivePierce(modifiers), modifiers.Dodge, blast),
             abilities, purchases, measure.Distance!.Value, measure.Ranged,
             closedSurges: fundedSurges, additionalCleave: CurrentAttack.Cleave,
             suppressCleave: CurrentAttack.SuppressedKeywords.Contains("cleave", StringComparer.Ordinal));
