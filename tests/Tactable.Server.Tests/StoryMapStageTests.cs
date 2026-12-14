@@ -253,6 +253,16 @@ public sealed class StoryMapStageTests
             seq = before.Seq,
             figures = new[] { new { figureId = wide } }
         }));
+        await Reject("落点被占", Trigger(new
+        {
+            seq = before.Seq,
+            figures = new[]
+            {
+                new { figureId = wide, cell = (int[]?)[4, 3] },
+                new { figureId = figures[0], cell = (int[]?)[5, 3] },
+                new { figureId = figures[1], cell = (int[]?)null }
+            }
+        }));
         var moves = new[] { new { figureId = wide, cell = (int[]?)[4, 3] }, new { figureId = figures[1], cell = (int[]?)null } };
         await Reject("有棋子或标记物在新地图外，请指定位置或收起", Trigger(new { seq = before.Seq, figures = moves[1..] }));
         await Reject("有棋子或标记物在新地图外，请指定位置或收起", Trigger(new
@@ -570,13 +580,51 @@ public sealed class StoryMapStageTests
         var switched = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, cancellation);
 
         Assert.Equal("east-storage", switched.Story!.MapStageId);
-        Assert.Equal((8, 2), Position(switched, figureId));
+        Assert.Equal((8, 4), Position(switched, figureId));
         Assert.Equal(1, switched.Figures.Single(figure => figure.Id == figureId).Damage);
         Assert.Contains(switched.Tokens, token => token.X == 8 && token.Y == 0);
         var undone = await officer.Apply(new { type = "undo" }, cancellation);
         Assert.Equal("initial", undone.Story!.MapStageId);
         Assert.Equal((1, 3), Position(undone, figureId));
         Assert.Equal(0, undone.Figures.Single(figure => figure.Id == figureId).Damage);
+    }
+
+    [Fact]
+    public async Task SwitchFindsDistinctNearestLandingsAroundAStationaryFootprint()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 2;
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["x"] = 8;
+        scenario["tokens"]![0]!["y"] = 1;
+        var script = scenario["script"]!;
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[
+                {"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","cells":[[10,0],[10,1]]},
+                {"ref":"cart","unitDefId":"p1-unit-4","seat":"p1","cells":[[7,0]]}
+            ]}
+            """);
+        script["events"]![2]!["actions"]![0]!["nearestLanding"] = true;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(cancellation));
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(roomId, "守卫", "p1", cancellation);
+        var first = Assert.Single(before.Figures, figure => figure.X == 10 && figure.Y == 0);
+        var second = Assert.Single(before.Figures, figure => figure.X == 10 && figure.Y == 1);
+        var stationary = Assert.Single(before.Figures, figure => figure.UnitDefId == "p1-unit-4");
+
+        var switched = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, cancellation);
+
+        Assert.Equal((7, 0), Position(switched, stationary.Id));
+        Assert.Equal((8, 1), Position(switched, first.Id));
+        Assert.Equal((8, 2), Position(switched, second.Id));
+        Assert.Contains(switched.Tokens, token => token.X == 8 && token.Y == 1);
     }
 
     [Theory]
