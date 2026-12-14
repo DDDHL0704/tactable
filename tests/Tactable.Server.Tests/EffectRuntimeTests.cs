@@ -3075,8 +3075,7 @@ public sealed class EffectRuntimeTests
             """,
             """
             {"type":"if","condition":{"type":"compare","ref":"choice.payment","operator":"eq","value":"pay"},
-             "then":[{"type":"resource","resourceId":"vp-p2","delta":-2,"target":"p2"},
-                     {"type":"resource","resourceId":"vp-p1","delta":2,"target":"owner"}],
+             "then":[{"type":"transferScore","amount":2}],
              "else":[{"type":"modifyRoll","roll":"current","field":"damage","delta":2}]}
             """);
         var room = await Create(http, token, [effect]);
