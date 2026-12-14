@@ -153,14 +153,15 @@ internal sealed partial class EffectValidation
                 $"{label}的 oncePerAttackChain 仅用于 attack.declare 或 attack.after");
         if (effect.Cost is { } cost)
         {
-            Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && (cost.Strain > 0 || cost.Damage > 0 || cost.Exhaust))
+            Require((Text(cost.Type) || cost.Type is null && cost.Amount == 0 && (cost.Strain > 0 || cost.Damage > 0 || cost.Exhaust || cost.ExhaustForTask))
                 && cost.Amount >= 0 && cost.Actions is null or > 0 && cost.Strain is null or > 0
                 && cost.Damage is null or > 0 && (cost.Damage is null || cost.Strain is null),
                 $"{label}的 cost 需要费用类型和非负整数，或填写疲劳、伤害或横置费用。数值附加费用必须大于 0，疲劳和伤害费用只能填一项");
-            if (cost.Exhaust)
-                Require(effect.Source is { Kind: "card", SecretAgenda: false }
+            if (cost.Exhaust || cost.ExhaustForTask)
+                Require(!(cost.Exhaust && cost.ExhaustForTask)
+                    && effect.Source is { Kind: "card", SecretAgenda: false }
                     && effect.Mode is "activated" or "triggered" && cost.Type != "surge",
-                    $"{label}的 cost.exhaust 只用于场上牌的主动或触发效果");
+                    $"{label}的 cost.exhaust 和 cost.exhaustForTask 二选一，只用于场上牌的主动或触发效果");
             if (cost.CountsAsAttack)
                 Require(cost is { Type: "action", Amount: > 0 } && effect.Mode == "activated"
                     && effect.Timing is [RuleTiming.EffectActivate],
