@@ -356,7 +356,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `modifyAttackSight` | `ignoreFigures?`（只能填 `true`）、`originRange?`（正整数）、`ignoreSourceFigure?`（只能填 `true`）、`forActivation?`（只能填 `true`）。`ignoreSourceFigure` 仅用于 `attack.targetCheck`。在 `attack.targetCheck` 也可仅填 `ignoreFigures`，来源棋子的攻击视线会忽略所有棋子。其余字段用于 `attack.targeting`。`forActivation` 须同时填 `ignoreFigures: true` |
 | `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填 `reach`、`damage`、`recoverStrain`、`cleave`、`pierce` 之一）。仅用于 `attack.targeting`。每个选项分别提供射程、伤害、恢复疲劳、顺劈或穿透修正 |
 | `rerollDie` | `pool`（`attack`、`defense`、`test`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数） |
-| `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
+| `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
 | `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。能力可在同一次购买中组合伤害、精度、穿透、恢复、爆炸、顺劈和状态等字段。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
 | `addSurgesFromCarriedWeapons` | `cardDefIds` 为武器定义编号数组，只能在 `attack.beforeSurges` 使用。战役英雄本次攻击选用的武器以外，列出的已携带、公开且未停用武器所带涌动能力会加入本次攻击。 |
@@ -705,7 +705,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 在 `attack.roll` 重掷攻击骰时可填 `attackIcons`，只保留当前骰面伤害与涌动图标总数正好等于该值的骰。精度单独计算。用 `attack.rerollable.attack.attackIcons.<数量>` 读取符合该图标数且仍可重掷的骰子颗数，再决定是否询问发动或付款。
 
-在 `attack.beforeSurges` 用 `chooseDieFace` 翻转一颗攻击骰。可用同样的 `attackIcons` 筛选重掷后的骰面，已重掷的骰也能翻。效果所属座位选择一颗骰，再从它的其他面中选一面。选定后按新骰面结算，保留该骰的重掷记录。需要允许跳过时填 `choose: "optional"`。省略 `choose` 时有候选就选一颗。
+在 `attack.roll` 用 `chooseDieFace` 选择一颗攻击骰并指定骰面。指定结果算作该骰已重掷，后续重掷窗口不会再次提供它。在 `attack.beforeSurges` 用 `chooseDieFace` 翻转一颗攻击骰，可用 `attackIcons` 筛选当前骰面，已重掷的骰也能翻。效果所属座位选择一颗骰，再从它的其他面中选一面。选定后按新骰面结算，保留该骰的重掷记录。需要允许跳过时填 `choose: "optional"`。省略 `choose` 时有候选就选一颗。
 
 在 `attack.roll`、`defense.resolve` 和 `attack.resolve` 中，`attack.blankDice.attack`、`attack.blankDice.defense` 分别提供当前攻击骰和防御骰的空白面颗数。骰面的伤害、涌动、精度、格挡、闪避和完全闪避均为 0 时计为空白。重掷取最新骰面，汇总修正不改变这个计数。需要在花涌动前增加闪避时，用 `attack.roll`、`compare` 和 `modifyRoll`。`attack.targetHasMelee` 在目标为棋子时表示其当前单位面攻击类型或所携带武器中是否有近战攻击，目标为其他物件时为 false。
 攻击掷骰、防御结算和攻击结算时，可用 `attack.defenseDie.<骰子定义编号>.<图标>` 读取指定防御骰的图标总数。图标可用 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`。同编号的骰子合计，按重掷后的骰面读取。未掷出该骰时返回 0。汇总修正不会改动骰面图标。

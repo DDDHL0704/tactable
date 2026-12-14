@@ -175,8 +175,8 @@ internal sealed partial class EffectValidation
                     args.Check("pool", value => String(value) == "attack");
                     args.Check("attackIcons", value => Integer(value, 0), optional: true);
                     args.Check("choose", value => String(value) is "optional" or "required", optional: true);
-                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
-                        $"{position}的翻面需要 attack.beforeSurges 时点");
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackRoll, RuleTiming.AttackBeforeSurges),
+                        $"{position}的骰面选择需要 attack.roll 或 attack.beforeSurges 时点");
                     break;
                 case "setDiceFromAttribute":
                     args.Check("pool", value => String(value) == "attack");

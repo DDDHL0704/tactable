@@ -127,7 +127,7 @@ internal sealed partial class BoardActions
         return (long)face.Damage + face.Surge == count;
     }
 
-    internal ChoiceOptionView[] AttackDiceToTurn(int? attackIcons)
+    internal ChoiceOptionView[] AttackDiceToChooseFace(int? attackIcons)
     {
         var roll = CurrentAttackRoll;
         if (!StoryVisibility.CanSeeRoll(board, roll, seat))
@@ -138,22 +138,24 @@ internal sealed partial class BoardActions
             .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}")).ToArray();
     }
 
-    internal ChoiceOptionView[] OtherAttackDieFaces(int index)
+    internal ChoiceOptionView[] AttackDieFaces(int index, bool includeCurrent)
     {
         var die = CurrentAttackRoll.Dice[index];
-        return Definition(die.DieId).Faces.Select((_, face) => face).Where(face => face != die.Face)
+        return Definition(die.DieId).Faces.Select((_, face) => face)
+            .Where(face => includeCurrent || face != die.Face)
             .Select(face => Option(face, DiceText([die with { Face = face }], showResult: true))).ToArray();
     }
 
-    internal void TurnAttackDie(RuleBatchContext rules, int index, int face)
+    internal void SetAttackDieFace(RuleBatchContext rules, int index, int face, bool consumesReroll)
     {
         var roll = CurrentAttackRoll;
         var dice = roll.Dice.ToArray();
         var previous = dice[index];
-        dice[index] = previous with { Face = face };
+        dice[index] = previous with { Face = face, Rerolled = previous.Rerolled || consumesReroll };
         UpdateAttackRoll(roll with { Dice = dice });
+        var action = consumesReroll ? "指定" : "翻转";
         rules.Log("effect.chooseDieFace",
-            $"翻转 {roll.Label} 的第 {index + 1} 颗骰，{DiceText([previous], showResult: true)} → {DiceText([dice[index]], showResult: true)}",
+            $"{action} {roll.Label} 的第 {index + 1} 颗骰，{DiceText([previous], showResult: true)} → {DiceText([dice[index]], showResult: true)}",
             roll.TargetAudience);
     }
 
