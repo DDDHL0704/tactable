@@ -372,6 +372,7 @@ internal sealed partial class EffectValidation
                 && (expression.TargetRef is null || Text(expression.TargetRef)),
             "firstActivation" => expression.Scope is "figure" or "group" or "seat"
                 && expression.Action is null && expression.TargetRef is null,
+            "deploymentZone" => expression.ZoneOwner is null or "self" or "opponent",
             "counter" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value, numeric: true),
             "storyVariable" => Text(expression.Ref) && ValidComparison(expression.Operator, expression.Value),
             _ => false
@@ -385,6 +386,7 @@ internal sealed partial class EffectValidation
         Require((expression.Scope is null || expression.Type is "actionHistory" or "firstActivation" or "missionEvent")
             && (expression.Action is null || expression.Type == "actionHistory")
             && (expression.TargetRef is null || expression.Type is "actionHistory" or "canAttack")
+            && (expression.ZoneOwner is null || expression.Type == "deploymentZone")
             && (expression.State is null || expression.Type is "figureState" or "cardState" or "activationMovement"),
             $"{label}的 scope、action 或 targetRef 与 type 不符");
 
