@@ -496,7 +496,8 @@ public sealed class CampaignAgendaTests
         await using var officer = new TableSession(app, game.OfficerId);
         await using var hero = new TableSession(app, game.HeroId);
         var setup = await officer.Connect(room, "守卫", game.Token);
-        var joined = await hero.Join(room, "运输队", "p2", game.Token);
+        var joined = await hero.Connect(room, "运输队", game.Token);
+        Assert.Equal("p2", joined.You);
         var scout = Assert.Single(joined.Groups, group => group.Owner == "p2" && group.UnitDefId == "p2-unit-3");
         var guide = Assert.Single(joined.Groups, group => group.Owner == "p2" && group.UnitDefId == "p2-unit-1");
         var guard = Assert.Single(setup.Groups, group => group.Owner == "p1" && group.UnitDefId == "p1-unit-1");
