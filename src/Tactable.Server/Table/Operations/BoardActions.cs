@@ -156,6 +156,9 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         var reason = input.OptionalText("reason");
         if (reason is not null && string.IsNullOrWhiteSpace(reason))
             throw new OperationError("手动修正须填写理由");
+        if (reason is null && figure.Owner == "p1" && figure.X is null && x is not null
+            && room.Mode == "campaign" && board.Phase == BoardState.StatusPhase)
+            throw new OperationError("状态阶段请使用整组部署。手动摆放须填写修正理由");
         if (reason is null && rules?.Board.Activation?.FigureId == figure.Id
             && board.ActionState.BlockedActions.Contains("move"))
             throw new OperationError("本次激活不能执行移动");
