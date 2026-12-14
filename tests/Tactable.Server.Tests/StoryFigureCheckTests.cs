@@ -242,6 +242,71 @@ public sealed class StoryFigureCheckTests
         }, token);
     }
 
+    [Fact]
+    public async Task TargetTrackerChecksKeepMarkerAndUpdateCounterForLaterFilteringAndUndo()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        Configure(package, 1, fixedSuccesses: 1);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""
+            [{"defId":"crate","x":2,"y":1,"ref":"north"},
+             {"defId":"crate","x":2,"y":2,"ref":"south"}]
+            """);
+        var script = scenario["script"]!;
+        script["setup"]!["groups"]!.AsArray().Clear();
+        script["setup"]!["trackers"] = JsonNode.Parse("""
+            [{"id":"north-count","name":"北侧堆叠","value":2},
+             {"id":"south-count","name":"南侧堆叠","value":1}]
+            """);
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
+        unit["fixedAttributeSuccesses"] = 1;
+        script["events"] = JsonNode.Parse("""
+            [{"id":"check","name":"检查堆叠","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"开始检查"},
+              "actions":[{"type":"figure.testTargets","selector":{"seat":"p2","unitDefId":"p2-unit-3"},
+                          "targetWithin":1,
+                          "targetTrackers":[
+                            {"tokenRef":"north","trackerId":"north-count","minimumValue":2,"successDelta":-1},
+                            {"tokenRef":"south","trackerId":"south-count","minimumValue":2,"successDelta":-1}],
+                          "test":{"attribute":"alertness","requiredSuccesses":1}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var player = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, player.PlayerId, token);
+        var initial = await player.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var figures = initial.Figures.Where(item => item.UnitDefId == "p2-unit-3").ToArray();
+        Assert.Equal(2, figures.Length);
+        for (var index = 0; index < figures.Length; index++)
+            await player.Apply(new { type = "figure.move", figureId = figures[index].Id, x = 1, y = index + 1, reason = "布置棋子" }, token);
+
+        var opened = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        var choice = await player.View(view => view.Seq == opened.Seq && view.Action.Choice is not null, token);
+        Assert.Equal(["token:north", "$skip"], choice.Action.Choice!.Options!.Select(option => option.Id));
+        Assert.Contains("2 枚", choice.Action.Choice.Options![0].Label);
+        var complete = await player.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Action.Choice.Id, optionId = "token:north",
+            choice.Seq, requestId = "check-north"
+        }, token);
+        Assert.Null(complete.Action.Choice);
+        Assert.Single(complete.Rolls);
+        Assert.Equal(1, complete.Trackers.Single(item => item.Id == "north-count").Value);
+        Assert.Equal(1, complete.Trackers.Single(item => item.Id == "south-count").Value);
+        Assert.Contains(complete.Tokens, item => item.X == 2 && item.Y == 1);
+
+        var restored = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, restored.Trackers.Single(item => item.Id == "north-count").Value);
+        Assert.Contains(restored.Tokens, item => item.X == 2 && item.Y == 1);
+    }
+
     [Theory]
     [InlineData("missing")]
     [InlineData("status")]

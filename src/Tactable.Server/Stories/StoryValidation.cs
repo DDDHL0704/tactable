@@ -722,10 +722,14 @@ internal static class StoryValidation
 
         private bool ValidFigureTestTargets(StoryAction action) => action.Selector is { Match: null } selector
             && ValidSelector(selector)
-            && action.TargetDefIds is { Length: > 0 } definitions
-            && definitions.All(tokenDefs.Contains)
             && action.TargetWithin is >= 0
-            && action.MinimumTargetCount is > 0
+            && (action.TargetTrackers is { Length: > 0 } targetTrackers
+                ? action.TargetDefIds is null && action.MinimumTargetCount is null
+                    && targetTrackers.All(target => Has(tokenRefs, target.TokenRef) && Has(trackers, target.TrackerId)
+                        && target.MinimumValue > 0 && target.SuccessDelta != 0)
+                    && targetTrackers.Select(target => target.TokenRef).Distinct(StringComparer.Ordinal).Count() == targetTrackers.Length
+                : action.TargetDefIds is { Length: > 0 } definitions
+                    && definitions.All(tokenDefs.Contains) && action.MinimumTargetCount is > 0)
             && action.Test is { RequiredSuccesses: > 0, OnSuccessEventId: null, OnFailureEventId: null } test
             && !string.IsNullOrWhiteSpace(test.Attribute)
             && action.RegionId is null && action.Refs is null && action.Within is null;
