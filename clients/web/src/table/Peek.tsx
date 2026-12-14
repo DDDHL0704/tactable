@@ -5,12 +5,13 @@ import type { Owner, UnitDef } from "../api/types";
 
 /**
  * 悬停放大层：贴在被悬停元素旁边，往屏幕中间那一侧弹出。
- * 高度随中文说明长短变化，先按顶端对齐画一次，量出实际高度后再收进屏幕里。
+ * 高度随中文说明长短变化，先按顶端对齐画一次，量出实际高度后再收进屏幕里；左右也收进屏幕，窄屏上不出界。
+ * pinned 是点开的大图（里面有按钮）：能点，样式上和悬停的一样。
  */
-export function Peek({ rect, width, children }: { rect: DOMRect; width: number; children: ReactNode }) {
+export function Peek({ rect, width, pinned, children }: { rect: DOMRect; width: number; pinned?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const toRight = rect.left + rect.width / 2 < window.innerWidth / 2;
-  const left = toRight ? rect.right + 12 : rect.left - 12 - width;
+  const left = Math.max(8, Math.min(toRight ? rect.right + 12 : rect.left - 12 - width, window.innerWidth - width - 8));
   const [top, setTop] = useState(rect.top);
   useLayoutEffect(() => {
     const h = ref.current?.offsetHeight ?? 0;
@@ -18,7 +19,7 @@ export function Peek({ rect, width, children }: { rect: DOMRect; width: number; 
   }, [rect]);
   // 挂到 body 上：检视面板这类带毛玻璃（backdrop-filter）的祖先会让 fixed 定位跟着它走。
   return createPortal(
-    <div ref={ref} className="peek" style={{ left, top, width }}>
+    <div ref={ref} className={pinned ? "peek pinned" : "peek"} style={{ left, top, width }}>
       {children}
     </div>,
     document.body,

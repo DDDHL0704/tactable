@@ -1041,7 +1041,7 @@ select {
   border: 0;
 }
 
-/* 桌面区里的牌一字排开：场上、各英雄的公开区、手牌、牌堆。 */
+/* 桌面区里的牌一字排开：牌堆、手牌、场上、各英雄的公开区。 */
 .card-zone {
   display: flex;
   align-items: flex-start;
@@ -1119,6 +1119,13 @@ select {
   padding: 2px 1px;
   font-size: 10px;
 }
+/* 手牌单独一格横着滚：多几张也只在这一格里滚，牌堆和场上的牌不挪位；上面留几像素给悬停上浮。 */
+.card-row.hand {
+  max-width: min(420px, 34vw);
+  padding: 4px 2px 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
 .card-row.discard {
   padding: 6px;
   border-radius: var(--radius);
@@ -1142,8 +1149,16 @@ select {
   cursor: default;
   transition: transform 0.12s;
 }
-.mini-card:hover {
+.mini-card:hover,
+.mini-card.open {
   transform: translateY(-3px);
+}
+/* 有牌面的牌能点开大图。 */
+.mini-card[tabindex] {
+  cursor: pointer;
+}
+.mini-card.open {
+  border-color: var(--accent);
 }
 .mini-card img {
   position: absolute;
@@ -1348,6 +1363,25 @@ select {
   display: grid;
   gap: 8px;
   pointer-events: none;
+}
+/* 点开的大图能点，下面一排是这张牌的按钮。 */
+.peek.pinned {
+  pointer-events: auto;
+}
+.peek-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  box-shadow: var(--float-shadow);
+}
+.peek-tools button {
+  flex: 1 1 auto;
+  padding: 5px 10px;
+  font-size: 13px;
 }
 .card-peek {
   padding: 30px 14px 14px;
