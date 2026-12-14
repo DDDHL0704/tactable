@@ -959,7 +959,7 @@ internal sealed partial class BoardActions
                 throw new OperationError("当前单位面没有该属性的检定骰池");
             var pool = attributes.SelectMany(attribute => InteractionEngine.DicePool(unit, figure.IsWounded, attribute)).ToArray();
             CheckDiceCount(pool.Length);
-            var seed = RandomNumberGenerator.GetBytes(32);
+            var seed = ReplayRandom.GetBytes(32);
             seedText = Convert.ToHexStringLower(seed);
             dice = pool.Select((id, index) => CastAttackDie(id, "test", seed, index)).ToArray();
         }
@@ -1105,7 +1105,7 @@ internal sealed partial class BoardActions
             FigureConditionHooks.ResolveRoll(context, roll.AttackerFigureId!, conditions, roll.TargetAudience);
         if (conditionDice.Length == 0 && outputs.Length == 0)
             return seedText;
-        var seed = seedText is null ? RandomNumberGenerator.GetBytes(32) : Convert.FromHexString(seedText);
+        var seed = seedText is null ? ReplayRandom.GetBytes(32) : Convert.FromHexString(seedText);
         seedText ??= Convert.ToHexStringLower(seed);
         var dice = roll.Dice.ToList();
         var draw = dice.Count + dice.Count(die => die.Rerolled);

@@ -214,7 +214,7 @@ internal sealed partial class EffectExecution
             if (rules.IsPreview)
                 throw new OperationError("费用窗口需要随机选择目标");
             if (!state.Selections.TryGetValue(key, out var id))
-                state.Selections[key] = id = candidates[Random.Shared.Next(candidates.Length)].Id;
+                state.Selections[key] = id = candidates[ReplayRandom.Next(candidates.Length)].Id;
             return candidates.FirstOrDefault(item => item.Id == id);
         }
         var selected = Pick(key, candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),

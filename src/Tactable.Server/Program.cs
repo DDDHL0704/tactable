@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Tactable.Server;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Hubs;
@@ -11,6 +12,9 @@ using Tactable.Server.Table.Rules;
 
 var exporting = args is ["export-package", _, _, ..];
 var builder = WebApplication.CreateBuilder(exporting ? args[3..] : args);
+if (!exporting && ReplayRandom.Initialize(builder.Environment.EnvironmentName,
+    Environment.GetEnvironmentVariable("TACTABLE_REPLAY_SEED")))
+    Console.WriteLine("Seeded replay enabled");
 builder.Services.AddSignalR(options =>
 {
     // 浏览器的 serverTimeoutInMilliseconds 配 15000，keepAliveIntervalInMilliseconds 配 5000。

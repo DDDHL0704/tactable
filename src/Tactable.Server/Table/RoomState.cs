@@ -228,7 +228,7 @@ internal sealed record RoomState(
              ("discard", "弃牌堆", "all"), ("play", "场上", "all") }
          select new ZoneState($"{seat}-{zone.Item1}", seat, zone.Item1, zone.Item2, zone.Item3, [])).ToList();
 
-    public static string NewId() => Guid.NewGuid().ToString("N");
+    public static string NewId() => ReplayRandom.NewInstanceId();
 }
 
 internal sealed record CreateRoom(string Name, string Mode, string? PackageId, string? ScenarioId,

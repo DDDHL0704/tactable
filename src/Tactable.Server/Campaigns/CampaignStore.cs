@@ -390,7 +390,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             if (change.Action == "shuffle" && !preparation.AgendaPool.Contains(card.CardDefId))
             {
                 // 牌堆已有随机顺序。均匀插入可保留其他牌之间的顺序，撤销时只移走这一张。
-                var index = Random.Shared.Next(preparation.AgendaPool.Count + 1);
+                var index = ReplayRandom.Next(preparation.AgendaPool.Count + 1);
                 preparation.AgendaPool.Insert(index, card.CardDefId);
             }
         }
