@@ -498,6 +498,28 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void SuppressAbilities()
+    {
+        if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure)
+            return;
+
+        var effectIds = Read<string[]>("effectIds")!;
+        var added = 0;
+        foreach (var effectId in effectIds)
+        {
+            var suppression = new SuppressedAbility(figure.Id, effectId, Board.Round);
+            if (Board.Effects.SuppressedAbilities.Contains(suppression))
+                continue;
+            Board.Effects.SuppressedAbilities.Add(suppression);
+            added++;
+        }
+
+        if (added == 0)
+            return;
+        state.Details.Add($"{figure.Label} 本轮停用 {added} 项能力。");
+        state.Changed = true;
+    }
+
     private void AllowMultipleAttacks()
     {
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure
@@ -878,6 +900,10 @@ internal static partial class EffectRuntime
         _ => null
     };
 
+    internal static bool IsAbilitySuppressed(BoardState board, string figureId, string effectId) =>
+        board.Effects.SuppressedAbilities.Any(item => item.FigureId == figureId
+            && item.EffectId == effectId && item.Round == board.Round);
+
     internal static int AdjustStat(BoardState board, string figureId, string stat, int value)
     {
         var basis = MissionValues.AdjustStat(board, figureId, stat, value);
@@ -921,6 +947,7 @@ internal static partial class EffectRuntime
         board.Effects.TrackerModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.CostModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.DeploymentRestrictions.RemoveAll(item => item.Period != Period(board, item.Scope));
+        board.Effects.SuppressedAbilities.RemoveAll(item => item.Round != board.Round);
         ExpireConditions(board);
         board.Effects.Choices.RemoveAll(choice => !choice.IsCurrent(board));
         board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
