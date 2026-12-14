@@ -220,13 +220,16 @@ public sealed class CampaignPreparationEffectTests
         Assert.DoesNotContain("外勤改派", hero.ToJsonString());
     }
 
-    private static async Task SettleOpening(TactableApp app, PreparationGame game)
+    private static async Task SettleOpening(TactableApp app, PreparationGame game, bool heroAlreadyJoined = false)
     {
         var room = await game.Open("first");
         await using var officer = new TableSession(app, game.OfficerId);
         await using var hero = new TableSession(app, game.HeroId);
         await officer.Connect(room, "守卫", game.Token);
-        await hero.Join(room, "运输队", "p2", game.Token);
+        if (heroAlreadyJoined)
+            Assert.Equal("p2", (await hero.Connect(room, "运输队", game.Token)).You);
+        else
+            await hero.Join(room, "运输队", "p2", game.Token);
         game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
     }
 
