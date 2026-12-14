@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { assetUrl } from "../api/rest";
-import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
+import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, TableView, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
 import { figureNo, markersText, markerTotal, tokenLook, tokenName, zhName } from "./labels";
 import { MapDefs } from "./mapDefs";
@@ -60,6 +60,8 @@ export type MapViewProps = {
   onFigureDrop: (figureId: string, x: number, y: number, route?: [number, number][]) => void;
   /** 正在花移动点的单格棋子：拖它时记下鼠标经过的格子当路线，地图上画出来，松手时随落点交给 onFigureDrop。 */
   routeFigureId?: string | null;
+  /** 剧本的跨区移动连接（#663）：拖到连接另一端时，路线从这一端直接跳过去，见 extendRoute。 */
+  movementLinks?: TableView["movementLinks"];
   /** 有待选时不让拖棋子和标记（服务器一定拒绝）：按住拖动不出影子、松手不交落点，点一下照常选中。 */
   dragLocked?: boolean;
   /** 地形和通行例外的提示（#184）：格子一组画虚线框，门边墙边画虚线，鼠标停上去看 text。只是提示，判定在服务器。 */
@@ -106,6 +108,8 @@ function cornerOpen(map: MapDef, a: [number, number], c: [number, number]) {
  * 拖动时鼠标从路线末端跳到 to（拖得快会跳格）：按国王步一格一格补上，走回头路就把绕的圈剪掉，回到起点就清空。
  * 鼠标斜着拖总会擦过旁边一格，变成先横后竖两步：擦过的那格鼠标没走到过中间（不在 firm 里）、拐角又是空的，
  * 就拉直成一步斜走，免得白花移动点；故意拖进格子中间的照样留着（比如要经过某个区域）。返回新的路线，不改原来的。
+ * 跨区连接（#663）：鼠标进了某条连接的终点，而路线（含起点）经过它的起点，就退回到起点、一步跳到终点，
+ * 中间鼠标划过的格子都不要；终点就在末端旁边时照常走一格。能不能跳由服务器判断。
  */
 export function extendRoute(
   map: MapDef,
@@ -113,9 +117,20 @@ export function extendRoute(
   route: [number, number][],
   to: [number, number],
   firm: Set<string>,
+  links?: TableView["movementLinks"],
 ): [number, number][] {
   const out = [...route];
   let [x, y] = out.at(-1) ?? from;
+  if (links?.length && Math.max(Math.abs(to[0] - x), Math.abs(to[1] - y)) > 1) {
+    const path = [from, ...out];
+    // 从最近走过的连接起点跳，绕回去再跳也只留最后一段。
+    let at = -1;
+    for (const l of links) {
+      if (l.to.x !== to[0] || l.to.y !== to[1]) continue;
+      for (let i = path.length - 1; i > at; i--) if (path[i][0] === l.from.x && path[i][1] === l.from.y) at = i;
+    }
+    if (at >= 0) return [...out.slice(0, at), [to[0], to[1]]];
+  }
   while (x !== to[0] || y !== to[1]) {
     x += Math.sign(to[0] - x);
     y += Math.sign(to[1] - y);
@@ -359,7 +374,7 @@ export function MapView(props: MapViewProps) {
       d.cell = cellAt(e.clientX, e.clientY);
       setGhost(d.cell);
       if (d.from && d.route && d.firm && d.cell) {
-        d.route = extendRoute(map, d.from, d.route, d.cell, d.firm);
+        d.route = extendRoute(map, d.from, d.route, d.cell, d.firm, props.movementLinks);
         // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
         const [fx, fy] = cellFraction(e.clientX, e.clientY);
         if (Math.hypot(fx - d.cell[0] - 0.5, fy - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);

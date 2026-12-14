@@ -415,6 +415,11 @@ export type TableView = {
   groups: Group[];
   activation?: Activation | null;
   /**
+   * 剧本的跨区移动连接（#663）：当前可用的每条连接按两个方向各给一项，坐标是两端标记物现在的格子；没有可用连接时省略。
+   * 只用来把跨区一步拼进拖动路线，这一步能不能走、能不能停由服务器按棋子判断。
+   */
+  movementLinks?: { from: { x: number; y: number }; to: { x: number; y: number } }[];
+  /**
    * 两次整组激活之间轮到哪方开始激活（#104）。双方都没有可激活的组、战役状态阶段或任务结束时为 null。
    * 旧服务器不发（undefined），前端按先手和已用标记推算。
    */
