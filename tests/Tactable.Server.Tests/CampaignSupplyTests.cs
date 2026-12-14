@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Tactable.Server.Campaigns;
@@ -170,6 +171,73 @@ public sealed class CampaignSupplyTests
         Assert.Contains(undone.Tokens, item => item.Id == crate.Id);
         AssertHiddenDeck(undone, 1);
         Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HeroEffectClaimsOnlyMatchingSupplyAndKeepsTheSearchPrivate(bool hasMatch)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""{"id":"travel-kit","name":"行路包","deck":"补给","side":"p2"}"""));
+            package["storybooks"]![0]!["preparation"]!["supply"]!["cardIds"] = hasMatch
+                ? new JsonArray("field-kit", "travel-kit", "field-kit")
+                : new JsonArray("travel-kit");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"find-supply","nameZh":"检索补给","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                  "operations":[{"type":"chooseSupplyCard","target":{"kind":"self"},
+                                 "cardDefIds":["field-kit"],"prompt":"选择补给牌"}]}]
+                """);
+        });
+
+        var scout = Hero(start, "scout");
+        var active = await game.Hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, token);
+        var effect = Assert.Single(active.Action.Available, option => option.Type == "effect.activate"
+            && option.Label == "检索补给"
+            && option.Id?.EndsWith("," + JsonSerializer.Serialize(scout.Id) + "]", StringComparison.Ordinal) == true);
+        var originalDeck = game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards.ToArray();
+        var result = await game.Hero.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+        if (hasMatch)
+        {
+            var choice = Assert.IsType<ChoiceView>(result.Action.Choice);
+            Assert.Equal("field-kit", Assert.Single(choice.Options!).Id);
+            AssertHiddenDeck(result, 3);
+            var officer = await game.Officer.View(view => view.Action.Choice is not null, token);
+            Assert.Null(officer.Action.Choice!.Id);
+            Assert.Null(officer.Action.Choice.Options);
+            var restored = await game.ReconnectHero();
+            Assert.Equal(choice.Id, restored.Action.Choice!.Id);
+            result = await game.Hero.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = "field-kit",
+                seq = restored.Seq, requestId = Guid.NewGuid().ToString()
+            }, token);
+            var card = Assert.Single(HeroZone(result).Cards, card => card.Supply == true);
+            Assert.Equal(("field-kit", "manual"), (card.DefId, card.Fallback));
+            Assert.Equal("scout", card.HeroId);
+            var publicResult = await game.Officer.View(view => view.Seq == result.Seq, token);
+            Assert.DoesNotContain(HeroZone(publicResult).Cards, card => card.Supply == true);
+            Assert.DoesNotContain(publicResult.Log, item => item.Text.Contains("急修包"));
+        }
+        else
+        {
+            Assert.DoesNotContain(HeroZone(result).Cards, card => card.Supply == true);
+        }
+
+        Assert.Null(result.Action.Choice);
+        AssertHiddenDeck(result, hasMatch ? 2 : 1);
+        Assert.Equal(0, game.SavedBoard().ClaimedSupplyCrates);
+        Assert.Equal(start.Tokens, result.Tokens);
+        Assert.Equal(1, result.Action.ActionsLeft);
+        var undone = await game.Hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+        Assert.DoesNotContain(HeroZone(undone).Cards, card => card.Supply == true);
+        Assert.Equal(originalDeck, game.SavedBoard().Zones.Single(zone => zone.Id == "supply-deck").Cards);
     }
 
     [Fact]

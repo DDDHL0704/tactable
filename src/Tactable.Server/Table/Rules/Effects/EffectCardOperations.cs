@@ -276,6 +276,47 @@ internal sealed partial class EffectExecution
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
     }
 
+    private void ChooseSupplyCard()
+    {
+        if (Seat != "p2" || Board.Story is not { } story
+            || FindDeck(CampaignSupply.ZoneId) is not { } deck || deck.Cards.Count == 0)
+            return;
+
+        string? HeroId(FigureView figure) => EffectRuntime.ActivationGroup(Board, figure.Id)?.HeroId
+            ?? story.HeroIdsByGroup.GetValueOrDefault(figure.GroupId);
+        if (Target(legal: item => item.Figure is { Owner: "p2", IsIncapacitated: false } candidate
+                && HeroId(candidate) is not null)?.Figure is not { } figure)
+            return;
+        var heroId = HeroId(figure)!;
+        var destination = Board.Zones.Find(zone => zone.Id == $"p2-hero-{heroId}" && !zone.Disabled);
+        if (destination is null)
+            return;
+
+        // 每种牌只列一次，选项顺序与牌堆顺序无关。
+        var allowed = Read<string[]>("cardDefIds")!;
+        var available = deck.Cards.Where(card => card.Supply == true && !card.Disabled)
+            .Select(card => card.DefId).ToHashSet();
+        var options = rules.Room.Package.Cards.Where(card => allowed.Contains(card.Id) && available.Contains(card.Id))
+            .OrderBy(card => card.Id, StringComparer.Ordinal)
+            .Select(card => new ChoiceOptionView(card.Id, ContentName.Display(card.Name, card.NameZh))).ToArray();
+        var selected = Pick("chooseSupplyCard", options, ArgText("prompt")!, always: true);
+        if (rules.IsPaused)
+            return;
+
+        if (selected is not null)
+        {
+            var index = deck.Cards.FindIndex(card => card.DefId == selected && card.Supply == true && !card.Disabled);
+            CampaignSupply.Claim(deck, destination, heroId, index);
+            rules.Log("supply.claim", $"领取补给牌「{options.Single(option => option.Id == selected).Label}」。", Seat);
+        }
+
+        var shuffled = deck.Cards.ToArray();
+        ReplayRandom.Shuffle(shuffled);
+        deck.Cards.Clear();
+        deck.Cards.AddRange(shuffled);
+        state.Changed = true;
+    }
+
     private string SourceDeckId => $"{Seat}-deck";
 
     private ZoneState? FindDeck(string? id) =>
