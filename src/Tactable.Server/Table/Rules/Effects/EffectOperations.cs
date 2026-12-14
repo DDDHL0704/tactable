@@ -262,7 +262,12 @@ internal sealed partial class EffectExecution
         if (Arg("maxCost").ValueKind != JsonValueKind.Undefined)
         {
             var limit = Number("maxCost");
-            candidates = candidates.Where(item => item.Kind != "deploymentGroup" || DeploymentCost(item.Id) <= limit);
+            candidates = candidates.Where(item => item.Kind switch
+            {
+                "deploymentGroup" => DeploymentCost(item.Id) <= limit,
+                "figure" or "hero" => FigureUnitCost(item) is { } cost && cost <= limit,
+                _ => true
+            });
         }
         return candidates.Take(source.Limit ?? int.MaxValue)
             .Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray();
@@ -274,6 +279,16 @@ internal sealed partial class EffectExecution
             ?? rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId)?.Script?.Setup?.Groups
                 .FirstOrDefault(group => group.Ref == id)?.UnitDefId;
         return rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == unitId)?.Cost ?? int.MaxValue;
+    }
+
+    private int? FigureUnitCost(EffectTarget target)
+    {
+        if (target.Figure is not { } figure)
+            return null;
+        if (Board.Groups.Find(group => group.Id == figure.GroupId)?.CompanionOfFigureId is not null)
+            return 0;
+        var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == figure.UnitDefId);
+        return unit is { Figures: 1 } ? unit.Cost : unit?.ReinforceCost;
     }
 
     // 同一实例在不同窗口可引用已完成的选择。目标型待选仍用当前候选重新校验。
