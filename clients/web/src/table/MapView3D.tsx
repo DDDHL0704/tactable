@@ -1308,6 +1308,8 @@ class Board3D {
       this.updateZones();
     }
     if (!d.pick || d.pick.kind === "door" || d.pick.kind === "rotate") return;
+    // 有待选时不让拖（和 2D 一样）：棋子留在原地，松手也不交落点。
+    if (this.latest.current.dragLocked) return;
     d.cell = this.cellAt(e);
     const f = this.latest.current.figures.find((x) => x.id === d.pick!.id);
     const w = f?.w ?? 1;

@@ -536,6 +536,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       })
     : undefined;
 
+  // 入座被拒（对方刚坐下、房间满了、已在别的座位）时要说原因，不然点了没反应（界面检查第 24 条）。
+  const takeSeat = (seat: Seat) => {
+    setError(null);
+    actions.takeSeat(seat).then(
+      (r) => {
+        if (!r.ok) setError(r.error ?? "没能入座");
+      },
+      (e) => setError(e instanceof Error ? e.message : String(e)),
+    );
+  };
+
   const showReach = (f: Figure) => {
     if (reach) return dropReach();
     askReach(f);
@@ -600,6 +611,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             deployZones,
             hints: hints.length ? hints : undefined,
             routeFigureId: movingId,
+            // 待选期间服务器只收这次选择，拖棋子、拖标记一定被拒，干脆不让拖（界面检查核对时发现）。
+            dragLocked: Boolean(view.action?.choice),
             viewKey: live.roomId,
             zonesPinned: storyZones !== null,
             overlay,
@@ -716,7 +729,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onMove={(f) => nowMove(f)}
           onAttack={nowAttack}
           onInteract={nowInteract}
-          onTakeSeat={settled ? undefined : (s) => void actions.takeSeat(s)}
+          onTakeSeat={settled ? undefined : takeSeat}
           askReason={askReason}
           choiceSending={choiceSending !== null}
           onResolveChoice={resolveChoice}
@@ -1151,7 +1164,7 @@ function StatusHud({
       {view.mode === "skirmish" && <span className="hud-init">
         先手
         {canSwap ? (
-          <button className={`initiative ${view.initiative}`} title="点一下把先手交给对方" onClick={() => void run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
+          <button className={`initiative ${view.initiative}`} title="点一下把先手交给对方" disabled={choosing} onClick={() => void run({ type: "initiative.set", seat: otherSeat(view.initiative) })}>
             {name(view.initiative)}
           </button>
         ) : (
@@ -1217,7 +1230,7 @@ function StatusHud({
       {manual && !view.action?.choice && (
         <div className="hud-manual-row">
           {trackers.map((t) => (
-            <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} run={run} />
+            <TrackerChip key={t.id} tracker={t} editable={view.you !== null && (t.owner === null || t.owner === view.you)} removable={false} paused={choosing} run={run} />
           ))}
           {turn && !view.activation && <TurnHandOff view={view} name={name} askReason={askReason} />}
           {!status && !ended && turn && (
@@ -1234,13 +1247,13 @@ function StatusHud({
             return (
               <div key={s} className={`vp ${s}`} title={`${name(s)}的胜利点，到 ${VICTORY} 分获胜`}>
                 {mine && (
-                  <button className="step" title="胜利点减 1" onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
+                  <button className="step" title="胜利点减 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: -1 })}>
                     −
                   </button>
                 )}
                 <span className="vp-value">{value}</span>
                 {mine && (
-                  <button className="step" title="胜利点加 1" onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
+                  <button className="step" title="胜利点加 1" disabled={choosing} onClick={() => void run({ type: "tracker.adjust", trackerId: t.id, delta: 1 })}>
                     +
                   </button>
                 )}
@@ -2765,24 +2778,25 @@ function Inspector(p: {
 
 // ---------- 计数器 ----------
 
-function TrackerChip({ tracker: t, editable, removable, run }: { tracker: Tracker; editable: boolean; removable: boolean; run: Run }) {
+/** paused：有待选时服务器只收这次选择，加减和删除都先灰掉（审计 TAU-021）。 */
+function TrackerChip({ tracker: t, editable, removable, paused, run }: { tracker: Tracker; editable: boolean; removable: boolean; paused?: boolean; run: Run }) {
   const adjust = (delta: number) => void run({ type: "tracker.adjust", trackerId: t.id, delta });
   return (
     <span className={t.owner ? `tracker ${t.owner}` : "tracker"}>
       <small>{t.name}</small>
       {editable && (
-        <button className="step" title={`${t.name}减 1`} onClick={() => adjust(-1)}>
+        <button className="step" title={`${t.name}减 1`} disabled={paused} onClick={() => adjust(-1)}>
           −
         </button>
       )}
       <b>{t.value}</b>
       {editable && (
-        <button className="step" title={`${t.name}加 1`} onClick={() => adjust(1)}>
+        <button className="step" title={`${t.name}加 1`} disabled={paused} onClick={() => adjust(1)}>
           +
         </button>
       )}
       {removable && (
-        <button className="tracker-remove" title="删掉这个计数器" onClick={() => void run({ type: "tracker.remove", trackerId: t.id })}>
+        <button className="tracker-remove" title="删掉这个计数器" disabled={paused} onClick={() => void run({ type: "tracker.remove", trackerId: t.id })}>
           ×
         </button>
       )}
@@ -2794,12 +2808,13 @@ function TrackerChip({ tracker: t, editable, removable, run }: { tracker: Tracke
 function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: Run }) {
   const [naming, setNaming] = useState(false);
   const mine = view.you === seat;
+  const paused = Boolean(view.action?.choice);
   const list = view.trackers.filter((t) => t.owner === seat && !PRESET_TRACKERS.has(t.id));
   if (!mine && list.length === 0) return null;
   return (
     <div className="trackers">
       {list.map((t) => (
-        <TrackerChip key={t.id} tracker={t} editable={mine} removable={mine} run={run} />
+        <TrackerChip key={t.id} tracker={t} editable={mine} removable={mine} paused={paused} run={run} />
       ))}
       {mine &&
         (naming ? (
@@ -2814,7 +2829,7 @@ function SeatTrackers({ view, seat, run }: { view: TableView; seat: Seat; run: R
             <input name="name" autoFocus maxLength={20} placeholder="名称" onBlur={() => setNaming(false)} />
           </form>
         ) : (
-          <button className="ghost add-tracker" title="自己记个数，比如某种资源" onClick={() => setNaming(true)}>
+          <button className="ghost add-tracker" title="自己记个数，比如某种资源" disabled={paused} onClick={() => setNaming(true)}>
             + 计数器
           </button>
         ))}
@@ -2855,7 +2870,7 @@ function LogBatchItem({ batch: b, open, onToggle }: { batch: LogBatch; open: boo
 
 /** 日志和聊天按时间排在一起，聊天行带昵称。日志按批次折叠：默认只看结果，点开看每一步和数值。 */
 function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void }) {
-  const endRef = useRef<HTMLLIElement>(null);
+  const boxRef = useRef<HTMLOListElement>(null);
   const [text, setText] = useState("");
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const toggle = (key: string) =>
@@ -2880,16 +2895,44 @@ function Log({ view, onChat }: { view: TableView; onChat: (text: string) => void
       ].sort((a, b) => a.at - b.at),
     [view.log, view.chat, open],
   );
-  // 新版浏览器的 scrollIntoView 会返回 Promise，不能直接当 effect 的返回值。
-  // 按日志行数滚：同一批里追加的行（攻击选完涌动出结果）也要滚到底；展开、收起不滚。
+  // 只滚日志自己的框（scrollIntoView 会连整页一起滚）。看着底部时新内容跟着走；往上翻着看时不动，
+  // 底部出一个“新 N 条”，点了回到底部（界面检查第 17 条）。
+  // 按日志行数判断有没有新内容：同一批里追加的行（攻击选完涌动出结果）也算；展开、收起不滚。
+  const stick = useRef(true);
+  const [unread, setUnread] = useState(0);
+  const lines = view.log.length + view.chat.length;
+  const seen = useRef({ lines: 0, items: 0 });
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [view.log.length, view.chat.length]);
+    const box = boxRef.current;
+    const grew = lines > seen.current.lines;
+    const added = items.length - seen.current.items;
+    seen.current = { lines, items: items.length };
+    if (!box || !grew) return;
+    if (stick.current) box.scrollTop = box.scrollHeight;
+    else setUnread((n) => n + Math.max(added, 1));
+  }, [lines]);
+  const toBottom = () => {
+    const box = boxRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  };
   return (
     <div className="log-box">
-      <ol className="log">
+      <ol
+        className="log"
+        ref={boxRef}
+        onScroll={(e) => {
+          const box = e.currentTarget;
+          // 差不到一行就算在底部，免得小数像素让它以为人在往上翻。
+          stick.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+          if (stick.current) setUnread(0);
+        }}
+      >
         {items.map((it) => it.node)}
-        <li ref={endRef} />
+        {unread > 0 && (
+          <li className="log-unread">
+            <button onClick={toBottom}>新 {unread} 条</button>
+          </li>
+        )}
       </ol>
       <form
         className="chat-form"
