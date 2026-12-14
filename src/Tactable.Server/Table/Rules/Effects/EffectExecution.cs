@@ -646,6 +646,10 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             "test.rerollable" when state.Trigger.Timing == RuleTiming.TestRoll => "test",
             _ => null
         };
+        const string rerollAttackIconsPrefix = "attack.rerollable.attack.attackIcons.";
+        if (state.Trigger.Timing == RuleTiming.AttackRoll && key.StartsWith(rerollAttackIconsPrefix, StringComparison.Ordinal)
+            && int.TryParse(key.AsSpan(rerollAttackIconsPrefix.Length), out var attackIcons) && attackIcons >= 0)
+            return JsonSerializer.SerializeToElement(BoardActions.CountRerollableDice(rules, state.Window.AttackId, "attack", attackIcons));
         if (rerollPool is not null)
             return JsonSerializer.SerializeToElement(BoardActions.CountRerollableDice(rules, state.Window.AttackId, rerollPool));
         if (state.Trigger.Timing is RuleTiming.AttackRoll or RuleTiming.DefenseResolve or RuleTiming.AttackResolve
