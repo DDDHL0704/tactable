@@ -1594,6 +1594,20 @@ button.initiative:hover {
 .log-box .log {
   flex: 1;
 }
+/* 往上翻日志时来了新内容：粘在日志框底边中间，点了回到底部。 */
+.log li.log-unread {
+  position: sticky;
+  bottom: 4px;
+  align-self: center;
+}
+.log-unread button {
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
 .log li.chat {
   color: var(--text);
 }
@@ -2369,9 +2383,11 @@ button.initiative:hover {
   margin: 0;
   font-size: 11px;
 }
+/* 贴着状态条下沿（--hud-bottom 由状态条量出来）：以前和状态条叠在同一高度，被拒的原因整个被盖住（审计 TAU-013）。 */
 .toast {
   position: absolute;
-  top: 12px;
+  top: calc(var(--hud-bottom, 54px) + 10px);
+  z-index: 5;
   left: 50%;
   transform: translateX(-50%);
   /* 居中靠 left 50%，不给宽度时最多只占半个地图，短句也会折行。 */

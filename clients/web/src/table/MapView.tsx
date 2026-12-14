@@ -53,6 +53,8 @@ export type MapViewProps = {
   onFigureDrop: (figureId: string, x: number, y: number, route?: [number, number][]) => void;
   /** 正在花移动点的单格棋子：拖它时记下鼠标经过的格子当路线，地图上画出来，松手时随落点交给 onFigureDrop。 */
   routeFigureId?: string | null;
+  /** 有待选时不让拖棋子和标记（服务器一定拒绝）：按住拖动不出影子、松手不交落点，点一下照常选中。 */
+  dragLocked?: boolean;
   /** 地形和通行例外的提示（#184）：格子一组画虚线框，门边墙边画虚线，鼠标停上去看 text。只是提示，判定在服务器。 */
   hints?: MapHint[];
   onTokenDrop: (tokenId: string, x: number, y: number) => void;
@@ -270,6 +272,8 @@ export function MapView(props: MapViewProps) {
     d.moved = true;
     if (d.kind === "pan") {
       moveView({ ...viewRef.current, tx: d.tx + dx, ty: d.ty + dy });
+    } else if (props.dragLocked) {
+      d.cell = null;
     } else {
       d.cell = cellAt(e.clientX, e.clientY);
       setGhost(d.cell);
