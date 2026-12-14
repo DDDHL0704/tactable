@@ -148,16 +148,17 @@ internal sealed partial class EffectExecution
     {
         var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
         var attackIcons = Arg("attackIcons").ValueKind == JsonValueKind.Number ? Number("attackIcons") : (int?)null;
-        var die = Pick("turnDie", actions.AttackDiceToTurn(attackIcons), "请选择要翻面的攻击骰",
+        var setsRerollResult = state.Trigger.Timing == RuleTiming.AttackRoll;
+        var die = Pick("turnDie", actions.AttackDiceToChooseFace(attackIcons), "请选择要设置骰面的攻击骰",
             optional: ArgText("choose") == "optional");
         if (die is null)
             return;
 
         var index = int.Parse(die, CultureInfo.InvariantCulture);
-        var face = Pick("turnDieFace", actions.OtherAttackDieFaces(index), "请选择这颗骰的新结果");
+        var face = Pick("turnDieFace", actions.AttackDieFaces(index, includeCurrent: setsRerollResult), "请选择这颗骰的新结果");
         if (face is null)
             return;
-        actions.TurnAttackDie(rules, index, int.Parse(face, CultureInfo.InvariantCulture));
+        actions.SetAttackDieFace(rules, index, int.Parse(face, CultureInfo.InvariantCulture), setsRerollResult);
         state.Changed = true;
     }
 

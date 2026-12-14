@@ -206,8 +206,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
         if (timing == "attack.beforeSurges" && legal.Contains("chooseDieFace", StringComparison.Ordinal))
         {
             valid["operations"] = new JsonArray(JsonNode.Parse(legal));
-            valid["timing"] = new JsonArray("attack.roll");
-            Assert.Contains("翻面需要 attack.beforeSurges 时点", await Error(http, package));
+            valid["timing"] = new JsonArray("attack.roll", "attack.after");
+            Assert.Contains("骰面选择需要 attack.roll 或 attack.beforeSurges 时点", await Error(http, package));
         }
         if (timing == "attack.dicePool")
         {
