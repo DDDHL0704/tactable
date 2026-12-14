@@ -111,8 +111,10 @@ public sealed class EffectRuntimeTests
         Assert.Equal(3, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
     }
 
-    [Fact]
-    public async Task EffectCanPayAnAdditionalResourceBeforeReturningRolledIcons()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EffectCanPayAnAdditionalResourceBeforeReturningRolledIcons(bool sameTracker)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -121,18 +123,59 @@ public sealed class EffectRuntimeTests
             """{"type":"roll","dice":["aim"],"storeAs":"result"}""",
             """{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"result.damage"}}""") with
         {
-            Cost = new("vp-p1", 1) { Resource = new("vp-p1", 1, "p1") }
+            Cost = new("vp-p1", 1) { Resource = sameTracker ? new("vp-p1", 1, "p1") : new("vp-p2", 1, "p2") }
         };
         var room = TestRoom(package with { Effects = [effect] });
         room.Board.Trackers[0] = room.Board.Trackers[0] with { Value = 3 };
+        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 2));
         PackageValidation.Validate(room.Package);
         var context = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("resource-roll"));
         EffectRuntime.Enqueue(context, RuleTiming.ActivationStart, "activation", new());
         context.Drain();
 
-        var result = room.Board.Trackers.Single(item => item.Id == "vp-p1").Value;
-        Assert.InRange(result, 1, 7);
-        Assert.Single(room.Board.Rolls);
+        var die = Assert.Single(Assert.Single(room.Board.Rolls).Dice);
+        var rolledDamage = package.Dice.Single(item => item.Id == die.DieId).Faces[die.Face].Damage;
+        Assert.Equal((sameTracker ? 1 : 2) + rolledDamage, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(sameTracker ? 2 : 1, room.Board.Trackers.Single(item => item.Id == "vp-p2").Value);
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    public async Task SharedResourceCostRequiresTheCombinedBalance(int balance, bool canPay)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("shared-resource-cost", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"roll","dice":["aim"],"storeAs":"result"}""") with
+        {
+            Mode = "activated",
+            Cost = new("vp-p1", 1) { Resource = new("vp-p1", 1, "p1"), Optional = true }
+        };
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await red.Apply(new { type = "tracker.set", trackerId = "vp-p1", value = balance }, token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var option = table.Action.Available.SingleOrDefault(item => item.Type == "effect.activate");
+
+        Assert.Equal(canPay, option is not null);
+        if (option is not null)
+        {
+            table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+            Assert.Contains(table.Action.Choice!.Options!, item => item.Id == "pay");
+            table = await red.Apply(Choose(table, "pay"), token);
+            Assert.Equal(0, table.Trackers.Single(item => item.Id == "vp-p1").Value);
+            Assert.Single(table.Rolls);
+        }
+        else
+        {
+            Assert.Null(table.Action.Choice);
+            Assert.Equal(balance, table.Trackers.Single(item => item.Id == "vp-p1").Value);
+        }
     }
 
     [Fact]
