@@ -237,7 +237,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   sameGroupAs?: string; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
   healthyOnly?: boolean; lowestBy?: "damage";
-  deploymentState?: "ready" | "used" | "deployed" | "open" | "reserve" | "all";
+  deploymentState?: "ready" | "used" | "spent" | "deployed" | "open" | "reserve" | "all";
   surgeDeployment?: "deploy" | "reinforce" | "deployAtPoint" | "reinforceAtPoint";
   attackReplacement?: boolean; attackReplacementIgnoreRange?: boolean;
   unitRank?: "regular" | "elite";
@@ -420,7 +420,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `peekDeck` | `deck`、`chooser?`（`owner`、`p1` 或 `p2`）。查看牌堆顶牌后选择放回牌堆顶或牌堆底 |
 | `arrangeDeck` | `deck`、`count` ≥ 1、`destination?` 弃牌区、`chooser?`。查看牌堆顶若干张，逐张选择弃置，再依次选择余牌的牌堆顶顺序 |
 | `readyCard` | `zone`（牌区引用，可用 `source.cardZone`）或 `card`（卡牌引用，常用 `source.card`）二选一；按牌区待选可填 `deck?`（卡牌定义的牌种名称）、`deckKind?`、`cost?`（费用精确匹配）、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`）、`optional?`（布尔值）、`onSuccess?`（操作数组） |
-| `readyGroup` | `target`（`objectKind: "deploymentGroup"` 且 `deploymentState: "used"`）或 `groupRef`（部署组引用，常用 `choice.<id>`）二选一 |
+| `readyGroup` | `target`（`objectKind: "deploymentGroup"` 且 `deploymentState` 为 `used` 或 `spent`）或 `groupRef`（部署组引用，常用 `choice.<id>`）二选一 |
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
 | `reduceResourceIncrease` | `amount`（正整数或数值引用）。仅用于 `resource.beforeIncrease`，从本次待入账的增量中扣减，最低减到零。 |
@@ -540,7 +540,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。
 - `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`forTask` 只用于直接牌引用。
 - 两种牌区待选的 `deckKind` 按当前战役的整备牌堆分类筛选，支持 `commanderClass`、`heroClass`、`agenda` 和 `shop`。可与 `deck`、`cost` 一起使用。没有对应整备分类时，候选为空。`optional: true` 增加跳过选项。只有选中且改变牌状态后才执行 `onSuccess`，跳过或候选为空时直接继续下一操作。
-- `readyGroup` 的待选只列出场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
+- `deploymentState: "spent"` 在 `used` 候选中加入至少用过一枚激活标记的公开在场英雄组。正在激活的组不进入候选。选中英雄时，`readyGroup` 只恢复一枚已用标记，组的标记总数不变。选中非英雄部署组时，重置整组。
+- `readyGroup` 使用 `used` 或 `groupRef` 时只处理场上已用完激活标记的公开非英雄部署组，重置后本轮激活标记恢复为未使用状态。可用组标签筛选，`maxDeploymentCostOf` 可引用先前选择的可见组以限制部署费用。直接组引用仍须满足相同的公开、在场及已用完激活标记条件。
 - `setRegularActivation` 可从常规候选中排除一个组，之后可恢复。排除期间，用 `insertAction` 给组里的棋子安排独立行动。切换配置随任务存档和撤销。旧存档沿用常规候选与先手。
 - `deployCompanion` 省略 `placement` 时部署在主人所在格。`placement: "adjacent"` 由主人所属座位选合法相邻格。没有合法格时略过。未设 `sharedActivationWith` 时，一个主人保留一个在场的绑定同伴。单位效果的 `source.companion` 引用绑定给来源棋子的同伴，或来源方允许与该单位定义共享激活的同伴。
 - 设置 `sharedActivationWith` 的同伴无独立激活标记。战役每种共享同伴全场最多一枚，遭遇战每方每种最多一枚。重新部署时，选定合法落点后移除本方原实例，按新实例放入地图。同一格可重新选作落点。
