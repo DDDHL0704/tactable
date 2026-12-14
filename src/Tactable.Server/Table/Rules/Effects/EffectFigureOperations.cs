@@ -20,16 +20,52 @@ internal sealed partial class EffectExecution
         var resolveHooks = Arg("resolveDamageHooks").ValueKind == JsonValueKind.True;
         var start = resolveHooks ? rules.AppendedHookIndex : 0;
         if (target.Figure is { } figure)
-        {
-            var suffered = FigureDamage.SufferedDamage(Board, figure, rules.Room.Package, amount);
-            FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience, sourceFigureId: Source.FigureId);
-            LogFigureResult(figure, $"结算 {amount} 点伤害，实际承受 {suffered} 点。");
-        }
+            ApplyFigureDamage(figure, amount);
         else
             new BoardActions(rules.Room, Board, Seat, default).ApplyEffectTokenDamage(target.Id, amount);
         state.Changed = true;
         if (resolveHooks)
             WaitForAppendedHooks(start, EffectRuntime.DamageContinuationId);
+    }
+
+    private void DistributeDamage()
+    {
+        var amount = Number("amount");
+        if (amount == 0)
+            return;
+
+        var tokensByGroup = Board.Groups.ToDictionary(group => group.Id, group => group.ActivationTokens);
+        var recipients = TargetCandidates(TargetSpecFor("target"), item =>
+                item.Figure is { IsIncapacitated: false } figure && EffectRuntime.InPlay(figure)
+                && FigureDamage.IsHero(rules.Room, Board, figure))
+            .Select(item => (Figure: item.Figure!, Capacity: tokensByGroup.GetValueOrDefault(item.Figure!.GroupId)))
+            .Where(recipient => recipient.Capacity > 0)
+            .ToArray();
+        amount = (int)Math.Min(amount, recipients.Sum(recipient => (long)recipient.Capacity));
+
+        // 待选会从本步开头恢复，先确认完整分配，再为每名英雄结算一笔伤害。
+        var assigned = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var index = 0; index < amount; index++)
+        {
+            var options = recipients.Where(recipient => assigned.GetValueOrDefault(recipient.Figure.Id) < recipient.Capacity)
+                .Select(recipient => new ChoiceOptionView(recipient.Figure.Id, GroupDisplay.Figure(Board, recipient.Figure)))
+                .ToArray();
+            var selected = Pick($"damage.distribute.{index}", options, $"选择第 {index + 1}/{amount} 点伤害的接收英雄");
+            if (selected is null)
+                return;
+            assigned[selected] = assigned.GetValueOrDefault(selected) + 1;
+        }
+
+        foreach (var (id, damage) in assigned)
+            ApplyFigureDamage(FigureDamage.RequireFigure(Board, id), damage);
+        state.Changed |= assigned.Count > 0;
+    }
+
+    private void ApplyFigureDamage(FigureView figure, int amount)
+    {
+        var suffered = FigureDamage.SufferedDamage(Board, figure, rules.Room.Package, amount);
+        FigureDamage.ApplyDamage(rules, figure.Id, amount, Audience, sourceFigureId: Source.FigureId);
+        LogFigureResult(figure, $"结算 {amount} 点伤害，实际承受 {suffered} 点。");
     }
 
     private void RestoreHeroFace()
