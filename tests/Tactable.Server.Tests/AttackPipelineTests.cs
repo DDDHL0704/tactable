@@ -1020,6 +1020,66 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task PurchasedSurgesUseRolledIconsForRecoveryAndCleave(int block)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 1, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            var guard = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            guard["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            guard["health"] = 10;
+            var dice = package["dice"]!.AsArray();
+            SetFaces(dice.Single(die => (string?)die!["id"] == "guard")!, block: block);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"bonus-surge","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"surge","delta":1}]},
+                 {"id":"recover-from-dice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.surgeSpend"],"cost":{"type":"surge","amount":1},
+                  "operations":[{"type":"recover","resource":"damage","target":{"kind":"self"},
+                                 "amount":{"ref":"attack.rolled.attack.surge"}}]},
+                 {"id":"cleave-from-dice","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.surgeResolve"],"cost":{"type":"surge","amount":1},
+                  "operations":[{"type":"addCleave","amount":{"ref":"attack.rolled.attack.surge"}}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var enemy = new TableSession(app);
+        await player.Join(room, "巡逻队", "p1", token);
+        await enemy.Join(room, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(enemy, "p2-unit-1", "p2", 2, 1, token);
+        var adjacent = await Deploy(enemy, "p2-unit-1", "p2", 1, 2, token);
+        await player.Apply(new { type = "figure.adjust", figureId = attacker.Id, damage = 3 }, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("attack.reroll", view.Action.Choice?.Kind);
+        view = await player.Apply(Choose(view, "0"), token);
+        Assert.Equal(1, Assert.Single(view.Rolls).Dice[0].RerollCount);
+        Assert.Equal("surge", view.Action.Choice?.Kind);
+        view = await player.Apply(Choose(view, "0"), token);
+        view = await player.Apply(Choose(view, "1"), token);
+        if (view.Action.Choice?.Kind == "surge")
+            view = await player.Apply(Choose(view, "finish"), token);
+        if (block == 2)
+        {
+            Assert.Equal("attack.cleave", view.Action.Choice?.Kind);
+            view = await player.Apply(Choose(view, "0"), token);
+        }
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(1, view.Figures.Single(figure => figure.Id == attacker.Id).Damage);
+        Assert.Equal(3 - block, view.Figures.Single(figure => figure.Id == target.Id).Damage);
+        Assert.Equal(block == 2 ? 2 : 0, view.Figures.Single(figure => figure.Id == adjacent.Id).Damage);
+    }
+
+    [Theory]
     [InlineData(0, true)]
     [InlineData(1, true)]
     [InlineData(2, true)]
