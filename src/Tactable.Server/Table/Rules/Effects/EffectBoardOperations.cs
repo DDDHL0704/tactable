@@ -987,6 +987,7 @@ internal static partial class EffectRuntime
             : stat.Period != Period(board, stat.Scope);
 
         ExpireStats(room, board, Ended);
+        board.Effects.RoundActions.RemoveAll(item => item.Round != board.Round);
         board.Effects.TrackerModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.CostModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.DeploymentRestrictions.RemoveAll(item => item.Period != Period(board, item.Scope));

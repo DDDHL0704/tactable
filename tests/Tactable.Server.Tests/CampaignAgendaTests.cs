@@ -793,6 +793,85 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData("discard")]
+    [InlineData("shuffle")]
+    public async Task SecretAgendaGrantsAnActionUntilRoundEndsAfterLeavingPlay(string finish)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        var token = game.Token;
+        await game.Setup(configure: package =>
+        {
+            var patrol = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            patrol["figures"] = 1;
+            patrol["tags"] = new JsonArray("巡逻");
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            foreach (var effect in JsonNode.Parse("""
+                [{"id":"issue-retreat-order","schemaVersion":1,
+                  "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                  "mode":"triggered","timing":["round.start"],"conditions":{"type":"round","round":2},
+                  "operations":[{"type":"grantRoundAction","effectId":"retreat-order"},
+                                {"type":"finishAgenda","action":"choose"}]},
+                 {"id":"retreat-order","schemaVersion":1,"name":"请求撤离",
+                  "source":{"kind":"card","ref":"secret-agenda","roundGrant":true,
+                            "grantTo":{"kind":"ally","objectKind":"figure","tags":["巡逻"]}},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":1},
+                  "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":2},
+                                {"type":"defeat","target":{"kind":"self"}}]}]
+                """)!.AsArray())
+                package["effects"]!.AsArray().Add(effect!.DeepClone());
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var ownedId = OwnedId(adjusted, "secret-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", token);
+        var joined = await hero.Join(room, "运输队", "p2", token);
+        var patrolGroup = initial.Groups.Single(group => group.UnitDefId == "p1-unit-1");
+        var heroGroup = joined.Groups.First(group => group.Owner == "p2");
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "验证轮次" }, token);
+        var first = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id }, token);
+        Assert.DoesNotContain(first.Action.Available, IsRetreat);
+        await officer.Apply(new { type = "activation.end" }, token);
+
+        await hero.Apply(new { type = "round.end" }, token);
+        var offered = await officer.Apply(new { type = "round.statusDone" }, token);
+        var play = await Choose(officer, offered, "play", token);
+        var finished = await Choose(officer, play, finish, token);
+        Assert.DoesNotContain(finished.Zones.SelectMany(zone => zone.Cards), card => card.OwnedCardId == ownedId);
+
+        var opposing = await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        Assert.DoesNotContain(opposing.Action.Available, IsRetreat);
+        await hero.Apply(new { type = "activation.end" }, token);
+        var eligible = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id }, token);
+        var action = Assert.Single(eligible.Action.Available, IsRetreat);
+        if (finish == "discard")
+        {
+            var withdrawn = await officer.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+            Assert.True(Assert.Single(withdrawn.Figures, figure => figure.GroupId == patrolGroup.Id).Defeated);
+            Assert.Equal(Threat(eligible) + 2, Threat(withdrawn));
+            return;
+        }
+
+        await officer.Apply(new { type = "activation.end" }, token);
+        await hero.Apply(new { type = "round.end" }, token);
+        await officer.Apply(new { type = "round.statusDone" }, token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "验证轮次" }, token);
+        var later = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id }, token);
+        Assert.DoesNotContain(later.Action.Available, IsRetreat);
+
+        static bool IsRetreat(ActionOptionView option) =>
+            option.Type == "effect.activate" && option.Id!.Contains("retreat-order", StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("play", 1)]
     [InlineData("@skip", 0)]
     public async Task AttackAfterReadsFlagFromTheSameRevealedAgenda(string response, int expectedDamage)
