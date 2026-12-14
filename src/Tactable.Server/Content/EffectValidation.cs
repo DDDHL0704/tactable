@@ -310,6 +310,8 @@ internal sealed partial class EffectValidation
         }), $"{label}的 surgeDeployment 需要 deploymentGroup 目标。deploy 或 deployAtPoint 搭配 open，reinforce 或 reinforceAtPoint 搭配 deployed");
         Require(target.AttackReplacement is null || target.ObjectKind is "figure" or "hero",
             $"{label}的 attackReplacement 需要 figure 或 hero 目标");
+        Require(target.AttackReplacementIgnoreRange is null || target.AttackReplacement == true,
+            $"{label}的 attackReplacementIgnoreRange 需要 attackReplacement");
         Require(target.HealthyOnly is null || target.ObjectKind is "figure" or "hero",
             $"{label}的 healthyOnly 需要 figure 或 hero 目标");
         Require(target.LowestBy is null || target.LowestBy == "damage"

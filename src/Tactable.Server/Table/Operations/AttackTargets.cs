@@ -121,12 +121,13 @@ internal sealed partial class BoardActions
     }
 
     private AttackCandidate AssessTarget(BoardGeometry geometry, FigureView attacker, AttackDef attack, AttackTarget target,
-        bool figuresOnly = false, AttackWeapon? weapon = null, bool previewSight = false, AttackSight sight = default)
+        bool figuresOnly = false, AttackWeapon? weapon = null, bool previewSight = false, AttackSight sight = default,
+        bool ignoreRange = false)
     {
         if (figuresOnly && target.Kind != "figure")
             return new(target, string.Empty, [], "徒手攻击只能指定敌对棋子");
         sight = CurrentAttackSight(geometry, attacker, attack, target, weapon, sight);
-        var candidate = AssessGeometry(geometry, attacker, attack, target, weapon, sight);
+        var candidate = AssessGeometry(geometry, attacker, attack, target, weapon, sight, ignoreRange);
         if (previewSight && EffectRuntime.HasAttackTargeting(room))
         {
             candidate = PreviewAttackReach(geometry, attacker, attack, candidate, weapon, sight);
@@ -150,7 +151,7 @@ internal sealed partial class BoardActions
     }
 
     private AttackCandidate AssessGeometry(BoardGeometry geometry, FigureView attacker, AttackDef attack,
-        AttackTarget target, AttackWeapon? weapon, AttackSight sight)
+        AttackTarget target, AttackWeapon? weapon, AttackSight sight, bool ignoreRange = false)
     {
         var from = new Figure(attacker.Id, attacker.Owner, []);
         var ranged = attack.Type == "ranged";
@@ -167,7 +168,7 @@ internal sealed partial class BoardActions
             var cells = AttackCells(figure).ToArray();
             var candidates = cells.Select((cell, index) => new TargetCandidate(index.ToString(),
                 MeasureTarget.ForFigureCell(figure.Id, cell), figure.Owner));
-            var assessments = Targeting.Evaluate(geometry, from, candidates, ranged, reach, sight);
+            var assessments = Targeting.Evaluate(geometry, from, candidates, ranged || ignoreRange, reach, sight);
             var positions = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                 .Where(item => item.assessment.IsLegal)
                 .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)).ToArray();
@@ -200,7 +201,7 @@ internal sealed partial class BoardActions
             if (TableGeometry.TokenTerrain(board, room.Package, token) is "#")
                 geometry = TableGeometry.For(board, room.Package, attacker, ignoredTokenId: token.Id);
             var assessment = Targeting.Evaluate(geometry, from,
-                [new(target.Id, MeasureTarget.At(cell))], ranged, reach, sight).Single();
+                [new(target.Id, MeasureTarget.At(cell))], ranged || ignoreRange, reach, sight).Single();
             var positions = assessment.IsLegal ? new[] { new AttackPosition(target, cell, assessment.Distance!.Value) } : [];
             return new(target, label, positions, assessment.Reason);
         }
