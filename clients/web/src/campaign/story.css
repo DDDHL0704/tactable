@@ -1066,11 +1066,13 @@
   color: var(--text-2);
 }
 
+/* 星图本身只管看：列多了或屏幕窄就横着滚，背景不跟着滚（审计第 20 条）。 */
 .jr-map {
   position: relative;
   height: 340px;
   border-radius: 10px;
-  overflow: hidden;
+  overflow: auto hidden;
+  scrollbar-width: thin;
   box-shadow: inset 0 0 0 1px var(--line-2);
   background:
     linear-gradient(rgba(180, 200, 220, 0.04) 1px, transparent 1px) 0 0 / 48px 48px,
@@ -1088,6 +1090,12 @@
     radial-gradient(ellipse 55% 70% at 72% 38%, rgba(70, 100, 140, 0.22), transparent 70%),
     radial-gradient(ellipse 40% 60% at 18% 70%, rgba(150, 90, 50, 0.14), transparent 70%),
     #0a0e14;
+}
+
+/* 据点和连线排在这一层上：宽度由 Journey 按列数算，至少和星图一样宽。 */
+.jr-field {
+  position: relative;
+  height: 100%;
 }
 
 .jr-lines {
@@ -1227,10 +1235,6 @@
   text-align: right;
 }
 
-.jr-stop.beside .jr-act {
-  margin-top: 2px;
-}
-
 .jr-no {
   font-size: 11px;
   letter-spacing: 0.22em;
@@ -1264,7 +1268,6 @@
 .jr-act {
   display: flex;
   gap: 6px;
-  margin-top: 6px;
 }
 
 .journey .story-go {
@@ -1302,13 +1305,13 @@
   vertical-align: baseline;
 }
 
-.jr-tools {
-  position: absolute;
-  left: 16px;
-  bottom: 14px;
+/* 星图下面一行放按钮：开始任务、回到任务、登记和跳过，位置固定，不随据点跑。 */
+.jr-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px 12px;
+  margin-top: 12px;
 }
 
 .jr-note {
@@ -1345,10 +1348,6 @@
 .jr-choice.side .jr-name {
   font-weight: 400;
   font-size: 14px;
-}
-
-.jr-choice .jr-act {
-  margin-top: 0;
 }
 
 .jr-choice.picked {

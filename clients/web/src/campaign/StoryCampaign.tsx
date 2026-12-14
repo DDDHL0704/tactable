@@ -1,6 +1,6 @@
 // 战役页上和故事书有关的两块：新建战役时选故事书，存档页上的战役星图。
 
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { ContentPackage, Seat, UnitDef } from "../api/types";
 import { origName, zhName } from "../table/labels";
@@ -151,19 +151,24 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
 
 type Stop = { id: string; kind: StoryMissionKind; done: boolean; winner?: Seat | null; abandoned?: boolean; x: number; y: number; no: string; beside?: boolean; fork?: number };
 
-/** 下一步的候选多于这个数时，一列排不开（标签和按钮会互相压住），改成星图上一个分岔点、候选列在星图下面。 */
+/** 下一步的候选多于这个数时，一列排不开（标签会互相压住），改成星图上一个分岔点。 */
 const CROWD = 4;
+/** 星图上相邻两列至少隔这么宽（标签 160px 宽，再留点空），两头各留 EDGE，标签不出界。放不下就横着滚（审计第 20 条）。 */
+const STEP = 200;
+const EDGE = 100;
 
 /**
  * 按打过的任务和下一步排出星图上的据点。主线沿一条起伏的航线往右走，支线挂在航线上下；
  * 下一步有几个可选时，它们在同一列上下均匀排开，标签放到据点左边免得互相压住，都从最后一个打过的据点连过去。
  * 候选太多（首关后翻出十几个支线）时只放一个分岔点（fork 是候选个数），候选本身由 Journey 列在星图下面。坐标是百分比。
  */
-function layout(book: Storybook, progress: CampaignStory): { stops: Stop[]; lines: [Stop, Stop, boolean][] } {
+function layout(book: Storybook, progress: CampaignStory, width: number): { stops: Stop[]; lines: [Stop, Stop, boolean][] } {
   const kind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
   const next = progress.active ? [progress.active] : [...progress.next].sort((a, b) => Number(kind(a) === "side") - Number(kind(b) === "side"));
   const columns = progress.played.length + (next.length ? 1 : 0);
-  const xAt = (col: number) => (columns <= 1 ? 50 : 10 + (col * 80) / (columns - 1));
+  // 量到星图宽度后两头各留 EDGE、中间均分；还没量到时按比例排。
+  const xAt = (col: number) =>
+    columns <= 1 ? 50 : width > 0 ? ((EDGE + (col * (width - 2 * EDGE)) / (columns - 1)) / width) * 100 : 10 + (col * 80) / (columns - 1);
   const wave = (col: number) => 46 + Math.sin(col * 1.15) * 12;
   // 主线、强制任务和终章编号，支线不编号；放弃的任务不占号。
   let chapter = 0;
@@ -271,13 +276,33 @@ export function Journey(props: {
     const s = scenario(id);
     return s ? zhName(s) : id;
   };
-  const { stops, lines } = layout(book, progress);
+  // 星图按列排，列多了（或屏幕窄）就横着滚，打开时滚到当前这一站（审计第 20 条）。
+  const mapRef = useRef<HTMLDivElement>(null);
+  const [mapWidth, setMapWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = mapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setMapWidth(el.clientWidth));
+    ro.observe(el);
+    setMapWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const columns = progress.played.length + (progress.active || progress.next.length ? 1 : 0);
+  const fieldWidth = mapWidth && Math.max(mapWidth, columns > 1 ? (columns - 1) * STEP + 2 * EDGE : 0);
+  const { stops, lines } = layout(book, progress, fieldWidth);
   // 登记的支线都不能打了时 next 也是空的，那不是战役打完了。
   const registered = progress.sideChoices ?? null;
   const chooser = progress.choicesBy ?? null;
   // 选关这一步可打的都没了（登记的打不了、或者能跳过的可选任务没有候选）也还没打完：还有人要选或跳过。
   const finished = !activeRoomId && !chooser && progress.next.length === 0 && progress.played.some((p) => p.status === "settled");
   const firstNext = stops.find((st) => !st.done);
+  // 当前这一站：下一站（或进行中的任务），战役打完了就是最后打的那站。
+  const here = firstNext ?? stops[stops.length - 1];
+  const hereX = here && fieldWidth ? (here.x / 100) * fieldWidth : null;
+  useLayoutEffect(() => {
+    const el = mapRef.current;
+    if (el && hereX !== null) el.scrollLeft = Math.max(0, hereX - el.clientWidth / 2);
+  }, [hereX]);
   const mayStart = (!chooser || chooser === progress.you) && !hold;
   // 不能开任务时下一站写的话：整备没做完优先，其次是等对方选关。
   const waitText = typeof hold === "string" ? hold : hold ? null : chooser ? `等${sideName(book, chooser)}选择` : null;
@@ -316,9 +341,8 @@ export function Journey(props: {
               null;
   const now = nowText && <p className={progress.choice?.id ? "jr-now mine" : progress.waitingFor ? "jr-now wait" : "jr-now"}>{nowText}</p>;
 
-  // 候选太多时排在星图下面（见 layout）；任务进行中只有一站，不会走到这里。
   const missionKind = (id: string) => book.missions.find((m) => m.id === id)?.kind ?? "story";
-  const crowd = stops.some((st) => st.fork) ? [...progress.next].sort((a, b) => Number(missionKind(a) === "side") - Number(missionKind(b) === "side")) : null;
+  const candidates = activeRoomId ? [] : [...progress.next].sort((a, b) => Number(missionKind(a) === "side") - Number(missionKind(b) === "side"));
   /** 一个候选下面的按钮：登记时是翻开，能开任务的一方是开始任务，否则不放。 */
   const choiceAct = (id: string, kind: StoryMissionKind) =>
     agendaSides.has(id) ? (
@@ -337,6 +361,11 @@ export function Journey(props: {
         开始任务
       </button>
     ) : null;
+  // 按钮都放在星图下面固定的地方（审计第 20 条），星图只管看：只有一个候选时就是一个按钮；
+  // 几个候选时逐个列出名字和按钮。分岔点（候选太多）在星图上只写个数，名字一直列出来，没按钮的一方也看得到。
+  const single = candidates.length === 1 ? choiceAct(candidates[0], missionKind(candidates[0])) : null;
+  const listed = candidates.length > 1 && (stops.some((st) => st.fork) || candidates.some((id) => choiceAct(id, missionKind(id)))) ? candidates : null;
+  const tools = waiting || skipId || canWiden || canRegister;
   return (
     <section className="journey" style={skin(book, progress.you).style}>
       <header className="jr-head">
@@ -354,93 +383,98 @@ export function Journey(props: {
       </header>
       {now}
       {props.current}
-      <div className="jr-map">
-        <svg className="jr-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-          {lines.map(([a, b, open], i) => (
-            <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={open ? "open" : undefined} vectorEffect="non-scaling-stroke" />
-          ))}
-        </svg>
-        <ol className="jr-route">
-          {stops.map((st, i) => {
-            const cls = ["jr-stop", st.kind, st.done ? "done" : "next", st.abandoned ? "abandoned" : "", st.winner ? `win-${st.winner}` : "", st.beside ? "beside" : ""]
-              .filter(Boolean)
-              .join(" ");
-            return (
-              <li key={i} className={cls} style={{ left: `${st.x}%`, top: `${st.y}%` }}>
-                <span className="jr-dot">{st.done && st.winner && !st.abandoned && <Emblem book={book} seat={st.winner} className="jr-emblem" />}</span>
-                <div className="jr-label">
-                  {st.no && <span className="jr-no">{st.no}</span>}
-                  {st.fork ? (
-                    <>
-                      <span className="jr-name">{st.fork} 个可选任务</span>
-                      {!mayStart && !picking && waitText && <span className="jr-result">{waitText}</span>}
-                    </>
-                  ) : (
-                    <span className="jr-name" title={origName(scenario(st.id))}>
-                      {title(st.id)}
-                    </span>
-                  )}
-                  {st.fork ? null : st.done ? (
-                    <span className="jr-result">{st.abandoned ? "放弃" : st.winner ? `${sideName(book, st.winner)}胜` : "结束"}</span>
-                  ) : activeRoomId ? (
-                    st === firstNext && (
-                      <span className="jr-act">
-                        <a className="story-go" href={`#/room/${encodeURIComponent(activeRoomId)}`}>
-                          回到任务
-                        </a>
-                        {onAbandon && (
-                          <button className="story-quiet" disabled={busy} onClick={onAbandon}>
-                            放弃
-                          </button>
-                        )}
+      <div className="jr-map" ref={mapRef}>
+        <div className="jr-field" style={fieldWidth ? { width: fieldWidth } : undefined}>
+          <svg className="jr-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+            {lines.map(([a, b, open], i) => (
+              <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={open ? "open" : undefined} vectorEffect="non-scaling-stroke" />
+            ))}
+          </svg>
+          <ol className="jr-route">
+            {stops.map((st, i) => {
+              const cls = ["jr-stop", st.kind, st.done ? "done" : "next", st.abandoned ? "abandoned" : "", st.winner ? `win-${st.winner}` : "", st.beside ? "beside" : ""]
+                .filter(Boolean)
+                .join(" ");
+              return (
+                <li key={i} className={cls} style={{ left: `${st.x}%`, top: `${st.y}%` }}>
+                  <span className="jr-dot">{st.done && st.winner && !st.abandoned && <Emblem book={book} seat={st.winner} className="jr-emblem" />}</span>
+                  <div className="jr-label">
+                    {st.no && <span className="jr-no">{st.no}</span>}
+                    {st.fork ? (
+                      <>
+                        <span className="jr-name">{st.fork} 个可选任务</span>
+                        {!mayStart && !picking && waitText && <span className="jr-result">{waitText}</span>}
+                      </>
+                    ) : (
+                      <span className="jr-name" title={origName(scenario(st.id))}>
+                        {title(st.id)}
                       </span>
-                    )
-                  ) : picking || mayStart ? (
-                    <span className="jr-act">{choiceAct(st.id, st.kind)}</span>
-                  ) : (
-                    st === firstNext && waitText && <span className="jr-result">{waitText}</span>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-        {(waiting || skipId || canWiden || canRegister) && (
-          <div className="jr-tools">
-            {waiting && <span className="jr-note">{chooser === progress.you ? "没有能打的可选任务" : `等${sideName(book, chooser!)}选择`}</span>}
-            {canWiden && progress.next.length === 0 && <span className="jr-note">登记的支线都不能打了</span>}
-            {canWiden && (
-              <button className="story-quiet" disabled={busy} onClick={() => onChoices!([])}>
-                放宽回全部
-              </button>
-            )}
-            {canRegister &&
-              (picking ? (
-                <>
-                  <button className="story-go" disabled={busy || picking.size === 0} onClick={() => (onChoices!([...picking]), setPicking(null))}>
-                    只在翻开的里选
-                  </button>
-                  <button className="story-quiet" onClick={() => setPicking(null)}>
-                    取消
-                  </button>
-                </>
-              ) : (
-                <button className="story-quiet" disabled={busy} onClick={() => setPicking(new Set())}>
-                  登记翻开的支线
-                </button>
-              ))}
-            {skipId && (
-              <button className="story-quiet" disabled={busy} onClick={() => press("skip", () => onSkip!(skipId))}>
-                {armed === "skip" ? "再点一次确认跳过" : "跳过这个可选任务"}
-              </button>
-            )}
-          </div>
-        )}
+                    )}
+                    {st.fork ? null : st.done ? (
+                      <span className="jr-result">{st.abandoned ? "放弃" : st.winner ? `${sideName(book, st.winner)}胜` : "结束"}</span>
+                    ) : (
+                      !activeRoomId && !picking && !mayStart && st === firstNext && waitText && <span className="jr-result">{waitText}</span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       </div>
+      {(activeRoomId || single || tools) && (
+        <div className="jr-bar">
+          {activeRoomId ? (
+            <>
+              <a className="story-go" href={`#/room/${encodeURIComponent(activeRoomId)}`}>
+                回到任务
+              </a>
+              {onAbandon && (
+                <button className="story-quiet" disabled={busy} onClick={onAbandon}>
+                  放弃
+                </button>
+              )}
+            </>
+          ) : (
+            single
+          )}
+          {tools && (
+            <>
+              {waiting && <span className="jr-note">{chooser === progress.you ? "没有能打的可选任务" : `等${sideName(book, chooser!)}选择`}</span>}
+              {canWiden && progress.next.length === 0 && <span className="jr-note">登记的支线都不能打了</span>}
+              {canWiden && (
+                <button className="story-quiet" disabled={busy} onClick={() => onChoices!([])}>
+                  放宽回全部
+                </button>
+              )}
+              {canRegister &&
+                (picking ? (
+                  <>
+                    <button className="story-go" disabled={busy || picking.size === 0} onClick={() => (onChoices!([...picking]), setPicking(null))}>
+                      只在翻开的里选
+                    </button>
+                    <button className="story-quiet" onClick={() => setPicking(null)}>
+                      取消
+                    </button>
+                  </>
+                ) : (
+                  <button className="story-quiet" disabled={busy} onClick={() => setPicking(new Set())}>
+                    登记翻开的支线
+                  </button>
+                ))}
+              {skipId && (
+                <button className="story-quiet" disabled={busy} onClick={() => press("skip", () => onSkip!(skipId))}>
+                  {armed === "skip" ? "再点一次确认跳过" : "跳过这个可选任务"}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {deck}
-      {crowd && (
+      {listed && (
         <ul className="jr-choices">
-          {crowd.map((id) => {
+          {listed.map((id) => {
             const k = missionKind(id);
             const act = choiceAct(id, k);
             return (
