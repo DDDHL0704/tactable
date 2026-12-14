@@ -377,29 +377,50 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     // 只在行动的棋子换了时跟一次，选中状态的其他变化不触发。
   }, [actingFigureId]);
 
-  const measureTo = async (to: MeasureTarget, label: string) => {
+  // 可达格和测距要等服务器回话。回来时换了棋子、换了图、桌面往前走了一步，或者同一种查询又发了一次，
+  // 这次的结果就丢掉，免得 A 的可达格晚到、画在已经选中的 B 身上（界面检查第 27 条）。
+  const asked = useRef({ reach: 0, measure: 0 });
+  const scope = useRef({ figure: selectedId, map: view.map.id, seq: view.seq });
+  scope.current = { figure: selectedId, map: view.map.id, seq: view.seq };
+  const query = <T,>(kind: "reach" | "measure", figureId: string, send: () => Promise<T>, done: (result: T) => void) => {
+    const n = ++asked.current[kind];
+    const at = { map: view.map.id, seq: view.seq };
+    const current = () => {
+      const now = scope.current;
+      return asked.current[kind] === n && now.figure === figureId && now.map === at.map && now.seq === at.seq;
+    };
+    send().then(
+      (result) => {
+        if (current()) done(result);
+      },
+      (e) => {
+        if (current()) setError(e instanceof Error ? e.message : String(e));
+      },
+    );
+  };
+  /** 清掉可达格，还在路上的可达格查询也作废。 */
+  const dropReach = () => {
+    asked.current.reach++;
+    setReach(null);
+  };
+  const askReach = (f: Figure) =>
+    query("reach", f.id, () => actions.queryReach(f.id, faceOf(units.get(f.unitDefId), f)?.speed ?? 0), (r) => setReach(r.cells));
+
+  const measureTo = (to: MeasureTarget, label: string) => {
     if (!selected) return;
-    try {
-      setMeasure({ to: label, result: await actions.queryMeasure({ figureId: selected.id }, to) });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+    query("measure", selected.id, () => actions.queryMeasure({ figureId: selected.id }, to), (result) => setMeasure({ to: label, result }));
   };
 
   // 状态条上的“移动”“攻击”：选中正在行动的棋子，直接标出能走的格子或进入选目标。
-  const nowMove = async (f: Figure) => {
+  const nowMove = (f: Figure) => {
     select(f.id);
     // 服务器管行动（A 包）：花 1 个行动换移动点，可落格随后由 figure.move 的 cellOptions 标出。
     if (view.action) {
-      setReach(null);
+      dropReach();
       void run({ type: "action.move" });
       return;
     }
-    try {
-      setReach((await actions.queryReach(f.id, faceOf(units.get(f.unitDefId), f)?.speed ?? 0)).cells);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+    askReach(f);
   };
   // 攻击选目标和互动选目标互斥：进一个就退出另一个，免得画面写着选攻击目标，点下去却按互动走。
   const aimAt = (id: string) => {
@@ -515,13 +536,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       })
     : undefined;
 
-  const showReach = async (f: Figure) => {
-    if (reach) return setReach(null);
-    try {
-      setReach((await actions.queryReach(f.id, faceOf(units.get(f.unitDefId), f)?.speed ?? 0)).cells);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+  const showReach = (f: Figure) => {
+    if (reach) return dropReach();
+    askReach(f);
   };
 
   return (
@@ -603,13 +620,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               } else if (stepOnto) void run({ type: "figure.move", figureId: movingId!, x: stepOnto.x, y: stepOnto.y });
               else if (id && e.shiftKey && selected && id !== selected.id) {
                 const f = view.figures.find((x) => x.id === id);
-                void measureTo({ figureId: id }, figureName(f, units));
+                measureTo({ figureId: id }, figureName(f, units));
               } else select(id);
             },
             onCellClick: (x, y, e) => {
               if (placing && !e.altKey && !e.shiftKey) place(x, y);
               else if (e.altKey) actions.ping(x, y);
-              else if (e.shiftKey && selected) void measureTo({ x, y }, `(${x},${y})`);
+              else if (e.shiftKey && selected) measureTo({ x, y }, `(${x},${y})`);
               else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
               else if (targeting || interacting) {
                 setTargeting(null);
@@ -696,7 +713,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           run={run}
           regions={p1Regions}
           onPlace={setPlacing}
-          onMove={(f) => void nowMove(f)}
+          onMove={(f) => nowMove(f)}
           onAttack={nowAttack}
           onInteract={nowInteract}
           onTakeSeat={settled ? undefined : (s) => void actions.takeSeat(s)}
@@ -824,7 +841,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               unit={faceOf(units.get(selected.unitDefId), selected)}
               reachOn={reach !== null}
               measure={measure}
-              onReach={() => void showReach(selected)}
+              onReach={() => showReach(selected)}
               onClose={() => select(null)}
               onAttack={view.you ? () => aimAt(selected.id) : undefined}
               targeting={targeting === selected.id}

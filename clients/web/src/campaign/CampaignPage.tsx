@@ -79,7 +79,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   const adopt = (c: Campaign) => {
     const cur = now.current;
     setWaiting(null);
-    if (cur.campaign && same(c, cur.campaign)) return;
+    // 轮询、切回窗口、别的标签页报版本都会读一次，几次读取可能乱序回来：比手上旧的那份不收（界面检查第 27 条）。
+    if (cur.campaign && ((c.version ?? 0) < (cur.campaign.version ?? 0) || same(c, cur.campaign))) return;
     setCampaign(c);
     if (!cur.edit) return setEdit(fresh(c));
     const r = rebase(cur.edit, c);
