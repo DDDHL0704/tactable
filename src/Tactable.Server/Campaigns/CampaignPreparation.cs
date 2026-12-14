@@ -648,7 +648,7 @@ internal static class PreparationRules
         return SetBalance(campaign, sides, seat, resource, heroId, next);
     }
 
-    private static double Balance(CampaignSides sides, string seat, string resource, string? heroId) =>
+    internal static double Balance(CampaignSides sides, string seat, string resource, string? heroId) =>
         (seat == "p1" ? sides.P1 : sides.P2).Values
             .SingleOrDefault(value => value.Resource == resource && value.HeroId == heroId)?.Value ?? 0;
 

@@ -432,6 +432,56 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(100, "pay", 0, 0)]
+    [InlineData(100, "@skip", 100, 2)]
+    [InlineData(75, null, 75, 2)]
+    public async Task OpeningCreditPaymentChargesTheTeamOrAppliesTheDeclinedEffects(
+        int startingCredits, string? decision, int remainingCredits, int strain)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["storybooks"]![0]!["preparation"]!["startingBalances"]!["credits"] = startingCredits;
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"resupply-fee","name":"补给费用","deck":"奖励","cost":0,"side":"p1"}""")!);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"choose-resupply-fee","schemaVersion":1,"source":{"kind":"card","ref":"resupply-fee"},
+                 "mode":"triggered","timing":["mission.start"],"operations":[
+                  {"type":"chooseCampaignCreditPayment","amount":100,"prompt":"现在支付补给费用吗？",
+                   "onDeclined":[{"type":"forEachTarget","target":{"kind":"enemy","objectKind":"hero"},
+                     "limit":8,"operations":[{"type":"strain","amount":2}]}]}]}
+                """)!);
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记奖励牌",
+            addCards = new[] { new { cardDefId = "resupply-fee" } }
+        });
+        await game.JoinHero();
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var officerView = await officer.Connect(room, "守卫", game.Token);
+        var view = await hero.Connect(room, "运输队", game.Token);
+        if (decision is not null)
+        {
+            Assert.Equal("p2", officerView.Action.WaitingFor);
+            Assert.Null(officerView.Action.Choice!.Options);
+            Assert.Equal(["pay", "@skip"], view.Action.Choice!.Options!.Select(option => option.Id));
+            Assert.Equal(startingCredits, await Credits());
+            view = await Pick(hero, view, decision, game.Token);
+        }
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(remainingCredits, await Credits());
+        Assert.Equal([strain, strain], view.Figures.Where(figure => figure.Owner == "p2").Select(figure => figure.Strain));
+
+        async Task<double> Credits() => (double)(await game.Read(game.HeroHttp))["sides"]!["p2"]!["values"]!
+            .AsArray().Single(value => (string?)value!["resource"] == "credits")!["value"]!;
+    }
+
+    [Theory]
     [InlineData(1, 0)]
     [InlineData(3, 2)]
     public async Task MissionEndCanTurnCardMarkersIntoCampaignInfluence(int markers, int expectedInfluence)

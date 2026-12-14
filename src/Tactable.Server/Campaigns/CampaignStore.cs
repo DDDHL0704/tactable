@@ -394,11 +394,12 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return Save(transaction, campaign with { OwnedCards = owned, UpdatedAt = room.UpdatedAt }).Version;
     }
 
-    public static RoomState SyncAgendaEffects(SqliteTransaction transaction, RoomState room,
-        IReadOnlyList<AgendaEffectChange> before)
+    public static RoomState SyncCardEffects(SqliteTransaction transaction, RoomState room,
+        IReadOnlyList<AgendaEffectChange> before, IReadOnlyList<int> previousCreditPayments)
     {
         var after = room.Board.AgendaEffects;
-        if (before.Count == after.Count)
+        var creditPayments = room.Board.CampaignCreditPayments;
+        if (before.Count == after.Count && previousCreditPayments.Count == creditPayments.Count)
             return room;
 
         var campaign = Read(transaction.Connection!, room.CampaignId!, transaction);
@@ -406,8 +407,14 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             throw PreparationRules.Conflict("战役存档的活跃房间已变更");
 
         var owned = campaign.OwnedCards.ToList();
-        var sides = campaign.Sides;
         var story = campaign.Story!;
+        var sides = campaign.Sides;
+        var undoPayments = creditPayments.Count < previousCreditPayments.Count;
+        var payments = undoPayments ? previousCreditPayments.Skip(creditPayments.Count)
+            : creditPayments.Skip(previousCreditPayments.Count);
+        foreach (var amount in payments)
+            sides = PreparationRules.AddBalance(campaign, sides, "p2", "credits", null,
+                undoPayments ? amount : -amount, checkFunds: !undoPayments);
         var undo = after.Count < before.Count;
         var changes = undo ? before.Skip(after.Count).Reverse() : after.Skip(before.Count);
         foreach (var change in changes)
