@@ -204,6 +204,28 @@ public sealed class TerrainRuleTests
     }
 
     [Fact]
+    public async Task TableViewOnlySerializesMobileWhileTheGroupHasTheEffect()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var mover = new FigureView("mover", "team", "p2", "p2-unit-1", "运输员", 0, 0, 1, 1, 0, 0, [], [], false);
+        var guard = mover with { Id = "guard", GroupId = "guards", Label = "守卫", X = 1 };
+        var board = new BoardState(package.Maps[0], 1, "p2") { Figures = [mover, guard] };
+        var room = new RoomState("room", "code", "货运站", "skirmish", package, "supplies", DateTimeOffset.UtcNow, [], board);
+        board.Effects.Stats.Add(new("", "mobile", 1, "round", "1") { GroupId = mover.GroupId });
+
+        var active = JsonSerializer.SerializeToElement(room.View(Guid.NewGuid(), []), Database.Json);
+        var figures = active.GetProperty("figures");
+        Assert.True(figures[0].GetProperty("mobile").GetBoolean());
+        Assert.False(figures[1].TryGetProperty("mobile", out _));
+
+        board.Effects.Stats.Clear();
+        var expired = JsonSerializer.SerializeToElement(room.View(Guid.NewGuid(), []), Database.Json);
+        Assert.False(expired.GetProperty("figures")[0].TryGetProperty("mobile", out _));
+    }
+
+    [Fact]
     public async Task MovementChecksDoorAtEachStepAndTriggersPassedRegion()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

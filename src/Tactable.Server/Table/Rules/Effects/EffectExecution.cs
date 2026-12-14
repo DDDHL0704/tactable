@@ -728,6 +728,15 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (pool is null or "attack" or "defense" && field is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge")
                 return JsonSerializer.SerializeToElement(BoardActions.ReadAttackResultIcon(rules, state.Window.AttackId, field, pool));
         }
+        const string rolledPrefix = "attack.rolled.";
+        if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges && key.StartsWith(rolledPrefix, StringComparison.Ordinal)
+            && key.LastIndexOf('.') is var rolledSeparator && rolledSeparator > rolledPrefix.Length)
+        {
+            var pool = key[rolledPrefix.Length..rolledSeparator];
+            var icon = key[(rolledSeparator + 1)..];
+            if (pool is "attack" or "defense" && icon is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge")
+                return JsonSerializer.SerializeToElement(BoardActions.CountAttackDieIcons(rules, state.Window.AttackId, pool, icon));
+        }
         var rerollPool = key switch
         {
             "attack.rerollable.attack" when state.Trigger.Timing == RuleTiming.AttackRoll => "attack",
@@ -754,7 +763,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         {
             var dieId = key[defenseDiePrefix.Length..iconSeparator];
             var icon = key[(iconSeparator + 1)..];
-            return JsonSerializer.SerializeToElement(BoardActions.CountDefenseDieIcons(rules, state.Window.AttackId, dieId, icon));
+            return JsonSerializer.SerializeToElement(BoardActions.CountAttackDieIcons(rules, state.Window.AttackId, "defense", icon, dieId));
         }
         var tracker = Board.Trackers.Find(item => item.Id == key
             && (item.Owner is null || item.Owner == Seat || ModePreset.IsScoreTracker(key)));
