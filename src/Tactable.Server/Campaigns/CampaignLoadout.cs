@@ -14,7 +14,11 @@ internal sealed record MissionItem(string OwnedCardId, bool Transferable,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ItemCategory,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ItemLimitGroup,
     bool RequiredForMission);
-internal sealed record MissionLoadoutView(MissionItem[] Items, MissionLoadout? Plan, Dictionary<string, int> Limits);
+internal sealed record MissionLoadoutView(MissionItem[] Items, MissionLoadout? Plan, Dictionary<string, int> Limits)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? LastLeftBehindCardIds { get; init; }
+}
 
 internal static class CampaignLoadout
 {
@@ -36,8 +40,19 @@ internal static class CampaignLoadout
         campaign.LoadoutEditingUntil > DateTimeOffset.UtcNow && HasFixedMission(campaign)
             ? campaign.LoadoutEditingUntil : null;
 
-    public static MissionLoadoutView? View(Campaign campaign) => Available(campaign)
-        ? new(Items(campaign), campaign.Loadout, Limits) : null;
+    public static MissionLoadoutView? View(Campaign campaign)
+    {
+        if (!Available(campaign))
+            return null;
+
+        var items = Items(campaign);
+        var leftBehind = campaign.LastLeftBehindCardIds?.Intersect(items
+            .Where(item => !item.RequiredForMission).Select(item => item.OwnedCardId)).ToArray();
+        return new(items, campaign.Loadout, Limits)
+        {
+            LastLeftBehindCardIds = leftBehind is { Length: > 0 } ? leftBehind : null
+        };
+    }
 
     public static Campaign Set(Campaign campaign, string seat, SetMissionLoadout request)
     {

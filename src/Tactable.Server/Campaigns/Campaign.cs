@@ -13,6 +13,8 @@ internal sealed record Campaign(
     public MissionLoadout? Loadout { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? LoadoutEditingUntil { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? LastLeftBehindCardIds { get; init; }
     public OwnedCard[] OwnedCards { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CampaignTaskStart? TaskStart { get; init; }

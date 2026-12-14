@@ -175,10 +175,15 @@ public sealed class CampaignLoadoutTests
         using var archived = await game.HeroHttp.PostAsync($"/api/rooms/{roomId}/archive", null, game.Token);
         archived.EnsureSuccessStatusCode();
         current = await game.Read(game.HeroHttp);
-        Assert.Null(current["preparation"]!["loadout"]!["plan"]);
+        var loadout = current["preparation"]!["loadout"]!;
+        Assert.Null(loadout["plan"]);
+        Assert.Equal(id, (string?)Assert.Single(loadout["lastLeftBehindCardIds"]!.AsArray()));
+        Assert.Null((await game.Read(game.OfficerHttp))["preparation"]!["loadout"]);
         game.Version = (int)current["version"]!;
         using var blocked = await game.TryOpen(game.HeroHttp, "first");
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        current = await game.Read(game.HeroHttp);
+        Assert.Equal(id, (string?)Assert.Single(current["preparation"]!["loadout"]!["lastLeftBehindCardIds"]!.AsArray()));
         using var ready = await Save(game, new { leftBehindCardIds = new[] { reward } });
         ready.EnsureSuccessStatusCode();
         game.Version++;
@@ -188,6 +193,11 @@ public sealed class CampaignLoadoutTests
         Assert.Contains(table.Zones.Single(zone => zone.Id == "p2-hero-guide").Cards, card => card.OwnedCardId == id);
         Assert.DoesNotContain(table.Zones.SelectMany(zone => zone.Cards), card => card.OwnedCardId == reward);
         Assert.Equal(11, Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-1").Health);
+
+        using var secondArchive = await game.HeroHttp.PostAsync($"/api/rooms/{reopened}/archive", null, game.Token);
+        secondArchive.EnsureSuccessStatusCode();
+        current = await game.Read(game.HeroHttp);
+        Assert.Equal(reward, (string?)Assert.Single(current["preparation"]!["loadout"]!["lastLeftBehindCardIds"]!.AsArray()));
     }
 
     [Theory]
