@@ -149,6 +149,7 @@ internal static partial class EffectRuntime
                 if (rules.Board.Figures.Find(item => item.Id == sourceFigureId) is { } sourceFigure)
                     values.TryAdd("defeat.source.owner", JsonSerializer.SerializeToElement(sourceFigure.Owner));
             }
+            values.TryAdd("defeat.groupId", JsonSerializer.SerializeToElement(defeat.GroupId));
             values.TryAdd("defeat.lastInGroup", JsonSerializer.SerializeToElement(defeat.LastInGroup));
             // 剧本指定的是部署组实例。同一种单位也可能另行部署。
             var storyGroupRef = rules.Board.Story?.Groups.FirstOrDefault(group => group.Value == defeat.GroupId).Key;

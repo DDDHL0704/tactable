@@ -635,6 +635,47 @@ public sealed class EffectRuntimeTests
             package.Units.Single(unit => unit.Id == Unit), [figure]).Deploy);
     }
 
+    [Fact]
+    public async Task DefeatRestrictionReferencesOnlyTheEliminatedOpenGroupInstance()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("restrict-defeated-group", "scenario", "supplies", RuleTiming.FigureDefeated,
+            """
+            {"type":"setDeploymentGroupRestrictions","groupRef":"defeat.groupId","noRedeploy":true,
+             "duration":{"type":"task"}}
+            """) with
+        {
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                """{"type":"compare","ref":"defeat.lastInGroup","operator":"eq","value":true}""", Database.Json)
+        };
+        var room = TestRoom(package with { Effects = [effect] }) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "practice", 1) } };
+        PackageValidation.Validate(room.Package);
+        var board = room.Board;
+        var group = new GroupView("open-guard", "p1", Unit, "演习守卫组", false, ["first", "last"]);
+        var other = new GroupView("other-guard", "p1", Unit, "另一守卫组", false, ["other"]);
+        board.Groups.AddRange([group, other]);
+        board.Figures.AddRange([
+            NoticeFigure("first", group.Id, "p1", Unit, 1, 1) with { Health = 1 },
+            NoticeFigure("last", group.Id, "p1", Unit, 2, 1) with { Health = 1 },
+            NoticeFigure("other", other.Id, "p1", Unit, 3, 1) with { Health = 1 }
+        ]);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("restrict-group"));
+
+        FigureDamage.ApplyDamage(rules, "first", 1);
+        rules.Drain();
+        Assert.Empty(board.Effects.DeploymentRestrictions);
+
+        FigureDamage.ApplyDamage(rules, "last", 1);
+        rules.Drain();
+        var restriction = Assert.Single(board.Effects.DeploymentRestrictions);
+        Assert.Equal(group.Id, restriction.GroupId);
+        Assert.True(restriction.NoRedeploy);
+        Assert.Empty(board.Story!.Groups);
+    }
+
     [Theory]
     [InlineData(1, "activate", 0)]
     [InlineData(3, "activate", 1)]
