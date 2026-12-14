@@ -53,6 +53,13 @@ internal sealed partial class EffectValidation
                 case "drawCampaignAgenda":
                     Require(!scope.Timing.Contains(RuleTiming.CampaignSettle), $"{args.Label}只用于任务内");
                     break;
+                case "chooseCampaignCreditPayment":
+                    Require(OnlyAt(scope.Timing, RuleTiming.MissionStart), $"{args.Label}只用于 mission.start");
+                    args.Value("amount", 1);
+                    args.String("prompt");
+                    ValidateBranch(args, "onPaid", scope, depth, optional: true);
+                    ValidateBranch(args, "onDeclined", scope, depth);
+                    break;
                 case "grantCampaignResource":
                     Require(OnlyAt(scope.Timing, RuleTiming.MissionEnd), $"{args.Label}只用于 mission.end");
                     args.Check("resource", value => String(value) is "influence" or "credits" or "xp");

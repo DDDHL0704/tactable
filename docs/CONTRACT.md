@@ -459,6 +459,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `validateRoster` | `faction`（单位阵营编号）、`tags`（非空且不重复的允许标签）、`maxGroups`（非负整数）。用于无费用的单位触发效果，时点为 `skirmish.setupComplete`。在场来源的阵营匹配时，检查本方所有部署组，含备战区和载入方案的组。同阵营组照常使用。异阵营组须匹配至少一个允许标签，合计不得超过上限。校验失败会退回开场确认，改好阵容后可重试 |
 | `consumeCampaignReward` | 无参数。当前效果来源是战役奖励牌时，将牌从桌面和战役存档一并移除。撤销操作会恢复存档中的牌。任务结算后不能执行。 |
 | `removeCampaignReward` | `seat`（`p1` 或 `p2`）、`cardDefId`（奖励牌定义编号）。用于 `campaign.settle`。确认结算时移除指定座位持有的该奖励的全部实例，没有持有时直接继续。房间牌区、持有记录与结算一起写入。 |
+| `chooseCampaignCreditPayment` | 用于启用整备的战役的 `mission.start`，效果须对英雄方可见。填写 `amount`（正整数或数值表达式）、`prompt` 和 `onDeclined`（操作列表），可选 `onPaid`。英雄方确认后从战役扣团队信用点，再执行 `onPaid`。选择跳过或余额不足时执行 `onDeclined`。扣款与房间进度一起保存。 |
 | `grantCampaignResource` | 仅用于启用整备的战役的 `mission.end`。填写 `resource` 和 `amount`（非负整数或数值表达式）。`influence` 和 `xp` 给指挥官方，`credits` 给英雄方。奖励进入任务结果的结算预览，确认结算后入账。 |
 
 `blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆破从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。非攻击爆破填 `includeCenter: true` 时也伤害占据中心格的棋子和标记物。`excludeRef` 可引用来源或上下文棋子，使该棋子不受此次非攻击爆破影响。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。
@@ -1611,6 +1612,7 @@ type OwnedCard = {
 - 配置议程牌库的故事书可用 `Reward.kind: "agendaDraw"` 补发下一次议程抽牌。座位填 `p1`，`amount` 填正整数，`unit` 可省略或填 `fixed`。可用 `when` 限制生效条件。任务确认结算时累加到存档，下一次开启整备抽议程时一次用完，期间若有强制任务先处理队列。已经发出候选的整备继续用原候选。结算预览沿用 `calculations` 显示奖励，议程候选继续沿用本席待选。
 - 持有的卡可加 `preparation.effect`。下列效果的费用与数量填正整数。
   - `{op: "payToDiscard", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。任务后整备开始时，英雄方可以支付 `cost` 团队信用点。跳过时，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。两种选择均弃置该持有实例。
+  - `{op: "payToDiscardAtCommanderStart", cost, resource: "agendaDraw" | "influence", amount}` 用于持续议程。英雄方完成本轮整备后，指挥官方查看和抽取议程前，由英雄方回应 `campaign.preparation` 待选。付 `cost` 团队信用点时弃置该牌。跳过时保留该牌，指挥官方获得 `amount` 张额外议程候选或 `amount` 点影响力。余额不足时只提供跳过。英雄方回应时，其整备状态仍为 `finished`，`choiceRequired` 为真。
   - `{op: "orderAgenda", amount}` 用于持续议程。在指挥官方抽本轮议程前，私下查看牌堆顶最多 `amount` 张。依次选牌放回堆顶，最先选择的牌在最上方。完成时弃置未选牌，再继续处理抽牌。额外候选和普通候选一起抽取。
   - `{op: "replaceSide", cost}` 用于秘密议程。指挥官方整备期间可支付 `cost` 点影响力，弃置一张已翻开的支线并从支线堆顶翻开替代牌。弃置此议程实例，双方看到新支线。
   - `{op: "addShopOffer", creditsPerHero}` 用于不可出售的英雄方牌。英雄方本轮尚未购买物品时，可从当前档位选择一张未发出、未持有且可售的牌加入商店，并弃置此持有实例。团队本轮第一笔物品购买减免 `creditsPerHero` 乘以本战役登记英雄人数，实际价格最低为零。多个减免相加。撤销该笔购买时恢复折扣。

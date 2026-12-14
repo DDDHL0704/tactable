@@ -73,7 +73,7 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
             state = state with { CampaignVersion = campaign.Version };
             if (campaign.Story is not null)
                 state = InitializeStory(state, campaign with { OwnedCards = carried });
-            state = CampaignStore.SyncAgendaEffects(transaction, state, []);
+            state = CampaignStore.SyncCardEffects(transaction, state, [], []);
         }
         command.Transaction = transaction;
         command.CommandText = """
@@ -125,14 +125,14 @@ internal sealed class RoomStore(Database database, PackageStore packages, RuleHo
     public RoomState Save(RoomState state, string? operation = null, long? undoneSeq = null,
         CampaignSettlement? settlement = null, (string Seat, Guid Player)? binding = null,
         IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null,
-        IReadOnlyList<AgendaEffectChange>? previousAgendaEffects = null)
+        BoardState? previousBoard = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         if (binding is { } bind)
             state = state with { CampaignVersion = CampaignStore.BindSeat(transaction, state, bind.Seat, bind.Player) };
-        if (previousAgendaEffects is not null)
-            state = CampaignStore.SyncAgendaEffects(transaction, state, previousAgendaEffects);
+        if (previousBoard is not null)
+            state = CampaignStore.SyncCardEffects(transaction, state, previousBoard.AgendaEffects, previousBoard.CampaignCreditPayments);
         if (settlement is not null)
         {
             (state, var settlementLogs) = CampaignStore.Complete(transaction, state, settlement, hooks);

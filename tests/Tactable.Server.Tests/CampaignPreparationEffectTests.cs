@@ -8,21 +8,25 @@ namespace Tactable.Server.Tests;
 public sealed class CampaignPreparationEffectTests
 {
     [Theory]
-    [InlineData("skip", "agendaDraw", 75, 4, 2)]
-    [InlineData("skip", "influence", 75, 5, 1)]
-    [InlineData("pay", "agendaDraw", 65, 4, 1)]
+    [InlineData(false, "skip", "agendaDraw", 10, 75, 4, 2)]
+    [InlineData(false, "skip", "influence", 10, 75, 5, 1)]
+    [InlineData(false, "pay", "agendaDraw", 10, 65, 4, 1)]
+    [InlineData(true, "skip", "agendaDraw", 10, 75, 4, 2)]
+    [InlineData(true, "skip", "influence", 100, 75, 5, 1)]
+    [InlineData(true, "pay", "agendaDraw", 75, 0, 4, 1)]
     public async Task ResolvesPaymentAndOrdersPrivateCandidatesBeforeDrawing(
-        string decision, string resource, int credits, int influence, int draws)
+        bool commanderStart, string decision, string resource, int cost, int credits, int influence, int draws)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
         await game.Setup(configure: package =>
         {
             package["storybooks"]![0]!["preparation"]!["agenda"]!["draw"] = 1;
+            var op = commanderStart ? "payToDiscardAtCommanderStart" : "payToDiscard";
             AddCards(package, $$$$"""
                 [
                   {"id":"payment","name":"限期通行","deck":"议程","side":"p1",
-                   "preparation":{"agendaKind":"ongoing","effect":{"op":"payToDiscard","cost":10,"resource":"{{{{resource}}}}","amount":1}}},
+                   "preparation":{"agendaKind":"ongoing","effect":{"op":"{{{{op}}}}","cost":{{{{cost}}}},"resource":"{{{{resource}}}}","amount":1}}},
                   {"id":"inspection","name":"登记顺序","deck":"议程","side":"p1",
                    "preparation":{"agendaKind":"ongoing","effect":{"op":"orderAgenda","amount":3}}}
                 ]
@@ -35,17 +39,30 @@ public sealed class CampaignPreparationEffectTests
         });
         await SettleOpening(app, game);
 
-        var payment = Choice(await game.Read(game.HeroHttp));
+        var hero = await game.Read(game.HeroHttp);
+        if (commanderStart)
+        {
+            Assert.Null(hero["story"]!["choice"]);
+            hero = await game.Change(game.HeroHttp, "finish");
+            Assert.Equal("finished", (string?)hero["preparation"]!["status"]!["p2"]);
+            using var early = await game.Post(game.OfficerHttp, "finish");
+            Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
+        }
+        Assert.True((bool)hero["preparation"]!["choiceRequired"]!);
+        var payment = Choice(hero);
+        Assert.Equal(cost > 75 ? ["skip"] : new[] { "pay", "skip" }, OptionIds(payment));
         Assert.Null(payment["agendaReturnOrder"]);
         Assert.Null((await game.Read(game.OfficerHttp))["story"]!["choice"]);
         using var denied = await game.Post(game.HeroHttp, "finish");
         Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
         var paid = await Choose(game, game.HeroHttp, payment, decision);
         Assert.Equal(credits, Balance(paid, "p2", "credits"));
-        Assert.DoesNotContain(paid["ownedCards"]!.AsArray(), card => (string?)card!["cardDefId"] == "payment");
 
-        await game.Change(game.HeroHttp, "finish");
+        if (!commanderStart)
+            await game.Change(game.HeroHttp, "finish");
         var officer = await game.Read(game.OfficerHttp);
+        Assert.Equal(commanderStart && decision == "skip",
+            officer["ownedCards"]!.AsArray().Any(card => (string?)card!["cardDefId"] == "payment"));
         Assert.Equal(influence, Balance(officer, "p1", "influence"));
         Assert.True((bool)officer["preparation"]!["choiceRequired"]!);
         Assert.Null((await game.Read(game.HeroHttp))["story"]!["choice"]);

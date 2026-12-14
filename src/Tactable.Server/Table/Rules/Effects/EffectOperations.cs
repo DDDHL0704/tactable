@@ -101,6 +101,7 @@ internal sealed partial class EffectExecution
         ["consumeCampaignReward"] = effect => effect.ConsumeCampaignReward(),
         ["removeCampaignReward"] = effect => effect.RemoveCampaignReward(),
         ["grantCampaignResource"] = effect => effect.GrantCampaignResource(),
+        ["chooseCampaignCreditPayment"] = effect => effect.ChooseCampaignCreditPayment(),
         ["attachToGroup"] = effect => effect.AttachToGroup(),
         ["chooseGroupAttachment"] = effect => effect.ChooseGroupAttachment(),
         ["exhaust"] = effect => effect.ExhaustCard(),
