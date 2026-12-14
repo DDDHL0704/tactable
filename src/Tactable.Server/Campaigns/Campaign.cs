@@ -12,6 +12,14 @@ internal sealed record Campaign(
     public CampaignPreparation? Preparation { get; init; }
     public MissionLoadout? Loadout { get; init; }
     public OwnedCard[] OwnedCards { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CampaignTaskStart? TaskStart { get; init; }
+}
+
+internal sealed record CampaignTaskStart(CampaignSides Sides, OwnedCard[] OwnedCards, string[]? AgendaPool)
+{
+    public CampaignSides? CorrectedSides { get; init; }
+    public OwnedCard[]? CorrectedOwnedCards { get; init; }
 }
 
 internal sealed record CampaignView(string Id, string Name, string PackageId, string? ActiveRoomId,
