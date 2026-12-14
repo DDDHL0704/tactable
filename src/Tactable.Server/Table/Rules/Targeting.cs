@@ -24,7 +24,8 @@ internal static class Targeting
 {
     // 调用方提供可见的候选。道具可以传格坐标，棋子传棋子 ID 和控制方。
     public static IReadOnlyList<TargetAssessment> Evaluate(BoardGeometry geometry, Figure attacker,
-        IEnumerable<TargetCandidate> candidates, bool ranged, int meleeReach = 1, AttackSight sight = default)
+        IEnumerable<TargetCandidate> candidates, bool ranged, int meleeReach = 1, AttackSight sight = default,
+        bool allFiguresHostile = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(meleeReach, 1);
         var from = MeasureTarget.ForFigure(attacker.Id);
@@ -37,7 +38,7 @@ internal static class Targeting
                 return new(candidate.Id, null, "攻击棋子不在场");
             if (candidate.Location.FigureId == attacker.Id)
                 return new(candidate.Id, null, "不能攻击自己");
-            if (candidate.Owner == attacker.Owner)
+            if (!allFiguresHostile && candidate.Owner == attacker.Owner)
                 return new(candidate.Id, null, "不能攻击友方棋子");
 
             // 普通近战只需相邻。参考规则第 21 页，延伸近战还要求视线，无需精度。

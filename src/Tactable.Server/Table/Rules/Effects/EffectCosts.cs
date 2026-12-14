@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Tactable.Server.Content;
 
 namespace Tactable.Server.Table.Rules.Effects;
@@ -153,6 +154,10 @@ internal sealed partial class EffectExecution
                 "owner" or null => Seat,
                 _ => null
             };
+            var controllingAttacker = state.Window.Values!.GetValueOrDefault("attack.controlled").ValueKind == JsonValueKind.True
+                && Source.FigureId is { } figureId && figureId == EffectRuntime.Text(state.Window.Values.GetValueOrDefault("attack.attacker"));
+            if (controllingAttacker && owner != Seat)
+                return false;
             var index = owner is null ? -1 : Board.Trackers.FindIndex(item => item.Id == additional.Id
                 && (item.Owner is null || item.Owner == owner));
             if (additional.Amount <= 0 || index < 0)

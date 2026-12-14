@@ -25,6 +25,13 @@ internal sealed partial class BoardActions
         ? board.Attack?.Weapon?.CardId == weapon.CardId
         : weapon.Matches(selector);
 
+    // 效果指定的攻击控制方保存在 AttackState.Seat。棋子仍属于原阵营。
+    private bool ControlsHostileAttacker(FigureView attacker) =>
+        attacker.Owner is "p1" or "p2" && seat != attacker.Owner;
+
+    private bool IsHostileAttackTarget(FigureView attacker, FigureView target) => target.Id != attacker.Id
+        && (ControlsHostileAttacker(attacker) ? target.Owner is "p1" or "p2" : target.Owner != attacker.Owner);
+
     private FigureView RequireAttacker(string id)
     {
         var attacker = Find(board.Figures.Where(figure => StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)),
@@ -142,7 +149,7 @@ internal sealed partial class BoardActions
             candidate = PreviewAttackSight(geometry, attacker, attack, candidate, weapon, sight);
         }
         return !suppressAbilities && candidate.Positions.Length > 0 && EffectRuntime.HasPassiveAttackTargets(room)
-            && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, attack.Type,
+            && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
                 candidate, weapon, "blockAttackTarget")
             ? candidate with { Positions = [], Reason = "攻击者的效果禁止选择该目标" }
             : candidate;
@@ -153,7 +160,7 @@ internal sealed partial class BoardActions
     {
         sight = sight with { IgnoreFigures = sight.IgnoreFigures || board.ActionState.IgnoreAttackFigureBlockers };
         return !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
-            ? EffectRuntime.ApplyPassiveAttackSight(room, board, geometry, attacker, attack.Type,
+            ? EffectRuntime.ApplyPassiveAttackSight(room, board, geometry, attacker, seat, attack.Type,
                 new(target, string.Empty, [], null), weapon, sight)
             : sight;
     }
@@ -177,14 +184,18 @@ internal sealed partial class BoardActions
             var cells = AttackCells(figure).ToArray();
             var candidates = cells.Select((cell, index) => new TargetCandidate(index.ToString(),
                 MeasureTarget.ForFigureCell(figure.Id, cell), figure.Owner));
-            var assessments = Targeting.Evaluate(geometry, from, candidates, ranged || ignoreRange, reach, sight);
+            if (!IsHostileAttackTarget(attacker, figure))
+                return new(target, GroupDisplay.Figure(board, figure), [],
+                    figure.Id == attacker.Id ? "不能攻击自己" : "目标不是敌方棋子");
+            var assessments = Targeting.Evaluate(geometry, from, candidates, ranged || ignoreRange, reach, sight,
+                allFiguresHostile: ControlsHostileAttacker(attacker));
             var positions = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
                 .Where(item => item.assessment.IsLegal)
                 .Select(item => new AttackPosition(target, item.cell, item.assessment.Distance!.Value)).ToArray();
             var figureLabel = GroupDisplay.Figure(board, figure);
-            if (positions.Length < cells.Length && ranged && figure.Owner != attacker.Owner && figure.Id != attacker.Id
+            if (positions.Length < cells.Length && ranged && IsHostileAttackTarget(attacker, figure)
                 && !suppressAbilities && EffectRuntime.HasPassiveAttackTargets(room)
-                && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, attack.Type,
+                && EffectRuntime.HasPassiveAttackTargetRule(room, board, geometry, attacker, seat, attack.Type,
                     new(target, figureLabel, [], null), weapon, "attackTargetAdjacentToVisibleSpace"))
             {
                 var indirect = assessments.Select((assessment, index) => (assessment, cell: cells[index]))
@@ -229,7 +240,7 @@ internal sealed partial class BoardActions
         bool previewSight = false, AttackSight sight = default, bool suppressAbilities = false)
     {
         foreach (var figure in board.Figures)
-            if (figure.Owner != attacker.Owner && CanBeAttacked(figure) && figure.Id != excluded?.Id
+            if (IsHostileAttackTarget(attacker, figure) && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
                 yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon,
                     previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);

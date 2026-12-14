@@ -11,7 +11,7 @@ internal static class ModePreset
     public const string Threat = "threat";
     internal const string StatusContinuation = "round.status.continue";
     internal const string StatusReadyContinuation = "round.status.ready";
-    private const string ThreatLevel = "threat-level";
+    internal const string ThreatLevel = "threat-level";
 
     public static List<TrackerView> Trackers(string mode) => mode == "campaign"
         ? [new(Threat, "威胁值", "p1", 0), new(ThreatLevel, "威胁等级", "p1", 1)]

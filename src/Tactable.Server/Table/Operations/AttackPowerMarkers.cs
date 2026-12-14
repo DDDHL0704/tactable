@@ -91,13 +91,14 @@ internal sealed partial class BoardActions
         }
         var role = defending ? "防守" : "攻击";
         options.Add(new(Pass, "不花费"));
-        rules.Ask(figure.Owner, AttackPowerChoice, $"{GroupDisplay.Figure(board, figure)} {role}，可花费 1 枚强化标记",
+        rules.Ask(defending ? figure.Owner : seat, AttackPowerChoice, $"{GroupDisplay.Figure(board, figure)} {role}，可花费 1 枚强化标记",
             options.ToArray(), AttackPowerChoice, JsonSerializer.SerializeToElement(
                 new PowerMarkerChoiceData(defending, payments.ToArray()), Database.Json));
     }
 
-    private static bool CanLendPowerMarker(FigureView source, FigureView participant) =>
-        source.Owner == participant.Owner && CanBeAttacked(source);
+    private bool CanLendPowerMarker(FigureView source, FigureView participant) =>
+        (participant.Id != CurrentAttack.AttackerId || !ControlsHostileAttacker(participant))
+        && source.Owner == participant.Owner && CanBeAttacked(source);
 
     private void ResolveAttackPowerMarker(RuleBatchContext rules, string option, JsonElement data)
     {
@@ -126,7 +127,7 @@ internal sealed partial class BoardActions
                 payments[key] = payments.GetValueOrDefault(key) + 1;
             board.Attack = CurrentAttack with { PowerMarkerPayments = payments };
             rules.EffectOutputs.Add(new(CurrentAttack.Id, "modifyRoll",
-                EffectRuntime.Fields(("roll", "current"), ("field", result.Field), ("delta", 1)), CurrentAttack.Id, figure.Owner));
+                EffectRuntime.Fields(("roll", "current"), ("field", result.Field), ("delta", 1)), CurrentAttack.Id, defending ? figure.Owner : seat));
             var payer = GroupDisplay.Figure(board, figure);
             var detail = source.Id == figure.Id ? $"{payer} 花费 1 枚{marker.Label}"
                 : $"{payer} 花费{GroupDisplay.Figure(board, source)}的 1 枚{marker.Label}";
@@ -153,7 +154,7 @@ internal sealed partial class BoardActions
 
     private EffectWindow PowerMarkerWindow(FigureView figure, bool defending)
     {
-        var window = AttackWindow() with { Seat = figure.Owner };
+        var window = AttackWindow() with { Seat = defending ? figure.Owner : seat };
         window.Values!["attack.powerMarker.figure"] = JsonSerializer.SerializeToElement(figure.Id);
         window.Values["attack.powerMarker.role"] = JsonSerializer.SerializeToElement(PowerMarkerRole(defending));
         return window;
