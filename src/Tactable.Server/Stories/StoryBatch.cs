@@ -50,6 +50,8 @@ internal static class StoryBatch
             context.Story!.ResumeCarrierChoice(option, data!.Value));
         hooks.RegisterChoice(StoryEngine.FigureAdjustmentChoiceKind, (context, option, data) =>
             context.Story!.ResumeFigureAdjustmentChoice(option, data!.Value));
+        hooks.RegisterChoice(StoryEngine.FigureTestTargetChoiceKind, (context, option, data) =>
+            context.Story!.ResumeFigureTestTargetChoice(option, data!.Value));
         hooks.RegisterContinuation(StoryEngine.TrackerAdjustmentContinuation,
             (context, trigger) => context.Story!.ResumeTrackerAdjustment(trigger.Data!.Value));
         Campaigns.CampaignRewards.RegisterChoices(hooks);
