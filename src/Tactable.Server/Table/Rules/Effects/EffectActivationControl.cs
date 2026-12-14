@@ -22,6 +22,24 @@ internal sealed partial class EffectExecution
             && deployed.Contains(group.Id) && StoryVisibility.CanSeeGroup(Board, group.Id, null));
     }
 
+    private void ChooseNextActivationGroup()
+    {
+        if (ResolveChoiceSeat() is not { } chooser)
+            return;
+
+        var options = BoardActions.ReadyRegularActivationGroups(Board)
+            .Where(group => group.Owner == chooser && group.Id != Board.Activation?.GroupId)
+            .Select(group => new ChoiceOptionView(group.Id, GroupDisplay.Group(Board, group)))
+            .ToArray();
+        if (Pick("chooseNextActivationGroup", options, ArgText("prompt")!, choosingSeat: chooser) is not { } groupId)
+            return;
+
+        Board.Effects.NextActivationGroups[chooser] = groupId;
+        var groupLabel = options.Single(option => option.Id == groupId).Label;
+        state.Details.Add($"下次优先激活「{groupLabel}」。");
+        state.Changed = true;
+    }
+
     private void InsertGroupActivation()
     {
         var endingGroup = Reference("activation.groupId");

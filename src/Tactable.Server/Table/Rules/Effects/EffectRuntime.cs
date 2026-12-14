@@ -93,6 +93,7 @@ internal sealed record EffectRoomState
     public List<RecordedActivation> Activations { get; init; } = [];
     public List<EffectMark> Marks { get; init; } = [];
     public List<EffectChoiceMemory> Choices { get; init; } = [];
+    public Dictionary<string, string> NextActivationGroups { get; init; } = [];
     public Dictionary<string, FigureActivationLimits> ActivationLimits { get; init; } = [];
     public List<EffectStat> Stats { get; init; } = [];
     public List<EffectTrackerModifier> TrackerModifiers { get; init; } = [];
