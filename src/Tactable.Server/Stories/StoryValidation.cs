@@ -195,6 +195,13 @@ internal static class StoryValidation
             Require(script.RestCost is not { } rest || rest.Amount > 0 && Has(trackers, rest.TrackerId),
                 $"场景 {scenario.Id} 的休息费用或计数器无效");
 
+            Require(script.DoorPlacement is not { } door || door.EdgeCount > 0 && door.StrainCost > 0
+                && door.Block >= 0 && ValidAmount(door.Health)
+                && (door.Health.ValueKind != JsonValueKind.Number || door.Health.GetInt32() > 0)
+                && (script.Setup?.Trackers ?? []).Any(tracker => tracker.Id == door.ReserveTrackerId)
+                && script.Events.Any(item => item.Id == door.AfterEventId),
+                $"场景 {scenario.Id} 的剧情放门配置无效");
+
             foreach (var token in scenario.Tokens)
             {
                 Require(IsAudience(token.Audience), $"场景 {scenario.Id} 的标记物可见范围无效");
