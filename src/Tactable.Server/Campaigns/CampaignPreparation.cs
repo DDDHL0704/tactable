@@ -78,6 +78,8 @@ internal sealed record PreparationView(bool SetupComplete)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ShopOffer[]? ShopOffers { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, ShopModificationTarget[]>? ShopModificationTargets { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? AvailableCardIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ChoiceRequired { get; init; }
@@ -117,6 +119,10 @@ internal sealed record PreparationView(bool SetupComplete)
         if (PreparationRules.VisibleRound(campaign) is not { InProgress: true } round)
             return view;
         var choiceRequired = round.Start?.Seat == seat || round.Selection?.Seat == seat;
+        var offers = round.ShopOffers.Select(offer => offer with
+        {
+            CardDefIds = offer.CardDefIds.Where(id => !PreparationRules.UnavailableInShop(campaign, id)).ToArray()
+        }).ToArray();
         return view with
         {
             Status = new()
@@ -124,10 +130,8 @@ internal sealed record PreparationView(bool SetupComplete)
                 ["p1"] = round.StatusFor("p1"),
                 ["p2"] = round.StatusFor("p2")
             },
-            ShopOffers = round.ShopOffers.Select(offer => offer with
-            {
-                CardDefIds = offer.CardDefIds.Where(id => !PreparationRules.UnavailableInShop(campaign, id)).ToArray()
-            }).ToArray(),
+            ShopOffers = offers,
+            ShopModificationTargets = seat == "p2" ? CampaignLoadout.ShopModificationTargets(campaign, offers) : null,
             ChoiceRequired = choiceRequired,
             FirstShopDiscount = seat == "p2" && round.CurrentSeat == seat &&
                 !round.Trades.Any(trade => trade.Bought && trade.Resource == "credits") ? round.FirstShopDiscount : 0,
