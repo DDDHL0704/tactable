@@ -4241,6 +4241,23 @@ a.button.primary {
   list-style: none;
   padding-left: 9px;
 }
+/* 提前公开的事件（#705）：不属于哪一方，标题一行、说明照原文换行。 */
+.mission .mission-events {
+  list-style: none;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  padding-left: 9px;
+}
+.mission-events li {
+  display: grid;
+  gap: 2px;
+}
+.mission-events b {
+  font-weight: 600;
+  color: var(--text);
+}
+.mission-events span {
+  white-space: pre-line;
+}
 /* 骰子面板的位置：在日志上面，最多占右栏六成，多了自己滚。 */
 .dice-slot {
   flex: none;
