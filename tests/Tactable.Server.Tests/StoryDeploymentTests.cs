@@ -690,14 +690,18 @@ public sealed class StoryDeploymentTests
             [{"id":"opening-roster","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
               "mode":"script","visibility":"owner","timing":["mission.start"],"operations":[
                {"type":"selectOpenDeploymentGroups","prompt":"选自选组",
-                "unitDefIds":["p1-unit-1","p1-unit-2","p1-unit-3","p1-unit-4"],"count":1,
-                "repeatSameName":true,"maxCopies":3},
+                "unitDefIds":["p1-unit-1","p1-unit-2","p1-unit-3","p1-unit-4","p1-elite-patrol"],"count":2,
+                "sharedSlotUnitDefIds":["p1-unit-2","p1-elite-patrol"],"maxCopies":2},
                {"type":"reserveDeploymentGroups","reservationId":"north","prompt":"选北队",
                 "unitDefIds":["p1-unit-2","p1-unit-3"],"maxTotalCost":20},
                {"type":"reserveDeploymentGroups","reservationId":"south","prompt":"选南队",
                 "unitDefIds":["p1-unit-2","p1-unit-3","p1-unit-4"],"maxTotalCost":20}]}]
             """);
         var units = package["units"]!.AsArray();
+        var elite = units.Single(unit => unit!["id"]!.GetValue<string>() == "p1-unit-2")!.DeepClone();
+        elite["id"] = "p1-elite-patrol";
+        elite["name"] = "精英巡逻队";
+        units.Add(elite);
         var template = units.Single(unit => unit!["id"]!.GetValue<string>() == "p1-unit-4")!;
         var operations = package["effects"]![0]!["operations"]!;
         foreach (var number in Enumerable.Range(1, 33))
@@ -719,12 +723,17 @@ public sealed class StoryDeploymentTests
         Assert.Null(heroView.Action.Choice?.Options);
         var waiting = await officer.Join(room, "指挥员", "p1", token);
         var options = waiting.Action.Choice!.Options!;
-        Assert.Equal(36, options.Length);
+        Assert.Equal(37, options.Length);
         Assert.Contains(options, option => option.Id == "unit:p1-support-33");
 
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-support-33"), token);
+        Assert.DoesNotContain(waiting.Action.Choice!.Options!, option => option.Id == "unit:p1-support-33" || option.Label == "跳过");
         waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-2"), token);
-        Assert.Equal("unit:p1-unit-2", Assert.Single(waiting.Action.Choice!.Options!, option => option.Id == "unit:p1-unit-2").Id);
+        Assert.Equal(new[] { "unit:p1-elite-patrol", "unit:p1-unit-2" }, waiting.Action.Choice!.Options!
+            .Where(option => option.Label != "跳过").Select(option => option.Id).Order().ToArray());
+        waiting = await officer.Apply(Resolve(waiting, "unit:p1-elite-patrol"), token);
         waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-2"), token);
+        Assert.DoesNotContain(waiting.Action.Choice!.Options!, option => option.Id == "unit:p1-unit-2");
         var finish = Assert.Single(waiting.Action.Choice!.Options!, option => option.Label == "跳过");
         waiting = await officer.Apply(Resolve(waiting, finish.Id), token);
         Assert.Equal("unit:p1-unit-3", Assert.Single(waiting.Action.Choice!.Options!).Id);
@@ -734,11 +743,10 @@ public sealed class StoryDeploymentTests
         waiting = await officer.Apply(Resolve(waiting, "unit:p1-unit-4"), token);
         finish = Assert.Single(waiting.Action.Choice!.Options!, option => option.Label == "跳过");
         var staged = await officer.Apply(Resolve(waiting, finish.Id), token);
-        var openGroups = staged.Groups.Where(group => group.UnitDefId == "p1-unit-2").ToArray();
-        Assert.Equal(2, openGroups.Length);
-        Assert.Equal(openGroups.Select(group => group.Id).Order(),
-            staged.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!.Order());
-        var openGroup = openGroups[0];
+        Assert.Equal(2, staged.Groups.Count(group => group.UnitDefId == "p1-unit-2"));
+        Assert.Single(staged.Groups, group => group.UnitDefId == "p1-support-33");
+        var openGroup = Assert.Single(staged.Groups, group => group.UnitDefId == "p1-elite-patrol");
+        Assert.Contains(openGroup.Id, staged.Action.Available.Single(option => option.Type == "status.deploy").TargetIds!);
         var hidden = await hero.View(view => view.Seq == staged.Seq, token);
         Assert.DoesNotContain(hidden.Groups, group => group.Owner == "p1");
         Assert.DoesNotContain(hidden.Figures, figure => figure.Owner == "p1");
