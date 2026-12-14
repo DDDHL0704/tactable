@@ -5,10 +5,41 @@ internal sealed partial class EffectExecution
     private string? InteractionFigure() => ArgText("figure") is { } reference ? Reference(reference)
         : Source.FigureId ?? state.Window.FigureId;
 
-    internal bool HasRequiredInteractionCandidate() =>
-        state.Steps.FirstOrDefault()?.Operation.Type != "chooseInteract"
-        || InteractionFigure() is { } figureId
-            && new BoardActions(rules.Room, Board, Seat, default, rules).HasEffectInteractionCandidate(figureId);
+    internal bool HasRequiredInteractionCandidate() => state.Steps.FirstOrDefault()?.Operation.Type switch
+    {
+        "chooseInteract" => InteractionFigure() is { } figureId
+            && new BoardActions(rules.Room, Board, Seat, default, rules).HasEffectInteractionCandidate(figureId),
+        "chooseDoorAction" => InteractionFigure() is { } figureId
+            && new BoardActions(rules.Room, Board, Seat, default, rules)
+                .EffectDoorActions(figureId, AllowsDoorInteraction(), DoorDamage()).Any(),
+        _ => true
+    };
+
+    private bool AllowsDoorInteraction() => Step.Operation.Arguments?.GetValueOrDefault("interact").ValueKind
+        != System.Text.Json.JsonValueKind.False;
+
+    private int DoorDamage() => Number("damage", 0, fallback: 0);
+
+    private void ChooseDoorAction()
+    {
+        if (InteractionFigure() is not { } figureId)
+            return;
+        var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
+        var damage = DoorDamage();
+        var candidates = actions.EffectDoorActions(figureId, AllowsDoorInteraction(), damage).ToArray();
+        var choice = Pick("door.action", candidates.Select(candidate => candidate.Option).ToArray(), "选择相邻门的操作");
+        if (choice is null)
+            return;
+
+        var candidate = candidates.Single(candidate => candidate.Option.Id == choice);
+        if (candidate.Interact)
+        {
+            BeginInteractionStep();
+            actions.BeginEffectInteraction(figureId, candidate.Target, state);
+        }
+        else
+            state.Changed |= actions.DamageEffectDoor(candidate.Target, damage, Audience) > 0;
+    }
 
     private void ChooseInteract()
     {

@@ -136,6 +136,9 @@ internal sealed partial class BoardActions
     private static int NewDamage(int previous, int delta) => checked((int)Math.Max(0, previous + (long)delta));
     private static string TokenLabel(TokenView token) => token.FaceUp ? token.Label : "暗面标记";
 
+    internal int DamageEffectDoor(AttackTarget target, int damage, string? audience) =>
+        ApplyObjectAttackDamage(rules!, target, damage, "效果", audience);
+
     private int ApplyObjectAttackDamage(RuleBatchContext rules, AttackTarget target, int damage,
         string source, string? audience)
     {

@@ -298,15 +298,35 @@ internal sealed partial class BoardActions
     private FigureView RequireInteractingFigure(string figureId) => FindInteractingFigure(figureId)
         ?? throw new OperationError("请选择本方在场的棋子");
 
-    private AttackTarget[] InteractionTargets()
+    internal IEnumerable<(ChoiceOptionView Option, AttackTarget Target, bool Interact)> EffectDoorActions(
+        string figureId, bool interact, int damage)
     {
+        if (FindInteractingFigure(figureId) is not { } figure)
+            yield break;
         var groups = DoorObjects.Groups(room, board);
-        return
+        var canInteract = interact && EffectRuntime.InteractionBlocked(room, board, figure) is null;
+        foreach (var door in InteractionDoors(groups))
+        {
+            if (DoorObjects.IsOpen(board, door) || !DoorObjects.Cells(board, door).Any(cell => Occupies(figure, cell)))
+                continue;
+            var target = new AttackTarget("door", door.Id);
+            var label = DoorLabel.For(board.Map, door);
+            if (canInteract && InteractionOptions(figure, [target], strict: false)
+                    .Any(candidate => EffectInteractionCostReason(candidate.Rule) is null))
+                yield return (new($"interact:{door.Id}", $"互动 {label}"), target, true);
+            if (damage > 0 && board.DoorObjects.GetValueOrDefault(door.Id) is { Health: not null, IsIncapacitated: false })
+                yield return (new($"damage:{door.Id}", $"对 {label} 造成 {damage} 点伤害"), target, false);
+        }
+    }
+
+    private IEnumerable<StoryDoor> InteractionDoors(StoryDoor[] groups) =>
+        groups.Where(door => DoorObjects.Find(board, groups, door.Id) is not null)
+            .Concat(board.Map.Edges.Where(edge => edge.Kind == "door" && !groups.Any(door => door.EdgeIds.Contains(edge.Id)))
+                .Select(edge => new StoryDoor(edge.Id, [edge.Id])));
+
+    private AttackTarget[] InteractionTargets() =>
         [
-            .. groups.Where(door => DoorObjects.Find(board, groups, door.Id) is not null)
-                .Select(door => new AttackTarget("door", door.Id)),
-            .. board.Map.Edges.Where(edge => edge.Kind == "door" && !groups.Any(door => door.EdgeIds.Contains(edge.Id)))
-                .Select(edge => new AttackTarget("door", edge.Id)),
+            .. InteractionDoors(DoorObjects.Groups(room, board)).Select(door => new AttackTarget("door", door.Id)),
             .. board.Tokens.Where(token => board.Story is not { } story || StoryVisibility.CanSeeToken(story, token.Id, seat))
                 .Select(token => new AttackTarget("token", token.Id)),
             .. board.Figures.Where(figure => MissionInteractions.IsOnBoard(figure)
@@ -314,7 +334,6 @@ internal sealed partial class BoardActions
                     && MissionInteractions.ForFigure(room, board, figure).Any())
                 .Select(figure => new AttackTarget("figure", figure.Id))
         ];
-    }
 
     private IEnumerable<InteractionCandidate> InteractionOptions(BoardGeometry geometry, FigureView actor, AttackTarget target, bool strict)
     {
