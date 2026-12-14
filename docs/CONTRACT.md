@@ -1627,6 +1627,7 @@ type MissionLoadout = {
 type MissionLoadoutView = {
   items: { ownedCardId: string; itemCategory?: ItemCategory; itemLimitGroup?: string; transferable: boolean }[];
   plan: MissionLoadout | null;
+  lastLeftBehindCardIds?: string[];
   limits: Record<ItemCategory, number>;
 };
 ```
@@ -1637,6 +1638,7 @@ type MissionLoadoutView = {
 - `weaponAttachments` 是本次拟保留的完整改装列表。省略时沿用仍然有效的已装配组合，空数组卸下全部改装。保存方案和开房时，按转交后的持有者校验双方归属、近战或远程类型、槽位和重复特性。
 - 开房成功时，`ownedCards[].attachedToOwnedCardId` 记录已装配的武器持有实例。房间的可见改装牌也提供该字段，可用它匹配武器牌的 `ownedCardId`。武器留在存档时，其改装也随之留在存档。改装留在存档时，本关只带武器。有效的装配关系会保留到下一关，英雄可在下次开房前重新整理。买卖或转交使组合失效时，开房会清掉该关系。依据《规则参考手册》第 16 页。
 - 方案随存档保存供刷新读取。开房成功时在同一事务更新持有者并清除方案。首次转交时用 `ownedCards[].acquiredForHeroId` 记录最初持有的英雄，供职业组检查重复购买。留在存档里的牌本关不上桌，也不应用开局加成。下一次开房可以重新选择。放弃房间保留已经生效的转交。
+- 开房成功时另存本次主动留下的物品实例。下次关前整理时，`preparation.loadout.lastLeftBehindCardIds` 提供其中仍持有且可留存的实例，供英雄方手动填入草稿。没有可复用的实例时省略该字段。保存方案和开房照常按本次提交的清单校验。
 
 #### 补给箱和补给牌
 

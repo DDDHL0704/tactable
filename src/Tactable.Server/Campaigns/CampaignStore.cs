@@ -316,6 +316,7 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         {
             ActiveRoomId = room.RoomId, Story = story, Loadout = null, LoadoutEditingUntil = null,
             UpdatedAt = room.UpdatedAt,
+            LastLeftBehindCardIds = campaign.Loadout?.LeftBehindCardIds is { Length: > 0 } leftBehind ? leftBehind : null,
             TaskStart = new(campaign.Sides, campaign.OwnedCards, campaign.Preparation?.AgendaPool.ToArray())
         });
     }
