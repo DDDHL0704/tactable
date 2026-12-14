@@ -74,6 +74,7 @@ internal sealed partial class EffectValidation
                     args.Check("tagsAny", value => ArrayOf(value, tag => Text(String(tag)))
                         && value.GetArrayLength() > 0, optional: true);
                     args.String("faction", optional: true);
+                    args.Check("attackType", value => String(value) is "melee" or "ranged", optional: true);
                     if (args.Has("baseSize"))
                     {
                         var size = ReadObject<UnitSize>(args["baseSize"], args.Label + "的 baseSize");

@@ -627,8 +627,11 @@ public sealed class CampaignAgendaTests
     [InlineData(5, true, null, 4)]
     [InlineData(1, false, null, 4)]
     [InlineData(1, true, null, 4, 2)]
+    [InlineData(null, true, "attach", 4, 1, "melee")]
+    [InlineData(null, true, null, 4, 1, "ranged")]
     public async Task AttachingSecretAgendaAtDeploymentRevealsTheHeldCard(
-        int? cost, bool qualifies, string? response, double expectedInfluence, int requiredWidth = 1)
+        int? cost, bool qualifies, string? response, double expectedInfluence, int requiredWidth = 1,
+        string? unitAttackType = null)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -644,6 +647,11 @@ public sealed class CampaignAgendaTests
                  "mode":"triggered","timing":["deploy.after"],"operations":[{"type":"attachToGroup"}]}
                 """)!;
             effect["operations"]![0]!["baseSize"] = JsonSerializer.SerializeToNode(new { w = requiredWidth, h = 1 });
+            if (unitAttackType is not null)
+            {
+                package["units"]![0]!["attack"]!["type"] = unitAttackType;
+                effect["operations"]![0]!["attackType"] = "melee";
+            }
             if (cost is { } influence)
                 effect["operations"]![0]!["influenceCost"] = influence;
             if (!qualifies)
@@ -679,6 +687,7 @@ public sealed class CampaignAgendaTests
         if (response is null)
         {
             Assert.Null(offered.Action.Choice);
+            Assert.Contains(Cards(offered, "p1-hand"), card => card.OwnedCardId == cardId && !card.FaceUp);
             return;
         }
         var choice = Assert.IsType<ChoiceView>(offered.Action.Choice);
