@@ -342,6 +342,7 @@ internal sealed partial class EffectValidation
                     args.Check("count", value => Integer(value, 1), optional: true);
                     args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     args.Value("health", 1, optional: true);
+                    args.Check("terrain", value => String(value) is "~" or "x" or "#", optional: true);
                     break;
                 case "extraMovement":
                     args.Target("target", scope.Target);
