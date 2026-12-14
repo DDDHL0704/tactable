@@ -59,6 +59,7 @@ public sealed class CampaignAgendaTests
             Assert.Contains(ownedId, after["story"]!["resolvedAgendaCardIds"]!.ToJsonString());
         if (cardDefId == "forced-agenda")
         {
+            game.Version = (int)after["version"]!;
             await using var urgent = new TableSession(app, game.OfficerId);
             await urgent.Connect(await game.Open("urgent"), "守卫", game.Token);
             await game.Settle(urgent);
@@ -73,10 +74,22 @@ public sealed class CampaignAgendaTests
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
-        await game.Setup(configure: package => package["effects"]!.AsArray().Add(JsonNode.Parse("""
-            {"id":"later-agenda","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
-             "mode":"triggered","timing":["round.end"],"operations":[{"type":"drawCampaignAgenda"}]}
-            """)));
+        await game.Setup(configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"dispatch-token","name":"调度凭条","deck":"奖励","cost":0,"side":"p1"}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"later-agenda","schemaVersion":1,"source":{"kind":"card","ref":"dispatch-token"},
+                 "mode":"triggered","timing":["round.end"],"conditions":{"type":"round","round":1},
+                 "operations":[{"type":"drawCampaignAgenda"}]}
+                """));
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记奖励牌",
+            addCards = new[] { new { cardDefId = "dispatch-token" } }
+        });
         await SetAgendaPool(app, game.Token, "secret-agenda", "side-agenda");
         var room = await game.Open("first");
         await using var officer = new TableSession(app, game.OfficerId);
@@ -84,9 +97,8 @@ public sealed class CampaignAgendaTests
         await officer.Connect(room, "守卫", game.Token);
         await hero.Join(room, "运输队", "p2", game.Token);
         await hero.Apply(new { type = "round.end" }, game.Token);
-        await officer.Apply(new { type = "round.statusDone" }, game.Token);
-        Assert.Equal("secret-agenda", Assert.Single(Cards(
-            await officer.View(table => Cards(table, "p1-hand").Length > 0, game.Token), "p1-hand")).DefId);
+        var drawn = await officer.Apply(new { type = "round.statusDone" }, game.Token);
+        Assert.Equal("secret-agenda", Assert.Single(Cards(drawn, "p1-hand")).DefId);
         var undone = await officer.Apply(new { type = "undo" }, game.Token);
         Assert.Empty(Cards(undone, "p1-hand"));
         var saved = await game.Read(game.OfficerHttp);
