@@ -12,13 +12,15 @@ internal static class PreparationEffects
         OwnedSources(campaign).Where(item => item.Card.Seat == "p2" && item.Effect.Op == "drawExtraShopOffer")
             .Sum(item => (long)item.Effect.Amount!.Value);
 
-    public static (string[] Payments, string[] Ordering) InitialSources(Campaign campaign)
+    public static (string[] Payments, string[] Commander) InitialSources(Campaign campaign)
     {
-        var sources = OwnedSources(campaign).ToArray();
+        var sources = OwnedSources(campaign).Where(item => item.Card.Seat == "p1").ToArray();
         return (
-            sources.Where(item => item.Effect.Op == "payToDiscard" && item.Card.Seat == "p1")
+            sources.Where(item => item.Effect.Op == "payToDiscard")
                 .Select(item => item.Card.Id).ToArray(),
-            sources.Where(item => item.Effect.Op == "orderAgenda" && item.Card.Seat == "p1")
+            // 先处理英雄回应，额外候选与本轮常规候选一起抽。
+            sources.Where(item => item.Effect.Op == "payToDiscardAtCommanderStart")
+                .Concat(sources.Where(item => item.Effect.Op == "orderAgenda"))
                 .Select(item => item.Card.Id).ToArray());
     }
 
@@ -80,7 +82,7 @@ internal static class PreparationEffects
     {
         if (start.Sources.Length == 0 || Find(campaign, start.Sources[0]) is not { } source)
             return null;
-        if (source.Effect.Op == "payToDiscard")
+        if (source.Effect.Op is "payToDiscard" or "payToDiscardAtCommanderStart")
         {
             ChoiceOptionView[] options = Balance(campaign, "p2", "credits") >= source.Effect.Cost!.Value
                 ? [new ChoiceOptionView("pay", $"支付 {source.Effect.Cost} 信用点并弃置"),
@@ -116,7 +118,7 @@ internal static class PreparationEffects
     {
         var source = Find(campaign, start.Sources[0])!.Value;
 
-        if (source.Effect.Op == "payToDiscard")
+        if (source.Effect.Op is "payToDiscard" or "payToDiscardAtCommanderStart")
         {
             if (option == "pay")
             {
@@ -126,8 +128,11 @@ internal static class PreparationEffects
             }
             else
                 campaign = ApplyFallback(campaign, source);
-            campaign = Discard(campaign, source.Card);
+            if (option == "pay" || source.Effect.Op == "payToDiscard")
+                campaign = Discard(campaign, source.Card);
             var remaining = start.Sources[1..];
+            if (source.Effect.Op == "payToDiscardAtCommanderStart")
+                return AdvanceCommander(campaign, round with { Start = new("p1", remaining) });
             return WithRound(campaign, round with { Start = remaining.Length == 0 ? null : start with { Sources = remaining } });
         }
 
@@ -156,6 +161,9 @@ internal static class PreparationEffects
 
         if (Find(campaign, start.Sources[0]) is not { } source)
             return AdvanceCommander(campaign, round with { Start = start with { Sources = start.Sources[1..] } });
+
+        if (source.Effect.Op == "payToDiscardAtCommanderStart")
+            return WithRound(campaign, round with { Start = start with { Seat = "p2" } });
 
         var candidates = campaign.Preparation!.AgendaPool.Take(source.Effect.Amount!.Value).ToArray();
         if (candidates.Length == 0)

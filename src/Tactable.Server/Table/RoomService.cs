@@ -191,8 +191,8 @@ internal sealed partial class RoomService(
         IReadOnlyList<StoryLog>? storyActions = null, AgendaChange? agenda = null)
     {
         room = room with { UpdatedAt = DateTimeOffset.UtcNow };
-        var previousAgendaEffects = rooms.GetValueOrDefault(room.RoomId)?.Board.AgendaEffects;
-        room = store.Save(room, operation, undoneSeq, settlement, binding, storyActions, agenda, previousAgendaEffects);
+        var previousBoard = rooms.GetValueOrDefault(room.RoomId)?.Board;
+        room = store.Save(room, operation, undoneSeq, settlement, binding, storyActions, agenda, previousBoard);
         rooms[room.RoomId] = room;
         return room;
     }

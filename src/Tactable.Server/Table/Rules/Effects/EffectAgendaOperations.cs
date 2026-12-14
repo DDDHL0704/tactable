@@ -7,6 +7,29 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private void ChooseCampaignCreditPayment()
+    {
+        if (rules.Story?.TryActiveCampaign() is not { Preparation: not null } campaign
+            || !StoryVisibility.Allows(Audience, "p2"))
+            return;
+
+        var amount = Number("amount", minimum: 1);
+        var balance = PreparationRules.Balance(campaign.Sides, "p2", "credits", null);
+        var pending = Board.CampaignCreditPayments.Skip(rules.Room.Board.CampaignCreditPayments.Count);
+        var canPay = balance - pending.Sum(payment => (double)payment) >= amount;
+        ChoiceOptionView[] options = canPay ? [new("pay", $"支付 {amount} 信用点")] : [];
+        var picked = Pick("campaign-credit-payment", options, ArgText("prompt")!, optional: true, choosingSeat: "p2");
+        if (rules.IsPaused)
+            return;
+        if (picked == "pay")
+        {
+            Board.CampaignCreditPayments.Add(amount);
+            rules.Log("campaign.credits.pay", $"英雄方支付 {amount} 信用点。");
+            state.Changed = true;
+        }
+        Insert(Read<EffectOp[]>(picked == "pay" ? "onPaid" : "onDeclined") ?? []);
+    }
+
     private void GrantCampaignResource()
     {
         if (Board.Story is not { } story || rules.Story?.TryActiveCampaign()?.Preparation is null)
