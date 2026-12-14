@@ -103,13 +103,20 @@ internal sealed partial class EffectValidation
                     args.Target("target", scope.Target);
                     break;
                 case "applyCondition":
-                case "removeCondition":
-                    args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id),
-                        optional: operation.Type == "removeCondition");
+                    args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id));
                     args.Target("target", scope.Target);
-                    if (operation.Type == "applyCondition" && args.Has("duration"))
+                    if (args.Has("duration"))
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
                             args.Label + "的 duration");
+                    break;
+                case "removeCondition":
+                    args.Target("target", scope.Target);
+                    args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id), optional: true);
+                    args.String("category", optional: true);
+                    args.Check("chooser", value => String(value) == "targetOwner", optional: true);
+                    args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                    Require(!args.Has("conditionId") || !args.Has("category") && !args.Has("chooser") && !args.Has("optional"),
+                        $"{args.Label}指定 conditionId 时不能设置状态待选参数");
                     break;
                 case "removeAllConditions":
                     args.Target("target", scope.Target);

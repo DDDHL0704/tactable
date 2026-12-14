@@ -353,7 +353,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未退出、身上没有伤害的负伤英雄。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，让英雄在翻面后承受健康面总生命超过该值的部分。 |
 | `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
-| `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项。只有一项时直接弃置，没有状态时跳过 |
+| `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项，可用 `category` 筛选类别。默认由效果座位选择。填 `chooser: "targetOwner"` 时，由能看到效果和棋子的目标座位选择。填 `optional: true` 可跳过，即使只有一项也提问。必选且只有一项时直接弃置，没有候选时跳过。 |
 | `removeAllConditions` | `target`、`category?`（类别编号）。移除该类别的全部状态及其有效期记录。省略类别时移除全部状态 |
 | `blockCondition` | `category`（类别编号）。在 `condition.applyCheck` 中阻止来源棋子获得该类别的状态 |
 | `setConditionImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除状态免疫 |
