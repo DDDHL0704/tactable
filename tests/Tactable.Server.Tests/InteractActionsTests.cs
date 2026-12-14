@@ -2178,6 +2178,47 @@ public sealed class InteractActionsTests
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(7, true)]
+    public void EffectInteractionChecksAndPaysMovementPointCost(int movementPoints, bool affordable)
+    {
+        var interaction = new StoryInteraction("paid-terminal", new("token", "controls"),
+            new("p2", null, null, null, null), null, null) { MovementPointCost = 7 };
+        var room = WithMissionRules(NewRoom(surge: 0), interaction);
+        var actor = room.Board.Figures[0];
+        room.Board.Activation = new(actor.GroupId, "p2", actor.Id, 2, []);
+        room.Board.ActionState = new() { BaseActions = 2, MovementPoints = movementPoints };
+        var effect = new EffectDef("paid-interaction", 1, new("unit", actor.UnitDefId), "triggered",
+            [RuleTiming.ActivationStart], [new("interact")
+            {
+                Arguments = new()
+                {
+                    ["target"] = JsonSerializer.SerializeToElement(new
+                    {
+                        kind = "range", objectKind = "token", range = 1, anchor = "source.figure"
+                    })
+                }
+            }]);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p2", actor.Id);
+        var state = new EffectContinuation(source, new(RuleTiming.ActivationStart, "paid", null),
+            new("p2", actor.Id, Values: EffectRuntime.Fields(("activation.figure", actor.Id))));
+        state.Steps.Add(new(effect.Operations[0], null));
+        var batch = new RuleBatch("paid-interaction");
+        var context = Context(room, batch);
+
+        if (!affordable)
+            Assert.Equal("没有足够的移动点进行互动", Assert.Throws<OperationError>(() =>
+                new EffectExecution(context, state).Continue()).Message);
+        else
+        {
+            new EffectExecution(context, state).Continue();
+            context.Drain();
+        }
+
+        Assert.Equal(affordable ? 0 : movementPoints, room.Board.ActionState.MovementPoints);
+    }
+
+    [Theory]
     [InlineData("entrance")]
     [InlineData("deployment-green")]
     public void PlacementMarkersAreExcludedFromInteraction(string definitionId)
