@@ -162,8 +162,21 @@ internal sealed partial class EffectValidation
                                     RuleTiming.AttackDeclare, RuleTiming.AttackPowerMarker, RuleTiming.AttackDicePool),
                                 $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 或 attack.powerMarker 时选择");
                     }
+                    if (operation.Type == "rerollDie" && args.Has("attackIcons"))
+                    {
+                        args.Check("attackIcons", value => Integer(value, 0));
+                        Require(String(args["pool"]) == "attack" && OnlyAt(scope.Timing, RuleTiming.AttackRoll),
+                            $"{args.Label}的 attackIcons 需要 attack.roll 时点和攻击骰池");
+                    }
                     if (operation.Type == "rerollDie" && String(args["pool"]) == "attackOrDefense")
                         Require(args.Has("choose"), $"{args.Label}的 attackOrDefense 重掷需要 choose");
+                    break;
+                case "chooseDieFace":
+                    args.Check("pool", value => String(value) == "attack");
+                    args.Check("attackIcons", value => Integer(value, 0), optional: true);
+                    args.Check("choose", value => String(value) is "optional" or "required", optional: true);
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
+                        $"{position}的翻面需要 attack.beforeSurges 时点");
                     break;
                 case "setDiceFromAttribute":
                     args.Check("pool", value => String(value) == "attack");

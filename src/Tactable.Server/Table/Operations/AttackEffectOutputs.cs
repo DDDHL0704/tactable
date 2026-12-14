@@ -106,10 +106,55 @@ internal sealed partial class BoardActions
         }
     }
 
-    internal static int CountRerollableDice(RuleBatchContext rules, string? attackId, string pool)
+    internal static int CountRerollableDice(RuleBatchContext rules, string? attackId, string pool, int? attackIcons = null)
     {
         var roll = rules.Board.Rolls.Find(item => item.Id == attackId);
-        return roll is null ? 0 : RerollCandidates(roll, pool, null).Length;
+        if (roll is null)
+            return 0;
+        var candidates = RerollCandidates(roll, pool, null);
+        if (attackIcons is { } count)
+        {
+            var actions = ResumeAttack(rules);
+            return candidates.Count(item => actions.HasAttackIcons(item.Die, count));
+        }
+        return candidates.Length;
+    }
+
+    private bool HasAttackIcons(RollDie die, int count)
+    {
+        var face = Face(die);
+        // 精度是独立的数值，攻击图标只计伤害和涌动。
+        return (long)face.Damage + face.Surge == count;
+    }
+
+    internal ChoiceOptionView[] AttackDiceToTurn(int? attackIcons)
+    {
+        var roll = CurrentAttackRoll;
+        if (!StoryVisibility.CanSeeRoll(board, roll, seat))
+            return [];
+
+        return roll.Dice.Select((die, index) => (Die: die, Index: index))
+            .Where(item => item.Die.Pool == "attack" && (attackIcons is null || HasAttackIcons(item.Die, attackIcons.Value)))
+            .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}")).ToArray();
+    }
+
+    internal ChoiceOptionView[] OtherAttackDieFaces(int index)
+    {
+        var die = CurrentAttackRoll.Dice[index];
+        return Definition(die.DieId).Faces.Select((_, face) => face).Where(face => face != die.Face)
+            .Select(face => Option(face, DiceText([die with { Face = face }], showResult: true))).ToArray();
+    }
+
+    internal void TurnAttackDie(RuleBatchContext rules, int index, int face)
+    {
+        var roll = CurrentAttackRoll;
+        var dice = roll.Dice.ToArray();
+        var previous = dice[index];
+        dice[index] = previous with { Face = face };
+        UpdateAttackRoll(roll with { Dice = dice });
+        rules.Log("effect.chooseDieFace",
+            $"翻转 {roll.Label} 的第 {index + 1} 颗骰，{DiceText([previous], showResult: true)} → {DiceText([dice[index]], showResult: true)}",
+            roll.TargetAudience);
     }
 
     internal static int CountBlankAttackDice(RuleBatchContext rules, string? attackId, string pool)
@@ -171,6 +216,8 @@ internal sealed partial class BoardActions
         var pool = args["pool"].GetString()!;
         var selector = args.GetValueOrDefault("selector");
         var candidates = RerollCandidates(roll, pool, selector.ValueKind == JsonValueKind.String ? selector.GetString() : null);
+        if (args.TryGetValue("attackIcons", out var attackIcons))
+            candidates = candidates.Where(item => HasAttackIcons(item.Die, attackIcons.GetInt32())).ToArray();
         if (candidates.Length == 0)
             return false;
         if (args.TryGetValue("choose", out var mode))
@@ -179,7 +226,8 @@ internal sealed partial class BoardActions
                 ? chooser.GetString()! : choice.Output.Seat ?? seat;
             if (args.ContainsKey("chooseSeat") && !StoryVisibility.CanSeeRoll(board, roll, choosingSeat))
                 return false;
-            var options = candidates.Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die])}")).ToArray();
+            var options = candidates.Select(item => Option(item.Index,
+                $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: args.ContainsKey("attackIcons"))}")).ToArray();
             if (mode.GetString() == "optional")
                 options = [.. options, new(Pass, "结束重掷")];
             var poolName = pool switch

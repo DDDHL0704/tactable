@@ -117,6 +117,10 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"convertPowerMarker","markerId":"power.surge","as":"power.surge"}""" },
         { "attack.powerMarker", """{"type":"removeDie","pool":"defense","count":1,"choose":"required"}""",
             """{"type":"removeDie","pool":"attack","count":1,"choose":"required"}""" },
+        { "attack.roll", """{"type":"rerollDie","pool":"attack","count":1,"attackIcons":1}""",
+            """{"type":"rerollDie","pool":"defense","count":1,"attackIcons":1}""" },
+        { "attack.beforeSurges", """{"type":"chooseDieFace","pool":"attack","attackIcons":1,"choose":"optional"}""",
+            """{"type":"chooseDieFace","pool":"attack","attackIcons":-1}""" },
         { "attack.roll", """{"type":"convertRoll","pool":"attack","from":"damage","to":"surge","count":1}""",
             """{"type":"convertRoll","pool":"test","from":"damage","to":"surge","count":1}""" },
         { "attack.roll", """{"type":"convertRoll","pool":"defense","from":"evade","to":["block","evade"],"count":1}""",
@@ -199,6 +203,12 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             valid["timing"] = new JsonArray(timing, "attack.after");
             Assert.Contains("只能用于", await Error(http, package));
         }
+        if (timing == "attack.beforeSurges" && legal.Contains("chooseDieFace", StringComparison.Ordinal))
+        {
+            valid["operations"] = new JsonArray(JsonNode.Parse(legal));
+            valid["timing"] = new JsonArray("attack.roll");
+            Assert.Contains("翻面需要 attack.beforeSurges 时点", await Error(http, package));
+        }
         if (timing == "attack.dicePool")
         {
             valid["operations"] = new JsonArray(JsonNode.Parse(legal));
@@ -217,7 +227,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             valid["timing"] = new JsonArray("attack.resolve");
             Assert.Contains("需要 attack.damage 时点", await Error(http, package));
         }
-        if (timing == "attack.roll" || legal.Contains("\"type\":\"modifySurgeUses\""))
+        if (legal.Contains("\"type\":\"convertRoll\"") && timing == "attack.roll" || legal.Contains("\"type\":\"modifySurgeUses\""))
         {
             valid["operations"] = new JsonArray(JsonNode.Parse(legal));
             valid["timing"] = new JsonArray("attack.surgeResolve");

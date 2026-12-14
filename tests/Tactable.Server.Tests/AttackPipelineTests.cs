@@ -1884,6 +1884,89 @@ public sealed class AttackPipelineTests
             Assert.Single(Assert.Single(view.Rolls).Dice, die => die.Pool == "attack").RerollCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AttackDiceCanRerollAndTurnByCurrentIconCount(bool matchingDie)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var playerId = Guid.NewGuid().ToString();
+        string roomId;
+        int newFace;
+        TableView offered;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
+            {
+                var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+                unit["attack"]!["dice"] = new JsonArray("strike", "green");
+                var dice = package["dice"]!.AsArray();
+                var strike = dice.Single(item => (string?)item!["id"] == "strike")!;
+                SetFaces(strike, damage: matchingDie ? 1 : 2, accuracy: 3);
+                if (matchingDie)
+                {
+                    strike["faces"]![0]!["damage"] = 0;
+                    strike["faces"]![0]!["surge"] = 1;
+                }
+                SetFaces(dice.Single(item => (string?)item!["id"] == "green")!, surge: 2, accuracy: 1);
+                package["effects"] = JsonNode.Parse("""
+                    [{"id":"practice-reroll","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                      "mode":"activated","timing":["attack.roll"],
+                      "conditions":{"type":"compare","ref":"attack.rerollable.attack.attackIcons.1","operator":"gt","value":0},
+                      "operations":[{"type":"rerollDie","pool":"attack","count":1,"attackIcons":1,"choose":"required"}]},
+                     {"id":"practice-turn","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                      "mode":"triggered","timing":["attack.beforeSurges"],
+                      "operations":[{"type":"chooseDieFace","pool":"attack","attackIcons":1,"choose":"optional"}]}]
+                    """);
+            });
+            await using var attacker = new TableSession(app, playerId);
+            await using var defender = new TableSession(app);
+            await attacker.Join(roomId, "巡逻队", "p1", token);
+            await defender.Join(roomId, "运输队", "p2", token);
+            var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+            var transport = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+            await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+            var cell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
+            var view = await attacker.Apply(Choose(cell, "0"), token);
+            if (!matchingDie)
+            {
+                Assert.Equal("surge", view.Action.Choice?.Kind);
+                Assert.All(Assert.Single(view.Rolls).Dice, die => Assert.False(die.Rerolled));
+                return;
+            }
+
+            view = await attacker.Apply(Choose(view, "activate"), token);
+            Assert.Equal("0", Assert.Single(view.Action.Choice!.Options!).Id);
+            view = await attacker.Apply(Choose(view, "0"), token);
+            Assert.Equal(["0", "@skip"], view.Action.Choice!.Options!.Select(option => option.Id));
+            var die = Assert.Single(Assert.Single(view.Rolls).Dice, item => item.DieId == "strike");
+            Assert.True(die.Rerolled);
+            newFace = die.Face == 0 ? 1 : 0;
+            offered = await attacker.Apply(Choose(view, "0"), token);
+            Assert.Equal(5, offered.Action.Choice!.Options!.Length);
+            Assert.DoesNotContain(offered.Action.Choice.Options, option => option.Id == die.Face.ToString());
+            Assert.Equal(Assert.Single(offered.Rolls).Id, offered.Action.Choice.RollId);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, playerId);
+        var current = await restored.Connect(roomId, "巡逻队", token);
+        Assert.Equal(offered.Action.Choice!.Id, current.Action.Choice!.Id);
+        var resolved = await restored.Apply(Choose(current, newFace.ToString()), token);
+        Assert.Equal("surge", resolved.Action.Choice?.Kind);
+        var roll = Assert.Single(resolved.Rolls);
+        var turned = Assert.Single(roll.Dice, die => die.DieId == "strike");
+        Assert.Equal(newFace, turned.Face);
+        Assert.Equal(1, turned.RerollCount);
+        Assert.Equal(newFace == 0 ? 0 : 1, roll.Tally!.Damage);
+        Assert.Equal(newFace == 0 ? 3 : 2, roll.Tally.Surge);
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Equal(2, undone.Action.ActionsLeft);
+    }
+
     [Fact]
     public async Task DefeatDropsCarriedTokenFromAnOccupiedCellAfterRestart()
     {
