@@ -18,6 +18,9 @@ export function ScenarioEditor({ scenario, pkg, onChange }: { scenario: Scenario
   const stroke = useRef<{ index: number; add: boolean } | null>(null);
   const ref = useRef(scenario);
   ref.current = scenario;
+  // 带剧本的场景，初始标记物和地图都跟剧本绑着：保存时服务器按原样保留标记物，在这里改了也存不住，所以只看不改。
+  // 部署区不在剧本里，照常能改。
+  const scripted = Boolean(scenario.hasScript);
   if (!map) return <div className="ed-empty">先建一张地图</div>;
 
   const tokens = scenario.tokens ?? [];
@@ -71,7 +74,7 @@ export function ScenarioEditor({ scenario, pkg, onChange }: { scenario: Scenario
         <input className="ed-title" value={scenario.name} onChange={(e) => onChange({ ...scenario, name: e.target.value })} />
         <ZhInput value={scenario.nameZh} onChange={(v) => onChange({ ...scenario, nameZh: v })} />
         {pkg.maps.length > 1 && (
-          <select value={map.id} onChange={(e) => changeMap(e.target.value)}>
+          <select value={map.id} disabled={scripted} onChange={(e) => changeMap(e.target.value)}>
             {pkg.maps.map((m) => (
               <option key={m.id} value={m.id} title={origName(m)}>
                 {zhName(m)}
@@ -92,8 +95,9 @@ export function ScenarioEditor({ scenario, pkg, onChange }: { scenario: Scenario
       <div className="me-body">
         {tool === "token" ? (
           <aside className="me-palette tokens">
-            {pkg.tokens.length === 0 && <p className="muted">先在「标记物」页建标记物</p>}
-            {pkg.tokens.map((t) => (
+            {scripted && <p className="muted">标记物由剧本摆放，要改得导出 ZIP 改完再导入</p>}
+            {!scripted && pkg.tokens.length === 0 && <p className="muted">先在「标记物」页建标记物</p>}
+            {!scripted && pkg.tokens.map((t) => (
               <button key={t.id} className={t.id === tokenId ? "me-token on" : "me-token"} onClick={() => setTokenId(t.id)}>
                 <span className="ed-thumb" style={{ ["--c" as string]: t.color ?? undefined }}>
                   {t.image ? <img src={assetUrl(t.image)} alt="" loading="lazy" /> : zhName(t).slice(0, 1)}
@@ -120,6 +124,7 @@ export function ScenarioEditor({ scenario, pkg, onChange }: { scenario: Scenario
             const c = cellOf(p);
             if (!c) return;
             if (tool === "token") {
+              if (scripted) return;
               const at = tokens.findIndex((t) => t.x === c[0] && t.y === c[1]);
               if (at >= 0) onChange({ ...scenario, tokens: tokens.filter((_, i) => i !== at) });
               else if (tokenId) onChange({ ...scenario, tokens: [...tokens, { defId: tokenId, x: c[0], y: c[1] }] });

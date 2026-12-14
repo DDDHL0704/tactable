@@ -153,6 +153,8 @@ export type ScenarioDef = {
   tokens?: { defId: string; x: number; y: number }[];
   zones?: { seat: Seat; name: string; cells: [number, number][] }[];
   notes?: string;
+  /** 场景带剧本（剧本正文不随 GET 返回）。保存时服务器按原样保留它的初始标记物，删场景要走 ZIP（CONTRACT 第 6 节）。 */
+  hasScript?: boolean;
 };
 export type ContentPackage = {
   id: string;
