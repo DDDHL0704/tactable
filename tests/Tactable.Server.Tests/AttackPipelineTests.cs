@@ -1348,7 +1348,14 @@ public sealed class AttackPipelineTests
                     {"type":"convertRoll","pool":"defense","from":"block","to":"evade","count":{"ref":"choice.blocks"}}]},
                  {"id":"match-evade","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
                   "mode":"triggered","timing":["attack.beforeSurges"],
-                  "operations":[{"type":"modifyRoll","roll":"current","field":"block","delta":{"ref":"attack.result.evade"}}]}]
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"block","delta":{"ref":"attack.result.evade"}}]},
+                 {"id":"guard-blank-block","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "conditions":{"type":"compare","ref":"attack.rolled.defense.block","operator":"eq","value":0},
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"block","delta":1}]},
+                 {"id":"read-rolled-block","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"accuracy","delta":{"ref":"attack.rolled.defense.block"}}]}]
                 """);
         });
         await using var attacker = new TableSession(app);
@@ -1377,7 +1384,9 @@ public sealed class AttackPipelineTests
         Assert.Equal("surge", surge.Action.Choice?.Kind);
         var tally = Assert.Single(surge.Rolls).Tally!;
         Assert.Equal(2, tally.Damage);
-        Assert.Equal(block + 1, tally.Block);
+        Assert.Equal(block == 0 ? 2 : block + 1, tally.Block);
+        // 攻击骰已经把 1 点精度转换成格挡，再加上防御骰面的格挡数。
+        Assert.Equal(block - 1, Assert.Single(surge.Rolls).Modifiers.Accuracy);
         Assert.Equal(block > 0 ? 1 : 0, tally.Evade);
         Assert.Equal(3 - tally.Evade, tally.NetSurge);
         var purchase = surge.Action.Choice!.Options!.First(option => option.Id != "finish");
