@@ -49,6 +49,22 @@ internal sealed partial class RoomService(
 
     public Task<PackageDef?> GetPackage(string roomId) => Locked(() => rooms.GetValueOrDefault(roomId)?.Package);
 
+    public Task<CampaignActiveChoice[]> ActiveCampaignChoices(Guid? player) => Locked(() =>
+    {
+        if (player is not { } id)
+            return [];
+
+        var result = new List<CampaignActiveChoice>();
+        foreach (var room in rooms.Values)
+        {
+            if (room.CampaignTaskStatus == RoomState.ActiveTask && room.MissionId is not null &&
+                room.CampaignId is { } campaign && room.PendingBatch?.Choice is { } choice &&
+                campaigns.IsActiveStorySeat(campaign, room.RoomId, choice.Seat, id))
+                result.Add(new(campaign, room.RoomId));
+        }
+        return result.ToArray();
+    });
+
     public Task<bool> Archive(string id, Guid? player) => Locked(() =>
     {
         if (!rooms.TryGetValue(id, out var room))

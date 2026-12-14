@@ -11,6 +11,11 @@ internal static class CampaignEndpoints
     {
         var endpoints = app.MapGroup("/api/campaigns");
         endpoints.MapGet("", (HttpRequest http, CampaignStore store) => store.List(Player(http)));
+        endpoints.MapGet("/active-choices", (HttpRequest http, HttpResponse response, RoomService rooms) =>
+        {
+            response.Headers.CacheControl = "private, no-store";
+            return rooms.ActiveCampaignChoices(Player(http));
+        });
         endpoints.MapGet("/{id}", (string id, HttpRequest http, CampaignStore store) => Run(() =>
         {
             var player = Player(http);
