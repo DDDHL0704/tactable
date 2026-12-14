@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Tactable.Geometry;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
@@ -216,7 +217,12 @@ public sealed class StoryFigureCheckTests
         var opened = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
         var first = await player.View(view => view.Seq == opened.Seq && view.Action.Choice?.Options is not null, token);
         Assert.Equal("story.figureTestTarget", first.Action.Choice!.Kind);
-        Assert.Equal(["cell:2:1", "cell:2:2", "$skip"], first.Action.Choice.Options!.Select(option => option.Id));
+        var options = first.Action.Choice.Options!;
+        Assert.Equal(["cell:2:1", "cell:2:2", "$skip"], options.Select(option => option.Id));
+        Assert.Equal(new Cell(2, 1), options[0].Cell);
+        Assert.Equal(new Cell(2, 2), options[1].Cell);
+        Assert.Null(options[2].Cell);
+        Assert.All(options, option => Assert.Null(option.TokenId));
         var second = await Resolve(first, "cell:2:1", "first-check");
         var result = Assert.Single(second.Rolls);
         Assert.Equal(figures[0].Id, result.AttackerFigureId);
@@ -254,13 +260,13 @@ public sealed class StoryFigureCheckTests
         var scenario = package["scenarios"]![0]!;
         scenario["tokens"] = JsonNode.Parse("""
             [{"defId":"crate","x":2,"y":1,"ref":"north"},
-             {"defId":"crate","x":2,"y":2,"ref":"south"}]
+             {"defId":"beacon","x":2,"y":1,"ref":"south"}]
             """);
         var script = scenario["script"]!;
         script["setup"]!["groups"]!.AsArray().Clear();
         script["setup"]!["trackers"] = JsonNode.Parse("""
             [{"id":"north-count","name":"北侧堆叠","value":2},
-             {"id":"south-count","name":"南侧堆叠","value":1}]
+             {"id":"south-count","name":"南侧堆叠","value":2}]
             """);
         var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
         unit["fixedAttributeSuccesses"] = 1;
@@ -289,22 +295,39 @@ public sealed class StoryFigureCheckTests
 
         var opened = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
         var choice = await player.View(view => view.Seq == opened.Seq && view.Action.Choice is not null, token);
-        Assert.Equal(["token:north", "$skip"], choice.Action.Choice!.Options!.Select(option => option.Id));
-        Assert.Contains("2 枚", choice.Action.Choice.Options![0].Label);
-        var complete = await player.Apply(new
-        {
-            type = "choice.resolve", choiceId = choice.Action.Choice.Id, optionId = "token:north",
-            choice.Seq, requestId = "check-north"
-        }, token);
+        var options = choice.Action.Choice!.Options!;
+        Assert.Equal(3, options.Length);
+        var north = Assert.Single(options, option => option.Id == "token:north");
+        var south = Assert.Single(options, option => option.Id == "token:south");
+        var skip = Assert.Single(options, option => option.Id == "$skip");
+        Assert.Equal(new Cell(2, 1), north.Cell);
+        Assert.Equal(north.Cell, south.Cell);
+        Assert.Equal(Assert.Single(choice.Tokens, item => item.DefId == "crate").Id, north.TokenId);
+        Assert.Equal(Assert.Single(choice.Tokens, item => item.DefId == "beacon").Id, south.TokenId);
+        Assert.NotEqual(north.TokenId, south.TokenId);
+        Assert.Equal("第 2 行第 3 列 补给箱（2）", north.Label);
+        Assert.Equal("第 2 行第 3 列 信号灯（2）", south.Label);
+        Assert.Null(skip.Cell);
+        Assert.Null(skip.TokenId);
+
+        var next = await Resolve(choice, north.Id, "check-north");
+        Assert.Equal(["token:south", "$skip"], next.Action.Choice!.Options!.Select(option => option.Id));
+        var complete = await Resolve(next, skip.Id, "skip-south");
         Assert.Null(complete.Action.Choice);
         Assert.Single(complete.Rolls);
         Assert.Equal(1, complete.Trackers.Single(item => item.Id == "north-count").Value);
-        Assert.Equal(1, complete.Trackers.Single(item => item.Id == "south-count").Value);
-        Assert.Contains(complete.Tokens, item => item.X == 2 && item.Y == 1);
+        Assert.Equal(2, complete.Trackers.Single(item => item.Id == "south-count").Value);
+        Assert.Contains(complete.Tokens, item => item.Id == north.TokenId);
+        Assert.Contains(complete.Tokens, item => item.Id == south.TokenId);
 
         var restored = await officer.Apply(new { type = "undo" }, token);
         Assert.Equal(2, restored.Trackers.Single(item => item.Id == "north-count").Value);
-        Assert.Contains(restored.Tokens, item => item.X == 2 && item.Y == 1);
+        Assert.Empty(restored.Rolls);
+
+        Task<TableView> Resolve(TableView view, string optionId, string requestId) => player.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, view.Seq, requestId
+        }, token);
     }
 
     [Theory]

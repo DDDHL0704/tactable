@@ -106,9 +106,19 @@ internal sealed partial class StoryEngine
             if (targets.Length == 0)
                 continue;
 
-            var options = targets.Select(target => new ChoiceOptionView(target.Option,
-                $"{CellLabel.For(target.Cell.X, target.Cell.Y)}（{target.Count} 枚）"))
-                .Append(new ChoiceOptionView(SkipChoiceOption, "跳过")).ToArray();
+            var options = targets.Select(target =>
+            {
+                var cell = CellLabel.For(target.Cell.X, target.Cell.Y);
+                var token = action.TargetTrackers is not null ? target.Tokens[0] : null;
+                var label = token is null
+                    ? $"{cell}（{target.Count} 枚）"
+                    : $"{cell} {token.Label}（{target.Count}）";
+                return new ChoiceOptionView(target.Option, label)
+                {
+                    Cell = target.Cell,
+                    TokenId = token?.Id
+                };
+            }).Append(new ChoiceOptionView(SkipChoiceOption, "跳过")).ToArray();
             var data = new FigureTestTargetChoice([.. placementFrames], SaveChoiceSignals(timing),
                 figure.Id, figureIds[(index + 1)..]);
             batch!.Ask(figure.Owner, FigureTestTargetChoiceKind, $"{GroupDisplay.Figure(board, figure)} 选择检定目标", options,
