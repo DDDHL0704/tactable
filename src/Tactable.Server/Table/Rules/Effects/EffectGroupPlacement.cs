@@ -55,7 +55,7 @@ internal sealed partial class EffectExecution
 
     private GroupView[] FreeDeploymentCandidates() =>
         rules.Story is { IsEnded: false } && state.Trigger.Timing is
-            (RuleTiming.RoundStatus or RuleTiming.RoundEnd or RuleTiming.ActivationEnd)
+            (RuleTiming.RoundStatus or RuleTiming.RoundEnd or RuleTiming.ActivationEnd or RuleTiming.ActivationBeforeStart)
             ? BoardActions.FreeDeploymentGroups(rules, Read<string[]>("unitDefIds")!)
             : [];
 

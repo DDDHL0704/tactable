@@ -58,9 +58,11 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
 }
 
 internal sealed record StoryDeploymentWindow(string? RegionId, string[]? UnitDefIds, string[]? ExcludeUnitDefIds,
-    int? MaxGroups, bool AllowInactiveRegion = false, bool AllowReinforcement = false, bool ExhaustGroups = false, bool StrictRegion = false)
+    int? MaxGroups, bool AllowInactiveRegion = false, bool AllowReinforcement = false, bool ExhaustGroups = false,
+    bool StrictRegion = false, int? MaxTotalCost = null, bool OptionalDeployment = false)
 {
     public int DeployedGroups { get; set; }
+    public long SpentThreat { get; set; }
 
     public bool AllowsInactiveRegion(string id) => AllowInactiveRegion && RegionId == id;
 

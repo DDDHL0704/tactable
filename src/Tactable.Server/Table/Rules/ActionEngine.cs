@@ -260,6 +260,15 @@ internal static class ActionEngine
                 return;
             }
 
+            if (board.PendingGroupActivation is { } pending)
+            {
+                if (board.Story?.DeploymentWindowOpen == true)
+                    return;
+                board.PendingGroupActivation = null;
+                previous = ResumeGroupActivation(rules, pending);
+                continue;
+            }
+
             if (board.ActionState.QueuedCompanionActivation is { } queuedCompanion
                 && StartQueuedCompanion(rules, queuedCompanion) is { } startedCompanion)
             {
@@ -320,7 +329,8 @@ internal static class ActionEngine
                 continue;
             }
 
-            if (board.ActionState.EndingSeat is not { } endedSeat)
+            // 关窗后再交棒或进入状态阶段。新部署的小组也可能改变交棒结果。
+            if (board.Story?.DeploymentWindowOpen == true || board.ActionState.EndingSeat is not { } endedSeat)
                 return;
 
             if (board.ActionState.SuspendedActivation is { } suspended)
@@ -342,9 +352,15 @@ internal static class ActionEngine
                 previous = endingCompanion;
                 continue;
             }
-            if (queued is not null && StartQueuedGroup(rules, endedSeat, queued) is { } startedGroup)
+            if (queued is not null && board.Groups.Find(group => group.Id == queued.GroupId) is { } queuedGroup
+                && CanInsertGroup(board, queuedGroup, endedSeat))
             {
-                previous = startedGroup;
+                if (DeferGroupActivation(rules, new(queued.GroupId, endedSeat, null, queued)))
+                {
+                    previous = null;
+                    continue;
+                }
+                previous = StartQueuedGroup(rules, queuedGroup, queued);
                 continue;
             }
             board.NextActivationSeat = endedSeat == "p1" ? "p2" : "p1";
@@ -366,17 +382,59 @@ internal static class ActionEngine
         && StoryVisibility.CanSeeGroup(board, group.Id, null)
         && BoardActions.DeployedActivationFigures(board, group.Id).Any();
 
-    private static ActivationView? StartQueuedGroup(RuleBatchContext rules, string seat, QueuedGroupActivation queued)
+    internal static bool DeferGroupActivation(RuleBatchContext rules, PendingGroupActivation pending)
+    {
+        if (!rules.Enqueue(RuleTiming.ActivationBeforeStart, RoomState.NewId(), JsonSerializer.SerializeToElement(
+                new { pending.GroupId, pending.Seat, ActingGroupId = BoardActions.ActingGroupId(rules.Board, pending.GroupId) },
+                Storage.Database.Json)))
+            return false;
+        rules.Board.PendingGroupActivation = pending;
+        return true;
+    }
+
+    private static ActivationView? ResumeGroupActivation(RuleBatchContext rules, PendingGroupActivation pending)
     {
         var board = rules.Board;
-        if (board.Groups.Find(group => group.Id == queued.GroupId) is not { } group || !CanInsertGroup(board, group, seat))
+        if (board.Story?.ResultId is not null)
             return null;
+        var group = board.Groups.Find(group => group.Id == pending.GroupId);
+        if (pending.Inserted is { } queued)
+        {
+            if (group is not null && CanInsertGroup(board, group, pending.Seat))
+                return StartQueuedGroup(rules, group, queued);
+            board.ActionState = new() { EndingSeat = pending.Seat };
+            return null;
+        }
+        if (group is null || !BoardActions.AvailableActivationGroups(board).Contains(group)
+            || BoardActions.ActivationTurn(board) != pending.Seat)
+        {
+            rules.Log("activation.start", "所选部署组当前不能激活");
+            return null;
+        }
+        // 免费部署可能改变在场棋子。完成响应后才决定实际可以行动的棋子。
+        var (activation, figures) = BoardActions.PrepareGroupActivation(board, group);
+        var figure = pending.FigureId is { } figureId
+            ? figures.FirstOrDefault(item => item.Id == figureId)
+            : activation.CompanionFigureIds is null ? figures[0] : null;
+        if (pending.FigureId is not null && figure is null)
+        {
+            rules.Log("activation.start", "所选棋子当前不能激活");
+            return null;
+        }
+        rules.Log("activation.start", BoardActions.BeginRegularActivation(board, group, activation, figures, figure, rules.Story));
+        if (board.Activation is { FigureId: not null } active)
+            EnqueueActivation(rules, RuleTiming.ActivationStart, active);
+        return board.Activation;
+    }
 
+    private static ActivationView StartQueuedGroup(RuleBatchContext rules, GroupView group, QueuedGroupActivation queued)
+    {
+        var board = rules.Board;
         // 整组结束钩子都跑完才交接。后续棋子和行动沿用普通激活入口。
         var (activation, figures) = BoardActions.PrepareGroupActivation(board, group);
         var period = EffectRuntime.Period(board, "round")!;
         if (queued.OncePerRoundKey is { } sharedKey)
-            board.Effects.Marks.Add(new("insertGroupActivation:" + seat, sharedKey, "round", period));
+            board.Effects.Marks.Add(new("insertGroupActivation:" + group.Owner, sharedKey, "round", period));
         if (queued.SuppressGroupKey is { } groupKey)
             board.Effects.Marks.Add(new("insertGroupActivation", groupKey, "round", period, group.Id));
         if (activation.CompanionFigureIds is not null)

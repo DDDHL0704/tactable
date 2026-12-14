@@ -5,7 +5,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class ActionProjection
 {
-    public static ActionContext Create(RoomState room, string? seat)
+    public static ActionContext Create(RoomState room, string? seat, Func<StatusDeploymentOrder, bool>? canCompleteDeployment = null)
     {
         var board = room.Board;
         var activation = board.Activation;
@@ -25,7 +25,9 @@ internal static class ActionProjection
             {
                 if (seat == deploymentWindowSeat)
                 {
-                    var deployment = StatusDeployment.View(room);
+                    // 先验证费用，保留可以另外指定落点的组。
+                    var deployment = StatusDeployment.View(room, board.Story?.DeploymentWindow?.MaxTotalCost is not null
+                        && canCompleteDeployment is not null ? order => canCompleteDeployment(order with { PreviewCostOnly = true }) : null);
                     var groups = deployment.DeployableGroupIds;
                     var deployReason = groups.Length == 0 ? "没有可部署的组" : null;
                     var deploy = Option("status.deploy", "花费威胁部署", deployReason, groups);
