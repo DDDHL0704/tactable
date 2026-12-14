@@ -71,7 +71,7 @@ internal static partial class EffectRuntime
                 zone.Kind == "hand"))
             .SelectMany(zone => zone.Cards.Where(card => !card.Disabled && card.DefId is not null)
                 .Select(card => (Zone: zone, Card: card))).ToLookup(item => item.Card.DefId);
-        IReadOnlyList<OwnedCard> ownedCards = rules.Story?.TryActiveCampaign()?.OwnedCards ?? [];
+        IReadOnlyList<OwnedCard>? ownedCards = null;
         var definitions = package.Effects ?? [];
 
         for (var order = 0; order < definitions.Length; order++)
@@ -176,7 +176,8 @@ internal static partial class EffectRuntime
                         foreach (var (zone, card) in cards[source.Ref])
                         {
                             var seat = card.SecretOwner ?? (card.OwnedCardId is { } ownedId
-                                ? ownedCards.FirstOrDefault(item => item.Id == ownedId)?.Seat ?? zone.Owner
+                                ? (ownedCards ??= rules.Story?.TryActiveCampaign()?.OwnedCards ?? [])
+                                    .FirstOrDefault(item => item.Id == ownedId)?.Seat ?? zone.Owner
                                 : zone.Owner);
                             if (seat is not ("p1" or "p2") || window.CardId is { } selectedCard && window.EffectId is not null && selectedCard != card.Id)
                                 continue;
