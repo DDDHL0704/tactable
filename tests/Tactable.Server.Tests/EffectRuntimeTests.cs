@@ -7793,6 +7793,64 @@ public sealed class EffectRuntimeTests
         Assert.False(rules.IsPaused);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CardEffectImmunityFiltersRecipientsWithoutDisablingTheHolder(bool wounded)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        const string cardId = "practice-repair";
+        var effect = Effect("practice-repair-effect", "card", cardId, RuleTiming.RestAfter,
+            """
+            {"type":"choose","choiceId":"recipient","required":true,"prompt":"选择维修对象",
+             "source":{"kind":"ally","objectKind":"figure","includeSelf":true,"respectCardEffectImmunity":true}}
+            """,
+            """
+            {"type":"recover","resource":"damage","amount":2,
+             "target":{"kind":"context","selector":"choice.recipient","respectCardEffectImmunity":true}}
+            """);
+        var package = demo with
+        {
+            Cards = [.. demo.Cards, new(cardId, "维修套件", "补给", 0, null, null, "p2")],
+            Units = demo.Units.Select(unit => unit.Id == Enemy ? unit with { ImmuneToCardEffects = [cardId] } : unit).ToArray(),
+            Effects = [effect]
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var holder = NoticeFigure("holder", "holder-group", "p2", Enemy, 1, 1) with { Flags = new() { ["wounded"] = wounded }, Damage = 3 };
+        var ally = NoticeFigure("ally", "ally-group", "p2", Unit, 1, 2) with { Damage = 3 };
+        room.Board.Figures.AddRange([holder, ally]);
+        room.Board.Groups.AddRange([
+            new(holder.GroupId, "p2", Enemy, "维修员", false, [holder.Id]) { HeroId = "repairer" },
+            new(ally.GroupId, "p2", Unit, "侦察员", false, [ally.Id])
+        ]);
+        var card = new CardView("repair-instance", cardId, true, false) { HeroId = "repairer" };
+        room.Board.Zones.Add(new("p2-hero-repairer", "p2", "play", "英雄牌区", "all", [card]));
+        var batch = new RuleBatch("repair");
+        var hooks = new RuleHooks();
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, hooks, batch);
+        var window = new EffectWindow("p2", holder.Id, Values: []);
+        var trigger = new RuleTrigger(RuleTiming.RestAfter, "repair", JsonSerializer.SerializeToElement(window, Database.Json), "p2");
+        var source = Assert.Single(EffectRuntime.Discover(rules, trigger));
+        Assert.Equal(holder.Id, source.FigureId);
+
+        var execution = new EffectExecution(rules, new(source, trigger, window));
+        var self = new ConditionExpr("hasTargets") { Target = new("self") { RespectCardEffectImmunity = true } };
+        Assert.False(execution.Matches(self));
+        Assert.True(execution.Matches(self with { Target = new("self") }));
+
+        EffectRuntime.Run(rules, new(source.Id, trigger));
+
+        Assert.Equal(ally.Id, Assert.Single(batch.Choice!.Options).Id);
+        rules.Resolve(ally.Id);
+
+        Assert.Null(batch.Choice);
+        Assert.Equal(3, room.Board.Figures.Single(figure => figure.Id == holder.Id).Damage);
+        Assert.Equal(1, room.Board.Figures.Single(figure => figure.Id == ally.Id).Damage);
+    }
+
     [Fact]
     public async Task ManualCardNoticesRequireTheHoldersPlayZoneAndAReadyCard()
     {
