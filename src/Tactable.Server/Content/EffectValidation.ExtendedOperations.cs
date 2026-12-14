@@ -171,6 +171,36 @@ internal sealed partial class EffectValidation
                     item => String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);
                 args.Check("maxGroups", value => Integer(value, 1), optional: true);
                 break;
+            case "setDeploymentGroupRestrictions":
+                Require(OnlyAt(scope.Timing, RuleTiming.FigureDefeated, RuleTiming.MissionStart,
+                    RuleTiming.RoundStart, RuleTiming.ActivationEnd),
+                    $"{args.Label}只能用于击败、任务开始、轮开始或激活结束时点");
+                if (args.Has("groupRef"))
+                {
+                    args.String("groupRef");
+                    Require(!args.Has("target"), $"{args.Label}的 groupRef 和 target 只能填一项");
+                }
+                else
+                    args.Target("target", scope.Target);
+                args.Check("noReinforce", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                    optional: true);
+                args.Check("noRedeploy", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                    optional: true);
+                Require(args.Has("noReinforce") || args.Has("noRedeploy"),
+                    $"{args.Label}至少需要 noReinforce 或 noRedeploy");
+                var restrictionDuration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
+                Require(restrictionDuration.Amount is null && restrictionDuration.Type is ("round" or "task"),
+                    $"{args.Label}的 duration 只能填轮次或任务");
+                break;
+            case "setOpenDeploymentEligibility":
+                Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),
+                    $"{args.Label}只能用于任务开始时点");
+                args.Check("ignoreRosterExclusions", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                    optional: true);
+                args.Check("ignoreTags", value => ArrayOf(value, item => Text(String(item))), optional: true);
+                Require(args.Has("ignoreRosterExclusions") || args.Has("ignoreTags"),
+                    $"{args.Label}至少需要一种开放部署组资格豁免");
+                break;
             case "createDeploymentGroup":
                 args.Check("unitDefId", value => String(value) is { } id && units.Any(unit => unit.Id == id));
                 args.Check("owner", value => String(value) is "p1" or "p2");
