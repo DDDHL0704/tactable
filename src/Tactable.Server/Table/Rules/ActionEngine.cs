@@ -758,6 +758,10 @@ internal static class ActionEngine
         bool IgnoresCost(string cost) => exemptions?.Contains(cost) == true
             || EffectRuntime.HasModifier(board, figure.Id, $"ignoreMovementCost:{cost}");
 
+        var noExitRegions = StoryDeploymentCells.CurrentStage(room, board)?.Regions?
+            .Where(region => region.PreventMovementExit)
+            .Select(region => region.Cells.Select(cell => new Cell(cell[0], cell[1])).ToHashSet()).ToArray();
+
         return new(map.Width, map.Height, TableGeometry.Terrain(board, room.Package, figure, moving: true),
             map.Edges.Select(edge => new MapEdge(edge.Id, edge.Kind, edge.Open)),
             figures.Single(item => item.Id == figure.Id), figures,
@@ -767,6 +771,7 @@ internal static class ActionEngine
             ignoreEdge: TableGeometry.TraversalOverride(board, figure), pushableIds: pushableIds,
             ignoreHostileMovementCost: IgnoresCost("hostileFigure"),
             mobile: EffectRuntime.IsMobile(board, figure),
-            movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null);
+            movementLinks: allowMovementLinks ? StoryMovementLinks.Resolve(room, board) : null,
+            noExitRegions: noExitRegions);
     }
 }

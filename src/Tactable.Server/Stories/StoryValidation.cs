@@ -418,6 +418,7 @@ internal static class StoryValidation
             Require((stage.Regions ?? []).All(region => (ValidCells(stage.Map, region.Cells)
                     || region.Cells is { Length: 0 } && region.TokenDefId is not null)
                 && (region.Deployment is null || IsSeat(region.Deployment.Seat))
+                && (!region.PreventMovementExit || region.TokenDefId is null)
                 && (region.TokenDefId is null || region.Deployment is not null && tokenDefs.Contains(region.TokenDefId))
                 && (region.DeploymentUnitDefIds is null || region.TokenDefId is null
                     && region.DeploymentUnitDefIds is { Length: > 0 } unitIds

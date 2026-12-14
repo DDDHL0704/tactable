@@ -217,6 +217,22 @@ public sealed class MovementEngineTests
         Assert.False(engine.CanPlaceAt(new(2, 0)));
     }
 
+    [Fact]
+    public void OverlappingRegionPreventsPushAndRotationFromRemovingTheLastOccupiedCell()
+    {
+        var mover = new Figure("巡逻车", "p1", [new(0, 1), new(1, 1)]);
+        var map = new[] { "....", "....", "...." };
+        var region = new HashSet<Cell> { new(1, 1), new(1, 2) };
+        var other = new Figure("重装车", "p2", [new(0, 1)]);
+        var engine = new MovementEngine(4, 3, map, [], mover, [mover, other], noExitRegions: [region]);
+
+        Assert.Equal("棋子不能离开该区域", engine.ValidateRotation([new(0, 1), new(0, 2)], 1).Reason);
+        Assert.True(engine.ValidateRotation([new(1, 1), new(1, 2)], 1).IsLegal);
+        var pushes = engine.ClosestPushCells();
+        Assert.Contains(new Cell(0, 2), pushes);
+        Assert.DoesNotContain(new Cell(0, 0), pushes);
+    }
+
     private static MovementEngine Engine(string[] terrain, Cell[] start, MapEdge[]? edges = null,
         Figure[]? figures = null, GeometrySettings? settings = null, int difficultTerrainCost = 2,
         bool ignoreHostileMovementCost = false)
