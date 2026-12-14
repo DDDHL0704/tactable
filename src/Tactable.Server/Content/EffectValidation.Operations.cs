@@ -413,6 +413,9 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.EffectActivate, RuleTiming.EffectAfter,
                         RuleTiming.InteractAfter), $"{position}只能在激活或效果后时点执行");
                     break;
+                case "openAdjacentUnlockedDoor":
+                    args.Target("target", scope.Target);
+                    break;
                 case "move":
                     args.Target("target", scope.Target);
                     if (args["destination"] is { ValueKind: JsonValueKind.Object } destination &&
@@ -437,6 +440,7 @@ internal sealed partial class EffectValidation
                     args.Check("mode", value => String(value) is "voluntary" or "voluntarySpaces" or "push", optional: true);
                     args.Check("resolveMovementHooks", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
+                    ValidateBranch(args, "onMoved", scope, depth, optional: true);
                     break;
                 case "place":
                     args.Target("target", scope.Target);

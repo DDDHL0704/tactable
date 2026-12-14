@@ -303,12 +303,9 @@ internal sealed partial class BoardActions
     {
         if (FindInteractingFigure(figureId) is not { } figure)
             yield break;
-        var groups = DoorObjects.Groups(room, board);
         var canInteract = interact && EffectRuntime.InteractionBlocked(room, board, figure) is null;
-        foreach (var door in InteractionDoors(groups))
+        foreach (var door in AdjacentClosedDoors(figure))
         {
-            if (DoorObjects.IsOpen(board, door) || !DoorObjects.Cells(board, door).Any(cell => Occupies(figure, cell)))
-                continue;
             var target = new AttackTarget("door", door.Id);
             var label = DoorLabel.For(board.Map, door);
             if (canInteract && InteractionOptions(figure, [target], strict: false)
@@ -318,6 +315,10 @@ internal sealed partial class BoardActions
                 yield return (new($"damage:{door.Id}", $"对 {label} 造成 {damage} 点伤害"), target, false);
         }
     }
+
+    internal IEnumerable<StoryDoor> AdjacentClosedDoors(FigureView figure) =>
+        InteractionDoors(DoorObjects.Groups(room, board)).Where(door =>
+            !DoorObjects.IsOpen(board, door) && DoorObjects.Cells(board, door).Any(cell => Occupies(figure, cell)));
 
     private IEnumerable<StoryDoor> InteractionDoors(StoryDoor[] groups) =>
         groups.Where(door => DoorObjects.Find(board, groups, door.Id) is not null)
@@ -705,10 +706,7 @@ internal sealed partial class BoardActions
         else if (candidate.Rule.ResultActionId == OpenDoor)
         {
             context.Story?.RecordDoorInteraction(door!.Id, figure, seat);
-            board.Map = board.Map with
-            {
-                Edges = board.Map.Edges.Select(edge => door!.EdgeIds.Contains(edge.Id) ? edge with { Open = true } : edge).ToArray()
-            };
+            DoorObjects.Open(board, door!);
             context.Story?.AfterOperation(room.Board, seat);
             context.Log("interact", $"打开{DoorLabel.For(board.Map, door!)}");
         }

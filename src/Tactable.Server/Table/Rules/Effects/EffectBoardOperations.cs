@@ -171,6 +171,8 @@ internal sealed partial class EffectExecution
         var start = resolveHooks ? rules.AppendedHookIndex : 0;
         // 剧情入区条件按实际路线判定，互动或效果推动也可能把棋子送入区域。
         MoveAlongPath(figure, path, push, trackRegions: voluntarySpaces || push);
+        if (Read<EffectOp[]>("onMoved") is { } onMoved)
+            Insert(onMoved);
         if (resolveHooks && state.Steps.Count > 1)
             WaitForAppendedHooks(start, EffectRuntime.MovementContinuationId);
     }

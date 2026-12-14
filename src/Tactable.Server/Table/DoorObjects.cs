@@ -43,6 +43,11 @@ internal static class DoorObjects
     public static bool IsOpen(BoardState board, StoryDoor door) =>
         board.Map.Edges.Where(edge => door.EdgeIds.Contains(edge.Id)).All(edge => edge.Open);
 
+    public static void Open(BoardState board, StoryDoor door) => board.Map = board.Map with
+    {
+        Edges = board.Map.Edges.Select(edge => door.EdgeIds.Contains(edge.Id) ? edge with { Open = true } : edge).ToArray()
+    };
+
     public static string[]? OpeningSeats(BoardState board, StoryDoor door) =>
         door.OpenSeats ?? board.Map.Edges.FirstOrDefault(edge => edge.Id == door.EdgeIds[0])?.OpenSeats;
 

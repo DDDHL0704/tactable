@@ -37,6 +37,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
             """{"type":"move","destination":{"kind":"playerChoice","objectKind":"figure"},"points":1}""" },
         { """{"type":"move","destination":{"x":0,"y":1},"mode":"voluntary"}""",
             """{"type":"move","destination":{"x":0,"y":1},"mode":"teleport"}""" },
+        { """{"type":"move","destination":{"x":0,"y":1},"onMoved":[{"type":"openAdjacentUnlockedDoor","target":{"kind":"self"}}]}""",
+            """{"type":"move","destination":{"x":0,"y":1},"onMoved":[{"type":"openAdjacentUnlockedDoor","target":3}]}""" },
         { """{"type":"move","mode":"voluntarySpaces","destination":{"kind":"playerChoice","objectKind":"space"}}""",
             """{"type":"move","mode":"voluntarySpaces","destination":{"kind":"playerChoice","objectKind":"token"}}""" },
         { """{"type":"insertAction","actionKind":"attack","weapon":"melee"}""",

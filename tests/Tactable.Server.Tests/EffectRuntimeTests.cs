@@ -5691,6 +5691,69 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, board.Activation!.ActionsLeft);
     }
 
+    [Theory]
+    [InlineData("p2", "cell:3:2", false, "v:4,2")]
+    [InlineData("p2", "cell:3:2", true, "h:3,3")]
+    [InlineData("p2", "cell:2:2", false, null)]
+    [InlineData("p2", null, false, null)]
+    [InlineData("p1", "cell:3:2", false, null)]
+    public async Task PushCanOpenAnUnlockedDoorAtAnOpposingFiguresDestination(string owner, string? destination,
+        bool multipleDoors, string? openedDoor)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("push-and-open", "unit", Unit, RuleTiming.ActivationStart,
+            """
+            {"type":"move","mode":"push","points":1,"optional":true,"allowStay":true,"storeAs":"pushed",
+             "target":{"kind":"adjacent","objectKind":"figure"},
+             "destination":{"kind":"playerChoice","objectKind":"space"},
+             "onMoved":[{"type":"openAdjacentUnlockedDoor","target":{"kind":"context","selector":"pushed","relation":"enemy"}}]}
+            """,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""");
+        var package = demo with { Effects = [effect] };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var board = room.Board;
+        var source = NoticeFigure("source", "source-group", "p1", Unit, 1, 2);
+        var pushed = NoticeFigure("pushed", "pushed-group", owner, Enemy, 2, 2);
+        board.Figures.AddRange([source, pushed]);
+        board.Groups.AddRange(new[] { source, pushed }.Select(figure =>
+            new GroupView(figure.GroupId, figure.Owner, figure.UnitDefId, "巡逻小组", false, [figure.Id])));
+        board.Map = new("training-ground", "训练场", 5, 5, [".....", ".....", ".....", ".....", "....."],
+            [
+                new("h:2,3", "door", false),
+                new("h:3,2", "door", false) { Locked = true },
+                new("h:3,3", "door", false) { OpenSeats = multipleDoors ? ["p1"] : ["p2"] },
+                new("v:4,2", "door", false)
+            ], null);
+        DoorObjects.Initialize(board, []);
+        ModePreset.EnsureTrackers(room);
+        board.Activation = new(source.GroupId, source.Owner, source.Id, 2, []);
+        var batch = new RuleBatch(RoomState.NewId());
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "push-and-open", new(source.Owner, source.Id));
+        rules.Drain();
+
+        var move = Assert.IsType<PendingChoice>(batch.Choice);
+        rules.Resolve(destination ?? move.Options.Single(option => option.Label == "跳过").Id);
+        rules.Drain();
+        if (multipleDoors)
+        {
+            var choice = Assert.IsType<PendingChoice>(batch.Choice);
+            Assert.Equal("p1", choice.Seat);
+            Assert.Equal(new[] { "h:3,3", "v:4,2" }, choice.Options.Select(option => option.Id).Order());
+            Assert.Equal(0, board.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+            rules.Resolve(openedDoor!);
+            rules.Drain();
+        }
+
+        Assert.Equal(destination == "cell:3:2" ? 3 : 2, board.Figures.Single(item => item.Id == pushed.Id).X);
+        Assert.All(board.Map.Edges, edge => Assert.Equal(edge.Id == openedDoor, edge.Open));
+        Assert.Equal(1, board.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        Assert.Null(batch.Choice);
+    }
+
     [Fact]
     public async Task ConsecutiveExtraAttacksUseTheStoredCellAfterTheFirstTargetIsDefeated()
     {
