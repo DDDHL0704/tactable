@@ -554,6 +554,71 @@ public sealed class SpatialEffectTests
         Assert.Equal([(0, 3), (0, 5), (3, 6)], room.Board.Figures.Select(figure => (figure.Strain, figure.Damage)));
     }
 
+    [Fact]
+    public async Task OnlyLastDefeatFromTheScriptedGroupOffersAnAreaDamageChoice()
+    {
+        var room = await Create("""
+            {
+              "id":"burst","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["figure.defeated"],
+              "conditions":{"type":"all","all":[
+                {"type":"compare","ref":"source.figure","operator":"eq","value":{"ref":"defeat.figure"}},
+                {"type":"compare","ref":"defeat.groupRef","operator":"eq","value":"supply-guard"},
+                {"type":"compare","ref":"defeat.lastInGroup","operator":"eq","value":true}]},
+              "operations":[
+                {"type":"choose","choiceId":"centre","prompt":"选择爆裂中心","required":true,
+                 "source":{"kind":"range","objectKind":"space","anchor":"defeat.origin","range":2}},
+                {"type":"roll","dice":["training"],"storeAs":"burst","visibility":"all"},
+                {"type":"forEachTarget","target":{"kind":"range","objectKind":"figure","anchor":"choice.centre","range":1},
+                 "limit":16,"operations":[{"type":"damage","amount":{"ref":"burst.damage"}}]},
+                {"type":"emitStorySignal","id":"burst-resolved","figure":"defeat.figure"}
+              ]
+            }
+            """, events:
+            [new("burst-resolved", "爆裂结算完成", null, new("storySignal") { Id = "burst-resolved" },
+                null, null, null, null, null, null)]);
+        var board = room.Board;
+        board.Story!.Groups.Add("supply-guard", "scripted");
+        board.Story.Groups.Add("street-guard", "other");
+        board.Figures.AddRange([
+            Figure("first", 0, 1) with { GroupId = "scripted", Health = 1 },
+            Figure("last", 1, 1) with { GroupId = "scripted", Health = 1 },
+            Figure("other", 0, 2) with { GroupId = "other", Health = 1 },
+            Figure("centre", 3, 1),
+            Figure("near", 4, 1, "p2", "p2-unit-1"),
+            Figure("far", 5, 1, "p2", "p2-unit-1")
+        ]);
+        var hooks = new RuleHooks();
+        StoryBatch.Register(hooks);
+        var batch = new RuleBatch("defeat");
+        var rules = new RuleBatchContext(room, board, "p2", new StoryEngine(room, board, room.Seq), hooks, batch);
+
+        FigureDamage.ApplyDamage(rules, "first", 1);
+        rules.Drain();
+        FigureDamage.ApplyDamage(rules, "other", 1);
+        rules.Drain();
+        Assert.False(rules.IsPaused);
+        Assert.Empty(board.Rolls);
+
+        FigureDamage.ApplyDamage(rules, "last", 1);
+        rules.Drain();
+
+        Assert.True(rules.IsPaused);
+        Assert.Equal("p1", batch.Choice!.Seat);
+        Assert.Contains("cell:3:1", batch.Choice.Options!.Select(option => option.Id));
+        Assert.DoesNotContain("cell:4:1", batch.Choice.Options.Select(option => option.Id));
+        Assert.Empty(board.Rolls);
+        Assert.Empty(board.Story.Events);
+
+        rules.Resolve("cell:3:1");
+        rules.Drain();
+
+        Assert.False(rules.IsPaused);
+        Assert.Single(board.Rolls);
+        Assert.Equal([2, 2, 0], board.Figures.Skip(3).Select(figure => figure.Damage));
+        Assert.Contains(board.Story.Events, entry => entry.Id == "burst-resolved");
+    }
+
     private static T RoundTrip<T>(T item) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
 
@@ -563,7 +628,8 @@ public sealed class SpatialEffectTests
     private static RuleBatchContext Batch(RoomState room, RuleBatch batch) =>
         new(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), new RuleHooks(), batch);
 
-    private static async Task<RoomState> Create(string json, bool door = false, StoryRegion[]? regions = null)
+    private static async Task<RoomState> Create(string json, bool door = false, StoryRegion[]? regions = null,
+        StoryEventDef[]? events = null)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -575,7 +641,7 @@ public sealed class SpatialEffectTests
         var map = new MapDef("spatial-effect-yard", "练习场", 7, 3, Enumerable.Repeat(".......", 3).ToArray(),
             door ? [new("v:2,1", "door", false)] : [], null);
         var script = new MissionScript(new("物资演习", null), [], regions, null, null,
-            [new("delivery", "送达物资", null, new("manual"), null, "manual", "p2", null, null, null)], [], null);
+            [new("delivery", "送达物资", null, new("manual"), null, "manual", "p2", null, null, null), .. events ?? []], [], null);
         var scenario = new ScenarioDef("supplies", "物资演习", map.Id, [], [], null) { Script = script };
         var effect = JsonSerializer.Deserialize<EffectDef>(json, Database.Json)!;
         var training = new DieDef("training", "训练骰", "#008844", "attack", [new(2, 1, 0, 0, 0, 0, null)]);
