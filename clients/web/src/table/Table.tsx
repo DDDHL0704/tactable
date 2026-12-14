@@ -1319,10 +1319,15 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
   const sd = windowDeploy ? { deployableGroupIds: windowDeploy.targetIds ?? [], reinforceableGroupIds: [] } : view.statusDeployment;
   if (!sd || view.you !== "p1" || (!windowDeploy && !inStatusPhase(view)) || view.story?.result) return null;
   const threat = view.trackers.find((t) => t.id === "threat")?.value ?? 0;
+  // 服务器的候选只按默认落点算：没有默认部署区（自由开的任务、场景没画区）或默认区摆不下时两栏都空，
+  // 以前整行不显示，连手选落点的入口也没了（审计 TAU-060）。这时本地列出能手选的组，点了直接去地图上点落点。
+  // 剧本房间有自己的部署区和留给剧情的组，不走这条。
+  const manual =
+    !windowDeploy && !view.story && !regions.length && !sd.deployableGroupIds.length && !sd.reinforceableGroupIds.length ? manualDeploy(view, units, threat) : null;
   // 没有候选的一栏不显示，两栏都空就整行不显示。
   const lists = [
-    { kind: "deploy" as const, title: "部署", ids: sd.deployableGroupIds },
-    { kind: "reinforce" as const, title: "增援", ids: sd.reinforceableGroupIds },
+    { kind: "deploy" as const, title: "部署", ids: manual?.deploy ?? sd.deployableGroupIds },
+    { kind: "reinforce" as const, title: "增援", ids: manual?.reinforce ?? sd.reinforceableGroupIds },
   ].filter((l) => l.ids.length > 0);
   if (!lists.length) return null;
   // 选中的组不在候选里了（威胁花掉了、撤销了），就当没选。
@@ -1348,7 +1353,11 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
                 className={on ? "on" : undefined}
                 aria-pressed={on}
                 title={cost === null ? undefined : cost > threat ? `基础费用 ${cost}，减费后付得起` : `基础费用 ${cost}，剩 ${threat - cost}`}
-                onClick={() => setPick(on ? null : { kind: l.kind, groupId: id })}
+                onClick={() =>
+                  manual
+                    ? onPlace({ kind: l.kind, groupId: id, need: l.kind === "deploy" ? g.figureIds.length : 1, cells: [] })
+                    : setPick(on ? null : { kind: l.kind, groupId: id })
+                }
               >
                 {groupName(g, unit)}
                 <i className="deploy-cost">{cost ?? "—"}</i>
@@ -1381,6 +1390,25 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
       )}
     </div>
   );
+}
+
+/**
+ * 没有默认落点时能手选落点的组（审计 TAU-060）：备战区里整组没上场的可以部署；还有棋子在场、有被击败的、
+ * 单位能增援的可以增援。只列基础费用付得起的（减费要结算了才知道，少见），费用和落点仍由服务器校验，放不下照原话报错。
+ */
+function manualDeploy(view: TableView, units: Map<string, UnitDef>, threat: number) {
+  const mine = view.groups.filter((g) => g.owner === "p1" && !g.heroId);
+  const figs = (g: Group) => g.figureIds.flatMap((id) => view.figures.filter((f) => f.id === id));
+  return {
+    deploy: mine.filter((g) => (units.get(g.unitDefId)?.cost ?? 0) <= threat && figs(g).every((f) => f.x === null && !f.defeated)).map((g) => g.id),
+    reinforce: mine
+      .filter((g) => {
+        const cost = units.get(g.unitDefId)?.reinforceCost;
+        const fs = figs(g);
+        return cost != null && cost <= threat && fs.some((f) => f.defeated) && fs.some((f) => f.x !== null && !f.defeated);
+      })
+      .map((g) => g.id),
+  };
 }
 
 /**
