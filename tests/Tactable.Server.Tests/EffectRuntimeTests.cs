@@ -5092,10 +5092,10 @@ public sealed class EffectRuntimeTests
             Mode = "activated",
             Cost = new("action", 1),
             Limits = new() { PerRoundPerGroup = 1 },
-            Conditions = [new("compare")
+            Conditions = new("compare")
             {
                 Ref = "source.figure", Operator = "eq", Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
-            }]
+            }
         };
         var package = NestedAttackPackage(demo, blueHealth: 20);
         package = package with
