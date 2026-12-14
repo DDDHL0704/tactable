@@ -12,9 +12,9 @@ internal sealed class PackageFiles(AssetStore assets)
     public async Task<PackageDef> Import(IFormFile upload, CancellationToken cancellationToken)
     {
         PackageValidation.Require(upload.Length <= MaxArchiveBytes, "压缩包超过 24 MiB");
-        PackageValidation.Require(upload.Length >= 22, "压缩包格式错误");
+        PackageValidation.Require(upload.Length >= 22, "不是 ZIP 文件或压缩包格式错误");
         await using var stream = upload.OpenReadStream();
-        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var archive = OpenArchive(stream);
         var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
         foreach (var entry in archive.Entries)
         {
@@ -62,6 +62,18 @@ internal sealed class PackageFiles(AssetStore assets)
         }
 
         return await MapAssets(package, ImportAsset, cancellationToken);
+    }
+
+    private static ZipArchive OpenArchive(Stream stream)
+    {
+        try
+        {
+            return new ZipArchive(stream, ZipArchiveMode.Read);
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new InvalidDataException("不是有效的 ZIP 文件", exception);
+        }
     }
 
     public async Task Export(PackageDef package, Stream output, CancellationToken cancellationToken)
