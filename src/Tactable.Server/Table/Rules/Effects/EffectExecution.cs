@@ -139,6 +139,11 @@ internal static partial class EffectRuntime
                 values.TryAdd("attack.defeated", JsonSerializer.SerializeToElement(
                     !rules.Board.Figures.Any(item => item.Id == defender && InPlay(item))));
         }
+        // 目标预检也提供攻击者编号，此时尚未创建攻击实例。
+        if (Text(values.GetValueOrDefault("attack.attacker")) is { } attackerId
+            && rules.Board.Figures.Find(item => item.Id == attackerId) is { } attackingFigure
+            && rules.Room.Package.Units.FirstOrDefault(unit => unit.Id == attackingFigure.UnitDefId)?.Faction is { } faction)
+            values.TryAdd("attack.attacker.faction", JsonSerializer.SerializeToElement(faction));
         if (figure is not null && trigger.Timing is RuleTiming.FigureBeforeDefeat or RuleTiming.FigureDefeated)
             values.TryAdd("defeat.figure", JsonSerializer.SerializeToElement(figure, Database.Json));
         if (trigger.Timing == RuleTiming.FigureDefeated && data?.Deserialize<FigureDefeatEvent>(Database.Json) is { } defeat)

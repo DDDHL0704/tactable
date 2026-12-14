@@ -15,6 +15,87 @@ public sealed class EffectRuntimeTests
     private const string Unit = "p1-unit-1";
     private const string Enemy = "p2-unit-1";
 
+    [Theory]
+    [InlineData("auxiliary", 3)]
+    [InlineData("regular", 0)]
+    [InlineData(null, 0)]
+    public async Task AttackEffectsMatchTheUnitFactionOfTheAttacker(string? faction, int expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var condition = new ConditionExpr("compare")
+        {
+            Ref = "attack.attacker.faction", Operator = "eq", Value = JsonSerializer.SerializeToElement("auxiliary")
+        };
+        var room = await Create(http, token, [
+            Effect("declare-reward", "scenario", "supplies", RuleTiming.AttackDeclare,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with { Conditions = condition },
+            Effect("finish-reward", "scenario", "supplies", RuleTiming.AttackAfter,
+                """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":2}""") with { Conditions = condition }
+        ], package =>
+        {
+            package = NestedAttackPackage(package);
+            return package with
+            {
+                Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Faction = faction } : unit).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(red, "p2", 2, 1, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var finished = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+
+        Assert.True(Assert.Single(finished.Rolls).Applied);
+        Assert.Equal(expected, finished.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+    }
+
+    [Fact]
+    public async Task AttackTargetPreviewDistinguishesFactionsControlledByTheSameSeat()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var factionRule = Effect("faction-target-rule", "unit", Enemy, RuleTiming.AttackTargetCheck,
+            """{"type":"blockAttackTarget"}""") with
+        {
+            Mode = "passive",
+            Conditions = new("compare")
+            {
+                Ref = "attack.attacker.faction", Operator = "eq", Value = JsonSerializer.SerializeToElement("auxiliary")
+            }
+        };
+        var unit = package.Units.Single(candidate => candidate.Id == Unit);
+        var auxiliary = unit with { Id = "auxiliary-unit", Faction = "auxiliary" };
+        var room = TestRoom(package with
+        {
+            Units = [.. package.Units, auxiliary],
+            Maps = [new("hall", "走廊", 3, 1, ["..."], [], null), .. package.Maps],
+            Effects = [factionRule]
+        });
+        var first = NoticeFigure("first", "first-group", "p1", auxiliary.Id, 0, 0);
+        var target = NoticeFigure("target", "target-group", "p2", Enemy, 1, 0);
+        var second = NoticeFigure("second", "second-group", "p1", Unit, 2, 0);
+        room.Board.Figures.AddRange([first, target, second]);
+        room.Board.Groups.AddRange([
+            new(first.GroupId, first.Owner, first.UnitDefId, "支援组", false, [first.Id]),
+            new(target.GroupId, target.Owner, target.UnitDefId, "防守组", false, [target.Id]),
+            new(second.GroupId, second.Owner, second.UnitDefId, "守卫组", false, [second.Id])
+        ]);
+
+        var actions = new BoardActions(room, room.Board, "p1", default);
+        Assert.DoesNotContain(target.Id, actions.AttackOptions(first).Targets);
+        Assert.Contains(target.Id, actions.AttackOptions(second).Targets);
+    }
+
     [Fact]
     public void WeaponTraitSelectorMatchesOnlyWeaponsWithThatTrait()
     {
