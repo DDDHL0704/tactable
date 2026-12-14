@@ -42,9 +42,11 @@ internal sealed partial class EffectExecution
     private void InsertGroupActivation()
     {
         var endingGroup = Reference("activation.groupId");
-        if (Board.Phase != BoardState.ActivationPhase || Board.ActionState.EndingSeat != Seat
-            || Board.ActionState.QueuedGroupActivation is not null || endingGroup is null
-            || Source.FigureId is { } sourceId && EffectRuntime.ActivationGroup(Board, sourceId)?.Id != endingGroup)
+        var roundStart = state.Trigger.Timing == RuleTiming.RoundStart;
+        if (Board.Phase != BoardState.ActivationPhase || Board.ActionState.QueuedGroupActivation is not null
+            || roundStart && (Board.Activation is not null || rules.PendingRoundStartGroupActivation is not null)
+            || !roundStart && (Board.ActionState.EndingSeat != Seat || endingGroup is null
+                || Source.FigureId is { } sourceId && EffectRuntime.ActivationGroup(Board, sourceId)?.Id != endingGroup))
             return;
 
         var sharedKey = ArgText("oncePerRoundKey");
@@ -68,7 +70,11 @@ internal sealed partial class EffectExecution
             prompt: "选择立即激活的部署组", optional: Arg("optional").ValueKind == JsonValueKind.True);
         if (target is null)
             return;
-        Board.ActionState = Board.ActionState with { QueuedGroupActivation = new(target.Id, sharedKey, groupKey) };
+        var queued = new QueuedGroupActivation(target.Id, sharedKey, groupKey);
+        if (roundStart)
+            rules.PendingRoundStartGroupActivation = new(target.Id, Seat, null, queued);
+        else
+            Board.ActionState = Board.ActionState with { QueuedGroupActivation = queued };
         state.Changed = true;
     }
 
