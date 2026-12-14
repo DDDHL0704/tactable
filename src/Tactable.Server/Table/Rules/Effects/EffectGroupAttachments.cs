@@ -132,7 +132,7 @@ internal sealed partial class EffectExecution
                 || AvailableInfluence(campaign) < influenceCost)
                 return;
             // 撤销会退费并将牌放回手牌，但已公开的牌仍可再次确认附属。
-            agenda = campaign.OwnedCards.FirstOrDefault(item => item.Id == ownedId && item.Seat == Seat);
+            agenda = CampaignCards.FindAgenda(rules, campaign, ownedId);
         }
         if ((influenceCost > 0 || entry.Card.SecretOwner == Seat && entry.Card.OwnedCardId is not null) && agenda is null)
             return;

@@ -4,7 +4,22 @@ using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Table;
 
-internal sealed record AgendaEffectChange(OwnedCard Card, string Action, int Influence = 0);
+internal sealed record AgendaEffectChange(OwnedCard Card, string Action, int Influence = 0)
+{
+    public int? ShuffleIndex { get; init; }
+
+    public void ApplyToPool(List<string> pool)
+    {
+        if (Action == "draw" && pool.FirstOrDefault() == Card.CardDefId)
+            pool.RemoveAt(0);
+        else if (Action == "shuffle" && !pool.Contains(Card.CardDefId))
+        {
+            // 旧房间记录的洗回操作没有预先生成的插入位置。
+            var index = ShuffleIndex ?? ReplayRandom.Next(pool.Count + 1);
+            pool.Insert(index, Card.CardDefId);
+        }
+    }
+}
 
 internal sealed record AgendaChange(Guid Player, OwnedCard Card, string Action, int? Version);
 
@@ -148,6 +163,18 @@ internal static class CampaignCards
         board.Zones.Single(zone => zone.Id == $"{card.Seat}-play").Cards.Add(
             (current ?? Instance(card, secret: false)) with { FaceUp = true, SecretOwner = null });
     }
+
+    public static void PlaceDrawnAgenda(BoardState board, OwnedCard card)
+    {
+        var secret = card.Visibility == "owner";
+        var zoneId = secret ? "p1-hand" : "p1-play";
+        board.Zones.Single(zone => zone.Id == zoneId).Cards.Add(Instance(card, secret));
+    }
+
+    public static OwnedCard? FindAgenda(RuleBatchContext rules, Campaign campaign, string id) =>
+        campaign.OwnedCards.FirstOrDefault(card => card.Id == id)
+        ?? rules.Board.AgendaEffects.Skip(rules.SavedAgendaEffectCount)
+            .FirstOrDefault(change => change.Action == "draw" && change.Card.Id == id)?.Card;
 
     public static void KeepPublicInCurrentZone(BoardState board, OwnedCard card)
     {

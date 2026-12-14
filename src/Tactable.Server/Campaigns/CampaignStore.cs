@@ -407,12 +407,41 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
 
         var owned = campaign.OwnedCards.ToList();
         var sides = campaign.Sides;
+        var story = campaign.Story!;
         var undo = after.Count < before.Count;
         var changes = undo ? before.Skip(after.Count).Reverse() : after.Skip(before.Count);
         foreach (var change in changes)
         {
             var card = change.Card;
             var current = owned.FindIndex(item => item.Id == card.Id);
+            if (change.Action == "draw")
+            {
+                if (undo)
+                {
+                    if (current >= 0)
+                        owned.RemoveAt(current);
+                    preparation.AgendaPool.Insert(0, card.CardDefId);
+                    preparation.ResolvedAgendaCards.Remove(card.Id);
+                    story = story.RemoveAgendaMission(card.Id);
+                    continue;
+                }
+                if (current >= 0 || preparation.AgendaPool.FirstOrDefault() != card.CardDefId)
+                    throw PreparationRules.Conflict("战役议程牌堆顶已变更");
+                change.ApplyToPool(preparation.AgendaPool);
+                owned.Add(card);
+                var agenda = story.Package.Cards.Single(item => item.Id == card.CardDefId).Preparation;
+                if (agenda is { AgendaKind: "sideMission", MissionId: { } side }
+                    && !story.AgendaSides.Any(task => task.MissionId == side)
+                    && !CampaignTask.IsSettled(campaign.Tasks, side))
+                {
+                    preparation.ResolvedAgendaCards.Add(card.Id);
+                    story = story with { AgendaSides = [.. story.AgendaSides, new(side, card.Id)] };
+                }
+                else if (agenda is { AgendaKind: "forcedMission", MissionId: { } forced }
+                    && !CampaignTask.IsSettled(campaign.Tasks, forced))
+                    preparation.ResolvedAgendaCards.Add(card.Id);
+                continue;
+            }
             if (change.Action == "reveal")
             {
                 // 已看过的牌在撤销后依然公开，只退还费用。
@@ -435,15 +464,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             if (current < 0)
                 throw PreparationRules.Conflict("议程已不在战役存档中");
             owned.RemoveAt(current);
-            if (change.Action == "shuffle" && !preparation.AgendaPool.Contains(card.CardDefId))
-            {
-                // 牌堆已有随机顺序。均匀插入可保留其他牌之间的顺序，撤销时只移走这一张。
-                var index = ReplayRandom.Next(preparation.AgendaPool.Count + 1);
-                preparation.AgendaPool.Insert(index, card.CardDefId);
-            }
+            change.ApplyToPool(preparation.AgendaPool);
         }
 
-        var saved = Save(transaction, campaign with { OwnedCards = [.. owned], Sides = sides, UpdatedAt = room.UpdatedAt });
+        var saved = Save(transaction, campaign with { Story = story, OwnedCards = [.. owned], Sides = sides, UpdatedAt = room.UpdatedAt });
         return room with { CampaignVersion = saved.Version };
     }
 
@@ -506,6 +530,14 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         var task = new CampaignTask(room.RoomId, room.ScenarioId, settlement is null ? "abandoned" : "settled",
             room.UpdatedAt, settlement?.Notes, before, after) { MissionId = room.MissionId };
         var story = campaign.Story is { } current ? current with { ActiveMissionId = null, ActiveAgendaSide = false } : null;
+        if (settlement is null && story is not null && campaign.Preparation is { } abandoning)
+        {
+            foreach (var draw in room.Board.AgendaEffects.Where(change => change.Action == "draw"))
+            {
+                abandoning.ResolvedAgendaCards.Remove(draw.Card.Id);
+                story = story.RemoveAgendaMission(draw.Card.Id);
+            }
+        }
         if (story is not null && settlement is not null)
         {
             var resolved = room.Board.Story?.Resolution
