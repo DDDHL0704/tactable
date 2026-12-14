@@ -472,7 +472,8 @@ export type CampaignTask = {
   /** 结算时的奖励预览（#263）：notes 是要玩家定的事，calculations 是奖励怎么算的。旧记录没有。 */
   rewardPreview?: { notes?: string[] | null; calculations?: { text: string }[] | null } | null;
 };
-export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string };
+/** preparationTurn（#665）：故事书存档正在整备、没有进行中的任务时，轮到本人是 "you"，轮到对方是 "opponent"；别的时候省略。 */
+export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string; preparationTurn?: "you" | "opponent" };
 /** story：按故事书走的战役进程，只发给绑定了座位的参与者；自由战役没有。 */
 /** preparation、ownedCards 只在启用整备的故事书战役里有，按本人座位过滤过。 */
 export type Campaign = CampaignSummary & {

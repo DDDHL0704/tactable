@@ -625,7 +625,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                     {h.task.status === "settled" && h.task.winner && <span className={`cp-tag ${h.task.winner}`}>{seatName(h.task.winner)}胜</span>}
                     {/* 按剧情结果结算的任务能进原房间回看（#664），座位照旧、桌上的结局有“回到战役”。 */}
                     {h.task.status === "settled" && h.task.resultId && (
-                      <a className="cp-review" href={`#/room/${encodeURIComponent(h.task.roomId)}/review/${encodeURIComponent(campaign.id)}`}>
+                      <a className="button cp-review" href={`#/room/${encodeURIComponent(h.task.roomId)}/review/${encodeURIComponent(campaign.id)}`}>
                         回看
                       </a>
                     )}

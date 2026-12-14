@@ -3222,6 +3222,7 @@ a.button.primary {
 }
 .cp-history header .cp-review {
   margin-left: auto;
+  padding: 2px 10px;
   font-size: 13px;
 }
 .cp-history p.error {

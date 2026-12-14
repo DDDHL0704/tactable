@@ -109,7 +109,7 @@ function cornerOpen(map: MapDef, a: [number, number], c: [number, number]) {
  * 鼠标斜着拖总会擦过旁边一格，变成先横后竖两步：擦过的那格鼠标没走到过中间（不在 firm 里）、拐角又是空的，
  * 就拉直成一步斜走，免得白花移动点；故意拖进格子中间的照样留着（比如要经过某个区域）。返回新的路线，不改原来的。
  * 跨区连接（#663）：鼠标进了某条连接的终点，而路线（含起点）经过它的起点，就退回到起点、一步跳到终点，
- * 中间鼠标划过的格子都不要；终点就在末端旁边时照常走一格。能不能跳由服务器判断。
+ * 中间鼠标划过的格子都不要；鼠标回到走过的格子就退回到那里；终点就在末端旁边时照常走一格。能不能跳由服务器判断。
  */
 export function extendRoute(
   map: MapDef,
@@ -123,6 +123,9 @@ export function extendRoute(
   let [x, y] = out.at(-1) ?? from;
   if (links?.length && Math.max(Math.abs(to[0] - x), Math.abs(to[1] - y)) > 1) {
     const path = [from, ...out];
+    // 拖回走过的格子（比如跳过去又拖回连接起点）是反悔：退回到那一格，不再跳一次。
+    const back = path.findIndex(([px, py]) => px === to[0] && py === to[1]);
+    if (back >= 0) return out.slice(0, back);
     // 从最近走过的连接起点跳，绕回去再跳也只留最后一段。
     let at = -1;
     for (const l of links) {
