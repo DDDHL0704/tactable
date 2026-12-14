@@ -349,6 +349,12 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackDamage),
                         $"{position}的伤害替代需要 attack.damage 时点");
                     break;
+                case "damageAroundAttackTarget":
+                    args.Value("radius", 1);
+                    args.Value("amount", 1);
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackAfter, RuleTiming.AttackSurgeAfter),
+                        $"{position}的攻击后范围伤害需要 attack.after 或 attack.surgeAfter 时点");
+                    break;
                 case "blast":
                     args.Value("radius", 1);
                     args.Value("amount", 0);

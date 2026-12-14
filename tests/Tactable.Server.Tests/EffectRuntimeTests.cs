@@ -7152,6 +7152,46 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AttackTargetAreaDamageUsesDeclaredCellEvenWhenAttackDoesNoDamage(bool hit, bool targetMoved)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var effect = Effect("target-area", "unit", Unit, RuleTiming.AttackAfter,
+            """{"type":"damageAroundAttackTarget","radius":1,"amount":1}""");
+        var room = TestRoom(package with { Effects = [effect] });
+        room.Board.Figures.AddRange([
+            NoticeFigure("actor", "actor-group", "p1", Unit, 3, 2),
+            NoticeFigure("target", "target-group", "p2", Enemy, targetMoved ? 1 : 5, targetMoved ? 1 : 4),
+            NoticeFigure("nearby", "nearby-group", "p2", Enemy, 4, 4)
+        ]);
+        room.Board.Tokens.Add(new("crate", "crate", "补给箱", null, 5, 5, true, null)
+        {
+            Health = 1,
+            Damage = 0
+        });
+        room.Board.DoorObjects.Add("v:6,4", new("v:6,4", 1, 0, false));
+        room.Board.Rolls.Add(new("attack", 1, "p1", "attack", null, "actor", null, null, [],
+            new(0, 0, 0, 0, 0, 0, 0, []), new(5, 0, 0, 0, 0, 0, 0, 5, hit), Applied: true)
+        { Target = new("figure", "target"), DamageSuffered = 0 });
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("attack"));
+
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new(Seat: "p1", FigureId: "actor",
+            AttackId: "attack", Values: EffectRuntime.Fields(("attack.targetCell", new Cell(5, 4)))));
+        rules.Drain();
+
+        Assert.Equal(0, room.Board.Figures.Single(item => item.Id == "actor").Damage);
+        Assert.Equal(hit && !targetMoved ? 1 : 0, room.Board.Figures.Single(item => item.Id == "target").Damage);
+        Assert.Equal(hit ? 1 : 0, room.Board.Figures.Single(item => item.Id == "nearby").Damage);
+        Assert.Equal(!hit, room.Board.Tokens.Any(item => item.Id == "crate"));
+        Assert.Equal(!hit, room.Board.Map.Edges.Any(item => item.Id == "v:6,4"));
+    }
+
+    [Theory]
     [InlineData(false, 0, 0)]
     [InlineData(true, 0, 1)]
     [InlineData(true, 2, 4)]

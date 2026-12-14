@@ -133,6 +133,7 @@ internal sealed partial class EffectExecution
         ["defeat"] = effect => effect.Defeat(),
         ["cleave"] = effect => effect.AreaDamageOutput(),
         ["blast"] = effect => effect.AreaDamageOutput(),
+        ["damageAroundAttackTarget"] = effect => effect.DamageAroundAttackTarget(),
         ["addDie"] = effect => effect.AttackOutput(),
         ["setAttackDiceChoice"] = effect => effect.AttackOutput(),
         ["setDiceFromAttribute"] = effect => effect.AttackOutput(),
@@ -968,6 +969,21 @@ internal sealed partial class EffectExecution
         { Kind: "door" } => new("door", candidate.Id),
         _ => null
     };
+
+    private void DamageAroundAttackTarget()
+    {
+        // 结算后目标可能已经离场，范围仍从这次攻击指定的占格算。
+        if (Value("attack.hit").ValueKind != JsonValueKind.True
+            || SpatialAnchor("attack.targetCell")?.Point.Cell is not { } cell
+            || Reference("attack.target") is not { } targetId
+            || Reference("attack.targetKind") is not { } targetKind)
+            return;
+
+        new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
+            new(targetKind, targetId), cell, Number("radius", 1), Number("amount"), Audience,
+            excludedId: null, includeCenter: true, sourceFigureId: Source.FigureId, damageLabel: "范围");
+        state.Changed = true;
+    }
 
     private void AreaDamageOutput()
     {
