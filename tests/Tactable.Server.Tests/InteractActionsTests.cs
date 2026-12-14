@@ -2193,6 +2193,39 @@ public sealed class InteractActionsTests
     }
 
     [Theory]
+    [InlineData(0, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(2, false, false)]
+    [InlineData(0, true, false)]
+    public void MissionInteractionFiltersActorByMarkerCountAndIncapacitation(
+        int count, bool incapacitated, bool allowed)
+    {
+        var actorSelector = new StoryInteractionFigure(null, null, null, null, null)
+        {
+            MarkerCount = new("deliveries", Min: null, Max: 1),
+            Incapacitated = false
+        };
+        var room = WithMissionRules(NewRoom(surge: 1),
+            new("deliver", new("token", "controls"), actorSelector, null, null));
+        var board = room.Board;
+        var actor = board.Figures[0] with
+        {
+            Markers = count == 0 ? null : [new("deliveries", "交付记录", count)],
+            Flags = new() { ["incapacitated"] = incapacitated }
+        };
+        board.Figures[0] = actor;
+        var target = Assert.Single(board.Tokens);
+        var actions = new BoardActions(room, board, "p2", default);
+        var interact = new { figureId = actor.Id, target = new { kind = "token", id = target.Id } };
+
+        Assert.Equal(allowed, actions.InteractionTargetIds(actor).Contains(target.Id));
+        if (allowed)
+            Apply(room, "interact", interact);
+        else
+            Assert.Throws<OperationError>(() => Apply(room, "interact", interact));
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(2)]
     public void FreeInteractionTestPassesAtZeroAndSuppliesSuccessesToRecovery(int successes)

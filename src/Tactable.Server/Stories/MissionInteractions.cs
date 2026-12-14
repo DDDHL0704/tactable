@@ -1,6 +1,7 @@
 using Tactable.Geometry;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
@@ -45,10 +46,18 @@ internal static class MissionInteractions
         && (selector.UnitDefId is null || selector.UnitDefId == figure.UnitDefId)
         && (selector.Hero is null || selector.Hero == IsHero(board, figure.GroupId))
         && (selector.Wounded is null || selector.Wounded == figure.IsWounded)
+        && (selector.Incapacitated is null || selector.Incapacitated == figure.IsIncapacitated)
         && (selector.Carries is null || CarriesAny(board, figure, selector.Carries))
         && (selector.CarriesNoneOf is null || !CarriesAny(board, figure, selector.CarriesNoneOf))
+        && (selector.MarkerCount is null || MatchesMarkerCount(figure, selector.MarkerCount))
         && (selector.Tags is null || selector.Tags.All(EffectRuntime.UnitTags(package, figure.UnitDefId).Contains))
         && (selector.TagsAny is null || selector.TagsAny.Any(EffectRuntime.UnitTags(package, figure.UnitDefId).Contains));
+
+    private static bool MatchesMarkerCount(FigureView figure, StoryInteractionMarkerCount condition)
+    {
+        var count = InstanceMarkers.Count(figure.Markers, condition.MarkerId);
+        return count >= (condition.Min ?? 0) && count <= (condition.Max ?? int.MaxValue);
+    }
 
     private static bool CarriesAny(BoardState board, FigureView figure, string[] references) =>
         board.Interaction.Carriers.Any(carried => carried.Value == figure.Id
