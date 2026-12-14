@@ -43,14 +43,18 @@ internal sealed partial class StoryEngine
         var offsetCells = SourceCells(action.OffsetRegionId, "当前地图找不到平移区域");
         var stowTokenCells = SourceCells(action.StowTokensInRegionId, "当前地图找不到标记物收起区域");
         var departingCells = SourceCells(action.DepartingRegionId, "当前地图找不到离场区域");
-        if (action.FactionAdjustments?.Values.Any(adjustment => adjustment.Damage < 0 || adjustment.Strain < 0) == true)
+        var departingLandings = action.DepartingLandingRegionId is { } landingRegionId
+            ? RegionCells(target, landingRegionId, "目标地图找不到离场棋子的落点区域") : null;
+        var adjustments = action.OwnerAdjustments ?? action.FactionAdjustments;
+        if (adjustments?.Values.Any(adjustment => adjustment.Damage < 0 || adjustment.Strain < 0) == true)
             throw new OperationError("换图前的伤害和疲劳不能为负数");
 
-        HashSet<(int, int)>? SourceCells(string? regionId, string error)
+        HashSet<(int, int)>? SourceCells(string? regionId, string error) =>
+            regionId is null ? null : RegionCells(CurrentStage, regionId, error);
+
+        static HashSet<(int X, int Y)> RegionCells(StoryMapStage stage, string regionId, string error)
         {
-            if (regionId is null)
-                return null;
-            var region = CurrentStage.Regions?.SingleOrDefault(region => region.Id == regionId)
+            var region = stage.Regions?.SingleOrDefault(region => region.Id == regionId)
                 ?? throw new OperationError(error);
             return region.Cells.Select(cell => (cell[0], cell[1])).ToHashSet();
         }
@@ -84,12 +88,14 @@ internal sealed partial class StoryEngine
 
         var occupied = new HashSet<(int X, int Y)>();
 
-        (int X, int Y)? NearestFigureLanding(FigureView figure, (long X, long Y) origin)
+        (int X, int Y)? NearestFigureLanding(FigureView figure, (long X, long Y) origin, HashSet<(int, int)>? region)
         {
-            var candidates = Enumerable.Range(0, target.Map.Height).SelectMany(row =>
-                Enumerable.Range(0, target.Map.Width).Select(column => (X: column, Y: row)))
+            var cells = region is null ? Enumerable.Range(0, target.Map.Height).SelectMany(row =>
+                Enumerable.Range(0, target.Map.Width).Select(column => (X: column, Y: row))) : region;
+            var candidates = cells
                 .Where(point => ValidFigureLanding(figure, point)
-                    && Footprint(figure, point.X, point.Y).All(cell => !occupied.Contains(cell)))
+                    && Footprint(figure, point.X, point.Y).All(cell => !occupied.Contains(cell)
+                        && (region is null || region.Contains(cell))))
                 .OrderBy(point => Math.Max(Math.Abs(point.X - origin.X), Math.Abs(point.Y - origin.Y)))
                 .ThenBy(point => point.Y).ThenBy(point => point.X);
             return candidates.Cast<(int X, int Y)?>().FirstOrDefault();
@@ -107,31 +113,44 @@ internal sealed partial class StoryEngine
         var figureMoves = ReadMoves(moves, "figures", "figureId", placedFigures.Select(figure => figure.Id).ToHashSet(), "棋子");
         var tokenMoves = ReadMoves(moves, "tokens", "tokenId", board.Tokens.Select(token => token.Id).ToHashSet(), "标记物");
 
-        var landings = new List<(FigureView Figure, (long X, long Y) Origin, (int X, int Y)? Cell, bool Explicit)>();
+        var landings = new List<(FigureView Figure, (long X, long Y) Origin, (int X, int Y)? Cell, bool Explicit,
+            HashSet<(int, int)>? Region)>();
         foreach (var original in placedFigures)
         {
             var figure = original;
             var x = figure.X!.Value;
             var y = figure.Y!.Value;
-            if (departingCells?.Overlaps(Footprint(figure, x, y).ToHashSet()) == true
-                && action.FactionAdjustments?.TryGetValue(
-                    room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId)?.Faction ?? "", out var adjustment) == true)
+            var departing = departingCells?.Overlaps(Footprint(figure, x, y)) == true;
+            var adjustment = departing ? AdjustForDeparture(figure) : null;
+            if (adjustment is not null)
             {
-                FigureDamage.AdjustFromStory(batch!, figure, adjustment!.Damage, adjustment.Strain, [], [], null);
+                FigureDamage.AdjustFromStory(batch!, figure, adjustment.Damage, adjustment.Strain, [], [], null);
                 figure = board.Figures.First(item => item.Id == figure.Id);
                 if (figure.X is null || figure.Y is null)
                     continue;
                 x = figure.X.Value;
                 y = figure.Y.Value;
             }
-            var origin = ShiftedLanding(x, y, offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains));
+            var region = departing ? departingLandings : null;
+            // 离场棋子先让保留段的棋子占位，再从平移坐标找下一段的最近空格。
+            var origin = ShiftedLanding(x, y, region is not null || offsetCells is null
+                || Footprint(figure, x, y).All(offsetCells.Contains));
             var explicitMove = figureMoves.TryGetValue(figure.Id, out var move);
-            landings.Add((figure, origin, explicitMove ? move : DefaultLanding(origin), explicitMove));
+            var cell = explicitMove ? move : region is null ? DefaultLanding(origin) : null;
+            landings.Add((figure, origin, cell, explicitMove, region));
+        }
+
+        StoryFactionAdjustment? AdjustForDeparture(FigureView figure)
+        {
+            if (action.OwnerAdjustments is not null)
+                return action.OwnerAdjustments.GetValueOrDefault(figure.Owner);
+            var faction = room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId)?.Faction;
+            return faction is null ? null : action.FactionAdjustments?.GetValueOrDefault(faction);
         }
 
         // 先保留原地和平移落点，再检查手动落点，最后逐枚找最近空位。
         var placed = new Dictionary<string, (int X, int Y)>();
-        foreach (var (figure, _, cell, explicitMove) in landings.OrderBy(landing =>
+        foreach (var (figure, _, cell, explicitMove, region) in landings.OrderBy(landing =>
             landing.Explicit ? 2 : landing.Cell == (landing.Figure.X, landing.Figure.Y) ? 0 : 1))
         {
             if (cell is not { } point || !ValidFigureLanding(figure, point))
@@ -142,6 +161,8 @@ internal sealed partial class StoryEngine
             }
 
             var footprint = Footprint(figure, point.X, point.Y).ToArray();
+            if (region is not null && !footprint.All(region.Contains))
+                throw new OperationError("棋子的完整底座必须在目标落点区域内");
             if (occupied.Overlaps(footprint))
             {
                 if (explicitMove || !action.NearestLanding)
@@ -152,12 +173,12 @@ internal sealed partial class StoryEngine
             placed.Add(figure.Id, point);
         }
 
-        foreach (var (figure, origin, _, explicitMove) in landings)
+        foreach (var (figure, origin, _, explicitMove, region) in landings)
         {
             (int X, int Y)? cell = placed.TryGetValue(figure.Id, out var point) ? point : null;
             if (cell is null && !reset && !explicitMove)
             {
-                var nearest = NearestFigureLanding(figure, origin) ?? throw new OperationError(InvalidLanding);
+                var nearest = NearestFigureLanding(figure, origin, region) ?? throw new OperationError(InvalidLanding);
                 occupied.UnionWith(Footprint(figure, nearest.X, nearest.Y));
                 cell = nearest;
             }

@@ -244,11 +244,19 @@ internal static class StoryValidation
                     Require(transition.DepartingRegionId is not { } departingRegionId
                         || transition.Reset != true && HasSourceRegion(departingRegionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.departingRegionId 必须引用来源阶段的区域且关闭 reset");
+                    Require(transition.DepartingLandingRegionId is not { } landingRegionId
+                        || transition.DepartingRegionId is not null && transition.NearestLanding
+                        && stages[transition.StageId!].Regions?.Any(region => region.Id == landingRegionId) == true,
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.departingLandingRegionId 必须引用目标阶段的区域并设置离场区域和最近落点");
                     Require(transition.FactionAdjustments?.All(pair => !string.IsNullOrWhiteSpace(pair.Key)
                             && pair.Value is not null && pair.Value.Damage >= 0 && pair.Value.Strain >= 0
                             && units.Values.Any(unit => unit.Faction == pair.Key)) != false
                         && (transition.FactionAdjustments is null || transition.DepartingRegionId is not null),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch 阵营调整必须引用来源区域和有效阵营");
+                    Require(transition.OwnerAdjustments is null || transition.DepartingRegionId is not null
+                        && transition.FactionAdjustments is null && transition.OwnerAdjustments.All(pair => IsSeat(pair.Key)
+                            && pair.Value is not null && pair.Value.Damage >= 0 && pair.Value.Strain >= 0),
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch 控制方调整必须引用来源区域和有效座位，不能同时按阵营调整");
                     ValidateActions(item.Actions[1..], [stages[transition.StageId!]], $"事件 {item.Id}");
                 }
                 else
