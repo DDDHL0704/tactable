@@ -48,6 +48,8 @@ internal sealed record CampaignView(string Id, string Name, string PackageId, st
     }
 }
 
+internal sealed record CampaignActiveChoice(string CampaignId, string RoomId);
+
 internal sealed record CampaignSummary(string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
