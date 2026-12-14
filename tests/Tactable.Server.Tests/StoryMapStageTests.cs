@@ -538,6 +538,20 @@ public sealed class StoryMapStageTests
         var crate = Assert.Single(before.Tokens, token => token.X == 5 && token.Y == 2);
         var spare = Assert.Single(before.Tokens, token => token.X == 7 && token.Y == 1);
         var guard = Assert.Single(before.Figures, figure => figure.X == 7 && figure.Y == 2);
+        if (manualOverride)
+        {
+            var preview = Assert.Single(before.Story!.Pending!, item => item.Id == "reveal");
+            Assert.Equal(new Cell(4, 2), Assert.Single(preview.TokenLandings!.Where(item => item.Key == crate.Id)).Value);
+            Assert.Single(preview.TokenLandings!);
+            Assert.Null(Assert.Single(before.Story.Pending!, item => item.Id == "prepare").TokenLandings);
+            await using var viewer = new TableSession(app);
+            var viewerBefore = await viewer.Connect(roomId, "访客", cancellation);
+            Assert.Null(viewerBefore.Story!.Pending);
+        }
+        else
+        {
+            Assert.DoesNotContain(before.Story!.Pending!, item => item.Id == "reveal");
+        }
         var switched = await officer.Apply(manualOverride ? new
         {
             type = "story.trigger",
