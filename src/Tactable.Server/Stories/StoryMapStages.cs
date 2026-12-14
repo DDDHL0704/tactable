@@ -9,6 +9,10 @@ internal sealed partial class StoryEngine
 {
     private const string InvalidLanding = "有棋子或标记物在新地图外，请指定位置或收起";
 
+    internal static int[]? ScriptedTokenLanding(StoryState story, StoryAction action, string tokenId) =>
+        story.Tokens.GetValueOrDefault(tokenId)?.Ref is { } reference
+            ? action.TokenLandings?.GetValueOrDefault(reference) : null;
+
     private StoryLog SwitchMap(StoryAction action, JsonElement mapMoves)
     {
         var id = action.StageId!;
@@ -199,8 +203,7 @@ internal sealed partial class StoryEngine
             (int X, int Y)? cell = null;
             if (tokenMoves.TryGetValue(token.Id, out var move))
                 cell = move;
-            else if (state.Tokens.GetValueOrDefault(token.Id)?.Ref is { } reference
-                && action.TokenLandings?.TryGetValue(reference, out var landing) == true)
+            else if (ScriptedTokenLanding(state, action, token.Id) is { } landing)
                 cell = (landing[0], landing[1]);
             else if (!reset && !(stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id)))
             {
