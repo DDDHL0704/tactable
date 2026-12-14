@@ -1006,6 +1006,71 @@ public sealed class CampaignAgendaTests
             .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecretAgendaRequiresAValidPairBeforeRevealing(bool adjacent)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            foreach (var unit in package["units"]!.AsArray().Where(unit =>
+                         (string?)unit!["id"] is "p1-unit-1" or "p2-unit-1" or "p2-unit-3"))
+                unit!["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            var pairStart = JsonNode.Parse("""
+                {"kind":"playerChoice","objectKind":"hero","seat":"p2",
+                 "nearFigure":{"kind":"adjacent","objectKind":"hero","seat":"p2"}}
+                """)!;
+            var effect = JsonNode.Parse("""
+                {"id":"relay-signal","schemaVersion":1,
+                 "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                 "mode":"triggered","timing":["activation.start"],
+                 "conditions":{"type":"hasTargets"},
+                 "operations":[
+                   {"type":"choose","choiceId":"first","required":true,"prompt":"选择第一位信号员"},
+                   {"type":"choose","choiceId":"second","required":true,"prompt":"选择相邻信号员",
+                    "source":{"kind":"adjacent","objectKind":"hero","seat":"p2","anchor":"choice.first"}},
+                   {"type":"changeMarker","target":{"kind":"context","selector":"choice.second"},
+                    "markerId":"signal","delta":1}]}
+                """)!;
+            effect["conditions"]!["target"] = pairStart;
+            effect["operations"]![0]!["source"] = pairStart.DeepClone();
+            package["effects"]!.AsArray().Add(effect);
+        });
+        var cardId = await HoldSecretAgenda(game);
+        var room = await game.Open("first");
+        var token = game.Token;
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", token);
+        await hero.Join(room, "运输队", "p2", token);
+        var heroes = initial.Figures.Where(item => item.Owner == "p2").Select(item => item.Id).ToArray();
+        Assert.Equal(2, heroes.Length);
+        await hero.Apply(new { type = "figure.move", figureId = heroes[0], x = 10, y = 8, reason = "布置信号员" }, token);
+        await hero.Apply(new { type = "figure.move", figureId = heroes[1], x = 10, y = adjacent ? 9 : 6, reason = "布置信号员" }, token);
+        var patrol = Assert.Single(initial.Groups, item => item.UnitDefId == "p1-unit-1");
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "核对议程" }, token);
+        var offered = await officer.Apply(new { type = "activation.start", groupId = patrol.Id, figureId = patrol.FigureIds[0] }, token);
+        Assert.Contains(Cards(offered, "p1-hand"), card => card.OwnedCardId == cardId && !card.FaceUp);
+        if (!adjacent)
+        {
+            Assert.Null(offered.Action.Choice);
+            return;
+        }
+
+        var choosingFirst = await Choose(officer, offered, "play", token);
+        Assert.Contains(Cards(choosingFirst, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
+        Assert.Equal(heroes.Order(), choosingFirst.Action.Choice!.Options!.Select(option => option.Id).Order());
+        var choosingSecond = await Choose(officer, choosingFirst, heroes[0], token);
+        Assert.Equal(heroes[1], Assert.Single(choosingSecond.Action.Choice!.Options!).Id);
+        var resolved = await Choose(officer, choosingSecond, heroes[1], token);
+        Assert.Contains(resolved.Figures.Single(item => item.Id == heroes[1]).Markers!, marker => marker.Id == "signal");
+    }
+
     private static async Task<string> HoldSecretAgenda(PreparationGame game)
     {
         var campaign = await game.Change(game.OfficerHttp, "adjust", new

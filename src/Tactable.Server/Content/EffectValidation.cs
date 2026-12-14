@@ -326,6 +326,14 @@ internal sealed partial class EffectValidation
         Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero")
             && target.NearToken is { DefIds: { } ids, Range: >= 0 } && ValidStrings(ids),
             $"{label}的 nearToken 需要 figure 或 hero 目标、非空且不重复的 defIds 和非负 range");
+        if (target.NearFigure is { } nearby)
+        {
+            var nearbyLabel = $"{label}的 nearFigure";
+            Require(target.ObjectKind is "figure" or "hero"
+                && nearby is { Kind: "adjacent" or "range", ObjectKind: "figure" or "hero", Anchor: null, NearFigure: null },
+                $"{nearbyLabel}需要棋子目标及 adjacent 或 range 棋子筛选，起点为外层候选");
+            ValidateTarget(nearby, nearbyLabel);
+        }
         Require(target.BaseSize is null || target.ObjectKind is "figure" or "hero"
             && target.BaseSize is { W: > 0, H: > 0 }, $"{label}的 baseSize 需要 figure 或 hero 目标及正整数宽高");
         Require(target.Selector is null || Text(target.Selector), $"{label}的 selector 不能为空");
