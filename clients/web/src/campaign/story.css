@@ -1010,6 +1010,32 @@
   letter-spacing: 0.16em;
 }
 
+/* 战役页的大标题就是改名框：平时看着和标题一样，指上去或在改时才有边框。 */
+.jr-title {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 0 0 -9px;
+  padding: 2px 8px;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.jr-title:hover:not(:disabled),
+.jr-title:focus {
+  border-color: var(--line-2);
+}
+.jr-title:disabled {
+  opacity: 1;
+}
+.jr-book {
+  margin: -6px 0 0;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: var(--text-2);
+}
+
 .story-sides {
   display: flex;
   align-items: center;

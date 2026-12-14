@@ -251,12 +251,15 @@ export function Journey(props: {
   onAbandon?: () => void;
   onChoices?: (missionIds: string[]) => void;
   onSkip?: (stepId: string) => void;
-  hold?: string | null;
+  /** 暂时不能开任务：给一句话就写在下一站上；true 是上面的整备区已经写了在等谁，星图上不再重复。 */
+  hold?: string | true | null;
   sideDeck?: boolean;
   deck?: ReactNode;
   invite?: { href: string; then: string };
   /** 现在要做的那一步（开局设置、挑支线、整备），放在书名下面、星图上面。 */
   current?: ReactNode;
+  /** 换掉书名大标题（战役页放可改名的战役名）；不给就写书名。 */
+  title?: ReactNode;
 }) {
   const { book, progress, pkg, activeRoomId, busy, onStart, onAbandon, onChoices, onSkip, hold, sideDeck, deck, invite } = props;
   const agendaSides = new Set(progress.agendaSideMissionIds ?? []);
@@ -277,7 +280,7 @@ export function Journey(props: {
   const firstNext = stops.find((st) => !st.done);
   const mayStart = (!chooser || chooser === progress.you) && !hold;
   // 不能开任务时下一站写的话：整备没做完优先，其次是等对方选关。
-  const waitText = hold ?? (chooser ? `等${sideName(book, chooser)}选择` : null);
+  const waitText = typeof hold === "string" ? hold : hold ? null : chooser ? `等${sideName(book, chooser)}选择` : null;
   // 登记和放宽都是选关这一步、没有进行中的任务时，任一方都能做。
   const choosing = Boolean(onChoices) && !activeRoomId && Boolean(chooser);
   // 登记只用于支线选关；主线选关的候选全是主线，书上没有翻牌这一步。
@@ -309,9 +312,8 @@ export function Journey(props: {
           ? `等${sideName(book, progress.waitingFor)}选择下一个任务`
           : progress.nextKind === "forced" && progress.next[0]
             ? `强制任务：${title(progress.next[0])}${forced.length > 1 ? `，之后还有 ${forced.length - 1} 个` : ""}`
-            : progress.nextKind === "mission" && progress.next[0]
-              ? `下一关：${title(progress.next[0])}`
-              : null;
+            : // 普通的下一关不另写一行：星图上这一站已经亮着、写着任务名（审计第 23 条）。
+              null;
   const now = nowText && <p className={progress.choice?.id ? "jr-now mine" : progress.waitingFor ? "jr-now wait" : "jr-now"}>{nowText}</p>;
 
   // 候选太多时排在星图下面（见 layout）；任务进行中只有一站，不会走到这里。
@@ -338,7 +340,7 @@ export function Journey(props: {
   return (
     <section className="journey" style={skin(book, progress.you).style}>
       <header className="jr-head">
-        <h2>{bookName(book)}</h2>
+        {props.title ?? <h2>{bookName(book)}</h2>}
         <Sides book={book} />
         {book.intro && <p className="jr-intro">{storyZh(book.intro)}</p>}
         {!progress.seats[foe] && (
@@ -371,7 +373,7 @@ export function Journey(props: {
                   {st.fork ? (
                     <>
                       <span className="jr-name">{st.fork} 个可选任务</span>
-                      {!mayStart && !picking && <span className="jr-result">{waitText}</span>}
+                      {!mayStart && !picking && waitText && <span className="jr-result">{waitText}</span>}
                     </>
                   ) : (
                     <span className="jr-name" title={origName(scenario(st.id))}>
@@ -396,7 +398,7 @@ export function Journey(props: {
                   ) : picking || mayStart ? (
                     <span className="jr-act">{choiceAct(st.id, st.kind)}</span>
                   ) : (
-                    st === firstNext && <span className="jr-result">{waitText}</span>
+                    st === firstNext && waitText && <span className="jr-result">{waitText}</span>
                   )}
                 </div>
               </li>

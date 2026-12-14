@@ -11,7 +11,8 @@
   --line-2: #3a4047;
   --text: #e8e3d5;
   --text-2: #a8a69c;
-  --muted: #74767a;
+  /* 小号灰字在三种面板底色上都要到 4.5∶1 以上（原来 #74767a 只有 3.1～3.9）。 */
+  --muted: #909296;
   --accent: #f2c230;
   --accent-ink: #15130a;
   --accent-edge: #b88f14;
@@ -659,10 +660,9 @@ select {
   text-overflow: ellipsis;
 }
 .seat-head strong {
-  font-family: var(--font-display);
   color: var(--text);
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
 }
 .seat-dot {
   width: 7px;
@@ -759,12 +759,11 @@ select {
   gap: 6px;
 }
 .unit-title strong {
-  font-family: var(--font-display);
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: 600;
+  font-weight: 650;
 }
 /* 组卡上挂着的任务标记（#228）：小六边形加枚数，颜色和地图上的任务标记一样用强调色。 */
 .attached-tokens {
@@ -1280,7 +1279,7 @@ select {
   z-index: 1;
   transform: translateY(-50%);
   padding: 3px 0;
-  font: 600 10px/1.2 var(--font-display);
+  font: 650 10px/1.2 var(--font-ui);
   font-style: normal;
   text-align: center;
   color: var(--text);
@@ -1302,7 +1301,7 @@ select {
 .card-markers i {
   padding: 1px 4px;
   border-radius: 3px;
-  font: 600 9px/1.3 var(--font-display);
+  font: 650 9px/1.3 var(--font-ui);
   font-style: normal;
   color: var(--accent);
   background: rgba(14, 16, 20, 0.85);
@@ -1318,7 +1317,7 @@ select {
   z-index: 1;
   padding: 1px 4px;
   border-radius: 3px;
-  font: 600 9px/1.3 var(--font-display);
+  font: 650 9px/1.3 var(--font-ui);
   font-style: normal;
   color: var(--supply);
   background: rgba(14, 16, 20, 0.78);
@@ -1381,8 +1380,8 @@ select {
   gap: 2px 8px;
 }
 .peek-zh strong {
-  font-family: var(--font-display);
   font-size: 15px;
+  font-weight: 650;
 }
 .peek-zh small {
   font-size: 11.5px;
@@ -2211,8 +2210,8 @@ button.initiative:hover {
   justify-content: space-between;
 }
 .inspector header strong {
-  font-family: var(--font-display);
   font-size: 15px;
+  font-weight: 650;
 }
 .close {
   width: 24px;
@@ -2848,43 +2847,6 @@ button.initiative:hover {
   border-color: color-mix(in srgb, var(--die) 60%, transparent);
   color: color-mix(in srgb, var(--die) 70%, #fff);
 }
-/* 选目标、点落点的提示条放在地图底部：顶上是状态条，会把它盖住。 */
-/* 黄底提示条里的按钮用描边样式，深色按钮在黄底上看不清字。攻击先选武器（#274）时选中的那把反色。 */
-.targeting button {
-  padding: 3px 10px;
-  border-color: rgba(21, 19, 10, 0.45);
-  background: transparent;
-  color: var(--accent-ink);
-  font-size: 12px;
-}
-.targeting button:hover:not(:disabled) {
-  background: rgba(21, 19, 10, 0.12);
-}
-.weapon-pick {
-  display: inline-flex;
-  gap: 4px;
-  margin: 0 8px;
-}
-.targeting .weapon-pick button.on {
-  border-color: var(--accent-ink);
-  background: var(--accent-ink);
-  color: var(--accent);
-}
-.targeting {
-  position: absolute;
-  bottom: 16px;
-  z-index: 4;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 6px 14px;
-  border-radius: var(--radius-l);
-  background: rgba(232, 177, 74, 0.92);
-  color: var(--accent-ink);
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-}
-
 /* ---- 部署组 ---- */
 
 .army-cost {
@@ -3097,7 +3059,7 @@ a.button.primary {
   font-size: 14px;
 }
 .cp-side h3 {
-  font: 400 22px/1.2 var(--font-display);
+  font: 650 18px/1.2 var(--font-ui);
   color: var(--seat);
 }
 .cp-history ol {
@@ -3259,7 +3221,7 @@ a.button.primary {
   gap: 10px 14px;
 }
 .prep-round > header h3 {
-  font: 400 20px/1.2 var(--font-display);
+  font: 650 17px/1.2 var(--font-ui);
 }
 .prep-turns {
   display: flex;
@@ -3974,8 +3936,9 @@ a.button.primary {
   color: var(--muted);
 }
 .view-switch.on {
-  color: var(--accent-ink);
-  background: var(--accent);
+  /* 开着 3D 只是一种看法，不是要处理的事：浅色描边，不用信号黄。 */
+  color: var(--text);
+  border-color: var(--text-2);
 }
 
 /* ---- 地图正上方的状态条：回合、先手、轮到谁、威胁或胜利点 ---- */
@@ -4456,8 +4419,8 @@ button:disabled .deploy-cost {
   background: var(--panel-3);
   border-color: var(--line-2);
 }
-/* 轮到你时，第一组是主按钮：同屏只有一个信号黄。 */
-.hud-pick:first-of-type {
+/* 只有一个候选时它就是唯一的主操作，画成主按钮；几个并列候选用同一种样式，信号黄留给必须处理的选择。 */
+.hud-pick:only-of-type {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
@@ -4498,7 +4461,42 @@ button:disabled .deploy-cost {
   align-items: center;
   gap: 10px 18px;
 }
+/* 选攻击目标、互动对象、落点：状态条第一行，可选的目标和武器、取消都排在这一行里。 */
+.hud-prompt {
+  order: -1;
+  flex-basis: 100%;
+  margin: -6px -16px 2px -20px;
+  padding: 8px 16px 8px 26px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  white-space: normal;
+  background:
+    repeating-linear-gradient(-45deg, var(--accent) 0 8px, var(--accent-ink) 8px 16px) left / 6px 100% no-repeat,
+    var(--panel-3);
+  box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent);
+}
+.hud-prompt > b {
+  font: 400 17px/1.3 var(--font-display);
+  color: var(--text);
+}
+.hud-prompt-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hud-prompt button {
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.hud-prompt-cancel {
+  margin-left: auto;
+}
 .choice-panel.mine {
+  /* 轮到我做决定时，这一项放在状态条第一行，正在行动的棋子、攻击双方排到下面。 */
+  order: -1;
+  margin: -6px -16px 2px -20px;
   padding: 12px 16px 12px 26px;
   background:
     repeating-linear-gradient(-45deg, var(--accent) 0 8px, var(--accent-ink) 8px 16px) left / 6px 100% no-repeat,
