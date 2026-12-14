@@ -344,6 +344,29 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Theory]
+    [InlineData("gt")]
+    [InlineData("gte")]
+    [InlineData("lt")]
+    [InlineData("lte")]
+    public async Task ImportAcceptsNumericComparisonBetweenReferences(string comparison)
+    {
+        using var http = app.CreateClient();
+        var package = await Demo(http);
+        var effect = Effect("unit", "p1-unit-1", """{"type":"defeat"}""");
+        effect["conditions"] = new JsonObject
+        {
+            ["type"] = "compare",
+            ["ref"] = "hand.p1.commandCount",
+            ["operator"] = comparison,
+            ["value"] = new JsonObject { ["ref"] = "hand.p2.commandCount" }
+        };
+        package["effects"] = new JsonArray(effect);
+
+        using var result = await StoryDataTests.Import(http, package);
+        Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
     [InlineData("timing", """["after"]""", "时点")]
     [InlineData("timing", """[5]""", "timing")]
     [InlineData("target", """{"kind":"range","range":-1}""", "range")]
@@ -356,6 +379,7 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     [InlineData("conditions", """{"type":"all","all":[null]}""", "条件对象")]
     [InlineData("conditions", """{"type":"not"}""", "必填字段")]
     [InlineData("conditions", """{"type":"compare","ref":"damage","operator":"gt","value":"1"}""", "必填字段")]
+    [InlineData("conditions", """{"type":"compare","ref":"damage","operator":"gt","value":{"ref":" "}}""", "必填字段")]
     [InlineData("conditions", """{"type":"markerCount","ref":"source.figure","card":"source.card","markerId":"charge","operator":"eq","value":0}""", "必填字段")]
     [InlineData("conditions", """{"type":"markerCount","target":{"kind":"self"},"markerId":"charge","operator":"eq","value":0}""", "必填字段")]
     [InlineData("conditions", """{"type":"markerCount","ref":"source.figure","target":{"kind":"playerChoice","objectKind":"deploymentGroup"},"markerId":"power","operator":"gte","value":2}""", "必填字段")]
