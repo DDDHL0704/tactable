@@ -107,9 +107,12 @@ export type WeaponAttachment = { modificationOwnedCardId: string; weaponOwnedCar
  * weaponAttachments（#274）是这一关要的完整改装列表：省略沿用存档里还有效的装配，空数组全部卸下。
  */
 export type MissionLoadout = { transfers: { ownedCardId: string; heroId: string }[]; leftBehindCardIds: string[]; weaponAttachments?: WeaponAttachment[] | null };
-/** 可整理的物品（英雄个人持有的普通物品和带分类的奖励）、已存的方案和各类上限。只给英雄方，开任务前才有。 */
+/**
+ * 可整理的物品（英雄个人持有的普通物品和带分类的奖励）、已存的方案和各类上限。只给英雄方，开任务前才有。
+ * itemLimitGroup（#553）：同一组的物品每名英雄最多带 1 件；requiredForMission（#545）：本关必须由现在的英雄带上。
+ */
 export type MissionLoadoutView = {
-  items: { ownedCardId: string; itemCategory?: ItemCategory | null; transferable: boolean }[];
+  items: { ownedCardId: string; itemCategory?: ItemCategory | null; itemLimitGroup?: string | null; transferable: boolean; requiredForMission?: boolean }[];
   plan: MissionLoadout | null;
   limits: Record<ItemCategory, number>;
 };
