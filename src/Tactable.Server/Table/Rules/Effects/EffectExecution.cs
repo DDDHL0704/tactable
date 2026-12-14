@@ -582,6 +582,9 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return local;
         if (key == "source.card" && Source.CardId is { } cardId)
             return JsonSerializer.SerializeToElement(cardId);
+        if (key == "source.attachedGroup" && FindCard(null)?.Card.AttachedToGroupId is { } attachedGroup
+            && StoryVisibility.CanSeeGroup(Board, attachedGroup, Seat))
+            return JsonSerializer.SerializeToElement(attachedGroup);
         const string attackFlagPrefix = "attack.flag.";
         if (key.StartsWith(attackFlagPrefix, StringComparison.Ordinal) && state.Window.AttackId is { } flagAttackId)
         {
