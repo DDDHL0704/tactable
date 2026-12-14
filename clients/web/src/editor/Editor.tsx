@@ -5,6 +5,7 @@ import { IconHeart, IconMelee, IconRanged, IconShield, IconSpeed } from "../ui/i
 import { origName, zhName } from "../table/labels";
 import { DicePicker, ImageBox, ModelBox, Num, Row, Seg, ZhInput } from "./fields";
 import { baseName, filesFromDrop, filesFromInput, imageSize, newId } from "./importFiles";
+import { mayLeave, setLeaveGuard } from "../ui/leaveGuard";
 import { MapEditor } from "./MapEditor";
 import { ScenarioEditor } from "./ScenarioEditor";
 import "./editor.css";
@@ -56,12 +57,16 @@ export function Editor({ packageId }: { packageId: string }) {
 
   const dirty = useMemo(() => (pkg ? snapshot(pkg) !== saved : false), [pkg, saved]);
 
-  // 有没存的改动时离开页面先问一句。
+  // 有没存的改动时离开先问一句：关页、刷新走 beforeunload；左上角返回、浏览器后退和前进走站内的离开确认。
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    setLeaveGuard(() => confirm("还有没保存的改动，确定离开？"));
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      setLeaveGuard(null);
+    };
   }, [dirty]);
 
   if (!pkg) return <div className="center-note">{notice ? <span className="error">{notice.text}</span> : "加载中…"}</div>;
@@ -147,7 +152,18 @@ export function Editor({ packageId }: { packageId: string }) {
   return (
     <div className="editor">
       <header className="ed-top">
-        <a className="ed-back" href="#/" title="回大厅" onClick={(e) => dirty && !confirm("还有没保存的改动，确定离开？") && e.preventDefault()}>
+        {/* 和浏览器后退问同一句。先问再改网址：点了取消就不多出一条浏览记录；答了确定就撤掉登记，换页时不再问第二遍。 */}
+        <a
+          className="ed-back"
+          href="#/"
+          title="回大厅"
+          onClick={(e) => {
+            e.preventDefault();
+            if (!mayLeave()) return;
+            setLeaveGuard(null);
+            location.hash = "#/";
+          }}
+        >
           ←
         </a>
         <input className="ed-name" value={pkg.name} onChange={(e) => setPkg({ ...pkg, name: e.target.value })} />
