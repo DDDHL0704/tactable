@@ -88,6 +88,59 @@ public sealed class AttackPipelineTests
         Assert.Equal(1, Assert.Single(view.Rolls).Modifiers.Pierce);
     }
 
+    [Theory]
+    [InlineData(1, 2, true)]
+    [InlineData(-2, -1, false)]
+    public async Task PassiveAllyTagCanModifySpeedAndAttackAccuracyDuringActivation(int accuracyDelta, int expectedAccuracy, bool hit)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 1, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var robot = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            robot["speed"] = 2;
+            robot["tags"] = new JsonArray("robot");
+            package["effects"] = JsonNode.Parse($$$"""
+                [{"id":"ally-trait-stat-bonus","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-2"},
+                  "mode":"passive","timing":["activation.start"],
+                  "operations":[
+                    {"type":"modifyStat","stat":"speed","delta":1,
+                     "target":{"kind":"context","selector":"activation.figure","objectKind":"figure",
+                               "relation":"ally","tagsAny":["robot"]},
+                     "duration":{"type":"activation"}},
+                    {"type":"modifyStat","stat":"accuracy","delta":{{{accuracyDelta}}},
+                     "target":{"kind":"context","selector":"activation.figure","objectKind":"figure",
+                               "relation":"ally","tagsAny":["robot"]},
+                     "duration":{"type":"activation"}}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var robot = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        await Deploy(player, "p1-unit-2", "p1", 5, 4, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = robot.GroupId }, token);
+
+        var movement = await player.Apply(new { type = "action.move", figureId = robot.Id }, token);
+        Assert.Equal(3, movement.Action.MovementPoints);
+
+        var attack = await player.Apply(Attack(robot.Id, target.Id), token);
+        if (attack.Action.Choice?.Kind == "attack.cell")
+            attack = await player.Apply(Choose(attack, attack.Action.Choice.Options!.First().Id), token);
+        while (attack.Action.Choice?.Kind == "surge")
+            attack = await player.Apply(Choose(attack, "finish"), token);
+
+        var roll = Assert.Single(attack.Rolls);
+        Assert.Equal(accuracyDelta, roll.Modifiers.Accuracy);
+        Assert.Equal(expectedAccuracy, roll.Tally!.Accuracy);
+        Assert.Equal(hit, roll.Tally.Hit);
+    }
+
     [Fact]
     public async Task RangedAttackModifierIsAvailableAtThreeSpaces()
     {

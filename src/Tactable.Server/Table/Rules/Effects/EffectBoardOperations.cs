@@ -908,8 +908,10 @@ internal static partial class EffectRuntime
     internal static int AdjustStat(BoardState board, string figureId, string stat, int value)
     {
         var basis = MissionValues.AdjustStat(board, figureId, stat, value);
-        return (int)Math.Clamp((long)basis + board.Effects.Stats.Where(item => item.FigureId == figureId && item.Stat == stat)
-            .Sum(item => (long)item.Delta), 0, int.MaxValue);
+        var adjusted = (long)basis + board.Effects.Stats.Where(item => item.FigureId == figureId && item.Stat == stat)
+            .Sum(item => (long)item.Delta);
+        return stat == "accuracy" ? (int)Math.Clamp(adjusted, int.MinValue, int.MaxValue)
+            : (int)Math.Clamp(adjusted, 0, int.MaxValue);
     }
 
     internal static bool HasModifier(BoardState board, string figureId, string stat) =>

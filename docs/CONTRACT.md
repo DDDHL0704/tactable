@@ -457,7 +457,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 
 | `type` | 参数 |
 |---|---|
-| `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力、`powerLimit` 强化标记持有上限）、`delta`、`target`、`duration: {type}`（附属牌在 `group.attached` 可填 `attachment`）。`powerLimit` 要求正整数 `delta` 和 `duration: {type: "task"}`。其他属性接受有符号 `delta` |
+| `modifyStat` | `stat`（`health` 生命、`speed` 速度、`strain` 耐力、`powerLimit` 强化标记持有上限、`accuracy` 攻击精度）、`delta`、`target`、`duration: {type}`（附属牌在 `group.attached` 可填 `attachment`）。`accuracy` 修正加入攻击结果精度汇总。`powerLimit` 要求正整数 `delta` 和 `duration: {type: "task"}`。其他属性接受有符号 `delta` |
 | `modifyThreatLevel` | 有符号 `delta`、`duration: {type}`（`round` 本轮或 `task` 本任务）。临时修正战役威胁等级，并影响状态阶段的威胁增长和其他威胁等级引用 |
 | `ignoreMovementCost` | `cost`（`difficultTerrain` 或 `hostileFigure`）、`target`、`duration: {type}`。在有效期内，目标棋子忽略进入困难地形的额外移动点，或忽略进入敌方占格的额外移动点 |
 | `grantMobile` | `target`（棋子）或 `groupRef`（部署组实例引用，涵盖增援棋子），以及 `duration: {type}`。有效期支持 `attack`、`activation`、`round`、`task`，附属牌在 `group.attached` 可填 `attachment`。机动忽略困难地形和敌方占格的额外移动点，可穿过阻挡边和不可通行边，也可进入及停在 `#` 和 `x`。墙、关闭的门、地图外和其他棋子的落点限制照常生效。阻挡地形中的机动棋子可作为视线和数格端点 |

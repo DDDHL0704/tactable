@@ -107,7 +107,9 @@ internal sealed partial class BoardActions
             Modifiers = roll.Modifiers with
             {
                 Surge = checked(offense.Surge + (effects?.Surge ?? 0)),
-                Accuracy = checked(defense.Accuracy + (effects?.Accuracy ?? 0)),
+                Accuracy = checked(defense.Accuracy + offense.Accuracy + (effects?.Accuracy ?? 0)
+                    + (roll.AttackerFigureId is { } attackerId
+                        ? EffectRuntime.AdjustStat(board, attackerId, "accuracy", 0) : 0)),
                 Evade = checked(defense.Evade + (effects?.Evade ?? 0))
             }
         };
