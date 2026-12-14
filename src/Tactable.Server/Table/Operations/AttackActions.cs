@@ -44,6 +44,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public int? RemovedAttackDieIndex { get; init; }
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
+    public bool ForcedMiss { get; init; }
     public int Rerolls { get; init; }
     public SurgeDef[] Surges { get; init; } = [];
     public int SurgeUseBonus { get; init; }

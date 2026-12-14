@@ -29,6 +29,8 @@ public sealed record RollView(
     public string[]? AttackDetails { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DamageSuffered { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MissReason { get; init; }
 }
 public sealed record InteractionTestView(string RuleId, int Required, int Rolled, int Total, int Retained, bool Passed)
 {

@@ -361,7 +361,8 @@ internal sealed partial class BoardActions
                 EffectivePierce(modifiers), modifiers.Dodge, blast),
             abilities, purchases, measure.Distance!.Value, measure.Ranged,
             closedSurges: fundedSurges, additionalCleave: CurrentAttack.Cleave,
-            suppressCleave: CurrentAttack.SuppressedKeywords.Contains("cleave", StringComparer.Ordinal));
+            suppressCleave: CurrentAttack.SuppressedKeywords.Contains("cleave", StringComparer.Ordinal),
+            forcedMiss: CurrentAttack.ForcedMiss);
         if (result.Rejection is { } rejection)
             throw new OperationError(rejection.Reason);
         if (CurrentAttack.TargetStillLegal)
@@ -422,6 +423,7 @@ internal sealed partial class BoardActions
         return roll with
         {
             AttackDetails = [.. details],
+            MissReason = outcome.MissReason == AttackMissReason.ForcedMiss ? "effect" : null,
             Modifiers = modifiers with { SurgeSpent = surges.Spent },
             Tally = new(checked(attack.Sum(face => face.Damage) + modifiers.Damage + effects.Sum(effect => effect.Damage)),
                 resolution.Surges.Total, outcome.Accuracy, checked(defense.Sum(face => face.Block) + modifiers.Block),

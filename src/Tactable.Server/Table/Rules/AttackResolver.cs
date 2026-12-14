@@ -23,7 +23,7 @@ internal sealed record SurgeOption(SurgeAbility Ability, string? Reason)
 
 internal sealed record SurgeRejection(string AbilityId, string Reason);
 
-internal enum AttackMissReason { Dodge, InsufficientAccuracy, InvalidTarget }
+internal enum AttackMissReason { Dodge, InsufficientAccuracy, InvalidTarget, ForcedMiss }
 internal enum AttackConditionTarget { Defender, Attacker }
 internal sealed record AttackCondition(string Id, AttackConditionTarget Target = AttackConditionTarget.Defender);
 
@@ -46,7 +46,7 @@ internal static class AttackResolver
     public static AttackResolution Resolve(IReadOnlyList<DieFace> attackFaces, IReadOnlyList<DieFace> defenseFaces,
         AttackModifiers modifiers, IReadOnlyList<SurgeAbility> abilities, IReadOnlyList<string> selectedAbilityIds,
         int distance, bool ranged, int? blastTargetCount = null, SurgeTally? closedSurges = null,
-        int additionalCleave = 0, bool suppressCleave = false)
+        int additionalCleave = 0, bool suppressCleave = false, bool forcedMiss = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(distance);
         if (blastTargetCount is { } count)
@@ -75,7 +75,8 @@ internal static class AttackResolver
 
         var accuracy = checked(attackFaces.Sum(face => face.Accuracy) + modifiers.Accuracy
             + purchased.Sum(effect => effect.Accuracy));
-        AttackMissReason? miss = dodge > 0 ? AttackMissReason.Dodge
+        AttackMissReason? miss = forcedMiss ? AttackMissReason.ForcedMiss
+            : dodge > 0 ? AttackMissReason.Dodge
             : ranged && accuracy < distance ? AttackMissReason.InsufficientAccuracy : null;
 
         // 规则参考手册第 21 页。
@@ -129,6 +130,7 @@ internal static class AttackResolver
         var result = outcome.MissReason switch
         {
             AttackMissReason.InvalidTarget => "未命中（目标已不合法）",
+            AttackMissReason.ForcedMiss => "未命中（效果使攻击失手）",
             AttackMissReason.Dodge => "未命中（闪避成功）",
             AttackMissReason.InsufficientAccuracy => $"未命中（精度 {outcome.Accuracy}，需要 {distance}）",
             _ => $"命中，造成 {outcome.Damage} 点伤害"
