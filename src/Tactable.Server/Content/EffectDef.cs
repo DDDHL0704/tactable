@@ -208,6 +208,8 @@ public sealed record EffectLimits(int? PerRound = null, int? PerActivation = nul
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool PerRoundByActivationTokens { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PerRoundPerGroup { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OncePerAttackChain { get; init; }
 }
