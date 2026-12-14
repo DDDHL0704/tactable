@@ -104,6 +104,9 @@ internal sealed partial class EffectValidation
                 break;
             case "forEachTarget":
                 args.Target("target", scope.Target);
+                args.Check("order", value => String(value) == "selection" && args.Has("target")
+                    && args["target"].ValueKind == JsonValueKind.Object
+                    && args["target"].TryGetProperty("kind", out var kind) && String(kind) == "context", optional: true);
                 args.Check("limit", value => Integer(value, 1) && value.GetInt32() <= 256);
                 ValidateBranch(args, "operations",
                     scope with { Target = new("context") { Selector = "iteration.target" } }, depth);

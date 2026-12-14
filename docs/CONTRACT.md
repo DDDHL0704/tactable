@@ -447,7 +447,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `extraAction` | `target`、`actionKind?` |
 | `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动）、`countsAsAttack?`（已支付行动的攻击是否占用本次激活的攻击额度） |
 | `waitForInsertedActions` | 无参数。等本批已排入的插入行动完成或跳过，再从下一步继续当前效果。包括插入行动触发的响应、待选及新增插入行动。续跑随批次存档和撤销。队列为空时直接继续。只用于任务内。 |
-| `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）、`remember?`（`round`、`task` 或 `card`）。数组元素可用编号或 `{id, label, condition?}`，可加 `chooseSeat?`。只显示满足条件的选项。没有候选时跳过 |
+| `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）、`remember?`（`round`、`task` 或 `card`）、`oncePerOption?: boolean`。数组元素可用编号或 `{id, label, condition?}`，可加 `chooseSeat?`。只显示满足条件的选项。没有候选时跳过 |
 | `repeatChoice` | `prompt`、`chooseSeat?`（与显式选项的 `choose` 相同）、`options`（1–32 个 `{id, label, condition?, operations}` 对象）。每次只显示当前满足条件的选项。选中后完整执行该项操作，再重新检查条件并提示选择。跳过或没有选项时继续执行后续操作。战役任务中途结束时停止重选。各分支用 `condition` 检查费用和合法目标，并在 `operations` 内实际支付或消耗次数。投影与提交沿用普通效果待选。 |
 | `consumeChoice` | `choiceId`。清除本轮按 `remember: "round"` 保存的对应选择 |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
@@ -536,7 +536,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的涌动。 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256）、`storeAs`、`prompt`。所属座位逐个选择，已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
-| `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
+| `forEachTarget` | `target`、`limit`（1–256）、非空 `operations`、`order?: "selection"`。默认按实例编号处理。用 `order: "selection"` 时，`target` 必须是带 `selector` 的 `context`，按引用数组的顺序处理仍符合筛选的目标。 |
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
@@ -574,7 +574,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `allowedKinds: []` 禁止花行动做常规操作。`allowedEffects` 限制该棋子激活时能用哪些效果支付行动。填内容包里的效果定义 ID。空数组禁止所有效果支付行动，省略字段沿用普通费用规则。带棋子来源的效果由当前激活的棋子自己发动。主动效果的候选和提交共用费用判定。
 - `allowMultipleAttacks` 只对目标棋子当前激活生效，允许非英雄在花费一个攻击行动后继续攻击。仍受剩余行动数及其他行动限制约束。填 `minDamage` 时，每次列出或宣告攻击都读取棋子的当前伤害。受伤达到下限即开放再次攻击，恢复至下限以下即收回。多条门槛取最低值，省略下限的授权始终有效。
 - `incapacitate` 同时写入 `flags.incapacitated`，清除已有状态，默认给下一次激活 1 个基础行动。用在 `replaceDefeat` 内可让棋子保留位置和控制方。失去行动能力的棋子不挡视线，其他棋子可按普通费用穿过其占格，落点仍受占用限制。它不能成为攻击目标，规则伤害、疲劳和新状态对其跳过。普通效果目标默认跳过该棋子，剧本可用 `includeIncapacitated: true` 把它纳入效果候选。
-- 遍历在子操作执行前取得符合条件的目标快照，按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。
+- 遍历在子操作执行前取得符合条件的目标快照，默认按稳定对象编号顺序逐个执行。子操作默认指向当前对象，可显式覆盖。没有目标时结束该操作。候选数超过 `limit` 时整个遍历报错，任何子操作都还未执行。目标自身的 `limit` 仍按目标筛选规则生效。
 - 遍历中的 `choose` 遇到当前待选座位可见且在地图上的棋子，会在提示开头加棋子名称和起始格。
 - `iteration.target.endurance` 读取当前遍历英雄当前牌面的耐力。遍历目标须为有耐力的战役英雄。
 - `iteration.target.remainingHealth` 读取当前遍历棋子的剩余生命。按读取时的牌面和生命修正算出生命上限，再减去已承受的伤害，最低为 0。可填入恢复量等数值参数的 `{"ref":"iteration.target.remainingHealth"}`。
@@ -621,6 +621,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 在普通目标操作里，如果合法候选超过一个，控制方通过通用待选选一个。 `playerChoice` 即使只有一个候选也请求选择。待选和同批次余下的效果随桌面存档，选完后接着结算。
 
 `choose.excludeChoiceId` 从本次候选中排除先前选中的编号，再应用目标的 `limit`。先前待选被跳过或尚未选择时保留全部候选。
+
+`choose.oncePerOption: true` 在本次效果内按 `choiceId` 记录已经选中的编号。在遍历不同目标时，同一个编号只能选一次。跳过一项会清空这一步的 `choice.<choiceId>`，不会占用任何编号。此选项用于本次效果，不能与 `remember` 同用。
 
 ### 完整内容包导出
 
