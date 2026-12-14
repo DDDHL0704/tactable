@@ -24,6 +24,7 @@ internal sealed record ActivationState
     public bool HasAttacked { get; init; }
     public bool IgnoreAttackFigureBlockers { get; init; }
     public bool MultipleAttacksAllowed { get; init; }
+    public int? MultipleAttacksMinDamage { get; init; }
     public string[] StartingSpaces { get; init; } = [];
     public bool LeftStartingSpace { get; init; }
     public string[] BlockedActions { get; init; } = [];

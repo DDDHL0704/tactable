@@ -14,7 +14,8 @@ internal sealed record InsertedAttackModifiers(int Accuracy = 0, int Damage = 0,
 
 internal sealed record InsertedAction(string FigureId, string? ActionKind, int? Points, AttackTarget? Target,
     AttackDef? Attack = null, SurgeDef[]? Surges = null, bool CountsAsAction = false, bool FollowUpAttack = false,
-    string? Weapon = null, string? WeaponAttackType = null, InsertedAttackModifiers? Modifiers = null)
+    string? Weapon = null, string? WeaponAttackType = null, InsertedAttackModifiers? Modifiers = null,
+    bool CountsAsAttack = false)
 {
     internal const string HandlerId = "action.inserted";
     private const string Pass = "pass";
@@ -27,7 +28,9 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         if (FindFigure(rules) is not { } figure)
             return;
         var options = new List<ChoiceOptionView>();
-        var canAttack = ActionKind != "move" && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
+        var canAttack = ActionKind != "move"
+            && (!CountsAsAttack || ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is null)
+            && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
             && new BoardActions(rules.Room, rules.Board, figure.Owner, default)
                 .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
                     weaponAttackType: WeaponAttackType, modifiers: Modifiers)
@@ -83,7 +86,15 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
             inputData["target"] = target;
         var input = new OperationInput(JsonSerializer.SerializeToElement(inputData, Database.Json));
         var action = CountsAsAction ? ActionEngine.BeginAction(rules, "attack.declare", input, payOnSelection: false) : null;
-        BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges, Weapon, WeaponAttackType, Modifiers);
+        AttackActionCharge? charge = null;
+        if (CountsAsAttack)
+        {
+            if (ActionEngine.PaidAttackReason(rules.Room, rules.Board, figure) is { } reason)
+                throw new OperationError(reason);
+            charge = new(rules.Board.Activation!, Target?.Id, Inserted: true, LimitOnly: true);
+        }
+        BoardActions.DeclareInsertedAttack(rules, figure, Target, Attack, Surges, Weapon, WeaponAttackType,
+            Modifiers, actionCharge: charge);
         if (CountsAsAction)
             ActionEngine.CompleteInsertedAttack(rules, input, action);
         rules.DeferAfterAction(triggerKey, trigger, insertedAttack: true);

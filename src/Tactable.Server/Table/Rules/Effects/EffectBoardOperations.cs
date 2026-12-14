@@ -537,7 +537,13 @@ internal sealed partial class EffectExecution
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure
             || Board.Activation?.FigureId != figure.Id)
             return;
-        Board.ActionState = Board.ActionState with { MultipleAttacksAllowed = true };
+        var current = Board.ActionState;
+        Board.ActionState = Arg("minDamage").ValueKind == JsonValueKind.Undefined
+            ? current with { MultipleAttacksAllowed = true }
+            : current with
+            {
+                MultipleAttacksMinDamage = Math.Min(Number("minDamage", 1), current.MultipleAttacksMinDamage ?? int.MaxValue)
+            };
         state.Changed = true;
     }
 

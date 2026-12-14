@@ -85,6 +85,7 @@ internal sealed partial class EffectValidation
                 break;
             case "allowMultipleAttacks":
                 args.Target("target", scope.Target);
+                args.Check("minDamage", value => Integer(value, 1), optional: true);
                 break;
             case "replaceDefeat":
                 Require(scope.ReplaceDefeat, $"{args.Label}只能用于 figure.beforeDefeat 的替代效果，且不能重复替代");
