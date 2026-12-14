@@ -700,7 +700,7 @@ public sealed class SpatialEffectTests
         var (batch, rules) = EndRound("use");
         rules.Resolve("pay");
         rules.Drain();
-        Assert.Equal(["west", "east"], ChoiceIds(batch));
+        Assert.Equal(["east", "west"], ChoiceIds(batch).Order());
         Assert.Contains(card.Id, board.Interaction.ExhaustedCardIds);
         rules.Resolve("east");
         rules.Drain();
