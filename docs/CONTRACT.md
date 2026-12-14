@@ -859,6 +859,8 @@ type Roll = {
 暗牌的过滤：
 
 - `visibility: "none"`（牌库）：双方都只看到张数，`cards[].defId` 为 null。
+
+公开牌的 `cards[].heroId` 保留其所属英雄 ID。暗牌或不可见牌不会提供该字段。
 - `visibility: "owner"`（手牌）：自己看得到 `defId`，对方看到的是 null。
 - `visibility: "all"`：都看得到。
 

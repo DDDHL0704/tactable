@@ -22,7 +22,6 @@ internal sealed record ZoneState(string Id, string? Owner, string Kind, string N
             .Select((card, index) => visible || card.FaceUp && card.SecretOwner is null ? card with
             {
                 SecretOwner = null,
-                HeroId = null,
                 AttachedToGroupId = card.AttachedToGroupId is { } groupId && visibleGroups.Contains(groupId) ? groupId : null,
                 ExhaustedForTask = exhaustedCardIds.Contains(card.Id),
                 Fallback = card.Supply == true || card.DefId is { } defId && manualCardDefIds.Contains(defId)
