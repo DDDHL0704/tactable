@@ -53,6 +53,8 @@ internal static partial class EffectRuntime
         var checkingTarget = trigger.Timing == RuleTiming.AttackTargetCheck;
         var attackWindow = RuleTiming.IsAttackWindow(trigger.Timing);
         var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
+        if (attackWindow && board.Attack?.SuppressAbilities == true)
+            yield break;
         var values = window.Values!;
         var attackerId = Text(values.GetValueOrDefault("attack.attacker"));
         var weaponCardId = Text(values.GetValueOrDefault("attack.weaponCardId"));
