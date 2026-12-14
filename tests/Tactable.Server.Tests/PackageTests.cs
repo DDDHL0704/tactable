@@ -316,6 +316,7 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         using var form = Form([1, 2, 3], "bad.zip");
         using var response = await client.PostAsync("/api/packages/import", form);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("ZIP", await response.Content.ReadAsStringAsync());
         using var missing = await client.GetAsync("/api/assets/not-an-id");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
