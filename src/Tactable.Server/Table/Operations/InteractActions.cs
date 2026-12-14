@@ -149,9 +149,12 @@ internal sealed partial class BoardActions
     internal void BeginEffectInteraction(string figureId, AttackTarget target, EffectContinuation continuation)
     {
         var figure = RequireInteractingFigure(figureId);
-        var candidates = InteractionOptions(figure, [target], strict: true).ToArray();
-        if (candidates.Length == 0)
+        var legal = InteractionOptions(figure, [target], strict: true).ToArray();
+        if (legal.Length == 0)
             throw new OperationError("目标当前不能互动");
+        var candidates = legal.Where(candidate => EffectInteractionCostReason(candidate.Rule) is null).ToArray();
+        if (candidates.Length == 0)
+            throw new OperationError(EffectInteractionCostReason(legal[0].Rule)!);
 
         var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, target,
             candidate.Rule.Id, Continuation: continuation)).ToArray();
@@ -224,6 +227,10 @@ internal sealed partial class BoardActions
             ? points > board.ActionState.MovementPoints ? "没有足够的移动点进行互动" : null
             : rule.TargetId is { } targetId && IsMarkedCrate(figure, new("token", targetId)) ? null
             : board.Activation is { } active ? ActionEngine.ActionReason(room, board, active, figure, "interact") : null;
+
+    private string? EffectInteractionCostReason(InteractionRule rule) =>
+        rule.MovementPointCost is { } points && points > board.ActionState.MovementPoints
+            ? "没有足够的移动点进行互动" : null;
 
     private IEnumerable<InteractionCandidate> InteractionOptions(FigureView figure, AttackTarget[] targets, bool strict)
     {
@@ -521,7 +528,14 @@ internal sealed partial class BoardActions
             }
         }
         ActivationView? action = null;
-        if (selected.Operation is not null)
+        if (selected.Continuation is not null)
+        {
+            if (EffectInteractionCostReason(candidate.Rule) is { } reason)
+                throw new OperationError(reason);
+            if (candidate.Rule.MovementPointCost is { } points)
+                board.ActionState = board.ActionState with { MovementPoints = board.ActionState.MovementPoints - points };
+        }
+        else if (selected.Operation is not null)
         {
             ActionEngine.RequireFigure(board, seat, figure.Id);
             if (InteractionCostReason(figure, candidate.Rule) is { } reason)
@@ -606,7 +620,8 @@ internal sealed partial class BoardActions
         else if (candidate.Rule.ResultActionId == ClaimSupply)
         {
             StartSupplyClaim(context, figure, selected.Target.Id,
-                InteractionWindow(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses));
+                InteractionWindow(context, figure.Id, selected.Target, cells, audience, tokenRef, testSuccesses),
+                selected.Continuation);
             return;
         }
         else if (candidate.Rule.ResultActionId == PickUp)
@@ -885,12 +900,14 @@ internal sealed partial class BoardActions
         };
     }
 
-    private sealed record SupplyClaim(string Seat, string FigureId, string TokenId, string Key, EffectWindow After);
+    private sealed record SupplyClaim(string Seat, string FigureId, string TokenId, string Key, EffectWindow After,
+        EffectContinuation? Continuation = null);
 
-    private void StartSupplyClaim(RuleBatchContext context, FigureView figure, string tokenId, EffectWindow after)
+    private void StartSupplyClaim(RuleBatchContext context, FigureView figure, string tokenId, EffectWindow after,
+        EffectContinuation? continuation = null)
     {
         var key = $"supply:{context.Sequence}:{tokenId}";
-        var claim = new SupplyClaim(seat, figure.Id, tokenId, key, after);
+        var claim = new SupplyClaim(seat, figure.Id, tokenId, key, after, continuation);
         var window = new EffectWindow(seat, figure.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id)));
         if (context.Enqueue(RuleTiming.BeforeSupplyDraw, key, JsonSerializer.SerializeToElement(window, Database.Json)))
             context.EnqueueContinuation(SupplyClaimContinuation, JsonSerializer.SerializeToElement(claim, Database.Json));
@@ -911,9 +928,13 @@ internal sealed partial class BoardActions
         var figure = board.Figures.Single(item => item.Id == claim.FigureId);
         var hero = board.Groups.Single(group => group.Id == figure.GroupId);
         context.Log(ClaimSupply, discardCrate ? $"{hero.Label} 弃置补给箱并抽取补给牌" : $"{hero.Label} 领取补给箱");
+        var hookStart = context.AppendedHookIndex;
         EffectRuntime.Enqueue(context, RuleTiming.SupplyDraw, claim.Key,
             new(seat, figure.Id, card.Id, Values: EffectRuntime.Fields(("interact.figure", figure.Id))));
         EffectRuntime.Enqueue(context, RuleTiming.InteractAfter, $"interact:{context.Sequence}", claim.After);
+        if (claim.Continuation is { } continuation)
+            context.ContinueAfterAppendedHooks(hookStart, EffectRuntime.MovementContinuationId,
+                JsonSerializer.SerializeToElement(continuation, Database.Json));
     }
 
     private string? TokenInteractionAudience(string id)

@@ -21,7 +21,10 @@ internal sealed partial class EffectExecution
 
         // 互动可能产生待选和 interact.after 响应。先移除当前步骤，完成后由同一批次续跑。
         CompleteStep();
+        state.Changed = true;
         new BoardActions(rules.Room, Board, Seat, default, rules)
             .BeginEffectInteraction(figureId, interactionTarget, state);
+        // 共享互动流程拥有后续效果步骤，当前执行器不能再移除下一步。
+        waitingForHooks = true;
     }
 }
