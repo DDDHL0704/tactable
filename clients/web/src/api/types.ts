@@ -290,6 +290,7 @@ export type Token = {
 /** ownedCardId：开任务时按战役持有牌自动摆上的实例，指向存档里那张牌。 */
 /** supply：领补给箱抽到的补给牌，只在本任务用，不能交给别人，结算时收回洗进补给牌堆。 */
 /** disabled：英雄退出任务后个人牌保留但停用。 */
+/** heroId：看得见的牌所属的英雄（#657），暗牌和看不见的牌没有。打出英雄个人牌时按它回这名英雄的区。 */
 /** exhaustedForTask：本任务内已用掉，回合和激活开始都不复位，任务结束才恢复。fallback: "manual"：效果要玩家按牌面自己处理。 */
 export type CardInstance = {
   id: string;
