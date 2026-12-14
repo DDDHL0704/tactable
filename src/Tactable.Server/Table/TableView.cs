@@ -122,6 +122,9 @@ public sealed record ChoiceOptionView(string Id, string Label)
     public Cell? Cell { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TokenId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Preview { get; init; }
 }
 public sealed record InstanceMarkerView(string Id, string Label, int Count);
