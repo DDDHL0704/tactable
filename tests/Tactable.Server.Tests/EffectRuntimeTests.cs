@@ -1482,6 +1482,73 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task EnterSpaceCountsEachMatchingTokenInstanceOnce()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("inspect-crate", "unit", Unit, RuleTiming.FigureEnterSpace, """
+            {"type":"forEachTarget","limit":16,
+             "target":{"kind":"range","objectKind":"token","tokenDefIds":["practice-crate"],
+                       "anchor":"movement.enteredSpaces","range":0},
+             "operations":[{"type":"markOnce","key":"inspection","scope":"task","limit":1,
+                            "targetRef":"iteration.target","onSuccess":[
+                 {"type":"changeMarker","markerId":"inspected","delta":1,"target":{"kind":"self"}}
+             ]}]}
+            """) with
+        {
+            Conditions = new("compare")
+            {
+                Ref = "movement.figure", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement(new { @ref = "source.figure" })
+            }
+        };
+        var room = await Create(http, token, [effect], package =>
+        {
+            var map = package.Maps[0];
+            return package with
+            {
+                Units = package.Units.Select(unit => unit with { Figures = 1 }).ToArray(),
+                Tokens = [.. package.Tokens, new("practice-crate", "演习箱", null, null)],
+                Maps = [map with { Edges = [],
+                    Terrain = Enumerable.Repeat(new string('.', map.Width), map.Height).ToArray() },
+                    .. package.Maps.Skip(1)]
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "巡逻队", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        var figureId = actor.FigureIds[0];
+        await red.Apply(new { type = "token.place", defId = "practice-crate", x = 2, y = 1 }, token);
+        await red.Apply(new { type = "token.place", defId = "practice-crate", x = 3, y = 1 }, token);
+        await red.Apply(new { type = "token.place", defId = "practice-crate", x = 4, y = 1, faceUp = false }, token);
+        await red.Apply(new { type = "token.place", label = "演习旗", x = 2, y = 1 }, token);
+        await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        await red.Apply(new { type = "action.move" }, token);
+        var moved = await red.Apply(new
+        {
+            type = "figure.move", figureId, x = 4, y = 1,
+            path = new[] { new { x = 2, y = 1 }, new { x = 3, y = 1 }, new { x = 4, y = 1 } }
+        }, token);
+        Assert.Equal(2, Inspections(moved));
+
+        await red.Apply(new { type = "token.place", defId = "practice-crate", x = 2, y = 1 }, token);
+        await red.Apply(new { type = "action.move" }, token);
+        var back = new
+        {
+            type = "figure.move", figureId, x = 1, y = 1,
+            path = new[] { new { x = 3, y = 1 }, new { x = 2, y = 1 }, new { x = 1, y = 1 } }
+        };
+        Assert.Equal(3, Inspections(await red.Apply(back, token)));
+        Assert.Equal(2, Inspections(await red.Apply(new { type = "undo" }, token)));
+        Assert.Equal(3, Inspections(await red.Apply(back, token)));
+
+        int Inspections(TableView table) => table.Figures.Single(figure => figure.Id == figureId)
+            .Markers?.Single(marker => marker.Id == "inspected").Count ?? 0;
+    }
+
+    [Fact]
     public async Task ActivatedEffectRequiresAnAdjacentFaceUpTokenOfAnAllowedDefinition()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

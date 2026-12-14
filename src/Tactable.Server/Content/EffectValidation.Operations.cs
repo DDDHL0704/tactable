@@ -481,6 +481,8 @@ internal sealed partial class EffectValidation
                     args.Check("scope", value => String(value) is "round" or "activation" or "attack" or "task");
                     args.Check("per", value => String(value) is "source" or "group" or "shared", optional: true);
                     args.Check("limit", value => Integer(value, 1));
+                    args.String("targetRef", optional: true);
+                    ValidateBranch(args, "onSuccess", scope, depth, optional: !args.Has("targetRef"));
                     break;
                 case "discardSupplyCrate":
                     Require(scope.Timing.All(timing => timing == RuleTiming.BeforeSupplyDraw),

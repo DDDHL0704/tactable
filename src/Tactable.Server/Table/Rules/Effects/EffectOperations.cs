@@ -296,7 +296,8 @@ internal sealed partial class EffectExecution
     {
         if (state.Window.AttackId is not { } attackId
             || state.Steps.FirstOrDefault()?.Operation.Type != "markOnce"
-            || ArgText("scope") != "attack" || ArgText("per") != "shared")
+            || ArgText("scope") != "attack" || ArgText("per") != "shared"
+            || Arg("onSuccess").ValueKind == JsonValueKind.Array)
             return true;
 
         // 询问前只检查剩余次数。玩家跳过时，下一枚符合条件的棋子仍可响应。
@@ -312,6 +313,14 @@ internal sealed partial class EffectExecution
         var scope = ArgText("scope")!;
         var period = Period(scope);
         var key = ArgText("key")!;
+        var onSuccess = Read<EffectOp[]>("onSuccess");
+        string? targetId = null;
+        if (ArgText("targetRef") is { } targetRef)
+        {
+            if (ContextTargets(targetRef).Take(2).ToArray() is not [var target])
+                return;
+            targetId = target.Id;
+        }
         string? groupId = null;
         var per = ArgText("per");
         var effectId = per == "shared" ? null : Source.Id;
@@ -328,14 +337,18 @@ internal sealed partial class EffectExecution
         }
         // 攻击后窗口和子攻击都可能暂停。标记随当前批次续跑，按实际攻击编号计数。
         var marks = per == "shared" && scope == "attack" ? rules.SharedAttackMarks : Board.Effects.Marks;
-        var mark = new EffectMark(effectId, key, scope, period, groupId);
+        var mark = new EffectMark(effectId, key, scope, period, groupId, targetId);
         if (!HasMarkCapacity(marks, mark))
         {
-            state.Steps.RemoveRange(1, state.Steps.Count - 1);
+            // 分支限次只跳过分支，遍历中的其他目标和后续步骤仍会结算。
+            if (onSuccess is null)
+                state.Steps.RemoveRange(1, state.Steps.Count - 1);
             return;
         }
         marks.Add(mark);
         state.Changed = true;
+        if (onSuccess is not null)
+            Insert(onSuccess);
     }
 
     private void Resource()
