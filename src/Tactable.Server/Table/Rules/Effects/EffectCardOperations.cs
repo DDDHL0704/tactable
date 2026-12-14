@@ -165,8 +165,9 @@ internal sealed partial class EffectExecution
         if (FindCard(ArgText("card")) is not { } entry)
             return;
 
-        var destination = Board.Zones.Find(zone => zone.Id == (Reference(ArgText("destination"))
-            ?? ArgText("destination")) && !zone.Disabled)
+        var destinationReference = ArgText("destination");
+        var destinationId = CardZoneReference(destinationReference) ?? Reference(destinationReference) ?? destinationReference;
+        var destination = Board.Zones.Find(zone => zone.Id == destinationId && !zone.Disabled)
             ?? throw new OperationError("找不到效果的目标牌区");
         if (destination == entry.Zone)
             throw new OperationError("效果移动牌不能使用相同牌区");

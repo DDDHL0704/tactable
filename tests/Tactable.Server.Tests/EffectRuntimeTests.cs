@@ -118,20 +118,26 @@ public sealed class EffectRuntimeTests
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
-        var effect = Effect("move-event-card", "scenario", "supplies", RuleTiming.CardDiscard,
-            """{"type":"card.move","card":"card.id","destination":"p2-play"}""");
+        var effect = Effect("move-event-card", "card", "practice-holder", RuleTiming.CardDiscard,
+            """{"type":"card.move","card":"card.id","destination":"source.cardZone"}""");
         var room = await Create(http, token, [effect], package => package with
         {
-            Cards = [.. package.Cards, new("practice-card", "Practice Card", "奖励", 0, null, null, "p2")]
+            Cards = [.. package.Cards,
+                new("practice-holder", "Practice Holder", "奖励", 0, null, null, "p2"),
+                new("practice-event", "Practice Event", "奖励", 0, null, null, "p2")]
         });
         await using var red = new TableSession(app);
         await red.Join(room, "红方", "p2", token);
-        var added = await red.Apply(new { type = "card.add", defId = "practice-card", zoneId = "p2-hand" }, token);
-        var cardId = Assert.Single(added.Zones.Single(zone => zone.Id == "p2-hand").Cards).Id;
+        var setup = await red.Apply(new { type = "card.add", defId = "practice-holder", zoneId = "p2-play" }, token);
+        var holderId = Assert.Single(setup.Zones.Single(zone => zone.Id == "p2-play").Cards).Id;
+        setup = await red.Apply(new { type = "card.add", defId = "practice-event", zoneId = "p2-hand" }, token);
+        var cardId = Assert.Single(setup.Zones.Single(zone => zone.Id == "p2-hand").Cards).Id;
 
         var moved = await red.Apply(new { type = "card.move", cardId, toZoneId = "p2-discard" }, token);
 
         Assert.DoesNotContain(moved.Zones.Single(zone => zone.Id == "p2-discard").Cards, card => card.Id == cardId);
+        Assert.Contains(moved.Zones.Single(zone => zone.Id == "p2-play").Cards,
+            card => card.Id == holderId);
         Assert.Contains(moved.Zones.Single(zone => zone.Id == "p2-play").Cards,
             card => card.Id == cardId && card.FaceUp);
         var undone = await red.Apply(new { type = "undo" }, token);
