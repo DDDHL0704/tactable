@@ -1068,6 +1068,7 @@ type StoryRoute = {
 - `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}, hidden?, mapImageIndices?}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
 - `hidden: true` 将区域格子、四周地图边、相关门和 `mapImageIndices` 指定的地图贴图从当前桌面及公开地图包隐藏。隐藏格不可通行、布置或作为部署点。揭示区域时恢复其地图数据，之后仍可正常开关门或拆边。多格门必须完全属于一个隐藏区域。隐藏区域的格子不可重叠，不能用作普通开局部署区或初始标记位置。
 - `mapImageIndices` 是该地图 `images` 数组的非空索引列表，只能用于隐藏区域，揭示时一并显示对应贴图。没有分块贴图时省略。
+- 同图移动时，英雄方控制的棋子沿移动路径逐格检查隐藏区域。棋子底座任一格与隐藏区域任一格按桌面几何判定相邻时揭示该区域。隐藏格按原地图格参与距离计算，地图边状态照常生效。
 
 - `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
 - `script.interactions[]` 使用 `{id, target: {kind, ref?, defId?, figure?}, actor?, noNearby?, check?, when?}`。门目标用 `ref` 引用门组或独立门边。棋子目标可用 `ref` 引用部署组，也可用 `figure` 按棋子筛选条件匹配所有在场棋子。筛选条件支持 `seat`、`groupRef`、`reservationIds`、`unitDefId`、`hero`、`wounded`、`carries`、`carriesNoneOf`、`tags` 和 `tagsAny`。`tags` 要求全部单位标签匹配，`tagsAny` 至少匹配一个。标记物目标填 `ref` 或 `defId`，两者只能填一个。按定义指定时，所有匹配的明面标记物都可使用这条规则，包括动态放置的实例。累计成功数和通过记录按实例保存。暗面标记物用 `ref` 配置规则，避免互动选项暴露身份。棋子目标须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
