@@ -887,7 +887,8 @@ internal sealed partial class EffectExecution
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var borrowed = ArgText("attackFrom") == "defeat.figure";
-        if (!borrowed && !RequiresAttackCandidate && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
+        if (!borrowed && !RequiresAttackCandidate && !Read<bool>("controlAttacker")
+            && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
         var attack = borrowed ? DefeatedAttack() : Read<AttackDef>("attack");
         var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
@@ -903,7 +904,7 @@ internal sealed partial class EffectExecution
         if (candidate.Figure is not { IsIncapacitated: false } attacker
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
             return false;
-        var actions = new BoardActions(rules.Room, Board, attacker.Owner, default);
+        var actions = new BoardActions(rules.Room, Board, ExtraAttackSeat(attacker), default);
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType, excludedTargetId: Reference(ArgText("excludeTargetRef")),
@@ -913,6 +914,9 @@ internal sealed partial class EffectExecution
                 weaponAttackType: weaponAttackType, excludedWeaponCardId: excludedWeaponCardId,
                 modifiers: modifiers).Targets.Length > 0);
     }
+
+    private string ExtraAttackSeat(FigureView attacker) => Read<bool>("controlAttacker")
+        && attacker.Owner is "p1" or "p2" ? Seat : attacker.Owner;
 
     private void ExtraAttack()
     {
@@ -938,7 +942,7 @@ internal sealed partial class EffectExecution
             return;
         }
 
-        var actions = new BoardActions(rules.Room, Board, attacker.Owner, default);
+        var actions = new BoardActions(rules.Room, Board, ExtraAttackSeat(attacker), default);
         AttackTarget? target = null;
         if (Arg("target").ValueKind != JsonValueKind.Undefined)
         {
@@ -958,7 +962,7 @@ internal sealed partial class EffectExecution
 
         if (Arg("optional").ValueKind == JsonValueKind.True
             && Pick("confirmAttack", [new("attack", "攻击")], "是否执行追加攻击？", optional: true,
-                choosingSeat: attacker.Owner) is null)
+                choosingSeat: ExtraAttackSeat(attacker)) is null)
         {
             if (!rules.IsPaused)
                 EffectRuntime.StoreNestedAttackResult(state, storeAs);
@@ -982,10 +986,11 @@ internal sealed partial class EffectExecution
         RecordUse();
         var surges = Read<SurgeDef[]>("surges");
         var excludedTargetId = Reference(ArgText("excludeTargetRef"));
+        var controllerSeat = ExtraAttackSeat(attacker);
         CompleteStep();
-        rules.InterruptWithAttack(attacker.Owner, state, storeAs);
+        rules.InterruptWithAttack(controllerSeat, state, storeAs);
         BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,
-            excludedTargetId, excludedWeaponCardId);
+            excludedTargetId, excludedWeaponCardId, controllerSeat);
         attackStarted = true;
     }
 

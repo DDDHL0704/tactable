@@ -384,6 +384,11 @@ internal sealed partial class EffectValidation
             $"{label}的 unitRank 需要 deploymentGroup 目标和 regular 或 elite 等级");
         Require(target.MaxDeploymentCostOf is null || Text(target.MaxDeploymentCostOf),
             $"{label}的 maxDeploymentCostOf 不能为空");
+        Require(target.MaxFigureCost.ValueKind == JsonValueKind.Undefined
+            || target.ObjectKind is "figure" or "hero" && Arguments.IsNumberValue(target.MaxFigureCost, 0),
+            $"{label}的 maxFigureCost 需要 figure 或 hero 目标及非负整数或数值表达式");
+        Require(target.MinStrain is null || target.ObjectKind is "figure" or "hero" && target.MinStrain >= 0,
+            $"{label}的 minStrain 需要 figure 或 hero 目标及非负整数");
         if (target.ObjectKind == "deploymentGroup")
             Require((target.Selector is null
                     ? target.Kind is "ally" or "enemy" or "tag" or "random" or "playerChoice"

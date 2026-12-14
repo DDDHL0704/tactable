@@ -17,7 +17,7 @@ internal sealed partial class BoardActions
             || board.Figures.Find(figure => figure.Id == figureId) is not { } target || !CanBeAttacked(target)
             || !StoryVisibility.CanSeeFigure(board, figureId, state.Seat)
             || board.Figures.Find(figure => figure.Id == state.AttackerId) is not { } attacker || !CanBeAttacked(attacker)
-            || target.Owner == attacker.Owner)
+            || !ResumeAttack(rules).IsHostileAttackTarget(attacker, target))
             return [];
 
         var actions = ResumeAttack(rules);
@@ -52,7 +52,7 @@ internal sealed partial class BoardActions
         if (redirect is null)
             return false;
 
-        var attacker = RequireAttacker(CurrentAttack.AttackerId);
+        var attacker = RequireAttacker(CurrentAttack.AttackerId, continuingAttack: true);
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var defenseGeometry = TableGeometry.For(board, room.Package, defender);
         var attack = CurrentAttackDefinition(attacker);
