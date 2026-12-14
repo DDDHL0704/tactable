@@ -473,6 +473,7 @@ internal sealed partial class EffectValidation
                         args.Target("target", scope.Target);
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackReplaceTarget),
                         $"{args.Label}只能在 attack.replaceTarget 时点执行");
+                    args.Check("ignoreRange", value => value.ValueKind == JsonValueKind.True, optional: true);
                     break;
                 case "markOnce":
                     args.String("key");

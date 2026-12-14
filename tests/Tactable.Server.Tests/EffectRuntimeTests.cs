@@ -4049,29 +4049,30 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(true, 1, "activate", false)]
-    [InlineData(true, 1, "activate", true)]
-    [InlineData(true, 1, "@skip", false)]
-    [InlineData(false, 1, null, false)]
-    [InlineData(true, 0, null, false)]
+    [InlineData(true, 1, "activate", false, false)]
+    [InlineData(true, 1, "activate", true, false)]
+    [InlineData(true, 1, "@skip", false, false)]
+    [InlineData(false, 1, null, false, false)]
+    [InlineData(true, 0, null, false, false)]
+    [InlineData(false, 1, "activate", false, true)]
     public async Task AttackReplacementChecksCandidatesAndUsesNewDefender(
-        bool inReach, int balance, string? response, bool chooseFirst)
+        bool inReach, int balance, string? response, bool chooseFirst, bool ignoreRange)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
-        const string candidates = """
+        var candidates = $$"""
             {"kind":"playerChoice","objectKind":"figure","seat":"p1","anchor":"attack.target",
-             "range":1,"attackReplacement":true}
+             "range":1,"attackReplacement":true,"attackReplacementIgnoreRange":{{ignoreRange.ToString().ToLowerInvariant()}}}
             """;
         var replacement = new EffectDef("cover-protocol", 1, new("card", "p1-card-01"), "activated",
             [RuleTiming.AttackReplaceTarget], JsonSerializer.Deserialize<EffectOp[]>(chooseFirst
                 ? $$"""
                     [{"type":"choose","choiceId":"cover","source":{{candidates}},"required":true,"prompt":"选择掩护棋子"},
-                     {"type":"replaceAttackTarget","target":"choice.cover"}]
+                     {"type":"replaceAttackTarget","target":"choice.cover"{{(ignoreRange ? ",\"ignoreRange\":true" : "")}}}]
                     """
-                : $$"""[{"type":"replaceAttackTarget","target":{{candidates}}}]""", Database.Json)!)
+                : $$"""[{"type":"replaceAttackTarget","target":{{candidates}}{{(ignoreRange ? ",\"ignoreRange\":true" : "")}}}]""", Database.Json)!)
         {
             Cost = new("threat", 1),
             Conditions = new("hasTargets") { Target = JsonSerializer.Deserialize<TargetSpec>(candidates, Database.Json) }
@@ -4132,14 +4133,14 @@ public sealed class EffectRuntimeTests
             view = await commander.Apply(Choose(view, guard), token);
             var cells = view.Action.Choice!.Options!;
             Assert.Equal(2, cells.Length);
-            var cell = Assert.Single(cells, option => option.Cell == new Cell(2, 0));
+            var cell = ignoreRange ? cells[0] : Assert.Single(cells, option => option.Cell == new Cell(2, 0));
             view = await commander.Apply(Choose(view, cell.Id), token);
         }
 
         var roll = Assert.Single(view.Rolls);
         Assert.True(roll.Applied);
         Assert.Equal(replaced ? guard : original, roll.TargetFigureId);
-        Assert.Equal(replaced ? new Cell(2, 0) : new Cell(2, 2), roll.TargetCell);
+        Assert.Equal(replaced ? (ignoreRange ? new Cell(3, 1) : new Cell(2, 0)) : new Cell(2, 2), roll.TargetCell);
         Assert.Equal(replaced ? 1 : 0, roll.Modifiers.Block);
         Assert.Equal(balance - (replaced ? 1 : 0), view.Trackers.Single(item => item.Id == "threat").Value);
         if (replaced)

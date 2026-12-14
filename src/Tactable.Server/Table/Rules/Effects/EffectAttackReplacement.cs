@@ -4,17 +4,20 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
-    private AttackPosition[] ReplacementPositions(EffectTarget target) =>
+    private AttackPosition[] ReplacementPositions(EffectTarget target, bool? ignoreRange = null) =>
         state.Trigger.Timing == RuleTiming.AttackReplaceTarget && target.Figure is not null
-            ? BoardActions.AttackReplacementPositions(rules, state.Window.AttackId, target.Id) : [];
+            ? BoardActions.AttackReplacementPositions(rules, state.Window.AttackId, target.Id,
+                ignoreRange ?? Arg("ignoreRange").ValueKind == System.Text.Json.JsonValueKind.True) : [];
 
-    private bool CanReplaceAttackTargetWith(EffectTarget target) => ReplacementPositions(target).Length > 0;
+    private bool CanReplaceAttackTargetWith(EffectTarget target, bool? ignoreRange = null) =>
+        ReplacementPositions(target, ignoreRange).Length > 0;
 
     private void ReplaceAttackTarget()
     {
         var target = ArgText("target") is { } reference
             ? FindTarget(Reference(reference))
-            : Target(legal: CanReplaceAttackTargetWith, prompt: "请选择替代攻击目标");
+            : Target(legal: target => CanReplaceAttackTargetWith(target,
+                Arg("ignoreRange").ValueKind == System.Text.Json.JsonValueKind.True), prompt: "请选择替代攻击目标");
         if (target is null)
             return;
 
@@ -28,7 +31,8 @@ internal sealed partial class EffectExecution
         if (selected is null)
             return;
 
-        BoardActions.ReplaceAttackTarget(rules, positions[int.Parse(selected)]);
+        BoardActions.ReplaceAttackTarget(rules, positions[int.Parse(selected)],
+            Arg("ignoreRange").ValueKind == System.Text.Json.JsonValueKind.True);
         state.Changed = true;
     }
 }

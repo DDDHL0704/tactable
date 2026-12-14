@@ -233,7 +233,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   healthyOnly?: boolean; lowestBy?: "damage";
   deploymentState?: "ready" | "used" | "deployed" | "open" | "reserve" | "all";
   surgeDeployment?: "deploy" | "reinforce" | "deployAtPoint" | "reinforceAtPoint";
-  attackReplacement?: boolean;
+  attackReplacement?: boolean; attackReplacementIgnoreRange?: boolean;
   unitRank?: "regular" | "elite";
   maxDeploymentCostOf?: string;
   includeSelf?: boolean; lineOfSight?: boolean; ignoreFigures?: boolean; excludeRef?: string; minCount?: number;
@@ -258,7 +258,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 **第二批时点**
 
 - `attack.targetCheck` 用于列出和校验自动攻击候选。来源可为攻击者自身的单位或状态，也可为附属卡牌，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个目标规则。`blockAttackTarget` 在条件成立时排除候选，也可由本次候选棋子自身提供。`attackTargetAdjacentToVisibleSpace` 仅对远程攻击增加棋子目标：攻击者可指定一个与其视线内空格相邻的敌方棋子，不要求该棋子本身在射程或视线内。两种规则都可读取 `attack.attacker`、`attack.target`、`attack.targetKind`、`attack.distance`、`attack.targetCanSeeAttacker`、`attack.seat` 和 `attack.weaponType`。`attack.targetCanSeeAttacker` 表示目标按当前地图视线规则能否看到攻击者。棋子距离取双方占格间的最短数格距离。单位、状态及 `source.groupAttachment: "attached"` 的附属卡牌可用 `modifyAttackSight` 提供被动视线规则。填 `ignoreSourceFigure: true` 可使符合条件的敌方来源棋子不再遮挡本次攻击视线。填 `ignoreFigures: true` 可让来源棋子的攻击视线忽略所有挡线棋子，地图遮挡照常判定。正面场上牌也可填 `source.attackScope` 和 `modifyAttackSight.ignoreFigures: true`，使范围和条件都满足的同方攻击忽略挡线棋子。`attack.sourceDistance` 表示来源棋子到攻击者的最短数格距离。目标待选、直接宣告、重定向和顺劈同时遵循这些规则。手动掷骰由玩家判断目标。
-- `attack.replaceTarget` 在确认占格后、`attack.beforeDeclare` 前处理。`TargetSpec.attackReplacement: true` 可用于 `figure` 或 `hero` 候选，按当前攻击筛选其他合法目标。可搭配 `hasTargets` 在询问费用前检查候选。第一笔成功的替代结束该时点的后续响应，后续时点读取新目标及其占格和距离。
+- `attack.replaceTarget` 在确认占格后、`attack.beforeDeclare` 前处理。`TargetSpec.attackReplacement: true` 可用于 `figure` 或 `hero` 候选，按当前攻击筛选其他合法目标。`attackReplacementIgnoreRange: true` 只跳过原攻击射程检查，仍检查目标状态和视线。可搭配 `hasTargets` 在询问费用前检查候选。第一笔成功的替代结束该时点的后续响应，后续时点读取新目标及其占格和距离。
 - `attack.targeting` 在攻击方选定目标和占格后、确认攻击前处理。单位、状态或附属卡牌可用主动效果在此时修改视线或本次攻击。操作 `modifyAttackSight` 可修改视线，后续可横置来源卡或修改本次攻击骰。`modifyAttack` 以 `options` 提供本次攻击的可选 `id`、`label` 和至少一个修正字段，字段可为正整数 `reach`、整数 `damage`、非负整数 `recoverStrain`、`cleave` 或 `pierce`。攻击候选会包含各选项可提供的最大射程，确认前只展示能覆盖当前距离的选项。`reach` 至少为当前攻击射程，不会降低射程。伤害和穿透修正用于本次攻击结算，疲劳恢复在攻击结算后应用，`cleave` 增加本次命中可选顺劈伤害。攻击候选会包含视线效果可能合法的目标，确认前再用所选视线复核。`ignoreFigures: true` 忽略挡线棋子，地图边缘、墙、门和阻挡边照常挡线。正整数 `originRange` 允许改从攻击棋子该距离内选定的格子检查视线，攻击距离仍按攻击棋子计算。`forActivation: true` 与 `ignoreFigures: true` 一起使用时，当前攻击及本次激活后续攻击都会忽略棋子遮挡。
 - `attack.beforeDeclare` 在确认攻击声明前。`attack.beforePowerMarker` 在每个参战棋子的强化选择前触发。`attack.powerMarker` 在参战棋子确认花费一枚强化标记后触发，完成该时点的效果后继续攻击流程。两个窗口均提供 `attack.powerMarker.figure`（使用标记的参战棋子）和 `attack.powerMarker.role`（`attacker` 或 `defender`）。花费后可读 `attack.powerMarker.source`（扣除标记的棋子）、`attack.powerMarker.id`（实际扣除的标记）、`attack.powerMarker.field`（本次加值的字段）和 `attack.powerMarker.count`。累计值按扣除的标记编号计，用 `attack.powerMarker.attacker.<id>`、`attack.powerMarker.defender.<id>`、`attack.powerMarker.attacker.total`、`attack.powerMarker.defender.total` 和 `attack.powerMarker.total` 读取。该时点可用 `addSurgeFromFigure`，按指定范围让玩家选择另一枚友方棋子及其当前面的涌动能力，加入本次攻击的涌动待选。`attack.dicePool` 在掷攻击和防御骰前。`attack.surgeSpend` 在确认花费涌动时，`attack.surgeResolve` 在结算本次选定的涌动能力时。内容定义的涌动能力缺省每次攻击只能购买一次。`surges[]` 可用 `maxUses` 设置次数。`modifySurgeUses` 在 `attack.beforeDeclare` 给本次攻击的每项能力增加次数。花费属于同一次选择，结算时不再扣一次。
 - `convertRoll` 可在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 把指定骰池里某图标的骰面结果换成另一图标。`to` 可以是一个图标，也可以是图标数组。数组形式会把每个被转换的来源图标变成数组中的全部图标。`count` 为最大转换数，按操作顺序处理，普通结果修正计入该图标原属的骰池。转换得到的图标保留来源骰池，可被后续操作继续转换。
@@ -384,7 +384,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group` 或 `shared`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。达到上限会跳过本次效果中剩下的操作。攻击窗口的可选发动响应若首步是共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、涌动、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
 | `emitStorySignal` | `id` 为剧情信号名，`figure` 为棋子实例的上下文引用，例如 `attack.attacker`。将信号排入当前任务的规则队列。效果操作完成后按队列顺序处理，找不到棋子或任务已结束时跳过。 |
-| `replaceAttackTarget` | 只用于 `attack.replaceTarget`。`target` 填棋子目标筛选或棋子引用。按当前武器、视线和射程重新检查。多个合法占格时由效果所属座位选择。 |
+| `replaceAttackTarget` | 只用于 `attack.replaceTarget`。`target` 填棋子目标筛选或棋子引用。按当前武器、视线和射程重新检查。`ignoreRange?: true` 跳过原攻击射程检查，仍检查目标状态和视线。多个合法占格时由效果所属座位选择。 |
 | `discardSupplyCrate` | 无参数。在 `interact.beforeSupplyDraw` 将本次互动的补给箱按普通移除记录。英雄照常抽牌，领取计数不增加。 |
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区待选参数同 `readyCard`。直接引用可填 `forTask?` |
