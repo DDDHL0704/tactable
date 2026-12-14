@@ -230,6 +230,44 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task MissionStartCanRemoveAChosenSupplyCrateWithoutClaimingIt()
+    {
+        var room = await Create("""
+            {
+              "id":"clear-supplies","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["mission.start"],
+              "operations":[{"type":"removeToken",
+               "target":{"kind":"playerChoice","objectKind":"token","tokenDefIds":["practice-crate"]}}]
+            }
+            """, tokenDefs: [new("practice-crate", "物资箱", "#aabbcc", null)]);
+        var board = room.Board;
+        board.Figures.Add(Figure("guard", 1, 1));
+        board.Tokens.AddRange([
+            new("box-a", "practice-crate", "物资箱甲", null, 3, 1, true, null),
+            new("box-b", "practice-crate", "物资箱乙", null, 4, 1, true, null),
+            new("marker", null, "演习标记", null, 5, 1, true, null)
+        ]);
+        board.Story!.Tokens.Add("box-a", new("supply-a", null));
+        board.Story.Tokens.Add("box-b", new("supply-b", null));
+        board.Interaction.RetainedSuccesses["box-b"] = new() { ["practice-check"] = 1 };
+        var cardsBefore = board.Zones.SelectMany(zone => zone.Cards.Select(card => (zone.Id, card.Id))).ToArray();
+        var batch = new RuleBatch("clear-supplies");
+        var rules = Batch(room, batch);
+
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, "mission-start");
+        rules.Drain();
+        Assert.Equal(new[] { "box-a", "box-b" }, Assert.IsType<PendingChoice>(batch.Choice).Options.Select(option => option.Id));
+        rules.Resolve("box-b");
+        rules.Drain();
+
+        Assert.Equal(new[] { "box-a", "marker" }, board.Tokens.Select(item => item.Id));
+        Assert.Equal(new StoryTokenRemoval("removed", "p1"), board.Story.RemovedTokens["supply-b"]);
+        Assert.Empty(board.Interaction.RetainedSuccesses);
+        Assert.Equal(0, board.ClaimedSupplyCrates);
+        Assert.Equal(cardsBefore, board.Zones.SelectMany(zone => zone.Cards.Select(card => (zone.Id, card.Id))));
+    }
+
+    [Fact]
     public async Task CandidateFiguresCanBeFilteredByDistanceToAnyVisibleMatchingToken()
     {
         var room = await Create("""
@@ -629,7 +667,7 @@ public sealed class SpatialEffectTests
         new(room, room.Board, "p1", new StoryEngine(room, room.Board, room.Seq), new RuleHooks(), batch);
 
     private static async Task<RoomState> Create(string json, bool door = false, StoryRegion[]? regions = null,
-        StoryEventDef[]? events = null)
+        StoryEventDef[]? events = null, TokenDef[]? tokenDefs = null)
     {
         await using var app = new TactableApp();
         using var http = app.CreateClient();
@@ -649,7 +687,8 @@ public sealed class SpatialEffectTests
         {
             Dice = [.. demo.Dice, training],
             Units = demo.Units.Select(item => item.Id == unit.Id ? unit : item).ToArray(),
-            Maps = [.. demo.Maps, map], Scenarios = [scenario], Effects = [effect]
+            Maps = [.. demo.Maps, map], Scenarios = [scenario], Effects = [effect],
+            Tokens = [.. demo.Tokens, .. tokenDefs ?? []]
         };
         EffectValidation.Validate(package, package.Dice.ToDictionary(die => die.Id));
         var board = new BoardState(map, 1, "p1") { Story = new("book", "mission", 1) };

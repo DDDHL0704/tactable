@@ -61,7 +61,7 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private void DestroyToken()
+    private void RemoveToken(string reason, string action)
     {
         if (Target(legal: item => (item.Kind is "token" or "damageable") && Board.Tokens.Any(token => token.Id == item.Id))
             is not { } target)
@@ -70,10 +70,10 @@ internal sealed partial class EffectExecution
         var audience = StoryVisibility.Intersect(Audience,
             Board.Story is { } storyState && !StoryVisibility.CanSeeToken(storyState, token.Id, null) ? StoryVisibility.Only(Seat) : null);
         if (rules.Story is { } story)
-            story.RemoveStoryToken(token, "destroyed", Seat);
+            story.RemoveStoryToken(token, reason, Seat);
         else
             new BoardActions(rules.Room, Board, Seat, default).RemoveBoardToken(token);
-        rules.Log("token.remove", $"摧毁标记物 {target.Label}", audience);
+        rules.Log("token.remove", $"{action}标记物 {target.Label}", audience);
         state.Changed = true;
     }
 
