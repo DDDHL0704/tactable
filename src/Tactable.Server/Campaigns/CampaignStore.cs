@@ -421,6 +421,12 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         {
             var card = change.Card;
             var current = owned.FindIndex(item => item.Id == card.Id);
+            if (change.Action == "grantInfluence")
+            {
+                sides = PreparationRules.AddBalance(campaign, sides, "p1", "influence", null,
+                    undo ? change.Influence : -change.Influence, checkFunds: false);
+                continue;
+            }
             if (change.Action == "draw")
             {
                 if (undo)
