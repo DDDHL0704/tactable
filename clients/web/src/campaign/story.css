@@ -1867,6 +1867,11 @@
   color: var(--danger);
 }
 
+/* 离场前要受的伤害和疲劳（#619），和落点状态并排。 */
+.ms-row em.ms-hurt {
+  color: var(--danger);
+}
+
 .ms-acts {
   display: flex;
   align-items: center;
