@@ -160,6 +160,32 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void MoveCard()
+    {
+        if (FindCard(ArgText("card")) is not { } entry)
+            return;
+
+        var destinationReference = ArgText("destination");
+        var destinationId = CardZoneReference(destinationReference) ?? Reference(destinationReference) ?? destinationReference;
+        var destination = Board.Zones.Find(zone => zone.Id == destinationId && !zone.Disabled)
+            ?? throw new OperationError("找不到效果的目标牌区");
+        if (destination == entry.Zone)
+            throw new OperationError("效果移动牌不能使用相同牌区");
+
+        Remember(entry.Zone, entry.Index, entry.Card);
+        entry.Zone.Cards.RemoveAt(entry.Index);
+        var moved = entry.Card with
+        {
+            FaceUp = destination.Visibility == "all",
+            SecretOwner = destination.Visibility == "owner" ? destination.Owner : null,
+            AttachedToGroupId = null
+        };
+        destination.Cards.Add(moved);
+        if (destination.Kind == "discard")
+            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, moved.Id, entry.Zone.Id);
+        state.Changed = true;
+    }
+
     private ZoneState? OwnedCardZone(string key)
     {
         var reference = ArgText(key);
