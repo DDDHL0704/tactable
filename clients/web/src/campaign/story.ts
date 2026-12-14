@@ -157,6 +157,8 @@ export type StoryDoor = {
   locked?: boolean;
   health?: number | null;
   damage?: number;
+  /** 打满伤害后留在原地（#404）。 */
+  incapacitated?: boolean;
   /** 哪几方能用互动开这扇门（#179），服务器给的是已经按门组和门边合并后的结果。 */
   openSeats?: Seat[] | null;
 };

@@ -35,6 +35,8 @@ export type MapEdge = {
   locked?: boolean;
   health?: number | null;
   damage?: number;
+  /** 同标记物（#404），只在可攻击的门上出现。 */
+  incapacitated?: boolean;
   openSeats?: Seat[] | null;
   passThrough?: EdgePassage[] | null;
 };
@@ -142,6 +144,8 @@ export type TokenDef = {
   attackable?: Attackable | null;
   /** 公开正面的标记让所在格多一层地形限制（第 6 节）。 */
   terrain?: "~" | "x" | "#" | null;
+  /** 任务标记填 false 时携带者不能主动放下（#481），只按负伤、伤害门槛、剧本这些规则掉落；缺省可以放下。 */
+  allowVoluntaryDrop?: boolean;
 };
 /** 板块贴图库：玩家导入的板块图，标好占几格，地图编辑器从这里摆到地图上。 */
 export type TileDef = { id: string; name: string; assetId: string; w: number; h: number };
@@ -210,6 +214,8 @@ export type Group = {
   heroId?: string;
   /** 剧本挂到这一组身上的任务标记，本席能看见的枚数（#228）；零枚时省略。 */
   attachedTokenCount?: number;
+  /** 部署组身上的标记（#410），本席看得见才发；没有就省略。 */
+  markers?: InstanceMarker[];
 };
 /**
  * 正在激活的部署组，双方都能看到；没有时省略或为 null。
@@ -265,6 +271,10 @@ export type Token = {
   /** 当前可攻击才有：生命值和已受伤害。 */
   health?: number | null;
   damage?: number;
+  /** 打满伤害后留在原地的物件（#404）：不能再被攻击，也不用摧毁，互动照常。 */
+  incapacitated?: boolean;
+  /** 身上的标记（#421），没有就省略；和棋子的一样只显示，增减由效果做。 */
+  markers?: InstanceMarker[];
 };
 /** ownedCardId：开任务时按战役持有牌自动摆上的实例，指向存档里那张牌。 */
 /** supply：领补给箱抽到的补给牌，只在本任务用，不能交给别人，结算时收回洗进补给牌堆。 */
