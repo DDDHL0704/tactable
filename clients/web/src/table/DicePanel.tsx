@@ -11,6 +11,10 @@ type Props = {
   pkg: ContentPackage;
   units: Map<string, UnitDef>;
   run: (op: Op) => Promise<unknown>;
+  /** 地图窄、详情开着：骰卡缩成一个按钮，点了由 onExpand 收起详情再展开（界面检查第 7 条）。 */
+  compact?: boolean;
+  /** 只在地图窄时给：骰卡要展开（点了缩成的按钮、打开自由掷骰）时先让详情收起。 */
+  onExpand?: () => void;
 };
 
 /** 骰面上的符号，用小图标加数量画出来；有 label 的直接显示 label。 */
@@ -240,7 +244,7 @@ function Reveal({ after, token, className, children }: { after: number | undefin
 
 // ---------- 面板 ----------
 
-export function DicePanel({ view, pkg, units, run }: Props) {
+export function DicePanel({ view, pkg, units, run, compact, onExpand }: Props) {
   const [tray, setTray] = useState<string[]>([]);
   const [trayOpen, setTrayOpen] = useState(false);
   // 点开的历史记录；记下当时最新的是哪一次，来了新的掷骰就自动换回最新的。
@@ -273,12 +277,24 @@ export function DicePanel({ view, pkg, units, run }: Props) {
     if (movedOn && latest) setDoneRoll(latest.id);
   }, [movedOn, latest]);
   const stale = !choiceRoll && latest && (movedOn || doneRoll === latest.id) && !open;
-  if ((!latest || stale) && !trayOpen) {
+  // 地图窄时自己收起的那张骰卡：记下是哪张，来了新的掷骰就换成新卡照常展开。
+  const [folded, setFolded] = useState<string | null>(null);
+  const card = Boolean(shown && !stale);
+  if ((!card && !trayOpen) || ((compact || (folded !== null && folded === shown?.id)) && !choiceRoll)) {
     return (
       <div className="dice-dock">
-        <button className="dice-toggle" disabled={!seated || Boolean(view.action?.choice)} onClick={() => setTrayOpen(true)} title="自由掷骰">
+        <button
+          className="dice-toggle"
+          disabled={!card && (!seated || Boolean(view.action?.choice))}
+          onClick={() => {
+            setFolded(null);
+            if (!card) setTrayOpen(true);
+            onExpand?.();
+          }}
+          title={card ? "展开骰卡" : "自由掷骰"}
+        >
           {sym.damage}
-          掷骰
+          {card ? "骰卡" : "掷骰"}
         </button>
       </div>
     );
@@ -286,6 +302,12 @@ export function DicePanel({ view, pkg, units, run }: Props) {
 
   return (
     <section className="dice-panel">
+      {/* 地图窄时骰卡占半个地图，能收成一个按钮（样式表只在地图窄时显示它）。 */}
+      {shown && (
+        <button className="ghost dice-fold" title="收起骰卡" onClick={() => setFolded(shown.id)}>
+          收起
+        </button>
+      )}
       {shown && (
         <RollCard
           key={shown.id}

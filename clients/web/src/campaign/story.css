@@ -1630,9 +1630,13 @@
   color: var(--text);
 }
 
+/* 窄屏地图和正文上下排。不用单列网格：网格先按地图还没算出的高度排行，地图压住开场前几行（审计 TAU-100）。 */
 @media (max-width: 860px) {
   .brief-body {
-    grid-template-columns: 1fr;
+    display: block;
+  }
+  .brief-body > * + * {
+    margin-top: 22px;
   }
 }
 

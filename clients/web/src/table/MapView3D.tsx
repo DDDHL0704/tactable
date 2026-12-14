@@ -1247,6 +1247,17 @@ class Board3D {
     // 转向钮画在最上层，先认它。
     const knob = this.ray.intersectObjects(this.rotateLayer.children.filter((o) => o.userData.pick), false)[0];
     if (knob && this.latest.current.onRotate) return knob.object.userData.pick as Pick;
+    // 头顶的编号和生命条也画在最上层、模型挡不住，指着它就认它所属的棋子。
+    // 屏幕窄时 2 号的编号会压在 1 号的底座上，以前点编号“2”实际选中了 1 号（审计 TAU-025）。
+    // 编号先认：生命条贴图四周有透明边，和邻居的编号叠着时按编号算。
+    const huds = this.pieceLayer.children
+      .filter((g) => g.visible)
+      .map((g) => g.userData.hud as { tag: THREE.Sprite; bar: THREE.Sprite } | undefined)
+      .filter((h) => h !== undefined);
+    const badge =
+      this.ray.intersectObjects(huds.map((h) => h.tag), false)[0] ??
+      this.ray.intersectObjects(huds.filter((h) => h.bar.visible).map((h) => h.bar), false)[0];
+    for (let o: THREE.Object3D | null = badge?.object ?? null; o; o = o.parent) if (o.userData.pick) return o.userData.pick as Pick;
     const boxes = this.pieceLayer.children.map((g) => g.userData.hit as THREE.Object3D).filter(Boolean);
     const hits = this.ray.intersectObjects(boxes, false);
     // 缩在格角、和棋子同格的标记物先认：棋子的点击柱子高，斜着看会挡住它。

@@ -151,6 +151,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [openedSeq, setOpenedSeq] = useState(lastRollSeq);
   const detailsShut = lastRollSeq > openedSeq;
   const openDetails = () => setOpenedSeq(lastRollSeq);
+  // 地图窄时骰卡和详情合成地图底部一块，一次只展开一个（界面检查第 7 条）：详情开着时骰卡缩成一个按钮，
+  // 点它收起详情；待选指着骰卡（重掷、涌动）时骰卡优先，详情先不摆。
+  const narrow = dock.narrow;
+  const shutDetails = () => setOpenedSeq(lastRollSeq - 1);
+  const rollChoice = Boolean(view.action?.choice?.rollId);
+  const detailsHidden = detailsShut || (narrow && rollChoice);
   // 状态阶段指挥官方指定落点部署或增援（#106）：在地图上依次点够格子就提交。
   const [placing, setPlacing] = useState<Placing | null>(null);
   // 点了状态条上的“互动”：记下互动的棋子，底部提示去点门或标记物；点到了就提交 interact，按 Esc 收起。
@@ -929,9 +935,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
         <div className="board-dock" ref={dock.ref}>
           <div className="dice-slot">
-            <DicePanel view={view} pkg={pkg} units={units} run={run} />
+            <DicePanel
+              view={view}
+              pkg={pkg}
+              units={units}
+              run={run}
+              compact={narrow && !rollChoice && Boolean((selected || (selectedDoor && view.you) || selectedToken) && !detailsShut)}
+              onExpand={narrow ? shutDetails : undefined}
+            />
           </div>
-          {selected && !detailsShut && (
+          {selected && !detailsHidden && (
             <Inspector
               figure={selected}
               view={view}
@@ -947,7 +960,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               askReason={askReason}
             />
           )}
-          {selectedDoor && view.you && !detailsShut && (
+          {selectedDoor && view.you && !detailsHidden && (
             <DoorInspector
               key={selectedDoor.id}
               door={selectedDoor}
@@ -966,7 +979,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               run={run}
             />
           )}
-          {selectedToken && !detailsShut && (
+          {selectedToken && !detailsHidden && (
             <TokenInspector
               key={selectedToken.id}
               token={selectedToken}
@@ -1117,12 +1130,16 @@ function dockRect(el: HTMLElement | null) {
   return { left: Math.round(Math.min(...kids.map((k) => k.left)) - b.left), top: Math.round(Math.min(...kids.map((k) => k.top)) - b.top) };
 }
 
+/** 地图窄到这个宽度（手机，或桌面窗口小、地图只剩一半宽）就按窄屏摆，和样式表里 @container (max-width: 600px) 一致。 */
+const NARROW_BOARD = 600;
+
 /**
  * 盯着停靠区：key 在那块变了时变（骰卡掷骰动画、展开历史会自己变高变矮，所以看子元素的尺寸和增删，不靠桌面重画），
  * 地图拿它当“要不要再挪一次”的信号；真要挪时用 measure 当场量，免得用到上一刻的。
  */
 function useDock() {
   const [key, setKey] = useState("");
+  const [narrow, setNarrow] = useState(false);
   const elRef = useRef<HTMLDivElement | null>(null);
   const stop = useRef<(() => void) | null>(null);
   const measure = useCallback(() => dockRect(elRef.current), []);
@@ -1134,6 +1151,7 @@ function useDock() {
     const update = () => {
       const r = dockRect(el);
       setKey(r ? `${r.left},${r.top}` : "");
+      setNarrow(el.parentElement!.clientWidth <= NARROW_BOARD);
     };
     const ro = new ResizeObserver(update);
     const watch = () => {
@@ -1150,7 +1168,7 @@ function useDock() {
       mo.disconnect();
     };
   }, []);
-  return { ref, key, measure };
+  return { ref, key, measure, narrow };
 }
 
 function useHudBottom(onChange: (px: number) => void) {
@@ -1333,16 +1351,18 @@ function StatusHud({
             // 轮到自己：能开始激活的组直接列成按钮，不用去下面组卡上找。有 action 时按服务器给的候选组。
             <span className={`hud-turn ${turn}`}>
               轮到你激活
-              {view.groups
-                .filter((g) => startable(view, g))
-                .map((g) => {
-                  const u = units.get(g.unitDefId);
-                  return (
-                    <button key={g.id} className="hud-pick" onClick={() => void run({ type: "activation.start", groupId: g.id })}>
-                      {startLabels?.[g.id] ?? groupName(g, u)}
-                    </button>
-                  );
-                })}
+              <span className="hud-btns">
+                {view.groups
+                  .filter((g) => startable(view, g))
+                  .map((g) => {
+                    const u = units.get(g.unitDefId);
+                    return (
+                      <button key={g.id} className="hud-pick" onClick={() => void run({ type: "activation.start", groupId: g.id })}>
+                        {startLabels?.[g.id] ?? groupName(g, u)}
+                      </button>
+                    );
+                  })}
+              </span>
             </span>
           ) : (
             <span className={`hud-turn ${turn} wait`}>{view.you === null ? `轮到${name(turn)}激活` : `等${name(turn)}激活`}</span>
@@ -1636,6 +1656,10 @@ function ChoicePanel({
     setHot(id);
     onHover(id);
   };
+  // 触屏没有悬停，点一下按钮先得到焦点再提交，估算来不及看（审计 TAU-020）。
+  // 触屏点带估算的选项：第一下只摆出估算，再点同一项才提交；鼠标、键盘照旧一步。
+  const touch = useRef(false);
+  const [armed, setArmed] = useState<string | null>(null);
   const choice = view.action?.choice;
   if (!choice) return null;
   if (choice.id && choice.options?.length) {
@@ -1666,7 +1690,22 @@ function ChoicePanel({
             const die = rolled(o);
             const color = dieColor(o);
             return (
-              <button key={o.id} disabled={sending} onMouseEnter={() => hover(o.id)} onFocus={() => hover(o.id)} onClick={() => onResolve(o.id)}>
+              <button
+                key={o.id}
+                className={armed === o.id ? "armed" : undefined}
+                disabled={sending}
+                onPointerDown={(e) => (touch.current = e.pointerType !== "mouse")}
+                onMouseEnter={() => hover(o.id)}
+                onFocus={() => hover(o.id)}
+                onClick={() => {
+                  if (touch.current && o.preview && armed !== o.id) {
+                    setArmed(o.id);
+                    hover(o.id);
+                    return;
+                  }
+                  onResolve(o.id);
+                }}
+              >
                 {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
                 {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
                 {die ? o.label.replace(/\s*第 \d+ 面$/, "") : o.label}
@@ -1676,7 +1715,7 @@ function ChoicePanel({
         </div>
         {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。
             放在按钮下面单独一行、常驻占位：估算变长只往下撑，按钮不挪位（审计 TAU-067）。 */}
-        {previews && <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}` : "\u00a0"}</p>}
+        {previews && <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}${armed === hot ? "。再点一次选它" : ""}` : "\u00a0"}</p>}
       </div>
     );
   }
@@ -2009,44 +2048,47 @@ function ActivationStatus({
           );
         })}
       </span>
-      {showButtons &&
-        actions.map((b) => (
-          <button key={b.type} className={b.type === "rest" ? "hud-end" : "hud-act"} disabled={!b.enabled} title={b.title} onClick={handlers[b.type]}>
-            {b.label}
-          </button>
-        ))}
-      {showButtons &&
-        current &&
-        discardIds.map((id) => {
-          const c = pkg.conditions.find((x) => x.id === id);
-          return (
-            <button
-              key={id}
-              className="hud-end"
-              disabled={!discardEnabled}
-              title={discardEnabled ? `花 1 个行动弃置${c ? zhName(c) : "这个状态"}` : (discardReason ?? "")}
-              onClick={() => void run({ type: "figure.conditionDiscard", figureId: current.id, conditionId: id })}
-            >
-              解除{c ? zhName(c) : id}
+      {/* 能点的动作收成一组：窄屏时整组换到下一行，不跟着名字和行动数挤出屏幕（界面检查第 7 条）。 */}
+      <span className="hud-btns">
+        {showButtons &&
+          actions.map((b) => (
+            <button key={b.type} className={b.type === "rest" ? "hud-end" : "hud-act"} disabled={!b.enabled} title={b.title} onClick={handlers[b.type]}>
+              {b.label}
             </button>
-          );
-        })}
-      {mine && nexts.length > 0 && !view.action?.choice && (
-        <SwitchButton
-          key={`${view.seq}:${nexts[0].id}`}
-          view={view}
-          className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
-          title={`${current ? figureName(current, units) : ""}到此为止，换 ${figureName(nexts[0], units)}；要换别的就在它的详情里点“换它行动”`}
-          onSwitch={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
-        >
-          换下一个
-        </SwitchButton>
-      )}
-      {showButtons && ending && (
-        <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end"} disabled={!ending.enabled} title={(view.action?.movementPoints ?? 0) > 0 && actionsLeft === 0 ? "还剩移动点也可以就此结束；走完移动点会自动结束" : ending.title} onClick={handlers.endActivation}>
-          {ending.label}
-        </button>
-      )}
+          ))}
+        {showButtons &&
+          current &&
+          discardIds.map((id) => {
+            const c = pkg.conditions.find((x) => x.id === id);
+            return (
+              <button
+                key={id}
+                className="hud-end"
+                disabled={!discardEnabled}
+                title={discardEnabled ? `花 1 个行动弃置${c ? zhName(c) : "这个状态"}` : (discardReason ?? "")}
+                onClick={() => void run({ type: "figure.conditionDiscard", figureId: current.id, conditionId: id })}
+              >
+                解除{c ? zhName(c) : id}
+              </button>
+            );
+          })}
+        {mine && nexts.length > 0 && !view.action?.choice && (
+          <SwitchButton
+            key={`${view.seq}:${nexts[0].id}`}
+            view={view}
+            className={actionsLeft > 0 ? "hud-end" : "primary hud-end"}
+            title={`${current ? figureName(current, units) : ""}到此为止，换 ${figureName(nexts[0], units)}；要换别的就在它的详情里点“换它行动”`}
+            onSwitch={() => void run({ type: "activation.figure", figureId: nexts[0].id })}
+          >
+            换下一个
+          </SwitchButton>
+        )}
+        {showButtons && ending && (
+          <button className={nexts.length || actionsLeft > 0 ? "hud-end" : "primary hud-end"} disabled={!ending.enabled} title={(view.action?.movementPoints ?? 0) > 0 && actionsLeft === 0 ? "还剩移动点也可以就此结束；走完移动点会自动结束" : ending.title} onClick={handlers.endActivation}>
+            {ending.label}
+          </button>
+        )}
+      </span>
     </span>
   );
 }
