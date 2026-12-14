@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Tactable.Server.Storage;
 using Tactable.Server.Table;
 using PreparationGame = Tactable.Server.Tests.CampaignAgendaTests.PreparationGame;
 
@@ -8,6 +10,66 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignLoadoutTests
 {
+    [Theory]
+    [InlineData("save")]
+    [InlineData("clear")]
+    [InlineData("expire")]
+    [InlineData("hero")]
+    public async Task UnsavedLoadoutPausesOnlyTheOfficerUntilReleased(string release)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup();
+        var campaign = await JoinHeroes(game);
+        var itemId = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        using var forbidden = await Editing(game.OfficerHttp, true);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        using var announced = await Editing(game.HeroHttp, true);
+        Assert.Equal(HttpStatusCode.NoContent, announced.StatusCode);
+        var waiting = await game.Read(game.OfficerHttp);
+        Assert.NotNull(waiting["loadoutEditingUntil"]);
+        Assert.Equal(game.Version, (int)waiting["version"]!);
+        Assert.Equal((string?)campaign["updatedAt"], (string?)waiting["updatedAt"]);
+        using var blocked = await game.TryOpen(game.OfficerHttp, "first");
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.Equal("campaign_loadout_editing",
+            (string?)(await blocked.Content.ReadFromJsonAsync<JsonObject>(game.Token))!["code"]);
+
+        if (release == "save")
+        {
+            using var invalid = await Save(game, new { leftBehindCardIds = new[] { "missing" } });
+            Assert.False(invalid.IsSuccessStatusCode);
+            Assert.NotNull((await game.Read(game.OfficerHttp))["loadoutEditingUntil"]);
+            using var saved = await Save(game, new { leftBehindCardIds = new[] { itemId } });
+            saved.EnsureSuccessStatusCode();
+            game.Version++;
+        }
+        else if (release == "clear")
+        {
+            using var cleared = await Editing(game.HeroHttp, false);
+            Assert.Equal(HttpStatusCode.NoContent, cleared.StatusCode);
+        }
+        else if (release == "expire")
+        {
+            using var connection = app.Services.GetRequiredService<Database>().Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE campaigns SET document = json_set(document, '$.loadoutEditingUntil', $past) WHERE id = $id
+                """;
+            command.Parameters.AddWithValue("$past", DateTimeOffset.UtcNow.AddSeconds(-1).ToString("O"));
+            command.Parameters.AddWithValue("$id", (string)campaign["id"]!);
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+
+        if (release != "hero")
+            Assert.Null((await game.Read(game.OfficerHttp))["loadoutEditingUntil"]);
+        await game.Open("first", release == "hero" ? game.HeroHttp : game.OfficerHttp);
+        Assert.Null((await game.Read(game.OfficerHttp))["loadoutEditingUntil"]);
+
+        Task<HttpResponseMessage> Editing(HttpClient client, bool editing) =>
+            client.PutAsJsonAsync($"{game.Path}/preparation/loadout-editing", new { version = game.Version, editing }, game.Token);
+    }
+
     [Fact]
     public async Task RequiredMissionItemStaysWithItsHeroAndCannotBeSoldOrLeftBehind()
     {

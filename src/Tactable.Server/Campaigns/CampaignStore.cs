@@ -254,6 +254,27 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return campaign;
     }
 
+    public void SetLoadoutEditing(string id, Guid? player, SetLoadoutEditing request)
+    {
+        if (request is not { Version: not null, Editing: { } editing })
+            throw PreparationRules.BadRequest("请提交存档版本和整理状态");
+
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var campaign = RequireIdle(transaction, id, player, request.Version);
+        if (campaign.Story?.SeatOf(player) != "p2")
+            throw PreparationRules.Forbidden("仅英雄方可以报告正在整理物品");
+        if (!CampaignLoadout.HasFixedMission(campaign))
+            throw PreparationRules.Conflict("当前没有可整理物品的固定任务");
+
+        // 和开房使用同一个写事务。续期不改变存档版本或大厅排序。
+        campaign = campaign with { LoadoutEditingUntil = editing ? DateTimeOffset.UtcNow.AddSeconds(30) : null };
+        Save(transaction, campaign, incrementVersion: false);
+        transaction.Commit();
+        if (!editing)
+            logger.LogInformation("战役存档 {CampaignId} 座位 {Seat} 执行 {Operation}", id, "p2", "preparation.loadoutEditing.clear");
+    }
+
     public static Campaign? ForRoom(SqliteTransaction transaction, CreateRoom request, Guid? player)
     {
         if (request.CampaignId is null)
@@ -274,6 +295,9 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 chooseBy = "p2";
             if (chooseBy is not null && story.SeatOf(player) != chooseBy)
                 throw new CampaignException(StatusCodes.Status403Forbidden, "请选择任务的座位开房");
+            if (story.SeatOf(player) == "p1" && CampaignLoadout.EditingUntil(campaign) is not null)
+                throw new CampaignException(StatusCodes.Status409Conflict, "英雄方正在整理物品，请稍后重新开始",
+                    code: CampaignException.LoadoutEditing);
             var mission = story.Book.Missions.Single(mission => mission.Id == request.MissionId);
             if (request.ScenarioId is not null && request.ScenarioId != mission.ScenarioId)
                 throw new CampaignException(StatusCodes.Status400BadRequest, "场景与故事书任务不一致");
@@ -290,7 +314,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         } : null;
         return Save(transaction, campaign with
         {
-            ActiveRoomId = room.RoomId, Story = story, Loadout = null, UpdatedAt = room.UpdatedAt,
+            ActiveRoomId = room.RoomId, Story = story, Loadout = null, LoadoutEditingUntil = null,
+            UpdatedAt = room.UpdatedAt,
             TaskStart = new(campaign.Sides, campaign.OwnedCards, campaign.Preparation?.AgendaPool.ToArray())
         });
     }
@@ -581,9 +606,10 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
             ? JsonSerializer.Deserialize<Campaign>(document, Database.Json) : null;
     }
 
-    private static Campaign Save(SqliteTransaction transaction, Campaign campaign)
+    private static Campaign Save(SqliteTransaction transaction, Campaign campaign, bool incrementVersion = true)
     {
-        campaign = campaign with { Version = checked(campaign.Version + 1) };
+        if (incrementVersion)
+            campaign = campaign with { Version = checked(campaign.Version + 1) };
         using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE campaigns SET updated_at = $updatedAt, document = $document WHERE id = $id";

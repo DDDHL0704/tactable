@@ -7,6 +7,7 @@ internal sealed record ItemTransfer(string OwnedCardId, string HeroId);
 internal sealed record WeaponAttachment(string ModificationOwnedCardId, string WeaponOwnedCardId);
 internal sealed record SetMissionLoadout(int? Version, ItemTransfer[]? Transfers, string[]? LeftBehindCardIds,
     WeaponAttachment[]? WeaponAttachments);
+internal sealed record SetLoadoutEditing(int? Version, bool? Editing);
 internal sealed record MissionLoadout(ItemTransfer[] Transfers, string[] LeftBehindCardIds,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WeaponAttachment[]? WeaponAttachments = null);
 internal sealed record MissionItem(string OwnedCardId, bool Transferable,
@@ -28,6 +29,13 @@ internal static class CampaignLoadout
         && campaign.Preparation is { } prep && PreparationRules.ReadyBlock(campaign) is null
         && campaign.Story!.FlowAvailable(campaign.Tasks, prep.SideDeck).Next.Length > 0;
 
+    public static bool HasFixedMission(Campaign campaign) => Available(campaign)
+        && campaign.Story is { Step.Kind: "mission", Forced.Length: 0 };
+
+    public static DateTimeOffset? EditingUntil(Campaign campaign) =>
+        campaign.LoadoutEditingUntil > DateTimeOffset.UtcNow && HasFixedMission(campaign)
+            ? campaign.LoadoutEditingUntil : null;
+
     public static MissionLoadoutView? View(Campaign campaign) => Available(campaign)
         ? new(Items(campaign), campaign.Loadout, Limits) : null;
 
@@ -42,6 +50,7 @@ internal static class CampaignLoadout
         Resolve(campaign, plan);
         return campaign with
         {
+            LoadoutEditingUntil = null,
             Loadout = plan.Transfers.Length + plan.LeftBehindCardIds.Length == 0 && plan.WeaponAttachments is null
                 ? null : plan
         };
