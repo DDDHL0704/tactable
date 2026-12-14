@@ -107,7 +107,7 @@ internal static partial class EffectRuntime
             return false;
         var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger));
         if (effect.Definition.Choices is not { Length: > 0 } &&
-            effect.Definition.Operations.FirstOrDefault() is { Type: "place" or "move" or "chooseInteract" } first)
+            effect.Definition.Operations.FirstOrDefault() is { Type: "place" or "move" or "chooseInteract" or "chooseDoorAction" } first)
             state.Steps.Add(new(first, null));
         var execution = new EffectExecution(rules, state);
         return execution.CanPayPreviewCosts() && execution.HasRequiredMovementCandidate()

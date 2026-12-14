@@ -352,6 +352,14 @@ internal sealed partial class EffectValidation
                     break;
                 case "interact":
                 case "chooseInteract":
+                case "chooseDoorAction":
+                    if (operation.Type == "chooseDoorAction")
+                    {
+                        args.Check("interact", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                        args.Value("damage", 1, optional: true);
+                        Require(args["interact"].ValueKind != JsonValueKind.False || args.Has("damage"),
+                            $"{position}至少需要一种门操作");
+                    }
                     if (operation.Type == "interact")
                         args.Target("target", scope.Target);
                     else
