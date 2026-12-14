@@ -170,10 +170,12 @@ public sealed class CampaignAgendaTests
             if (share)
             {
                 effect["operations"]![0]!["shareFirstDeployDiscount"] = true;
-                var setup = package["scenarios"]![0]!["script"]!["setup"]!;
-                setup["groups"]!.AsArray().Add(JsonNode.Parse("""
-                    {"ref":"reserve-patrol","unitDefId":"p1-unit-3","seat":"p1","reserve":true}
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"select-patrol-roster","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                     "mode":"triggered","timing":["mission.start"],"operations":[
+                       {"type":"selectOpenDeploymentGroups","prompt":"选择自选组","unitDefIds":["p1-unit-3"],"count":1}]}
                     """));
+                effect["operations"]![0]!["maxCopies"] = 2;
                 var reserveUnit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-3")!;
                 reserveUnit["unique"] = false;
                 reserveUnit["cost"] = 3;
@@ -200,6 +202,8 @@ public sealed class CampaignAgendaTests
         var room = await game.Open("first");
         await using var officer = new TableSession(app, game.OfficerId);
         var opening = await officer.Connect(room, "守卫", game.Token);
+        if (share)
+            opening = await Pick(officer, opening, "unit:p1-unit-3", game.Token);
         var choosing = await Pick(officer, opening, "play", game.Token);
         Assert.Equal(["p1-unit-2", "p1-unit-3"], choosing.Action.Choice!.Options!.Select(option => option.Id));
         var added = await Pick(officer, choosing, "p1-unit-2", game.Token);
