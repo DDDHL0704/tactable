@@ -287,8 +287,8 @@ internal sealed partial class EffectValidation
                     $"{args.Label}的 target 必须选择 deploymentGroup 的 used 或 spent 候选");
                 break;
             case "insertGroupActivation":
-                Require(OnlyAt(scope.Timing, RuleTiming.ActivationGroupEnd),
-                    $"{args.Label}只能用于 activation.groupEnd");
+                Require(OnlyAt(scope.Timing, RuleTiming.RoundStart, RuleTiming.ActivationGroupEnd),
+                    $"{args.Label}只能用于 round.start 或 activation.groupEnd");
                 args.Target("target", scope.Target);
                 var activationTarget = args.Has("target")
                     ? ReadObject<TargetSpec>(args["target"], $"{args.Label}的 target") : scope.Target;
