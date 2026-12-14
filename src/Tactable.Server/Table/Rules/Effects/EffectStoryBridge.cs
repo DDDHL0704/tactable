@@ -24,12 +24,16 @@ internal sealed partial class StoryEngine
     {
         var unavailable = (script.Setup?.Groups ?? []).Select(group => group.UnitDefId)
             .Concat(board.Groups.Where(group => group.Owner == "p1").Select(group => group.UnitDefId)).ToHashSet();
-        unavailable.UnionWith(script.RosterExclusions?.GetValueOrDefault("p1") ?? []);
+        if (!state.IgnoreOpenDeploymentRosterExclusions)
+            unavailable.UnionWith(script.RosterExclusions?.GetValueOrDefault("p1") ?? []);
         var occupiedUniqueNames = room.Package.Units.Where(unit => unit.Unique && unavailable.Contains(unit.Id))
             .Select(unit => unit.Name).ToHashSet();
         var units = room.Package.Units.ToDictionary(unit => unit.Id);
+        var excludedTags = script.OpenDeploymentExcludedTags ?? [];
         return unitIds.Select(id => units[id]).Where(unit => !unavailable.Contains(unit.Id)
             && (unit.Mode is null || unit.Mode == room.Mode)
+            && !excludedTags.Any(tag => !state.OpenDeploymentIgnoredTags.Contains(tag)
+                && unit.Tags?.Contains(tag) == true)
             && (!unit.Unique || !occupiedUniqueNames.Contains(unit.Name))).ToList();
     }
 
@@ -69,12 +73,16 @@ internal sealed partial class StoryEngine
             .Select(group => group.UnitDefId);
         var existing = board.Groups.Where(group => group.Owner == "p1").Select(group => group.UnitDefId)
             .Concat(configured).CountBy(id => id).ToDictionary();
-        var excluded = script.RosterExclusions?.GetValueOrDefault("p1") ?? [];
+        var excluded = state.IgnoreOpenDeploymentRosterExclusions
+            ? [] : script.RosterExclusions?.GetValueOrDefault("p1") ?? [];
         var unavailableUnique = room.Package.Units.Where(unit => unit.Unique && existing.ContainsKey(unit.Id))
             .Select(unit => unit.Name).Concat(board.DefeatedUniqueUnits).ToHashSet();
         var units = room.Package.Units.ToDictionary(unit => unit.Id);
+        var excludedTags = script.OpenDeploymentExcludedTags ?? [];
         return unitIds.Select(id => units[id]).Where(unit => !excluded.Contains(unit.Id)
             && (unit.Mode is null || unit.Mode == room.Mode)
+            && !excludedTags.Any(tag => !state.OpenDeploymentIgnoredTags.Contains(tag)
+                && unit.Tags?.Contains(tag) == true)
             && existing.GetValueOrDefault(unit.Id) < maxCopies
             && (!unit.Unique || !unavailableUnique.Contains(unit.Name))).ToArray();
     }

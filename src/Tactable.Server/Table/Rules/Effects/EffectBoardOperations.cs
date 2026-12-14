@@ -640,6 +640,36 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void SetDeploymentGroupRestrictions()
+    {
+        var groupId = Reference(ArgText("groupRef"));
+        if (groupId is not null && Board.Figures.Find(figure => figure.Id == groupId) is { } figure)
+            groupId = figure.GroupId;
+        if (groupId is null && Target() is { } target)
+            groupId = target.Figure?.GroupId ?? (target.Kind == "deploymentGroup" ? target.Id : null);
+        if (groupId is null || !Board.Groups.Any(group => group.Id == groupId))
+            return;
+
+        var duration = Read<DurationSpec>("duration")!;
+        Board.Effects.DeploymentRestrictions.Add(new(groupId,
+            Arg("noReinforce").ValueKind == JsonValueKind.True,
+            Arg("noRedeploy").ValueKind == JsonValueKind.True,
+            duration.Type, Period(duration.Type)));
+        state.Changed = true;
+    }
+
+    private void SetOpenDeploymentEligibility()
+    {
+        var story = rules.Story;
+        if (story is null || story.IsEnded)
+            return;
+        if (Arg("ignoreRosterExclusions").ValueKind == JsonValueKind.True)
+            story.IgnoreOpenDeploymentRosterExclusions = true;
+        foreach (var tag in Read<string[]>("ignoreTags") ?? [])
+            story.OpenDeploymentIgnoredTags.Add(tag);
+        state.Changed = true;
+    }
+
     private void CreateDeploymentGroup()
     {
         var unit = rules.Room.Package.Units.FirstOrDefault(item => item.Id == ArgText("unitDefId"));
@@ -827,6 +857,7 @@ internal static partial class EffectRuntime
         ExpireStats(room, board, Ended);
         board.Effects.TrackerModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.CostModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
+        board.Effects.DeploymentRestrictions.RemoveAll(item => item.Period != Period(board, item.Scope));
         ExpireConditions(board);
         board.Effects.Choices.RemoveAll(choice => !choice.PersistForTask
             && (choice.Round != board.Round || choice.ActivationId != board.Activation?.Id));
