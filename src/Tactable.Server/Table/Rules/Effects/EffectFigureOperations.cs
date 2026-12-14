@@ -191,6 +191,7 @@ internal sealed partial class EffectExecution
             return;
         var id = ArgText("conditionId")!;
         if (state.Trigger.Timing is RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve
+            && Read<bool?>("requiresAttackDamage") != false
             && figure.Id == Reference("attack.target") && Reference("attack.targetKind") == "figure")
         {
             var attackDuration = Read<DurationSpec>("duration");

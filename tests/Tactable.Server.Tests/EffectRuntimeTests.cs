@@ -3448,9 +3448,10 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(20)]
-    public async Task PurchasedSurgeRunsBothWindowsAndAppliesSecondaryEffectsOnlyOnDamage(int block)
+    [InlineData(0, false)]
+    [InlineData(20, false)]
+    [InlineData(0, true)]
+    public async Task PurchasedSurgeRunsBothWindowsAndResolvesDamageAndIndependentEffects(int block, bool forceMiss)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -3467,6 +3468,16 @@ public sealed class EffectRuntimeTests
             """{"type":"applyCondition","conditionId":"stalled","target":{"kind":"target"}}""", Database.Json)!;
         var recover = JsonSerializer.Deserialize<EffectOp>(
             """{"type":"recover","resource":"damage","amount":1,"target":{"kind":"attacker"}}""", Database.Json)!;
+        EffectOp[] operations = [.. surge.Operations, applyCondition, recover];
+        if (forceMiss)
+        {
+            var miss = JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"forceAttackMiss"}""", Database.Json)!;
+            var independentCondition = JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"applyCondition","conditionId":"disoriented","target":{"kind":"target"},"requiresAttackDamage":false}""",
+                Database.Json)!;
+            operations = [.. operations, miss, independentCondition];
+        }
         var spend = Reward("spend", "scenario", "supplies", "p1", "确认涌动花费") with
         {
             Timing = [RuleTiming.AttackSurgeSpend]
@@ -3485,7 +3496,8 @@ public sealed class EffectRuntimeTests
                     ? new DieFace(0, 0, 0, block, 0, 0, null)
                     : new DieFace(1, 2, 6, 0, 0, 0, null), 6).ToArray()
             }).ToArray(),
-            Effects = [surge with { Operations = [.. surge.Operations, applyCondition, recover] }, spend, after]
+            Conditions = [.. demo.Conditions, new("disoriented", "失衡", "#8e653a")],
+            Effects = [surge with { Operations = operations }, spend, after]
         };
         using var result = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
         Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
@@ -3524,18 +3536,29 @@ public sealed class EffectRuntimeTests
         Assert.NotNull(effectLog.BatchId);
         Assert.True(texts.IndexOf("确认涌动花费") < texts.IndexOf("结算演习爆破"));
         Assert.False(Assert.Single(purchased.Rolls).Applied);
-        Assert.Empty(purchased.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions);
+        var pendingDefender = purchased.Figures.Single(item => item.Id == defender.FigureIds[0]);
+        Assert.DoesNotContain("stalled", pendingDefender.Conditions);
+        Assert.Equal(forceMiss, pendingDefender.Conditions.Contains("disoriented"));
 
         var finished = await blue.Apply(new { type = "choice.resolve", choiceId = next.Id,
             optionId = "finish", seq = purchased.Seq, requestId = "finish-surge" }, token);
-        Assert.True(Assert.Single(finished.Rolls).Applied);
-        Assert.Equal(1, Assert.Single(finished.Rolls).Modifiers.SurgeSpent);
+        var roll = Assert.Single(finished.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(1, roll.Modifiers.SurgeSpent);
+        Assert.Equal(!forceMiss, roll.Tally!.Hit);
+        Assert.Equal(forceMiss ? "effect" : null, roll.MissReason);
+        if (forceMiss)
+            Assert.Contains(roll.AttackDetails!, detail => detail.Contains("效果使攻击失手"));
         Assert.Contains(purchased.Log, entry => entry.Seq == purchased.Seq && entry.Text.Contains("伤害 1 → 0"));
-        // 命中时，攻击方也在爆破范围内，恢复后还会受到 1 点伤害。
-        Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == attacker.FigureIds[0]).Damage);
-        Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
-        Assert.Equal(block == 0, finished.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions.Contains("stalled"));
-        Assert.Equal(block == 0, finished.Log.Any(entry => EffectLogText(entry.Text) == "主目标实际受伤"));
+        var dealtDamage = block == 0 && !forceMiss;
+        // 命中并承伤时，攻击方也在爆破范围内，恢复后会受到 1 点伤害。
+        Assert.Equal(dealtDamage ? 1 : 0, finished.Figures.Single(item => item.Id == attacker.FigureIds[0]).Damage);
+        Assert.Equal(dealtDamage ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
+        var finishedDefender = finished.Figures.Single(item => item.Id == defender.FigureIds[0]);
+        Assert.Equal(dealtDamage, finishedDefender.Damage > 0);
+        Assert.Equal(dealtDamage, finishedDefender.Conditions.Contains("stalled"));
+        Assert.Equal(forceMiss, finishedDefender.Conditions.Contains("disoriented"));
+        Assert.Equal(dealtDamage, finished.Log.Any(entry => EffectLogText(entry.Text) == "主目标实际受伤"));
         var undone = await blue.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);
         Assert.All(undone.Figures, item => Assert.Equal(item.Id == attacker.FigureIds[0] ? 1 : 0, item.Damage));
