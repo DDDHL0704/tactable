@@ -3,10 +3,10 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../api/rest";
-import type { CardDef, Seat } from "../api/types";
+import type { CardDef } from "../api/types";
 import { zhName } from "../table/labels";
 import type { CardIndex } from "./Preparation";
-import { sideName, type CampaignStory, type SideDeckConfig, type SideDeckState, type Storybook } from "./story";
+import type { CampaignStory, SideDeckConfig, SideDeckState } from "./story";
 
 /** 悬停看中文牌面，没有中文时看原名。 */
 const cardTip = (def: CardDef | undefined) => def?.textZh?.trim() || (def?.nameZh?.trim() ? def.name : undefined);
@@ -71,19 +71,11 @@ export function SideDeckStrip(props: { campaignId: string; deck: SideDeckState; 
 
 /**
  * 开局时英雄方挑放进牌堆的支线（基础书的绿色正好全放，后端直接建堆，用不到这一步）。
- * 挑满 chooseCount 张才能确定；同一个盟友的牌只能挑一张，点另一张就换过去。指挥官方等着。
+ * 挑满 chooseCount 张才能确定；同一个盟友的牌只能挑一张，点另一张就换过去。只给英雄方放，指挥官方在星图的下一站上看到在等谁。
  */
-export function SideDeckChoice(props: { book: Storybook; deck: SideDeckState; config: SideDeckConfig | null; cards: CardIndex; you: Seat; busy: boolean; onChoose: (cardDefIds: string[]) => void }) {
-  const { book, deck, config, cards, you, busy, onChoose } = props;
+export function SideDeckChoice(props: { deck: SideDeckState; config: SideDeckConfig | null; cards: CardIndex; busy: boolean; onChoose: (cardDefIds: string[]) => void }) {
+  const { deck, config, cards, busy, onChoose } = props;
   const [picked, setPicked] = useState<string[]>([]);
-  if (you !== "p2")
-    return (
-      <section className="prep-panel">
-        <p className="prep-wait">
-          <span className="cp-live" />等{sideName(book, "p2")}挑支线
-        </p>
-      </section>
-    );
   const options = deck.chooseOptions ?? [];
   const need = config?.chooseCount ?? 0;
   const ally = (id: string) => options.find((o) => o.cardDefId === id)?.allyKey ?? null;

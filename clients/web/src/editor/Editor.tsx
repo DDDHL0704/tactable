@@ -185,7 +185,7 @@ export function Editor({ packageId }: { packageId: string }) {
             </b>
           </span>
         )}
-        <button className="primary" disabled={!dirty || saving || progress !== null} onClick={() => void save()}>
+        <button className={dirty || saving ? "primary" : undefined} disabled={!dirty || saving || progress !== null} onClick={() => void save()}>
           {saving ? "保存中…" : dirty ? "保存" : "已保存"}
         </button>
       </header>

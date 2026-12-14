@@ -582,6 +582,65 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     askReach(f);
   };
 
+  // 正在选攻击目标、互动对象或落点时，状态条第一行就是这件事：可选的目标、武器和取消都在这里（审计第 23 条）。
+  // Esc 也能取消（见上面的键盘处理）。
+  const cancelPrompt = () => (placing ? setPlacing(null) : targeting ? setTargeting(null) : setInteracting(null));
+  const hudPrompt = placing ? (
+    <>
+      <b>{placing.need > 1 ? `按棋子顺序点 ${placing.need} 个格子，还差 ${placing.need - placing.cells.length} 个` : "点要放的格子"}</b>
+      {placing.cells.length > 0 && <button onClick={() => setPlacing({ ...placing, cells: placing.cells.slice(0, -1) })}>退回一枚</button>}
+    </>
+  ) : targeting ? (
+    <>
+      <b>点要攻击的目标</b>
+      {/* 两把以上武器才让先选：一把时直接用它。再点一次选中的就回到不限武器。 */}
+      {view.action && targeting === view.action.figureId && weapons.length > 1 && (
+        <span className="hud-prompt-group">
+          {weapons.map((w) => (
+            <button
+              key={w.cardId}
+              className={w.cardId === liveWeapon ? "on" : undefined}
+              aria-pressed={w.cardId === liveWeapon}
+              disabled={w.targetIds.length === 0}
+              title={w.targetIds.length === 0 ? "这件武器够不到任何目标" : undefined}
+              onClick={() => setWeapon(w.cardId === liveWeapon ? null : w.cardId)}
+            >
+              {w.label}
+            </button>
+          ))}
+        </span>
+      )}
+      {view.action && targeting === view.action.figureId && targetList.length > 0 && (
+        <span className="hud-prompt-group" onMouseLeave={() => setHotTarget(null)}>
+          {targetList.map((t) => (
+            <button
+              key={t.target.id}
+              onMouseEnter={() => setHotTarget(t.target.id)}
+              onFocus={() => setHotTarget(t.target.id)}
+              onBlur={() => setHotTarget(null)}
+              onClick={() => attack(targeting, t.target)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </span>
+      )}
+    </>
+  ) : interacting ? (
+    <>
+      <b>点要互动的门、标记物或棋子</b>
+      {targetList.length > 0 && (
+        <span className="hud-prompt-group">
+          {targetList.map((t) => (
+            <button key={t.target.id} onClick={() => interactWith(interacting, t.target)}>
+              {t.label}
+            </button>
+          ))}
+        </span>
+      )}
+    </>
+  ) : null;
+
   return (
     // 没连上（重连中、进房被拒）时整桌只看不能点：这时发的操作结果没法确认。
     <div className="table" inert={connection !== "online"}>
@@ -770,6 +829,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           onResolveChoice={resolveChoice}
           onHoverChoice={setHoverOption}
           onHudBottom={setHudBottom}
+          prompt={hudPrompt && (
+            <>
+              {hudPrompt}
+              <button className="hud-prompt-cancel" aria-keyshortcuts="Escape" onClick={cancelPrompt}>
+                取消
+              </button>
+            </>
+          )}
         />
         <StoryLayer
           view={live}
@@ -804,44 +871,6 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             {view.seats[winner].label} 达到 {VICTORY} 分
           </div>
         )}
-        {targeting && (
-          <div className="targeting" onClick={() => setTargeting(null)}>
-            点要攻击的目标
-            {/* 两把以上武器才让先选：一把时服务器直接用它。再点一次选中的就回到不限武器。 */}
-            {view.action && targeting === view.action.figureId && weapons.length > 1 && (
-              <span className="weapon-pick" onClick={(e) => e.stopPropagation()}>
-                {weapons.map((w) => (
-                  <button
-                    key={w.cardId}
-                    className={w.cardId === liveWeapon ? "on" : undefined}
-                    aria-pressed={w.cardId === liveWeapon}
-                    disabled={w.targetIds.length === 0}
-                    title={w.targetIds.length === 0 ? "这件武器够不到任何目标" : undefined}
-                    onClick={() => setWeapon(w.cardId === liveWeapon ? null : w.cardId)}
-                  >
-                    {w.label}
-                  </button>
-                ))}
-              </span>
-            )}
-            {view.action && targeting === view.action.figureId && targetList.length > 0 && (
-              <span className="weapon-pick" onClick={(e) => e.stopPropagation()} onMouseLeave={() => setHotTarget(null)}>
-                {targetList.map((t) => (
-                  <button
-                    key={t.target.id}
-                    onMouseEnter={() => setHotTarget(t.target.id)}
-                    onFocus={() => setHotTarget(t.target.id)}
-                    onBlur={() => setHotTarget(null)}
-                    onClick={() => attack(targeting, t.target)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </span>
-            )}
-            · Esc 取消
-          </div>
-        )}
         {ask && (
           <ReasonAsk
             label={ask.label}
@@ -852,34 +881,6 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               void run(op);
             }}
           />
-        )}
-        {interacting && !targeting && !placing && (
-          <div className="targeting" onClick={() => setInteracting(null)}>
-            点要互动的门、标记物或棋子
-            {targetList.length > 0 && (
-              <span className="weapon-pick" onClick={(e) => e.stopPropagation()}>
-                {targetList.map((t) => (
-                  <button key={t.target.id} onClick={() => interactWith(interacting, t.target)}>
-                    {t.label}
-                  </button>
-                ))}
-              </span>
-            )}
-            · Esc 取消
-          </div>
-        )}
-        {placing && (
-          <div className="targeting" onClick={() => setPlacing(null)}>
-            {placing.need > 1 ? `按棋子顺序点 ${placing.need} 个格子，还差 ${placing.need - placing.cells.length} 个` : "点要放的格子"}
-            {placing.cells.length > 0 ? (
-              <span className="weapon-pick" onClick={(e) => e.stopPropagation()}>
-                <button onClick={() => setPlacing({ ...placing, cells: placing.cells.slice(0, -1) })}>退回一枚</button>
-              </span>
-            ) : (
-              " "
-            )}
-            · Esc 取消
-          </div>
         )}
         <Notices view={view} />
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
@@ -1098,6 +1099,7 @@ function StatusHud({
   onResolveChoice,
   onHoverChoice,
   onHudBottom,
+  prompt,
 }: {
   view: TableView;
   book: Storybook | null;
@@ -1119,6 +1121,8 @@ function StatusHud({
   onHoverChoice: (optionId: string | null) => void;
   /** 状态条下沿到地图顶的距离（像素），变了就报。 */
   onHudBottom: (px: number) => void;
+  /** 正在选目标、互动对象或落点：放在状态条第一行。 */
+  prompt?: ReactNode;
 }) {
   // 威胁值、先手、提前结束这一阶段、手动交棒这些修正收在“手动修正”里，平时只看数。
   const [manual, setManual] = useState(false);
@@ -1162,6 +1166,11 @@ function StatusHud({
   const mineChoice = Boolean(view.action?.choice?.id);
   return (
     <div ref={hudRef} className={mineChoice ? "status-hud choosing" : "status-hud"}>
+      {prompt && (
+        <div className="hud-prompt" role="group">
+          {prompt}
+        </div>
+      )}
       <span className="hud-round">
         第 <b>{view.round}</b> 回合
       </span>
@@ -2460,7 +2469,7 @@ function TokenInspector(p: {
               <button
                 className="primary"
                 disabled={crate && supplyDeck!.count === 0}
-                title={crate && supplyDeck!.count === 0 ? "补给牌抽完了" : "用一个行动和它互动；够不着、不能互动时服务器会说原因"}
+                title={crate && supplyDeck!.count === 0 ? "补给牌抽完了" : "用一个行动和它互动"}
                 onClick={() => void p.run({ type: "interact", figureId, target: { kind: "token", id: token.id } }).then((ok) => ok && crate && p.onClose())}
               >
                 {crate ? "领取补给箱" : objective ? "拾取" : "互动"}

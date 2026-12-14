@@ -7,7 +7,7 @@ import { boughtItemsThisRound, cardIndex, discountedBuy, editLoadout, Holdings, 
 import { SideDeckChoice, SideDeckStrip } from "./SideDeck";
 import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
-import { sideName, type MissionLoadout } from "./story";
+import { bookName, sideName, type MissionLoadout } from "./story";
 import { onCampaignVersion } from "./versionPing";
 
 const SEATS: Seat[] = ["p1", "p2"];
@@ -197,11 +197,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
             ? "先挑支线"
             : `等${seatName("p2")}${joined ? "" : "入席并"}挑支线`
           : prep.status
-          ? prep.status[you] === "finished"
-            ? `等${seatName(foe)}${joined ? "" : "入席并"}整备完`
-            : prep.status[you] === "waiting"
-              ? `等${seatName(foe)}${joined ? "先" : "入席并"}整备`
-              : "整备完再开下一个任务"
+          ? // 在等对方整备：整备区的标题已经写了在等谁，星图上只锁住不再重复（审计第 23 条）；对方没入席时整备区不说，这里照旧写。
+            prep.status[you] !== "inProgress"
+            ? joined
+              ? true
+              : `等${seatName(foe)}入席并整备`
+            : "整备完再开下一个任务"
           : null;
   // 先卖后买（#237）：英雄方本轮买了物品就不能再卖，撤销完本轮买的物品才恢复。一轮从最近一次任务结束后算起。
   const lastEnded = campaign.tasks.reduce<string | null>((m, t) => (!m || Date.parse(t.endedAt) > Date.parse(m) ? t.endedAt : m), null);
@@ -408,8 +409,9 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       {book && config && prep && you === "p1" && !prep.setupComplete && (
         <PrepSetup book={book} prep={prep} cards={cards} you={you} busy={busy} onSetup={(commanderDeckId, agendaSetIds) => void prepare("setup", { commanderDeckId, agendaSetIds, ...(storyChoice?.kind === "campaign.agendaSetup" && storyChoice.id ? { choiceId: storyChoice.id } : {}) })} />
       )}
-      {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you && (
-        <SideDeckChoice book={book} deck={deck} config={config?.sideDeck ?? null} cards={cards} you={you} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
+      {/* 挑支线只有英雄方做；指挥官方等的那句话写在星图的下一站上，这里同样不再重复。 */}
+      {book && prep?.setupComplete && deck?.needsChoice && !deck.built && you === "p2" && (
+        <SideDeckChoice deck={deck} config={config?.sideDeck ?? null} cards={cards} busy={busy} onChoose={(chosenCardDefIds) => void prepare("side-deck", { chosenCardDefIds })} />
       )}
       {paused && (
         <section className="prep-panel prep-paused">
@@ -454,11 +456,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         <a className="ed-back" href="#/" title="回大厅" onClick={(e) => dirty && !confirm("还有没保存的改动，确定离开？") && e.preventDefault()}>
           ←
         </a>
-        <input className="ed-title" value={edit.name} maxLength={40} disabled={active || busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+        {/* 按故事书走的战役：名字在星图上面的大标题里改，顶栏不再重复一遍。 */}
+        {!campaign.story && <input className="ed-title" value={edit.name} maxLength={40} disabled={active || busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />}
         <span className="spacer" />
         {notice && <span className={notice.bad ? "cp-notice bad" : "cp-notice"}>{notice.text}</span>}
         {!active && (
-          <button className="primary" disabled={!dirty || busy} onClick={() => void guard(saveChanges)}>
+          // 没有改动时“已保存”只是个状态，不占信号黄。
+          <button className={dirty ? "primary" : undefined} disabled={!dirty || busy} onClick={() => void guard(saveChanges)}>
             {dirty ? "保存" : "已保存"}
           </button>
         )}
@@ -481,6 +485,15 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           sideDeck={Boolean(deck)}
           deck={deck?.built && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={campaign.story} cards={cards} />}
           current={current}
+          // 战役名默认就是书名：只留这一个能改名的大标题，改成别的名字时下面再补一行书名（审计第 23 条）。
+          title={
+            <>
+              <h2>
+                <input className="jr-title" aria-label="战役名" value={edit.name} maxLength={40} disabled={active || busy} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+              </h2>
+              {edit.name.trim() !== bookName(book) && <p className="jr-book">{bookName(book)}</p>}
+            </>
+          }
           invite={
             // 入席邀请：第一关前对方就有事要做时（开局设置、挑支线、首关前整备），对方得先入席，不能等开了房间再进。
             // 整备书不论谁建档都要这样；只看对方座位空不空，不再按建档的一方区分（TAU-007）。

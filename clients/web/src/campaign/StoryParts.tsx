@@ -111,15 +111,24 @@ export const toBody = (node: ReactNode) => createPortal(node, document.body);
  * 任务简报：进入任务房间时盖在桌面上。左边是全息地图，右边是简报和双方目标。
  * 没有剧本时只有任务名、地图和场景备注。关掉只影响自己这一侧，顶栏可以再打开。
  */
-export function Briefing(props: { book?: Storybook | null; story?: StoryState | null; scenario?: ScenarioDef; map?: MapDef; seat: Seat | null; onStart: () => void }) {
-  const { book, story, scenario, map, seat, onStart } = props;
+export function Briefing(props: {
+  book?: Storybook | null;
+  story?: StoryState | null;
+  scenario?: ScenarioDef;
+  map?: MapDef;
+  seat: Seat | null;
+  /** 本局已经有人激活过：重开简报时不再说“先激活一名英雄”。 */
+  started?: boolean;
+  onStart: () => void;
+}) {
+  const { book, story, scenario, map, seat, started, onStart } = props;
   useEsc(onStart);
   const no = story?.missionNo;
   const text = story?.briefing ? storyZh(story.briefing) : scenario?.notes?.trim();
   const objectivesOf = (o: Seat) => story?.objectives.filter((x) => x.seat === o) ?? [];
   const objectives = sidesFor(seat).filter((o) => objectivesOf(o).length);
-  // 底栏一句话说第一步：战役每轮英雄方先手（规则参考第 3 页）。
-  const first = story && book ? `${sideName(book, "p2")}先手，先激活一名英雄。` : null;
+  // 底栏一句话说第一步：战役每轮英雄方先手（规则参考第 3 页）。只在本局还没人激活过时说，之后重开简报不再提。
+  const first = story && book && !started ? `${sideName(book, "p2")}先手，先激活一名英雄。` : null;
   const s = skin(book, seat, "story-veil brief-veil");
   return toBody(
     <div className={s.className} style={s.style}>

@@ -239,9 +239,9 @@ export function StoryGallery() {
                 sideDeck={Boolean(sdState)}
                 deck={sdState?.built && <SideDeckStrip campaignId="fixture" deck={sdState} config={sdConfig} progress={progress} cards={cardIndex(pkg.cards)} />}
               />
-              {sdState && !sdState.built && (
+              {sdState && !sdState.built && seat === "p2" && (
                 <div className="journey">
-                  <SideDeckChoice book={book} deck={sdState} config={sdConfig} cards={cardIndex(pkg.cards)} you={seat} busy={false} onChoose={(ids) => alert(`放进牌堆：${ids.join("、")}`)} />
+                  <SideDeckChoice deck={sdState} config={sdConfig} cards={cardIndex(pkg.cards)} busy={false} onChoose={(ids) => alert(`放进牌堆：${ids.join("、")}`)} />
                 </div>
               )}
             </>
