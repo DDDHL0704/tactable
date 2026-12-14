@@ -59,6 +59,9 @@ public sealed record UnitDef(
     public string[]? MovementCostExemptions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ImmuneToCardEffects { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Mode { get; init; }
 
     private readonly string? source;

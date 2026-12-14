@@ -68,7 +68,7 @@ internal static partial class PackageValidation
             Require(condition.Category is null || !string.IsNullOrWhiteSpace(condition.Category),
                 $"状态 {condition.Id} 的类别编号无效");
         var units = Ids(package.Units, unit => unit.Id);
-        Ids(package.Cards, card => card.Id);
+        var cards = Ids(package.Cards, card => card.Id);
         Require(package.Cards.All(card => card.ItemCategory is null or "armor" or "weapon" or "equipment"),
             "物品牌的 itemCategory 须为 armor、weapon 或 equipment");
         Require(package.Cards.All(card => card.ItemLimitGroup is null
@@ -144,6 +144,9 @@ internal static partial class PackageValidation
             Require(unit.Faction is null || !string.IsNullOrWhiteSpace(unit.Faction), $"单位 {unit.Id} 的阵营编号无效");
             Require(unit.Tags is null || unit.Tags.All(tag => !string.IsNullOrWhiteSpace(tag)),
                 $"单位 {unit.Id} 的特性标签无效");
+            Require(unit.ImmuneToCardEffects is null || unit.ImmuneToCardEffects is { Length: > 0 } immuneCards
+                && immuneCards.All(cards.Contains) && immuneCards.Distinct(StringComparer.Ordinal).Count() == immuneCards.Length,
+                $"单位 {unit.Id} 的卡牌效果免疫需要已定义且不重复的卡牌编号");
             Require(unit.Cost >= 0 && unit.ReinforceCost is null or >= 0, $"单位 {unit.Id} 的部署或增援费用无效");
             Require(unit.MovementCostExemptions is null || unit.MovementCostExemptions.All(cost =>
                 cost is "difficultTerrain" or "hostileFigure"), $"单位 {unit.Id} 的移动费用豁免无效");
