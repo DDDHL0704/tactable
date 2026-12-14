@@ -281,6 +281,8 @@ internal static class ActionEngine
                     previous = StartQueuedGroup(rules, roundStartGroup, roundStartPending.Inserted!);
                     continue;
                 }
+                if (SkipRoundStartActivation(board, roundStartPending.GroupId))
+                    continue;
             }
 
             if (board.PendingGroupActivation is { } pending)
@@ -428,6 +430,7 @@ internal static class ActionEngine
         {
             if (group is not null && CanInsertGroup(board, group, pending.Seat))
                 return StartQueuedGroup(rules, group, queued);
+            SkipRoundStartActivation(board, pending.GroupId);
             board.ActionState = new() { EndingSeat = pending.Seat };
             return null;
         }
@@ -453,11 +456,23 @@ internal static class ActionEngine
         return board.Activation;
     }
 
+    private static bool SkipRoundStartActivation(BoardState board, string groupId)
+    {
+        if (board.RoundStartActivation is not { Stage: RoundStartActivationStage.Queued } continuation
+            || continuation.GroupId != groupId)
+            return false;
+        board.RoundStartActivation = continuation with { Stage = RoundStartActivationStage.Skipped };
+        return true;
+    }
+
     private static ActivationView StartQueuedGroup(RuleBatchContext rules, GroupView group, QueuedGroupActivation queued)
     {
         var board = rules.Board;
         // 整组结束钩子都跑完才交接。后续棋子和行动沿用普通激活入口。
         var (activation, figures) = BoardActions.PrepareGroupActivation(board, group);
+        if (board.RoundStartActivation is { Stage: RoundStartActivationStage.Queued } continuation
+            && continuation.GroupId == group.Id)
+            board.RoundStartActivation = continuation with { Stage = RoundStartActivationStage.Active };
         var period = EffectRuntime.Period(board, "round")!;
         if (queued.OncePerRoundKey is { } sharedKey)
             board.Effects.Marks.Add(new("insertGroupActivation:" + group.Owner, sharedKey, "round", period));
@@ -523,8 +538,9 @@ internal static class ActionEngine
         if (active.FigureId is { } endedFigure && board.Activation?.DoneFigureIds.Contains(endedFigure) == true)
             return;
         var hasAttacked = board.ActionState.HasAttacked;
+        var wasActive = board.Activation is not null;
         var index = board.Groups.FindIndex(group => group.Id == active.GroupId);
-        if (board.Activation is not null && index >= 0)
+        if (wasActive && index >= 0)
         {
             if (active.FigureId is { } figureId && BoardActions.RemainingActivationFigures(board, active).Any())
             {
@@ -559,6 +575,12 @@ internal static class ActionEngine
         var count = index < 0 ? null : board.Groups[index].ActivationCount(board);
         rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
         EnqueueActivation(rules, RuleTiming.ActivationGroupEnd, active with { FigureId = null });
+        if (board.RoundStartActivation is { Stage: RoundStartActivationStage.Active } continuation
+            && continuation.GroupId == active.GroupId && board.ActionState.SuspendedActivation is null)
+            board.RoundStartActivation = continuation with
+            {
+                Stage = wasActive && index >= 0 ? RoundStartActivationStage.Completed : RoundStartActivationStage.Skipped
+            };
     }
 
     private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active, bool? hasAttacked = null) =>
