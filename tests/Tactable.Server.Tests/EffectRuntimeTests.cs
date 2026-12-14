@@ -4014,6 +4014,81 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, ordinary.Modifiers.Block);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuppressedAttackPrecheckDoesNotBorrowReachExtension(bool extraAttack)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var reach = Effect("reach-extension", "unit", Unit, RuleTiming.AttackTargeting,
+            """{"type":"modifyAttack","options":[{"id":"reach","label":"延伸攻击","reach":3}]}""")
+            with { Mode = "activated" };
+        var attack = extraAttack
+            ? Effect("suppressed-extra-attack", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"extraAttack","attacker":{"kind":"self"},"requireCandidate":true,"attackModifiers":{"suppressAbilities":true}}""")
+            : Effect("suppressed-inserted-attack", "unit", Unit, RuleTiming.ActivationStart,
+                """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackModifiers":{"suppressAbilities":true}}""");
+        var room = await Create(http, token, [reach, attack], package =>
+        {
+            var configured = NestedAttackPackage(package);
+            return configured with
+            {
+                Units = configured.Units.Select(unit => unit.Id == Unit
+                    ? unit with { Attack = new AttackDef("melee", ["strike"]) { Reach = 1 } }
+                    : unit).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p2", 4, 1, token);
+
+        var started = await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        Assert.NotEqual("action.inserted", started.Action.Choice?.Kind);
+        Assert.DoesNotContain(started.Rolls, roll => roll.AttackerFigureId == attacker.FigureIds[0]);
+    }
+
+    [Fact]
+    public async Task SuppressedInsertedAttackCanStillUseAnAdjacentTarget()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var reach = Effect("reach-extension", "unit", Unit, RuleTiming.AttackTargeting,
+            """{"type":"modifyAttack","options":[{"id":"reach","label":"延伸攻击","reach":3}]}""")
+            with { Mode = "activated" };
+        var insert = Effect("suppressed-inserted-attack", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackModifiers":{"suppressAbilities":true}}""");
+        var room = await Create(http, token, [reach, insert], package =>
+        {
+            var configured = NestedAttackPackage(package);
+            return configured with
+            {
+                Units = configured.Units.Select(unit => unit.Id == Unit
+                    ? unit with { Attack = new AttackDef("melee", ["strike"]) { Reach = 1 } }
+                    : unit).ToArray()
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        await Place(red, "p2", 2, 1, token);
+
+        var started = await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        Assert.Equal("action.inserted", started.Action.Choice?.Kind);
+        Assert.Contains(started.Action.Choice!.Options!, option => option.Id == "attack");
+
+        var attacked = await red.Apply(Choose(started, "attack"), token);
+        while (attacked.Action.Choice?.Kind == "surge")
+            attacked = await red.Apply(Choose(attacked, "finish"), token);
+        Assert.Contains(attacked.Rolls, roll => roll.AttackerFigureId == attacker.FigureIds[0]);
+    }
+
     private static PackageDef NestedAttackPackage(PackageDef package, int redHealth = 8, int blueHealth = 8) => package with
     {
         Dice = package.Dice.Select(die => die with

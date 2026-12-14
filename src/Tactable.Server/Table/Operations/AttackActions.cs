@@ -246,9 +246,11 @@ internal sealed partial class BoardActions
         return "宣告自动攻击";
 
         AttackCandidate[] Candidates(AttackDef attack, AttackWeapon? weapon) => target is null
-            ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon, previewSight: true)
+            ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon,
+                previewSight: true, suppressAbilities: CurrentAttack.SuppressAbilities)
                 .Where(candidate => candidate.Positions.Length > 0 && candidate.Target.Id != excludedTargetId).ToArray()
-            : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon, previewSight: true)];
+            : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon,
+                previewSight: true, suppressAbilities: CurrentAttack.SuppressAbilities)];
 
         AttackDef? WeaponAttack(AttackWeapon? weapon) => weapon is null ? null
             : weaponAttackType is null ? weapon.Profile.Attack

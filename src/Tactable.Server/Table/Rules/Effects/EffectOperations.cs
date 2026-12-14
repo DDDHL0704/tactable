@@ -730,13 +730,15 @@ internal sealed partial class EffectExecution
         if (!borrowed && !RequiresAttackCandidate && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
         var attack = borrowed ? DefeatedAttack() : Read<AttackDef>("attack");
+        var suppressAbilities = Read<InsertedAttackModifiers>("attackModifiers")?.SuppressAbilities ?? false;
         var excludedWeaponCardId = Reference(ArgText("excludeWeaponRef"));
         return (!borrowed || attack is not null) && TargetCandidates(TargetSpecFor("attacker"))
-            .Any(candidate => CanStartExtraAttack(candidate, attack, weapon, ArgText("attackType"), excludedWeaponCardId));
+            .Any(candidate => CanStartExtraAttack(candidate, attack, weapon, ArgText("attackType"),
+                excludedWeaponCardId, suppressAbilities));
     }
 
     private bool CanStartExtraAttack(EffectTarget candidate, AttackDef? attack, string? weapon,
-        string? weaponAttackType = null, string? excludedWeaponCardId = null)
+        string? weaponAttackType = null, string? excludedWeaponCardId = null, bool suppressAbilities = false)
     {
         if (candidate.Figure is not { IsIncapacitated: false } attacker
             || FigureConditionHooks.AttackBlocked(rules.Room.Package, attacker) is not null)
@@ -745,10 +747,11 @@ internal sealed partial class EffectExecution
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
                 weaponAttackType: weaponAttackType, excludedTargetId: Reference(ArgText("excludeTargetRef")),
-                excludedWeaponCardId: excludedWeaponCardId).Targets.Length > 0;
+                excludedWeaponCardId: excludedWeaponCardId, suppressAbilities: suppressAbilities).Targets.Length > 0;
         return TargetCandidates(TargetSpecFor("target")).Any(item => AsAttackTarget(item) is { } target
             && actions.AttackOptions(attacker, target, attack, weaponSelector: weapon,
-                weaponAttackType: weaponAttackType, excludedWeaponCardId: excludedWeaponCardId).Targets.Length > 0);
+                weaponAttackType: weaponAttackType, excludedWeaponCardId: excludedWeaponCardId,
+                suppressAbilities: suppressAbilities).Targets.Length > 0);
     }
 
     private void ExtraAttack()
@@ -759,13 +762,14 @@ internal sealed partial class EffectExecution
         var excludedWeaponCardId = Reference(ArgText("excludeWeaponRef"));
         var borrowed = ArgText("attackFrom") == "defeat.figure";
         var attack = borrowed ? DefeatedAttack() : Read<AttackDef>("attack");
+        var suppressAbilities = Read<InsertedAttackModifiers>("attackModifiers")?.SuppressAbilities ?? false;
         if (borrowed && attack is null)
         {
             EffectRuntime.StoreNestedAttackResult(state, storeAs);
             return;
         }
         var selected = Target("attacker", candidate => CanStartExtraAttack(candidate, attack, weapon, weaponAttackType,
-            excludedWeaponCardId));
+            excludedWeaponCardId, suppressAbilities));
         if (rules.IsPaused)
             return;
         if (selected?.Figure is not { } attacker)
@@ -780,7 +784,8 @@ internal sealed partial class EffectExecution
         {
             var candidate = Target(legal: item => AsAttackTarget(item) is { } required
                 && actions.AttackOptions(attacker, required, attack, weaponSelector: weapon,
-                    weaponAttackType: weaponAttackType, excludedWeaponCardId: excludedWeaponCardId).Targets.Length > 0);
+                    weaponAttackType: weaponAttackType, excludedWeaponCardId: excludedWeaponCardId,
+                    suppressAbilities: suppressAbilities).Targets.Length > 0);
             if (rules.IsPaused)
                 return;
             if (candidate is null)
