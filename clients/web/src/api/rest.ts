@@ -60,6 +60,12 @@ export const api = {
       body: form,
     });
   },
+  /** 整包导入 ZIP（根目录 package.json 加 assets/），同编号的内容包整体替换，返回包编号。 */
+  importPackage: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ id: string }>("/api/packages/import", { method: "POST", body: form });
+  },
   rooms: () => request<RoomSummary[]>("/api/rooms"),
   /** 故事书战役开房要认人：后端按存档绑定的座位检查谁能选关。 */
   createRoom: (body: { name: string; mode: Mode; packageId: string; scenarioId: string; campaignId?: string; missionId?: string; version?: number }) =>

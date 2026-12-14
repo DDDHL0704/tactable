@@ -91,6 +91,13 @@
   bottom: 18px;
   z-index: 5;
 }
+/* 逐个列出导入失败的文件和原因，多了在条里滚动。 */
+.editor > .toast ul {
+  max-height: 40vh;
+  overflow-y: auto;
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
 
 /* 列表加详情 */
 .ed-pane {
