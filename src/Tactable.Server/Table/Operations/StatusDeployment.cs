@@ -296,7 +296,7 @@ internal sealed partial class BoardActions
         }
     }
 
-    private static void WriteStatusPlacement(BoardState target, FigureView figure, Cell cell)
+    internal static void WriteStatusPlacement(BoardState target, FigureView figure, Cell cell)
     {
         var index = target.Figures.FindIndex(item => item.Id == figure.Id);
         target.Figures[index] = figure with

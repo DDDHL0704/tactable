@@ -493,6 +493,9 @@ internal static class ActionEngine
         var board = rules.Board;
         if (board.ActionState.EndingSeat is not null || board.Phase != BoardState.ActivationPhase)
             return;
+        // 击败响应可以先结束单枚棋子的激活，再把原棋子放回地图。
+        if (active.FigureId is { } endedFigure && board.Activation?.DoneFigureIds.Contains(endedFigure) == true)
+            return;
         var hasAttacked = board.ActionState.HasAttacked;
         var index = board.Groups.FindIndex(group => group.Id == active.GroupId);
         if (board.Activation is not null && index >= 0)

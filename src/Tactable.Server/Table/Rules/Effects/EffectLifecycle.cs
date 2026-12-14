@@ -102,6 +102,7 @@ internal static partial class EffectRuntime
         if (effect.Definition.Mode != "activated" || effect.Seat != rules.Seat
             || effect.Scope == RuleHookScope.Mission && (effect.Definition.Fallback == "manual"
                 || ActionEngine.CurrentFigure(rules.Board)?.Owner != rules.Seat)
+            || effect.Definition.Source.SecretAgenda && ActionEngine.CurrentFigure(rules.Board)?.Owner != rules.Seat
             || LimitReached(rules.Board, effect))
             return false;
         var state = new EffectContinuation(effect, trigger, ReadWindow(rules, trigger));

@@ -75,7 +75,8 @@ internal sealed partial class EffectExecution
 
         var use = influence == 0 ? "打出" : $"支付 {influence} 点影响力并打出";
         var prompt = $"是否打出议程「{Source.Label}」？";
-        if (Pick("playAgenda", [new("play", use)], prompt, optional: true) is null)
+        if (Definition.Mode != "activated"
+            && Pick("playAgenda", [new("play", use)], prompt, optional: true) is null)
             return false;
 
         RevealAgenda(owned, influence);

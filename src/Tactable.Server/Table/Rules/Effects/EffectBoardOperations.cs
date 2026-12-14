@@ -389,6 +389,8 @@ internal sealed partial class EffectExecution
                 Terrain = ArgText("terrain") ?? definition.Terrain
             };
             Board.Tokens.Add(AttackableOptions.Initialize(token, attackable));
+            if (Read<bool>("linkToCard") && Source.CardId is { } cardId)
+                Board.Effects.CardTokens[cardId] = token.Id;
         }
         state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
         state.Changed = true;
