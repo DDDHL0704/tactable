@@ -157,9 +157,10 @@ internal static class StoryValidation
             foreach (var stage in stages.Values)
                 ValidateStage(stage);
 
-            if (script.MapStages is { Length: > 0 })
-                Require(scenario.Tokens.All(token => IsPlayableCell(map, token.X, token.Y))
-                    && scenario.Zones.All(zone => zone.Cells.All(cell => IsPlayableCell(map, cell[0], cell[1]))),
+            var initialMap = StoryMapReveal.Apply(initial, new HashSet<string>());
+            if (script.MapStages is { Length: > 0 } || initial.Regions?.Any(region => region.Hidden) == true)
+                Require(scenario.Tokens.All(token => IsPlayableCell(initialMap, token.X, token.Y))
+                    && scenario.Zones.All(zone => zone.Cells.All(cell => IsPlayableCell(initialMap, cell[0], cell[1]))),
                     $"场景 {scenario.Id} 的开局地图标记物或部署区坐标无效");
 
             if (script.Setup is { } setup)
@@ -169,7 +170,8 @@ internal static class StoryValidation
                     && setup.Groups.All(group => IsGroupOwner(group.Seat) && group.UnitDefId is not null
                         && units.TryGetValue(group.UnitDefId, out var unit) && (string.IsNullOrEmpty(unit.Side) || unit.Side == group.Seat)
                         && (group.Reserve ? stages.Values.Any(stage => ValidPlacement(stage, group.RegionId, group.Cells))
-                            : ValidPlacement(initial, group.RegionId, group.Cells))),
+                            : ValidPlacement(initial with { Map = initialMap }, group.RegionId, group.Cells)
+                                && (group.RegionId is null || initial.Regions?.Any(region => region.Id == group.RegionId && region.Hidden) != true))),
                     $"场景 {scenario.Id} 的开局设置或部署组无效");
                 Require(setup.RoundCardCount is not { } roundCards || ValidCardCount(roundCards),
                     $"场景 {scenario.Id} 的开局轮次牌数无效");
@@ -385,6 +387,12 @@ internal static class StoryValidation
                     && unitIds.All(id => id is not null && units.ContainsKey(id))
                     && unitIds.Distinct().Count() == unitIds.Length)),
                 $"场景 {scenario.Id} 的地图阶段 {stage.Id} 区域坐标或座位无效");
+            var hidden = (stage.Regions ?? []).Where(region => region.Hidden).ToArray();
+            Require((stage.Regions ?? []).All(region => region.MapImageIndices is null || region.Hidden)
+                && hidden.All(region => region.Cells.Length > 0 && region.TokenDefId is null)
+                && StoryMapReveal.HiddenCells(hidden).Count == hidden.Sum(region => region.Cells.Length)
+                && hidden.SelectMany(region => region.MapImageIndices ?? []).All(index => index >= 0 && index < stage.Map.Images.Length),
+                $"场景 {scenario.Id} 的地图阶段 {stage.Id} 隐藏区域格子重叠或贴图引用无效");
         }
 
         private void ValidateActions(StoryAction[]? actions, IEnumerable<StoryMapStage> allowedStages, string label)
@@ -524,6 +532,8 @@ internal static class StoryValidation
             "result" => Has(results, condition.ResultId),
             "storybook" => Has(books, condition.StorybookId),
             "mapStage" => condition.StageId is not null && stages.ContainsKey(condition.StageId),
+            "region" => condition.State == "revealed" && condition.RegionId is { } regionId
+                && stages.Values.Any(stage => stage.Regions?.Any(region => region.Id == regionId && region.Hidden) == true),
             "manual" => true,
             _ => false
         };
@@ -574,6 +584,8 @@ internal static class StoryValidation
                 && (action.RegionId is null || allowedStages.Any(stage => stage.Regions?.Any(region =>
                     region.Id == action.RegionId && region.Deployment?.Seat == "p1") == true)),
             "status.setRules" => action.IncreaseThreat is not null || action.OptionalDeployment is not null,
+            "region.reveal" => action.RegionId is { } regionId
+                && allowedStages.Any(stage => stage.Regions?.Any(region => region.Id == regionId && region.Hidden) == true),
             "figure.test" => ValidFigureTestSelector(action)
                 && action.Test is { RequiredSuccesses: > 0 } test && !string.IsNullOrWhiteSpace(test.Attribute)
                 && (test.OnSuccessEventId is not null || test.OnFailureEventId is not null)

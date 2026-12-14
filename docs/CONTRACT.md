@@ -1058,7 +1058,10 @@ type StoryRoute = {
 
 ### 地图引用和布置
 
-- `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
+- `script.regions[]` 使用 `{id, name, nameZh?, cells: [[x,y],...], deployment?: {seat, active}, hidden?, mapImageIndices?}`。格子沿用场景 `zones[].cells`。有 `deployment` 的区域可用作部署点，单格点也写成列表。每个区域必须引用本场景地图的有效格。需要精确顺序时，按 `cells` 顺序放置整组，内容作者可给出备用格。
+- `hidden: true` 将区域格子、四周地图边、相关门和 `mapImageIndices` 指定的地图贴图从当前桌面及公开地图包隐藏。隐藏格不可通行、布置或作为部署点。揭示区域时恢复其地图数据，之后仍可正常开关门或拆边。多格门必须完全属于一个隐藏区域。隐藏区域的格子不可重叠，不能用作普通开局部署区或初始标记位置。
+- `mapImageIndices` 是该地图 `images` 数组的非空索引列表，只能用于隐藏区域，揭示时一并显示对应贴图。没有分块贴图时省略。
+
 - `script.doors[]` 使用 `{id, edgeIds: string[], name?, nameZh?, openSeats?}`。门日志优先用 `nameZh`，其次用 `name`，未填写时按从 1 数的行列显示。门名随地图公开。一扇跨两格的门可引用多条第 2 节的门边。门组全部边打开才为打开，一次操作可开关整组。门组的 `openSeats` 覆盖门边的设置。门组省略时，各边须使用相同设置。换图后按目标阶段的配置判定开门阵营。场景或剧本初始标记可带本场唯一的 `ref`。组定义用本场唯一的 `ref`，组内棋子从 1 开始。剧本存的是这些引用，服务器另存与房间实例 id 的对应关系。
 - `script.interactions[]` 使用 `{id, target: {kind, ref?, defId?, figure?}, actor?, noNearby?, check?, when?}`。门目标用 `ref` 引用门组或独立门边。棋子目标可用 `ref` 引用部署组，也可用 `figure` 按棋子筛选条件匹配所有在场棋子。筛选条件支持 `seat`、`groupRef`、`reservationIds`、`unitDefId`、`hero`、`wounded`、`carries`、`carriesNoneOf`、`tags` 和 `tagsAny`。`tags` 要求全部单位标签匹配，`tagsAny` 至少匹配一个。标记物目标填 `ref` 或 `defId`，两者只能填一个。按定义指定时，所有匹配的明面标记物都可使用这条规则，包括动态放置的实例。累计成功数和通过记录按实例保存。暗面标记物用 `ref` 配置规则，避免互动选项暴露身份。棋子目标须可见、在场且与发起棋子不同。每条规则允许一种互动方式。
 - `movementPointCost` 可设为非负整数。省略时花一次互动行动，填 0 时免费。配置该字段的场景在选中互动方式时扣费，只列出当前激活棋子付得起的选项。移动点互动不耗行动，也不触发行动后时点。行动用完后，只要当前棋子还有付得起的互动，`action.available` 仍启用互动并列出对应目标。行动和移动点用尽时，若仍有免费互动，可先互动再结束激活。
@@ -1213,6 +1216,7 @@ type StoryResultDef = {
 | `hero.place` | `unitDefId?, heroId?, offMapOnly?, damage?, placement`。用 `p2` 选位。可按存档英雄 ID 限定对象，或用 `offMapOnly: true` 只选坐标已收起的英雄。使用原棋子及其状态，落位后可用 `damage` 增加伤害。 |
 | `figure.place` | `selector?, placement`。为在场棋子选格传送。省略 `selector` 时只移动本批次实际发起互动的棋子。提供时依次移动符合筛选的在场棋子。`allowOccupied` 须为 false。保留棋子的激活、剩余行动、移动点、伤害和状态。待选可重连续跑，并随原互动整批撤销。 |
 | `region.setActive` | `regionId, active`，更新部署点是否启用。 |
+| `region.reveal` | `regionId`，揭示当前地图阶段中带 `hidden: true` 的区域，恢复其格子、贴图和地图边。操作进入同一批日志和撤销；重复揭示不再产生变化。 |
 | `token.place`、`token.remove`、`token.flip` | 放置用 `ref, defId, x, y, faceUp?, audience?`，可用 `placement` 代替坐标。动态放置可以省略 `ref`，每次生成新的标记物实例，供重复事件使用。移除用 `ref?, reason?`。省略 `ref` 时移除本批次实际成功互动的标记物，缺少互动目标时动作失败。可省略 `ref` 并加 `byActor: true`，移除检定目标（或无检定时的成功互动目标），并记录实际发起者的座位。翻面用 `ref`。 |
 | `token.assign` | `refs, defIds, shuffle?`。两份数组须等长，`refs` 为不同的未公开暗面标记。标记和候选定义须是同类普通标记。默认按数组顺序分配正面身份，`shuffle: true` 时服务器先随机打乱定义顺序。格子、实例编号和可见范围随原标记保留。 |
 | `token.reveal` | `ref?`。翻开指定标记，省略时用当前互动目标。已翻开的标记保持正面。结果沿用标记的可见范围。 |
@@ -1296,7 +1300,8 @@ type StoryResultDef = {
 
 `TableView.story` 发 `storybookId, missionId, missionNo, briefing, objectives, events, result`。已揭示事件含 `id, seq, title, text?, actions`，其中 `actions` 是当前座位可见的动作摘要。房间日志记录事件名称和触发时点或条件类别。计数器变化带计划增减和实际前后值，私有计数器的明细仅向所属座位显示。目标按 `audience` 过滤，缺省发给所属 `seat`。事件缺省向双方揭示。`result` 在结束时才出现，带 `id, winner, story, epilogue?, after?, rewardPreview?`。`after` 是整备提示。第一个任务的 `story.opening` 显示开场。放弃后重开时仍显示开场。
 
-- `TableView.story.deployRegions?: StoryRegion[]` 向双方公开当前地图阶段已启用的部署区，保留区域的名称、格子和部署定义。窗口指定部署区时，p1 视图里的本方部署区只列该区。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
+- `TableView.story.revealedRegions?: string[]` 向双方公开当前地图阶段已揭示的隐藏区域编号。含隐藏区域的剧本中才发送。桌面地图本身只包含已揭示的格子、贴图和门边。
+- `TableView.story.deployRegions?: StoryRegion[]` 向双方公开当前地图阶段已揭示且启用的部署区，保留区域的名称、格子和部署定义。窗口指定部署区时，p1 视图里的本方部署区只列该区。换图后按新阶段重新计算。非部署区和 `activeRegions` 仍只随指挥官方的视图发送。
 - 只有绑定在本存档 `p1` 的连接收到当前任务的完整 `script` 和 `pending: [{id, title, hint}]`。英雄方收到公开或已向自己揭示的事件、剧本文字、目标、结果和候选任务。未部署的预备组、暗面朝上标记物的正面也只发给指挥官方。未入座连接只获公开信息。桌面、日志、错误和推送都按同一可见范围处理。
 - 普通内容包 GET 发送书的目录字段和主题图片，省略书的 `flow` 和场景的 `script`。地图、场景备注和公开初始布置沿用现有字段。暗面初始标记省略 `defId` 和 `attackable`，格子和朝向仍公开。完整剧本随内容包 ZIP 导入和导出。首版编辑器不编辑剧本。
 

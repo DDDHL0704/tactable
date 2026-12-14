@@ -6,13 +6,19 @@ namespace Tactable.Server.Stories;
 
 internal static class StoryDeploymentCells
 {
-    public static StoryMapStage? CurrentStage(RoomState room, BoardState board) => board.Story is { } story
-        ? room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script?.FindMapStage(story.MapStageId, board.Map)
-        : null;
-
-    public static HashSet<Cell>? AllowedCells(StoryMapStage? stage, string unitDefId)
+    public static StoryMapStage? CurrentStage(RoomState room, BoardState board)
     {
-        var areas = stage?.Regions?.Where(region => region.DeploymentUnitDefIds?.Contains(unitDefId) == true).ToArray();
+        if (board.Story is not { } story)
+            return null;
+        var scenario = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId);
+        var map = room.Package.Maps.Single(map => map.Id == scenario.MapId);
+        return scenario.Script?.FindMapStage(story.MapStageId, map);
+    }
+
+    public static HashSet<Cell>? AllowedCells(StoryMapStage? stage, string unitDefId, StoryState? story = null)
+    {
+        var areas = stage?.Regions?.Where(region => StoryMapReveal.IsVisible(region, story)
+            && region.DeploymentUnitDefIds?.Contains(unitDefId) == true).ToArray();
         return areas is { Length: > 0 }
             ? areas.SelectMany(region => region.Cells).Select(cell => new Cell(cell[0], cell[1])).ToHashSet()
             : null;
@@ -20,7 +26,7 @@ internal static class StoryDeploymentCells
 
     public static StoryRegion[] ResolveRegions(StoryMapStage? stage, BoardState board)
     {
-        return (stage?.Regions ?? []).Select(region => region.TokenDefId is { } defId && board.Story is { } story
+        return (stage?.Regions ?? []).Where(region => StoryMapReveal.IsVisible(region, board.Story)).Select(region => region.TokenDefId is { } defId && board.Story is { } story
             ? region with
             {
                 Cells = region.Cells.Concat(board.Tokens.Where(token => token.DefId == defId && token.FaceUp

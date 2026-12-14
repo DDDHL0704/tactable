@@ -367,7 +367,7 @@ internal sealed partial class RoomService
             if (!Guid.TryParse(input.Text("planId"), out var planId) || Plans.Get(client.PlayerId, planId) is not { } plan)
                 throw new OperationError("找不到方案");
             var text = actions.ApplyPlan(plan);
-            engine?.AfterOperation(room.Board, seat);
+            engine?.AfterOperation(room.Board, seat, movement: rules.RegionMovement);
             return (text, null);
         }
 
@@ -390,7 +390,8 @@ internal sealed partial class RoomService
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;
-        engine?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat, tokenTarget, reason, destroyedDoor);
+        engine?.AfterOperation(rules.BeforeUnrecordedChanges(room.Board), seat, tokenTarget, reason, destroyedDoor,
+            rules.RegionMovement);
         return (description, actions.CardAudience ?? audience);
     }
 
