@@ -4876,21 +4876,29 @@ button:disabled .deploy-cost {
   border-radius: var(--radius-l);
   background: var(--panel-2);
 }
+/* 列窄时上限换到名字下一行，名字和每项上限都不拆字。 */
 .ld-hero header {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 10px;
+  gap: 2px 10px;
 }
 .ld-hero h4 {
   margin: 0;
   font-size: 13px;
+  white-space: nowrap;
 }
 .ld-limits {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 8px;
   margin-left: auto;
   font: 600 12px/18px var(--font-num);
   color: var(--text-2);
+}
+.ld-limits > span {
+  white-space: nowrap;
 }
 .ld-limits .over {
   color: var(--danger);
@@ -4902,8 +4910,10 @@ button:disabled .deploy-cost {
   padding: 0;
   list-style: none;
 }
+/* 放不下时后面的标签和按钮换行，物品名不被挤成一字一行。 */
 .ld-hero li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-height: 26px;
@@ -4917,6 +4927,7 @@ button:disabled .deploy-cost {
   align-items: center;
   gap: 6px;
   cursor: pointer;
+  white-space: nowrap;
 }
 .ld-hero li small {
   color: var(--text-2);
@@ -4924,6 +4935,9 @@ button:disabled .deploy-cost {
 }
 .ld-hero li .ld-from {
   color: var(--accent);
+}
+.ld-hero li .ld-must {
+  color: var(--text);
 }
 .ld-hero li button,
 .ld-hero li select {

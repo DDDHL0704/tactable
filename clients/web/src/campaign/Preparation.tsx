@@ -587,6 +587,8 @@ export function editLoadout(loadout: MissionLoadoutView, owned: OwnedCard[], car
 /**
  * 关前整理物品（#245）：英雄方开任务前，把物品在英雄之间转交，选这一关带哪些。
  * 一名英雄一列，列头写各类“已带/上限”，超了标红；每件物品左边勾带不带，右边交给别人（奖励牌不能转交）。
+ * 同一限制组（#553）每人最多带 1 件：组没有名字，一名英雄手里有两件以上同组物品时才在列头用物品名列出这一组。
+ * 本关必带的物品（#545）勾着不能取消，也不能转交；服务器照样校验。
  * 改装（#274）在自己那一行选装在哪件武器上：只列同一名英雄手里、类型对得上、还有空槽的武器；特性重复由服务器拦。
  * 武器转交或留下，装在上面的改装跟着拆开或留下。
  */
@@ -632,12 +634,23 @@ export function LoadoutPanel(props: {
                       </span>
                     );
                   })}
+                  {[...new Set(mine.flatMap((i) => (i.itemLimitGroup ? [i.itemLimitGroup] : [])))].map((g) => {
+                    const group = mine.filter((i) => i.itemLimitGroup === g);
+                    if (group.length < 2) return null;
+                    const n = group.filter((i) => carried(i.ownedCardId)).length;
+                    return (
+                      <span key={g} className={n > 1 ? "over" : undefined} title="同组每人最多带 1 件">
+                        {group.map((i) => cardName(cards, i.card.cardDefId)).join("／")} {n}/1
+                      </span>
+                    );
+                  })}
                 </span>
               </header>
               <ul>
                 {mine.map((i) => {
                   const others = heroes.filter((x) => x.id !== h.id);
-                  const lock = i.transferable ? undefined : "奖励牌不能转交";
+                  const must = Boolean(i.requiredForMission);
+                  const lock = must ? "本关必须由这名英雄带上" : i.transferable ? undefined : "奖励牌不能转交";
                   const card = cards.get(i.card.cardDefId);
                   const slots = card?.weapon?.modificationSlots ?? 0;
                   const mod = card?.modification;
@@ -646,11 +659,12 @@ export function LoadoutPanel(props: {
                   const follow = !withWeapon(i);
                   return (
                     <li key={i.ownedCardId} className={carried(i.ownedCardId) ? undefined : "left"}>
-                      <label title={follow ? "装着它的武器留下了，改装也留在存档里" : carried(i.ownedCardId) ? "这一关带上" : "留在存档里，这一关不上桌"}>
-                        <input type="checkbox" checked={carried(i.ownedCardId)} disabled={follow} onChange={() => toggle(i.ownedCardId)} />
+                      <label title={must ? "本关必带" : follow ? "装着它的武器留下了，改装也留在存档里" : carried(i.ownedCardId) ? "这一关带上" : "留在存档里，这一关不上桌"}>
+                        <input type="checkbox" checked={carried(i.ownedCardId)} disabled={follow || must} onChange={() => toggle(i.ownedCardId)} />
                         <span title={cardTip(cards, i.card.cardDefId)}>{cardName(cards, i.card.cardDefId)}</span>
                       </label>
                       {i.itemCategory && <small>{CATEGORY_NAME[i.itemCategory]}</small>}
+                      {must && <small className="ld-must">必带</small>}
                       {slots > 0 && <small>改装 {mods.filter((m) => mountedOn(m) === i).length}/{slots}</small>}
                       {mod && (
                         <select
