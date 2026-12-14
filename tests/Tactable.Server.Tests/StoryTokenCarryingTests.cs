@@ -44,6 +44,62 @@ public sealed class StoryTokenCarryingTests
         Assert.Contains(controlled.Story!.Events, item => item.Id == "controlled");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BlockingTerrainEndpointAppliesToControlAdjacencyAndInteraction(bool enabled)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["maps"]![0]!["terrain"]![2] = "....~#...#..";
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]![0]!["defId"] = "beacon";
+        scenario["tokens"]![0]!["faceUp"] = true;
+        var script = scenario["script"]!;
+        if (enabled)
+            script["mobileDistanceEndpointRefs"] = new JsonArray("crate");
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"receive","target":{"kind":"token","ref":"crate"},"actor":{"seat":"p2"},
+              "when":{"type":"figure","selector":{"seat":"p2"},"state":"adjacent","refs":["crate"]}}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"controlled","name":"已控制发信台",
+              "when":{"type":"token","refs":["crate"],"state":"controlled","seat":"p2"}},
+             {"id":"received","name":"已取走发信台",
+              "when":{"type":"token","refs":["crate"],"state":"interacted","seat":"p2"},
+              "actions":[{"type":"token.remove","ref":"crate"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(roomId, "运输队", token);
+        var marker = Assert.Single(initial.Tokens, item => item.X == 5 && item.Y == 2);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+
+        var moved = await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 5, y = 3, reason = "抵达发信台" }, token);
+        Assert.Equal(enabled, moved.Story!.Events.Any(item => item.Id == "controlled"));
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队开始任务" }, token);
+        var active = await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        Assert.Equal(enabled, active.Action.Available.Where(option => option.Type == "interact")
+            .SelectMany(option => option.TargetIds ?? []).Contains(marker.Id));
+        var interact = new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = marker.Id } };
+        if (enabled)
+        {
+            var received = await hero.Apply(interact, token);
+            Assert.Contains(received.Story!.Events, item => item.Id == "received");
+            Assert.DoesNotContain(received.Tokens, item => item.Id == marker.Id);
+        }
+        else
+        {
+            Assert.False((await hero.Do(interact, token)).Ok);
+        }
+    }
+
     [Fact]
     public async Task RegionConditionMatchesMarkerAfterItMovesIntoTheRegion()
     {

@@ -387,7 +387,8 @@ internal sealed partial class BoardActions
             return [];
         var kind = crate ? InteractionTargetKind.Crate
             : objective ? InteractionTargetKind.Objective : InteractionTargetKind.Terminal;
-        var tokenTarget = new InteractionTarget(target.Id, kind, [new(token.X, token.Y)]);
+        var tokenTarget = new InteractionTarget(target.Id, kind, [new(token.X, token.Y)],
+            TokenEndpoint: TableGeometry.TokenEndpoint(room, board, token));
         if (missionInteraction)
         {
             if (crate && SupplyUnavailable(actor) is not null || kind == InteractionTargetKind.Objective && IsCarriedToken(token.Id))
@@ -789,7 +790,7 @@ internal sealed partial class BoardActions
         var geometry = TableGeometry.For(board, room.Package);
         var rule = new InteractionRule(PickUp, InteractionTargetKind.Objective, PickUp);
         var legal = LegalOptions(geometry, figure, target, new(token.Id, InteractionTargetKind.Objective,
-            [new(token.X, token.Y)]), [(rule, "")]).Length != 0;
+            [new(token.X, token.Y)], TokenEndpoint: TableGeometry.TokenEndpoint(room, board, token)), [(rule, "")]).Length != 0;
         if (!legal)
             throw new OperationError("棋子不在任务标记的互动范围内");
         var tokenRef = board.Story?.Tokens.GetValueOrDefault(token.Id)?.Ref;
