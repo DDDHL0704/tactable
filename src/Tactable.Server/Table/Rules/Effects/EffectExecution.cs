@@ -610,6 +610,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return local;
         if (key == "source.card" && Source.CardId is { } cardId)
             return JsonSerializer.SerializeToElement(cardId);
+        if (key == "source.cardZone" && CardZoneReference(key) is { } sourceZone)
+            return JsonSerializer.SerializeToElement(sourceZone);
+        if (key == "activation.heroPlayZone" && state.Trigger.Timing == RuleTiming.ActivationStart
+            && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("activation.groupId")) is { } groupId
+            && HeroPlayZone(Board, groupId) is { } heroZone)
+            return JsonSerializer.SerializeToElement(heroZone);
         if (key == "source.attachedGroup" && FindCard(null)?.Card.AttachedToGroupId is { } attachedGroup
             && StoryVisibility.CanSeeGroup(Board, attachedGroup, Seat))
             return JsonSerializer.SerializeToElement(attachedGroup);

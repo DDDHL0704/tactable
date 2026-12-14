@@ -485,6 +485,23 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void LimitActivationActions()
+    {
+        if (Board.Activation is not { FigureId: not null } active || active.FigureId != state.Window.FigureId)
+            return;
+
+        var actions = Number("actions", 0);
+        var actionState = Board.ActionState;
+        if (actions >= actionState.BaseActions)
+            return;
+
+        // 只减少本次激活的基础额度，保留额外行动及以后激活的任务规则。
+        var reduction = actionState.BaseActions - actions;
+        Board.ActionState = actionState with { BaseActions = actions };
+        Board.Activation = active with { ActionsLeft = Math.Max(actionState.RestrictedActions.Length, active.ActionsLeft - reduction) };
+        state.Changed = true;
+    }
+
     private void SetActivationActionAvailability()
     {
         if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure

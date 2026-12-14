@@ -317,6 +317,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。
 - `activation.beforeStart` 在确认一个普通或插入部署组可以开始激活后触发一次。此时提供 `activation.groupId`、`activation.seat`、`activation.hero` 及适用的 `activation.groupRef`。待选和部署窗口完成后重新检查该组与首枚棋子，再开始激活。组内换人和独立同伴激活沿用各自的时点。
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。激活时还提供 `activation.seat`、`activation.groupId` 和 `activation.hero`。`activation.seat` 是开始激活的一方，`activation.hero` 表示该组是否为战役英雄组。`activation.start` 另提供布尔值 `activation.firstFigure`，只在组内第一枚棋子开始激活时为真。`mode: "activated"` 配在 `activation.start` 时，效果所属方可选择发动或跳过，不论刚开始激活的是哪一方；可比较 `activation.seat` 和 `source.seat` 来区分自己的激活与敌方响应。`source.activationTokens`、`source.activationsUsed` 和 `source.availableActivationTokens` 分别读取来源棋子所在组的激活标记总数、已用数和剩余数。`forEachTarget` 的遍历目标是棋子时，也可用 `iteration.target.activationTokens`、`iteration.target.activationsUsed` 和 `iteration.target.availableActivationTokens` 读取该棋子所在组的对应数量。剩余数最低为零。用比较 `activation.figure` 和 `source.figure` 的条件，可以限定效果只在来源棋子自己的激活时触发。
+- 英雄开始激活时，`activation.heroPlayZone` 指该英雄的场上牌区。可比较 `source.cardZone` 与该值，只在来源牌放在当次英雄场上区时响应。
 - `activation.start` 和 `activation.end` 的 `activation.strain` 和 `activation.conditionCount` 读取当前激活棋子的疲劳值和状态数。
 - `activation.end` 的 `activation.hasAttacked` 是布尔值。该棋子在自己的这次激活中进入过攻击掷骰步骤时为真，包含免费及插入攻击。掷骰前中止的攻击不计入。
 - `heroActivationsUsed.p1` 和 `heroActivationsUsed.p2` 汇总指定座位可见的战役英雄组已用激活标记数。每组按标记枚数计，同座位的盟友部署牌不计入。没有符合条件的组时为 0。
@@ -444,7 +445,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区待选参数同 `readyCard`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
-| `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
+| `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）或 `destinationHero`（棋子目标，只列有场上牌区的战役英雄）二选一。移到英雄场上区时仍保留原持有记录。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。补给牌保留英雄方可见性。从弃牌堆移到英雄牌区时改由该英雄持有，并解除横置。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，常用于直接发给英雄） |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组） |
 | `chooseSupplyCard` | `target`（本方在场的已登记英雄）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。英雄方按编号在补给牌堆中筛选一张牌，选定后放到该英雄的牌区，再洗剩余的牌 |
@@ -509,6 +510,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `ignoreMovementCost` | `cost`（`difficultTerrain` 或 `hostileFigure`）、`target`、`duration: {type}`。在有效期内，目标棋子忽略进入困难地形的额外移动点，或忽略进入敌方占格的额外移动点 |
 | `grantMobile` | `target`（棋子）或 `groupRef`（部署组实例引用，涵盖增援棋子），以及 `duration: {type}`。有效期支持 `attack`、`activation`、`round`、`task`，附属牌在 `group.attached` 可填 `attachment`。机动忽略困难地形和敌方占格的额外移动点，可穿过阻挡边和不可通行边，也可进入及停在 `#` 和 `x`。墙、关闭的门、地图外和其他棋子的落点限制照常生效。阻挡地形中的机动棋子可作为视线和数格端点 |
 | `setActivationLimits`、`incapacitate` | `target`、`actions?`（`setActivationLimits` 可填 1 至 3，`incapacitate` 可填 1）、`allowedKinds?`（行动类型数组）、`limits?`（行动类型到非负次数的对象）、`allowedEffects?`（可花行动的效果定义 ID 数组） |
+| `limitActivationActions` | `actions`（0 至 3 的整数）。仅在 `activation.start` 将本次激活的基础行动数降到至多该值。额外行动和之后的激活各自照常结算。 |
 | `setActivationActionAvailability` | `target`、`actions`（行动类型数组）、`available`（布尔值） |
 | `allowMultipleAttacks` | `target`（本次激活中的棋子）、`minDamage?`（当前伤害下限，整数 ≥ 1） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |

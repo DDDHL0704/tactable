@@ -695,7 +695,13 @@ internal sealed partial class EffectValidation
                     break;
                 case "card.move":
                     args.String("card");
-                    args.String("destination");
+                    if (args.Has("destinationHero"))
+                    {
+                        Require(!args.Has("destination"), $"{args.Label}的 destination 和 destinationHero 只能填一项");
+                        args.Target("destinationHero");
+                    }
+                    else
+                        args.String("destination");
                     break;
                 case "chooseMoveCard":
                     args.String("zone");
