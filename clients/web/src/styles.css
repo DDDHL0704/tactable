@@ -335,6 +335,33 @@ select {
 .lobby-foot .packages {
   width: 100%;
 }
+.pack-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* 整包导入的结果：一个文件一行，左边文件名，右边导成的包（点了进编辑器）或失败原因。 */
+.import-log {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.import-log li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.import-log li > span:first-child {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.import-log li.bad > span:last-child {
+  color: var(--danger);
+}
 .lobby h2 {
   margin: 0 0 10px;
   font-size: 13px;

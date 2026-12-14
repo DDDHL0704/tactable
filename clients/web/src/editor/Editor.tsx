@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, assetUrl } from "../api/rest";
+import { MAX_ZIP, peekPackage } from "../api/zip";
 import type { CardDef, ConditionDef, ContentPackage, DieDef, DieFace, MapDef, ScenarioDef, Seat, TileDef, TokenDef, UnitDef } from "../api/types";
 import { IconHeart, IconMelee, IconRanged, IconShield, IconSpeed } from "../ui/icons";
 import { origName, zhName } from "../table/labels";
@@ -35,13 +36,17 @@ const snapshot = (p: ContentPackage) => JSON.stringify({ ...p, version: 0 });
 
 const seatName: Record<Seat, string> = { p1: "红方", p2: "蓝方" };
 
+/** 编辑器底部的提示条；lines 是逐条列出的失败文件和原因。 */
+type Notice = { text: string; bad?: boolean; lines?: string[] };
+
 export function Editor({ packageId }: { packageId: string }) {
   const [pkg, setPkg] = useState<(ContentPackage & { tiles: TileDef[] }) | null>(null);
   const [saved, setSaved] = useState("");
   const [tab, setTab] = useState<Tab>("units");
   const [selected, setSelected] = useState<Partial<Record<Tab, string>>>({});
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const zipInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -88,7 +93,7 @@ export function Editor({ packageId }: { packageId: string }) {
     }
   };
 
-  /** 逐张上传，全部传完再一次性加进列表；失败的跳过并报个数。 */
+  /** 逐张上传，全部传完再一次性加进列表；失败的跳过，逐个列出文件名和原因（审计第 25 条）。 */
   async function runImport<K extends ListKey>(key: K, tabKey: Tab, files: File[], make: (file: File, assetId: string) => Promise<Lists[K][number]> | Lists[K][number]) {
     if (files.length === 0) {
       setNotice({ text: "没有找到图片（支持 PNG、JPEG、GIF、WebP）", bad: true });
@@ -96,20 +101,59 @@ export function Editor({ packageId }: { packageId: string }) {
     }
     setProgress({ done: 0, total: files.length });
     const made: Lists[K][number][] = [];
-    let failed = 0;
+    const failed: string[] = [];
     for (const [i, file] of files.entries()) {
       try {
         made.push(await make(file, await upload(file)));
-      } catch {
-        failed++;
+      } catch (e) {
+        failed.push(`${file.name}：${e instanceof Error ? e.message : String(e)}`);
       }
       setProgress({ done: i + 1, total: files.length });
     }
     setProgress(null);
     setList(key, (items) => [...items, ...made] as Lists[K]);
     if (made[0]) select(tabKey, made[0].id);
-    setNotice(failed ? { text: `导入 ${made.length} 张，${failed} 张失败`, bad: true } : { text: `导入 ${made.length} 张` });
+    setNotice(failed.length ? { text: `导入 ${made.length} 张，${failed.length} 张失败`, bad: true, lines: failed } : { text: `导入 ${made.length} 张` });
   }
+
+  /**
+   * 用 ZIP 更新这个内容包（审计第 25 条）：后端按 ZIP 里的包编号整体替换。
+   * 先看一眼 ZIP 里是不是这个包，别的包到大厅导入，免得在这里顺手替换掉别的包；没存的改动会被盖掉，先问一句。
+   */
+  const importZip = async (file: File) => {
+    const inside = await peekPackage(file);
+    if (!inside.zip) {
+      setNotice({ text: `${file.name}：不是 ZIP 文件`, bad: true });
+      return;
+    }
+    if (inside.id && inside.id !== pkg.id) {
+      setNotice({ text: `这个 ZIP 是另一个内容包「${inside.nameZh || inside.name || inside.id}」，到大厅的内容包里导入`, bad: true });
+      return;
+    }
+    if (dirty && !confirm("没保存的改动会被 ZIP 里的内容盖掉，继续吗？")) return;
+    if (file.size > MAX_ZIP) {
+      setNotice({ text: `${file.name}：超过 24 MiB`, bad: true });
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const { id } = await api.importPackage(file);
+      // 读不出包编号的 ZIP 照样交给后端，真导成了别的包就照实说。
+      if (id !== pkg.id) {
+        setNotice({ text: `导入成了另一个内容包（编号 ${id}），这个包没有变`, bad: true });
+        return;
+      }
+      const n = normalize(await api.package(id));
+      setPkg(n);
+      setSaved(snapshot(n));
+      setNotice({ text: "已用 ZIP 更新" });
+    } catch (e) {
+      setNotice({ text: `${file.name}：${e instanceof Error ? e.message : String(e)}`, bad: true });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const save = async () => {
     setSaving(true);
@@ -185,6 +229,20 @@ export function Editor({ packageId }: { packageId: string }) {
             </b>
           </span>
         )}
+        <button className="ghost" disabled={saving || progress !== null} title="用 ZIP 更新这个内容包" onClick={() => zipInput.current?.click()}>
+          导入 ZIP
+        </button>
+        <input
+          ref={zipInput}
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void importZip(file);
+          }}
+        />
         <button className={dirty || saving ? "primary" : undefined} disabled={!dirty || saving || progress !== null} onClick={() => void save()}>
           {saving ? "保存中…" : dirty ? "保存" : "已保存"}
         </button>
@@ -200,6 +258,13 @@ export function Editor({ packageId }: { packageId: string }) {
       {notice && (
         <div className={notice.bad ? "toast" : "toast ok"} role="status" onClick={() => setNotice(null)}>
           {notice.text}
+          {notice.lines && (
+            <ul>
+              {notice.lines.map((l, i) => (
+                <li key={i}>{l}</li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>
@@ -215,7 +280,7 @@ type Common = {
   runImport: <K extends ListKey>(key: K, tab: Tab, files: File[], make: (file: File, assetId: string) => Promise<Lists[K][number]> | Lists[K][number]) => Promise<void>;
   upload: (file: File) => Promise<string>;
   uploadModel: (file: File) => Promise<string | null>;
-  setNotice: (n: { text: string; bad?: boolean } | null) => void;
+  setNotice: (n: Notice | null) => void;
 };
 
 // ---------- 通用的列表加详情 ----------

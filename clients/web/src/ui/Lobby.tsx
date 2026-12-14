@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/rest";
+import { MAX_ZIP, peekPackage } from "../api/zip";
 import type { CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef, Seat } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { BookPicker, BookSetup } from "../campaign/StoryCampaign";
@@ -143,13 +144,84 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
                 </li>
               ))}
             </ul>
-            <button className="ghost" onClick={() => void newPackage(packages).then((id) => (location.hash = `#/content/${encodeURIComponent(id)}`), (e) => setFailure(`新建失败：${e.message}`))}>
-              + 新建内容包
-            </button>
+            <PackageImport packages={packages} onDone={packageList.retry}>
+              <button className="ghost" onClick={() => void newPackage(packages).then((id) => (location.hash = `#/content/${encodeURIComponent(id)}`), (e) => setFailure(`新建失败：${e.message}`))}>
+                + 新建内容包
+              </button>
+            </PackageImport>
           </>
         )}
       </footer>
     </div>
+  );
+}
+
+type ImportLine = { file: string; id?: string; error?: string };
+
+/**
+ * 整包导入（审计第 25 条）：一次可以选几个 ZIP，逐个上传，每个文件一行结果，失败的写后端给的原因。
+ * 后端按包编号整体替换同编号的内容包，所以先看一眼 ZIP 里是哪个包，会替换已有的就先问一句。
+ */
+function PackageImport({ packages, onDone, children }: { packages: PackageSummary[]; onDone: () => void; children: ReactNode }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [lines, setLines] = useState<ImportLine[]>([]);
+  const run = async (files: File[]) => {
+    const peeks = await Promise.all(files.map(peekPackage));
+    const replaced = packages.filter((p) => peeks.some((x) => x.id === p.id)).map((p) => `「${zhName(p)}」`);
+    if (replaced.length && !confirm(`会整体替换已有的内容包${replaced.join("")}，继续吗？`)) return;
+    setBusy(true);
+    const done: ImportLine[] = [];
+    for (const [i, file] of files.entries()) {
+      try {
+        // 这两种后端报的是框架的英文原话，这里先拦下写成中文。
+        if (!peeks[i].zip) throw new Error("不是 ZIP 文件");
+        if (file.size > MAX_ZIP) throw new Error("超过 24 MiB");
+        done.push({ file: file.name, id: (await api.importPackage(file)).id });
+      } catch (e) {
+        done.push({ file: file.name, error: e instanceof Error ? e.message : String(e) });
+      }
+      setLines([...done]);
+    }
+    console.info("[导入] 整包导入", done.map((l) => `${l.file}：${l.id ?? l.error}`).join("；"));
+    setBusy(false);
+    onDone();
+  };
+  const name = (id: string) => {
+    const p = packages.find((x) => x.id === id);
+    return p ? zhName(p) : id;
+  };
+  return (
+    <>
+      <div className="pack-btns">
+        {children}
+        <button className="ghost" disabled={busy} onClick={() => input.current?.click()}>
+          {busy ? "导入中…" : "导入 ZIP"}
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept=".zip,application/zip"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = "";
+            if (files.length) void run(files);
+          }}
+        />
+      </div>
+      {lines.length > 0 && (
+        <ul className="import-log">
+          {lines.map((l, i) => (
+            <li key={i} className={l.error ? "bad" : undefined}>
+              <span>{l.file}</span>
+              {l.id ? <a href={`#/content/${encodeURIComponent(l.id)}`}>{name(l.id)}</a> : <span>{l.error}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
