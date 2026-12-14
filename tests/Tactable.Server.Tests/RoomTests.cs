@@ -11,6 +11,39 @@ namespace Tactable.Server.Tests;
 public sealed class RoomTests
 {
     [Fact]
+    public async Task ArchiveNotifiesEveryConnectionInTheRoomAfterItsPendingViews()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        var roomId = await TableSession.Create(http, token);
+        var otherId = await TableSession.Create(http, token);
+
+        var players = Channel.CreateUnbounded<string>();
+        var spectators = Channel.CreateUnbounded<string>();
+        await using var player = TableClient.ConnectTo(app);
+        await using var spectator = TableClient.ConnectTo(app);
+        player.On<CreatedRoom>("RoomArchived", room => players.Writer.TryWrite(room.RoomId));
+        spectator.On<CreatedRoom>("RoomArchived", room => spectators.Writer.TryWrite(room.RoomId));
+        spectator.On<TableView>("View", view => spectators.Writer.TryWrite(view.Seats["p1"].Connected ? "已入席" : "空席"));
+        await player.StartAsync(token);
+        await spectator.StartAsync(token);
+        await player.InvokeAsync<TableView>("JoinRoom", roomId, Guid.NewGuid().ToString(), "玩家", token);
+        await spectator.InvokeAsync<TableView>("JoinRoom", roomId, Guid.NewGuid().ToString(), "旁观者", token);
+        Assert.True((await player.InvokeAsync<TableResult>("TakeSeat", "p1", token)).Ok);
+
+        using var unrelated = await http.PostAsync($"/api/rooms/{otherId}/archive", null, token);
+        unrelated.EnsureSuccessStatusCode();
+        using var archive = await http.PostAsync($"/api/rooms/{roomId}/archive", null, token);
+        archive.EnsureSuccessStatusCode();
+        Assert.Equal(roomId, await players.Reader.ReadAsync(token));
+        Assert.Equal("已入席", await spectators.Reader.ReadAsync(token));
+        Assert.Equal(roomId, await spectators.Reader.ReadAsync(token));
+        Assert.False((await player.InvokeAsync<TableResult>("TakeSeat", "p2", token)).Ok);
+    }
+
+    [Fact]
     public async Task SeatsBroadcastAndSurviveRestart()
     {
         await using var app = new TactableApp();
