@@ -468,6 +468,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `extraActivation` | `action`（`grant` 或 `transfer`）、`target`。转交还需 `from`（`TargetSpec`） |
 | `setRoundInitiative` | `seat`（`p1` 或 `p2`） |
 | `prioritizeNextActivation` | `groupRef`（剧本部署组引用，也可用效果窗口或选项提供的部署组引用） |
+| `chooseNextActivationGroup` | `prompt`、`chooseSeat?`（`p1`、`p2` 或 `opponent`，默认效果所属座位）。用于 `activation.start` 或 `activation.groupEnd` |
 | `setRegularActivation` | `groupRef`（同上）、`enabled`（布尔值） |
 | `setGroupController` | `groupRef`（剧本组引用）、`seat`（`p1` 或 `p2`）。改变公开非英雄组及其棋子的控制方 |
 | `replaceActivation` | `from`（原组的剧本引用或英雄编号）、`groupRef?`（同方公开非英雄组的剧本引用）。省略 `groupRef` 时解除替换 |
@@ -502,6 +503,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `action.inserted` 待选可提供 `cell:x:y`（合法终点）、`attack`（进入普通攻击流水线）或 `pass`（跳过）。只有选择方能看到选项，使用 `choice.resolve` 提交。完成后执行行动后钩子，再处理下一项插入行动或恢复原流程。插入行动不占用行动数、已有移动点或激活标记。`countsAsAction: true` 只适用于攻击，选择攻击时按普通攻击行动校验并消耗当前激活的一个攻击行动。待选和结果随触发批次一并保存和撤销。
 - 任务用 `setRoundInitiative` 指定每轮先手。开局在 `mission.start` 设置即可。双方仍按常规规则交棒。有进行中的激活时，按原顺序把该轮打完。
 - `prioritizeNextActivation` 把指定组排到下一轮的第一次激活。该组可激活时，投影和提交只接受该组。该组无法激活时沿用常规候选。下一轮开始第一次激活时消耗这次优先权。需要可选先手时，用内容待选决定是否登记优先权。
+- `chooseNextActivationGroup` 让指定座位从该方公开、在场且还有常规激活标记的组中选一组。正在激活的组不列入候选。只有一项时直接选定，零项时跳过。该座位下次开始常规激活时，所选组可激活就只能选择该组，否则沿用常规候选。剧本指定的轮首激活优先。每座位保存最近一次的有效选择，随该座位下次成功开始常规激活消耗，待选和结果随批次保存及撤销。
 - `exhaustGroup` 用完所选部署组的激活标记。该组本轮用自己的标记发起激活时会被拦截。任务指定的替代激活仍使用原组的标记。随轮次复位，和触发效果一起撤销。候选失效时跳过横置。
 - `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。
 - `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`forTask` 只用于直接牌引用。

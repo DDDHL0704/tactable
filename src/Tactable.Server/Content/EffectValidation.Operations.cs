@@ -28,10 +28,11 @@ internal sealed partial class EffectValidation
                 Require(operation.Type switch
                 {
                     "choose" => args["source"].ValueKind == JsonValueKind.Array,
+                    "chooseNextActivationGroup" => String(args["chooseSeat"]) is "p1" or "p2" or "opponent",
                     "rerollDie" => args.Has("choose") && OnlyAt(scope.Timing, RuleTiming.AttackRoll)
                         && String(args["pool"]) is "attack" or "defense" or "attackOrDefense",
                     _ => false
-                }, $"{args.Label}的 chooseSeat 需要显式选项或攻击掷骰时点的重掷待选");
+                }, $"{args.Label}的 chooseSeat 需要显式选项、选择下一激活组或攻击掷骰时点的重掷待选");
                 args.Check("chooseSeat", value => String(value)
                     is "p1" or "p2" or "opponent" or "attack.attacker.owner" or "attack.target.owner");
             }

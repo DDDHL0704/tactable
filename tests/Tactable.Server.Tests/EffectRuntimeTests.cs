@@ -2976,6 +2976,61 @@ public sealed class EffectRuntimeTests
         }, token);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpponentChoosesTheirNextRegularActivationAndCanProceedIfGroupIsUnavailable(bool exhaustChosen)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("choose-patrol", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"chooseNextActivationGroup","chooseSeat":"opponent","prompt":"选择下一组"}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var source = await Place(red, "p1", 1, 1, token);
+        var first = await Place(blue, "p2", 3, 1, token);
+        var chosen = await Place(blue, "p2", 3, 2, token);
+        var spent = await Place(blue, "p2", 3, 3, token);
+        await blue.Apply(new { type = "group.setActivated", groupId = spent.Id, activated = true }, token);
+        await blue.Apply(new { type = "group.create", unitDefId = Enemy, owner = "p2" }, token);
+
+        var started = await red.Apply(new { type = "activation.start", groupId = source.Id }, token);
+        var offered = await blue.View(view => view.Seq == started.Seq, token);
+        Assert.Null(started.Action.Choice!.Options);
+        Assert.Equal(new[] { first.Id, chosen.Id }.Order(),
+            offered.Action.Choice!.Options!.Select(option => option.Id).Order());
+        var choose = Choose(offered, chosen.Id);
+        Assert.Equal("choiceSeat", (await red.Do(choose, token)).Code);
+        await blue.Apply(choose, token);
+
+        if (exhaustChosen)
+            await blue.Apply(new { type = "group.setActivated", groupId = chosen.Id, activated = true }, token);
+
+        var handedOff = await red.Apply(new { type = "activation.end" }, token);
+        var turn = await blue.View(view => view.Seq == handedOff.Seq, token);
+        var expected = exhaustChosen ? first.Id : chosen.Id;
+        Assert.Equal(new[] { expected },
+            Assert.Single(turn.Action.Available, option => option.Type == "activation.start").TargetIds);
+        if (!exhaustChosen)
+        {
+            var refused = await blue.Do(new { type = "activation.start", groupId = first.Id }, token);
+            Assert.False(refused.Ok);
+        }
+
+        var activation = await blue.Apply(new { type = "activation.start", groupId = expected }, token);
+        Assert.Equal(expected, activation.Activation!.GroupId);
+
+        var undone = await blue.Apply(new { type = "undo" }, token);
+        var next = Assert.Single(undone.Action.Available, option => option.Type == "activation.start");
+        Assert.Equal(new[] { expected }, next.TargetIds);
+    }
+
     [Fact]
     public async Task DeploymentGroupChoiceCanSelectAnActivatedRegularGroupAtRoundEnd()
     {

@@ -62,6 +62,7 @@ internal sealed partial class EffectExecution
         ["insertAction"] = effect => effect.InsertAction(),
         ["setRoundInitiative"] = effect => effect.SetRoundInitiative(),
         ["prioritizeNextActivation"] = effect => effect.PrioritizeNextActivation(),
+        ["chooseNextActivationGroup"] = effect => effect.ChooseNextActivationGroup(),
         ["setRegularActivation"] = effect => effect.SetRegularActivation(),
         ["extraActivation"] = effect => effect.ExtraActivation(),
         ["insertGroupActivation"] = effect => effect.InsertGroupActivation(),

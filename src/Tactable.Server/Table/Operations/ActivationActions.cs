@@ -72,6 +72,9 @@ internal sealed partial class BoardActions
                 throw new OperationError("这个部署组从另一组的激活中行动");
             if (PriorityGroup(board, available) is not null)
                 throw new OperationError("请先激活任务指定的部署组");
+            if (board.Effects.NextActivationGroups.TryGetValue(seat, out var nextGroupId)
+                && available.Any(candidate => candidate.Id == nextGroupId))
+                throw new OperationError("请先激活效果指定的部署组");
             throw new OperationError("请先让其他在场英雄完成第一次激活");
         }
         var figureId = input.OptionalText("figureId");
@@ -80,6 +83,8 @@ internal sealed partial class BoardActions
         // 先手例外只用于这一轮的第一次常规激活。
         if (board.Story is { PriorityActivation: { } priority } story && priority.Round <= board.Round)
             story.PriorityActivation = null;
+        // 同一座位成功开始常规激活时消耗约定，所选组已失效也一样。
+        board.Effects.NextActivationGroups.Remove(seat);
         board.NextActivationSeat = seat;
         if (figure is null)
         {
@@ -143,19 +148,32 @@ internal sealed partial class BoardActions
     private static bool CanAct(FigureView figure) =>
         figure.X is not null && figure.Y is not null && !figure.Defeated && !figure.IsWithdrawn;
 
-    internal static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
+    internal static GroupView[] ReadyRegularActivationGroups(BoardState board)
     {
         var deployedGroups = board.Figures.Where(CanAct).Select(figure => figure.GroupId).ToHashSet();
-        var ready = board.Groups.Where(group => group.Owner is "p1" or "p2"
+        return board.Groups.Where(group => group.Owner is "p1" or "p2"
             && !group.Activated && group.SharedActivationWith is null && !UsesAnotherGroupsActivation(board, group.Id)
             && deployedGroups.Contains(ActingGroupId(board, group.Id))
             && board.Story?.InsertOnlyGroups.Contains(group.Id) != true
             && StoryVisibility.CanSeeGroup(board, group.Id, null)).ToArray();
+    }
+
+    internal static IEnumerable<GroupView> AvailableActivationGroups(BoardState board)
+    {
+        var ready = ReadyRegularActivationGroups(board);
         if (PriorityGroup(board, ready) is { } priority)
             return [priority];
-        if (board.Story is { } story && ready.Any(group => group.ActivationsUsed == 0 && story.HeroGroups.Contains(group.Id)))
-            return ready.Where(group => group.ActivationsUsed == 0 || !story.HeroGroups.Contains(group.Id));
-        return ready;
+
+        var heroGroups = board.Story?.HeroGroups;
+        var firstHeroActivation = heroGroups is not null
+            && ready.Any(group => group.ActivationsUsed == 0 && heroGroups.Contains(group.Id));
+        var eligible = firstHeroActivation
+            ? ready.Where(group => group.ActivationsUsed == 0 || !heroGroups!.Contains(group.Id)).ToArray()
+            : ready;
+        // 只筛所选组的控制方，双方交棒仍按原规则计算。
+        var selected = eligible.Where(group => board.Effects.NextActivationGroups.GetValueOrDefault(group.Owner) == group.Id)
+            .ToDictionary(group => group.Owner);
+        return eligible.Where(group => !selected.TryGetValue(group.Owner, out var forced) || group == forced);
     }
 
     private static GroupView? PriorityGroup(BoardState board, IEnumerable<GroupView> ready) =>
