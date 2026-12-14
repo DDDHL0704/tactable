@@ -174,6 +174,8 @@ type Row = { key: string; title: string; resource: Resource; heroId: string | nu
  * 钱包余额写在每行左边，指着一张牌时显示买下后还剩多少；买不了的牌按钮变灰并写原因。
  * 能不能买以服务器为准（availableCardIds、议程待选），这里只把原因说清；服务器拒绝时照常显示原话。
  * 整备牌的待选（#333）摆在标题下面；必须先处理时（choiceRequired）下面的牌只看不买，撤销和完成也收起来。
+ * 英雄方整备完、指挥官方开始前，持续议程可能要英雄方回应付不付款（#741）：这时英雄方状态仍是 finished，
+ * 指挥官方是 waiting，标题和整备顺序都按“轮到英雄方回应”写，不能看着像已经整备完。
  */
 export function PrepRound(props: {
   book: Storybook;
@@ -209,6 +211,9 @@ export function PrepRound(props: {
   const status = prep.status!;
   const mine = status[you];
   const live = mine === "inProgress";
+  // 英雄方完成了、指挥官方还排在后面：服务器把当前席位交给了英雄方回应待选（#741），只有这一种情况会这样。
+  const responding = status.p2 === "finished" && status.p1 === "waiting";
+  const turnOf = (s: Seat) => (responding && s === "p2" ? "inProgress" : status[s]);
   // 轮到自己、又没有必须先处理的整备牌待选，才能买卖。
   const acting = live && !prep.choiceRequired;
   const avail = new Set(prep.availableCardIds ?? []);
@@ -352,15 +357,23 @@ export function PrepRound(props: {
 
   // 整备顺序：英雄方、指挥官方，一步一格。
   const turns: Seat[] = ["p2", "p1"];
-  const title = live ? "轮到你整备" : mine === "finished" ? `你已完成整备，等${sideName(book, foe)}` : `等${sideName(book, foe)}整备`;
+  const title = live
+    ? "轮到你整备"
+    : responding
+      ? you === "p2"
+        ? "轮到你回应"
+        : `等${sideName(book, foe)}回应`
+      : mine === "finished"
+        ? `你已完成整备，等${sideName(book, foe)}`
+        : `等${sideName(book, foe)}整备`;
 
   return (
-    <section className={`prep-panel prep-round ${you}${live ? " live" : ""}`}>
+    <section className={`prep-panel prep-round ${you}${live || (responding && you === "p2") ? " live" : ""}`}>
       <header>
         <h3>{title}</h3>
         <ol className="prep-turns">
           {turns.map((s) => (
-            <li key={s} className={`${s} ${status[s]}`} title={status[s] === "finished" ? "已完成" : status[s] === "inProgress" ? "整备中" : "排在后面"}>
+            <li key={s} className={`${s} ${turnOf(s)}`} title={turnOf(s) === "finished" ? "已完成" : turnOf(s) === "inProgress" ? (status[s] === "finished" ? "回应中" : "整备中") : "排在后面"}>
               {sideName(book, s)}
             </li>
           ))}
