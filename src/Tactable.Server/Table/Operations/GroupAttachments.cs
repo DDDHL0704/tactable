@@ -55,8 +55,8 @@ internal static class GroupAttachments
 
     internal static OwnedCard? SecretAgenda(RuleBatchContext rules, CardView card, string seat) =>
         card.SecretOwner == seat && card.OwnedCardId is { } id && rules.Story is { } story
-            ? story.ActiveCampaign().OwnedCards.FirstOrDefault(item => item.Id == id && item.Visibility == "owner")
-            : null;
+            && CampaignCards.FindAgenda(rules, story.ActiveCampaign(), id) is { Visibility: "owner" } agenda
+            ? agenda : null;
 
     internal static void Attach(RuleBatchContext rules, GroupView group, (ZoneState Zone, int Index, CardView Card) entry,
         OwnedCard? agenda, EffectWindow window, int influenceCost = 0)

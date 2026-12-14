@@ -12,6 +12,101 @@ namespace Tactable.Server.Tests;
 
 public sealed class CampaignAgendaTests
 {
+    [Theory]
+    [InlineData("secret-agenda", "p1-hand", false)]
+    [InlineData("ongoing-agenda", "p1-play", true)]
+    [InlineData("side-agenda", null, true)]
+    [InlineData("forced-agenda", null, true)]
+    public async Task DrawingCampaignAgendaUsesItsKindAndKeepsTheCurrentMissionRoute(
+        string cardDefId, string? zoneId, bool isPublic)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(agendaMissions: true, configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"ongoing-agenda","name":"例行巡逻","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}
+                """));
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"opening-agenda","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["mission.start"],
+                 "operations":[{"type":"drawCampaignAgenda"},{"type":"drawCampaignAgenda"}]}
+                """));
+        });
+        await SetAgendaPool(app, game.Token, cardDefId);
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var officerView = await officer.Connect(room, "守卫", game.Token);
+        var heroView = await hero.Join(room, "运输队", "p2", game.Token);
+        var saved = await game.Read(game.OfficerHttp);
+        var ownedId = OwnedId(saved, cardDefId);
+        Assert.Equal(isPublic, (await game.Read(game.HeroHttp))["ownedCards"]!.ToJsonString().Contains(ownedId));
+        Assert.Equal(isPublic, heroView.Log.Any(entry => entry.Text.Contains("获得议程")));
+        if (zoneId is not null)
+        {
+            var drawn = Assert.Single(Cards(officerView, zoneId), card => card.OwnedCardId == ownedId);
+            Assert.Equal(isPublic, drawn.FaceUp);
+        }
+        Assert.Equal(zoneId is not null && isPublic,
+            heroView.Zones.SelectMany(zone => zone.Cards).Any(card => card.OwnedCardId == ownedId));
+
+        await game.Settle(officer);
+        var after = await game.Read(game.OfficerHttp);
+        var next = (string?)Assert.Single(after["story"]!["next"]!.AsArray());
+        Assert.Equal(cardDefId == "forced-agenda" ? "urgent" : "main", next);
+        if (cardDefId is "side-agenda" or "forced-agenda")
+            Assert.Contains(ownedId, after["story"]!["resolvedAgendaCardIds"]!.ToJsonString());
+        if (cardDefId == "forced-agenda")
+        {
+            await using var urgent = new TableSession(app, game.OfficerId);
+            await urgent.Connect(await game.Open("urgent"), "守卫", game.Token);
+            await game.Settle(urgent);
+            var afterUrgent = await game.Read(game.OfficerHttp);
+            Assert.Equal("main", (string?)Assert.Single(afterUrgent["story"]!["next"]!.AsArray()));
+            Assert.DoesNotContain(ownedId, afterUrgent["ownedCards"]!.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public async Task DrawingCampaignAgendaRestoresTheTopCardOnUndo()
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package => package["effects"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"later-agenda","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+             "mode":"triggered","timing":["round.end"],"operations":[{"type":"drawCampaignAgenda"}]}
+            """)));
+        await SetAgendaPool(app, game.Token, "secret-agenda", "side-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        await hero.Join(room, "运输队", "p2", game.Token);
+        await hero.Apply(new { type = "round.end" }, game.Token);
+        await officer.Apply(new { type = "round.statusDone" }, game.Token);
+        Assert.Equal("secret-agenda", Assert.Single(Cards(
+            await officer.View(table => Cards(table, "p1-hand").Length > 0, game.Token), "p1-hand")).DefId);
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Empty(Cards(undone, "p1-hand"));
+        var saved = await game.Read(game.OfficerHttp);
+        Assert.DoesNotContain("secret-agenda", saved["ownedCards"]!.ToJsonString());
+        var redrawn = await officer.Apply(new { type = "round.statusDone" }, game.Token);
+        Assert.Equal("secret-agenda", Assert.Single(Cards(redrawn, "p1-hand")).DefId);
+    }
+
+    private static async Task SetAgendaPool(TactableApp app, CancellationToken token, params string[] cardDefIds)
+    {
+        await using var connection = new SqliteConnection($"Data Source={Path.Combine(app.DataPath, "tactable.db")}");
+        await connection.OpenAsync(token);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE campaigns SET document = json_set(document, '$.preparation.agendaPool', json($cards))
+            """;
+        command.Parameters.AddWithValue("$cards", JsonSerializer.Serialize(cardDefIds));
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(token));
+    }
+
     [Fact]
     public async Task OngoingAgendaAddsAnOpenGroupAfterMissionSetup()
     {
