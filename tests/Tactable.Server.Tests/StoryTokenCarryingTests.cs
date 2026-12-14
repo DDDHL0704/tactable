@@ -141,12 +141,22 @@ public sealed class StoryTokenCarryingTests
         scenario["tokens"]![0]!["defId"] = "beacon";
         scenario["tokens"]![0]!["faceUp"] = true;
         var script = scenario["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[5,2]]");
+        var deliveryMap = package["maps"]![0]!.DeepClone().AsObject();
+        deliveryMap["id"] = "delivery";
+        script["mapStages"] = new JsonArray(new JsonObject
+        {
+            ["id"] = "delivery",
+            ["map"] = deliveryMap
+        });
         script["interactions"] = JsonNode.Parse("""
             [{"id":"open","target":{"kind":"token","ref":"crate"},"actor":{"seat":"p2"}}]
             """);
         script["events"] = JsonNode.Parse("""
             [{"id":"claim","name":"取得货物","when":{"type":"token","refs":["crate"],"state":"interacted"},
-              "actions":[{"type":"token.carry","ref":"crate","byActor":true}]}]
+              "actions":[{"type":"token.carry","ref":"crate","byActor":true}]},
+             {"id":"deliver","name":"货物抵达","when":{"type":"token","refs":["crate"],"state":"carried","regionId":"depot"},
+              "actions":[{"type":"map.switch","stageId":"delivery"}]}]
             """);
         using var imported = await StoryDataTests.Import(http, package);
         Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
@@ -162,11 +172,14 @@ public sealed class StoryTokenCarryingTests
 
         var interacted = await hero.Apply(new { type = "interact", figureId = actor.Id, target = new { kind = "token", id = marker.Id } }, token);
         Assert.Equal(actor.Id, Assert.Single(interacted.Tokens, item => item.Id == marker.Id).CarrierFigureId);
-        Assert.Equal("claim", Assert.Single(interacted.Story!.Events).Id);
+        Assert.Contains(interacted.Story!.Events, item => item.Id == "claim");
+        Assert.Equal("delivery", interacted.Story.MapStageId);
+        Assert.Contains(interacted.Story!.Events, item => item.Id == "deliver");
         Assert.Equal(1, interacted.Action.ActionsLeft);
 
         var undone = await hero.Apply(new { type = "undo" }, token);
         Assert.Null(Assert.Single(undone.Tokens, item => item.Id == marker.Id).CarrierFigureId);
+        Assert.Equal("initial", undone.Story!.MapStageId);
         Assert.Empty(undone.Story!.Events);
         Assert.Equal(2, undone.Action.ActionsLeft);
     }

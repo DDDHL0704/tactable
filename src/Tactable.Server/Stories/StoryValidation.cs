@@ -237,6 +237,14 @@ internal static class StoryValidation
                     Require(transition.StowTokensInRegionId is not { } stowRegionId
                         || transition.Reset != true && HasSourceRegion(stowRegionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.stowTokensInRegionId 必须引用来源阶段的区域且关闭 reset");
+                    Require(transition.DepartingRegionId is not { } departingRegionId
+                        || transition.Reset != true && HasSourceRegion(departingRegionId),
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.departingRegionId 必须引用来源阶段的区域且关闭 reset");
+                    Require(transition.FactionAdjustments?.All(pair => !string.IsNullOrWhiteSpace(pair.Key)
+                            && pair.Value is not null && pair.Value.Damage >= 0 && pair.Value.Strain >= 0
+                            && units.Values.Any(unit => unit.Faction == pair.Key)) != false
+                        && (transition.FactionAdjustments is null || transition.DepartingRegionId is not null),
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch 阵营调整必须引用来源区域和有效阵营");
                     ValidateActions(item.Actions[1..], [stages[transition.StageId!]], $"事件 {item.Id}");
                 }
                 else

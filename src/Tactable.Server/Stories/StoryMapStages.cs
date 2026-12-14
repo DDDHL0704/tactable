@@ -41,6 +41,9 @@ internal sealed partial class StoryEngine
             ? (offset[0].GetInt32(), offset[1].GetInt32()) : (0, 0);
         var offsetCells = SourceCells(action.OffsetRegionId, "当前地图找不到平移区域");
         var stowTokenCells = SourceCells(action.StowTokensInRegionId, "当前地图找不到标记物收起区域");
+        var departingCells = SourceCells(action.DepartingRegionId, "当前地图找不到离场区域");
+        if (action.FactionAdjustments?.Values.Any(adjustment => adjustment.Damage < 0 || adjustment.Strain < 0) == true)
+            throw new OperationError("换图前的伤害和疲劳不能为负数");
 
         HashSet<(int, int)>? SourceCells(string? regionId, string error)
         {
@@ -55,27 +58,72 @@ internal sealed partial class StoryEngine
         {
             if (reset)
                 return null;
-            // 先用长整数相加，极大的偏移也走同一条落点错误。
             var left = (long)x + (applyOffset ? dx : 0);
             var top = (long)y + (applyOffset ? dy : 0);
             if (left < 0 || left >= target.Map.Width || top < 0 || top >= target.Map.Height)
-                throw new OperationError(InvalidLanding);
+                return null;
             return ((int)left, (int)top);
         }
+
+        bool ValidFigureLanding(FigureView figure, (int X, int Y) point) =>
+            PackageValidation.IsPlayableCell(targetMap, point.X, point.Y)
+            && figure.W <= target.Map.Width - point.X
+            && figure.H <= target.Map.Height - point.Y
+            && Footprint(figure, point.X, point.Y).All(p => PackageValidation.IsPlayableCell(targetMap, p.X, p.Y));
+
+        (int X, int Y)? NearestFigureLanding(FigureView figure, long x, long y)
+        {
+            var candidates = Enumerable.Range(0, target.Map.Height).SelectMany(row =>
+                Enumerable.Range(0, target.Map.Width).Select(column => (X: column, Y: row)))
+                .Where(point => ValidFigureLanding(figure, point))
+                .OrderBy(point => Math.Max(Math.Abs(point.X - x), Math.Abs(point.Y - y)))
+                .ThenBy(point => point.Y).ThenBy(point => point.X);
+            return candidates.Cast<(int X, int Y)?>().FirstOrDefault();
+        }
+
+        (int X, int Y)? NearestTokenLanding(long x, long y) =>
+            Enumerable.Range(0, target.Map.Height).SelectMany(row =>
+                Enumerable.Range(0, target.Map.Width).Select(column => (X: column, Y: row)))
+            .Where(point => PackageValidation.IsPlayableCell(targetMap, point.X, point.Y))
+            .OrderBy(point => Math.Max(Math.Abs(point.X - x), Math.Abs(point.Y - y)))
+            .ThenBy(point => point.Y).ThenBy(point => point.X)
+            .Select(point => ((int X, int Y)?)point).FirstOrDefault();
 
         var placedFigures = board.Figures.Where(figure => figure.X is not null && figure.Y is not null).ToArray();
         var figureMoves = ReadMoves(moves, "figures", "figureId", placedFigures.Select(figure => figure.Id).ToHashSet(), "棋子");
         var tokenMoves = ReadMoves(moves, "tokens", "tokenId", board.Tokens.Select(token => token.Id).ToHashSet(), "标记物");
 
-        foreach (var figure in placedFigures)
+        foreach (var original in placedFigures)
         {
+            var figure = original;
             var x = figure.X!.Value;
             var y = figure.Y!.Value;
+            if (departingCells?.Overlaps(Footprint(figure, x, y).ToHashSet()) == true
+                && action.FactionAdjustments?.TryGetValue(
+                    room.Package.Units.FirstOrDefault(unit => unit.Id == figure.UnitDefId)?.Faction ?? "", out var adjustment) == true)
+            {
+                FigureDamage.AdjustFromStory(batch!, figure, adjustment!.Damage, adjustment.Strain, [], [], null);
+                figure = board.Figures.First(item => item.Id == figure.Id);
+                if (figure.X is null || figure.Y is null)
+                    continue;
+                x = figure.X.Value;
+                y = figure.Y.Value;
+            }
             var cell = figureMoves.TryGetValue(figure.Id, out var move) ? move
                 : DefaultLanding(x, y, offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains));
-            if (cell is { } point && (!PackageValidation.IsPlayableCell(targetMap, point.X, point.Y)
-                || figure.W > target.Map.Width - point.X || figure.H > target.Map.Height - point.Y
-                || !Footprint(figure, point.X, point.Y).All(p => PackageValidation.IsPlayableCell(targetMap, p.X, p.Y))))
+            if (cell is null && !reset && !figureMoves.ContainsKey(figure.Id) && !action.NearestLanding)
+                throw new OperationError(InvalidLanding);
+            if (cell is null && !reset && !figureMoves.ContainsKey(figure.Id) && action.NearestLanding)
+                cell = NearestFigureLanding(figure, (long)x + (offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains) ? dx : 0),
+                    (long)y + (offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains) ? dy : 0));
+            if (cell is { } point && !ValidFigureLanding(figure, point))
+            {
+                if (!action.NearestLanding || figureMoves.ContainsKey(figure.Id))
+                    throw new OperationError(InvalidLanding);
+                cell = NearestFigureLanding(figure, (long)x + (offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains) ? dx : 0),
+                    (long)y + (offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains) ? dy : 0));
+            }
+            if (cell is null && !reset && !figureMoves.ContainsKey(figure.Id))
                 throw new OperationError(InvalidLanding);
 
             board.Figures[board.Figures.IndexOf(figure)] = figure with { X = cell?.X, Y = cell?.Y };
@@ -94,6 +142,13 @@ internal sealed partial class StoryEngine
             var cell = tokenMoves.TryGetValue(token.Id, out var move) ? move
                 : stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id) ? null
                 : DefaultLanding(token.X, token.Y, offsetCells is null || offsetCells.Contains(point));
+            if (cell is null && !reset && !tokenMoves.ContainsKey(token.Id) && !action.NearestLanding
+                && !(stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id)))
+                throw new OperationError(InvalidLanding);
+            if (cell is null && !reset && !tokenMoves.ContainsKey(token.Id) && action.NearestLanding
+                && !(stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id)))
+                cell = NearestTokenLanding((long)token.X + (offsetCells is null || offsetCells.Contains(point) ? dx : 0),
+                    (long)token.Y + (offsetCells is null || offsetCells.Contains(point) ? dy : 0));
             if (cell is null)
             {
                 // 收起只改变布置，避免被剧情当作已拿取或摧毁的标记物。

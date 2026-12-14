@@ -541,6 +541,44 @@ public sealed class StoryMapStageTests
         Assert.Equal(before.Log, after.Log);
     }
 
+    [Fact]
+    public async Task SwitchUsesNearestLandingAndAdjustsDepartingFactionBeforeMoving()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-1")!["faction"] = "watch";
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"departing","name":"離場區","cells":[[1,3]]}"""));
+        var transition = (JsonObject)script["events"]!.AsArray().Single(item => (string?)item!["id"] == "reveal")!["actions"]![0]!;
+        transition["offset"] = JsonNode.Parse("[8,0]");
+        transition["departingRegionId"] = "departing";
+        transition["factionAdjustments"] = JsonNode.Parse("""{"watch":{"damage":1,"strain":0}}""");
+        transition["nearestLanding"] = true;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(cancellation));
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(roomId, "守衛", "p1", cancellation);
+        var group = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, cancellation);
+        var figureId = group.Figures.First(figure => figure.UnitDefId == "p1-unit-1").Id;
+        before = await officer.Apply(new { type = "figure.move", figureId, x = 1, y = 3 }, cancellation);
+
+        var switched = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, cancellation);
+
+        Assert.Equal("east-storage", switched.Story!.MapStageId);
+        Assert.Equal((8, 2), Position(switched, figureId));
+        Assert.Equal(1, switched.Figures.Single(figure => figure.Id == figureId).Damage);
+        Assert.Contains(switched.Tokens, token => token.X == 8 && token.Y == 0);
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        Assert.Equal("initial", undone.Story!.MapStageId);
+        Assert.Equal((1, 3), Position(undone, figureId));
+        Assert.Equal(0, undone.Figures.Single(figure => figure.Id == figureId).Damage);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
