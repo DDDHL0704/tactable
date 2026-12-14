@@ -301,6 +301,8 @@ export function Journey(props: {
   progress: CampaignStory;
   pkg: ContentPackage | null;
   activeRoomId?: string | null;
+  /** 任务房间在等本人选择（#672）：“回到任务”改写成“回房选择”。 */
+  choosing?: boolean;
   busy?: boolean;
   onStart: (missionId: string) => void;
   onAbandon?: () => void;
@@ -477,7 +479,7 @@ export function Journey(props: {
           {activeRoomId ? (
             <>
               <a className="story-go" href={`#/room/${encodeURIComponent(activeRoomId)}`}>
-                回到任务
+                {props.choosing ? "回房选择" : "回到任务"}
               </a>
               {onAbandon && (
                 <button className="story-quiet" disabled={busy} onClick={onAbandon}>

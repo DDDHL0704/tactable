@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, assetUrl } from "../api/rest";
+import { api, ApiError, assetUrl } from "../api/rest";
 import { MAX_ZIP, peekPackage } from "../api/zip";
 import type { CardDef, ConditionDef, ContentPackage, DieDef, DieFace, MapDef, ScenarioDef, Seat, TileDef, TokenDef, UnitDef } from "../api/types";
 import { IconHeart, IconMelee, IconRanged, IconShield, IconSpeed } from "../ui/icons";
@@ -36,8 +36,11 @@ const snapshot = (p: ContentPackage) => JSON.stringify({ ...p, version: 0 });
 
 const seatName: Record<Seat, string> = { p1: "红方", p2: "蓝方" };
 
-/** 编辑器底部的提示条；lines 是逐条列出的失败文件和原因。 */
-type Notice = { text: string; bad?: boolean; lines?: string[] };
+/** 编辑器底部的提示条；lines 是逐条列出的失败文件和原因，action 是条上的一个按钮（比如重新加载）。 */
+type Notice = { text: string; bad?: boolean; lines?: string[]; action?: { label: string; run: () => void } };
+
+/** 别处（另一个标签页、ZIP 导入）先存了：草稿留着，提示重新加载后核对（#662）。 */
+const STALE_TEXT = "内容包已被别处更新，重新加载后核对";
 
 export function Editor({ packageId }: { packageId: string }) {
   const [pkg, setPkg] = useState<(ContentPackage & { tiles: TileDef[] }) | null>(null);
@@ -48,16 +51,23 @@ export function Editor({ packageId }: { packageId: string }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const zipInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
+  /**
+   * 编辑基线（#662）：草稿是从哪个修订改起的，存盘时带给后端核对。只在读包、ZIP 导入后重读和自己保存成功时更新；
+   * 保存后回读发现已经是别人的修订，不跟过去，剩下的草稿下次保存会撞 409，由人重新加载核对。
+   */
+  const revision = useRef<string | null>(null);
+
+  /** 读包并换掉草稿：进编辑器、ZIP 导入后、撞 409 后重新加载都走这里。 */
+  const load = async (id: string) => {
+    const { pkg: p, revision: r } = await api.packageForEdit(id);
+    const n = normalize(p);
+    revision.current = r;
+    setPkg(n);
+    setSaved(snapshot(n));
+  };
 
   useEffect(() => {
-    api.package(packageId).then(
-      (p) => {
-        const n = normalize(p);
-        setPkg(n);
-        setSaved(snapshot(n));
-      },
-      (e) => setNotice({ text: `读不到内容包：${e.message}`, bad: true }),
-    );
+    load(packageId).catch((e) => setNotice({ text: `读不到内容包：${e.message}`, bad: true }));
   }, [packageId]);
 
   const dirty = useMemo(() => (pkg ? snapshot(pkg) !== saved : false), [pkg, saved]);
@@ -144,9 +154,7 @@ export function Editor({ packageId }: { packageId: string }) {
         setNotice({ text: `导入成了另一个内容包（编号 ${id}），这个包没有变`, bad: true });
         return;
       }
-      const n = normalize(await api.package(id));
-      setPkg(n);
-      setSaved(snapshot(n));
+      await load(id);
       setNotice({ text: "已用 ZIP 更新" });
     } catch (e) {
       setNotice({ text: `${file.name}：${e instanceof Error ? e.message : String(e)}`, bad: true });
@@ -155,22 +163,39 @@ export function Editor({ packageId }: { packageId: string }) {
     }
   };
 
+  /** 撞 409 后重新加载：草稿会被换成别处存的版本，有没存的改动先问一句。 */
+  const reload = () => {
+    if (dirty && !confirm("没保存的改动会丢掉，重新加载？")) return;
+    setNotice(null);
+    load(pkg.id).catch((e) => setNotice({ text: `读不到内容包：${e.message}`, bad: true }));
+  };
+
   const save = async () => {
     setSaving(true);
     setNotice(null);
     const next = { ...pkg, version: pkg.version + 1 };
+    let mine: string | null;
     try {
-      await api.savePackage(next);
+      mine = (await api.savePackage(next, revision.current)).revision;
     } catch (e) {
-      setNotice({ text: `保存失败：${e instanceof Error ? e.message : String(e)}`, bad: true });
+      // 409：包在别处被改过，这次没写。草稿和基线都不动，让人重新加载后核对。
+      if (e instanceof ApiError && e.status === 409) setNotice({ text: STALE_TEXT, bad: true, action: { label: "重新加载", run: reload } });
+      else setNotice({ text: `保存失败：${e instanceof Error ? e.message : String(e)}`, bad: true });
       setSaving(false);
       return;
     }
+    revision.current = mine ?? revision.current;
+    console.info(`[tactable] 内容包 ${pkg.id} 已保存，版本 ${next.version}，修订 ${mine ?? "（旧服务器没给）"}`);
 
     // 写入已成功。回读失败时，用刚提交的版本判断还有哪些改动没保存。
     let back = next;
     try {
-      back = normalize(await api.package(pkg.id));
+      const read = await api.packageForEdit(pkg.id);
+      if (mine && read.revision && read.revision !== mine) {
+        // 回读时别处已经又存了一版：不把草稿接到别人的版本上，基线留在自己刚存的修订，下次保存会撞 409。
+        console.info(`[tactable] 内容包 ${pkg.id} 保存后回读已是别处的修订 ${read.revision}`);
+        setNotice({ text: STALE_TEXT, bad: true, action: { label: "重新加载", run: reload } });
+      } else back = normalize(read.pkg);
     } catch {
       setNotice({ text: "已保存，但刷新失败，请重新打开内容包", bad: true });
     }
@@ -258,6 +283,17 @@ export function Editor({ packageId }: { packageId: string }) {
       {notice && (
         <div className={notice.bad ? "toast" : "toast ok"} role="status" onClick={() => setNotice(null)}>
           {notice.text}
+          {notice.action && (
+            <button
+              className="toast-action"
+              onClick={(e) => {
+                e.stopPropagation();
+                notice.action!.run();
+              }}
+            >
+              {notice.action.label}
+            </button>
+          )}
           {notice.lines && (
             <ul>
               {notice.lines.map((l, i) => (
