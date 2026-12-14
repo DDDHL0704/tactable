@@ -52,6 +52,9 @@ public sealed record EffectSource(string Kind, string Ref)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TargetSpec? GrantTo { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GrantToAnySeat { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GroupAttachment { get; init; }
 
