@@ -26,7 +26,12 @@ public sealed record TableView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StatusDeploymentView? StatusDeployment { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MovementLinkView[]? MovementLinks { get; init; }
 }
+
+public sealed record MovementLinkView(Cell From, Cell To);
 
 public sealed record SeatView(string Label, string? PlayerId, string? Nickname, bool Connected);
 public sealed record GroupView(string Id, string Owner, string UnitDefId, string Label, bool Activated, string[] FigureIds)

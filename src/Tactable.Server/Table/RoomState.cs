@@ -173,6 +173,7 @@ internal sealed record RoomState(
                 Notices = Board.Effects.Notices.Where(notice => notice.Seat == seat)
                     .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
             },
+            MovementLinks = StoryMovementLinks.View(this),
             StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
                 && Board.Story?.ResultId is null && canCompleteDeployment is not null
                 ? StatusDeployment.View(this, canCompleteDeployment) : null
