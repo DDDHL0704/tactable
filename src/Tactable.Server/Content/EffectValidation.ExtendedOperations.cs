@@ -160,6 +160,9 @@ internal sealed partial class EffectValidation
                 {
                     args.Check("count", value => Integer(value, 1)
                         && value.GetInt32() <= args["unitDefIds"].GetArrayLength());
+                    args.Check("repeatSameName", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    args.Check("maxCopies", value => Integer(value, 1), optional: true);
                     break;
                 }
                 args.String("reservationId");
