@@ -15,7 +15,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     private StoryMapStage CurrentStage => script.FindMapStage(state.MapStageId, room.Package.Maps.Single(map =>
         map.Id == room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).MapId))!;
     private StoryRegion[] Regions => StoryDeploymentCells.ResolveRegions(CurrentStage, board);
-    private StoryDoor[] Doors => CurrentStage.Doors ?? [];
+    private StoryDoor[] Doors => StoryMapReveal.VisibleDoors(CurrentStage, state);
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> opened = [];
     private readonly Dictionary<string, string?> flipped = [];
@@ -203,12 +203,13 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         var scenario = room.Package.Scenarios.Single(item => item.Id == room.ScenarioId);
         foreach (var (reference, stats) in script.CarrierStats ?? [])
             state.CarrierStats.Add(reference, stats);
+        board.Map = StoryMapReveal.Apply(CurrentStage, state.RevealedRegions);
         DoorObjects.Initialize(board, Doors);
         board.Tokens.Clear();
         foreach (var token in scenario.Tokens)
             PlaceToken(token.Ref, token.DefId, token.X, token.Y, token.FaceUp ?? true, token.Audience, token.Attackable);
         state.Objectives.AddRange(script.Objectives);
-        foreach (var region in Regions)
+        foreach (var region in CurrentStage.Regions ?? [])
         {
             if (region.Deployment?.Active == true)
                 state.ActiveRegions.Add(region.Id);
@@ -364,10 +365,34 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         signalEventStart = 0;
     }
 
-    public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)
+    public void AfterOperation(BoardState previous, string? seat, string? tokenId = null, string? reason = null,
+        string? destroyedDoor = null, RegionMovement? movement = null)
     {
         CaptureChanges(previous, seat, tokenId, reason, destroyedDoor);
+        RevealAdjacentRegions(movement);
         CheckOutsideBatch();
+    }
+
+    private void RevealAdjacentRegions(RegionMovement? movement)
+    {
+        if (movement is null || movement.MapId != board.Map.Id)
+            return;
+
+        foreach (var step in movement.Steps)
+        {
+            var nearby = new HashSet<(int X, int Y)>
+            {
+                (step.X + 1, step.Y), (step.X - 1, step.Y), (step.X, step.Y + 1), (step.X, step.Y - 1)
+            };
+            foreach (var region in CurrentStage.Regions ?? [])
+            {
+                if (!region.Hidden || state.RevealedRegions.Contains(region.Id)
+                    || !region.Cells.Any(cell => nearby.Contains((cell[0], cell[1]))))
+                    continue;
+                if (RevealRegion(region.Id) is { } entry)
+                    logs.Add(entry);
+            }
+        }
     }
 
     private void CaptureChanges(BoardState previous, string? seat, string? tokenId = null, string? reason = null, string? destroyedDoor = null)

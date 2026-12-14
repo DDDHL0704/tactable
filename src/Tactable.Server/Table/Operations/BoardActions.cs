@@ -184,7 +184,7 @@ internal sealed partial class BoardActions(RoomState room, BoardState board, str
         if (reason is null && (figure.Defeated || board.Activation is not null))
             throw new OperationError("此摆放须填写手动修正理由");
         if (reason is null && x is { } deploymentX && y is { } deploymentY
-            && StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId) is { } area
+            && StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), figure.UnitDefId, board.Story) is { } area
             && !StoryPlacement.Footprint(figure, new(deploymentX, deploymentY)).All(area.Contains))
             throw new OperationError("指定的部署格不在该单位的可部署范围内");
         board.Figures[index] = figure with { X = x, Y = y };

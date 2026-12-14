@@ -72,8 +72,8 @@ internal static class StoryVisibility
         }).ToArray();
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
-        var stage = script.FindMapStage(story.MapStageId, room.Board.Map)!;
-        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, (stage.Doors ?? []).Select(door =>
+        var stage = StoryDeploymentCells.CurrentStage(room, room.Board)!;
+        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, StoryMapReveal.VisibleDoors(stage, story).Select(door =>
         {
             var current = room.Board.DoorObjects.GetValueOrDefault(door.Id);
             return door with { Attackable = default, Locked = current?.Locked == true ? true : null,
@@ -91,7 +91,9 @@ internal static class StoryVisibility
                 .Select(item => new StoryPending(item.Id, new(item.Name, item.NameZh), item.Hint!)).ToArray() : null,
             RosterExclusions = seat is null ? null : script.RosterExclusions?.GetValueOrDefault(seat),
             SetupNotes = seat == "p1" ? story.SetupNotes.ToArray() : null,
-            ActiveRegions = seat == "p1" ? story.ActiveRegions.ToArray() : null,
+            ActiveRegions = seat == "p1" ? story.ActiveRegions.Where(id =>
+                stage.Regions?.Any(region => region.Id == id && StoryMapReveal.IsVisible(region, story)) == true).ToArray() : null,
+            RevealedRegions = stage.Regions?.Any(region => region.Hidden) == true ? story.RevealedRegions.ToArray() : null,
             DeployRegions = StoryDeploymentCells.ResolveRegions(stage, room.Board)
                 .Where(region => region.Deployment is not null
                     && (story.ActiveRegions.Contains(region.Id)

@@ -254,7 +254,7 @@ internal sealed partial class BoardActions
     {
         var occupied = board.Figures.Where(StatusDeployment.IsOnMap)
             .SelectMany(figure => Footprint(figure, new(figure.X!.Value, figure.Y!.Value))).ToHashSet();
-        var deploymentArea = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), placing[0].UnitDefId);
+        var deploymentArea = StoryDeploymentCells.AllowedCells(StoryDeploymentCells.CurrentStage(room, board), placing[0].UnitDefId, board.Story);
         if (deploymentArea is not null && strictArea is not null)
             deploymentArea.IntersectWith(strictArea);
         deploymentArea ??= strictArea;

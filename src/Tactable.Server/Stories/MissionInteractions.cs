@@ -63,7 +63,8 @@ internal static class MissionInteractions
     public static bool ActorOccupiesRegion(RoomState room, BoardState board, FigureView actor, string regionId)
     {
         var region = StoryDeploymentCells.CurrentStage(room, board)?.Regions?.SingleOrDefault(item => item.Id == regionId);
-        return region is not null && BoardActions.OccupiedCells(board, actor).Any(cell =>
+        return region is not null && StoryMapReveal.IsVisible(region, board.Story)
+            && BoardActions.OccupiedCells(board, actor).Any(cell =>
             region.Cells.Any(position => cell.X == position[0] && cell.Y == position[1]));
     }
 
