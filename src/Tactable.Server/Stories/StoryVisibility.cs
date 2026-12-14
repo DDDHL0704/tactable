@@ -90,7 +90,7 @@ internal static class StoryVisibility
         var objectives = story.Objectives.Where(objective => Allows(objective.Audience ?? objective.Seat, seat)).ToArray();
         var result = script.Results.FirstOrDefault(result => result.Id == story.ResultId);
         var stage = StoryDeploymentCells.CurrentStage(room, room.Board)!;
-        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, StoryMapReveal.VisibleDoors(stage, story).Select(door =>
+        return new(story.StorybookId, story.MissionId, story.MissionNo, script.Briefing, objectives, events, DoorObjects.Groups(room, room.Board).Where(door => !DoorObjects.Replaced(room.Board, door)).Select(door =>
         {
             var current = room.Board.DoorObjects.GetValueOrDefault(door.Id);
             return door with { Attackable = default, Locked = current?.Locked == true ? true : null,
@@ -101,6 +101,8 @@ internal static class StoryVisibility
         {
             MapStageId = script.MapStages is { Length: > 0 } ? story.MapStageId : null,
             Opening = story.Opening,
+            DoorPlacement = script.DoorPlacement is not null
+                ? new StoryEngine(room, room.Board, room.Seq).DoorPlacementView(seat) : null,
             Result = result is null ? null : new(result.Id, result.Winner, result.Story,
                 story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview.ForSeat(seat)),
             Script = seat == "p1" ? script : null,

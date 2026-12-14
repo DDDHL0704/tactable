@@ -244,6 +244,7 @@ internal sealed partial class StoryEngine
             ? board.DoorObjects.ToDictionary(pair => pair.Key, pair => pair.Value.Damage)
             : null;
         board.Map = targetMap with { Edges = SwitchEdges(targetMap, keptDoors) };
+        state.PlacedDoors.Clear();
         DoorObjects.Initialize(board, targetDoors, keptDoors.Select(door => door.Id));
         if (previousDamage is not null)
         {

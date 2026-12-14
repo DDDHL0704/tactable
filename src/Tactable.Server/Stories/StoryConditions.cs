@@ -116,10 +116,12 @@ internal sealed partial class StoryEngine
     }
 
     private static bool DoorExists(StoryDoor door, BoardState map) =>
-        door.EdgeIds.Any(id => map.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door"));
+        !DoorObjects.Replaced(map, door)
+        && door.EdgeIds.Any(id => map.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door"));
 
     private static bool DoorOpen(StoryDoor door, BoardState map) =>
-        door.EdgeIds.All(id => map.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door" && edge.Open));
+        !DoorObjects.Replaced(map, door)
+        && door.EdgeIds.All(id => map.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door" && edge.Open));
 
     private bool MatchToken(StoryCondition condition, bool includeSignals)
     {

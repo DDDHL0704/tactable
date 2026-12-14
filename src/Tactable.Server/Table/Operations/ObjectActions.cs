@@ -190,11 +190,7 @@ internal sealed partial class BoardActions
         return $"摧毁{label}";
     }
 
-    private void RemoveDoor(StoryDoor door)
-    {
-        board.Map = board.Map with { Edges = board.Map.Edges.Where(edge => !door.EdgeIds.Contains(edge.Id)).ToArray() };
-        board.DoorObjects.Remove(door.Id);
-    }
+    private void RemoveDoor(StoryDoor door) => DoorObjects.Remove(board, door);
 
     private static bool Occupies(FigureView figure, Cell cell) => !figure.Defeated && figure.X is { } x && figure.Y is { } y
         && cell.X >= x && cell.X - x < figure.W && cell.Y >= y && cell.Y - y < figure.H;

@@ -312,6 +312,13 @@ internal sealed partial class RoomService
         if (type == "effect.activate")
             return (EffectRuntime.Activate(rules, input.Text("effectId")), seat);
 
+        if (type == "story.doorPlacement")
+        {
+            if (engine is null)
+                throw new OperationError("当前任务未配置放门");
+            return (engine.UseDoorPlacement(rules, input.OptionalText("edgeId"), input.OptionalText("doorId")), null);
+        }
+
         if (type is "story.trigger" or "story.end")
         {
             if (engine is null || seat != "p1")

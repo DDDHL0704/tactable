@@ -296,7 +296,7 @@ internal sealed partial class StoryEngine
         foreach (var edge in revealed.Edges.Where(edge => hiddenEdges.Contains(edge.Id) && !stillHiddenEdges.Contains(edge.Id)))
             edges.TryAdd(edge.Id, edge);
         board.Map = revealed with { Edges = [.. edges.Values] };
-        DoorObjects.Initialize(board, Doors, board.DoorObjects.Keys);
+        DoorObjects.Initialize(board, [.. Doors, .. state.PlacedDoors.Values], board.DoorObjects.Keys);
         return new("region.reveal", $"揭示区域 {ContentName.Display(region.Name, region.NameZh)}");
     }
 
@@ -422,16 +422,17 @@ internal sealed partial class StoryEngine
         var door = Doors.FirstOrDefault(item => item.Id == id) ?? throw new OperationError("找不到门");
         var edges = board.Map.Edges;
         var wasOpen = DoorOpen(door, board);
+        var replaced = DoorObjects.Replaced(board, door);
         if (target == "removed")
         {
-            board.Map = board.Map with { Edges = edges.Where(edge => !door.EdgeIds.Contains(edge.Id)).ToArray() };
-            board.DoorObjects.Remove(id);
+            if (!replaced)
+                DoorObjects.Remove(board, door);
         }
         else
         {
             for (var i = 0; i < edges.Length; i++)
             {
-                if (door.EdgeIds.Contains(edges[i].Id))
+                if (!replaced && door.EdgeIds.Contains(edges[i].Id))
                     edges[i] = edges[i] with { Open = target == "open" };
             }
             if (!wasOpen && DoorOpen(door, board))
@@ -456,6 +457,12 @@ internal sealed partial class StoryEngine
         if (action.DoorId is not null && targets.Length == 0)
             throw new OperationError("当前地图找不到要恢复的门");
 
+        var restoredEdges = targets.SelectMany(door => door.EdgeIds).ToHashSet();
+        foreach (var placed in state.PlacedDoors.Values.Where(door => door.EdgeIds.Any(restoredEdges.Contains)).ToArray())
+        {
+            DoorObjects.Remove(board, placed);
+            ChangeDoorReserve(script.DoorPlacement!.ReserveTrackerId, 1);
+        }
         var edges = board.Map.Edges.ToDictionary(edge => edge.Id);
         var kept = board.DoorObjects.Keys.ToHashSet();
         foreach (var door in targets)
@@ -475,7 +482,7 @@ internal sealed partial class StoryEngine
         }
 
         board.Map = board.Map with { Edges = edges.Values.ToArray() };
-        DoorObjects.Initialize(board, groups, kept);
+        DoorObjects.Initialize(board, [.. groups, .. state.PlacedDoors.Values], kept);
         var label = action.DoorId is null ? "地图上的门" : DoorLabel.For(board.Map, targets[0]);
         return new("door.restore", $"恢复{label}");
     }
