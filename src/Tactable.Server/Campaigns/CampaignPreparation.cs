@@ -276,8 +276,8 @@ internal static class PreparationRules
         prep.AgendaPool.RemoveAll(id => campaign.OwnedCards.Any(card => card.CardDefId == id));
         // 有抽牌前效果时先处理选择，再发议程候选。普通整备仍在结算时发牌。
         var agenda = Array.Empty<string>();
-        var start = drawAgenda ? PreparationEffects.InitialSources(campaign) : (Payments: [], Ordering: []);
-        var hasStartEffects = start.Payments.Length > 0 || start.Ordering.Length > 0;
+        var start = drawAgenda ? PreparationEffects.InitialSources(campaign) : (Payments: [], Commander: []);
+        var hasStartEffects = start.Payments.Length > 0 || start.Commander.Length > 0;
         var initialized = campaign with
         {
             Preparation = prep with
@@ -285,7 +285,7 @@ internal static class PreparationRules
                 Round = new(shop.ToArray(), agenda)
                 {
                     Start = start.Payments.Length > 0 ? new PreparationStart("p2", start.Payments) : null,
-                    CommanderSources = start.Ordering,
+                    CommanderSources = start.Commander,
                     DrawAgendaAtCommanderStart = hasStartEffects
                 }
             }

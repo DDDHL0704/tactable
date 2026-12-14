@@ -223,7 +223,8 @@ public sealed record PreparationEffect(string Op, int? Cost, int? Amount, string
     internal static bool IsValid(CardDef card) => card.Preparation?.Effect switch
     {
         null => true,
-        { Op: "payToDiscard", Cost: > 0, Amount: > 0, Resource: "agendaDraw" or "influence", CreditsPerHero: null }
+        { Op: "payToDiscard" or "payToDiscardAtCommanderStart", Cost: > 0, Amount: > 0,
+            Resource: "agendaDraw" or "influence", CreditsPerHero: null }
             => card.Preparation.AgendaKind == "ongoing",
         { Op: "orderAgenda", Cost: null, Amount: > 0, Resource: null, CreditsPerHero: null }
             => card.Preparation.AgendaKind == "ongoing",
