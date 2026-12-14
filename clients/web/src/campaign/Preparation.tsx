@@ -875,11 +875,20 @@ export const needsHero = (g: CardGrant | ResourceGrant) => Boolean(g.chooseHero 
  */
 function resourceLabel(g: ResourceGrant, edited: number | undefined, onChange?: (n: number) => void, perCrate?: number): ReactNode {
   const name = RESOURCE_NAME[g.resource];
+  const value = edited ?? g.amount;
   // 补给箱：预填是领到的箱数乘每箱的信用点，写出几箱、每箱多少，对得上桌面上领了几次。
-  const crates = g.id === "supply-crates" && perCrate ? Math.round(g.amount / perCrate) : null;
-  const head = crates !== null ? `${g.label ?? "补给箱"} ${crates} 个，每个 ${perCrate} ${name}` : g.label ? `${g.label} ${name}` : name;
+  // 箱数只认服务器给的 crateCount：结算时改过金额，再拿金额除每箱金额就把一箱算成两箱（审计 TAU-052）。旧记录没有箱数就只写金额。
+  const crates = g.id === "supply-crates" ? (g.crateCount ?? null) : null;
+  const head =
+    crates === null
+      ? g.label
+        ? `${g.label} ${name}`
+        : name
+      : `${g.label ?? "补给箱"} ${crates} 个${perCrate ? `，每个 ${perCrate} ` : " "}${name}`;
   if (g.deferred) return `${head} +${g.amount}`;
-  if (!g.editable || !onChange) return `${head} +${edited ?? g.amount}`;
+  // 金额和“箱数 × 每箱”对不上，就是结算时手动改过：只读时单独写出改成了多少。
+  const adjusted = crates !== null && perCrate !== undefined && value !== crates * perCrate;
+  if (!g.editable || !onChange) return adjusted ? `${head}，改为 +${value}` : `${head} +${value}`;
   return (
     <label className="grant-amount">
       {head} +
