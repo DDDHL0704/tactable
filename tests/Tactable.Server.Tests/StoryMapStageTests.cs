@@ -5,7 +5,10 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
+using Tactable.Geometry;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
@@ -156,6 +159,42 @@ public sealed class StoryMapStageTests
         var undone = await officer.Apply(new { type = "undo" }, cancellation);
         Assert.DoesNotContain("private-area", undone.Story!.RevealedRegions!);
         Assert.Equal('_', undone.Map.Terrain[2][1]);
+    }
+
+    [Fact]
+    public async Task OnlyHeroMovementRevealsAdjacentHiddenRegionsUsingTableGeometry()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var json = await StoryDataTests.StoryPackage(http);
+        var map = json["maps"]![0]!;
+        map["edges"]!.AsArray().Add(new JsonObject { ["id"] = "v:2,1", ["kind"] = "wall" });
+        var regions = json["scenarios"]![0]!["script"]!["regions"]!.AsArray();
+        regions.Add(JsonNode.Parse("""{"id":"diagonal-area","name":"DiagonalArea","cells":[[2,2]],"hidden":true}"""));
+        regions.Add(JsonNode.Parse("""{"id":"blocked-area","name":"BlockedArea","cells":[[2,1]],"hidden":true}"""));
+        var package = json.Deserialize<PackageDef>(Database.Json)!;
+        var scenario = package.Scenarios[0];
+        var mapDef = package.Maps.Single(item => item.Id == scenario.MapId);
+        var stage = new StoryMapStage(StoryMapStage.Initial, mapDef, scenario.Script!.Regions, scenario.Script.Doors);
+        var board = new BoardState(StoryMapReveal.Apply(stage, new HashSet<string>()), 1, "p2")
+        {
+            Story = new("depot", "crate-run", 1),
+            Figures =
+            [
+                new("imperial", "imperial", "p1", "p1-unit-1", "守卫", 1, 1, 1, 1, 0, 0, [], [], false),
+                new("hero", "hero", "p2", "p2-unit-1", "步兵", 1, 1, 1, 1, 0, 0, [], [], false)
+            ]
+        };
+        var room = new RoomState("room", "code", "补给点", "campaign", package, scenario.Id,
+            DateTimeOffset.UtcNow, [], board);
+        var engine = new StoryEngine(room, board, 1);
+        engine.AfterOperation(board, "p1", movement: new(board.Map.Id, "imperial", new(1, 0), [new(1, 1)]));
+        Assert.Empty(board.Story!.RevealedRegions);
+
+        engine.AfterOperation(board, "p2", movement: new(board.Map.Id, "hero", new(1, 0), [new(1, 1)]));
+        Assert.Contains("diagonal-area", board.Story.RevealedRegions);
+        Assert.DoesNotContain("blocked-area", board.Story.RevealedRegions);
+        Assert.Contains(engine.Logs, entry => entry.Text == "揭示区域 DiagonalArea");
     }
 
     [Fact]
