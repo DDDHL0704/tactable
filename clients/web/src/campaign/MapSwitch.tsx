@@ -1,5 +1,5 @@
 // 任务内换图（第 11 节扩展书补充）：指挥官方触发换图事件前，先看目标地图，给棋子和标记物定落点。
-// 不动的对象默认原地保留，带 offset 时整体平移（滚动地图）；reset 的换图默认回备战区、收起。
+// 不动的对象默认原地保留，带 offset 时整体平移（滚动地图），限定了来源区域的只平移区域里的（#459）；reset 的换图默认回备战区、收起。
 // 新地图放不下的必须挪或收，才能提交。
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,9 +16,10 @@ export type MapMoves = {
   figures?: { figureId: string; cell: Cell | null }[];
   tokens?: { tokenId: string; cell: Cell | null }[];
 };
-export type MapSwitch = { stageId: string; reset: boolean; offset: Cell; map: MapDef };
+/** inRegion：限定了来源区域时，这一格在不在区域里；没限定是 null，所有对象都平移。 */
+export type MapSwitch = { stageId: string; reset: boolean; offset: Cell; map: MapDef; inRegion: ((x: number, y: number) => boolean) | null };
 
-/** 这个待触发事件是不是换图：第一个动作是 map.switch。返回目标阶段、整体偏移和它的整张地图。 */
+/** 这个待触发事件是不是换图：第一个动作是 map.switch。返回目标阶段、整体偏移、平移的来源区域和它的整张地图。 */
 export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPackage, scenarioId: string): MapSwitch | null {
   const first = story.script?.events?.find((e) => e.id === eventId)?.actions?.[0];
   if (first?.type !== "map.switch" || !first.stageId) return null;
@@ -27,10 +28,30 @@ export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPack
     first.stageId === "initial"
       ? pkg.maps.find((m) => m.id === pkg.scenarios.find((s) => s.id === scenarioId)?.mapId)
       : story.script?.mapStages?.find((s) => s.id === first.stageId)?.map;
-  return map ? { stageId: first.stageId, reset: Boolean(first.reset), offset: first.offset ?? [0, 0], map } : null;
+  if (!map) return null;
+  // 来源区域按换图前（当前）阶段声明的格子算，和服务器一致；当前阶段没有这个区域时服务器会拒绝，这里就当没有对象在区域里。
+  let inRegion: MapSwitch["inRegion"] = null;
+  if (first.offsetRegionId) {
+    const stageId = story.mapStageId ?? "initial";
+    const regions = stageId === "initial" ? story.script?.regions : story.script?.mapStages?.find((s) => s.id === stageId)?.regions;
+    const cells = new Set((regions?.find((r) => r.id === first.offsetRegionId)?.cells ?? []).map(([x, y]) => `${x},${y}`));
+    inRegion = (x, y) => cells.has(`${x},${y}`);
+  }
+  return { stageId: first.stageId, reset: Boolean(first.reset), offset: first.offset ?? [0, 0], map, inRegion };
 }
 
 type Piece = { key: string; id: string; kind: "figure" | "token"; name: string; label: string; seat: Owner | null; color: string | null; w: number; h: number; from: Cell };
+
+/**
+ * 没改过的对象换图后默认落在哪：reset 收起（回备战区）；限定了来源区域时，棋子完整占格、标记物所在格都在区域里才平移，
+ * 其余留在原坐标（#459）；没限定就全部平移。
+ */
+export function defaultCell(target: MapSwitch, p: { from: Cell; w: number; h: number }): Cell | null {
+  if (target.reset) return null;
+  const { inRegion } = target;
+  for (let dx = 0; dx < p.w; dx++) for (let dy = 0; dy < p.h; dy++) if (inRegion && !inRegion(p.from[0] + dx, p.from[1] + dy)) return p.from;
+  return [p.from[0] + target.offset[0], p.from[1] + target.offset[1]];
+}
 
 /** 落点合法：完整占格都在新地图里，且不是地图外的空格。null（收起、回备战区）总是合法。 */
 const fits = (map: MapDef, p: Piece, at: Cell | null) => {
@@ -94,7 +115,7 @@ export function MapSwitchPlan(props: {
     ],
     [view.figures, view.tokens, units, tokenDefs],
   );
-  const defaultOf = (p: Piece): Cell | null => (target.reset ? null : [p.from[0] + target.offset[0], p.from[1] + target.offset[1]]);
+  const defaultOf = (p: Piece) => defaultCell(target, p);
   const destOf = (p: Piece): Cell | null => (moves.has(p.key) ? moves.get(p.key)! : defaultOf(p));
   const bad = pieces.filter((p) => !fits(map, p, destOf(p)));
   // 按默认落点放不下的排前面，玩家一眼看到要处理哪些；处理完不挪位置，免得列表在手底下跳。
