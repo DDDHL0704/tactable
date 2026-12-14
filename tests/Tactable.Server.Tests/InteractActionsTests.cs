@@ -101,6 +101,54 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void PassiveControlRestrictionChecksHostilityDistanceAndIndividualCost()
+    {
+        var room = NewRoom(surge: 0);
+        var watcher = room.Package.Units[0] with { Id = "watcher", Figures = 1, Cost = 5 };
+        var squad = watcher with { Id = "scout-squad", Figures = 2, Cost = 10, ReinforceCost = 6 };
+        var officer = watcher with { Id = "officer", Figures = 1, Cost = 7 };
+        var effect = new EffectDef("control-field", 1, new("unit", watcher.Id), "passive",
+            [RuleTiming.ControlCheck],
+            [JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"blockControl","target":{"kind":"context","selector":"control.figure","objectKind":"figure","relation":"enemy","range":3}}""",
+                Database.Json)!])
+        {
+            Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                """{"type":"compare","ref":"control.figureCost","operator":"lte","value":6}""", Database.Json)
+        };
+        room = room with
+        {
+            Package = room.Package with { Units = [.. room.Package.Units, watcher, squad, officer], Effects = [effect] }
+        };
+        EffectValidation.Validate(room.Package, room.Package.Dice.ToDictionary(die => die.Id));
+        BoardActions.AddGroup(room.Board, watcher, "p2", "观察组");
+        BoardActions.AddGroup(room.Board, squad, "p1", "侦察组");
+        BoardActions.AddGroup(room.Board, officer, "p1", "军官组");
+        BoardActions.AddGroup(room.Board, squad, "p2", "友方侦察组");
+        var source = room.Board.Figures.Single(item => item.UnitDefId == watcher.Id);
+        var cheapEnemy = room.Board.Figures.First(item => item.UnitDefId == squad.Id && item.Owner == "p1");
+        var expensiveEnemy = room.Board.Figures.Single(item => item.UnitDefId == officer.Id);
+        var friendly = room.Board.Figures.First(item => item.UnitDefId == squad.Id && item.Owner == "p2");
+        Place(source with { X = 0, Y = 0 });
+        Place(cheapEnemy with { X = 3, Y = 0 });
+        Place(expensiveEnemy with { X = 1, Y = 1 });
+        Place(friendly with { X = 1, Y = 0 });
+        var farEnemy = cheapEnemy with { Id = "far-enemy", X = 4, Y = 0 };
+        room.Board.Figures.Add(farEnemy);
+
+        Assert.True(Blocked(cheapEnemy.Id));
+        Assert.False(Blocked(expensiveEnemy.Id));
+        Assert.False(Blocked(friendly.Id));
+        Assert.False(Blocked(source.Id));
+        Assert.False(Blocked(farEnemy.Id));
+
+        bool Blocked(string id) => EffectRuntime.ControlBlocked(room, room.Board,
+            room.Board.Figures.Single(item => item.Id == id));
+        void Place(FigureView updated) =>
+            room.Board.Figures[room.Board.Figures.FindIndex(item => item.Id == updated.Id)] = updated;
+    }
+
+    [Fact]
     public async Task AdjacentDoorOpensThroughSignalRAndCanBeUndone()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

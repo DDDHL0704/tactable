@@ -194,6 +194,10 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.InteractCheck), $"{position}需要 interact.check 时点");
                     args.Target("target", optional: true);
                     break;
+                case "blockControl":
+                    Require(OnlyAt(scope.Timing, RuleTiming.ControlCheck), $"{position}需要 control.check 时点");
+                    args.Target("target", optional: true);
+                    break;
                 case "suppressAbilities":
                     args.Check("effectIds", value => ArrayOf(value, item => String(item) is { } id
                             && effects.Any(effect => effect.Source.Kind == "unit" && effect.Id == id))
