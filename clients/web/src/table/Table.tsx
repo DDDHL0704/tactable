@@ -346,7 +346,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setTargeting(null);
     // 自动攻击（B 包）：服务器掷骰、算结果，重掷、涌动、顺劈这些在待选区里选。
     if (view.action && attackerId === view.action.figureId) {
-      void run({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(weapon ? { weaponCardId: weapon } : {}) });
+      void run({ type: "attack.declare", attackerFigureId: attackerId, target: { kind: target.kind, id: target.id }, ...(liveWeapon ? { weaponCardId: liveWeapon } : {}) });
       return;
     }
     void run({
@@ -499,25 +499,36 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const attackOption = targeting && view.action ? option(view, "attack") : undefined;
   // 有几把武器时：选了哪把只标这把够得着的目标，没选标全部。
   const weapons = attackOption?.weapons ?? [];
+  // 选中的武器这会儿够不到任何目标（比如对方撤销了移动），就当没选：列表、准星和提交都回到不限武器（审计 TAU-069）。
+  const liveWeapon = weapons.some((w) => w.cardId === weapon && w.targetIds.length > 0) ? weapon : null;
+  useEffect(() => {
+    if (weapon && !liveWeapon && attackOption) setWeapon(null);
+  }, [weapon, liveWeapon, attackOption]);
   const pickTargets = targeting && view.action
-    ? (weapons.find((w) => w.cardId === weapon)?.targetIds ?? attackOption?.targetIds ?? [])
+    ? (weapons.find((w) => w.cardId === liveWeapon)?.targetIds ?? attackOption?.targetIds ?? [])
     : interacting && interacting === view.action?.figureId
       ? (option(view, "interact")?.targetIds ?? [])
       : [];
   // 合法目标逐个列在提示条里（不再让服务器列出：只有一个目标时服务器会直接出手）。点哪个才对哪个出手，和在地图上点它一样。
-  const targetList = pickTargets.flatMap((id): { target: AttackTarget; label: string }[] => {
+  const named = pickTargets.flatMap((id): { target: AttackTarget; label: string; at: { x: number; y: number } | null }[] => {
     const f = view.figures.find((x) => x.id === id);
-    if (f) return [{ target: { kind: "figure", id }, label: figureName(f, units) }];
+    if (f) return [{ target: { kind: "figure", id }, label: figureName(f, units), at: f.x === null || f.y === null ? null : { x: f.x, y: f.y } }];
     const t = view.tokens.find((x) => x.id === id);
-    if (t) return [{ target: { kind: "token", id }, label: tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined) }];
+    if (t) return [{ target: { kind: "token", id }, label: tokenName(t, t.defId ? tokenDefs.get(t.defId) : undefined), at: { x: t.x, y: t.y } }];
     const d = doors.find((x) => x.id === id);
-    return d ? [{ target: { kind: "door", id }, label: d.name ?? "门" }] : [];
+    return d ? [{ target: { kind: "door", id }, label: d.name ?? "门", at: { x: Math.floor(d.cx), y: Math.floor(d.cy) } }] : [];
   });
+  // 重名的目标（三个“终端”）光看名字分不清：只给重名的补上行列，写法和日志一样（审计 TAU-068）。
+  const targetList = named.map((n) =>
+    n.at && named.some((m) => m !== n && m.label === n.label) ? { ...n, label: `${n.label}（第 ${n.at.y + 1} 行第 ${n.at.x + 1} 列）` } : n,
+  );
+  // 鼠标指着或键盘停在哪个目标按钮上，地图上就描亮它的准星。
+  const [hotTarget, setHotTarget] = useState<string | null>(null);
   const targetMarks = pickTargets.flatMap((id) => {
     const f = view.figures.find((x) => x.id === id);
-    if (f) return figureCells(f).map((c, i) => ({ ...c, key: `${id}:${i}` }));
+    if (f) return figureCells(f).map((c, i) => ({ ...c, key: `${id}:${i}`, hot: id === hotTarget }));
     const t = view.tokens.find((x) => x.id === id);
-    return t ? [{ x: t.x, y: t.y, key: id }] : [];
+    return t ? [{ x: t.x, y: t.y, key: id, hot: id === hotTarget }] : [];
   });
   const marks = choiceMarks.length ? choiceMarks.map((m) => ({ ...m, hot: m.key === hoverOption })) : targetMarks.length ? targetMarks : undefined;
 
@@ -791,11 +802,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 {weapons.map((w) => (
                   <button
                     key={w.cardId}
-                    className={w.cardId === weapon ? "on" : undefined}
-                    aria-pressed={w.cardId === weapon}
+                    className={w.cardId === liveWeapon ? "on" : undefined}
+                    aria-pressed={w.cardId === liveWeapon}
                     disabled={w.targetIds.length === 0}
                     title={w.targetIds.length === 0 ? "这件武器够不到任何目标" : undefined}
-                    onClick={() => setWeapon(w.cardId === weapon ? null : w.cardId)}
+                    onClick={() => setWeapon(w.cardId === liveWeapon ? null : w.cardId)}
                   >
                     {w.label}
                   </button>
@@ -803,9 +814,15 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               </span>
             )}
             {view.action && targeting === view.action.figureId && targetList.length > 0 && (
-              <span className="weapon-pick" onClick={(e) => e.stopPropagation()}>
+              <span className="weapon-pick" onClick={(e) => e.stopPropagation()} onMouseLeave={() => setHotTarget(null)}>
                 {targetList.map((t) => (
-                  <button key={t.target.id} onClick={() => attack(targeting, t.target)}>
+                  <button
+                    key={t.target.id}
+                    onMouseEnter={() => setHotTarget(t.target.id)}
+                    onFocus={() => setHotTarget(t.target.id)}
+                    onBlur={() => setHotTarget(null)}
+                    onClick={() => attack(targeting, t.target)}
+                  >
                     {t.label}
                   </button>
                 ))}
@@ -1443,15 +1460,7 @@ function ChoicePanel({
     const hotPreview = choice.options.find((o) => o.id === hot)?.preview;
     return (
       <div className="choice-panel mine" role="group" aria-label={choice.prompt}>
-        {previews ? (
-          <div className="choice-head">
-            <p className="choice-prompt">{choice.prompt}</p>
-            {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。这一行常驻占位，指来指去状态条不跳。 */}
-            <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}` : "\u00a0"}</p>
-          </div>
-        ) : (
-          <p className="choice-prompt">{choice.prompt}</p>
-        )}
+        <p className="choice-prompt">{choice.prompt}</p>
         <div className="choice-options" onMouseLeave={() => hover(null)}>
           {cells > 0 && <span className="choice-map">在地图上点落点</span>}
           {choice.options.filter((o) => !optionCell(choice.kind, o.id)).map((o) => {
@@ -1466,6 +1475,9 @@ function ChoicePanel({
             );
           })}
         </div>
+        {/* 涌动估算（#267）：按钮上只写花多少、得到什么，指着哪项在这里写选后的命中和伤害。
+            放在按钮下面单独一行、常驻占位：估算变长只往下撑，按钮不挪位（审计 TAU-067）。 */}
+        {previews && <p className="choice-preview">{hotPreview ? `选这项：${hotPreview}` : "\u00a0"}</p>}
       </div>
     );
   }
