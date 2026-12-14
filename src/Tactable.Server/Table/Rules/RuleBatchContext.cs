@@ -14,6 +14,7 @@ internal sealed class RuleBatchContext
     {
         Room = room;
         Board = board;
+        SavedAgendaEffectCount = room.Board.AgendaEffects.Count;
         Seat = seat;
         Story = story;
         Sequence = seq ?? room.Seq;
@@ -23,6 +24,7 @@ internal sealed class RuleBatchContext
         story?.BindBatch(this);
     }
     internal const int MaxPerEffectAndTiming = 16;
+    internal int SavedAgendaEffectCount { get; }
     private const int MaxHooksPerBatch = 256;
     private readonly List<StoryLog> logs = [];
     private readonly HashSet<string> recordedTokenRemovals = [];

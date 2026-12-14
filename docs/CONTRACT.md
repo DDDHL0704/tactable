@@ -455,6 +455,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `attachToGroup` | `faction?`（单位阵营编号）、`tags?`（必须具备的全部标签）、`tagsAny?`（至少匹配一项的非空标签列表）、`baseSize?: {w, h}`（组里每枚棋子的底座宽高都须匹配）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）、`influenceCost?`（正整数）。给出的筛选须同时满足。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。`effect.activate` 的秘密议程由指挥官方从符合筛选的本方在场组中选一组，可选正在激活组以外的组。没有候选时不显示主动选项。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区。`influenceCost` 用于 `deploy.after` 的手持秘密议程，来源只填 `groupAttachment: "available"`。余额足够且组合法时才询问。确认后同步扣除战役影响力并公开附牌。撤销退费，牌回手牌并保留已公开的信息 |
 | `chooseGroupAttachment` | `cardDefIds`（非空且不重复的牌定义编号数组）。仅用于无费用的单位触发效果，时点可填 `deploy.after`、`round.start`。通过 `choice.resolve` 提交牌定义编号或跳过选项。确认后建立正面朝上的场上牌实例，标记 `supplyAttachment: true`、`attachedToGroupId`，再触发 `group.attached`。换牌时归还旧牌并清除它的附属期修正。小组无在场棋子或被移除时归还供应牌 |
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
+| `drawCampaignAgenda` | 无参数。指挥官方在启用整备的战役任务中免费取得议程牌堆的顶牌。秘密牌进己方手牌，持续议程进公开场上区，任务型议程按类型登记。强制任务在当前任务结算后进入队列。牌堆空时跳过。撤销后恢复牌堆顶和原持有状态。 |
 | `validateRoster` | `faction`（单位阵营编号）、`tags`（非空且不重复的允许标签）、`maxGroups`（非负整数）。用于无费用的单位触发效果，时点为 `skirmish.setupComplete`。在场来源的阵营匹配时，检查本方所有部署组，含备战区和载入方案的组。同阵营组照常使用。异阵营组须匹配至少一个允许标签，合计不得超过上限。校验失败会退回开场确认，改好阵容后可重试 |
 | `consumeCampaignReward` | 无参数。当前效果来源是战役奖励牌时，将牌从桌面和战役存档一并移除。撤销操作会恢复存档中的牌。任务结算后不能执行。 |
 | `removeCampaignReward` | `seat`（`p1` 或 `p2`）、`cardDefId`（奖励牌定义编号）。用于 `campaign.settle`。确认结算时移除指定座位持有的该奖励的全部实例，没有持有时直接继续。房间牌区、持有记录与结算一起写入。 |

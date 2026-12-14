@@ -97,6 +97,7 @@ internal sealed partial class EffectExecution
         ["setGroupController"] = effect => effect.SetGroupController(),
         ["replaceActivation"] = effect => effect.ReplaceActivation(),
         ["finishAgenda"] = effect => effect.FinishAgenda(),
+        ["drawCampaignAgenda"] = effect => effect.DrawCampaignAgenda(),
         ["consumeCampaignReward"] = effect => effect.ConsumeCampaignReward(),
         ["removeCampaignReward"] = effect => effect.RemoveCampaignReward(),
         ["grantCampaignResource"] = effect => effect.GrantCampaignResource(),

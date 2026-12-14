@@ -65,7 +65,7 @@ internal sealed partial class EffectExecution
             return true;
         if (FindCard(null) is not { Card: { SecretOwner: "p1", OwnedCardId: { } id } }
             || rules.Story?.ActiveCampaign() is not { Preparation: not null } campaign
-            || campaign.OwnedCards.FirstOrDefault(item => item.Id == id && item.Visibility == "owner") is not { } owned)
+            || CampaignCards.FindAgenda(rules, campaign, id) is not { Visibility: "owner" } owned)
             return false;
 
         var cost = Definition.Cost;
@@ -104,7 +104,7 @@ internal sealed partial class EffectExecution
     {
         // 开场期间先执行规则再保存。已写入战役的批次由存档余额直接反映。
         var current = campaign.Sides.P1.Values.SingleOrDefault(value => value.Resource == "influence")?.Value ?? 0;
-        return current - Board.AgendaEffects.Skip(rules.Room.Board.AgendaEffects.Count).Sum(change => change.Influence);
+        return current - Board.AgendaEffects.Skip(rules.SavedAgendaEffectCount).Sum(change => change.Influence);
     }
 
     private void RevealAgenda(OwnedCard owned, int influence = 0)
@@ -118,7 +118,7 @@ internal sealed partial class EffectExecution
     {
         if (Seat != "p1" || FindCard(null) is not { Card: { SecretOwner: null, OwnedCardId: { } id } }
             || rules.Story?.ActiveCampaign() is not { Preparation: not null } campaign
-            || campaign.OwnedCards.FirstOrDefault(item => item.Id == id && item.Seat == Seat) is not { } owned)
+            || CampaignCards.FindAgenda(rules, campaign, id) is not { Seat: "p1" } owned)
             return;
 
         var action = ArgText("action");
@@ -129,10 +129,38 @@ internal sealed partial class EffectExecution
             return;
 
         CampaignCards.Remove(Board, id);
-        Board.AgendaEffects.Add(new(owned with { Visibility = "all" }, action));
+        var change = new AgendaEffectChange(owned with { Visibility = "all" }, action);
+        if (action == "shuffle")
+            change = change with { ShuffleIndex = ReplayRandom.Next(CurrentAgendaPool(campaign).Count + 1) };
+        Board.AgendaEffects.Add(change);
         rules.Log("agenda.finish", action == "shuffle"
             ? $"将议程「{Source.Label}」洗回议程牌堆。"
             : $"弃置议程「{Source.Label}」。", Audience);
         state.Changed = true;
+    }
+
+    private void DrawCampaignAgenda()
+    {
+        if (Seat != "p1" || rules.Story?.TryActiveCampaign() is not { Story: { } flow, Preparation: not null } campaign
+            || CurrentAgendaPool(campaign).FirstOrDefault() is not { } id)
+            return;
+
+        var owned = PreparationRules.NewCard(flow, id, Seat, null, "effect");
+        var definition = flow.Package.Cards.Single(card => card.Id == id);
+        if (definition.Preparation?.AgendaKind is "secret" or "ongoing")
+            CampaignCards.PlaceDrawnAgenda(Board, owned);
+        Board.AgendaEffects.Add(new(owned, "draw"));
+        var label = ContentName.Display(definition.Name, definition.NameZh);
+        rules.Log("agenda.draw", $"获得议程「{label}」。", owned.Visibility == "owner" ? StoryVisibility.Only(Seat) : null);
+        state.Changed = true;
+    }
+
+    private List<string> CurrentAgendaPool(Campaign campaign)
+    {
+        var pool = campaign.Preparation!.AgendaPool.ToList();
+        // 一批效果可能连续取牌或洗回后再取。保存时按同一顺序更新存档。
+        foreach (var change in Board.AgendaEffects.Skip(rules.SavedAgendaEffectCount))
+            change.ApplyToPool(pool);
+        return pool;
     }
 }

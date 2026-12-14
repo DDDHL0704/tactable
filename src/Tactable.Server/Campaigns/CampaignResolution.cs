@@ -61,6 +61,16 @@ internal sealed record CampaignResolution(
         var threatLevel = EffectRuntime.TrackerValue(board, "threat-level");
         var remaining = flow.Forced.Length > 0 ? flow.Forced[1..]
             : (original?.Forced ?? []).Select(id => new ForcedMission(id, threatLevel)).ToArray();
+        // 任务中取得的强制议程等本关结算后入队，让本关继续使用原来的战役路线。
+        var drawn = board.AgendaEffects.Where(change => change.Action == "draw")
+            .Select(change => (change.Card,
+                Agenda: flow.Package.Cards.Single(card => card.Id == change.Card.CardDefId).Preparation))
+            .Where(draw => draw.Agenda is { AgendaKind: "forcedMission", MissionId: not null })
+            .Select(draw => new ForcedMission(draw.Agenda!.MissionId!, threatLevel, draw.Card.Id))
+            .DistinctBy(task => task.MissionId).ToArray();
+        remaining = remaining.Select(task => task.AgendaCardId is null
+                ? drawn.FirstOrDefault(draw => draw.MissionId == task.MissionId) ?? task : task)
+            .Concat(drawn).ToArray();
         if (EffectRuntime.Route(board)?.Forced is not { } inserted)
             return Unplayed(remaining, history, flow.ActiveMissionId);
 
