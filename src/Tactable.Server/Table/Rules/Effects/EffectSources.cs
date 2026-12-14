@@ -200,6 +200,10 @@ internal static partial class EffectRuntime
                             }
                             if (source.GroupAttachment == "available")
                             {
+                                if (trigger.Timing == RuleTiming.EffectActivate
+                                    && (seat != "p1" || window.FigureId is null || zone.Kind != "hand"
+                                        || card.OwnedCardId is null))
+                                    continue;
                                 if (card.AttachedToGroupId is null && zone.Owner == seat
                                     && (source.GroupAttachmentSeat == "source" || seat == window.Seat)
                                     && (zone.Kind == "play" && card.FaceUp || zone.Kind == "hand"))
