@@ -314,7 +314,11 @@ internal sealed partial class EffectValidation
                         optional: true);
                     break;
                 case "interact":
-                    args.Target("target", scope.Target);
+                case "chooseInteract":
+                    if (operation.Type == "interact")
+                        args.Target("target", scope.Target);
+                    else
+                        Require(!args.Has("target"), $"{position}的候选由互动规则生成");
                     args.String("figure", optional: true);
                     Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.EffectActivate, RuleTiming.EffectAfter,
                         RuleTiming.InteractAfter), $"{position}只能在激活或效果后时点执行");

@@ -1,15 +1,25 @@
-using System.Text.Json;
-using Tactable.Server.Table;
-
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private string? InteractionFigure() => ArgText("figure") is { } reference ? Reference(reference)
+        : Source.FigureId ?? state.Window.FigureId;
+
+    internal bool HasRequiredInteractionCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "chooseInteract"
+        || InteractionFigure() is { } figureId
+            && new BoardActions(rules.Room, Board, Seat, default, rules).HasEffectInteractionCandidate(figureId);
+
+    private void ChooseInteract()
+    {
+        var figureId = InteractionFigure() ?? throw new OperationError("请选择本方在场的棋子");
+        BeginInteractionStep();
+        new BoardActions(rules.Room, Board, Seat, default, rules).ChooseEffectInteraction(figureId, state);
+    }
+
     private void Interact()
     {
-        var figureId = ArgText("figure") is { } reference ? Reference(reference)
-            : Source.FigureId ?? state.Window.FigureId;
-        if (figureId is null)
+        if (InteractionFigure() is not { } figureId)
             return;
         if (Target() is not { } target)
             return;
@@ -19,12 +29,16 @@ internal sealed partial class EffectExecution
             _ => throw new OperationError("互动目标必须是棋子、标记物或门")
         };
 
-        // 互动可能产生待选和 interact.after 响应。先移除当前步骤，完成后由同一批次续跑。
-        CompleteStep();
-        state.Changed = true;
+        BeginInteractionStep();
         new BoardActions(rules.Room, Board, Seat, default, rules)
             .BeginEffectInteraction(figureId, interactionTarget, state);
-        // 共享互动流程拥有后续效果步骤，当前执行器不能再移除下一步。
+    }
+
+    private void BeginInteractionStep()
+    {
+        // 互动待选和 interact.after 响应结束后，共享互动流程接着执行剩余步骤。
+        CompleteStep();
+        state.Changed = true;
         waitingForHooks = true;
     }
 }
