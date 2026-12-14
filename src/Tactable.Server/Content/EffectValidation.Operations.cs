@@ -215,7 +215,15 @@ internal sealed partial class EffectValidation
                     args.Check("effectIds", value => ArrayOf(value, item => String(item) is { } id
                             && effects.Any(effect => effect.Source.Kind == "unit" && effect.Id == id))
                         && ValidStrings(value.EnumerateArray().Select(item => String(item)!).ToArray()));
-                    args.Target("target", scope.Target);
+                    if (args.Has("duration"))
+                    {
+                        var suppressionDuration = ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration");
+                        Require(suppressionDuration is { Type: "attachment", Amount: null }
+                            && scope.GroupAttachment == "attached" && OnlyAt(scope.Timing, RuleTiming.GroupAttached)
+                            && !args.Has("target"), $"{args.Label}按附属牌停用需要 group.attached 时点及 attached 牌来源");
+                    }
+                    else
+                        args.Target("target", scope.Target);
                     break;
                 case "modifyAttackSight":
                     var activeSight = OnlyAt(scope.Timing, RuleTiming.AttackTargeting)
