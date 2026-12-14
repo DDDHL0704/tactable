@@ -260,6 +260,8 @@ export type Figure = {
   evacuatedRound?: number;
   /** 身上的标记（#276），没有就省略。 */
   markers?: InstanceMarker[];
+  /** 当前有机动（#722），和换图时服务器的判定一致；没有就省略。 */
+  mobile?: true;
 };
 /** 棋子或牌实例上的一种标记（#276）：每个编号一项，数量是正整数；名字是服务器给的中文。 */
 export type InstanceMarker = { id: string; label: string; count: number };
@@ -391,6 +393,8 @@ export type Roll = {
   attackDetails?: string[] | null;
   /** 自动攻击结算完主目标实际承受的伤害（#374），包括 0；效果把伤害置零或改成疲劳时和 tally.netDamage 不同。旧记录没有。 */
   damageSuffered?: number | null;
+  /** 效果让这次攻击失手（#718），这时 tally.hit 是 false；其他未命中不带这项。 */
+  missReason?: "effect";
   applied: boolean;
 };
 /** batchId：一次操作和它引出的剧本连锁共用（契约第 7 节），日志按它折叠成一批。旧日志没有。 */
