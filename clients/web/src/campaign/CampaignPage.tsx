@@ -9,6 +9,7 @@ import { Journey } from "./StoryCampaign";
 import { useSeatPalette } from "./StoryParts";
 import { bookName, sideName, type MissionLoadout } from "./story";
 import { onCampaignVersion } from "./versionPing";
+import { choosingIn, type ActiveChoice } from "./activeChoices";
 
 const SEATS: Seat[] = ["p1", "p2"];
 /** 两个人各开一页，对方开任务、结算、改资料都要自己冒出来；存档很小，几秒读一次就够。 */
@@ -109,11 +110,19 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   };
   const adoptRef = useRef(adopt);
   adoptRef.current = adopt;
+  // 房外待选（#672）：任务房间在等本人选择时，回房间的入口写“回房选择”。跟存档一起按轮询节奏读，页面藏着时不读。
+  const [choices, setChoices] = useState<ActiveChoice[] | null>(null);
 
   useEffect(() => {
     let live = true;
     const tick = async () => {
-      if (document.hidden || lock.current) return;
+      if (document.hidden) return;
+      // 只读、不碰草稿，存档锁着（正在提交）时照读。读失败留着上一份。
+      api.activeChoices().then(
+        (l) => live && setChoices(l),
+        () => {},
+      );
+      if (lock.current) return;
       const at = epoch.current;
       try {
         const c = await api.campaign(campaignId);
@@ -438,7 +447,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         <section className="prep-panel prep-paused">
           <p className="prep-wait">整备暂停，打完强制任务接着整备</p>
           {you === "p1" && (
-            <button className="ghost" disabled={busy} title="开房前可以退回这张议程，回到整备" onClick={() => void prepare("undo")}>
+            <button className="ghost" disabled={busy || prep?.canUndo === false} title="开房前可以退回这张议程，回到整备" onClick={() => void prepare("undo")}>
               撤销购买
             </button>
           )}
@@ -499,6 +508,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           progress={campaign.story}
           pkg={pkg}
           activeRoomId={campaign.activeRoomId}
+          choosing={choosingIn(choices, campaign.id, campaign.activeRoomId)}
           busy={busy}
           onStart={startMission}
           onAbandon={abandon}
@@ -540,7 +550,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                 放弃任务
               </button>
               <a className="button primary" href={`#/room/${encodeURIComponent(campaign.activeRoomId!)}`}>
-                回到任务
+                {choosingIn(choices, campaign.id, campaign.activeRoomId) ? "回房选择" : "回到任务"}
               </a>
             </>
           ) : (
