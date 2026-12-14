@@ -642,7 +642,9 @@ internal sealed partial class EffectExecution
 
     private void SetDeploymentGroupRestrictions()
     {
-        var groupId = Reference(ArgText("groupRef"));
+        var groupId = ArgText("groupRef") is { } groupRef
+            ? Board.Story is { } story ? ResolveStoryGroup(story, groupRef).Id : Reference(groupRef)
+            : null;
         if (groupId is not null && Board.Figures.Find(figure => figure.Id == groupId) is { } figure)
             groupId = figure.GroupId;
         if (groupId is null && Target() is { } target)
