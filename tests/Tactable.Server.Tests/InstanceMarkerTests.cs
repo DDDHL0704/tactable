@@ -1373,6 +1373,63 @@ public sealed class InstanceMarkerTests
         Assert.Equal(2, Assert.Single(source.Markers!).Count);
     }
 
+    [Theory]
+    [InlineData(true, "p1-play", true)]
+    [InlineData(false, "p1-play", false)]
+    [InlineData(true, "p1-hand", false)]
+    public async Task PublicCardCanGrantAnotherSeatsActivatingFigureAnAbility(bool allowBothSeats, string zone, bool offered)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        const string card = "p1-card-01";
+        var room = await Create(http, token,
+            Effect("receive-charge", "unit", "p2-unit-3", RuleTiming.ActivationStart, """
+                [{"type":"changeMarker","markerId":"charge","delta":2,"target":{"kind":"self"}}]
+                """) with
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                    """{"type":"compare","ref":"activation.seat","operator":"eq","value":"p2"}""", Database.Json)
+            },
+            Effect("release-charge", "card", card, RuleTiming.EffectActivate, """
+                [{"type":"changeMarker","markerId":"receipt","delta":1,"card":"source.card"}]
+                """) with
+            {
+                Mode = "activated",
+                Source = new("card", card) { GrantTo = new("playerChoice"), GrantToAnySeat = allowBothSeats },
+                Limits = new(PerActivation: 1),
+                Cost = new("marker", 1) { Marker = new("charge", Figure: "source.figure"), Damage = 1 }
+            });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var redGroup = await Place(red, "p1", 1, token);
+        var blueGroup = await Place(blue, "p2", 3, token, "p2-unit-3");
+        await red.Apply(new { type = "card.add", zoneId = zone, defId = card }, token);
+        await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
+        await red.Apply(new { type = "activation.end" }, token);
+        var ready = await blue.Apply(new { type = "activation.start", groupId = blueGroup.Id }, token);
+        var actor = blueGroup.FigureIds[0];
+        Assert.Equal(2, MarkerCount(ready, actor));
+        if (!offered)
+        {
+            Assert.DoesNotContain(ready.Action.Available, item => item.Type == "effect.activate");
+            return;
+        }
+
+        var option = Assert.Single(ready.Action.Available, item => item.Type == "effect.activate");
+        var opponent = await red.View(table => table.Seq == ready.Seq, token);
+        Assert.DoesNotContain(opponent.Action.Available, item => item.Type == "effect.activate");
+        var used = await blue.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        Assert.Equal(1, MarkerCount(used, actor));
+        Assert.Equal(1, used.Figures.Single(figure => figure.Id == actor).Damage);
+        Assert.Equal(0, used.Figures.Single(figure => figure.Id == redGroup.FigureIds[0]).Damage);
+        Assert.Equal("receipt", Assert.Single(Assert.Single(used.Zones.Single(item => item.Id == zone).Cards).Markers!).Id);
+        Assert.DoesNotContain(used.Action.Available, item => item.Type == "effect.activate");
+    }
+
     [Fact]
     public async Task SharedMoveResponsePaysAndAddsPointsBeforeTakingAStep()
     {
