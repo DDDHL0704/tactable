@@ -333,7 +333,8 @@ internal static partial class EffectRuntime
                 return false;
 
             var execution = new EffectExecution(rules, new(source, trigger, window));
-            return execution.Matches(source.Definition.Conditions) && execution.HasRequiredCardChoiceCandidates();
+            return execution.Matches(source.Definition.Conditions) && execution.HasRequiredCardChoiceCandidates()
+                && execution.HasRequiredSurgeDeploymentCandidate();
         });
     }
 
@@ -380,6 +381,26 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             });
             return actor is null || actor == label ? $"「{label}」" : $"「{actor}」的「{label}」";
         }
+    }
+
+    internal bool HasRequiredSurgeDeploymentCandidate()
+    {
+        var operation = Definition.Operations.FirstOrDefault();
+        if (operation is not { Type: "choose", Arguments: { } arguments }
+            || !arguments.TryGetValue("required", out var required) || required.ValueKind != JsonValueKind.True
+            || !arguments.TryGetValue("source", out var source))
+            return true;
+
+        var target = source.Deserialize<TargetSpec>(Database.Json);
+        if (target is not { Kind: "playerChoice", ObjectKind: "deploymentGroup", SurgeDeployment: not null })
+            return true;
+
+        var values = state.Window.Values is null
+            ? new Dictionary<string, JsonElement>()
+            : new Dictionary<string, JsonElement>(state.Window.Values);
+        values["attack.surgeCost"] = JsonSerializer.SerializeToElement(Definition.Cost?.Amount ?? 0, Database.Json);
+        var preview = new EffectExecution(rules, state with { Window = state.Window with { Values = values } });
+        return preview.Candidates(target, limit: false).Length > 0;
     }
 
     private string? Audience => Stories.StoryVisibility.Intersect(
