@@ -3611,6 +3611,159 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(RuleTiming.MoveAction, 2, true)]
+    [InlineData(RuleTiming.MoveAction, 4, false)]
+    [InlineData(RuleTiming.AttackDeclare, 2, true)]
+    public async Task DeclarationCanOfferAnEnemyResponseWithBonusSurge(string timing, int moverX, bool canRespond)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = package.Cards[0];
+        var target = timing == RuleTiming.MoveAction
+            ? """{"kind":"context","selector":"movement.figure","relation":"enemy"}"""
+            : """{"kind":"attacker","relation":"enemy"}""";
+        var effect = Effect("cover-response", "card", card.Id, timing, $$"""
+            {"type":"extraAttack","attacker":{"kind":"self"},"target":{{target}},
+             "requireCandidate":true,"attack":{"type":"melee","dice":["strike"]},"attackModifiers":{"surge":1}
+            }
+            """) with
+        {
+            Cost = new("marker", 1) { Marker = new("charge", Card: "source.card"), Optional = true }
+        };
+        package = NestedAttackPackage(package, redHealth: 20, blueHealth: 20) with { Effects = [effect] };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package);
+        var mover = NoticeFigure("mover", "moving-group", "p1", Unit, moverX, 1);
+        var holder = NoticeFigure("holder", "hero-group", "p2", Enemy, 1, 1);
+        room.Board.Figures.AddRange([mover, holder]);
+        room.Board.Groups.AddRange([
+            new(mover.GroupId, "p1", Unit, "行动组", false, [mover.Id]),
+            new(holder.GroupId, "p2", Enemy, "支援组", false, [holder.Id]) { HeroId = "hero" }
+        ]);
+        room.Board.Zones.Add(new("p2-hero-hero", "p2", "play", "演习牌区", "all", [
+            new CardView("support", card.Id, true, false) { HeroId = "hero", Markers = [new("charge", "充能", 1)] }
+        ]));
+        var batch = new RuleBatch("move");
+        var hooks = new RuleHooks();
+        BoardActions.RegisterAttack(hooks);
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        if (timing == RuleTiming.MoveAction)
+            EffectRuntime.AfterOperation(rules, "action.move", default, new(mover.GroupId, "p1", mover.Id, 1, []));
+        else
+            EffectRuntime.Enqueue(rules, RuleTiming.AttackDeclare, "attack",
+                new("p1", mover.Id, AttackId: "attack", Values: EffectRuntime.Fields(("attack.target", "other"),
+                    ("attack.targetKind", "token"))));
+        rules.Drain();
+
+        Assert.Equal(1, Charges());
+        if (!canRespond)
+        {
+            Assert.Null(batch.Choice);
+            Assert.Empty(room.Board.Rolls);
+            return;
+        }
+        Assert.Equal("p2", batch.Choice?.Seat);
+        Assert.Equal(moverX, room.Board.Figures.Single(figure => figure.Id == mover.Id).X);
+        rules.Resolve("pay");
+        rules.Drain();
+        Assert.Equal("surge", batch.Choice?.Kind);
+        Assert.Equal("p2", batch.Choice?.Seat);
+        rules.Resolve("finish");
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        Assert.Equal(0, Charges());
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(holder.Id, roll.AttackerFigureId);
+        Assert.Equal(mover.Id, roll.Target?.Id);
+        Assert.Equal(1, roll.Modifiers.Surge);
+
+        int Charges() => room.Board.Zones.Single(zone => zone.Id == "p2-hero-hero").Cards[0].Markers?
+            .Sum(marker => marker.Count) ?? 0;
+    }
+
+    [Theory]
+    [InlineData(2, "holder", true)]
+    [InlineData(4, "holder", false)]
+    [InlineData(2, "bystander", false)]
+    public async Task HeldWeaponCanCounterWithItsOwnInstanceAfterItsHolderDefends(
+        int attackerX, string targetId, bool canCounter)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var weapon = package.Cards[0] with
+        {
+            ItemCategory = "weapon", Weapon = new(new("melee", ["strike"]))
+        };
+        var alternative = package.Cards[1] with
+        {
+            ItemCategory = "weapon", Weapon = new(new("ranged", ["aim"]))
+        };
+        var effect = Effect("counter-response", "card", weapon.Id, RuleTiming.AttackAfter, """
+            {"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"attacker"},
+             "requireCandidate":true,"weapon":"source.card"}
+            """) with
+        {
+            Mode = "activated",
+            Source = new("card", weapon.Id) { WeaponScope = "holderDefense" },
+            Cost = new() { Strain = 2 }
+        };
+        package = NestedAttackPackage(package, redHealth: 20, blueHealth: 20);
+        package = package with
+        {
+            Cards = [weapon, alternative, .. package.Cards.Skip(2)],
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 4 } : unit).ToArray(),
+            Effects = [effect]
+        };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var attacker = NoticeFigure("attacker", "attacking-group", "p1", Unit, attackerX, 1);
+        var holder = NoticeFigure("holder", "hero-group", "p2", Enemy, 1, 1);
+        var bystander = NoticeFigure("bystander", "other-group", "p2", Enemy, 1, 2);
+        room.Board.Figures.AddRange([attacker, holder, bystander]);
+        room.Board.Groups.AddRange([
+            new(attacker.GroupId, "p1", Unit, "攻击组", false, [attacker.Id]),
+            new(holder.GroupId, "p2", Enemy, "防守组", false, [holder.Id]) { HeroId = "hero" },
+            new(bystander.GroupId, "p2", Enemy, "其他组", false, [bystander.Id])
+        ]);
+        room.Board.Zones.Add(new("p2-hero-hero", "p2", "play", "演习牌区", "all", [
+            new CardView("counter-weapon", weapon.Id, true, false) { OwnedCardId = "counter-owned" },
+            new CardView("other-weapon", alternative.Id, true, false) { OwnedCardId = "other-owned" }
+        ]));
+        var hooks = new RuleHooks();
+        BoardActions.RegisterAttack(hooks);
+        var batch = new RuleBatch("attack");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new("p1", attacker.Id, AttackId: "attack",
+            Values: EffectRuntime.Fields(("attack.attacker", attacker.Id), ("attack.target", targetId),
+                ("attack.targetKind", "figure"))));
+        rules.Drain();
+
+        Assert.Equal(0, room.Board.Figures.Single(figure => figure.Id == holder.Id).Strain);
+        if (!canCounter)
+        {
+            Assert.Null(batch.Choice);
+            Assert.Empty(room.Board.Rolls);
+            return;
+        }
+        Assert.Equal("p2", batch.Choice?.Seat);
+        rules.Resolve("activate");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        Assert.Equal(2, room.Board.Figures.Single(figure => figure.Id == holder.Id).Strain);
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(holder.Id, roll.AttackerFigureId);
+        Assert.Equal(attacker.Id, roll.Target?.Id);
+        Assert.Equal("strike", Assert.Single(roll.Dice, die => die.Pool == "attack").DieId);
+    }
+
+    [Theory]
     [InlineData(RuleTiming.AttackDeclare, 2, true, 2)]
     [InlineData(RuleTiming.AttackDeclare, 4, false, 2)]
     [InlineData(RuleTiming.AttackAfter, 2, true, 0)]

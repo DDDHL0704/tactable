@@ -191,7 +191,7 @@
 type EffectDef = {
   id: string; schemaVersion: 1;
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
-    face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; weaponScope?: "holderAttack"; grantTo?: TargetSpec; groupAttachment?: "available" | "attached";
+    face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; groupAttachment?: "available" | "attached";
     groupAttachmentSeat?: "source";
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
@@ -246,7 +246,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 `fallback: "manual"` 表示由玩家按文字提示处理。只有这种效果允许保留未知操作，允许 `timing: []` 或 `operations: []`。填写的时点和已知操作仍需通过校验。可用非空的 `fallbackReason` 记录人工处理原因。带人工效果的内容包无法标记为规则完整。效果执行成功后记中文日志，带发动者和能力名，说明优先使用 `logZh`。能力名优先读 `nameZh`，其次读 `name`。旧效果可沿用 `textZh` 或 `text` 里唯一的「能力名：说明」标题。取不到标题时，单位效果用效果编号，其余效果用来源名。同批费用和数值明细也用这个名称。费用、攻击数值修正、计数和棋子状态变化按实际结算追加明细，沿用来源、对象和计数器的可见范围。有时点的人工效果触发后写入「需手动处理」日志，并向控制座位发提醒。提醒不会暂停批次。
 
 - 单位效果可用 `source.face` 指定健康面或负伤面。一般省略时两面都可用。旧版人工效果的 `draft-序号-单位编号` 和 `draft-序号-单位编号-wounded` 仍按各自的面处理。
-- 武器牌的单项效果可用 `source.weaponScope: "holderAttack"` 响应持牌棋子的攻击。来源牌须正面朝上、位于英雄的场上牌区且可用。持牌棋子用任意武器攻击时都能检查这项效果的条件，可用 `attack.weaponType` 限定攻击类型。省略时，攻击窗口只从本次使用的武器牌发现武器效果。
+- 武器牌的单项效果可用 `source.weaponScope: "holderAttack"` 响应持牌棋子的攻击。来源牌须正面朝上、位于英雄的场上牌区且可用。持牌棋子用任意武器攻击时都能检查这项效果的条件，可用 `attack.weaponType` 限定攻击类型。省略时，攻击窗口只从本次使用的武器牌发现武器效果。填 `holderDefense` 时，持有者作为本次攻击的目标棋子才响应，沿用同样的牌状态校验。
 - 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置 `deploy.cost` 或 `deploy.after` 的触发效果，效果定义省略 `cost`。秘密议程可在部署后用 `attachToGroup.influenceCost` 设置附属费用。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。`groupAttachmentSeat: "source"` 允许来源牌持有方响应另一方控制的部署费用窗口，并把牌附到符合筛选的目标组。
 - 供应附属牌由单位效果用 `chooseGroupAttachment` 选择。战役双方共用每种一份，遭遇战每方有每种一份。整组部署后可选一张。每轮开始时，已有供应附牌的组可换成另一张。两次选择都可跳过。同组由第一枚匹配来源面的在场棋子提出选择。
 - 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。
@@ -265,7 +265,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
 - `condition.applyCheck` 在添加新状态前只读检查。单位来源填 `mode: "passive"`，时点只填此项，操作只填一个 `blockCondition`。规则作用于来源棋子，可用 `source.face` 限定当前面。条件中可读取 `condition.figure`、`condition.id` 和 `condition.category`。
 - `interact.check` 在投影候选和校验互动发起者时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockInteraction`。省略操作的 `target` 时只限制来源棋子。可用 `{kind: "context", selector: "interact.figure", objectKind: "figure", relation: "enemy", range: 3}` 限制三格内的敌方发起者。也可用 `conditions` 检查 `interact.figureCost`。单棋子组用部署费用，多棋子组用增援费用，同伴为 0，缺费用时该引用为空。判定不支付费用或写入状态。规则覆盖旧补给、任务标记拾取及指定棋子的开门入口。
-- `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。
+- `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
 - `cost.damage` 让来源棋子承受指定伤害，可和标记或行动费用一起支付。伤害和疲劳费用只填一个。用 `source.grantTo` 授予能力时，战役中没有耐力的棋子用等量伤害支付疲劳费用。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`interact.figure` 和 `rest.figure` 分别指本次发起互动和休息的棋子，可与 `source.figure` 比较。
@@ -377,9 +377,9 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `pushToken` | `target` 筛选可见且未被携带的在场标记物，须填 `objectKind: "token"`。`spaces` 为正整数。效果所属座位按剧情标记物推动规则选落点，或跳过并留在原格。`allowOccupied: true` 允许与棋子共格。只更新原标记坐标，后续效果可用新坐标，整批可续跑及撤销。 |
 | `placeGroupNearDeployment` | `groupRef`（己方在场组的实例引用，如 `activation.groupId`）。选择一个己方启用的部署点，再把该组所有在场棋子依次放到离该点最近的可占格。按完整底座到部署点的最短距离计算，同距由玩家选。移开整组原底座来算候选，等全部落点确认后一起更新。放不下整组时保留原位置 |
 | `extraMovement` | `target`、`points` ≥ 1、`immediateOutsideActivation?: boolean` |
-| `extraAttack` | `attacker`、`target?`、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
+| `extraAttack` | `attacker`、`target?`、`requireCandidate?`（首步在询问或扣费前校验合法候选）、`excludeTargetRef?`（普通攻击待选排除对象的引用）、`excludeWeaponRef?`（普通攻击待选排除武器牌实例的引用，通常指向前一次 `storeAs` 的 `weaponCardId`）、`optional?`（由攻击棋子所属座位确认）、`attack?`（临时攻击定义）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`attackFrom?`（借用攻击类型和骰池的来源）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`storeAs?`（战果引用前缀，结果含 `weaponCardId`） |
 | `extraAction` | `target`、`actionKind?` |
-| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
+| `insertAction` | `target`（行动棋子）、`actionKind?`（`move`、`attack` 或 `moveThenAttack`）、`points?`（移动点，≥ 1）、`attackTarget?`（指定攻击目标）、`attack?`（临时攻击定义）、`attackFrom?`（借用攻击类型和骰池的来源）、`weapon?`（武器定义编号、桌面实例编号、`melee`、`ranged`、`attack.weapon`、`source.card` 或 `trait:<特性编号>`）、`attackType?`（`melee` 或 `ranged`，覆盖选中武器的本次攻击类型）、`surges?`（临时攻击涌动能力）、`attackModifiers?`（本次攻击的精度、伤害、涌动、穿透、额外攻防骰、涌动能力、移除一颗攻击骰或临时抑制攻击能力响应）、`countsAsAction?`（攻击是否消耗本次激活的一个攻击行动） |
 | `choose` | `choiceId`、`source`（`TargetSpec` 或非空选项数组）、`required`（布尔值）、`prompt`、`excludeChoiceId?`（先前待选的 `choiceId`）。数组元素可用编号或 `{id, label, condition?}`，可加 `chooseSeat?`。只显示满足条件的选项。没有候选时跳过 |
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
@@ -498,8 +498,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `mission.event` 在剧情事件执行动作后入队，自动触发、手动触发和剧情选项均适用。用 `mission.id` 和 `mission.eventId` 匹配任务及事件。事件直接结束任务时进入任务结算时点。
 - `extraMovement` 给正在激活的棋子增加移动点。给其他棋子时，默认存到该棋子的下次激活。填写 `immediateOutsideActivation: true` 时，激活外由控制方在当前批次选择合法终点或跳过。按地形、占格和状态计算合法路线，沿途触发移动及区域钩子，落点要能容纳完整底座。未用完的点数立即丢弃。棋子无法移动或没有合法终点时，效果直接继续。
 - `move` 用 `TargetSpec` 选格时，先按规则筛选，再列出能沿合法路线抵达且能容纳完整底座的终点。没有候选时跳过操作。坐标数组从起点后的第一步开始。省略 `mode` 时按自愿移动处理，`points` 是可花的移动点。`voluntarySpaces` 按经过的格数计算上限，忽略困难地形和敌方占格的额外移动点费用，`destination` 为玩家待选时可用 `@skip` 走零格。它仍受通行边、地形和占格限制，眩晕或本次激活已被推离时继续后续效果而不移动。`push` 按走过的格数计算上限，困难地形和敌方占格均按一步计。推动仍受通行边、地形和占格限制，大底座只可正交平移。两种方式均逐步触发离格和进格，不扣激活的行动数和移动点。省略 `points` 时使用棋子的当前速度。
-- `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击标记。提供 `attack` 时，本次插入攻击临时使用该定义；`weapon` 可筛选携带武器的近战或远程类型、定义编号、桌面实例或当前攻击的 `attack.weapon`，且只能用于没有临时攻击定义的 `attack`。`surges` 可覆盖单位当前面的涌动能力。只有存在合法攻击目标时才提供攻击选项，候选检查会应用本次攻击的 `attackModifiers.suppressAbilities`。
-- `insertAction` 和 `extraAttack` 可带 `attackModifiers`。其中 `accuracy`、`pierce` 是可选的非负整数，`damage` 是可选整数。`attackDice` 和 `defenseDice` 分别把非空列表中的骰加到本次攻击的骰池。`surges` 将非空列表中的涌动能力附加到本次攻击，保留武器或单位面的能力。精度和伤害修正参与本次攻击结果，穿透修正参与伤害结算。这些修正只作用于该次攻击，纯移动的 `insertAction` 不可带此字段。两种操作沿用现有攻击待选。
+- `insertAction` 在本批次后续规则和正在进行的攻击结算完毕后，按入队顺序给棋子控制方发 `action.inserted` 待选。无合法选项时自动略过。省略 `actionKind` 时可在移动和攻击之间选一次。移动使用指定点数，省略时用棋子的当前速度。攻击沿用当前单位面及普通攻防待选，可指定一个合法的棋子或可攻击标记。提供 `attack` 时，本次插入攻击临时使用该定义；`weapon` 可筛选携带武器的近战或远程类型、定义编号、桌面实例、当前攻击的 `attack.weapon` 或效果来源武器的 `source.card`，且只能用于没有临时攻击定义的 `attack`。`surges` 可覆盖单位当前面的涌动能力。只有存在合法攻击目标时才提供攻击选项，候选检查会应用本次攻击的 `attackModifiers.suppressAbilities`。
+- `insertAction` 和 `extraAttack` 可带 `attackModifiers`。其中 `accuracy`、`pierce`、`surge` 是可选的非负整数，`damage` 是可选整数。`attackDice` 和 `defenseDice` 分别把非空列表中的骰加到本次攻击的骰池。`surges` 将非空列表中的涌动能力附加到本次攻击，保留武器或单位面的能力。精度和伤害修正参与本次攻击结果，`surge` 计入本次可用的涌动，穿透修正参与伤害结算。这些修正只作用于该次攻击，纯移动的 `insertAction` 不可带此字段。两种操作沿用现有攻击待选。
 - `attackModifiers.removeAttackDie` 是可选布尔值，默认 `false`。设为 `true` 时，先处理本次攻击的骰池效果，再由攻击者用现有 `effect` 待选选一颗攻击骰移除。攻击骰池已空时直接继续。移除后即使没有任何骰，也按剩余修正结算。
 - `attackModifiers.suppressAbilities` 是可选布尔值，默认 `false`。设为 `true` 时，本次 `extraAttack` 或插入攻击不发现攻击和防御窗口的内容效果响应。候选预查同样忽略这些响应提供的射程和视线扩展；没有合法目标时跳过该攻击。它只作用于这次攻击，攻击目标和攻击骰仍按普通流程校验和结算。
 - `insertAction` 和 `extraAttack` 可同时填 `weapon` 与 `attackType`，不可同时提供临时 `attack` 或 `attackFrom`。服务器按 `weapon` 选取原武器实例，再将本次攻击类型改为 `attackType`。攻击骰、重掷次数、涌动能力及改装归属均沿用该实例。
@@ -669,7 +669,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
 
-效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。
+效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。
 
 `extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的涌动能力。
 

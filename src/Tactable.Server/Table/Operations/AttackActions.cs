@@ -207,7 +207,8 @@ internal sealed partial class BoardActions
             EffectSurges = effectSurges,
             WeaponAttackType = weaponAttackType,
             EffectModifiers = initialModifiers is null ? null
-                : new RollModifiers(initialModifiers.Damage, 0, initialModifiers.Accuracy, 0, 0, initialModifiers.Pierce, 0, []),
+                : new RollModifiers(initialModifiers.Damage, initialModifiers.Surge, initialModifiers.Accuracy,
+                    0, 0, initialModifiers.Pierce, 0, []),
             AttackDice = initialModifiers?.AttackDice ?? [],
             DefenseDice = initialModifiers?.DefenseDice ?? [],
             RemoveAttackDie = initialModifiers?.RemoveAttackDie ?? false,
