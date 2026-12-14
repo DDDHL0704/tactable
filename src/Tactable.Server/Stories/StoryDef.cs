@@ -450,11 +450,15 @@ public sealed record StoryAction(string Type)
     public int? TargetWithin { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MinimumTargetCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryTargetTracker[]? TargetTrackers { get; init; }
 }
 public sealed record StoryFactionAdjustment(int Damage, int Strain);
 
 public sealed record StoryFigureTest(string Attribute, int RequiredSuccesses,
     string? OnSuccessEventId, string? OnFailureEventId);
+
+public sealed record StoryTargetTracker(string TokenRef, string TrackerId, int MinimumValue, int SuccessDelta);
 
 public sealed record Reward(
     string Seat, string Kind, string Name, string? NameZh, int? Amount, string? Unit, string? TrackerId, int? Step,
