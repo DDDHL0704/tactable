@@ -169,6 +169,7 @@
 - 单位可用 `movementCostExemptions?: string[]` 忽略固定的额外移动点费用。`difficultTerrain` 忽略困难地形费用，`hostileFigure` 忽略敌方占格费用。地图上的该单位棋子随时适用，增援落位后立即生效。格子是否能通过或停留仍按原规则判断。
 - `massive?: boolean` 标记可在移动结束时推离其他非巨型棋子的巨型单位，省略时视为 false。
 - 单位可填 `attributes?: Record<string, string[]>`。键是检定属性的编号，值是骰子编号列表。负伤面可填 `wounded?: {health?, strain?, speed?, attack?, defense?, attributes?, surges?, textZh?, notes?}`。字段格式和健康面相同，`strain` 填耐力。省略的字段从健康面取值。整项数组或对象以负伤面的值替换。没有能力时用空字符串，没有涌动效果时用空列表。
+- 单位可填 `immuneToCardEffects?: string[]`，列出本包中无法影响该单位的卡牌定义编号。健康面和负伤面共用该列表。
 - 单位可填 `fixedAttributeSuccesses?: 0 | 1`。当前单位面没有所需属性的骰池时，普通单位填 0，精英单位填 1。适用于互动检定、剧本 `figure.test` 和效果 `test`。固定检定不掷骰，不消耗专注。没有属性骰池且省略该字段时，该单位无法进行此项检定。
 - 指令卡可带 `side`（`p1` 或 `p2`），供前端按阵营筛选。
 - 物品牌可带 `itemCategory: "armor" | "weapon" | "equipment"`。可再用 `itemLimitGroup` 把不同定义的物品归入同一个关前携带限制组，每名英雄每组最多携带 1 件。关前整理和旧内容的处理见第 12 节。
@@ -236,7 +237,7 @@ type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "a
   baseSize?: { w: number; h: number };
   sameGroupAs?: string; limit?: number;
   objectKind?: "figure" | "hero" | "space" | "damageable" | "token" | "door" | "deploymentGroup";
-  healthyOnly?: boolean; lowestBy?: "damage";
+  healthyOnly?: boolean; lowestBy?: "damage"; respectCardEffectImmunity?: boolean;
   deploymentState?: "ready" | "used" | "spent" | "deployed" | "open" | "reserve" | "all";
   surgeDeployment?: "deploy" | "reinforce" | "deployAtPoint" | "reinforceAtPoint";
   attackReplacement?: boolean; attackReplacementIgnoreRange?: boolean;
@@ -301,6 +302,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 用 `compare` 读取 `room.mode`，按 `campaign` 或 `skirmish` 选择效果分支。
 - `TargetSpec.relation` 可填 `self`、`ally`、`enemy` 或 `any`。距离是非负整数，数量上限和数量下限 `minCount` 是正整数。`range` 目标要填 `range`，`tag` 目标要填非空 `tags` 或 `tagsAny`。`tags` 要求全部匹配，`tagsAny` 至少匹配一个。`region` 目标要填区域编号 `selector`。`excludeRef` 引用一个效果上下文或对象编号，在候选排序和数量限制前排除该对象，可用于从攻击后目标中排除本次攻击原目标。`healthyOnly` 只保留未受伤、未击败的棋子。`lowestBy: "damage"` 只保留当前筛选候选中累计伤害最少的棋子，并列者都会保留。`hasTargets` 使用 `minCount` 检查全部筛选后的候选数量。
 - `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
+- 卡牌效果的接收者筛选可填 `respectCardEffectImmunity: true`，按来源卡牌定义编号排除免疫棋子。选目标前可用同一筛选写 `hasTargets`，没有合法接收者时就不提供发动。固定影响持有者或事件中的棋子时，可用带该筛选的 `hasTargets` 检查 `self` 或上下文棋子。以持牌人为测距起点或转交卡牌时，照常使用原目标筛选。
 - `hasTargets` 用 `target` 检查符合筛选的对象。默认至少一个候选，可用 `target.minCount` 要求更多候选。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
 - `objectKind: "token"` 可用 `tokenDefIds` 筛选标记物，填一个或多个不重复的定义编号。仅公开身份的正面标记可匹配。可结合 `adjacent` 或 `range` 检查位置，也可用在待选中。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。

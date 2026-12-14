@@ -291,6 +291,7 @@ internal sealed partial class EffectExecution
         };
         var result = pool.Where(item =>
                 item.Id != excludedId &&
+                (!spec.RespectCardEffectImmunity || CanReceiveCardEffect(item.Figure)) &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
                 (spec.HealthyOnly != true || item.Figure is { IsWounded: false, Defeated: false, IsIncapacitated: false }) &&
                 (spec.Seat is null || spec.Seat == item.Owner) &&
@@ -343,6 +344,11 @@ internal sealed partial class EffectExecution
              from destination in Points(target)
              select geometry!.Distance(origin, destination)).Min();
     }
+
+    private bool CanReceiveCardEffect(FigureView? figure) =>
+        figure is null || Definition.Source.Kind != "card"
+        || !rules.Room.Package.Units.Any(unit => unit.Id == figure.UnitDefId
+            && unit.ImmuneToCardEffects?.Contains(Definition.Source.Ref, StringComparer.Ordinal) == true);
 
     private static bool Covers(EffectTarget item, int[] cell) => item.Figure is { } figure
         ? cell[0] >= figure.X && cell[0] < figure.X + figure.W && cell[1] >= figure.Y && cell[1] < figure.Y + figure.H
