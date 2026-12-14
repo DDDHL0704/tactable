@@ -651,6 +651,12 @@ public sealed class CampaignAgendaTests
                 [{"ref":"north","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"},
                  {"ref":"south","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"}]
                 """);
+            script["events"] = JsonNode.Parse("""
+                [{"id":"hit-north","name":"击中北侧守卫","mode":"manual","when":{"type":"manual"},
+                  "actions":[{"type":"figure.adjust","groupRef":"north","damage":20}]},
+                 {"id":"hit-south","name":"击中南侧守卫","mode":"manual","when":{"type":"manual"},
+                  "actions":[{"type":"figure.adjust","groupRef":"south","damage":20}]}]
+                """);
             script["results"]![0]!.AsObject().Remove("mode");
             script["results"]![0]!["when"] = JsonNode.Parse("""
                 {"type":"figure","selector":{"seat":"p1","wasDeployed":true,"match":"all"},"state":"defeated"}
@@ -682,11 +688,11 @@ public sealed class CampaignAgendaTests
             .Select(figure => figure.Id).ToArray();
         Assert.Equal(2, targets.Length);
 
-        var first = await officer.Apply(new { type = "figure.defeat", figureId = targets[0] }, game.Token);
+        var first = await officer.Apply(new { type = "story.trigger", eventId = "hit-north" }, game.Token);
         Assert.Null(first.Story!.Result);
         Assert.Equal(1, Assert.Single(ReportMarkers(first)).Count);
 
-        var ended = await officer.Apply(new { type = "figure.defeat", figureId = targets[1] }, game.Token);
+        var ended = await officer.Apply(new { type = "story.trigger", eventId = "hit-south" }, game.Token);
         var preview = ended.Story!.Result!.RewardPreview!;
         Assert.Equal(expectedGrants, (preview.ResourceGrants ?? [])
             .Where(grant => grant.Seat == "p1" && grant.Resource == "influence").Sum(grant => grant.Amount));
