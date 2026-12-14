@@ -1593,6 +1593,7 @@ type OwnedCard = {
   - `{op: "orderAgenda", amount}` 用于持续议程。在指挥官方抽本轮议程前，私下查看牌堆顶最多 `amount` 张。依次选牌放回堆顶，最先选择的牌在最上方。完成时弃置未选牌，再继续处理抽牌。额外候选和普通候选一起抽取。
   - `{op: "replaceSide", cost}` 用于秘密议程。指挥官方整备期间可支付 `cost` 点影响力，弃置一张已翻开的支线并从支线堆顶翻开替代牌。弃置此议程实例，双方看到新支线。
   - `{op: "addShopOffer", creditsPerHero}` 用于不可出售的英雄方牌。英雄方本轮尚未购买物品时，可从当前档位选择一张未发出、未持有且可售的牌加入商店，并弃置此持有实例。团队本轮第一笔物品购买减免 `creditsPerHero` 乘以本战役登记英雄人数，实际价格最低为零。多个减免相加。撤销该笔购买时恢复折扣。
+  - `{op: "drawExtraShopOffer", amount}` 用于英雄方持有牌。在生成本轮商店候选时，按持有实例累加额外张数。多档位时按本轮 `shopTiers` 的顺序从各档的余牌补足这笔总量。额外牌沿用普通商店候选的保存与购买流程。本轮新增的持有牌从下次生成商店候选起生效。
 - 存档详情加 `preparation`，含 `setupComplete: boolean`。设置前，`p1` 收到职业组 `commanderDeckIds`、议程套组 `agendaSetIds` 和服务器要求的 `agendaSetsToChoose`。议程套组也出现在本席的 `story.choice`，类别为 `campaign.agendaSetup`。提交前端暂选的套组时一次送齐。套组名称按 `nameZh`、`name`、ID 的顺序取值。
 - 整备期间双方的 `story.waitingFor` 都是当前整备座位。英雄方 `p2` 先，指挥官方 `p1` 后。 `preparation.status` 为 `Record<Seat, "waiting" | "inProgress" | "finished">`。`shopOffers: {tier, cardDefIds}[]` 双方可见。`availableCardIds` 仅给出本席当前可选的候选，余额仍以 `sides.*.values` 为准。各方先买职业牌，再买卖物品或买议程。职业组可通过 `prerequisites` 为每张可购牌列出必须先持有的同组卡，英雄组按同一英雄检查。旧配置省略该字段时无前置。
 - 英雄方的 `preparation.shopModificationTargets?` 按在售改装的牌定义 ID 给出 `{heroId, weaponOwnedCardIds}[]`。只列同类型、有空槽且与目前已装改装的特性不重复的武器持有实例。改装可暂存，候选为空仍可购买。

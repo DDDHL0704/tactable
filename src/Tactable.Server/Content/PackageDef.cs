@@ -228,6 +228,8 @@ public sealed record PreparationEffect(string Op, int? Cost, int? Amount, string
             => card.Preparation.AgendaKind == "secret",
         { Op: "addShopOffer", Cost: null, Amount: null, Resource: null, CreditsPerHero: > 0 }
             => card.Side == "p2" && card.Preparation.AgendaKind is null && card.Preparation.Sellable != true,
+        { Op: "drawExtraShopOffer", Cost: null, Amount: > 0, Resource: null, CreditsPerHero: null }
+            => card.Side == "p2" && card.Preparation.AgendaKind is null,
         _ => false
     };
 }
