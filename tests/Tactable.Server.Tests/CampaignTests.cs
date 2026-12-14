@@ -75,6 +75,8 @@ public sealed class CampaignTests
             var room = await rejoined.Connect(roomId, "小红", token);
             Assert.Equal("p1", room.You);
             Assert.Equal("settled", room.CampaignTaskStatus);
+            using var snapshot = await http.GetAsync($"/api/rooms/{roomId}/package", token);
+            Assert.Equal(HttpStatusCode.OK, snapshot.StatusCode);
 
             var campaign = await ReadCampaign(http, campaignId);
             Assert.Equal(2, (int)campaign["version"]!);

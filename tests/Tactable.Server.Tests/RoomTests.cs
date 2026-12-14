@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -57,6 +58,8 @@ public sealed class RoomTests
         using var archive = await after.PostAsync($"/api/rooms/{room.RoomId}/archive", null);
         archive.EnsureSuccessStatusCode();
         Assert.Empty((await after.GetFromJsonAsync<CreatedRoom[]>("/api/rooms"))!);
+        using var archivedPackage = await after.GetAsync($"/api/rooms/{room.RoomId}/package");
+        Assert.Equal(HttpStatusCode.NotFound, archivedPackage.StatusCode);
     }
 
     [Fact]
@@ -68,22 +71,28 @@ public sealed class RoomTests
         var player = Guid.NewGuid().ToString();
         string roomId;
         UnitDef unit;
+        int version;
         await using (var app = new TactableApp(storage.DataPath))
         {
             using var http = app.CreateClient();
             var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", token))!;
             unit = package.Units.First(item => item.Side == "p1");
+            version = package.Version;
             roomId = await TableSession.Create(http, token);
             await using var session = new TableSession(app, player);
             await session.Join(roomId, "小红", "p1", token);
             await session.Apply(new { type = "round.end" }, token);
             var replacement = package with
             {
+                Version = version + 1,
                 Units = package.Units.Select(item => item.Id == unit.Id
-                    ? item with { Name = "新版步兵", NameZh = "新版步兵" } : item).ToArray()
+                    ? item with { Name = "新版步兵", NameZh = "新版步兵", Cost = unit.Cost + 4 } : item).ToArray()
             };
             using var response = await http.PutAsJsonAsync("/api/packages/demo", replacement, token);
             response.EnsureSuccessStatusCode();
+            var newRoomId = await TableSession.Create(http, token);
+            await AssertPackage(http, newRoomId, version + 1, unit.Cost + 4);
+            await AssertPackage(http, roomId, version, unit.Cost);
         }
 
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -105,11 +114,20 @@ public sealed class RoomTests
         await using (var app = new TactableApp(storage.DataPath))
         await using (var session = new TableSession(app, player))
         {
+            using var http = app.CreateClient();
+            await AssertPackage(http, roomId, version, unit.Cost);
             var view = await session.Connect(roomId, "小红", token);
             Assert.Equal(1, view.Seq);
             Assert.Equal(2, view.Round);
             view = await session.Apply(new { type = "group.create", owner = "p1", unitDefId = unit.Id }, token);
             Assert.Equal(unit.NameZh ?? unit.Name, Assert.Single(view.Groups).Label);
+        }
+
+        async Task AssertPackage(HttpClient http, string room, int expectedVersion, int expectedCost)
+        {
+            var snapshot = (await http.GetFromJsonAsync<PackageDef>($"/api/rooms/{room}/package", token))!;
+            Assert.Equal(expectedVersion, snapshot.Version);
+            Assert.Equal(expectedCost, Assert.Single(snapshot.Units, item => item.Id == unit.Id).Cost);
         }
 
         command.CommandText = "SELECT json_type(snapshot, '$.package') FROM rooms WHERE id = $id";

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Campaigns;
+using Tactable.Server.Content;
 using Tactable.Server.Hubs;
 using Tactable.Server.Plans;
 using Tactable.Server.Stories;
@@ -45,6 +46,8 @@ internal sealed partial class RoomService(
             .OrderByDescending(room => room.UpdatedAt)
             .Select(room => new RoomSummary(room.RoomId, room.Code, room.Name, room.Mode, room.Package.Id,
                 room.SeatViews(Connected(room.RoomId)), room.UpdatedAt, room.CampaignId, room.CampaignTaskStatus)).ToArray());
+
+    public Task<PackageDef?> GetPackage(string roomId) => Locked(() => rooms.GetValueOrDefault(roomId)?.Package);
 
     public Task<bool> Archive(string id, Guid? player) => Locked(() =>
     {
