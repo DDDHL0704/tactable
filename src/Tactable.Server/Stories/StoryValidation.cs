@@ -222,6 +222,8 @@ internal static class StoryValidation
                     && item.Repeat is null or "once" or "perRound" or "eachMatch"
                     && item.Mode is null or "auto" or "manual" && (item.Mode != "manual" || ValidText(item.Hint)),
                     $"场景 {scenario.Id} 的事件 {item.Id} 无效或引用不存在");
+                Require(item.EarlyReveal is null || ValidText(item.EarlyReveal),
+                    $"场景 {scenario.Id} 的事件 {item.Id} 的 earlyReveal 需要可公开的正文");
                 if (item.Actions is [ { Type: "map.switch" } transition, .. ])
                 {
                     Require(transition.StageId is not null && stages.ContainsKey(transition.StageId),

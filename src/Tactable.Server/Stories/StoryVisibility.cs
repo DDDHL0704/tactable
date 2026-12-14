@@ -89,6 +89,12 @@ internal static class StoryVisibility
             Script = seat == "p1" ? script : null,
             Pending = seat == "p1" ? StoryEngine.Pending(room)
                 .Select(item => new StoryPending(item.Id, new(item.Name, item.NameZh), item.Hint!)).ToArray() : null,
+            RevealedEvents = story.EarlyRevealedEvents.Count == 0 ? null : story.EarlyRevealedEvents.Select(item =>
+            {
+                var definition = definitions[item.Key];
+                return new StoryRevealedEventView(item.Key, item.Value, new(definition.Name, definition.NameZh),
+                    definition.EarlyReveal!);
+            }).ToArray(),
             RosterExclusions = seat is null ? null : script.RosterExclusions?.GetValueOrDefault(seat),
             SetupNotes = seat == "p1" ? story.SetupNotes.ToArray() : null,
             ActiveRegions = seat == "p1" ? story.ActiveRegions.Where(id =>

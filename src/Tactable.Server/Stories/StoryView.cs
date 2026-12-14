@@ -18,6 +18,8 @@ public sealed record StoryView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryPending[]? Pending { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryRevealedEventView[]? RevealedEvents { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? SetupNotes { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? ActiveRegions { get; init; }
@@ -30,6 +32,7 @@ public sealed record StoryView(
 }
 
 public sealed record StoryEventView(string Id, long Seq, StoryText Title, StoryText? Text, string[] Actions);
+public sealed record StoryRevealedEventView(string Id, long Seq, StoryText Title, StoryText Text);
 public sealed record StoryPending(string Id, StoryText Title, StoryText Hint);
 public sealed record StoryResultView(string Id, string? Winner, StoryText Story,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? Epilogue,

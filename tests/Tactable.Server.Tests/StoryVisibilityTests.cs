@@ -138,6 +138,69 @@ public sealed class StoryVisibilityTests
     }
 
     [Fact]
+    public async Task EarlyRevealShowsOnlyTheSelectedSummaryAndLeavesTheEventAvailable()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        package["scenarios"]![0]!["script"]!["events"] = JsonNode.Parse("""
+            [
+              {"id":"opening","name":"开场巡逻","when":{"type":"round","timing":"start","rounds":[1]},
+                "earlyReveal":{"text":"首轮执行巡逻。"}},
+              {"id":"check","name":"清点补给","mode":"manual","audience":"p1","when":{"type":"manual"},
+                "hint":{"text":"密令：按顺序检查。"},"story":{"text":"密令：记录暗格。"},
+                "earlyReveal":{"text":"第二轮可清点补给，完成后发出确认信号。"}},
+              {"id":"later","name":"后续巡查","when":{"type":"round","timing":"start","rounds":[5]},
+                "earlyReveal":{"text":"第五轮开始巡查。"}},
+              {"id":"private","name":"密令","when":{"type":"round","timing":"start","rounds":[6]}}
+            ]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"early-report","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["round.start"],"conditions":{"type":"round","round":2},
+              "operations":[{"type":"revealStoryEvent"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        await hero.Apply(new { type = "round.end" }, token);
+
+        async Task<TableView> Reveal()
+        {
+            var pending = await officer.Apply(new { type = "round.statusDone" }, token);
+            var choice = pending.Action.Choice!;
+            Assert.Equal(new[] { "check", "later" }, choice.Options!.Select(option => option.Id));
+            var heroPending = await hero.View(view => view.Seq == pending.Seq, token);
+            Assert.True(heroPending.Action.Choice?.Options is null or []);
+            Assert.Null(heroPending.Story!.RevealedEvents);
+            return await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id, optionId = "check", pending.Seq, requestId = Guid.NewGuid() }, token);
+        }
+
+        var revealed = await Reveal();
+        var heroRevealed = await hero.View(view => view.Story?.RevealedEvents is not null, token);
+        var information = Assert.Single(heroRevealed.Story!.RevealedEvents!);
+        Assert.Equal("check", information.Id);
+        Assert.Equal(revealed.Seq, information.Seq);
+        Assert.Equal("清点补给", information.Title.Text);
+        Assert.Equal("第二轮可清点补给，完成后发出确认信号。", information.Text.Text);
+        Assert.Null(heroRevealed.Story.Script);
+        Assert.DoesNotContain(revealed.Story!.Events, item => item.Id == "check");
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Null(undone.Story!.RevealedEvents);
+        await Reveal();
+        var triggered = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        Assert.Contains(triggered.Story!.Events, item => item.Id == "check");
+    }
+
+    [Fact]
     public async Task RemovalReasonMatchesOnlyTheSuppliedReason()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
