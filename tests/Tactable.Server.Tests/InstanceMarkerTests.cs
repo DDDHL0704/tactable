@@ -12,9 +12,11 @@ namespace Tactable.Server.Tests;
 public sealed class InstanceMarkerTests
 {
     [Theory]
-    [InlineData(RuleTiming.ActivationStart)]
-    [InlineData(RuleTiming.ActivationGroupEnd)]
-    public async Task BoundCompanionCanTakeAFreeIndependentActivationAtEitherHostBoundary(string timing)
+    [InlineData(RuleTiming.ActivationStart, false)]
+    [InlineData(RuleTiming.ActivationGroupEnd, false)]
+    [InlineData(RuleTiming.ActivationStart, true)]
+    [InlineData(RuleTiming.ActivationGroupEnd, true)]
+    public async Task BoundCompanionCanTakeAFreeIndependentActivationAtEitherHostBoundary(string timing, bool sharedLimit)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -34,6 +36,14 @@ public sealed class InstanceMarkerTests
             Effect("insert-companion", "unit", "p1-unit-1", timing,
                 """[{"type":"insertCompanionActivation"}]""")
         };
+        if (sharedLimit)
+        {
+            const string insertOnce = """[{"type":"insertCompanionActivation","oncePerHostActivation":true}]""";
+            effects = [effects[0],
+                Effect("insert-companion-early", "unit", "p1-unit-1", RuleTiming.ActivationStart,
+                    """[{"type":"insertCompanionActivation","oncePerHostActivation":true,"optional":true}]"""),
+                Effect("insert-companion-late", "unit", "p1-unit-1", RuleTiming.ActivationGroupEnd, insertOnce)];
+        }
         const string packageId = "companion-independent-activation-test";
         using var imported = await http.PutAsJsonAsync($"/api/packages/{packageId}",
             demo with { Id = packageId, Units = [.. demo.Units, companion], Effects = effects }, token);
@@ -50,6 +60,8 @@ public sealed class InstanceMarkerTests
         var started = await red.Apply(new { type = "activation.start", groupId = hero.Id }, token);
         var companionGroup = Assert.Single(started.Groups, group => group.CompanionOfFigureId == hero.FigureIds[0]);
         var companionId = Assert.Single(companionGroup.FigureIds);
+        if (sharedLimit)
+            started = await Resolve(red, started, timing == RuleTiming.ActivationStart ? "activate" : "@skip", token);
         if (timing == RuleTiming.ActivationGroupEnd)
         {
             Assert.Equal(hero.FigureIds[0], started.Activation!.FigureId);
@@ -66,6 +78,12 @@ public sealed class InstanceMarkerTests
         {
             Assert.Equal(hero.FigureIds[0], endedCompanion.Activation!.FigureId);
             Assert.Equal(2, endedCompanion.Activation.ActionsLeft);
+            if (sharedLimit)
+            {
+                var endedHost = await red.Apply(new { type = "activation.end" }, token);
+                Assert.Null(endedHost.Activation);
+                Assert.Contains(enemy.Id, Assert.Single(endedHost.Action.Available!, action => action.Type == "activation.start").TargetIds!);
+            }
         }
         else
         {
