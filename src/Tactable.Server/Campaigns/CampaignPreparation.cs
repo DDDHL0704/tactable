@@ -509,9 +509,24 @@ internal static class PreparationRules
             throw BadRequest("请填写有效的修正项");
 
         var sides = campaign.Sides;
+        var start = campaign.TaskStart;
+        var corrected = start?.CorrectedSides ?? start?.Sides;
         foreach (var edit in changed)
+        {
             sides = SetBalance(campaign, sides, seat, edit.Resource, edit.HeroId, edit.Value);
+            if (corrected is not null)
+            {
+                // 在开局账目上保留本次手动增减，任务内的扣费只影响当前余额。
+                var current = Balance(campaign.Sides, seat, edit.Resource, edit.HeroId);
+                var opening = Balance(corrected, seat, edit.Resource, edit.HeroId);
+                var correctedValue = edit.Value + (opening - current);
+                if (!double.IsFinite(correctedValue))
+                    throw BadRequest("放弃任务后的余额超出范围");
+                corrected = SetBalance(campaign, corrected, seat, edit.Resource, edit.HeroId, correctedValue);
+            }
+        }
         var cards = campaign.OwnedCards.ToList();
+        var restoredCards = (start?.CorrectedOwnedCards ?? start?.OwnedCards)?.ToList();
         foreach (var id in removing)
         {
             var card = RequireOwned(campaign, seat, id);
@@ -521,6 +536,7 @@ internal static class PreparationRules
             if (story.ActiveMissionId is { } active && story.AgendaCardForMission(active) == id)
                 throw Conflict("该议程任务正在进行，请在任务结算后修正");
             cards.Remove(card);
+            restoredCards?.RemoveAll(item => item.Id == id);
             if (campaign.Preparation.ResolvedAgendaCards.Remove(id))
                 story = story.RemoveAgendaMission(id);
             Note(campaign, seat, $"手动移除「{CardName(story, card.CardDefId)}」", card, reason);
@@ -532,12 +548,15 @@ internal static class PreparationRules
                 throw BadRequest("卡牌或接收英雄无效");
             var card = NewCard(story, id, seat, edit.HeroId, "manual");
             cards.Add(card);
+            restoredCards?.Add(card);
             Note(campaign, seat, $"手动加入「{CardName(story, id)}」", card, reason);
         }
 
         if (changed.Length > 0)
             Note(campaign, seat, "手动修正余额", reason: reason);
-        return campaign with { Sides = sides, OwnedCards = cards.ToArray(), Story = story };
+        if (start is not null)
+            start = start with { CorrectedSides = corrected, CorrectedOwnedCards = restoredCards!.ToArray() };
+        return campaign with { Sides = sides, OwnedCards = cards.ToArray(), Story = story, TaskStart = start };
     }
 
     private static bool CanOwn(CampaignStory story, CardDef card, string seat, string? heroId) =>
@@ -582,8 +601,7 @@ internal static class PreparationRules
     public static CampaignSides AddBalance(Campaign campaign, CampaignSides sides, string seat, string resource,
         string? heroId, int delta, bool checkFunds = false)
     {
-        var side = seat == "p1" ? sides.P1 : sides.P2;
-        var current = side.Values.SingleOrDefault(value => value.Resource == resource && value.HeroId == heroId)?.Value ?? 0;
+        var current = Balance(sides, seat, resource, heroId);
         var next = current + delta;
         if (!double.IsFinite(next))
             throw Conflict("余额超出范围");
@@ -591,6 +609,10 @@ internal static class PreparationRules
             throw Conflict($"{ResourceName(resource)}不足");
         return SetBalance(campaign, sides, seat, resource, heroId, next);
     }
+
+    private static double Balance(CampaignSides sides, string seat, string resource, string? heroId) =>
+        (seat == "p1" ? sides.P1 : sides.P2).Values
+            .SingleOrDefault(value => value.Resource == resource && value.HeroId == heroId)?.Value ?? 0;
 
     private static CampaignSides SetBalance(Campaign campaign, CampaignSides sides, string seat, string resource,
         string? heroId, double value)
