@@ -43,13 +43,13 @@ internal sealed partial class BoardActions
                 deploymentPoint: deploymentPoint);
 
     internal static bool CanDeployUsingSurges(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid,
-        bool choosePoint = false)
+        bool choosePoint = false, int? remainingSurges = null)
     {
         var actions = new BoardActions(rules.Room, rules.Board, "p1", default, rules);
         var order = StatusDeploymentOrder.Automatic(groupId, reinforce);
         return choosePoint
-            ? actions.SurgeDeploymentPoints().Any(point => actions.CanPlaceUsingSurges(order, alreadyPaid, point))
-            : actions.CanPlaceUsingSurges(order, alreadyPaid);
+            ? actions.SurgeDeploymentPoints().Any(point => actions.CanPlaceUsingSurges(order, alreadyPaid, point, remainingSurges))
+            : actions.CanPlaceUsingSurges(order, alreadyPaid, remainingSurges: remainingSurges);
     }
 
     internal static Cell[] EligibleSurgeDeploymentPoints(RuleBatchContext rules, string groupId, bool reinforce, int alreadyPaid)
@@ -63,11 +63,13 @@ internal sealed partial class BoardActions
     private HashSet<Cell> SurgeDeploymentPoints() =>
         DeploymentOrigins(board.Story?.DeploymentWindow?.RegionId, allActive: true);
 
-    private bool CanPlaceUsingSurges(StatusDeploymentOrder order, int alreadyPaid, Cell? deploymentPoint = null)
+    private bool CanPlaceUsingSurges(StatusDeploymentOrder order, int alreadyPaid, Cell? deploymentPoint = null,
+        int? remainingSurges = null)
     {
         try
         {
             DeployInStatus(order, finish: false, surgeAlreadyPaid: alreadyPaid, previewPlacement: true,
+                remainingSurges: remainingSurges,
                 deploymentPoint: deploymentPoint);
             return true;
         }
@@ -78,7 +80,7 @@ internal sealed partial class BoardActions
     }
 
     private string DeployInStatus(StatusDeploymentOrder order, bool finish, int? surgeAlreadyPaid = null,
-        bool previewPlacement = false, Cell? deploymentPoint = null)
+        bool previewPlacement = false, int? remainingSurges = null, Cell? deploymentPoint = null)
     {
         var surgeFunded = surgeAlreadyPaid.HasValue;
         var reinforce = order.Reinforce;
@@ -118,7 +120,7 @@ internal sealed partial class BoardActions
             : DeploymentCost.Resolve(board, finish ? rules : null, group, targetId, order.CostKind, baseCost);
         var cost = price.Total;
         var additionalSurges = surgeFunded ? baseCost - surgeAlreadyPaid!.Value : 0;
-        if (surgeFunded && (additionalSurges < 0 || FinalAttackResolution().Surges.Remaining < additionalSurges))
+        if (surgeFunded && (additionalSurges < 0 || (remainingSurges ?? FinalAttackResolution().Surges.Remaining) < additionalSurges))
             throw new OperationError("涌动不足以支付部署费用");
         var index = Index(board.Trackers, ModePreset.Threat, tracker => tracker.Id, "威胁计数器");
         var threat = board.Trackers[index];
