@@ -52,6 +52,9 @@ internal static partial class EffectRuntime
             ResourceIncrease.ReadWindow(rules, trigger, values);
         if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
             values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
+        if (trigger.Timing == RuleTiming.ActivationEnd && Field(data, "hasAttacked") is
+            { ValueKind: JsonValueKind.True or JsonValueKind.False } hasAttacked)
+            values["activation.hasAttacked"] = hasAttacked;
         if (figure is not null && trigger.Timing is RuleTiming.InteractBefore or RuleTiming.InteractAfter)
             values.TryAdd("interact.figure", JsonSerializer.SerializeToElement(figure));
         if (trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve)

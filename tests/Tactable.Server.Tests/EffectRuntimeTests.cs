@@ -5268,6 +5268,75 @@ public sealed class EffectRuntimeTests
         Assert.Contains(after.Rolls, roll => roll.AttackerFigureId == group.FigureIds[0]);
     }
 
+    [Theory]
+    [InlineData("none")]
+    [InlineData("normal")]
+    [InlineData("inserted")]
+    [InlineData("ally")]
+    [InlineData("skipped")]
+    public async Task ActivationEndReadsOnlyAttacksRolledByTheActiveFigure(string attackKind)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ownActivation = new ConditionExpr("compare")
+        {
+            Ref = "source.figure", Operator = "eq",
+            Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+        };
+        var noAttack = new ConditionExpr("compare")
+        {
+            Ref = "activation.hasAttacked", Operator = "eq", Value = JsonSerializer.SerializeToElement(false)
+        };
+        var reward = Effect("no-attack", "unit", Unit, RuleTiming.ActivationEnd,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""") with
+        {
+            Conditions = new("all") { All = [ownActivation, noAttack] }
+        };
+        var effects = new List<EffectDef> { reward };
+        if (attackKind is "inserted" or "ally" or "skipped")
+        {
+            var target = attackKind == "ally" ? "ally" : "self";
+            effects.Add(Effect("insert-attack", "unit", Unit, RuleTiming.ActivationStart,
+                $$"""{"type":"insertAction","target":{"kind":"{{target}}"},"actionKind":"attack"}""")
+                with { Conditions = ownActivation });
+        }
+
+        var room = await Create(http, token, [.. effects], package => NestedAttackPackage(package, blueHealth: 20));
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var group = await Place(player, "p1", 1, 1, token);
+        var ally = attackKind == "ally" ? (await Place(player, "p1", 2, 2, token)).FigureIds[0] : null;
+        var attacker = group.FigureIds[0];
+        var defender = (await Place(player, "p2", 2, 1, token)).FigureIds[0];
+        var table = await player.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        if (attackKind == "normal")
+        {
+            table = await player.Apply(new
+            {
+                type = "attack.roll", attackerFigureId = attacker, targetFigureId = defender,
+                attackDice = new[] { "strike" }, defenseDice = new[] { "guard" }
+            }, token);
+        }
+        else if (attackKind is "inserted" or "ally" or "skipped")
+            table = await player.Apply(Choose(table, attackKind == "skipped" ? "pass" : "attack"), token);
+
+        while (table.Action.Choice is { } choice)
+        {
+            var option = choice.Options!.FirstOrDefault(candidate => candidate.Id == "finish") ?? choice.Options![0];
+            table = await player.Apply(Choose(table, option.Id), token);
+        }
+        if (attackKind is "none" or "skipped")
+            Assert.Empty(table.Rolls);
+        else
+            Assert.Equal(ally ?? attacker, Assert.Single(table.Rolls).AttackerFigureId);
+
+        var ended = await player.Apply(new { type = "activation.end" }, token);
+        Assert.Equal(attackKind is "normal" or "inserted" ? 0 : 1,
+            ended.Trackers.Single(item => item.Id == "vp-p1").Value);
+    }
+
     [Fact]
     public async Task EffectCanAllowANonHeroToAttackMoreThanOnceDuringItsActivation()
     {
