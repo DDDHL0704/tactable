@@ -71,8 +71,8 @@
 |---|---|---|
 | GET | `/api/health` | 健康检查，返回版本号和提交号 |
 | GET | `/api/packages` | `[{id, name, nameZh?, version}]`，中文名为空时省略 `nameZh` |
-| GET | `/api/packages/{id}` | 内容包 JSON（第 6 节） |
-| PUT | `/api/packages/{id}` | 新建或整体替换内容包 |
+| GET | `/api/packages/{id}` | 内容包 JSON（第 6 节），响应头 `X-Package-Revision` 标识读到的修订 |
+| PUT | `/api/packages/{id}` | 新建或整体替换内容包。编辑已有包时，把读到的 `X-Package-Revision` 放入同名请求头。修订过期返回 409 和 `{error}`，保存成功返回新修订响应头。省略请求头时直接替换 |
 | POST | `/api/packages/{id}/assets` | multipart 上传一个文件，按文件头判断类型。图片上限 8 MiB，GLB 2.0 模型上限 16 MiB。返回 `{assetId, url}` |
 | POST | `/api/packages/import` | 上传 zip（根目录 `package.json` 加 `assets/`），返回 `{id}`。图片和模型字段写 `assets/` 下的相对路径，导入时换成 `assetId` |
 | GET | `/api/assets/{assetId}` | 取文件，带长缓存头。GLB 的 `Content-Type` 是 `model/gltf-binary` |

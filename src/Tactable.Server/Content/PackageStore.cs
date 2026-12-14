@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
@@ -5,6 +7,12 @@ using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 
 namespace Tactable.Server.Content;
+
+internal sealed class PackageRevisionConflictException : Exception
+{
+    public PackageRevisionConflictException()
+        : base("内容包已更新，请先刷新后再保存") { }
+}
 
 internal sealed record PackageSummary(
     string Id, string Name, int Version,
@@ -32,25 +40,41 @@ internal sealed class PackageStore(Database database)
     public PackageDef? Get(string id)
     {
         using var connection = database.Open();
-        return Get(connection, id);
+        return ReadDocument(connection, id) is { } document
+            ? JsonSerializer.Deserialize<PackageDef>(document, Database.Json)
+            : null;
     }
 
-    private static PackageDef? Get(SqliteConnection connection, string id, SqliteTransaction? transaction = null)
+    public (PackageDef Package, string Revision)? GetWithRevision(string id)
+    {
+        using var connection = database.Open();
+        var document = ReadDocument(connection, id);
+        if (document is null || JsonSerializer.Deserialize<PackageDef>(document, Database.Json) is not { } package)
+            return null;
+        return (package, Revision(document));
+    }
+
+    private static string? ReadDocument(SqliteConnection connection, string id, SqliteTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT document FROM packages WHERE id = $id";
         command.Parameters.AddWithValue("$id", id);
-        return command.ExecuteScalar() is string json
-            ? JsonSerializer.Deserialize<PackageDef>(json, Database.Json)
-            : null;
+        return command.ExecuteScalar() as string;
     }
 
-    public void SavePublicEdit(PackageDef package)
+    private static string Revision(string document) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(document)));
+
+    public string SavePublicEdit(PackageDef package, string? expectedRevision)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        var previous = Get(connection, package.Id, transaction);
+        var document = ReadDocument(connection, package.Id, transaction);
+        // ZIP 可以在版本号相同时更新内容，因此以事务内读到的文档为准。
+        if (expectedRevision is not null && (document is null || Revision(document) != expectedRevision))
+            throw new PackageRevisionConflictException();
+        var previous = document is null ? null : JsonSerializer.Deserialize<PackageDef>(document, Database.Json);
         // 编辑器保存的是公开版本。剧本场景的布置和正文由 ZIP 更新。
         PackageValidation.Require(package.Scenarios is not null, "内容包缺少场景列表");
         var scripts = (previous?.Scenarios ?? []).Where(scenario => scenario.Script is not null).ToDictionary(scenario => scenario.Id);
@@ -70,8 +94,9 @@ internal sealed class PackageStore(Database database)
                 : scenario is null ? null! : scenario with { Script = null, HasScript = null }).ToArray()
         };
         PackageValidation.Validate(package);
-        Save(connection, package, seed: false, transaction);
+        var saved = Save(connection, package, seed: false, transaction);
         transaction.Commit();
+        return Revision(saved);
     }
 
     private static StoryPreparation? UpdateDeckNames(StoryPreparation? preparation, StoryPreparation? edit)
@@ -94,7 +119,7 @@ internal sealed class PackageStore(Database database)
         Save(connection, package, seed);
     }
 
-    private static void Save(SqliteConnection connection, PackageDef package, bool seed, SqliteTransaction? transaction = null)
+    private static string Save(SqliteConnection connection, PackageDef package, bool seed, SqliteTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -107,7 +132,9 @@ internal sealed class PackageStore(Database database)
         command.Parameters.AddWithValue("$id", package.Id);
         command.Parameters.AddWithValue("$name", package.Name);
         command.Parameters.AddWithValue("$version", package.Version);
-        command.Parameters.AddWithValue("$document", JsonSerializer.Serialize(package, Database.Json));
+        var document = JsonSerializer.Serialize(package, Database.Json);
+        command.Parameters.AddWithValue("$document", document);
         command.ExecuteNonQuery();
+        return document;
     }
 }
