@@ -303,6 +303,51 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, EffectRuntime.TrackerValue(room.Board, "threat-level"));
     }
 
+    [Fact]
+    public async Task DeploymentGroupRestrictionExpiresAtNextRound()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var group = new GroupView("restricted", "p1", Unit, "演习部署组", false, ["restricted-figure"]);
+        var figure = new FigureView("restricted-figure", group.Id, "p1", Unit, "演习棋子",
+            null, null, 1, 1, 0, 0, [], [], true);
+        room.Board.Groups.Add(group);
+        room.Board.Figures.Add(figure);
+        room.Board.Effects.DeploymentRestrictions.Add(new(group.Id, false, true, "round", "1"));
+
+        Assert.False(StatusDeployment.Options(room.Board, package, group,
+            package.Units.Single(unit => unit.Id == Unit), [figure]).Deploy);
+        room.Board.Round = 2;
+        EffectRuntime.Expire(room, room.Board);
+        Assert.True(StatusDeployment.Options(room.Board, package, group,
+            package.Units.Single(unit => unit.Id == Unit), [figure]).Deploy);
+    }
+
+    [Fact]
+    public async Task DeploymentGroupRestrictionEffectResolvesGroupReference()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("restrict-group", "scenario", "supplies", RuleTiming.MissionStart,
+            """{"type":"setDeploymentGroupRestrictions","groupRef":"restricted","noRedeploy":true,"duration":{"type":"task"}}""");
+        var room = TestRoom(package with { Effects = [effect] }) with { Mode = "campaign" };
+        var group = new GroupView("restricted", "p1", Unit, "演习部署组", false, ["restricted-figure"]);
+        var figure = new FigureView("restricted-figure", group.Id, "p1", Unit, "演习棋子",
+            null, null, 1, 1, 0, 0, [], [], true);
+        room.Board.Groups.Add(group);
+        room.Board.Figures.Add(figure);
+
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("restrict-group"));
+        EffectRuntime.Enqueue(rules, RuleTiming.MissionStart, "mission-start");
+        rules.Drain();
+
+        Assert.False(StatusDeployment.Options(room.Board, package, group,
+            package.Units.Single(unit => unit.Id == Unit), [figure]).Deploy);
+    }
+
     [Theory]
     [InlineData(1, "activate", 0)]
     [InlineData(3, "activate", 1)]
