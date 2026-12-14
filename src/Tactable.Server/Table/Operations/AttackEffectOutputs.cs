@@ -127,14 +127,16 @@ internal sealed partial class BoardActions
         return (long)face.Damage + face.Surge == count;
     }
 
-    internal ChoiceOptionView[] AttackDiceToChooseFace(int? attackIcons)
+    internal ChoiceOptionView[] AttackDiceToChooseFace(int? attackIcons, bool requireRerollable)
     {
         var roll = CurrentAttackRoll;
         if (!StoryVisibility.CanSeeRoll(board, roll, seat))
             return [];
 
         return roll.Dice.Select((die, index) => (Die: die, Index: index))
-            .Where(item => item.Die.Pool == "attack" && (attackIcons is null || HasAttackIcons(item.Die, attackIcons.Value)))
+            .Where(item => item.Die.Pool == "attack"
+                && (!requireRerollable || IsRerollableAttackDie(item.Die))
+                && (attackIcons is null || HasAttackIcons(item.Die, attackIcons.Value)))
             .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}")).ToArray();
     }
 
@@ -146,11 +148,15 @@ internal sealed partial class BoardActions
             .Select(face => Option(face, DiceText([die with { Face = face }], showResult: true))).ToArray();
     }
 
-    internal void SetAttackDieFace(RuleBatchContext rules, int index, int face, bool consumesReroll)
+    internal void SetAttackDieFace(RuleBatchContext rules, int index, int face, bool consumesReroll,
+        bool requireRerollable)
     {
         var roll = CurrentAttackRoll;
         var dice = roll.Dice.ToArray();
         var previous = dice[index];
+        if (requireRerollable && !IsRerollableAttackDie(previous))
+            throw new OperationError("这颗骰不能再重掷");
+
         dice[index] = previous with { Face = face, Rerolled = previous.Rerolled || consumesReroll };
         UpdateAttackRoll(roll with { Dice = dice });
         var action = consumesReroll ? "指定" : "翻转";
@@ -158,6 +164,8 @@ internal sealed partial class BoardActions
             $"{action} {roll.Label} 的第 {index + 1} 颗骰，{DiceText([previous], showResult: true)} → {DiceText([dice[index]], showResult: true)}",
             roll.TargetAudience);
     }
+
+    private static bool IsRerollableAttackDie(RollDie die) => die.Pool == "attack" && !die.Rerolled;
 
     internal static int CountBlankAttackDice(RuleBatchContext rules, string? attackId, string pool)
     {
