@@ -1015,7 +1015,9 @@ public sealed class CampaignAgendaTests
         using var game = new PreparationGame(app);
         await game.Setup(configure: package =>
         {
-            package["units"]![0]!["figures"] = 1;
+            foreach (var unit in package["units"]!.AsArray().Where(unit =>
+                         (string?)unit!["id"] is "p1-unit-1" or "p2-unit-1" or "p2-unit-3"))
+                unit!["figures"] = 1;
             package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
                 [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
                 """);
