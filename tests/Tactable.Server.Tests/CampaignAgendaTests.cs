@@ -443,6 +443,11 @@ public sealed class CampaignAgendaTests
         await game.Setup(configure: package =>
         {
             package["storybooks"]![0]!["preparation"]!["startingBalances"]!["credits"] = startingCredits;
+            foreach (var hero in package["units"]!.AsArray().Where(unit => (string?)unit!["id"] is "p2-unit-1" or "p2-unit-3"))
+            {
+                hero!["figures"] = 1;
+                hero["strain"] = 4;
+            }
             package["cards"]!.AsArray().Add(JsonNode.Parse(
                 """{"id":"resupply-fee","name":"补给费用","deck":"奖励","cost":0,"side":"p1"}""")!);
             package["effects"]!.AsArray().Add(JsonNode.Parse("""
