@@ -277,6 +277,19 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     }
   };
 
+  /** 撤销要看拒绝原因（#671）：撤销目标或桌面变了（staleUndoTarget、staleSeq）由撤销确认自己处理，别的原因照常写进出错条。 */
+  const undo = async (op: Op): Promise<Result> => {
+    setError(null);
+    try {
+      const r = await actions.do(op);
+      if (!r.ok && !STALE_UNDO.has(r.code ?? "")) setError(r.error ?? "撤销没有成功");
+      return r;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return { ok: false };
+    }
+  };
+
   /**
    * 结算要在弹窗里显示失败原因，所以单独返回错误文字，成功返回 null。带上开始编辑时的存档版本；
    * 存档在别处被改过时服务器拒绝并给最新存档（latest），弹窗留着草稿让玩家核对后重交。
@@ -719,6 +732,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         connection={connection}
         actions={actions}
         run={run}
+        undo={undo}
+        seatName={seatName}
         artMode={artMode}
         overlay={overlay}
         onOverlay={() => setOverlay((v) => !v)}
@@ -1051,6 +1066,8 @@ function TopBar(p: {
   connection: ConnectionState;
   actions: TableActions;
   run: Run;
+  undo: (op: Op) => Promise<Result>;
+  seatName: (s: Seat) => string;
   artMode: boolean;
   overlay: boolean;
   onOverlay: () => void;
@@ -1100,14 +1117,129 @@ function TopBar(p: {
       )}
       {view.you !== null && (
         <>
-          <button title="撤销最近一步操作（双方都算）" onClick={() => void p.run({ type: "undo" })}>
-            撤销
-          </button>
+          <UndoButton view={view} undo={p.undo} seatName={p.seatName} />
           {p.onSettle && <button onClick={p.onSettle}>结算任务</button>}
           {/* 进入状态阶段、结束回合挪到状态条：都激活完了才是主按钮，提前结束收在“手动修正”里。 */}
         </>
       )}
     </header>
+  );
+}
+
+// ---------- 撤销 ----------
+
+const STALE_UNDO = new Set(["staleUndoTarget", "staleSeq"]);
+
+/**
+ * 撤销要不要先确认（#671）：自己刚做的那一步直接撤。对方的一步、看不出是谁的一步（对方的私有操作、旧操作），
+ * 或者已经撤过又要接着撤（日志里这一步之后还有记录，一般是“撤销第 N 步”）先确认。
+ */
+function undoNeedsConfirm(view: TableView, t: NonNullable<TableView["undoTarget"]>) {
+  if (t.seat !== view.you || t.seq === undefined) return true;
+  return view.log.some((l) => l.seq > t.seq!);
+}
+
+/** 要撤的那一步在本席日志里的摘要（折叠时那几句）；找不到对应日志返回 null，用整步回退的说法。 */
+function undoSummary(view: TableView, t: NonNullable<TableView["undoTarget"]>) {
+  if (!t.batchId || t.seq === undefined) return null;
+  // 同一步里跟着的剧本动作序号相同、批次可能不同，撤销会一起退回，所以按序号取整步。
+  const lines = view.log.filter((l) => l.seq === t.seq && !l.undone);
+  if (!lines.some((l) => l.batchId === t.batchId)) return null;
+  return logBatches(lines).flatMap((b) => b.summary);
+}
+
+/**
+ * 顶栏的撤销（#671）。按服务器给的 undoTarget 判断：要确认的在按钮下面列出那一步，点“撤销”才发。
+ * 每次都带 undoTargetId 和看到这一步时的桌面序号；确认开着时桌面变了，或者服务器回 staleUndoTarget、staleSeq，
+ * 确认层换成现在要撤的那一步，要再点一次“重新确认”看过后才能撤，不会顺手撤掉没看过的一步。
+ */
+function UndoButton({ view, undo, seatName }: { view: TableView; undo: (op: Op) => Promise<Result>; seatName: (s: Seat) => string }) {
+  const target = view.undoTarget;
+  // 打开确认时看到的那一步和桌面序号。
+  const [seen, setSeen] = useState<{ id: string; seq: number } | null>(null);
+  const [refused, setRefused] = useState(false);
+  const [sending, setSending] = useState(false);
+  const close = () => {
+    setSeen(null);
+    setRefused(false);
+  };
+  // 撤光了或任务结算了，确认跟着收起。
+  useEffect(() => {
+    if (!target) close();
+  }, [target]);
+  useEffect(() => {
+    if (!seen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [seen]);
+  const changed = seen !== null && target !== undefined && (refused || target.id !== seen.id || view.seq !== seen.seq);
+  const send = async (id: string, seq: number) => {
+    setSending(true);
+    const r = await undo({ type: "undo", undoTargetId: id, seq });
+    setSending(false);
+    if (r.ok) return close();
+    if (STALE_UNDO.has(r.code ?? "")) {
+      // 直接撤的那一步被抢先改了：打开确认，让人看过现在要撤的是哪一步。
+      setSeen({ id, seq });
+      setRefused(true);
+    } else close();
+  };
+  const press = () => {
+    if (!target) return;
+    if (seen) return close();
+    if (undoNeedsConfirm(view, target)) setSeen({ id: target.id, seq: view.seq });
+    else void send(target.id, view.seq);
+  };
+  const lines = target && undoSummary(view, target);
+  const who = target?.seat === view.you ? "你" : target?.seat ? seatName(target.seat) : null;
+  const again = target?.seq !== undefined && view.log.some((l) => l.seq > target.seq!);
+  return (
+    <span className="undo-wrap">
+      <button
+        className={seen ? "on" : undefined}
+        disabled={!target || sending}
+        aria-expanded={seen !== null}
+        title={target ? "撤销最近一步操作（双方都算）" : "没有可撤销的操作"}
+        onClick={press}
+      >
+        撤销
+      </button>
+      {seen && target && (
+        <div className="undo-pop" role="dialog" aria-label="撤销确认">
+          <strong>{again ? "再往回撤一步？" : who ? `撤销${who}的这一步？` : "撤销上一步？"}</strong>
+          {lines?.length ? (
+            <ul>
+              {lines.map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">桌面整步回退到这一步之前。</p>
+          )}
+          {changed && <p className="undo-changed">桌面刚有变化，上面是现在会撤掉的一步。</p>}
+          <div className="undo-actions">
+            {changed ? (
+              <button
+                onClick={() => {
+                  setSeen({ id: target.id, seq: view.seq });
+                  setRefused(false);
+                }}
+              >
+                重新确认
+              </button>
+            ) : (
+              <button className="danger" disabled={sending} onClick={() => void send(seen.id, seen.seq)}>
+                撤销
+              </button>
+            )}
+            <button className="ghost" onClick={close}>
+              先不
+            </button>
+          </div>
+        </div>
+      )}
+    </span>
   );
 }
 

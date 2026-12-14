@@ -4382,8 +4382,45 @@ button:disabled .deploy-cost {
   position: relative;
 }
 /* 打开“目标”时整条顶栏抬到地图上的状态条（层级 4）上面，不然弹层的后半截被状态条盖住（审计 TAU-028）。 */
-.topbar:has(.goals-pop) {
+.topbar:has(.goals-pop),
+.topbar:has(.undo-pop) {
   z-index: 6;
+}
+/* 撤销确认（#671）：挂在撤销按钮下面，右边和按钮对齐。 */
+.undo-wrap {
+  position: relative;
+}
+.undo-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: min(320px, calc(100vw - 24px));
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-l);
+  background: var(--float-bg);
+  border: 1px solid var(--float-line);
+  box-shadow: var(--float-shadow);
+  font-size: 13px;
+}
+.undo-pop ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 2px;
+}
+.undo-pop p {
+  margin: 0;
+}
+.undo-pop .undo-changed {
+  color: var(--danger);
+}
+.undo-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
 }
 .goals-pop {
   position: absolute;
