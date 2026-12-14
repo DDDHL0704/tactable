@@ -9,7 +9,8 @@ namespace Tactable.Server.Campaigns;
 
 internal static class CampaignSettlementRules
 {
-    public static (RoomState Room, IReadOnlyList<StoryLog> Logs) Run(RoomState room, Campaign campaign, RuleHooks hooks)
+    public static (RoomState Room, IReadOnlyList<StoryLog> Logs, IReadOnlySet<string>? RewardRemovals) Run(
+        RoomState room, Campaign campaign, RuleHooks hooks)
     {
         var original = room;
         // 钩子失败时，未提交的副本不能改动房间服务仍在使用的桌面。
@@ -24,12 +25,12 @@ internal static class CampaignSettlementRules
             new(Seat: entry.Seat, Values: EffectRuntime.Fields(("mission.id", room.MissionId),
                 ("mission.resultId", board.Story?.ResultId), ("mission.winner", board.Story?.Resolution?.Winner))));
         if (batch.Queue.Count == 0)
-            return (original, []);
+            return (original, [], null);
         rules.Drain();
         if (batch.Choice is not null)
             throw new OperationError("战役结算钩子须在同一次提交中完成");
 
-        return (room, story?.Logs ?? rules.Logs);
+        return (room, story?.Logs ?? rules.Logs, rules.SettlementRewardRemovals);
     }
 
     public static RoomState AppendLogs(RoomState room, IReadOnlyList<StoryLog> logs)

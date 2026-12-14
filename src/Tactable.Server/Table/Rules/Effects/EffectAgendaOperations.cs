@@ -1,4 +1,6 @@
 using Tactable.Server.Campaigns;
+using Tactable.Server.Content;
+using Tactable.Server.Table.Rules;
 using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
@@ -34,6 +36,27 @@ internal sealed partial class EffectExecution
         Board.AgendaEffects.Add(new(owned, "consumeReward"));
         rules.Log("campaign.reward.consume", $"消耗奖励牌「{Source.Label}」。");
         state.Changed = true;
+    }
+
+    private void RemoveCampaignReward()
+    {
+        if (state.Trigger.Timing != RuleTiming.CampaignSettle
+            || rules.Story?.TryActiveCampaign() is not { Preparation: not null } campaign)
+            return;
+
+        var cardId = ArgText("cardDefId");
+        var seat = ArgText("seat");
+        var definition = rules.Room.Package.Cards.Single(card => card.Id == cardId);
+        var label = ContentName.Display(definition.Name, definition.NameZh);
+        foreach (var owned in campaign.OwnedCards.Where(card => card.Seat == seat && card.CardDefId == cardId))
+        {
+            if (!rules.SettlementRewardRemovals.Add(owned.Id))
+                continue;
+            CampaignCards.Remove(Board, owned.Id);
+            rules.Log("campaign.reward.remove", $"任务结算移除 {rules.Room.Seats[owned.Seat].Label} 的奖励牌「{label}」。",
+                owned.Visibility == "all" ? null : StoryVisibility.Only(owned.Seat));
+            state.Changed = true;
+        }
     }
 
     private bool PlaySecretAgenda()
