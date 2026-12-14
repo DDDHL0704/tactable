@@ -226,6 +226,14 @@ internal sealed partial class EffectValidation
                         && surgeSource.Range is not null,
                         $"{args.Label}的 target 须限定范围内的友方棋子");
                     break;
+                case "shareFigureSurges":
+                    Require(scope.UnitTrigger && OnlyAt(scope.Timing, RuleTiming.AttackBeforeSurges),
+                        $"{position}需要单位来源的无费用触发效果和 attack.beforeSurges 时点");
+                    args.Target("target", scope.Target);
+                    var recipient = ReadObject<TargetSpec>(args["target"], args.Label + "的 target");
+                    Require(recipient is { Kind: "attacker", Relation: "ally", Range: not null, IncludeSelf: not true },
+                        $"{args.Label}的 target 须限定范围内的其他友方攻击者");
+                    break;
                 case "modifyRoll":
                     args.Check("field", value => String(value) is "accuracy" or "damage" or "surge" or "block" or "evade" or "dodge" or "successes");
                     args.Value("delta", int.MinValue);
