@@ -30,8 +30,11 @@ public sealed record StoryView(
     public string[]? RosterExclusions { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryRegion[]? DeployRegions { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryDoorPlacementView? DoorPlacement { get; init; }
 }
 
+public sealed record StoryDoorPlacementView(int EdgeCount, int StrainCost, string[] EdgeIds, string[] DoorIds);
 public sealed record StoryEventView(string Id, long Seq, StoryText Title, StoryText? Text, string[] Actions);
 public sealed record StoryRevealedEventView(string Id, long Seq, StoryText Title, StoryText Text);
 public sealed record StoryPending(string Id, StoryText Title, StoryText Hint)

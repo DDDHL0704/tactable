@@ -919,6 +919,90 @@ public sealed class StoryMapStageTests
     }
 
     [Fact]
+    public async Task HeroSpendsStrainToPlaceAndReclaimADoorOncePerActivation()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!["strain"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["trackers"] = JsonNode.Parse("""
+            [{"id":"door-supply","name":"备用门","owner":"p2","value":0}]
+            """);
+        script["doorPlacement"] = JsonNode.Parse("""
+            {"afterEventId":"claim-door","reserveTrackerId":"door-supply","edgeCount":2,
+             "strainCost":1,"health":{"trackerId":"threat-level","multiplier":1},"block":1}
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"claim-door","name":"领取仓门","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"领走仓门"},"actions":[
+                {"type":"door.set","doorId":"removed-door","state":"removed"},
+                {"type":"tracker.adjust","id":"door-supply","delta":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var heroes = initial.Figures.Where(figure => figure.Owner == "p2").ToArray();
+        var actor = heroes[0];
+        var place = new { type = "story.doorPlacement", edgeId = "v:5,4" };
+        var active = await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        Assert.Null(active.Story!.DoorPlacement);
+        Assert.NotNull((await hero.Do(place, token)).Error);
+
+        var enabled = await guard.Apply(new { type = "story.trigger", eventId = "claim-door" }, token);
+        Assert.Null(enabled.Story!.DoorPlacement);
+        var heroView = await hero.View(view => view.Seq == enabled.Seq, token);
+        Assert.Contains(place.edgeId, heroView.Story!.DoorPlacement!.EdgeIds);
+        Assert.DoesNotContain("v:6,4", heroView.Story.DoorPlacement.EdgeIds);
+        Assert.NotNull((await guard.Do(place, token)).Error);
+        Assert.NotNull((await hero.Do(new { type = "story.doorPlacement", edgeId = "v:6,4" }, token)).Error);
+
+        var placed = await hero.Apply(place, token);
+        var door = Assert.Single(placed.Story!.Doors, door => door.Id != "removed-door"
+            && door.EdgeIds.Contains(place.edgeId));
+        Assert.Equal(new[] { "v:5,4", "v:5,5" }, door.EdgeIds);
+        Assert.True(door.Locked);
+        Assert.Equal(placed.Trackers.Single(tracker => tracker.Id == "threat-level").Value, door.Health);
+        Assert.Equal(actor.Strain + 1, placed.Figures.Single(figure => figure.Id == actor.Id).Strain);
+        Assert.Equal(active.Action.ActionsLeft, placed.Action.ActionsLeft);
+        Assert.Equal(0, placed.Trackers.Single(tracker => tracker.Id == "door-supply").Value);
+        Assert.Null(placed.Story.DoorPlacement);
+        Assert.NotNull((await hero.Do(new { type = "story.doorPlacement", doorId = door.Id }, token)).Error);
+
+        var undone = await hero.Apply(new { type = "undo" }, token);
+        Assert.Contains(place.edgeId, undone.Story!.DoorPlacement!.EdgeIds);
+        Assert.DoesNotContain(undone.Map.Edges, edge => door.EdgeIds.Contains(edge.Id));
+        Assert.Equal(actor.Strain, undone.Figures.Single(figure => figure.Id == actor.Id).Strain);
+        placed = await hero.Apply(place, token);
+        door = Assert.Single(placed.Story!.Doors, door => door.Id != "removed-door"
+            && door.EdgeIds.Contains(place.edgeId));
+
+        await hero.Apply(new { type = "activation.end" }, token);
+        await guard.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队继续" }, token);
+        var next = await hero.Apply(new { type = "activation.start", groupId = heroes[1].GroupId }, token);
+        Assert.Equal(door.Id, Assert.Single(next.Story!.DoorPlacement!.DoorIds));
+        Assert.Empty(next.Story.DoorPlacement.EdgeIds);
+
+        var tired = await hero.Apply(new { type = "figure.strain", figureId = heroes[1].Id, amount = 1, mode = "pay" }, token);
+        Assert.Null(tired.Story!.DoorPlacement);
+        Assert.NotNull((await hero.Do(new { type = "story.doorPlacement", doorId = door.Id }, token)).Error);
+        await hero.Apply(new { type = "undo" }, token);
+
+        var opened = await hero.Apply(new { type = "story.doorPlacement", doorId = door.Id }, token);
+        Assert.DoesNotContain(opened.Map.Edges, edge => door.EdgeIds.Contains(edge.Id));
+        Assert.DoesNotContain(opened.Story!.Doors, item => item.Id == door.Id);
+        Assert.Equal(1, opened.Trackers.Single(tracker => tracker.Id == "door-supply").Value);
+        Assert.Equal(heroes[1].Strain + 1, opened.Figures.Single(figure => figure.Id == heroes[1].Id).Strain);
+    }
+
+    [Fact]
     public async Task StoryActionRemovesAndRestoresNonDoorMapEdges()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

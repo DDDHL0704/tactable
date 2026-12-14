@@ -69,6 +69,9 @@ public sealed record MissionScript(
     public StoryInteraction[]? Interactions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryDoorPlacement? DoorPlacement { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? MobileDistanceEndpointRefs { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -130,6 +133,9 @@ public sealed record StoryDoor(string Id, string[] EdgeIds,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Incapacitated { get; init; }
 }
+public sealed record StoryDoorPlacement(string AfterEventId, string ReserveTrackerId, int EdgeCount, int StrainCost,
+    JsonElement Health, int Block);
+
 public sealed record StoryInteraction(string Id, StoryInteractionTarget Target, StoryInteractionFigure? Actor,
     StoryInteractionNearby? NoNearby, StoryInteractionCheck? Check)
 {

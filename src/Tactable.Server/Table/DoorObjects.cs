@@ -18,17 +18,27 @@ internal static class DoorObjects
 {
     public static StoryDoor[] Groups(RoomState room, BoardState board) =>
         StoryDeploymentCells.CurrentStage(room, board) is { } stage
-            ? StoryMapReveal.VisibleDoors(stage, board.Story!) : [];
+            ? [.. board.Story!.PlacedDoors.Values, .. StoryMapReveal.VisibleDoors(stage, board.Story)] : [];
 
     public static StoryDoor? Find(BoardState board, StoryDoor[] groups, string id)
     {
         var group = groups.FirstOrDefault(door => door.Id == id);
         if (group is not null)
-            return group.EdgeIds.All(edgeId => board.Map.Edges.Any(edge => edge.Id == edgeId && edge.Kind == "door"))
-                ? group : null;
+            return !Replaced(board, group) && group.EdgeIds.All(edgeId =>
+                board.Map.Edges.Any(edge => edge.Id == edgeId && edge.Kind == "door")) ? group : null;
 
         return !groups.Any(door => door.EdgeIds.Contains(id))
             && board.Map.Edges.Any(edge => edge.Id == id && edge.Kind == "door") ? new(id, [id]) : null;
+    }
+
+    public static bool Replaced(BoardState board, StoryDoor door) =>
+        board.Story?.PlacedDoors.Values.Any(placed => placed.Id != door.Id && placed.EdgeIds.Any(door.EdgeIds.Contains)) == true;
+
+    public static void Remove(BoardState board, StoryDoor door)
+    {
+        board.Map = board.Map with { Edges = board.Map.Edges.Where(edge => !door.EdgeIds.Contains(edge.Id)).ToArray() };
+        board.DoorObjects.Remove(door.Id);
+        board.Story?.PlacedDoors.Remove(door.Id);
     }
 
     public static Cell[] Cells(BoardState board, StoryDoor door) =>
@@ -79,7 +89,7 @@ internal static class DoorObjects
         var edges = board.Map.Edges.Where(edge => edge.Kind == "door").ToDictionary(edge => edge.Id);
         foreach (var group in groups)
         {
-            if (!board.DoorObjects.ContainsKey(group.Id) && edges.TryGetValue(group.EdgeIds[0], out var edge))
+            if (!Replaced(board, group) && !board.DoorObjects.ContainsKey(group.Id) && edges.TryGetValue(group.EdgeIds[0], out var edge))
                 Add(group.Id, AttackableOptions.Read(group.Attackable, edge.Attackable), group.Locked ?? edge.Locked);
         }
         foreach (var edge in edges.Values.Where(edge => !groups.Any(group => group.EdgeIds.Contains(edge.Id))))
