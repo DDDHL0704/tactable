@@ -237,6 +237,10 @@ internal static class StoryValidation
                     Require(transition.StowTokensInRegionId is not { } stowRegionId
                         || transition.Reset != true && HasSourceRegion(stowRegionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.stowTokensInRegionId 必须引用来源阶段的区域且关闭 reset");
+                    Require(transition.TokenLandings?.All(pair => tokenRefs.Contains(pair.Key)
+                        && pair.Value is [var x, var y]
+                        && IsPlayableCell(stages[transition.StageId!].Map, x, y)) != false,
+                        $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.tokenLandings 必须引用已定义的标记物和目标地图的有效格");
                     Require(transition.DepartingRegionId is not { } departingRegionId
                         || transition.Reset != true && HasSourceRegion(departingRegionId),
                         $"场景 {scenario.Id} 的事件 {item.Id} 的 map.switch.departingRegionId 必须引用来源阶段的区域且关闭 reset");
