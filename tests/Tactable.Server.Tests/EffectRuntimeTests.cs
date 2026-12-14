@@ -6139,23 +6139,43 @@ public sealed class EffectRuntimeTests
                 GrantTo = new TargetSpec("context") { Selector = "source.companion", ObjectKind = "figure" }
             }
         };
-        package = package with { Cards = [.. package.Cards, card], Effects = [effect] };
+        package = package with
+        {
+            Cards = [.. package.Cards, card],
+            Effects = [effect with { Timing = [RuleTiming.EffectActivate, RuleTiming.MoveAction] }]
+        };
         PackageValidation.Validate(package);
 
         var room = TestRoom(package);
         var owner = NoticeFigure("owner", "owner-group", "p1", Unit, 1, 1);
+        var secondOwner = NoticeFigure("owner-2", "owner-group", "p1", Unit, 1, 1);
         var companion = NoticeFigure("companion", "companion-group", "p1", Unit, 1, 1);
-        room.Board.Figures.AddRange([owner, companion]);
+        var other = NoticeFigure("other", "other-group", "p1", Unit, 1, 1);
+        room.Board.Figures.AddRange([owner, secondOwner, companion, other]);
         room.Board.Groups.AddRange([
-            new(owner.GroupId, owner.Owner, Unit, "主人组", false, [owner.Id]),
+            new(owner.GroupId, owner.Owner, Unit, "主人组", false, [owner.Id, secondOwner.Id]),
             new(companion.GroupId, companion.Owner, Unit, "同伴组", false, [companion.Id])
             {
-                CompanionOfFigureId = owner.Id
-            }
+                SharedActivationWith = [Unit]
+            },
+            new(other.GroupId, other.Owner, Unit, "其他组", false, [other.Id])
         ]);
         room.Board.Zones.Add(new("p1-play", "p1", "play", "场上牌区", "all", [
             new CardView("tool-instance", card.Id, true, false) { AttachedToGroupId = owner.GroupId }
         ]));
+
+        EffectWindow MoveWindow(string figureId) => new("p1", figureId,
+            Values: EffectRuntime.Fields(("movement.figure", figureId)));
+        var moveRules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("move-check"));
+        var otherMove = new RuleTrigger(RuleTiming.MoveAction, "move-other",
+            JsonSerializer.SerializeToElement(MoveWindow(other.Id), Database.Json), "p1");
+        Assert.Empty(EffectRuntime.Discover(moveRules, otherMove, offerActivated: true));
+        var ownerMove = new RuleTrigger(RuleTiming.MoveAction, "move-owner",
+            JsonSerializer.SerializeToElement(MoveWindow(owner.Id), Database.Json), "p1");
+        Assert.Single(EffectRuntime.Discover(moveRules, ownerMove, offerActivated: true));
+        var companionMove = new RuleTrigger(RuleTiming.MoveAction, "move-companion",
+            JsonSerializer.SerializeToElement(MoveWindow(companion.Id), Database.Json), "p1");
+        Assert.Empty(EffectRuntime.Discover(moveRules, companionMove, offerActivated: true));
 
         var window = new EffectWindow("p1", companion.Id, EffectId: effect.Id,
             Values: EffectRuntime.Fields(("activation.figure", companion.Id)));
@@ -6170,6 +6190,62 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, room.Board.Figures.Single(figure => figure.Id == companion.Id)
             .Markers!.Single(marker => marker.Id == "tool-charge").Count);
         Assert.Null(room.Board.Figures.Single(figure => figure.Id == owner.Id).Markers);
+    }
+
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, false, 1)]
+    public async Task AttackTargetPreviewReadsTargetMeleeCapability(bool targetMelee, bool carriedMelee,
+        int expectedSources)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var attackerUnit = package.Units.Single(unit => unit.Id == Unit);
+        var targetUnit = package.Units.Single(unit => unit.Id == Enemy) with
+        {
+            Strain = 3,
+            Attack = attackerUnit.Attack with { Type = targetMelee ? "melee" : "ranged" }
+        };
+        var weapon = package.Cards[0] with
+        {
+            Id = "preview-melee-weapon",
+            Weapon = new CardWeaponDef(new AttackDef("melee", ["strike"]))
+        };
+        var effect = Effect("target-melee-sight", "unit", Unit, RuleTiming.AttackTargeting,
+            """{"type":"modifyAttackSight","ignoreFigures":true}""") with
+        {
+            Mode = "activated",
+            Conditions = new("compare") { Ref = "attack.targetHasMelee", Operator = "eq", Value = JsonSerializer.SerializeToElement(true) }
+        };
+        package = package with
+        {
+            Units = package.Units.Select(unit => unit.Id == Enemy ? targetUnit : unit).ToArray(),
+            Cards = [.. package.Cards, weapon],
+            Effects = [effect]
+        };
+        var room = new RoomState("preview", "code", "预览", "campaign", package, "supplies",
+            DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1"));
+        var attacker = NoticeFigure("attacker", "attacker-group", "p1", Unit, 0, 0);
+        var target = NoticeFigure("target", "target-group", "p2", Enemy, 2, 0);
+        room.Board.Figures.AddRange([attacker, target]);
+        room.Board.Groups.AddRange([
+            new(attacker.GroupId, "p1", Unit, "攻击组", false, [attacker.Id]),
+            new(target.GroupId, "p2", Enemy, "目标组", false, [target.Id]) { HeroId = "target-hero" }
+        ]);
+        if (carriedMelee)
+            room.Board.Zones.Add(new("p2-hero-target-hero", "p2", "play", "英雄牌区", "all",
+                [new CardView("preview-weapon", weapon.Id, true, false) { OwnedCardId = "preview-owned" }]));
+
+        var geometry = TableGeometry.For(room.Board, package, attacker);
+        var candidate = new AttackCandidate(new("figure", target.Id), target.Label,
+            [new AttackPosition(new("figure", target.Id), new Cell(2, 0), 2)], null);
+        var sources = EffectRuntime.PreviewAttackSightSources(room, room.Board, geometry, attacker, "ranged", candidate, null);
+
+        Assert.Single(sources);
+        Assert.Equal(expectedSources == 1, EffectRuntime.MatchesAttackSightPreview(room, room.Board, geometry,
+            attacker, "ranged", candidate, null, sources[0]));
     }
 
     [Fact]
