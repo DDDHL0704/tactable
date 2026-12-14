@@ -502,7 +502,8 @@ internal sealed partial class BoardActions
         var seed = ReplayRandom.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
-        var accuracy = checked(defense.Accuracy + (state.EffectModifiers?.Accuracy ?? 0));
+        var accuracy = checked(defense.Accuracy + (state.EffectModifiers?.Accuracy ?? 0)
+            + EffectRuntime.AdjustStat(board, attacker.Id, "accuracy", 0));
         var modifiers = new RollModifiers(state.EffectModifiers?.Damage ?? 0, offense.Modifier.Surge, accuracy, fixedBlock, defense.Evade,
             state.EffectModifiers?.Pierce ?? 0, 0, []);
         var audience = AttackAudience(attacker.Id, target);

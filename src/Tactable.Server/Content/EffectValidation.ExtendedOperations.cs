@@ -31,7 +31,7 @@ internal sealed partial class EffectValidation
                     ValidateTarget(ReadObject<TargetSpec>(args["target"], args.Label + "的 target"), args.Label + "的 target");
                 break;
             case "modifyStat":
-                args.Check("stat", value => String(value) is "health" or "speed" or "strain" or "powerLimit");
+                args.Check("stat", value => String(value) is "health" or "speed" or "strain" or "powerLimit" or "accuracy");
                 var raisesPowerLimit = String(args["stat"]) == "powerLimit";
                 args.Value("delta", raisesPowerLimit ? 1 : int.MinValue);
                 args.Target("target", scope.Target);
