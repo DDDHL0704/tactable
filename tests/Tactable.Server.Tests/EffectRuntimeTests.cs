@@ -4243,6 +4243,84 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData(4, false, false)]
+    [InlineData(2, true, false)]
+    [InlineData(2, false, true)]
+    [InlineData(2, false, false)]
+    public async Task FollowUpAttackExhaustsItsSourceOnlyAfterConfirmation(
+        int targetX, bool exhausted, bool skip)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = demo.Cards[0];
+        var effect = Effect("follow-up", "card", card.Id, RuleTiming.AttackAfter, """
+            {"type":"extraAttack","attacker":{"kind":"attacker"},"requireCandidate":true,
+             "attack":{"type":"melee","dice":["strike"]},"attackModifiers":{"surge":1}}
+            """,
+            """{"type":"applyCondition","conditionId":"stun","target":{"kind":"attacker"}}""") with
+        {
+            Cost = new() { Exhaust = true, Optional = true }
+        };
+        var package = NestedAttackPackage(demo) with
+        {
+            Effects = [effect],
+            Conditions = [.. demo.Conditions, new("stun", "眩晕", "#8866aa")]
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var attacker = NoticeFigure("attacker", "attacking-group", "p1", Unit, 1, 1);
+        var target = NoticeFigure("target", "target-group", "p2", Enemy, targetX, 1);
+        room.Board.Figures.AddRange([attacker, target]);
+        room.Board.Groups.AddRange([
+            new(attacker.GroupId, "p1", Unit, "攻击组", false, [attacker.Id]),
+            new(target.GroupId, "p2", Enemy, "防守组", false, [target.Id])
+        ]);
+        var play = room.Board.Zones.Single(zone => zone.Id == "p1-play");
+        play.Cards.Add(new("follow-up-card", card.Id, true, exhausted));
+        var hooks = new RuleHooks();
+        BoardActions.RegisterAttack(hooks);
+        var batch = new RuleBatch("attack");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, "attack", new("p1", attacker.Id, AttackId: "attack",
+            Values: EffectRuntime.Fields(("attack.attacker", attacker.Id), ("attack.target", target.Id),
+                ("attack.targetKind", "figure"))));
+        rules.Drain();
+
+        Assert.Equal(exhausted, play.Cards[0].Exhausted);
+        if (targetX == 4 || exhausted)
+        {
+            Assert.Null(batch.Choice);
+            Assert.Empty(room.Board.Rolls);
+            return;
+        }
+        Assert.Equal("横置此牌并使用", batch.Choice?.Options.Single(option => option.Id == "pay").Label);
+        rules.Resolve(skip ? EffectRuntime.Skip : "pay");
+        rules.Drain();
+        if (skip)
+        {
+            Assert.Null(batch.Choice);
+            Assert.False(play.Cards[0].Exhausted);
+            Assert.Empty(room.Board.Rolls);
+            return;
+        }
+        Assert.True(play.Cards[0].Exhausted);
+        if (batch.Choice?.Kind == "attack.target")
+        {
+            rules.Resolve(target.Id);
+            rules.Drain();
+        }
+        Assert.Equal("surge", batch.Choice?.Kind);
+        Assert.DoesNotContain("stun", FigureDamage.RequireFigure(room.Board, attacker.Id).Conditions ?? []);
+        rules.Resolve("finish");
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        Assert.True(Assert.Single(room.Board.Rolls).Applied);
+        Assert.Contains("stun", FigureDamage.RequireFigure(room.Board, attacker.Id).Conditions ?? []);
+    }
+
+    [Theory]
     [InlineData(2, "holder", true)]
     [InlineData(4, "holder", false)]
     [InlineData(2, "bystander", false)]

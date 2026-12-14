@@ -181,6 +181,8 @@ public sealed record CostSpec(string? Type = null, int Amount = 0)
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Damage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Exhaust { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Optional { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
