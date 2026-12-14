@@ -204,6 +204,9 @@ public sealed record StorySetup(
     StoryAction[]? Actions, StoryText? Instructions)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<int, int>? RoundByHeroCount { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryCardCount? RoundCardCount { get; init; }
 }
 public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool Reserve, string? RegionId, int[][]? Cells)

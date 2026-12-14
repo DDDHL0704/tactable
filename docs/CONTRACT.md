@@ -1095,9 +1095,10 @@ type StoryRoute = {
 - 棋子目标的 `check.damagePerSuccess` 可设为正整数。通过检定后，用本次最终成功数乘以该值，给目标造成伤害。重掷和成功数修正全部完成后只结算一次，失败不累计进度。伤害接入原有击败响应和整批撤销。
 - `oncePerActivation: true` 在同一棋子的同一次激活中最多允许开始一次检定，无论检定成功与否。下一次激活可再次检定。
 - 部署区可加 `tokenDefId`，填写标记物定义 ID。当前地图上该定义的公开明面标记未被携带时，它的坐标会并入该区的 `cells`。静态 `cells` 可填空数组。同格只算一次。双方的 `story.deployRegions`、服务器部署和剧本选格都用实时格子。给标记定义加 `terrain: "~"`，同一落点也会增加困难地形。
-- `script.setup` 写 `{groups, openGroupCount?, round?, roundCardCount?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
+- `script.setup` 写 `{groups, openGroupCount?, round?, roundByHeroCount?, roundCardCount?, trackers?, actions?, instructions?}`。`groups[]` 每项是 `{ref, unitDefId, seat, reserve?, regionId?, cells?, stats?}`。普通组用 `regionId` 或精确 `cells` 摆放。预备组直到剧情部署才进入桌面。英雄阵容从存档的 `heroes` 读，按场景为英雄方配置的部署区放置。`trackers[]` 每项是 `{id, name, nameZh?, owner?, value}`，可覆盖战役预设计数器。流程传入的 `threatLevel` 先成为威胁等级初值，再执行开局动作。
 - 剧情事件可用 `choice: {seat, options, optional?, extraThreatCost?, repeatResourceId?}` 暂停在选项待选。`options` 引用同一剧本的手动事件。选项可配正整数 `resourceCost`，扣除 `repeatResourceId` 指定且归属 `seat` 的计数器。设置 `repeatResourceId` 后，服务器按剩余资源重新提供可付费的选项，直到余额不足或玩家跳过；同一选项可在这轮待选中重复选择。未设置时选项仍按普通剧情事件的重复限制处理。
-- `roundCardCount` 与 `tracker.adjust.cardCount` 使用同一套牌区和定义筛选。开房载入携带的战役牌后，服务器将得出的牌数乘以 `multiplier`，加到 `round` 上。省略 `round` 时从 1 起算。开局动作和首轮事件使用计算后的轮次。结果须小于 2147483647，否则开房失败。
+- `roundByHeroCount` 可按战役存档登记的英雄数覆盖起始轮次。键为 `"2"`、`"3"` 或 `"4"`，轮次填大于 0 且小于 2147483647 的整数。缺少对应人数时使用 `round`，未填 `round` 时从 1 开始。首轮时点、状态阶段和任务结束条件都使用实际轮号。
+- `roundCardCount` 与 `tracker.adjust.cardCount` 使用同一套牌区和定义筛选。开房载入携带的战役牌后，服务器将得出的牌数乘以 `multiplier`，加到按上述规则选定的起始轮次上。开局动作和首轮事件使用计算后的轮次。结果须小于 2147483647，否则开房失败。
 - `stats` 支持 `health`（覆盖基础生命）、`healthBonus` 和 `speedBonus`（增减量）。每项可写整数或 `{trackerId, multiplier}`。只影响这个部署组的实例。计数变化立即刷新棋子生命和击败阈值，累计伤害保留。移动行动发点时按当前速度计算。
 - `stats.interactionDamageOnly: true` 只允许棋子承受 `check.damagePerSuccess` 的伤害。攻击、效果、剧本伤害调整和溢出疲劳造成的伤害均为 0。`stats.noDamageRecovery: true` 保留已受伤害，仍可正常恢复疲劳。两项分别按部署组实例生效。玩家用于裁定的 `figure.adjust` 和手动击败入口仍可修正桌面。
 - `stats.blockBonus` 可填整数，默认 0。该组的棋子在自动攻击中防御时，将此修正与防御骰及携带标记的格挡修正相加。

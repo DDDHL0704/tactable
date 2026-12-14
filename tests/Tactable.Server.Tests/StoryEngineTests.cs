@@ -163,6 +163,53 @@ public sealed class StoryEngineTests
         Assert.Equal(6, advanced.Trackers.Single(item => item.Id == "threat-level").Value);
     }
 
+    [Theory]
+    [InlineData(2, 3)]
+    [InlineData(3, 2)]
+    [InlineData(4, 1)]
+    public async Task OpeningRoundUsesRegisteredHeroCount(int heroCount, int firstRound)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["round"] = 1;
+        script["setup"]!["roundByHeroCount"] = JsonNode.Parse("""{"2":3,"3":2}""");
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"arrive","name":"巡查员就位","when":{"type":"round","timing":"start","rounds":[3]},
+                "actions":[{"type":"tracker.adjust","id":"threat","delta":1}]}
+            ]
+            """);
+        script["results"] = JsonNode.Parse("""
+            [{"id":"done","winner":"p1","when":{"type":"round","timing":"end","rounds":[3]},
+              "story":{"text":"巡查结束"}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        var roomId = await Start(http, hero.PlayerId, token, heroCount);
+        var view = await hero.Connect(roomId, "运输队", token);
+        Assert.Equal(firstRound, view.Round);
+        Assert.Equal(heroCount, view.Groups.Count(group => group.Owner == "p2"));
+
+        await using var officer = new TableSession(app);
+        await officer.Join(roomId, "守卫", "p1", token);
+        for (var round = firstRound; round <= 3; round++)
+        {
+            Assert.Equal(round, view.Round);
+            Assert.Equal(round == 3, view.Story!.Events.Any(entry => entry.Id == "arrive"));
+            await hero.Apply(new { type = "round.end" }, token);
+            var afterStatus = await officer.Apply(new { type = "round.statusDone" }, token);
+            Assert.Equal(round == 3 ? "done" : null, afterStatus.Story!.Result?.Id);
+            if (round < 3)
+                view = await hero.View(next => next.Seq == afterStatus.Seq, token);
+        }
+    }
+
     [Fact]
     public async Task OpeningRoundCascadeAndUndoKeepStoryAndBoardInOneBatch()
     {
@@ -1133,12 +1180,12 @@ public sealed class StoryEngineTests
         Assert.Equal("done", finished.Story!.Result?.Id);
     }
 
-    internal static async Task<string> Start(HttpClient http, string hero, CancellationToken token)
+    internal static async Task<string> Start(HttpClient http, string hero, CancellationToken token, int heroCount = 2)
     {
         http.DefaultRequestHeaders.Add("X-Player-Id", hero);
         var side = new { values = Array.Empty<object>(), items = Array.Empty<object>() };
         using var response = await http.PostAsJsonAsync("/api/campaigns",
-            new { name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2", heroes = StoryDataTests.Heroes(), sides = new { p1 = side, p2 = side } }, token);
+            new { name = "补给点行动", packageId = "story-test", storybookId = "depot", seat = "p2", heroes = StoryDataTests.Heroes(heroCount), sides = new { p1 = side, p2 = side } }, token);
         response.EnsureSuccessStatusCode();
         var campaign = (await response.Content.ReadFromJsonAsync<JsonObject>(token))!;
         using var created = await http.PostAsJsonAsync("/api/rooms", new
