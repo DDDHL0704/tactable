@@ -16,6 +16,7 @@ import type {
   Owner,
   ReachCell,
   Result,
+  RollDie,
   Seat,
   TableView,
   Token,
@@ -759,10 +760,12 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               if (e.altKey && cell) return void actions.ping(cell.x, cell.y);
               if (e.shiftKey && f && selected && f.id !== selected.id) return measureTo({ figureId: f.id }, figureName(f, units));
               const picked = f && !e.altKey && !e.shiftKey ? choiceOnFigure(f, at) : undefined;
-              // 巨型棋子能停进失去行动能力的棋子的格子（#253）：移动中点到站在可停格上的别的棋子，当作点那一格。
+              // 巨型棋子能停进失去行动能力的棋子（#253）和非巨型棋子（#505，服务器推开原来的棋子）的格子：
+              // 移动中点到站在可停格上的别的棋子，当作点那一格。点中的那格能停就用它，大底座点在不能停的格上才找它别的可停格。
+              const canStop = (c: { x: number; y: number }) => walkCells?.some((m) => m.x === c.x && m.y === c.y);
               const stepOnto =
                 movingId && f && id !== movingId && !e.altKey && !e.shiftKey
-                  ? figureCells(f).find((c) => walkCells?.some((m) => m.x === c.x && m.y === c.y))
+                  ? (at && canStop(at) ? at : figureCells(f).find(canStop))
                   : undefined;
               if (picked) resolveChoice(picked);
               // 互动模式下点别的棋子：以它为互动目标（#186），能不能互动由服务器按任务规则判断。
@@ -1678,11 +1681,18 @@ function ChoicePanel({
     // 选骰子的待选，选项都写成“第 N 颗，某某骰……”；检定付疲劳重掷（#349）写成“重掷第 N 颗骰”。
     const dieOption = (label: string) => /^(重掷)?第 \d+ 颗[，骰]/.test(label);
     // 重掷（#200）：选项编号是这次攻击里骰子的序号，按钮里画出这颗现在的骰面，服务器写的“第几面”就去掉。
+    // 设置骰面（#583）的第一步“选要设置骰面的攻击骰”也一样。
     // 待选带了骰卡 ID（#330）就用那张，嵌套攻击时最近一次掷骰不一定是这次要重掷的。
-    const roll = choice.prompt?.includes("重掷")
+    const roll = choice.prompt?.includes("重掷") || choice.prompt?.includes("骰面")
       ? ((choice.rollId ? view.rolls.find((r) => r.id === choice.rollId) : undefined) ?? [...view.rolls].reverse().find((r) => r.kind === "attack" && !r.applied))
       : undefined;
     const rolled = (o: { id: string; label: string }) => (roll && dieOption(o.label) ? roll.dice[Number(o.id)] : undefined);
+    // 设置骰面的第二步：选项编号是骰面序号，服务器写成“某骰 第 N 面（结果）”。按名字找到这颗骰，画出选了以后的那一面。
+    const faceOf = (o: { id: string; label: string }): RollDie | undefined => {
+      const m = /^(.+) 第 (\d+) 面（/.exec(o.label);
+      const def = m && Number(m[2]) === Number(o.id) + 1 ? dice.find((d) => zhName(d) === m[1] || d.name === m[1]) : undefined;
+      return def && { dieId: def.id, pool: "attack", face: Number(o.id), rerolled: false };
+    };
     // 选攻击骰（#187）：选项编号就是骰子编号。掷骰前移骰（#208）：骰子还没掷，按名字配颜色。两种都在按钮前画骰子的颜色。
     const dieColor = (o: { id: string; label: string }) =>
       choice.kind === "attack.dice"
@@ -1698,7 +1708,7 @@ function ChoicePanel({
         <div className="choice-options" onMouseLeave={() => hover(null)}>
           {cells > 0 && <span className="choice-map">在地图上点落点</span>}
           {choice.options.filter((o) => !optionCell(choice.kind, o.id)).map((o) => {
-            const die = rolled(o);
+            const die = rolled(o) ?? faceOf(o);
             const color = dieColor(o);
             return (
               <button
@@ -1719,7 +1729,7 @@ function ChoicePanel({
               >
                 {die && <DieChip die={die} def={dice.find((d) => d.id === die.dieId)} />}
                 {color && <i className="choice-die" style={{ ["--die" as string]: color }} />}
-                {die ? o.label.replace(/\s*第 \d+ 面$/, "") : o.label}
+                {die ? o.label.replace(/\s*第 \d+ 面(?=（|$)/, "") : o.label}
               </button>
             );
           })}
