@@ -263,10 +263,16 @@ export function DicePanel({ view, pkg, units, run }: Props) {
   const open = !choiceRoll && expanded?.under === anchor?.id ? expanded : null;
   const shown = (open && rolls.find((r) => r.id === open.id)) || anchor;
 
-  // 结算完的攻击，等攻击方这次激活结束就收起来，不留在地图上挡视线；历史在日志里。
-  // 自动攻击打完最后一个行动，服务器当场结束激活：两次激活之间骰卡先留着，等下一个棋子开始行动再收。
-  // 待选指着的卡一直摆着。
-  const stale = !choiceRoll && latest && latest.applied && Boolean(view.activation) && view.activation?.figureId !== latest.attackerFigureId && !open;
+  // 结算完的攻击，等别的棋子开始行动就收起来，不留在地图上挡视线；历史在日志里。
+  // 自动攻击打完最后一个行动，服务器当场结束这枚的行动：同组等选下一枚、两组之间，骰卡都先留着。
+  // 收起过的就一直收着：后来那枚走完、整组结束，不再把旧战果翻出来（审计 TAU-019）。待选指着的卡一直摆着。
+  const actingId = view.activation?.figureId ?? null;
+  const movedOn = Boolean(latest?.applied && actingId && actingId !== latest.attackerFigureId);
+  const [doneRoll, setDoneRoll] = useState<string | null>(null);
+  useEffect(() => {
+    if (movedOn && latest) setDoneRoll(latest.id);
+  }, [movedOn, latest]);
+  const stale = !choiceRoll && latest && (movedOn || doneRoll === latest.id) && !open;
   if ((!latest || stale) && !trayOpen) {
     return (
       <div className="dice-dock">
