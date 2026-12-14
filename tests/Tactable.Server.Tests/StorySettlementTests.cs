@@ -172,6 +172,32 @@ public sealed class StorySettlementTests
         Assert.Equal("forced", (string?)Assert.Single(progressed["story"]!["forcedQueue"]!.AsArray()));
         Assert.Equal("补给抵达", (string?)progressed["tasks"]?[0]?["epilogue"]?["text"]);
         Assert.Equal("branches", (string?)progressed["tasks"]?[0]?["nextStepId"]);
+
+        using var officerHttp = app.CreateClient();
+        officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
+        foreach (var (client, player, nickname, seat) in new[]
+        {
+            (http, hero, "英雄", "p2"),
+            (officerHttp, officer, "指挥官", "p1")
+        })
+        {
+            var campaign = (await client.GetFromJsonAsync<JsonObject>(path, token))!;
+            var task = Assert.Single(campaign["tasks"]!.AsArray())!;
+            Assert.Equal("settled", (string?)task["status"]);
+            Assert.Equal("done", (string?)task["resultId"]);
+            var reviewRoomId = (string)task["roomId"]!;
+            Assert.Equal(roomId, reviewRoomId);
+            var review = await player.Invoke<TableView>("JoinRoom", [reviewRoomId, player.PlayerId, nickname], token);
+            Assert.Equal(seat, review.You);
+            Assert.Equal(id, review.CampaignId);
+            Assert.Equal("settled", review.CampaignTaskStatus);
+            Assert.Equal(settled.Seq, review.Seq);
+            Assert.Equal(result.Story, review.Story?.Result?.Story);
+            Assert.Equal(result.After, review.Story?.Result?.After);
+            Assert.NotNull(review.Story?.Result?.RewardPreview);
+        }
+        Assert.True(JsonNode.DeepEquals(progressed, await Load()));
+
         Assert.False(progressed["story"]!.AsObject().ContainsKey("skippableStepId"));
         using var forcedSkip = await http.PostAsJsonAsync($"{path}/story/skip", new { stepId = "branches" }, token);
         Assert.Equal(HttpStatusCode.Conflict, forcedSkip.StatusCode);
@@ -196,8 +222,6 @@ public sealed class StorySettlementTests
         Assert.False(restored.AsObject().ContainsKey("sideChoices"));
         Assert.Equal(new[] { "side-a", "side-b" }, restored["next"]!.AsArray().Select(id => (string?)id));
         Assert.Equal("branches", (string?)restored["skippableStepId"]);
-        using var officerHttp = app.CreateClient();
-        officerHttp.DefaultRequestHeaders.Add("X-Player-Id", officer.PlayerId);
         var choice = restored["choice"]!;
         Assert.Equal("campaign.sideMission", (string?)choice["kind"]);
         Assert.Equal(new[] { "mission:side-a", "mission:side-b", "skip" },
@@ -219,6 +243,14 @@ public sealed class StorySettlementTests
             var restoredRoom = await reconnected.Connect(roomId, "英雄", token);
             Assert.Contains(restoredRoom.Log, entry => entry == hookLog);
         }
+
+        var beforeArchive = await Load();
+        using var archived = await http.PostAsync($"/api/rooms/{roomId}/archive", null, token);
+        Assert.Equal(HttpStatusCode.NoContent, archived.StatusCode);
+        var unavailable = await Assert.ThrowsAsync<Microsoft.AspNetCore.SignalR.HubException>(() =>
+            hero.Invoke<TableView>("JoinRoom", [roomId, hero.PlayerId, "英雄"], token));
+        Assert.Contains("房间不存在或已归档", unavailable.Message);
+        Assert.True(JsonNode.DeepEquals(beforeArchive, await Load()));
 
         using var chosen = await http.PostAsJsonAsync($"{path}/story/choice", selection, token);
         chosen.EnsureSuccessStatusCode();
