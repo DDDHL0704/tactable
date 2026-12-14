@@ -255,8 +255,17 @@ internal sealed partial class BoardActions
         var dice = roll.Dice.ToArray();
         foreach (var (die, index) in candidates.Take(choice.Remaining))
             RerollAttackDie(rules, roll, dice, die, index);
-        UpdateAttackRoll(roll with { Dice = dice });
+        SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
         return false;
+    }
+
+    private void SaveEffectReroll(RollView roll, AttackFlag? flag)
+    {
+        UpdateAttackRoll(roll);
+        // 只在骰子实际重掷后记标记。待选保存的是发起效果的来源，即使另一座位选骰。
+        var attack = CurrentAttack;
+        if (flag is not null && !attack.Flags.Contains(flag))
+            board.Attack = attack with { Flags = [.. attack.Flags, flag] };
     }
 
     private void ResolveEffectReroll(RuleBatchContext rules, string option, EffectReroll choice)
@@ -267,7 +276,7 @@ internal sealed partial class BoardActions
             var index = ChoiceIndex(option);
             var dice = roll.Dice.ToArray();
             RerollAttackDie(rules, roll, dice, dice[index], index);
-            UpdateAttackRoll(roll with { Dice = dice });
+            SaveEffectReroll(roll with { Dice = dice }, choice.Output.RerollFlag);
             if (OfferEffectReroll(rules, choice with { Remaining = choice.Remaining - 1 }))
                 return;
         }

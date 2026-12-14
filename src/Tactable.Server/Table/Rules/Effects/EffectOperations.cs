@@ -624,7 +624,9 @@ internal sealed partial class EffectExecution
                 return;
             arguments["chooseSeat"] = JsonSerializer.SerializeToElement(choosingSeat);
         }
-        RecordOutput(operation.Type, arguments);
+        var rerollFlag = operation.Type == "rerollDie" && ArgText("recordFlag") is { } flag
+            ? Source.Flag(flag) : null;
+        RecordOutput(operation.Type, arguments, rerollFlag);
         // 这一步可有多个响应。先结算当前修正，之后的条件读取更新后的结果。
         if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges)
             BoardActions.ApplyBeforeSurgeModifiers(rules, state.Window.AttackId);
@@ -1008,9 +1010,12 @@ internal sealed partial class EffectExecution
     private void Output(string type, params (string Key, object? Value)[] arguments) =>
         RecordOutput(type, EffectRuntime.Fields(arguments));
 
-    private void RecordOutput(string type, Dictionary<string, JsonElement> arguments)
+    private void RecordOutput(string type, Dictionary<string, JsonElement> arguments, AttackFlag? rerollFlag = null)
     {
-        rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat));
+        rules.EffectOutputs.Add(new(state.Trigger.Key, type, arguments, state.Window.AttackId, Seat)
+        {
+            RerollFlag = rerollFlag
+        });
         state.Changed = true;
     }
 

@@ -203,6 +203,13 @@ internal sealed partial class EffectValidation
                         Require(String(args["pool"]) == "attack" && OnlyAt(scope.Timing, RuleTiming.AttackRoll),
                             $"{args.Label}的 attackIcons 需要 attack.roll 时点和攻击骰池");
                     }
+                    if (args.Has("recordFlag"))
+                    {
+                        args.String("recordFlag");
+                        Require(operation.Type == "rerollDie" && String(args["pool"]) != "test"
+                            && OnlyAt(scope.Timing, RuleTiming.AttackRoll),
+                            $"{args.Label}的 recordFlag 需要 attack.roll 时点的攻击或防御重掷");
+                    }
                     if (operation.Type == "rerollDie" && String(args["pool"]) == "attackOrDefense")
                         Require(args.Has("choose"), $"{args.Label}的 attackOrDefense 重掷需要 choose");
                     break;
