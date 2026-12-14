@@ -1352,6 +1352,110 @@ public sealed class CampaignAgendaTests
             table.Seq, requestId = Guid.NewGuid() }, token);
 
     [Theory]
+    [InlineData("completed")]
+    [InlineData("skipped")]
+    [InlineData("missionEnded")]
+    public async Task RoundStartGroupActivationResumesAgendaAfterItsOwnResolution(string status)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+            unit["figures"] = 2;
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1]]");
+            script["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            var effects = package["effects"]!.AsArray();
+            effects.Add(JsonNode.Parse($$"""
+                {"id":"round-opening-orders","schemaVersion":1,
+                 "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                 "mode":"triggered","timing":["round.start"],
+                 "operations":[
+                   {"type":"insertGroupActivation","target":{"kind":"playerChoice","objectKind":"deploymentGroup"},
+                    "optional":true,"storeAs":"opening"},
+                   {"type":"if","condition":{"type":"compare","ref":"opening.status","operator":"eq","value":"{{status}}"},
+                    "then":[{"type":"finishAgenda","action":"discard"}]}]}
+                """));
+            if (status == "skipped")
+                effects.Add(JsonNode.Parse("""
+                    {"id":"close-patrol-slot","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+                     "mode":"triggered","timing":["activation.beforeStart"],
+                     "operations":[{"type":"exhaustGroup","groupRef":"activation.groupId"}]}
+                    """));
+            if (status == "completed")
+                effects.Add(JsonNode.Parse("""
+                    {"id":"confirm-patrol-report","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+                     "mode":"triggered","timing":["activation.groupEnd"],
+                     "operations":[{"type":"choose","choiceId":"report","required":false,"prompt":"提交巡查报告",
+                                    "source":[{"id":"confirm","label":"提交"}]}]}
+                    """));
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var ownedId = OwnedId(adjusted, "secret-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        var opening = await officer.Connect(room, "守卫", game.Token);
+        var group = Assert.Single(opening.Groups, item => item.Owner == "p1");
+        var offered = await Pick(officer, opening, "play", game.Token);
+        var selected = await Pick(officer, offered, group.Id, game.Token);
+
+        TableView resolved;
+        switch (status)
+        {
+            case "skipped":
+                Assert.Null(selected.Activation);
+                Assert.True(selected.Groups.Single(item => item.Id == group.Id).Activated);
+                resolved = selected;
+                break;
+            case "missionEnded":
+                Assert.Equal(group.Id, selected.Activation?.GroupId);
+                Assert.Contains(Cards(selected, "p1-play"), card => card.OwnedCardId == ownedId);
+                resolved = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+                break;
+            default:
+                Assert.Equal(group.FigureIds[0], selected.Activation?.FigureId);
+                var next = await officer.Apply(new { type = "activation.figure", figureId = group.FigureIds[1] }, game.Token);
+                Assert.Equal(group.FigureIds[1], next.Activation?.FigureId);
+                Assert.Contains(Cards(next, "p1-play"), card => card.OwnedCardId == ownedId);
+                var waiting = await officer.Apply(new { type = "activation.end" }, game.Token);
+                Assert.Contains(Cards(waiting, "p1-play"), card => card.OwnedCardId == ownedId);
+                Assert.Contains(waiting.Action.Choice!.Options!, option => option.Id == "confirm");
+
+                await using (var restarted = new TactableApp(app.DataPath))
+                await using (var restored = new TableSession(restarted, game.OfficerId))
+                {
+                    var pending = await restored.Connect(room, "守卫", game.Token);
+                    Assert.Equal(waiting.Action.Choice.Id, pending.Action.Choice!.Id);
+                    var result = await restored.Do(new
+                    {
+                        type = "choice.resolve", choiceId = pending.Action.Choice.Id,
+                        optionId = "confirm", pending.Seq, requestId = Guid.NewGuid()
+                    }, game.Token);
+                    Assert.True(result.Ok, result.Error);
+                    resolved = await restored.View(view => view.Seq == result.Seq && view.Action.Choice is null, game.Token);
+                    Assert.DoesNotContain(Cards(resolved, "p1-play"), card => card.OwnedCardId == ownedId);
+
+                    var undone = await restored.Apply(new { type = "undo" }, game.Token);
+                    Assert.Equal(group.FigureIds[1], undone.Activation?.FigureId);
+                    Assert.Contains(Cards(undone, "p1-play"), card => card.OwnedCardId == ownedId);
+                    var waitingAgain = await restored.Apply(new { type = "activation.end" }, game.Token);
+                    resolved = await Pick(restored, waitingAgain, "confirm", game.Token);
+                }
+                break;
+        }
+
+        Assert.DoesNotContain(resolved.Zones.SelectMany(zone => zone.Cards), card => card.OwnedCardId == ownedId);
+        Assert.DoesNotContain((await game.Read(game.OfficerHttp))["ownedCards"]!.AsArray(), card => (string?)card!["id"] == ownedId);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SecretAgendaCanAttachDuringAnotherGroupsActivationAndIsDiscarded(bool endMission)

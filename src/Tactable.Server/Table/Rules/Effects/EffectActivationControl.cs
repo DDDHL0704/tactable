@@ -39,12 +39,24 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    internal const string RoundStartActivationContinuationId = "content.effect.resumeAfterRoundStartActivation";
+
+    internal static void StoreGroupActivationResult(EffectContinuation effect, string storeAs, string? groupId, string status)
+    {
+        effect.Values[$"{storeAs}.groupId"] = JsonSerializer.SerializeToElement(groupId);
+        effect.Values[$"{storeAs}.status"] = JsonSerializer.SerializeToElement(status);
+    }
+
     private void InsertGroupActivation()
     {
         var endingGroup = Reference("activation.groupId");
         var roundStart = state.Trigger.Timing == RuleTiming.RoundStart;
+        var storeAs = ArgText("storeAs");
+        if (storeAs is not null)
+            StoreGroupActivationResult(state, storeAs, null, "skipped");
         if (Board.Phase != BoardState.ActivationPhase || Board.ActionState.QueuedGroupActivation is not null
-            || roundStart && (Board.Activation is not null || rules.PendingRoundStartGroupActivation is not null)
+            || roundStart && (Board.Activation is not null || rules.PendingRoundStartGroupActivation is not null
+                || Board.RoundStartActivation is not null)
             || !roundStart && (Board.ActionState.EndingSeat != Seat || endingGroup is null
                 || Source.FigureId is { } sourceId && EffectRuntime.ActivationGroup(Board, sourceId)?.Id != endingGroup))
             return;
@@ -76,6 +88,14 @@ internal sealed partial class EffectExecution
         else
             Board.ActionState = Board.ActionState with { QueuedGroupActivation = queued };
         state.Changed = true;
+
+        if (storeAs is not null)
+        {
+            RecordUse();
+            CompleteStep();
+            Board.RoundStartActivation = new(target.Id, storeAs, state);
+            waitingForHooks = true;
+        }
     }
 
     private void InsertCompanionActivation()

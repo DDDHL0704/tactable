@@ -318,7 +318,7 @@ internal sealed class RuleBatchContext
             }
             while (batch.Choice is null && (BoardActions.CompleteAttack(this) || ResumeInterruptedAttack()
                 || CompleteStatusDeployment() || ContinueInsertedActions() || StartMission()
-                || Story?.AfterRules() == true || EnqueueAfterAction()));
+                || ContinueRoundStartActivation() || Story?.AfterRules() == true || EnqueueAfterAction()));
             Board.TrimRollHistory(this);
         }
         finally
@@ -398,6 +398,31 @@ internal sealed class RuleBatchContext
         var action = batch.InsertedActions[0];
         batch.InsertedActions.RemoveAt(0);
         action.Offer(this);
+        return true;
+    }
+
+    private bool ContinueRoundStartActivation()
+    {
+        if (Board.RoundStartActivation is not { } continuation || Board.Story?.DeploymentWindowOpen == true)
+            return false;
+
+        // 等组末钩子和插入行动跑完后恢复来源效果。任务提前结束时也要结清来源。
+        var status = Story?.IsEnded == true ? "missionEnded" : continuation.Stage switch
+        {
+            RoundStartActivationStage.Completed => "completed",
+            RoundStartActivationStage.Skipped => "skipped",
+            RoundStartActivationStage.Active when Board.Activation is null && Board.ActionState.SuspendedActivation is null => "skipped",
+            _ => null
+        };
+        if (status is null)
+            return false;
+        if (EnqueueAfterAction())
+            return true;
+
+        Board.RoundStartActivation = null;
+        EffectExecution.StoreGroupActivationResult(continuation.Effect, continuation.StoreAs, continuation.GroupId, status);
+        EnqueueContinuationNext(EffectExecution.RoundStartActivationContinuationId,
+            JsonSerializer.SerializeToElement(continuation.Effect, Storage.Database.Json));
         return true;
     }
 
