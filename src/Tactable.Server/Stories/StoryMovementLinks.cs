@@ -5,6 +5,14 @@ namespace Tactable.Server.Stories;
 
 internal static class StoryMovementLinks
 {
+    public static MovementLinkView[]? View(RoomState room)
+    {
+        var links = Resolve(room, room.Board);
+        return links is { Count: > 0 }
+            ? links.SelectMany(destinations => destinations.Select(to => new MovementLinkView(destinations.Key, to))).ToArray()
+            : null;
+    }
+
     public static ILookup<Cell, Cell>? Resolve(RoomState room, BoardState board)
     {
         if (board.Story is not { } story
