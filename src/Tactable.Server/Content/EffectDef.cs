@@ -50,6 +50,9 @@ public sealed record EffectSource(string Kind, string Ref)
     public TargetSpec? TestScope { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TargetSpec? RollScope { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TargetSpec? GrantTo { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

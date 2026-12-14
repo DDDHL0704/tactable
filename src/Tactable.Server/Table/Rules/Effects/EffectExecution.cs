@@ -52,6 +52,13 @@ internal static partial class EffectRuntime
             ResourceIncrease.ReadWindow(rules, trigger, values);
         if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
             values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
+        if (trigger.Timing == RuleTiming.DiceRoll)
+        {
+            var roll = rules.Board.Rolls.Find(item => item.Id == attackId);
+            values.TryAdd("roll.figure", JsonSerializer.SerializeToElement(figure));
+            values.TryAdd("roll.audience", JsonSerializer.SerializeToElement(roll?.TargetAudience));
+            raw = raw with { RollSeed = raw.RollSeed ?? Text(Field(data, "seed")) };
+        }
         if (trigger.Timing == RuleTiming.ActivationEnd && Field(data, "hasAttacked") is
             { ValueKind: JsonValueKind.True or JsonValueKind.False } hasAttacked)
             values["activation.hasAttacked"] = hasAttacked;
@@ -188,7 +195,8 @@ internal static partial class EffectRuntime
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
         var testWindow = hook.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
-        var otherResponse = RuleTiming.IsInteractionResponse(hook.Trigger.Timing) || RuleTiming.IsResourceResponse(hook.Trigger.Timing);
+        var otherResponse = hook.Trigger.Timing == RuleTiming.DiceRoll || RuleTiming.IsInteractionResponse(hook.Trigger.Timing)
+            || RuleTiming.IsResourceResponse(hook.Trigger.Timing);
         var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
                 offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId);
@@ -266,6 +274,7 @@ internal static partial class EffectRuntime
         Text(window.Values!.GetValueOrDefault("effect.audience"))
         ?? Text(window.Values!.GetValueOrDefault("defeat.audience"))
         ?? Text(window.Values!.GetValueOrDefault("test.audience"))
+        ?? Text(window.Values!.GetValueOrDefault("roll.audience"))
         ?? Text(window.Values!.GetValueOrDefault("interact.audience"))
         ?? Text(window.Values!.GetValueOrDefault("marker.audience"))
         ?? Text(window.Values!.GetValueOrDefault("mission.eventAudience"));
@@ -455,7 +464,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             if (!Operations.TryGetValue(step.Operation.Type, out var execute))
                 throw new OperationError($"效果操作「{step.Operation.Type}」尚未接线");
             execute(this);
-            if (rules.IsPaused || attackStarted || testStarted || resourceStarted || waitingForHooks)
+            if (rules.IsPaused || attackStarted || rollStarted || testStarted || resourceStarted || waitingForHooks)
                 return;
             CompleteStep();
         }
@@ -746,6 +755,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             "attack.rerollable.attack" when state.Trigger.Timing == RuleTiming.AttackRoll => "attack",
             "attack.rerollable.defense" when state.Trigger.Timing == RuleTiming.AttackRoll => "defense",
             "test.rerollable" when state.Trigger.Timing == RuleTiming.TestRoll => "test",
+            "roll.rerollable" when state.Trigger.Timing == RuleTiming.DiceRoll => "free",
             _ => null
         };
         const string rerollAttackIconsPrefix = "attack.rerollable.attack.attackIcons.";
