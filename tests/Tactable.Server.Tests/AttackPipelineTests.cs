@@ -752,6 +752,46 @@ public sealed class AttackPipelineTests
         Assert.Equal(netDamage, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
     }
 
+    [Fact]
+    public async Task ConditionalCombinedSurgeAppliesAllEffectsAsOnePurchase()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, accuracy: 2, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["health"] = 10;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"combined-surge","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.beforeDeclare"],
+                  "operations":[{"type":"addSurge","ability":{"cost":1,"damage":1,"accuracy":2,
+                    "textZh":"组合修正"}}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        await opponent.Join(room, "蓝方", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(opponent, "p2-unit-1", "p2", 4, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var offered = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("surge", offered.Action.Choice!.Kind);
+        var option = Assert.Single(offered.Action.Choice.Options!, item => item.Label.Contains("组合修正"));
+        Assert.Contains("命中，造成 2 点伤害", option.Preview);
+
+        var resolved = await player.Apply(Choose(offered, option.Id), token);
+        var roll = Assert.Single(resolved.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(2, roll.Tally!.NetDamage);
+        Assert.Equal(4, roll.Tally.Accuracy);
+        Assert.Equal(2, resolved.Figures.Single(figure => figure.Id == target.Id).Damage);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
