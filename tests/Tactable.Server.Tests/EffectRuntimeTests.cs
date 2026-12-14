@@ -3255,6 +3255,61 @@ public sealed class EffectRuntimeTests
         Assert.Equal(2, undone.Action.ActionsLeft);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SurgeEffectWithRequiredCardChoiceIsOfferedOnlyWhenCardCanBeExhausted(bool addCandidate)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ability = Effect("training-exhaust", "unit", Unit, RuleTiming.AttackSurgeResolve,
+            """{"type":"exhaust","zone":"p1-play","deck":"commanderClass","chooser":"p1"}""")
+            with { Mode = "activated", Cost = new("surge", 1), NameZh = "演习效果" };
+        var room = await Create(http, token, [ability], package => package with
+        {
+            Cards = [.. package.Cards, new CardDef("training-command", "演习指令", "commanderClass", 0, null, null, null)],
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                "p1-unit-1" => unit with { Attack = new("ranged", ["aim"]) },
+                "p2-unit-1" => unit with { Figures = 1 },
+                _ => unit
+            }).ToArray(),
+            Dice = package.Dice.Select(die => die with
+            {
+                Faces = Enumerable.Repeat(die.Pool == "defense"
+                    ? new DieFace(0, 0, 0, 0, 0, 0, null)
+                    : new DieFace(1, 2, 6, 0, 0, 0, null), 6).ToArray()
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var defender = await Place(red, "p2", 2, 1, token);
+        if (addCandidate)
+            await red.Apply(new { type = "card.add", zoneId = "p1-play", defId = "training-command" }, token);
+        await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+
+        var attack = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = defender.FigureIds[0] }
+        }, token);
+
+        if (!addCandidate)
+        {
+            Assert.DoesNotContain(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习效果");
+            return;
+        }
+
+        var surge = Assert.Single(attack.Action.Choice!.Options!, option => option.Label == "花 1 点：演习效果");
+        var purchased = await red.Apply(new { type = "choice.resolve", choiceId = attack.Action.Choice.Id,
+            optionId = surge.Id, seq = attack.Seq, requestId = "purchase-training-effect" }, token);
+        Assert.Equal("effect", purchased.Action.Choice!.Kind);
+        Assert.Contains(purchased.Action.Choice.Options!, option => option.Label.Contains("演习指令"));
+    }
+
     [Fact]
     public async Task ManualNoticeIsPrivateAndHealthExpiresWhenActivationEnds()
     {
