@@ -699,6 +699,7 @@ internal sealed partial class EffectValidation
                     }
                     break;
                 case "distributeDamage":
+                case "distributeStrain":
                 case "distributePowerMarkers":
                     args.Value("amount", 0);
                     args.Target("target", scope.Target);

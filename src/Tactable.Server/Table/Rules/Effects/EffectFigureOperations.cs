@@ -28,7 +28,12 @@ internal sealed partial class EffectExecution
             WaitForAppendedHooks(start, EffectRuntime.DamageContinuationId);
     }
 
-    private void DistributeDamage()
+    private void DistributeDamage() => DistributeToHeroes("伤害", ApplyFigureDamage);
+
+    private void DistributeStrain() => DistributeToHeroes("疲劳",
+        (figure, amount) => ApplyFigureStrain(figure, amount));
+
+    private void DistributeToHeroes(string label, Action<FigureView, int> apply)
     {
         var amount = Number("amount");
         if (amount == 0)
@@ -43,21 +48,21 @@ internal sealed partial class EffectExecution
             .ToArray();
         amount = (int)Math.Min(amount, recipients.Sum(recipient => (long)recipient.Capacity));
 
-        // 待选会从本步开头恢复，先确认完整分配，再为每名英雄结算一笔伤害。
+        // 待选会从本步开头恢复，先确认完整分配，再为每名英雄结算一笔。
         var assigned = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var index = 0; index < amount; index++)
         {
             var options = recipients.Where(recipient => assigned.GetValueOrDefault(recipient.Figure.Id) < recipient.Capacity)
                 .Select(recipient => new ChoiceOptionView(recipient.Figure.Id, GroupDisplay.Figure(Board, recipient.Figure)))
                 .ToArray();
-            var selected = Pick($"damage.distribute.{index}", options, $"选择第 {index + 1}/{amount} 点伤害的接收英雄");
+            var selected = Pick($"damage.distribute.{index}", options, $"选择第 {index + 1}/{amount} 点{label}的接收英雄");
             if (selected is null)
                 return;
             assigned[selected] = assigned.GetValueOrDefault(selected) + 1;
         }
 
-        foreach (var (id, damage) in assigned)
-            ApplyFigureDamage(FigureDamage.RequireFigure(Board, id), damage);
+        foreach (var (id, points) in assigned)
+            apply(FigureDamage.RequireFigure(Board, id), points);
         state.Changed |= assigned.Count > 0;
     }
 
@@ -91,10 +96,15 @@ internal sealed partial class EffectExecution
         var prevented = rules.Room.Mode == "skirmish" ? PreventSkirmishStrain(figure, amount) : 0;
         if (rules.IsPaused)
             return;
+        ApplyFigureStrain(figure, amount, prevented);
+        state.Changed = true;
+    }
+
+    private void ApplyFigureStrain(FigureView figure, int amount, int prevented = 0)
+    {
         var changed = FigureDamage.ChangeStrain(rules, figure.Id, StrainMode.Suffer, amount - prevented,
             out var damageSuffered, Audience, sourceFigureId: Source.FigureId);
         LogFigureResult(figure, $"结算 {amount} 点疲劳，疲劳 {figure.Strain} → {changed.Strain}，实际承受 {damageSuffered} 点伤害。");
-        state.Changed = true;
     }
 
     private void RemoveToken(string reason, string action)
