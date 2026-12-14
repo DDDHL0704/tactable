@@ -30,8 +30,12 @@ internal static class ActionEngine
         var actions = board.Effects.ActivationLimits.GetValueOrDefault(figure.Id)?.Actions ?? 2;
         var movementPoints = board.StoredMovementPoints.GetValueOrDefault(figure.Id);
         board.StoredMovementPoints.Remove(figure.Id);
+        // 只在同组切换棋子时保留已完成的同伴激活。
+        var activatedCompanionOwners = board.Activation?.GroupId == activation.GroupId
+            ? board.ActionState.ActivatedCompanionOwnerIds : [];
         board.ActionState = new()
         {
+            ActivatedCompanionOwnerIds = activatedCompanionOwners,
             BaseActions = actions,
             MovementPoints = movementPoints,
             StartingSpaces = MovementFootprint.Of(figure).Cells()
@@ -337,7 +341,10 @@ internal static class ActionEngine
                 }
 
                 var nextFigureId = board.ActionState.NextFigureId;
-                board.ActionState = new();
+                board.ActionState = new()
+                {
+                    ActivatedCompanionOwnerIds = board.ActionState.ActivatedCompanionOwnerIds
+                };
                 if (remainingFigures.FirstOrDefault(figure => figure.Id == nextFigureId) is not { } nextFigure)
                     return;
                 var startedFigure = StartFigure(board, waiting, nextFigure);
@@ -484,7 +491,10 @@ internal static class ActionEngine
                 SuspendedActivation = new(suspended, board.ActionState with
                 {
                     QueuedCompanionActivation = null,
-                    SuspendedActivation = null
+                    SuspendedActivation = null,
+                    ActivatedCompanionOwnerIds = queued.LimitOwnerId is { } ownerId
+                        ? [.. board.ActionState.ActivatedCompanionOwnerIds, ownerId]
+                        : board.ActionState.ActivatedCompanionOwnerIds
                 })
             };
         }
@@ -524,7 +534,11 @@ internal static class ActionEngine
                     DoneFigureIds = [.. active.DoneFigureIds, figureId]
                 };
                 // 等这枚棋子的结束钩子完成后，再开始下一枚。
-                board.ActionState = new() { NextFigureId = board.ActionState.NextFigureId };
+                board.ActionState = new()
+                {
+                    NextFigureId = board.ActionState.NextFigureId,
+                    ActivatedCompanionOwnerIds = board.ActionState.ActivatedCompanionOwnerIds
+                };
                 EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);
                 rules.Log("activation.figure.end", "当前棋子的激活结束");
                 return;
@@ -537,6 +551,7 @@ internal static class ActionEngine
         board.ActionState = new()
         {
             EndingSeat = active.Seat,
+            ActivatedCompanionOwnerIds = board.ActionState.ActivatedCompanionOwnerIds,
             SuspendedActivation = board.ActionState.SuspendedActivation
         };
         if (active.FigureId is not null)

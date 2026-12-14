@@ -2,7 +2,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal sealed record QueuedGroupActivation(string GroupId, string? OncePerRoundKey, string? SuppressGroupKey);
 internal sealed record PendingGroupActivation(string GroupId, string Seat, string? FigureId, QueuedGroupActivation? Inserted);
-internal sealed record QueuedCompanionActivation(string GroupId, bool ResumeActivation);
+internal sealed record QueuedCompanionActivation(string GroupId, bool ResumeActivation, string? LimitOwnerId = null);
 internal sealed record SuspendedActivation(ActivationView Activation, ActivationState ActionState);
 
 internal sealed record ActivationState
@@ -27,4 +27,5 @@ internal sealed record ActivationState
     public QueuedGroupActivation? QueuedGroupActivation { get; init; }
     public SuspendedActivation? SuspendedActivation { get; init; }
     public QueuedCompanionActivation? QueuedCompanionActivation { get; init; }
+    public string[] ActivatedCompanionOwnerIds { get; init; } = [];
 }
