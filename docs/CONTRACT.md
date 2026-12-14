@@ -630,7 +630,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
-| `undo` | 无 | 任何一方都可以撤销最近一个未撤销的批次。撤销本身也记日志，最多保存 50 个撤销快照 |
+| `undo` | `undoTargetId?` | 任何一方都可以撤销最近一个未撤销的批次。确认时可传当前 `undoTarget.id`。栈顶变化时返回 `staleUndoTarget`。撤销本身也记日志，最多保存 50 个撤销快照 |
 
 战役状态阶段的 `statusDeployment` 候选对应只带 `groupId` 的请求。服务端按提交时相同的费用窗口和自动落点规则检查，至少有一条待选路径可付清且能落位才列出该组。投影在桌面副本上计算。需要掷骰或随机目标的费用窗口，请明确提交部署或增援请求来实际结算。待选期间候选为空。明确提交 `cells`、`cell` 或 `regionId` 时，服务端校验请求指定的位置。
 
@@ -750,6 +750,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 整组逐枚放置的效果待选也提供 `placement.selectedCells`，按选择顺序列出本组已选格子。
 
+`undoTarget` 向已入座且可以撤销的玩家提供当前撤销栈顶。用 `batchId` 和恢复点的 `seq` 匹配本席日志，并用 `seat` 判断这一步由谁发起。私有操作和缺少座位记录的旧操作只提供确认用的 `id`。缺少对应日志时显示通用的整步回退。确认时用 `undoTarget.id` 作为 `undoTargetId`，并传预览时的桌面 `seq`。
+
 ```ts
 type Seat = "p1" | "p2";
 type TableView = {
@@ -765,6 +767,7 @@ type TableView = {
   pendingDefeat?: { figureId: string };
   statusDeployment?: { deployableGroupIds: string[]; reinforceableGroupIds: string[] };  // 战役状态阶段的 p1，按默认落点列可提交的组
   action: ActionContext;                    // 当前阶段、轮到谁和可做的事
+  undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
   groups: { id: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string; activated: boolean;
             activationTokens: number; activationsUsed: number; figureIds: string[]; heroId?: string; attachedTokenCount?: number }[];
   figures: { id: string; groupId: string; owner: Seat; unitDefId: string; label: string; displayLabel?: string;
