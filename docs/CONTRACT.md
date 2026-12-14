@@ -382,7 +382,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `attackTargetAdjacentToVisibleSpace` | 无参数。`attack.targetCheck` 被动规则，使远程攻击可指定与攻击者视线内空格相邻的敌方棋子 |
 | `modifyAttackSight` | `ignoreFigures?`（只能填 `true`）、`originRange?`（正整数）、`ignoreSourceFigure?`（只能填 `true`）、`forActivation?`（只能填 `true`）。`ignoreSourceFigure` 仅用于 `attack.targetCheck`。在 `attack.targetCheck` 也可仅填 `ignoreFigures`，来源棋子的攻击视线会忽略所有棋子。其余字段用于 `attack.targeting`。`forActivation` 须同时填 `ignoreFigures: true` |
 | `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填 `reach`、`damage`、`recoverStrain`、`cleave`、`pierce` 之一）。仅用于 `attack.targeting`。每个选项分别提供射程、伤害、恢复疲劳、顺劈或穿透修正 |
-| `rerollDie` | `pool`（`attack`、`defense`、`test`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数） |
+| `rerollDie` | `pool`（`attack`、`defense`、`test`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
 | `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
 | `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。能力可在同一次购买中组合伤害、精度、穿透、恢复、爆炸、顺劈和状态等字段。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
@@ -748,6 +748,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 在 `attack.roll` 使用 `rerollDie` 时，`choose` 让效果所属座位逐颗选择攻击骰或防御骰，最多选 `count` 颗。`pool: "attackOrDefense"` 会把两个骰池合并为同一个待选，必须同时提供 `choose`。`selector` 仍可按骰子编号筛选。只提供本次攻击中尚未重掷的骰。`optional` 可以随时结束重掷。省略 `choose` 时按骰池顺序重掷相符的骰。
 
 `rerollDie` 在 `attack.roll` 同时填写 `choose` 时也可填 `chooseSeat`，取值同显式选项待选。重掷须对该座位可见。攻击方可用主动效果确认是否发动，再用 `choose: "required"` 让防守棋子的所属座位选一颗防御骰。
+
+`rerollDie` 在 `attack.roll` 可填 `recordFlag`。至少实际重掷一颗骰时登记该键，沿用 `recordAttackFlag` 的来源作用域。跳过待选或没有合格骰时，跳过登记。即使另一座位选择骰子，后续攻击窗口仍可由原效果来源通过 `attack.flag.<键>` 读取标记。
 
 `attack.roll` 的重掷在当前效果完成后结算。下一项效果用 `compare` 读取 `attack.rerollable.attack` 或 `attack.rerollable.defense`，得到前序效果处理后该骰池尚可重掷的颗数。需要自愿付费重掷时，先检查对应颗数大于 0，再用 `cost.optional` 和 `choose: "required"`。
 
