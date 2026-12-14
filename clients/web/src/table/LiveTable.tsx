@@ -9,6 +9,7 @@ import { Table, type TableActions } from "./Table";
 
 /**
  * 连上服务器的桌面：建连接、拿内容包，把推送来的 TableView 交给 Table 显示。
+ * 内容包读房间开局时的快照（#667），部署费用、卡牌、资源都按开局那一份；方案这类按包编号存的入口用快照里的包编号，照旧对得上。
  * reviewOf 是从哪个战役存档的任务记录来回看的（#664）：进房被拒（房间已归档、找不到）就带着原因回那条记录。
  */
 export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: string }) {
@@ -52,11 +53,12 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     location.replace(`#/campaign/${encodeURIComponent(reviewOf)}`);
   }, [reviewOf, view, refused, roomId]);
 
-  const packageId = view?.packageId;
+  // 进房成功（拿到第一份桌面）再读快照：进不去的房间快照也是 404，先让上面的拒绝原因显示出来。
+  const entered = view !== null;
   useEffect(() => {
-    if (!packageId) return;
-    api.package(packageId).then(setPkg, (e) => setFailure(`内容包读取失败：${e.message}`));
-  }, [packageId]);
+    if (!entered) return;
+    api.roomPackage(roomId).then(setPkg, (e) => setFailure(`内容包读取失败：${e.message}`));
+  }, [entered, roomId]);
 
   if (failure) return <div className="center-note">{failure}</div>;
   if (!view && refused) return <div className="center-note"><Refused reason={refused} /></div>;

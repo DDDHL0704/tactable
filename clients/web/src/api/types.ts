@@ -420,6 +420,11 @@ export type TableView = {
    */
   movementLinks?: { from: { x: number; y: number }; to: { x: number; y: number } }[];
   /**
+   * 现在点撤销会退回的那一步（#671），只发给入座且有东西可撤的玩家，任务结算后没有。
+   * 看得到的一步带发起座位、批次号和序号，用它们在本席日志里找那一步；对方的私有操作和旧操作只有确认用的 id。
+   */
+  undoTarget?: { id: string; seat?: Seat; batchId?: string; seq?: number };
+  /**
    * 两次整组激活之间轮到哪方开始激活（#104）。双方都没有可激活的组、战役状态阶段或任务结束时为 null。
    * 旧服务器不发（undefined），前端按先手和已用标记推算。
    */
