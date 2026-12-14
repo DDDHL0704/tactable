@@ -35,7 +35,7 @@ import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook 
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
 import { AttachedCards, CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
-import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markerText, origName, tokenLook, tokenName, zhName } from "./labels";
+import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
 import { mapHints } from "./hints";
 import { MapView, type MapViewProps, type Ping } from "./MapView";
@@ -807,8 +807,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               const picked = t && !e.altKey && !e.shiftKey ? choiceAt([{ x: t.x, y: t.y }]) : undefined;
               if (picked) return resolveChoice(picked);
               if (targeting) {
-                // 攻击时点标记物：能攻击的就打它，不能的当取消。同格的棋子另点，是另一个目标。
-                if (t?.health != null) attack(targeting, { kind: "token", id });
+                // 攻击时点标记物：能攻击的就打它，不能的（含打满后留在原地的，#404）当取消。同格的棋子另点，是另一个目标。
+                if (t?.health != null && !t.incapacitated) attack(targeting, { kind: "token", id });
                 else setTargeting(null);
                 return;
               }
@@ -2414,6 +2414,13 @@ function UnitCard(p: {
               {g.attachedTokenCount}
             </span>
           ) : null}
+          {/* 这一组身上的标记（#410）：菱形写总枚数，悬停看每种的名字和数量，和地图上棋子的标记一样。 */}
+          {g.markers?.length ? (
+            <span className="attached-tokens group-markers" title={markersText(g.markers)}>
+              <i />
+              {markerTotal(g.markers)}
+            </span>
+          ) : null}
           {unit && unit.cost > 0 && (
             <span className="unit-cost" title="部署费用">
               {unit.cost} 点
@@ -2561,7 +2568,8 @@ function TokenInspector(p: {
   const name = def && (token.faceUp || back) ? zhName(def) : token.label;
   const remove = (reason?: string) => void p.run({ type: "token.remove", tokenId: token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
   // 打到生命值由玩家确认摧毁（第 12 节），这时把“摧毁”（普通房间是“移除”）标亮。
-  const broken = token.health != null && (token.damage ?? 0) >= token.health;
+  // 设定了打满后留在原地的（#404）不用摧毁，不标亮。
+  const broken = token.health != null && (token.damage ?? 0) >= token.health && !token.incapacitated;
   // 剧本房间按原因移除收在“移除”里：“拿取”是记一笔拿走、把标记移出地图，不是带在身上，和上面的互动挨着容易点错（审计 TAU-073）。
   const [removing, setRemoving] = useState(false);
   return (
@@ -2571,7 +2579,11 @@ function TokenInspector(p: {
       </span>
       <div className="inspector-body">
         <header>
-          <strong title={def && (token.faceUp || back) ? origName(def) : undefined}>{back ? `${name}（背面）` : name}</strong>
+          <strong title={def && (token.faceUp || back) ? origName(def) : undefined}>
+            {back ? `${name}（背面）` : name}
+            {/* 打满伤害后留在原地（#404），和棋子详情一样写在名字后面。 */}
+            {token.incapacitated && <span className="face-tag">失去行动能力</span>}
+          </strong>
           <button className="close" onClick={p.onClose} title="关闭">
             ×
           </button>
@@ -2579,10 +2591,21 @@ function TokenInspector(p: {
         {view.you && token.health != null && (
           <ObjectDamage health={token.health} damage={token.damage ?? 0} onAdjust={(damage) => void p.run({ type: "object.adjust", target: { kind: "token", id: token.id }, damage })} />
         )}
+        {/* 身上的标记（#421）：和棋子一样只写名字和数量，增减由效果做。 */}
+        {token.markers?.length ? (
+          <div className="conditions">
+            {token.markers.map((m) => (
+              <span key={m.id} className="cond on marker">
+                {markerText(m)}
+              </span>
+            ))}
+          </div>
+        ) : null}
         {carrier && (
           <div className="token-carrier">
             {figureName(carrier, p.units)} 带着
-            {carrier.owner === view.you && (
+            {/* 定义里关掉了主动放下的（#481）不给按钮，只按规则掉落。 */}
+            {carrier.owner === view.you && def?.allowVoluntaryDrop !== false && (
               <button onClick={() => void p.run({ type: "token.drop", tokenId: token.id, figureId: carrier.id }).then((ok) => ok && p.onClose())}>放下</button>
             )}
           </div>
@@ -2703,7 +2726,8 @@ function DoorInspector({
   run: Run;
 }) {
   const target = { kind: "door", id: door.id };
-  const broken = door.health !== null && door.damage >= door.health;
+  // 打满后留在原地的门（#404）不标亮摧毁，开门照常是主按钮。
+  const broken = door.health !== null && door.damage >= door.health && !door.incapacitated;
   const [more, setMore] = useState(false);
   const seats = door.openSeats;
   // 限定了开门阵营（不是双方都行）时说谁能开。
@@ -2733,7 +2757,10 @@ function DoorInspector({
     <section className="inspector door-inspector">
       <div className="inspector-body">
         <header>
-          <strong>{door.name ?? "门"}</strong>
+          <strong>
+            {door.name ?? "门"}
+            {door.incapacitated && <span className="face-tag">失去行动能力</span>}
+          </strong>
           {door.shut && !door.open && (
             <span className="door-lock" title={lockBlocks ? "已锁" : (who ?? "")}>
               <IconLock size={14} />
@@ -2794,7 +2821,7 @@ function Carrying({ figure, view, pkg, run }: { figure: Figure; view: TableView;
           <li key={t.id}>
             <i className="tok-dot" style={{ ["--tok" as string]: t.color ?? def?.color ?? "#aaa" }} />
             带着<b>{tokenName(t, def)}</b>
-            {mine && (
+            {mine && def?.allowVoluntaryDrop !== false && (
               <button title="放在这个棋子脚下" onClick={() => void run({ type: "token.drop", tokenId: t.id, figureId: figure.id })}>
                 放下
               </button>

@@ -1095,7 +1095,12 @@ function TokenMark({ token, def, faded, place }: { token: Token; def: TokenDef |
   const hp = token.health != null ? Math.max(0, token.health - (token.damage ?? 0)) : null;
   const transform = place ? `translate(${cx + place.dx * CELL} ${cy + place.dy * CELL}) scale(${place.s}) translate(${-cx} ${-cy})` : undefined;
   return (
-    <g className={`token${faded ? " faded" : ""}${look.dim ? " back" : ""}`} data-token={token.id} style={{ ["--tok" as string]: look.color }} transform={transform}>
+    <g
+      className={`token${faded ? " faded" : ""}${look.dim ? " back" : ""}${token.incapacitated ? " incapacitated" : ""}`}
+      data-token={token.id}
+      style={{ ["--tok" as string]: look.color }}
+      transform={transform}
+    >
       <polygon className="token-shadow" points={hex} transform="translate(2 4)" />
       <polygon className="token-base" points={hex} />
       {look.image ? (
@@ -1113,6 +1118,16 @@ function TokenMark({ token, def, faded, place }: { token: Token; def: TokenDef |
           </text>
         </g>
       )}
+      {/* 身上的标记（#421）：右上角菱形写总枚数（底下中间是生命），悬停看每种的名字和数量。 */}
+      {token.markers?.length ? (
+        <g className="marker-chip">
+          <title>{markersText(token.markers)}</title>
+          <rect x={cx + r * 0.95 - 6} y={cy - r * 0.62 - 6} width={12} height={12} transform={`rotate(45 ${cx + r * 0.95} ${cy - r * 0.62})`} />
+          <text x={cx + r * 0.95} y={cy - r * 0.62 + 3.2}>
+            {markerTotal(token.markers)}
+          </text>
+        </g>
+      ) : null}
     </g>
   );
 }
