@@ -3899,6 +3899,44 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task FigureChoiceHonorsUnitCostLimit()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("figure-cost-limit", "scenario", "supplies", RuleTiming.ActivationStart,
+            """
+            {"type":"choose","choiceId":"figure","source":{"kind":"enemy","objectKind":"figure"},
+             "required":true,"maxCost":2,"prompt":"选择目标"}
+            """);
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Units = [.. package.Units.Select(unit => unit.Id == Enemy
+                ? unit with { Id = "affordable-enemy", Cost = 5, ReinforceCost = 2 }
+                : unit),
+                package.Units.Single(unit => unit.Id == Enemy) with { Id = "costly-enemy", Cost = 5, ReinforceCost = 3 }]
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var source = await red.Apply(new { type = "group.create", unitDefId = Unit, owner = "p1" }, token);
+        var actor = source.Groups[^1];
+        await red.Apply(new { type = "figure.move", figureId = actor.FigureIds[0], x = 1, y = 1 }, token);
+        var affordable = await blue.Apply(new { type = "group.create", unitDefId = "affordable-enemy", owner = "p2" }, token);
+        var affordableFigure = affordable.Figures.First(figure => figure.GroupId == affordable.Groups[^1].Id);
+        await blue.Apply(new { type = "figure.move", figureId = affordableFigure.Id, x = 4, y = 1 }, token);
+        var expensive = await blue.Apply(new { type = "group.create", unitDefId = "costly-enemy", owner = "p2" }, token);
+        var expensiveFigure = expensive.Figures.First(figure => figure.GroupId == expensive.Groups[^1].Id);
+        await blue.Apply(new { type = "figure.move", figureId = expensiveFigure.Id, x = 5, y = 1 }, token);
+
+        var choice = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+
+        Assert.Equal([affordableFigure.Id], choice.Action.Choice!.Options!.Select(option => option.Id));
+    }
+
+    [Fact]
     public async Task ExtraActionCountsTowardRemainingActionsAndKeepsItsRestriction()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
