@@ -3946,22 +3946,6 @@ a.button.primary {
   width: 100%;
   height: 100%;
 }
-/* 复位视角放右上角，下面留给掷骰和详情面板。 */
-.map-tool {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--panel) 80%, transparent);
-}
-.map-tool:hover {
-  color: var(--text);
-}
 .view-switch {
   font: 700 12px/1 var(--font-num);
   letter-spacing: 0.04em;
@@ -3977,12 +3961,12 @@ a.button.primary {
 
 /* ---- 地图正上方的状态条：回合、先手、轮到谁、威胁或胜利点 ---- */
 
-/* 左右各让出 48px（3D 的复位视角按钮在右上角），宽度随内容居中。 */
+/* 宽度随内容居中，左右留一点边。 */
 .status-hud {
   position: absolute;
   top: 10px;
-  left: 48px;
-  right: 48px;
+  left: 12px;
+  right: 12px;
   margin: 0 auto;
   width: fit-content;
   z-index: 4;
@@ -4372,10 +4356,6 @@ button:disabled .deploy-cost {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
-}
-/* 有正在结算的掷骰时，掷骰是“现在要做的事”：先把棋子详情让开，结算完再回来。 */
-.board-dock:has(.roll-actions) > .inspector {
-  display: none;
 }
 
 /* ---- 战地终端的组件皮肤 ----

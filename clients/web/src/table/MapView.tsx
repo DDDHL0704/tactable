@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { assetUrl } from "../api/rest";
 import type { ConditionDef, Figure, MapDef, MapImage, ReachCell, Seat, Token, TokenDef, UnitDef } from "../api/types";
 import { maxHealth } from "./activation";
@@ -27,6 +27,13 @@ export type MapViewProps = {
   focus?: { x: number; y: number }[];
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
   topInset?: number;
+  /**
+   * 地图右下角被骰卡和详情盖住的那块：measure 当场量出左上角离地图左上角的像素（没有就是 null），
+   * key 在那块变了时变。要露出来的格子也避开它。
+   */
+  dock?: { key: string; measure: () => { left: number; top: number } | null };
+  /** 顶栏的“复位视角”按钮调它：地图把自己的复位挂上来（2D 回到整图适配、忘掉存的视角；3D 回到默认镜头）。 */
+  resetView?: MutableRefObject<(() => void) | null>;
   /** 逐枚放置时已经选好的格子（#251），按选取顺序写序号。只画不接点击。 */
   picked?: { x: number; y: number; n: number }[];
   /**
@@ -148,6 +155,39 @@ export function nudge(lo: number, hi: number, min: number, max: number) {
   return 0;
 }
 
+/**
+ * 一批格子（屏幕上的外框 x0..x1、y0..y1）要挪多少才都看得见：先挪进可视区（顶上让出状态条），
+ * 再避开右下角的骰卡和详情：往左或往上，挑挪得少的那边（审计第 6 条）。
+ * 两边都放不下时第三个数给出要缩到的比例（不小于 0.6），调用方缩完再算一次；缩到 0.6 也放不下就只管可视区。
+ */
+export function clearShift(
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  size: { width: number; height: number; top: number },
+  dock: { left: number; top: number } | null | undefined,
+): [number, number, number] {
+  const pad = 8;
+  let dx = nudge(x0, x1, pad, size.width - pad);
+  let dy = nudge(y0, y1, size.top + pad, size.height - pad);
+  if (dock && x1 + dx > dock.left && y1 + dy > dock.top) {
+    const left = x1 + dx - (dock.left - pad);
+    const up = y1 + dy - (dock.top - pad);
+    const roomX = dock.left - 2 * pad;
+    const roomY = dock.top - size.top - 2 * pad;
+    const canLeft = x1 - x0 <= roomX;
+    const canUp = y1 - y0 <= roomY;
+    if (canLeft && (!canUp || left <= up)) dx -= left;
+    else if (canUp) dy -= up;
+    else {
+      const zoom = Math.max(roomX / (x1 - x0), roomY > 0 ? roomY / (y1 - y0) : 0);
+      if (zoom >= 0.6) return [dx, dy, zoom];
+    }
+  }
+  return [dx, dy, 1];
+}
+
 /** 桌面在地图顶上放的状态条大约占的高度（Table 的 .status-hud）。 */
 const HUD_SPACE = 56;
 
@@ -169,6 +209,9 @@ export function MapView(props: MapViewProps) {
   const saveKey = props.viewKey ? `map-view:${props.viewKey}:${map.id}` : null;
   const saveRef = useRef(saveKey);
   saveRef.current = saveKey;
+  const fitRef = useRef<(() => void) | null>(null);
+  // 自动适配了几次：适配会把视角摆回整图，要露出来的格子得再让一次（见下面的 focus）。
+  const [fits, setFits] = useState(0);
   // 玩家拖动、缩放：之后不再自动适配，并把视角记下来（只在这里写，免得初次渲染的默认视角盖掉存的）。
   const moveView = (v: { k: number; tx: number; ty: number }) => {
     userMoved.current = true;
@@ -193,7 +236,9 @@ export function MapView(props: MapViewProps) {
       const top = HUD_SPACE;
       const k = Math.min(width / mw, (height - top) / mh) * 0.92;
       setView({ k, tx: (width - mw * k) / 2, ty: top + (height - top - mh * k) / 2 });
+      setFits((n) => n + 1);
     };
+    fitRef.current = fit;
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(box);
@@ -201,24 +246,52 @@ export function MapView(props: MapViewProps) {
   }, [map.id, map.width, map.height, saveKey]);
 
 
-  // 待选要点的格子被状态条盖住或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
-  // 一批格子大到放不下时不挪，免得顾此失彼；玩家自己拖开以后，下一批待选再来时才会再挪。
+  // 复位视角（顶栏按钮）：忘掉存的视角，回到整张图适配。
+  useEffect(() => {
+    const ref = props.resetView;
+    if (!ref) return;
+    ref.current = () => {
+      userMoved.current = false;
+      if (saveRef.current) sessionStorage.removeItem(saveRef.current);
+      fitRef.current?.();
+    };
+    return () => {
+      ref.current = null;
+    };
+  }, [props.resetView]);
+
+  // 待选要点的格子、交战双方被状态条或右下角的骰卡、详情盖住，或出了视口：挪最少的距离露出来（只挪不缩放，不记成玩家的视角）。
+  // 一批格子大到放不下时不挪，免得顾此失彼；玩家自己拖开以后，下一批格子再来、或盖住的那块变了时才会再挪。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const topInset = props.topInset ?? 0;
+  const dockKey = props.dock?.key ?? "";
+  const measureDock = props.dock?.measure;
   useEffect(() => {
     const box = boxRef.current;
     if (!box || !focusKey) return;
     const { width, height } = box.getBoundingClientRect();
     const { k, tx, ty } = viewRef.current;
-    const size = CELL * k;
     const cells = focusKey.split(" ").map((c) => c.split(",").map(Number));
-    const xs = cells.map(([x]) => tx + x * size);
-    const ys = cells.map(([, y]) => ty + y * size);
-    const pad = 8;
-    const dx = nudge(Math.min(...xs), Math.max(...xs) + size, pad, width - pad);
-    const dy = nudge(Math.min(...ys), Math.max(...ys) + size, topInset + pad, height - pad);
-    if (dx || dy) setView({ k, tx: tx + dx, ty: ty + dy });
-  }, [focusKey, topInset]);
+    const box2 = { width, height, top: topInset };
+    const dock = measureDock?.();
+    const frame = (v: { k: number; tx: number; ty: number }) => {
+      const s = CELL * v.k;
+      const xs = cells.map(([x]) => v.tx + x * s);
+      const ys = cells.map(([, y]) => v.ty + y * s);
+      return [Math.min(...xs), Math.max(...xs) + s, Math.min(...ys), Math.max(...ys) + s] as const;
+    };
+    let v = { k, tx, ty };
+    let [dx, dy, zoom] = clearShift(...frame(v), box2, dock);
+    if (zoom < 1) {
+      // 放不下就以这批格子的中心为准缩小一点，再挪。
+      const [x0, x1, y0, y1] = frame(v);
+      const cx = (x0 + x1) / 2;
+      const cy = (y0 + y1) / 2;
+      v = { k: k * zoom, tx: cx - (cx - tx) * zoom, ty: cy - (cy - ty) * zoom };
+      [dx, dy] = clearShift(...frame(v), box2, dock);
+    }
+    if (dx || dy || v.k !== k) setView({ k: v.k, tx: v.tx + dx, ty: v.ty + dy });
+  }, [focusKey, topInset, dockKey, measureDock, fits]);
 
   // 滚轮缩放要阻止页面滚动，React 的 onWheel 是被动监听，只能挂原生事件。
   useEffect(() => {

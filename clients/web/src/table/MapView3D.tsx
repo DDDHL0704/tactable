@@ -4,11 +4,10 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { assetUrl } from "../api/rest";
 import { retryLater } from "../api/retry";
 import type { Figure, MapDef, MapImage, Owner, ReachCell, Token, TokenDef, UnitDef } from "../api/types";
-import { IconRecenter } from "../ui/icons";
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, nudge, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
+import { clearShift, edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
 
 /*
@@ -481,6 +480,8 @@ class Board3D {
   private ro: ResizeObserver;
   /** 玩家动过镜头没有；没动过时窗口大小一变就重新取景，动过就不打扰。 */
   private viewTouched = false;
+  /** 最近一次要露出来的格子（见 reveal）：窗口一变镜头自动复位时，接着再让一次，免得复位把它们又挪回骰卡底下。 */
+  private revealing: { cells: { x: number; y: number }[]; topInset: number; dock: () => { left: number; top: number } | null } | null = null;
   private down: {
     x: number;
     y: number;
@@ -578,7 +579,13 @@ class Board3D {
       layer.traverse((o) => {
         if (o.userData.px) sizeBadge(o as THREE.Sprite);
       });
-    if (!this.viewTouched) this.resetView();
+    if (!this.viewTouched) this.recenter();
+  }
+
+  /** 回到默认镜头；还有要露出来的格子就接着让开（顶栏的复位视角、窗口变化时的自动复位都走这里，和 2D 一样）。 */
+  recenter() {
+    this.resetView();
+    if (this.revealing) this.reveal(this.revealing.cells, this.revealing.topInset, this.revealing.dock);
   }
 
   // ---- 地图 ----
@@ -1048,14 +1055,17 @@ class Board3D {
   }
 
   /**
-   * 待选要点的格子被状态条盖住或出了画面：平移镜头，挪最少的距离露出来。和 2D 一样只挪不缩放，
-   * 不算玩家动过镜头；这批格子在屏幕上大到放不下时不挪。topInset 是状态条下沿离地图顶的像素。
+   * 待选要点的格子、交战双方被状态条或右下角的骰卡、详情盖住，或出了画面：平移镜头，挪最少的距离露出来。
+   * 和 2D 一样只挪不缩放，不算玩家动过镜头；这批格子在屏幕上大到放不下时不挪。
+   * topInset 是状态条下沿离地图顶的像素，dock 当场量出骰卡和详情那块的左上角（见 MapViewProps.dock）。传空的 cells 就是不用再管了。
    */
-  reveal(cells: { x: number; y: number }[], topInset: number) {
+  reveal(cells: { x: number; y: number }[], topInset: number, dock: () => { left: number; top: number } | null) {
+    this.revealing = cells.length ? { cells, topInset, dock } : null;
     const { width, height } = this.box.getBoundingClientRect();
     if (!width || !height || !cells.length) return;
-    // 透视下近处和远处挪得不一样多，按框中心算一次再复核一次就够准。
-    for (let pass = 0; pass < 2; pass++) {
+    const blocked = dock();
+    // 透视下近处和远处挪得不一样多，按框中心算一次再复核一次就够准；放不下要拉远镜头时多复核一次。
+    for (let pass = 0; pass < 3; pass++) {
       this.camera.updateMatrixWorld();
       const pts = cells.flatMap((c) => [
         [c.x, c.y],
@@ -1068,9 +1078,14 @@ class Board3D {
       });
       const xs = pts.map((p) => p[0]);
       const ys = pts.map((p) => p[1]);
-      const pad = 8;
-      const dx = nudge(Math.min(...xs), Math.max(...xs), pad, width - pad);
-      const dy = nudge(Math.min(...ys), Math.max(...ys), topInset + pad, height - pad);
+      const [dx, dy, zoom] = clearShift(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), { width, height, top: topInset }, blocked);
+      if (zoom < 1) {
+        // 放不下就沿视线把镜头拉远（屏幕上的大小大致和距离成反比），下一轮再挪。
+        const back = this.camera.position.clone().sub(this.controls.target).multiplyScalar(1 / zoom - 1);
+        this.camera.position.add(back);
+        this.controls.update();
+        continue;
+      }
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
       // 镜头整体平移 a - b 后，原来在 a 的地面点就出现在原来 b 的屏幕位置。
       const r = this.box.getBoundingClientRect();
@@ -1468,12 +1483,23 @@ export function MapView3D(props: MapViewProps) {
     if (ready) boardRef.current?.setFallen(latest.current.fallen);
   }, [ready, fallenKey]);
 
-  // 待选格子被状态条盖住时挪镜头（和 2D 一样，状态条变高时再挪一次）。
+  // 待选格子、交战双方被状态条或骰卡、详情盖住时挪镜头（和 2D 一样，盖住的那块变了再挪一次）。
   const focusKey = props.focus?.map((c) => `${c.x},${c.y}`).join(" ") ?? "";
   const topInset = props.topInset ?? 0;
+  const dockKey = props.dock?.key ?? "";
   useEffect(() => {
-    if (ready && focusKey) boardRef.current?.reveal(latest.current.focus ?? [], topInset);
-  }, [ready, focusKey, topInset]);
+    if (ready) boardRef.current?.reveal(focusKey ? (latest.current.focus ?? []) : [], topInset, () => latest.current.dock?.measure() ?? null);
+  }, [ready, focusKey, topInset, dockKey]);
+
+  // 复位视角（顶栏按钮）。
+  useEffect(() => {
+    const ref = props.resetView;
+    if (!ref) return;
+    ref.current = () => boardRef.current?.recenter();
+    return () => {
+      ref.current = null;
+    };
+  }, [props.resetView]);
 
   // 转向落点按内容比较，推送来同样的落点时不重建。
   const rotationKey = JSON.stringify(props.rotations ?? null);
@@ -1523,9 +1549,6 @@ export function MapView3D(props: MapViewProps) {
         if (cell) props.onFigureDrop(id, cell[0], cell[1]);
       }}
     >
-      <button className="map-tool" title="复位视角（右键拖动旋转，滚轮缩放）" onClick={() => boardRef.current?.resetView()}>
-        <IconRecenter size={16} />
-      </button>
     </div>
   );
 }

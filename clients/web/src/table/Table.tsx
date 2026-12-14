@@ -25,7 +25,7 @@ import type {
 } from "../api/types";
 import { otherSeat } from "../api/types";
 import { hintsFor, type HintMoment } from "./conditionHints";
-import { IconLayers, IconLock } from "../ui/icons";
+import { IconLayers, IconLock, IconRecenter } from "../ui/icons";
 import { cleanSides } from "../campaign/SideEditor";
 import { SettleModal, type Recipients } from "../campaign/SettleModal";
 import { StoryControls, StoryLayer, type StoryAsk } from "../campaign/StoryLayer";
@@ -140,6 +140,17 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   useEffect(() => setWeapon(null), [targeting]);
   // 状态条下沿（含展开的待选区），地图按它把要点的格子让出来。
   const [hudBottom, setHudBottom] = useState(0);
+  // 右下角骰卡和详情占的那块，地图同样让开（审计第 6 条）。
+  const dock = useDock();
+  // 顶栏“复位视角”按钮调地图挂上来的复位（2D、3D 各挂各的）。
+  const resetView = useRef<(() => void) | null>(null);
+  // 新的掷骰一出来，详情先收起，地图右侧留给骰卡（审计第 6 条）；之后再点棋子、标记物或门就照常打开。
+  // 记下最后一次打开详情时最新掷骰的序号，有更新的掷骰就收起；进房间时已有的不算，撤销掉掷骰也不收。
+  // 在渲染里算而不是事后改状态：骰卡出来的同一次画面里详情就收了，地图量到的就是收好以后的那块。
+  const lastRollSeq = view.rolls[view.rolls.length - 1]?.seq ?? 0;
+  const [openedSeq, setOpenedSeq] = useState(lastRollSeq);
+  const detailsShut = lastRollSeq > openedSeq;
+  const openDetails = () => setOpenedSeq(lastRollSeq);
   // 状态阶段指挥官方指定落点部署或增援（#106）：在地图上依次点够格子就提交。
   const [placing, setPlacing] = useState<Placing | null>(null);
   // 点了状态条上的“互动”：记下互动的棋子，底部提示去点门或标记物；点到了就提交 interact，按 Esc 收起。
@@ -363,6 +374,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   const select = (id: string | null) => {
     if (id && view.figures.find((f) => f.id === id)?.owner === view.you) lastFigure.current = id;
+    openDetails();
     setTokenId(null);
     setDoorId(null);
     setSelectedId(id);
@@ -494,6 +506,32 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     if (exact) return exact.key;
     return new Set(hits.map((m) => m.key)).size === 1 ? hits[0].key : undefined;
   };
+  // 攻击的骰卡摆着时，攻防双方要露在骰卡和详情外面（审计第 6 条）。位置按这张骰卡记一次，之后棋子挪动、倒下都不再跟着挪地图；
+  // 打完轮到别的棋子行动（骰卡收起）就不再管，和骰卡一样收起过的不再翻出来。
+  const fightRoll = (view.action?.choice?.rollId && view.rolls.find((r) => r.id === view.action?.choice?.rollId)) || view.rolls[view.rolls.length - 1];
+  const fightId = fightRoll?.kind === "attack" ? fightRoll.id : null;
+  const fightAt = useMemo(() => {
+    if (!fightRoll || !fightId) return undefined;
+    const on = (id: string | null) => {
+      const f = id ? view.figures.find((x) => x.id === id) : undefined;
+      return f ? figureCells(f) : [];
+    };
+    const t = fightRoll.target;
+    const token = t?.kind === "token" ? view.tokens.find((x) => x.id === t.id) : undefined;
+    const door = t?.kind === "door" ? doors.find((x) => x.id === t.id) : undefined;
+    const target = fightRoll.targetFigureId
+      ? on(fightRoll.targetFigureId)
+      : token
+        ? [{ x: token.x, y: token.y }]
+        : door
+          ? [{ x: Math.floor(door.cx), y: Math.floor(door.cy) }]
+          : [];
+    const cells = [...on(fightRoll.attackerFigureId), ...(target.length ? target : fightRoll.targetCell ? [fightRoll.targetCell] : [])];
+    return cells.length ? cells : undefined;
+  }, [fightId]);
+  const fightDone = useRef<string | null>(null);
+  if (fightRoll?.applied && actingFigureId && actingFigureId !== fightRoll.attackerFigureId) fightDone.current = fightRoll.id;
+  const fightCells = fightId && fightDone.current !== fightId ? fightAt : undefined;
   // 选攻击目标时：服务器给的合法目标（攻击选项的 targetIds）画准星，点别的就当取消。
   // 选互动目标时同样标出服务器给的棋子和标记物（门有自己的门标，不再画准星）；只有正在行动的棋子才有这份目标。
   const attackOption = targeting && view.action ? option(view, "attack") : undefined;
@@ -662,6 +700,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         onOverlay={() => setOverlay((v) => !v)}
         threeD={threeD}
         onThreeD={toggle3d}
+        onResetView={() => resetView.current?.()}
         mission={hasMission ? mission : null}
       />
       <SeatPanel side="far" view={view} pkg={pkg} units={units} seat={foe} selectedId={selectedId} onSelect={select} run={run} onAgenda={onAgenda} />
@@ -683,9 +722,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 ? null
                 : (walkCells ?? reach),
             marks,
-            // 待选要点的格子（落点、准星）被状态条盖住时，地图往下让，免得要先拖地图才看得见。
-            focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : undefined,
+            // 待选要点的格子（落点、准星），没有待选时是正在交战的双方：被状态条、骰卡或详情盖住时地图让开，免得要先拖地图才看得见。
+            focus: choiceCells.length ? choiceCells : choiceMarks.length ? choiceMarks : fightCells,
             topInset: hudBottom,
+            dock: { key: dock.key, measure: dock.measure },
+            resetView,
             // 已选格子带序号：手选整组部署时是本地点过的，效果待选时是服务器记下的。
             picked: (placing?.cells.length ? placing.cells : myChoice?.placement?.selectedCells)?.map((c, i) => ({ ...c, n: i + 1 })),
             rotations,
@@ -770,6 +811,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               setDoorId(null);
               setReach(null);
               setMeasure(null);
+              openDetails();
               setTokenId(id);
             },
             doors,
@@ -790,6 +832,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                   if (door.health !== null || door.open || door.openSeats !== null || myActor) {
                     setSelectedId(null);
                     setTokenId(null);
+                    openDetails();
                     setDoorId(door.id);
                     return;
                   }
@@ -884,11 +927,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         )}
         <Notices view={view} />
         {/* 掷骰结果和棋子、标记物、门的详情叠在地图右侧：都在地图上，视线不用跳到侧栏。 */}
-        <div className="board-dock">
+        <div className="board-dock" ref={dock.ref}>
           <div className="dice-slot">
             <DicePanel view={view} pkg={pkg} units={units} run={run} />
           </div>
-          {selected && (
+          {selected && !detailsShut && (
             <Inspector
               figure={selected}
               view={view}
@@ -904,7 +947,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               askReason={askReason}
             />
           )}
-          {selectedDoor && view.you && (
+          {selectedDoor && view.you && !detailsShut && (
             <DoorInspector
               key={selectedDoor.id}
               door={selectedDoor}
@@ -923,7 +966,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               run={run}
             />
           )}
-          {selectedToken && (
+          {selectedToken && !detailsShut && (
             <TokenInspector
               key={selectedToken.id}
               token={selectedToken}
@@ -976,6 +1019,7 @@ function TopBar(p: {
   onOverlay: () => void;
   threeD: boolean;
   onThreeD: () => void;
+  onResetView: () => void;
   /** 战役任务房间里入座的玩家才有：打开结算弹窗。 */
   onSettle?: () => void;
   /** 战役任务房间，或写了备注的遭遇战场景才有：重新打开简报。 */
@@ -1009,6 +1053,9 @@ function TopBar(p: {
           3D
         </button>
       )}
+      <button className="icon" title={p.threeD ? "复位视角（右键拖动旋转，滚轮缩放）" : "复位视角（拖动空白处平移，滚轮缩放）"} onClick={p.onResetView}>
+        <IconRecenter size={16} />
+      </button>
       {p.artMode && (
         <button className={p.overlay ? "icon on" : "icon"} title={p.overlay ? "隐藏地形标注" : "显示地形标注"} onClick={p.onOverlay}>
           <IconLayers size={16} />
@@ -1060,6 +1107,52 @@ export function whoseTurn(view: TableView): Seat | null {
  * 地图也按它把待选要点的格子让出来（报给 Table 再传给地图）。
  * 两个分支的根节点都是 div，React 复用同一个元素，观察一次就够。
  */
+/** 地图右下角骰卡和详情实际占的那块：左上角离地图（.board）左上角的像素，里面没东西时是 null。 */
+function dockRect(el: HTMLElement | null) {
+  const board = el?.parentElement;
+  if (!el || !board) return null;
+  const b = board.getBoundingClientRect();
+  const kids = [...el.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+  if (!kids.length) return null;
+  return { left: Math.round(Math.min(...kids.map((k) => k.left)) - b.left), top: Math.round(Math.min(...kids.map((k) => k.top)) - b.top) };
+}
+
+/**
+ * 盯着停靠区：key 在那块变了时变（骰卡掷骰动画、展开历史会自己变高变矮，所以看子元素的尺寸和增删，不靠桌面重画），
+ * 地图拿它当“要不要再挪一次”的信号；真要挪时用 measure 当场量，免得用到上一刻的。
+ */
+function useDock() {
+  const [key, setKey] = useState("");
+  const elRef = useRef<HTMLDivElement | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+  const measure = useCallback(() => dockRect(elRef.current), []);
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    stop.current?.();
+    stop.current = null;
+    elRef.current = el;
+    if (!el?.parentElement) return;
+    const update = () => {
+      const r = dockRect(el);
+      setKey(r ? `${r.left},${r.top}` : "");
+    };
+    const ro = new ResizeObserver(update);
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(el.parentElement!);
+      for (const c of el.children) ro.observe(c);
+      update();
+    };
+    const mo = new MutationObserver(watch);
+    mo.observe(el, { childList: true });
+    watch();
+    stop.current = () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, []);
+  return { ref, key, measure };
+}
+
 function useHudBottom(onChange: (px: number) => void) {
   const observer = useRef<ResizeObserver | null>(null);
   const changed = useRef(onChange);
