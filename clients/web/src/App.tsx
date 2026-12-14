@@ -4,6 +4,7 @@ import { StoryGallery } from "./campaign/StoryGallery";
 import { Editor } from "./editor/Editor";
 import { FixtureTable } from "./table/FixtureTable";
 import { LiveTable } from "./table/LiveTable";
+import { mayLeave } from "./ui/leaveGuard";
 import { Lobby } from "./ui/Lobby";
 
 // 路由用 hash 就够：#/ 大厅，#/room/<id> 对局，#/content/<id> 编辑内容包，#/campaign/<id> 战役存档，#/fixture 本地样例（#/fixture/p2 从英雄方看，#/fixture/campaign 战役版，#/fixture/inserted 插入行动），#/fixture/story 战役剧本样例。
@@ -31,7 +32,17 @@ function parse(hash: string): Route {
 export function App() {
   const [route, setRoute] = useState(() => parse(location.hash));
   useEffect(() => {
-    const onHash = () => setRoute(parse(location.hash));
+    // 记着当前页的网址：离开被拒时把地址栏换回去，页面和草稿原样留着。
+    // 用 replaceState 换回，不会再触发 hashchange；代价是浏览历史里刚退到的那一条变成当前页。
+    let here = location.href;
+    const onHash = () => {
+      if (!mayLeave()) {
+        history.replaceState(history.state, "", here);
+        return;
+      }
+      here = location.href;
+      setRoute(parse(location.hash));
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
