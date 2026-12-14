@@ -116,6 +116,12 @@ export const api = {
   /** 关前整理物品（#245）：整份替换已存的方案，空方案就是清除；超上限返回 409，error 是服务器写好的原因。 */
   loadout: (id: string, body: MissionLoadout & { version?: number }) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/preparation/loadout`, player(json(body, "PUT"))),
+  /**
+   * 英雄方关前整理有没保存的改动（#677）：editing 为 true 时服务器保留 30 秒，期间指挥官方开房被拒；false 清掉。
+   * 不改存档版本，成功返回 204。
+   */
+  loadoutEditing: (id: string, body: { version: number; editing: boolean }) =>
+    request<void>(`/api/campaigns/${encodeURIComponent(id)}/preparation/loadout-editing`, player(json(body, "PUT"))),
   prepare: (id: string, action: PrepAction, body: { version?: number } & Record<string, unknown>) =>
     request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}/preparation/${action}`, player(json(body))),
   /** 要手选支线的书：英雄方打开邀请链接后先入席（第一关前没有房间可入座），再挑支线。 */
