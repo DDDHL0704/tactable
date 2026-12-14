@@ -286,7 +286,8 @@ internal static partial class EffectRuntime
                             {
                                 if (zone.Kind != "play" || !card.FaceUp || card.SecretOwner is not null
                                     || window.FigureId is not { } recipientId || heroId is not null && figure is null
-                                    || board.Figures.Find(item => item.Id == recipientId && item.Owner == seat && InPlay(item)
+                                    || board.Figures.Find(item => item.Id == recipientId && InPlay(item)
+                                        && (item.Owner == seat || source.GrantToAnySeat && !hidden && item.Owner == window.Seat)
                                         && !item.IsIncapacitated) is not { } recipient)
                                     continue;
                                 var holder = Entry(card.Id, label, seat, figure?.Id, card.Id, hidden);
@@ -295,8 +296,8 @@ internal static partial class EffectRuntime
                                 if (new EffectExecution(rules, new(holder, trigger, grantWindow)).MatchesFigureScope(grant, recipient.Id))
                                 {
                                     // 费用与效果次数都跟实际发动的棋子走。
-                                    yield return Entry($"{card.Id}:{recipient.Id}", label, seat, recipient.Id, card.Id,
-                                        hidden || !StoryVisibility.CanSeeGroup(board, recipient.GroupId, Opponent(seat)));
+                                    yield return Entry($"{card.Id}:{recipient.Id}", label, recipient.Owner, recipient.Id, card.Id,
+                                        hidden || !StoryVisibility.CanSeeGroup(board, recipient.GroupId, Opponent(recipient.Owner)));
                                 }
                                 continue;
                             }
