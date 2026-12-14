@@ -1986,6 +1986,59 @@ public sealed class EffectRuntimeTests
         Assert.Equal(["used-group"], batch.Choice!.Options!.Select(option => option.Id));
     }
 
+    [Theory]
+    [InlineData("hand", "discard", "p1-card-01")]
+    [InlineData("discard", "deck", "p1-card-02")]
+    public async Task ChooseMoveCardMovesOnlyTheSelectedInstanceAndRunsSuccessOperations(
+        string source, string destination, string defId)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("move-practice-card", "unit", Unit, RuleTiming.ActivationStart, $$"""
+            {"type":"chooseMoveCard","zone":"owner.{{source}}","destination":"owner.{{destination}}",
+              "prompt":"选择一张演习牌","deck":"command","optional":true,"shuffle":{{(destination == "deck" ? "true" : "false")}},
+              "onSuccess":[{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}]}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var group = await Place(red, "p1", 1, 1, token);
+        var zoneId = $"p1-{source}";
+        var destinationId = $"p1-{destination}";
+        var initial = await red.Apply(new { type = "card.add", zoneId, defId, count = 2 }, token);
+        var cards = Zone(initial, zoneId).Cards.Select(card => card.Id).ToArray();
+        var start = new { type = "activation.start", groupId = group.Id };
+        var offer = await red.Apply(start, token);
+        Assert.Equal(cards.Append("@skip"), offer.Action.Choice!.Options!.Select(option => option.Id));
+        var other = await blue.View(view => view.Seq == offer.Seq && view.Action.Choice is not null, token);
+        Assert.Null(other.Action.Choice!.Options);
+
+        var skipped = await red.Apply(Choose(offer, "@skip"), token);
+        Assert.Empty(Zone(skipped, destinationId).Cards);
+        Assert.Equal(0, Score(skipped));
+        await red.Apply(new { type = "undo" }, token);
+
+        offer = await red.Apply(start, token);
+        var moved = await red.Apply(Choose(offer, cards[1]), token);
+        Assert.Equal(cards[0], Assert.Single(Zone(moved, zoneId).Cards).Id);
+        var card = Assert.Single(Zone(moved, destinationId).Cards);
+        Assert.Equal(destination == "discard" ? cards[1] : "0", card.Id);
+        Assert.Equal(destination == "discard" ? defId : null, card.DefId);
+        Assert.Equal(1, Score(moved));
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(cards, Zone(undone, zoneId).Cards.Select(item => item.Id));
+        Assert.Empty(Zone(undone, destinationId).Cards);
+        Assert.Equal(0, Score(undone));
+
+        static ZoneView Zone(TableView table, string id) => table.Zones.Single(zone => zone.Id == id);
+        static int Score(TableView table) => table.Trackers.Single(tracker => tracker.Id == "vp-p1").Value;
+    }
+
     [Fact]
     public async Task ReadyCardFromSourceZoneKeepsChoicePrivateAndCanBeUndone()
     {

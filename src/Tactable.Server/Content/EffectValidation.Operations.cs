@@ -494,6 +494,17 @@ internal sealed partial class EffectValidation
                     args.String("card");
                     args.String("destination", optional: true);
                     break;
+                case "chooseMoveCard":
+                    args.String("zone");
+                    args.String("destination");
+                    args.String("prompt");
+                    args.String("deck", optional: true);
+                    args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    args.Check("shuffle", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    ValidateBranch(args, "onSuccess", scope, depth, optional: true);
+                    break;
                 case "draw":
                     args.String("deck");
                     args.Value("count", 1);
