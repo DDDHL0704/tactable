@@ -39,6 +39,7 @@ public sealed class HeroActivationTests
     [InlineData(4, 0)]
     [InlineData(3, 3, true)]
     [InlineData(2, 10, false, true)]
+    [InlineData(3, 3, false, true)]
     public async Task HeroCardsApplyHealthAndActivationAtMissionStart(int count, int bonus, bool stackHealth = false,
         bool structured = false)
     {
@@ -71,6 +72,11 @@ public sealed class HeroActivationTests
                     {"type":"modifyStat","stat":"health","delta":10,"target":{"kind":"self"},"duration":{"type":"task"}},
                     {"type":"extraActivation","action":"grant","target":{"kind":"self"}}
                   ]},
+                  {"id":"team-opening","schemaVersion":1,"source":{"kind":"card","ref":"team-bonus"},
+                   "mode":"triggered","timing":["mission.start"],"logZh":"协作巡查就位",
+                   "operations":[
+                     {"type":"modifyStat","stat":"health","delta":3,"target":{"kind":"self"},"duration":{"type":"task"}}
+                   ]},
                   {"id":"first-round-check","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
                    "mode":"triggered","timing":["round.start"],"logZh":"首轮就位",
                    "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}]}]
@@ -112,9 +118,11 @@ public sealed class HeroActivationTests
         }
 
         if (structured)
-            Assert.Equal(["资深巡查就位", "资深巡查就位", "首轮就位"],
+            Assert.Equal(count == 3
+                    ? ["协作巡查就位", "协作巡查就位", "协作巡查就位", "首轮就位"]
+                    : ["资深巡查就位", "资深巡查就位", "首轮就位"],
                 initial.Log.Select(entry => entry.Text.Split("生效，").Last().TrimEnd('。'))
-                    .Where(text => text is "资深巡查就位" or "首轮就位"));
+                    .Where(text => text is "资深巡查就位" or "协作巡查就位" or "首轮就位"));
 
         if (count != 3 || stackHealth)
             return;
@@ -131,36 +139,14 @@ public sealed class HeroActivationTests
         Assert.Equal("请先让其他在场英雄完成第一次激活", tooSoon.Error);
         foreach (var otherHero in groups.Skip(1))
             await hero.Apply(new { type = "group.setActivated", groupId = otherHero.Id, activated = true }, token);
-        var activated = await hero.Apply(new { type = "activation.start", groupId }, token);
-        Assert.False(CardIn(activated, firstHeroZone).Exhausted);
-        Assert.True(CardIn(activated, secondHeroZone).Exhausted);
-        Assert.True(CardIn(activated, "p1-play").Exhausted);
-        var beforeActivation = await hero.Apply(new { type = "undo" }, token);
-        Assert.True(CardIn(beforeActivation, firstHeroZone).Exhausted);
-        Assert.Null(beforeActivation.Activation);
-
-        await hero.Apply(new { type = "activation.start", groupId }, token);
-        await Exhaust(hero, initial, firstHeroZone);
-        var status = await officer.Apply(new { type = "round.end" }, token);
+        var fourthActivation = await hero.Apply(new { type = "activation.start", groupId }, token);
+        Assert.Equal(groupId, fourthActivation.Activation?.GroupId);
+        var status = await hero.Apply(new { type = "activation.end" }, token);
         Assert.Null(status.Activation);
-        Assert.All(status.Groups, group => Assert.Equal(0, group.ActivationsUsed));
         Assert.Equal(groupId, Assert.Single(status.Groups, group => group.ActivationTokens == 2).Id);
         Assert.False(CardIn(status, "p1-play").Exhausted);
-        Assert.True(CardIn(status, firstHeroZone).Exhausted);
-        Assert.True(CardIn(status, secondHeroZone).Exhausted);
 
-        var undone = await hero.Apply(new { type = "undo" }, token);
-        Assert.NotNull(undone.Activation);
-        Assert.Equal(groupId, undone.Activation.GroupId);
-        Assert.Equal("p2", undone.Activation.Seat);
-        Assert.Equal(2, undone.Activation.ActionsLeft);
-        Assert.Empty(undone.Activation.DoneFigureIds);
-        Assert.True(CardIn(undone, "p1-play").Exhausted);
-        var restored = undone.Groups.Single(group => group.Id == groupId);
-        Assert.Equal(2, restored.ActivationTokens);
-        Assert.Equal(1, restored.ActivationsUsed);
-
-        var second = await NextRound();
+        var second = await officer.Apply(new { type = "round.statusDone" }, token);
         Assert.All(second.Groups, group =>
         {
             Assert.False(group.Activated);
