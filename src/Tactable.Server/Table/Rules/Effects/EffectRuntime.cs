@@ -82,7 +82,13 @@ internal sealed record EffectDeploymentRestriction(string GroupId, bool NoReinfo
 internal sealed record PendingGroupAttachment(string GroupId, string CardId, string? CardOwner = null);
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
 internal sealed record EffectChoiceMemory(string EffectId, string Seat, string Key, string Value,
-    string Timing, int Round, string? ActivationId, string? AttackId, bool PersistForTask = false);
+    string Timing, int Round, string? ActivationId, string? AttackId, bool PersistForTask = false)
+{
+    public bool PersistForRound { get; init; }
+
+    public bool IsCurrent(BoardState board) => PersistForTask
+        || Round == board.Round && (PersistForRound || ActivationId == board.Activation?.Id);
+}
 internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments,
     string? AttackId = null, string? Seat = null);
 

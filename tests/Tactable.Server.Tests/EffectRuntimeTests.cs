@@ -6004,6 +6004,93 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("scout", true)]
+    [InlineData("medic", false)]
+    public async Task RoundChoiceSurvivesRestoringBoardAndOnlyAffectsFirstHeroActivation(
+        string selectedHero, bool scoutStunned)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo", timeout.Token))!;
+        var effect = Effect("watch-order", "unit", Unit, RuleTiming.RoundStart,
+            """
+            {"type":"if","condition":{"type":"compare","ref":"window.timing","operator":"eq","value":"round.start"},
+             "then":[{"type":"choose","choiceId":"watched","source":{"kind":"playerChoice","objectKind":"hero"},
+                      "required":true,"remember":"round","prompt":"选择监视目标"}]}
+            """,
+            """
+            {"type":"if","condition":{"type":"all","all":[
+                {"type":"compare","ref":"window.timing","operator":"eq","value":"activation.start"},
+                {"type":"compare","ref":"activation.hero","operator":"eq","value":true}]},
+             "then":[
+                {"type":"markOnce","key":"first-hero","scope":"round","limit":1},
+                {"type":"if","condition":{"type":"compare","ref":"activation.figure","operator":"eq",
+                                        "value":{"ref":"choice.watched"}},
+                 "then":[{"type":"applyCondition","conditionId":"stun",
+                          "target":{"kind":"context","selector":"activation.figure"}}]}
+             ]}
+            """) with { Timing = [RuleTiming.RoundStart, RuleTiming.ActivationStart] };
+        var package = demo with
+        {
+            Effects = [effect],
+            Conditions = [.. demo.Conditions, new("stun", "眩晕", "#8866aa")]
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var board = room.Board with { Story = new("practice", "supplies", 1) };
+        var observer = NoticeFigure("observer", "watch", "p1", Unit, 0, 1);
+        var scout = NoticeFigure("scout", "recon", "p2", Enemy, 1, 1);
+        var medic = NoticeFigure("medic", "aid", "p2", Enemy, 2, 1);
+        board.Figures.AddRange([observer, scout, medic]);
+        board.Story!.HeroGroups.UnionWith([scout.GroupId, medic.GroupId]);
+
+        ChooseHero(selectedHero);
+        board = JsonSerializer.Deserialize<BoardState>(JsonSerializer.Serialize(board, Database.Json), Database.Json)!;
+        Activate(observer);
+        Activate(scout);
+        Activate(medic);
+        Assert.Equal(scoutStunned, IsStunned(scout));
+        Assert.False(IsStunned(medic));
+
+        board.Activation = null;
+        board.Round++;
+        ChooseHero(medic.Id);
+        Activate(medic);
+        Assert.True(IsStunned(medic));
+
+        void ChooseHero(string heroId)
+        {
+            EffectRuntime.Expire(room, board);
+            Assert.Empty(board.Effects.Choices);
+            var batch = new RuleBatch($"round:{board.Round}");
+            var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), batch);
+            EffectRuntime.Enqueue(rules, RuleTiming.RoundStart, $"round:{board.Round}");
+            rules.Drain();
+            Assert.Equal("p1", batch.Choice?.Seat);
+            Assert.Equal([medic.Id, scout.Id], batch.Choice!.Options!.Select(option => option.Id).Order());
+            rules.Resolve(heroId);
+        }
+
+        void Activate(FigureView figure)
+        {
+            var key = $"activation:{board.Round}:{figure.Id}";
+            board.Activation = new(figure.GroupId, figure.Owner, figure.Id, 2, []) { Id = key };
+            EffectRuntime.Expire(room, board);
+            var batch = new RuleBatch(key);
+            var rules = new RuleBatchContext(room, board, figure.Owner, null, new RuleHooks(), batch);
+            rules.Enqueue(RuleTiming.ActivationStart, key, JsonSerializer.SerializeToElement(new
+            {
+                figure.GroupId, figureId = figure.Id, seat = figure.Owner, firstFigure = true
+            }, Database.Json));
+            rules.Drain();
+            Assert.Null(batch.Choice);
+        }
+
+        bool IsStunned(FigureView figure) => board.Figures.Single(item => item.Id == figure.Id).Conditions.Contains("stun");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task UnitBlastOutsideAttackDamagesNearbyFiguresAndResolvesObjectDefeat(bool retain)
