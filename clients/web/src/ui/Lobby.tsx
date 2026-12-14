@@ -294,7 +294,7 @@ function StoryVeil(props: { pkg: ContentPackage; books: Storybook[]; initial?: S
     <div className="story-veil book-veil" onClick={() => !busy && onClose()}>
       <div ref={box} onClick={(e) => e.stopPropagation()}>
         {book ? (
-          <BookSetup book={book} units={pkg.units} busy={busy} onBack={() => setBook(null)} onCreate={(seat, heroes) => onCreate({ book, seat, heroes })} />
+          <BookSetup book={book} units={pkg.units} cards={pkg.cards} busy={busy} onBack={() => setBook(null)} onCreate={(seat, heroes) => onCreate({ book, seat, heroes })} />
         ) : (
           <BookPicker books={books} busy={busy} onPick={(id) => setBook(books.find((b) => b.id === id) ?? null)} onFree={onFree} />
         )}

@@ -2,7 +2,8 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
-import type { ContentPackage, Seat, UnitDef } from "../api/types";
+import type { CardDef, ContentPackage, Seat, UnitDef } from "../api/types";
+import { CardPeek } from "../table/CardArea";
 import { origName, zhName } from "../table/labels";
 import { Emblem, Paras, skin, useArm } from "./StoryParts";
 import { bookName, cn, sideName, storyZh, type CampaignHero, type CampaignStory, type Storybook, type StoryMissionKind } from "./story";
@@ -52,6 +53,30 @@ export function BookPicker({ books, busy, onPick, onFree }: { books: Storybook[]
 const HEROES_MIN = 2;
 const HEROES_MAX = 4;
 
+/** 选人时看的起始牌：小卡图一排，悬停放大看牌面和译文；包里没有卡图的只写名字。 */
+function StartCards({ ids, cards }: { ids: string[]; cards?: CardDef[] }) {
+  const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect } | null>(null);
+  return (
+    <span className="bs-card-row">
+      {ids.map((id, i) => {
+        const def = cards?.find((c) => c.id === id);
+        return (
+          <figure
+            key={`${id}-${i}`}
+            className="bs-card"
+            title={def && !def.image ? def.textZh?.trim() || def.text?.trim() || undefined : undefined}
+            onPointerEnter={(e) => def?.image && setPeek({ def, rect: e.currentTarget.getBoundingClientRect() })}
+            onPointerLeave={() => setPeek(null)}
+          >
+            {def?.image ? <img src={assetUrl(def.image)} alt={zhName(def)} loading="lazy" draggable={false} /> : <figcaption>{def ? zhName(def) : id}</figcaption>}
+          </figure>
+        );
+      })}
+      {peek && <CardPeek def={peek.def} rect={peek.rect} seat="p2" />}
+    </span>
+  );
+}
+
 /**
  * 选好书之后建战役：自己扮演哪一方（p1 指挥官方、p2 英雄方，另一方由对手第一次入座时占上），
  * 英雄方带哪几位英雄。英雄从英雄方能用的单位里挑（没写阵营的也算），有体力值的单位先列，
@@ -59,8 +84,8 @@ const HEROES_MAX = 4;
  * 启用整备的书由指挥官方建档，英雄只能选书里配了职业组的单位（契约第 12 节）。
  * 战役按规则带 2～4 名英雄（两人、三人时服务器开任务会发补偿），人数不对时不能建，按钮旁写原因。
  */
-export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boolean; onBack: () => void; onCreate: (seat: Seat, heroes: CampaignHero[]) => void }) {
-  const { book, units, busy, onBack, onCreate } = props;
+export function BookSetup(props: { book: Storybook; units: UnitDef[]; cards?: CardDef[]; busy?: boolean; onBack: () => void; onCreate: (seat: Seat, heroes: CampaignHero[]) => void }) {
+  const { book, units, cards, busy, onBack, onCreate } = props;
   const classes = book.preparation ? new Set(book.preparation.decks.filter((d) => d.kind === "heroClass").map((d) => d.unitDefId)) : null;
   const [seat, setSeat] = useState<Seat>(classes ? "p1" : "p2");
   const [picked, setPicked] = useState<string[]>([]);
@@ -85,6 +110,12 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
     setEveryone(!everyone);
   };
   const why = picked.length < HEROES_MIN ? `至少选 ${HEROES_MIN} 名英雄` : null;
+  // 起始牌（审计 TAU-014）：每位已选英雄职业组里的起始牌，加上按这次人数发的补偿牌（全员一样，只列一次）。
+  // 都照内容包原文列，人数规则不写死；实际发牌和效果仍由服务器在开局设置时结算。
+  const prep = book.preparation;
+  const startOf = (id: string) => prep?.decks.find((d) => d.kind === "heroClass" && d.unitDefId === id)?.startingCardIds ?? [];
+  const award = prep?.startingAwards?.find((a) => a.heroCount === picked.length)?.eachHeroCardIds ?? [];
+  const startRows = picked.map((id) => ({ id, unit: units.find((u) => u.id === id), cardIds: startOf(id) })).filter((r) => r.cardIds.length > 0);
   const create = () =>
     onCreate(
       seat,
@@ -134,6 +165,25 @@ export function BookSetup(props: { book: Storybook; units: UnitDef[]; busy?: boo
           </ul>
         </section>
       ))}
+      {(startRows.length > 0 || award.length > 0) && (
+        <details className="bs-cards">
+          <summary>起始牌</summary>
+          <ul>
+            {startRows.map((r) => (
+              <li key={r.id}>
+                <span>{r.unit ? zhName(r.unit) : r.id}</span>
+                <StartCards ids={r.cardIds} cards={cards} />
+              </li>
+            ))}
+            {award.length > 0 && (
+              <li>
+                <span>每人另得</span>
+                <StartCards ids={award} cards={cards} />
+              </li>
+            )}
+          </ul>
+        </details>
+      )}
       {!classes && heroes.length > 0 && heroes.length < eligible.length && (
         <button className="story-quiet bs-more" onClick={togglePool}>
           {everyone ? "只看英雄" : "列出全部单位"}
