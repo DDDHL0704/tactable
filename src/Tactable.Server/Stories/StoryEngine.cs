@@ -10,6 +10,7 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine(RoomState room, BoardState board, long seq, Func<Campaign?>? loadCampaign = null)
 {
+    private readonly Lazy<Campaign?>? activeCampaign = loadCampaign is null ? null : new(loadCampaign);
     private readonly MissionScript script = room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!;
     private readonly StoryState state = board.Story!;
     private StoryMapStage CurrentStage => script.FindMapStage(state.MapStageId, room.Package.Maps.Single(map =>
@@ -667,9 +668,9 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
             state.UsesRewardChoices);
     }
 
-    public Campaign ActiveCampaign() => loadCampaign?.Invoke() ?? throw new OperationError("找不到任务存档");
+    public Campaign ActiveCampaign() => activeCampaign?.Value ?? throw new OperationError("找不到任务存档");
 
-    internal Campaign? TryActiveCampaign() => loadCampaign?.Invoke();
+    internal Campaign? TryActiveCampaign() => activeCampaign?.Value;
 
     private StoryLog EndMission(StoryResultDef result, bool manual = false)
     {
