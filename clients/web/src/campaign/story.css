@@ -738,7 +738,8 @@
   white-space: nowrap;
 }
 
-/* ---------- 任务结束：胜方徽记落定 ---------- */
+/* ---------- 任务结束：胜方徽记落定 ----------
+ * 方向问题 4：留内容包背景、阵营色、胜负标题和剧情，徽记只留顶上一个、缩小，不加光晕和扩散的环。 */
 
 .end-veil {
   --winner: var(--side-p1);
@@ -763,10 +764,9 @@
 }
 
 .me-mark {
-  position: relative;
-  width: 150px;
-  height: 150px;
-  margin-bottom: 6px;
+  width: 96px;
+  height: 96px;
+  margin-bottom: 4px;
 }
 
 .me-mark.bare {
@@ -778,28 +778,12 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 0 26px color-mix(in srgb, var(--winner) 55%, transparent));
   animation: me-drop 0.62s 0.2s cubic-bezier(0.25, 0.9, 0.3, 1.12) both;
-}
-
-.me-mark::after {
-  content: "";
-  position: absolute;
-  inset: -6px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--winner);
-  opacity: 0;
-  animation: me-ring 0.9s 0.72s ease-out both;
 }
 
 @keyframes me-drop {
   from { opacity: 0; transform: scale(1.9); filter: blur(8px); }
   to { opacity: 1; transform: scale(1); }
-}
-
-@keyframes me-ring {
-  from { opacity: 0.9; transform: scale(0.96); }
-  to { opacity: 0; transform: scale(1.7); }
 }
 
 .me-mission {
@@ -1645,14 +1629,12 @@
   .story-comm,
   .brief-holo::after,
   .me-mark img,
-  .me-mark::after,
   .me-verdict,
   .comm-signal b,
   .jr-stop.next .jr-dot::after {
     animation: none !important;
   }
-  .brief-holo::after,
-  .me-mark::after {
+  .brief-holo::after {
     display: none;
   }
   .round-banner:not(.hold) {

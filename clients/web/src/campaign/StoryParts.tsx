@@ -462,10 +462,8 @@ export function MissionEnd(props: {
           <section className="me-rewards">
             {sidesFor(seat).map((o) => (
               <div key={o} className={`me-side side-${o}`}>
-                <h2>
-                  <Emblem book={book} seat={o} className="mini-emblem" />
-                  {sideName(book, o)}
-                </h2>
+                {/* 胜方徽记顶上已有一个，这里只写阵营名、用阵营色（方向问题 4）。 */}
+                <h2>{sideName(book, o)}</h2>
                 {lines[o].length ? (
                   <ul>
                     {lines[o].map((v, i) => (
