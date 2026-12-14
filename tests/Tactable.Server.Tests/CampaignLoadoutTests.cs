@@ -549,6 +549,68 @@ public sealed class CampaignLoadoutTests
         Assert.Contains(reason, (string?)error!["error"]);
     }
 
+    [Theory]
+    [InlineData(1, "stability")]
+    [InlineData(2, "sight")]
+    public async Task ShopListsCompatibleOwnedWeaponsAndAllowsPurchaseWithoutOne(int slots, string trait)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            Card(package, "hero-start")["weapon"]!["modificationSlots"] = slots;
+            Card(package, "guide-start")["weapon"]!["modificationSlots"] = 1;
+            Card(package, "shop-item")["modification"] = new JsonObject
+            {
+                ["weaponType"] = "ranged", ["traits"] = new JsonArray(trait)
+            };
+        });
+        var campaign = await JoinHeroes(game);
+        var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var sight = (string)Owned(campaign, "reward", "scout")["id"]!;
+        campaign = await game.Change(game.HeroHttp, "adjust", new
+        {
+            reason = "补记备用装备",
+            addCards = new[] { new { cardDefId = "hero-start", heroId = "scout" } }
+        });
+        var spare = (string)Assert.Single(campaign["ownedCards"]!.AsArray(), card =>
+            (string?)card!["cardDefId"] == "hero-start" && (string?)card["id"] != rifle)!["id"]!;
+        using var equipped = await Save(game, new
+        {
+            weaponAttachments = new[] { new { modificationOwnedCardId = sight, weaponOwnedCardId = rifle } }
+        });
+        Assert.True(equipped.IsSuccessStatusCode, await equipped.Content.ReadAsStringAsync(game.Token));
+        game.Version++;
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await officer.Connect(room, "守卫", game.Token);
+        game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
+
+        AssertCandidate(await game.Read(game.HeroHttp));
+        Assert.Null((await game.Read(game.OfficerHttp))["preparation"]!["shopModificationTargets"]);
+
+        var sold = await game.Change(game.HeroHttp, "sell", new { ownedCardId = spare });
+        Assert.Empty(Targets(sold));
+        AssertCandidate(await game.Change(game.HeroHttp, "undo"));
+        Assert.Empty(Targets(await game.Change(game.HeroHttp, "sell", new { ownedCardId = spare })));
+
+        var purchased = await game.Change(game.HeroHttp, "buy", new { cardDefId = "shop-item", heroId = "guide" });
+        Assert.Equal("guide", (string?)Owned(purchased, "shop-item", "guide")["heroId"]);
+        Assert.Null(purchased["preparation"]!["shopModificationTargets"]);
+        Assert.Empty(Targets(await game.Change(game.HeroHttp, "undo")));
+
+        void AssertCandidate(JsonObject view)
+        {
+            var target = Assert.Single(Targets(view))!;
+            Assert.Equal("scout", (string?)target["heroId"]);
+            Assert.Equal(spare, (string?)Assert.Single(target["weaponOwnedCardIds"]!.AsArray()));
+        }
+
+        static JsonArray Targets(JsonObject view) =>
+            view["preparation"]!["shopModificationTargets"]!["shop-item"]!.AsArray();
+    }
+
     private static void ConfigureWeapons(JsonObject package, bool addInsertedAttack = false, bool addNestedAttack = false,
         string? insertedAttackType = null)
     {
