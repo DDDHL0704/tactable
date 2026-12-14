@@ -76,6 +76,8 @@ export type UnitDef = {
   /** 单位能力的中文说明，放大预览里显示。 */
   textZh?: string | null;
   side?: Seat | null;
+  /** 部署牌阵营编号，和控制座位 side 无关；剧本换图按它挑离场时要受伤的棋子（#619）。 */
+  faction?: string | null;
   /** 中文出处名（基础盒、某个扩展），和故事书的 source 用同一个字符串。 */
   source?: string | null;
   image?: string | null;
