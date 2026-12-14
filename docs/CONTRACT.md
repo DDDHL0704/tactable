@@ -390,6 +390,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区待选参数同 `readyCard`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，常用于直接发给英雄） |
+| `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组） |
 | `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`cardDefIds?`（从整副牌按定义筛选）、`returnUnselected?`（`bottom`）、`shuffle?`、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
 | `peekDeck` | `deck`、`chooser?`（`owner`、`p1` 或 `p2`）。查看牌堆顶牌后选择放回牌堆顶或牌堆底 |
 | `arrangeDeck` | `deck`、`count` ≥ 1、`destination?` 弃牌区、`chooser?`。查看牌堆顶若干张，逐张选择弃置，再依次选择余牌的牌堆顶顺序 |
@@ -505,6 +506,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `prioritizeNextActivation` 把指定组排到下一轮的第一次激活。该组可激活时，投影和提交只接受该组。该组无法激活时沿用常规候选。下一轮开始第一次激活时消耗这次优先权。需要可选先手时，用内容待选决定是否登记优先权。
 - `chooseNextActivationGroup` 让指定座位从该方公开、在场且还有常规激活标记的组中选一组。正在激活的组不列入候选。只有一项时直接选定，零项时跳过。该座位下次开始常规激活时，所选组可激活就只能选择该组，否则沿用常规候选。剧本指定的轮首激活优先。每座位保存最近一次的有效选择，随该座位下次成功开始常规激活消耗，待选和结果随批次保存及撤销。
 - `exhaustGroup` 用完所选部署组的激活标记。该组本轮用自己的标记发起激活时会被拦截。任务指定的替代激活仍使用原组的标记。随轮次复位，和触发效果一起撤销。候选失效时跳过横置。
+- `chooseMoveCard` 由效果所属座位选择本方牌区内可见且可移动的一张牌实例。候选排除停用牌、补给牌及小组附属牌。无候选时跳过。设 `optional: true` 时可跳过。按目的牌区调整正反面和可见性，进入弃牌堆触发 `card.discard`。设 `shuffle: true` 时，目的地须为牌库，移入后洗整副牌。选择、移牌和后续操作随同一批次保存及撤销。
 - `readyCard` 用 `zone` 时只列出该区内可见、横置、未停用且未标记为本任务耗用的卡牌。`source.cardZone` 指来源牌当前所在区。用 `card` 时直接重置该卡牌引用。两种方式都可按牌种及精确费用筛选，补给牌不可重置。
 - `exhaust` 用 `zone` 时按相同筛选规则选择并横置一张可用牌。`forTask` 只用于直接牌引用。
 - 两种牌区待选的 `deckKind` 按当前战役的整备牌堆分类筛选，支持 `commanderClass`、`heroClass`、`agenda` 和 `shop`。可与 `deck`、`cost` 一起使用。没有对应整备分类时，候选为空。`optional: true` 增加跳过选项。只有选中且改变牌状态后才执行 `onSuccess`，跳过或候选为空时直接继续下一操作。

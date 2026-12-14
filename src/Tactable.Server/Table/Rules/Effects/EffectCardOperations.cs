@@ -113,10 +113,7 @@ internal sealed partial class EffectExecution
         if (card.Exhausted == exhausted || card.Disabled || card.Supply == true
             || Board.Interaction.ExhaustedCardIds.Contains(card.Id))
             return null;
-        // 候选只列出选择方在桌面上能看到身份的牌。
-        if (card.SecretOwner is { } owner && owner != seat
-            || !(zone.Visibility == "all" || zone.Visibility == "owner" && zone.Owner == seat
-                || card.FaceUp && card.SecretOwner is null))
+        if (!IsCardIdentityVisible(zone, card, seat))
             return null;
         var definition = rules.Room.Package.Cards.FirstOrDefault(item => item.Id == card.DefId);
         var deck = ArgText("deck");
@@ -125,6 +122,12 @@ internal sealed partial class EffectExecution
             && (cost.ValueKind == JsonValueKind.Undefined || definition.Cost == cost.GetInt32())
             ? definition : null;
     }
+
+    // 待选与桌面投影使用同样的牌面可见条件。
+    private static bool IsCardIdentityVisible(ZoneState zone, CardView card, string seat) =>
+        (card.SecretOwner is null || card.SecretOwner == seat)
+        && (zone.Visibility == "all" || zone.Visibility == "owner" && zone.Owner == seat
+            || card.FaceUp && card.SecretOwner is null);
 
     private void DiscardSupplyDraw()
     {
@@ -155,6 +158,57 @@ internal sealed partial class EffectExecution
         if (destination.Kind == "discard")
             EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, entry.Card.Id, entry.Zone.Id);
         state.Changed = true;
+    }
+
+    private ZoneState? OwnedCardZone(string key)
+    {
+        var reference = ArgText(key);
+        var id = reference is "owner.hand" or "owner.discard" or "owner.deck" or "owner.play"
+            ? $"{Seat}-{reference[6..]}"
+            : CardZoneReference(reference);
+        return Board.Zones.Find(zone => zone.Id == id && zone.Owner == Seat && !zone.Disabled);
+    }
+
+    private void ChooseMoveCard()
+    {
+        var source = OwnedCardZone("zone");
+        var destination = OwnedCardZone("destination");
+        var shuffle = Read<bool>("shuffle");
+        if (source is null || destination is null || source == destination || shuffle && destination.Kind != "deck")
+            return;
+
+        var deck = ArgText("deck");
+        var options = (from card in source.Cards
+                       where !card.Disabled && card.Supply != true && !card.SupplyAttachment
+                           && card.AttachedToGroupId is null && IsCardIdentityVisible(source, card, Seat)
+                       join definition in rules.Room.Package.Cards on card.DefId equals definition.Id
+                       where deck is null || definition.Deck == deck
+                       select new ChoiceOptionView(card.Id, ContentName.Display(definition.Name, definition.NameZh))).ToArray();
+        if (Pick("chooseMoveCard", options, ArgText("prompt")!, always: true, optional: Read<bool>("optional")) is not { } selected)
+            return;
+
+        var index = source.Cards.FindIndex(card => card.Id == selected);
+        var moving = source.Cards[index];
+        Remember(source, index, moving);
+        source.Cards.RemoveAt(index);
+        // 公开弃牌后清除手牌的保密归属。洗回牌库时隐藏牌面及位置。
+        destination.Cards.Add(moving with
+        {
+            FaceUp = destination.Visibility == "all",
+            SecretOwner = destination.Visibility == "owner" ? Seat : null
+        });
+        if (shuffle)
+        {
+            var shuffled = destination.Cards.ToArray();
+            Random.Shared.Shuffle(shuffled);
+            destination.Cards.Clear();
+            destination.Cards.AddRange(shuffled);
+        }
+        if (destination.Kind == "discard")
+            EffectRuntime.EnqueueDiscard(rules, Seat, moving.Id, source.Id);
+
+        state.Changed = true;
+        Insert(Read<EffectOp[]>("onSuccess") ?? []);
     }
 
     private string SourceDeckId => $"{Seat}-deck";
