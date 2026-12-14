@@ -1390,6 +1390,49 @@ public sealed class AttackPipelineTests
         Assert.Equal(tally.Evade, result.Evade);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BeforeSurgesCanRecordAttackFlagOnlyWhenActivated(bool activate)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var room = await CreateRoom(app, token, rerolls: 1, customize: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["size"] =
+                JsonNode.Parse("""{"w":1,"h":1}""");
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"reduce-damage","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"activated","timing":["attack.beforeSurges"],"operations":[
+                    {"type":"modifyRoll","roll":"current","field":"damage","delta":-1},
+                    {"type":"recordAttackFlag","key":"reduced"}]},
+                 {"id":"after-reducing","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.after"],
+                  "conditions":{"type":"compare","ref":"attack.flag.reduced","operator":"eq","value":true},
+                  "operations":[{"type":"damage","target":{"kind":"self"},"amount":1}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await player.Join(room, "红方", "p1", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(player, "p2-unit-1", "p2", 2, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var reroll = await player.Apply(Attack(attacker.Id, target.Id), token);
+        Assert.Equal("attack.reroll", reroll.Action.Choice?.Kind);
+        var offered = await player.Apply(Choose(reroll, "0"), token);
+        Assert.Equal("effect", offered.Action.Choice?.Kind);
+        Assert.Equal(1, Assert.Single(offered.Rolls).Dice[0].RerollCount);
+        var surge = await player.Apply(Choose(offered, activate ? "activate" : "@skip"), token);
+        Assert.Equal("surge", surge.Action.Choice?.Kind);
+        Assert.Equal(activate ? 2 : 3, Assert.Single(surge.Rolls).Tally!.Damage);
+
+        var settled = await player.Apply(Choose(surge, "finish"), token);
+        Assert.True(Assert.Single(settled.Rolls).Applied);
+        Assert.Equal(activate ? 1 : 0, settled.Figures.Single(figure => figure.Id == attacker.Id).Damage);
+    }
+
     [Fact]
     public async Task ConversionCountCanUseAnOptionalNumericChoice()
     {
