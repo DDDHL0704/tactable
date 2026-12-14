@@ -316,8 +316,21 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         using var form = Form([1, 2, 3], "bad.zip");
         using var response = await client.PostAsync("/api/packages/import", form);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("ZIP", await response.Content.ReadAsStringAsync());
         using var missing = await client.GetAsync("/api/assets/not-an-id");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task ImportReturnsChineseErrorForNonZipData()
+    {
+        using var client = app.CreateClient();
+        using var form = Form("This file contains plain text instead of an archive."u8.ToArray(), "package.zip");
+        using var response = await client.PostAsync("/api/packages/import", form);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal("不是有效的 ZIP 文件", body?["error"]?.GetValue<string>());
     }
 
     private static (JsonObject Definition, string Property, string Value)[] ChineseFields(JsonObject package) =>
