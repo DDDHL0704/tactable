@@ -668,7 +668,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                     EffectRuntime.Enqueue(batch, RuleTiming.MissionEvent, key,
                         new(Seat: item.Audience is "p1" or "p2" ? item.Audience : interactionSeat ?? batch.Seat,
                             Values: EffectRuntime.Fields(("mission.id", state.MissionId),
-                                ("mission.eventId", item.Id), ("mission.eventAudience", item.Audience))));
+                                ("mission.eventId", item.Id), ("mission.eventAudience", item.Audience))),
+                        parentTiming: frame.Timing == StoryBatch.SignalTiming ? storySignal?.ParentTiming : frame.Timing);
                 }
                 if (frame.OfferChoice && item.Choice is { } choice)
                     OfferStoryChoice(item, choice, frame.Timing);

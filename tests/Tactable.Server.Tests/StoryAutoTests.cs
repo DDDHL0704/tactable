@@ -7,6 +7,7 @@ using Tactable.Server.Storage;
 using Tactable.Server.Stories;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
@@ -269,6 +270,78 @@ public sealed class StoryAutoTests
         Assert.Equal("activation", undone.Phase);
         Assert.Equal(before.Trackers, undone.Trackers);
         Assert.True(undone.Groups.Single(item => item.Id == group.Id).Activated);
+    }
+
+    [Fact]
+    public async Task RoundEndStoryEffectsKeepPriorityAfterChoicesAndDefeat()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        var script = scenario["script"]!;
+        script["setup"]!["groups"]![0]!["reserve"] = false;
+        script["setup"]!["groups"]![0]!["regionId"] = "depot";
+        ((JsonArray)package["units"]!).Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"order","name":"选择清点顺序","when":{"type":"round","timing":"end","rounds":[1]},
+                "choice":{"seat":"p2","options":["inspect"]}},
+              {"id":"inspect","name":"检查信标","mode":"manual","when":{"type":"manual"},
+                "hint":{"text":"检查信标"}},
+              {"id":"inventory","name":"登记补给","when":{"type":"round","timing":"end","rounds":[1]}},
+              {"id":"received","name":"收到信号","when":{"type":"storySignal","id":"inspection-resolved"}}
+            ]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"inspect","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"script","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"inspect"},
+              "operations":[
+                {"type":"choose","choiceId":"observer","required":true,"prompt":"选择观察员",
+                  "source":{"kind":"playerChoice","objectKind":"figure","relation":"ally"}},
+                {"type":"damage","amount":20,"resolveDamageHooks":true,
+                  "target":{"kind":"region","selector":"depot","objectKind":"figure","seat":"p1"}},
+                {"type":"emitStorySignal","id":"inspection-resolved","figure":"choice.observer"}
+              ]}]
+            """);
+        package["effects"]![0]!["source"]!["ref"] = scenario["id"]!.GetValue<string>();
+        // 公开剧情选项由本次剧情待选的座位结算。
+        script["events"]![1]!["audience"] = "p2";
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        var order = new List<string>();
+        var hooks = app.Services.GetRequiredService<RuleHooks>();
+        hooks.Register(RuleTiming.MissionEvent, RuleHookScope.Mission, -1, "test.story-effect", (_, trigger) =>
+            order.Add(EffectRuntime.Field(trigger.Data, "values").GetProperty("mission.eventId").GetString()!));
+        hooks.Register(RuleTiming.RoundEnd, RuleHookScope.P1, 0, "test.officer", (_, _) => order.Add("p1"));
+        hooks.Register(RuleTiming.RoundEnd, RuleHookScope.P2, 0, "test.hero", (_, _) => order.Add("p2"));
+        hooks.Register(RuleTiming.FigureDefeated, RuleHookScope.P1, 0, "test.defeat", (_, _) => order.Add("defeat"));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        await hero.Apply(new { type = "round.end" }, token);
+        var paused = await guard.Apply(new { type = "round.statusDone" }, token);
+        var choice = Assert.IsType<ChoiceView>((await hero.View(view => view.Seq == paused.Seq, token)).Action.Choice);
+        Assert.Equal("选择清点顺序", choice.Prompt);
+        Assert.Empty(order);
+
+        var observing = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = "inspect", seq = paused.Seq, requestId = "choose-inspection" }, token);
+        choice = Assert.IsType<ChoiceView>(observing.Action.Choice);
+        Assert.Equal("选择观察员", choice.Prompt);
+        Assert.Equal(["order", "inspect"], order);
+        var finished = await hero.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = choice.Options![0].Id, seq = observing.Seq, requestId = "choose-observer" }, token);
+        Assert.Null(finished.Action.Choice);
+        Assert.Equal(2, finished.Round);
+        Assert.Equal(["order", "inspect", "defeat", "inventory", "received", "p1", "p2"], order);
     }
 
     [Fact]

@@ -151,9 +151,10 @@ internal sealed class RuleBatchContext
         ? previous
         : previous with { Tokens = previous.Tokens.Where(token => !recordedTokenRemovals.Contains(token.Id)).ToList() };
 
-    public bool Enqueue(string timing, string triggerKey, JsonElement? data = null, string? continuation = null)
+    public bool Enqueue(string timing, string triggerKey, JsonElement? data = null, string? continuation = null,
+        string? parentTiming = null)
     {
-        var trigger = new RuleTrigger(timing, triggerKey, data?.Clone(), Seat);
+        var trigger = new RuleTrigger(timing, triggerKey, data?.Clone(), Seat, parentTiming);
         var start = AppendedHookIndex;
         var next = EnqueueHooks(trigger, start);
         if (next == start)
@@ -174,7 +175,8 @@ internal sealed class RuleBatchContext
 
     private int EnqueueHooks(RuleTrigger trigger, int next)
     {
-        foreach (var effectId in hooks.Effects(this, trigger))
+        var missionNext = trigger.ParentTiming is null ? next : HookInsertionIndex(trigger.ParentTiming);
+        foreach (var (effectId, scope) in hooks.Effects(this, trigger))
         {
             if (batch.Scheduled.Any(item => item.EffectId == effectId && item.Timing == trigger.Timing && item.TriggerKey == trigger.Key))
                 continue;
@@ -183,7 +185,13 @@ internal sealed class RuleBatchContext
                 throw new OperationError("规则效果触发次数超过上限");
 
             batch.Scheduled.Add(new(trigger.Timing, effectId, trigger.Key));
-            batch.Queue.Insert(next++, new(effectId, trigger));
+            if (trigger.ParentTiming is not null && scope == RuleHookScope.Mission)
+            {
+                batch.Queue.Insert(missionNext++, new(effectId, trigger));
+                next++;
+            }
+            else
+                batch.Queue.Insert(next++, new(effectId, trigger with { ParentTiming = null }));
         }
         return next;
     }
@@ -211,8 +219,21 @@ internal sealed class RuleBatchContext
         batch.Queue.Insert(appended.Count, new(handler, new(handler, handler, data, Seat), Continuation: true));
     }
 
-    internal void EnqueueContinuation(string handler, JsonElement data) =>
-        batch.Queue.Insert(AppendedHookIndex, new(handler, new(handler, handler, data, Seat), Continuation: true));
+    private int HookInsertionIndex(string? parentTiming)
+    {
+        var end = AppendedHookIndex;
+        if (parentTiming is null)
+            return end;
+
+        // 本时点的剧情效果按入队顺序执行，再处理该时点其余效果。
+        // 伤害续跑是上限，当前响应要在续跑前结算。
+        var next = batch.Queue.FindIndex(0, end, hook => hook.Trigger.Timing == parentTiming);
+        return next < 0 ? end : next;
+    }
+
+    internal void EnqueueContinuation(string handler, JsonElement data, string? parentTiming = null) =>
+        batch.Queue.Insert(HookInsertionIndex(parentTiming),
+            new(handler, new(handler, handler, data, Seat), Continuation: true));
 
     public void Ask(string seat, string kind, string prompt, ChoiceOptionView[] options,
         string handlerId, JsonElement? data = null, PlacementChoiceView? placement = null, string? resumeSeat = null,
