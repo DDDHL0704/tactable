@@ -602,6 +602,11 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (key == "iteration.target.endurance" && FindTarget(DefaultTarget)?.Figure is { } iterationFigure
             && FigureDamage.Endurance(rules.Room, Board, iterationFigure) is { } endurance)
             return JsonSerializer.SerializeToElement(endurance);
+        if (key == "iteration.target.remainingHealth" && FindTarget(DefaultTarget)?.Figure is { } healthTarget)
+        {
+            var health = FigureRules.CurrentHealth(healthTarget, FigureDamage.Unit(rules.Room.Package, healthTarget));
+            return JsonSerializer.SerializeToElement(Math.Max(0, health - healthTarget.Damage));
+        }
         if (key is "iteration.target.activationTokens" or "iteration.target.activationsUsed"
             or "iteration.target.availableActivationTokens"
             && EffectRuntime.ActivationGroup(Board, Step.DefaultTarget) is { } iterationGroup)
