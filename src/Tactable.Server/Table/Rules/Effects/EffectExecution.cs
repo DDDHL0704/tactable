@@ -30,7 +30,7 @@ internal static partial class EffectRuntime
     internal const string MovementContinuationId = "content.effect.resumeAfterMovement";
     internal const string DamageContinuationId = "content.effect.resumeAfterDamage";
     internal const string Skip = "@skip";
-    private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated", "target", "targetCell", "weaponCardId"];
+    private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated", "target", "targetCell", "weaponCardId", "chosenDice"];
 
     internal static Dictionary<string, JsonElement> Fields(params (string Key, object? Value)[] values) =>
         values.ToDictionary(item => item.Key, item => JsonSerializer.SerializeToElement(item.Value, Database.Json));
@@ -296,14 +296,15 @@ internal static partial class EffectRuntime
         new EffectExecution(rules, state).Continue();
     }
 
-    internal static void CaptureNestedAttackResult(RuleBatchContext rules, string attackId, EffectWindow window, string? audience)
+    internal static void CaptureNestedAttackResult(RuleBatchContext rules, AttackState attack, EffectWindow window, string? audience)
     {
         if (!rules.HasInterruptedAttack)
             return;
-        var values = ReadWindow(rules, new(RuleTiming.AttackAfter, attackId,
+        var values = ReadWindow(rules, new(RuleTiming.AttackAfter, attack.Id,
             JsonSerializer.SerializeToElement(window, Database.Json))).Values!;
         var result = AttackResultFields.Where(field => values.ContainsKey($"attack.{field}"))
             .ToDictionary(field => field, field => values[$"attack.{field}"]);
+        result["chosenDice"] = JsonSerializer.SerializeToElement(attack.ChosenDice);
         rules.RecordInterruptedAttackResult(result, audience);
     }
 
@@ -312,6 +313,8 @@ internal static partial class EffectRuntime
     {
         if (storeAs is null)
             return;
+        state.Values[$"{storeAs}.performed"] = JsonSerializer.SerializeToElement(
+            result?.GetValueOrDefault("target").ValueKind == JsonValueKind.String);
         foreach (var field in AttackResultFields)
         {
             state.Values[$"{storeAs}.{field}"] = result?.GetValueOrDefault(field) is { ValueKind: not JsonValueKind.Undefined } value
@@ -319,6 +322,7 @@ internal static partial class EffectRuntime
                 {
                     "target" or "targetCell" or "weaponCardId" => JsonSerializer.SerializeToElement<string?>(null),
                     "hit" or "defeated" => JsonSerializer.SerializeToElement(false),
+                    "chosenDice" => JsonSerializer.SerializeToElement(Array.Empty<string>()),
                     _ => JsonSerializer.SerializeToElement(0)
                 };
         }

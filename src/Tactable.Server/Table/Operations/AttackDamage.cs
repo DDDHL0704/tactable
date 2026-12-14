@@ -115,8 +115,8 @@ internal sealed partial class BoardActions
 
     private void FinishAttackWindow(RuleBatchContext rules, string attackId, EffectWindow window, string? audience)
     {
-        EffectRuntime.CaptureNestedAttackResult(rules, attackId, window, audience);
         var state = CurrentAttack;
+        EffectRuntime.CaptureNestedAttackResult(rules, state, window, audience);
         // 后置窗口和子攻击可以各自暂停，随本次攻击保存标记。
         window = window with { AttackFlags = state.Flags };
         EffectRuntime.Enqueue(rules, RuleTiming.AttackAfter, attackId, window);
