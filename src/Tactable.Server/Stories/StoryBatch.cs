@@ -4,7 +4,7 @@ using Tactable.Server.Table.Rules;
 
 namespace Tactable.Server.Stories;
 
-internal sealed record StorySignal(string Id, string? FigureId);
+internal sealed record StorySignal(string Id, string? FigureId, string? ParentTiming = null);
 
 internal static class StoryBatch
 {
