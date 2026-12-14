@@ -21,7 +21,7 @@ internal static class GroupAttachments
             return;
 
         // 费用预览和逐枚待选不消耗减费。整组成功落位才结束，免费部署也算首次部署。
-        rules.Board.Effects.CostModifiers.RemoveAll(item => item.GroupId == group.Id && item.UntilDeployed);
+        rules.Board.Effects.CostModifiers.RemoveAll(item => item.UntilDeployed && item.Matches(group, "deploy"));
         var window = new EffectWindow(Seat: group.Owner, FigureId: figures[0],
             Values: EffectRuntime.Fields(("deploy.groupId", group.Id), ("deploy.figure", figures[0]),
                 ("deploy.figures", figures), ("deploy.unitDefId", group.UnitDefId),

@@ -725,8 +725,10 @@ internal sealed partial class EffectExecution
             optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: "p1");
         if (choice is null)
             return;
+        var sharedUnits = Arg("shareFirstDeployDiscount").ValueKind == JsonValueKind.True
+            ? Read<string[]>("unitDefIds") : null;
         var result = story.AddOpenDeploymentGroup(available.Single(unit => unit.Id == choice),
-            Number("firstDeployDiscount", minimum: 0, fallback: 0));
+            Number("firstDeployDiscount", minimum: 0, fallback: 0), sharedUnits);
         rules.Log(result.Type, result.Text, result.Audience);
         state.Changed = true;
     }

@@ -506,7 +506,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `returnCard` | `card`（牌实例引用）、`position?`（`original`、`top` 或 `bottom`，默认 `original`） |
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
-| `addOpenDeploymentGroup` | `unitDefIds`、`prompt`，可选 `optional`、`maxCopies`、`firstDeployDiscount`。在 `mission.start`、`round.start`、`round.end` 或 `activation.end` 由指挥官方从内容包单位定义中选一项，创建该组并秘密加入开放部署组。首次落位时公开。`firstDeployDiscount` 为可选非负整数，记录在所选组上，只对该组首次成功整组部署的威胁费用生效，之后失效。费用待选、摆放失败或撤销不会消耗。候选排除任务阵容限制、模式不符和已在场的同名唯一单位。默认允许每个非唯一单位定义重复选取，按任务可用模型数量设置 `maxCopies`。 |
+| `addOpenDeploymentGroup` | `unitDefIds`、`prompt`，可选 `optional`、`maxCopies`、`firstDeployDiscount`。在 `mission.start`、`round.start`、`round.end` 或 `activation.end` 由指挥官方从内容包单位定义中选一项，创建该组并秘密加入开放部署组。首次落位时公开。`firstDeployDiscount` 为可选非负整数，记录在所选组上，只对该组首次成功整组部署的威胁费用生效，之后失效。填 `shareFirstDeployDiscount: true` 时要求减费大于零。此时 `unitDefIds` 中的所有指挥官方组共享一次减费，含任务开场时已在手上的组。首个符合的整组落位即用掉优惠。费用待选和摆放失败不会消耗，撤销整组落位会恢复。候选排除任务阵容限制、模式不符和已在场的同名唯一单位。默认允许每个非唯一单位定义重复选取，按任务可用模型数量设置 `maxCopies`。 |
 | `deployOpenGroupFree` | `unitDefIds`、`prompt`。用于 `round.status`、`round.end`、`activation.beforeStart` 或 `activation.end`。指挥官方从手牌里能部署的指定组中选一组，按可用部署点和最近合法格完成落位。剧本允许任意空格时直接选格。整组落位后触发 `deploy.after`。花费为 0。作为效果首步时，若无组能完成部署，跳过费用确认和秘密议程的打出提示。 |
 | `redeployDefeatedFigure` | 只用于 `figure.defeated`。从效果座位的启用部署点中选择一个，再按完整底座选择最近的合法格。只有一个候选时自动选定。让被击败的同一枚本方棋子恢复并落位，保留原部署组。清除伤害、疲劳和状态。离场前正在进行的这枚棋子的激活结束。此次落位免付威胁。操作作为效果首步且无合法落点时，跳过费用和秘密议程待选。 |
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`，可选 `sharedSlotUnitDefIds`、`maxCopies`。在 `mission.start` 由 p1 私下选自选部署组。名单内的非唯一单位共占一个名额。 |
