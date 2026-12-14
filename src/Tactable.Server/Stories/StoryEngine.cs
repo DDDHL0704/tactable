@@ -219,7 +219,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
         if (script.Setup is { } setup)
         {
-            board.Round = setup.Round ?? board.Round;
+            var defaultRound = setup.Round ?? board.Round;
+            board.Round = setup.RoundByHeroCount?.GetValueOrDefault(story.Heroes.Length, defaultRound) ?? defaultRound;
             if (setup.RoundCardCount is { } count)
             {
                 // 保留下一轮可用的编号。开房事务会回滚超出范围的布置。
