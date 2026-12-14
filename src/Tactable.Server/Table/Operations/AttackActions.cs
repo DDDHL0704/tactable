@@ -452,7 +452,7 @@ internal sealed partial class BoardActions
     private void PrepareAttackDice(RuleBatchContext rules)
     {
         var state = CurrentAttack;
-        var attacker = RequireAttacker(state.AttackerId);
+        var attacker = RequireAttacker(state.AttackerId, continuingAttack: true);
         if (CurrentAttackDefinition(attacker).DiceChoice is { } choice && state.ChosenDice.Length < choice.Count)
         {
             OfferAttackDie(rules, choice);
@@ -466,7 +466,7 @@ internal sealed partial class BoardActions
         if (FinishIfParticipantLeft(rules, RollAttackAfterDefeat))
             return;
         var state = CurrentAttack;
-        var attacker = RequireAttacker(state.AttackerId);
+        var attacker = RequireAttacker(state.AttackerId, continuingAttack: true);
         var attackFace = AttackFace(attacker);
         var attack = CurrentAttackDefinition(attacker);
         var position = state.Position!;

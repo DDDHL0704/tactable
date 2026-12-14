@@ -32,11 +32,12 @@ internal sealed partial class BoardActions
     private bool IsHostileAttackTarget(FigureView attacker, FigureView target) => target.Id != attacker.Id
         && (ControlsHostileAttacker(attacker) ? target.Owner is "p1" or "p2" : target.Owner != attacker.Owner);
 
-    private FigureView RequireAttacker(string id)
+    private FigureView RequireAttacker(string id, bool continuingAttack = false)
     {
         var attacker = Find(board.Figures.Where(figure => StoryVisibility.CanSeeGroup(board, figure.GroupId, seat)),
             id, figure => figure.Id, "攻击棋子");
-        if (attacker.Owner != seat)
+        if (attacker.Owner != seat && !(continuingAttack
+            && board.Attack is { } attack && attack.AttackerId == id && attack.Seat == seat))
             throw new OperationError("只能用自己的棋子攻击");
         if (!IsAttackFigure(attacker))
             throw new OperationError("攻击棋子不在场");

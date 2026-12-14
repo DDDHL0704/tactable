@@ -52,7 +52,7 @@ internal sealed partial class BoardActions
         if (redirect is null)
             return false;
 
-        var attacker = RequireAttacker(CurrentAttack.AttackerId);
+        var attacker = RequireAttacker(CurrentAttack.AttackerId, continuingAttack: true);
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var defenseGeometry = TableGeometry.For(board, room.Package, defender);
         var attack = CurrentAttackDefinition(attacker);

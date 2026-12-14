@@ -5646,7 +5646,7 @@ public sealed class EffectRuntimeTests
              "objectKind":"figure","maxFigureCost":3},"required":true,"prompt":"选择移动棋子"}
             """,
             """
-            {"type":"move","target":"choice.mover","points":1,"mode":"voluntarySpaces","allowStay":true,
+            {"type":"move","target":{"kind":"context","selector":"choice.mover"},"points":1,"mode":"voluntarySpaces","allowStay":true,
              "destination":{"kind":"playerChoice","objectKind":"space"}}
             """) with { Mode = "activated", Cost = new("action", 1) };
         var respond = Effect("report-movement", "unit", Enemy, RuleTiming.FigureEnterSpace,

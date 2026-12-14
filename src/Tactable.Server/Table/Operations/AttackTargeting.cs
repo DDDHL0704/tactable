@@ -91,7 +91,7 @@ internal sealed partial class BoardActions
     {
         var state = CurrentAttack;
         var position = state.Position!;
-        var attacker = RequireAttacker(state.AttackerId);
+        var attacker = RequireAttacker(state.AttackerId, continuingAttack: true);
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var confirmed = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
                 weapon: state.Weapon, sight: state.Sight)
