@@ -117,6 +117,8 @@ export type MissionLoadoutView = {
   items: { ownedCardId: string; itemCategory?: ItemCategory | null; itemLimitGroup?: string | null; transferable: boolean; requiredForMission?: boolean }[];
   plan: MissionLoadout | null;
   limits: Record<ItemCategory, number>;
+  /** 上一关开房时主动留下、现在仍持有且能留下的物品（#678）；玩家点“沿用上次留存”才填进草稿。没有就不给。 */
+  lastLeftBehindCardIds?: string[] | null;
 };
 
 /**
@@ -150,6 +152,11 @@ export type PreparationState = {
    * 买卖、撤销、换手后用接口返回的存档，重进页面用读到的存档；旧服务器不给时按能撤处理，被拒照常显示原话。
    */
   canUndo?: boolean;
+  /**
+   * 商店里在售的改装现在能装在谁的哪件武器上（#679），按改装的牌定义 ID 给 {英雄, 武器持有实例}；只给英雄方。
+   * 只列同类型、有空槽、特性不和已装改装重复的武器。候选为空也能买，买了先暂存。
+   */
+  shopModificationTargets?: Record<string, { heroId: string; weaponOwnedCardIds: string[] }[]> | null;
 };
 
 /** 目标：属于哪一方，audience 缺省时只给所属一方看（后端已按座位过滤）。 */
