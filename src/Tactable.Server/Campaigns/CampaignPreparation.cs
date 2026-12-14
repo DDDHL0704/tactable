@@ -675,7 +675,7 @@ internal static class PreparationRules
         return ContentName.Display(card.Name, card.NameZh);
     }
 
-    private static string ResourceName(string resource) => resource switch
+    internal static string ResourceName(string resource) => resource switch
     {
         "xp" => "经验值",
         "credits" => "信用点",

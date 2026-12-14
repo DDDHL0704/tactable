@@ -49,6 +49,11 @@ internal sealed partial class EffectValidation
                     Require(scope.AgendaKind is "secret" or "ongoing" && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需要以秘密或持续议程为来源，并在任务结算前处理");
                     break;
+                case "grantCampaignResource":
+                    Require(OnlyAt(scope.Timing, RuleTiming.MissionEnd), $"{args.Label}只用于 mission.end");
+                    args.Check("resource", value => String(value) is "influence" or "credits" or "xp");
+                    args.Value("amount", 0);
+                    break;
                 case "consumeCampaignReward":
                     Require(scope.CampaignReward && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需要以奖励牌为来源，并在当前任务结算前执行");

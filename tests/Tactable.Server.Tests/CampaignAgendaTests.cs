@@ -325,6 +325,68 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(1, 0)]
+    [InlineData(3, 2)]
+    public async Task MissionEndCanTurnCardMarkersIntoCampaignInfluence(int markers, int expectedInfluence)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["cards"]!.AsArray().Add(JsonNode.Parse(
+                """{"id":"field-report","name":"巡逻记录","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}""")!);
+            var effects = package["effects"]!.AsArray();
+            effects.Add(JsonNode.Parse($$"""
+                {"id":"record-patrol","schemaVersion":1,"source":{"kind":"card","ref":"field-report"},
+                 "mode":"triggered","timing":["mission.start"],"operations":[
+                   {"type":"changeMarker","card":"source.card","markerId":"report","delta":{{markers}} }
+                 ]}
+                """)!);
+            effects.Add(JsonNode.Parse("""
+                {"id":"file-report","schemaVersion":1,"source":{"kind":"card","ref":"field-report"},
+                 "mode":"triggered","timing":["mission.end"],"operations":[
+                   {"type":"readMarker","card":"source.card","markerId":"report","storeAs":"reports"},
+                   {"type":"if","condition":{"type":"compare","ref":"reports","operator":"gte","value":3},
+                    "then":[{"type":"grantCampaignResource","resource":"influence","amount":2}]},
+                   {"type":"changeMarker","card":"source.card","markerId":"report",
+                    "delta":{"ref":"reports","multiplier":-1}}
+                 ]}
+                """)!);
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记巡逻记录",
+            addCards = new[] { new { cardDefId = "field-report" } }
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        await hero.Join(room, "运输队", "p2", game.Token);
+        var before = await Influence();
+
+        var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(expectedInfluence, (preview.ResourceGrants ?? [])
+            .Where(grant => grant.Seat == "p1" && grant.Resource == "influence").Sum(grant => grant.Amount));
+        Assert.Empty(CardMarkers(ended));
+        Assert.Equal(before, await Influence());
+
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(markers, Assert.Single(CardMarkers(undone)).Count);
+        Assert.Equal(before, await Influence());
+
+        await game.Settle(officer);
+        Assert.Equal(before + expectedInfluence, await Influence());
+
+        InstanceMarkerView[] CardMarkers(TableView view) =>
+            Cards(view, "p1-play").Single(card => card.DefId == "field-report").Markers ?? [];
+
+        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+            .AsArray().Single(item => (string?)item!["resource"] == "influence")!["value"]!;
+    }
+
+    [Theory]
     [InlineData("play", 1)]
     [InlineData("@skip", 0)]
     public async Task AttackAfterReadsFlagFromTheSameRevealedAgenda(string response, int expectedDamage)
