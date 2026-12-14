@@ -297,7 +297,13 @@ internal sealed class RuleBatchContext
                     batch.Queue.RemoveAt(0);
                     // 已经开始的基础操作仍须完成，任务结局只跳过普通效果。
                     if (!hook.Continuation && Story?.AllowsHook(hook.Trigger.Timing) == false)
+                    {
+                        // 结局已确定。把此前已排队的击败记账补入任务结算。
+                        if (hook.Trigger.Timing == RuleTiming.FigureDefeated
+                            && hook.EffectId.StartsWith(EffectRuntime.IdPrefix, StringComparison.Ordinal))
+                            EffectRuntime.Run(this, hook, onlyRecordDefeat: true);
                         continue;
+                    }
 
                     // 剧本可以在队列续跑时换轮，进入新轮前先清掉旧轮修正。
                     if (hook.Trigger.Timing == RuleTiming.RoundStart)

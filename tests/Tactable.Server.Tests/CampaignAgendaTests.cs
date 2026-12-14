@@ -637,6 +637,81 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public async Task DefeatThatEndsMissionCanRecordItsCardMarkerBeforeSettlement(bool recordAtEnd, int expectedGrants)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1]]");
+            script["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"north","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"},
+                 {"ref":"south","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"}]
+                """);
+            script["results"]![0]!["when"] = JsonNode.Parse("""
+                {"type":"figure","selector":{"seat":"p1","wasDeployed":true,"match":"all"},"state":"defeated"}
+                """);
+            var effects = package["effects"]!.AsArray();
+            var record = JsonNode.Parse("""
+                {"id":"record-defeat","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
+                 "mode":"triggered","timing":["figure.defeated"],
+                 "conditions":{"type":"all","all":[
+                   {"type":"compare","ref":"defeat.lastInGroup","operator":"eq","value":true},
+                   {"type":"compare","ref":"defeat.figure.owner","operator":"eq","value":"p1"}]},
+                 "operations":[{"type":"changeMarker","card":"source.card","markerId":"report","delta":1}]}
+                """)!;
+            record["recordDefeatAtMissionEnd"] = recordAtEnd;
+            effects.Add(record);
+            effects.Add(JsonNode.Parse("""
+                {"id":"file-defeats","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
+                 "mode":"triggered","timing":["mission.end"],"operations":[
+                   {"type":"readMarker","card":"source.card","markerId":"report","storeAs":"reports"},
+                   {"type":"grantCampaignResource","resource":"influence","amount":{"ref":"reports"}},
+                   {"type":"changeMarker","card":"source.card","markerId":"report",
+                    "delta":{"ref":"reports","multiplier":-1}}]}
+                """)!);
+            effects.Add(JsonNode.Parse("""
+                {"id":"run-practice-strike","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
+                 "mode":"activated","timing":["effect.activate"],
+                 "operations":[{"type":"defeat","target":{"kind":"playerChoice","relation":"enemy"}}]}
+                """)!);
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        var joined = await hero.Join(room, "运输队", "p2", game.Token);
+        var actor = joined.Groups.Single(group => group.UnitDefId == "p2-unit-3");
+        var active = await hero.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
+        var first = await Defeat(active);
+        Assert.Null(first.Story!.Result);
+        var observed = await officer.View(view => view.Seq == first.Seq, game.Token);
+        Assert.Equal(1, Assert.Single(ReportMarkers(observed)).Count);
+
+        var ended = await Defeat(first);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(expectedGrants, (preview.ResourceGrants ?? [])
+            .Where(grant => grant.Seat == "p1" && grant.Resource == "influence").Sum(grant => grant.Amount));
+        observed = await officer.View(view => view.Seq == ended.Seq, game.Token);
+        Assert.Empty(ReportMarkers(observed));
+
+        async Task<TableView> Defeat(TableView view)
+        {
+            var effect = Assert.Single(view.Action.Available, item => item.Type == "effect.activate");
+            var next = await hero.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);
+            return next.Action.Choice is { } choice
+                ? await Pick(hero, next, choice.Options![0].Id, game.Token)
+                : next;
+        }
+
+        static InstanceMarkerView[] ReportMarkers(TableView view) =>
+            Cards(view, "p1-play").Single(card => card.DefId == "class-start").Markers ?? [];
+    }
+
+    [Theory]
     [InlineData("play", 1)]
     [InlineData("@skip", 0)]
     public async Task AttackAfterReadsFlagFromTheSameRevealedAgenda(string response, int expectedDamage)
