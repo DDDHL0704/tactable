@@ -458,7 +458,12 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
 
         IReadOnlyList<StoryLog> logs = [];
         if (settlement is not null && hooks is not null)
-            (room, logs) = CampaignSettlementRules.Run(room, campaign, hooks);
+        {
+            (room, logs, var removedRewards) = CampaignSettlementRules.Run(room, campaign, hooks);
+            // 先移除任务前已有的实例，再发本次奖励。两步与房间快照一起提交。
+            if (removedRewards is { Count: > 0 })
+                campaign = campaign with { OwnedCards = campaign.OwnedCards.Where(card => !removedRewards.Contains(card.Id)).ToArray() };
+        }
 
         if (settlement is not null && campaign.Story is { } flow
             && room.Board.Story is { Resolution: { } originalResolution } mission)

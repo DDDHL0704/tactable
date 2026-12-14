@@ -387,6 +387,63 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task ConfirmingSettlementRemovesOnlyExistingCopiesOfTheSpecifiedReward(int copies)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var cards = package["cards"]!.AsArray();
+            cards.Add(JsonNode.Parse("""{"id":"temporary-pass","name":"临时通行证","deck":"奖励","side":"p1"}"""));
+            cards.Add(JsonNode.Parse("""{"id":"permanent-pass","name":"长期通行证","deck":"奖励","side":"p1"}"""));
+            package["scenarios"]![0]!["script"]!["results"]![0]!["rewards"] = JsonNode.Parse("""
+                [{"seat":"p1","kind":"item","cardDefId":"temporary-pass","name":"新通行证","amount":1}]
+                """);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"return-temp-pass","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                 "mode":"triggered","timing":["campaign.settle"],"operations":[
+                   {"type":"removeCampaignReward","seat":"p1","cardDefId":"temporary-pass"}
+                 ]}
+                """));
+        });
+        var added = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记通行证",
+            addCards = Enumerable.Repeat(new { cardDefId = "temporary-pass" }, copies)
+                .Append(new { cardDefId = "permanent-pass" }).ToArray()
+        });
+        var oldIds = Passes(added);
+        var keep = OwnedId(added, "permanent-pass");
+        Assert.Equal(copies, oldIds.Length);
+
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        await hero.Join(room, "运输队", "p2", game.Token);
+        var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        Assert.Equal(oldIds, Passes(await game.Read(game.OfficerHttp)));
+        Assert.All(oldIds, id => Assert.Contains(ended.Zones.SelectMany(zone => zone.Cards), card => card.OwnedCardId == id));
+
+        var preview = ended.Story!.Result!.RewardPreview!;
+        var settled = await officer.Apply(new
+        {
+            type = "campaign.settle", campaignVersion = ended.CampaignVersion, sides = preview.Sides
+        }, game.Token);
+        var saved = await game.Read(game.OfficerHttp);
+        Assert.DoesNotContain(Assert.Single(Passes(saved)), oldIds);
+        Assert.Equal(keep, OwnedId(saved, "permanent-pass"));
+        Assert.DoesNotContain(settled.Zones.SelectMany(zone => zone.Cards), card =>
+            card.OwnedCardId is { } ownedId && oldIds.Contains(ownedId));
+
+        static string[] Passes(JsonObject campaign) => campaign["ownedCards"]!.AsArray()
+            .Where(card => (string?)card!["cardDefId"] == "temporary-pass")
+            .Select(card => (string)card!["id"]!).Order().ToArray();
+    }
+
+    [Theory]
     [InlineData("play", 1)]
     [InlineData("@skip", 0)]
     public async Task AttackAfterReadsFlagFromTheSameRevealedAgenda(string response, int expectedDamage)

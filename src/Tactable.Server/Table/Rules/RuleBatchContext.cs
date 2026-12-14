@@ -104,6 +104,7 @@ internal sealed class RuleBatchContext
     public string Seat { get; private set; }
     public StoryEngine? Story { get; }
     public IReadOnlyList<StoryLog> Logs => logs;
+    internal HashSet<string> SettlementRewardRemovals { get; } = new(StringComparer.Ordinal);
 
     public bool DeferStatusDeployment(StatusDeploymentOrder order)
     {
