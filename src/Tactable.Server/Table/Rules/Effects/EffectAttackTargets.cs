@@ -112,6 +112,8 @@ internal static partial class EffectRuntime
         var position = candidate.Positions.Length == 1 ? candidate.Positions[0] : null;
         var targetFigure = candidate.Target.Kind == "figure"
             ? board.Figures.Find(figure => figure.Id == candidate.Target.Id) : null;
+        var targetHasMelee = targetFigure is not null
+            && new BoardActions(room, board, attacker.Owner, default).TargetHasMelee(targetFigure);
         bool? targetCanSeeAttacker = targetFigure is null ? null : geometry.HasSight(
             MeasureTarget.ForFigure(targetFigure.Id), MeasureTarget.ForFigure(attacker.Id),
             ignoreFigures: false);
@@ -124,6 +126,7 @@ internal static partial class EffectRuntime
             ("attack.targetKind", candidate.Target.Kind), ("attack.target.owner", targetFigure?.Owner),
             ("attack.targetCell", position?.Cell), ("attack.seat", attacker.Owner),
             ("attack.targetCanSeeAttacker", targetCanSeeAttacker),
+            ("attack.targetHasMelee", targetHasMelee),
             ("attack.weaponType", weaponType), ("attack.distance", distance),
             ("attack.weapon.traits", weapon?.Profile.Traits),
             ("attack.weaponCardId", weapon?.CardId), ("attack.weaponOwnedCardId", weapon?.OwnedCardId)));

@@ -220,11 +220,12 @@ internal static partial class EffectRuntime
                                     members = members.Where(item => item.GroupId == actingGroup).Take(1);
                                 }
                                 else if (window.FigureId is { } actor && trigger.Timing != RuleTiming.GroupAttached
-                                    && source.GrantTo is null)
+                                    && (source.GrantTo is null || trigger.Timing == RuleTiming.MoveAction))
                                     members = members.Where(item => item.Id == actor);
 
                                 if (source.GrantTo is { } grantTarget)
                                 {
+                                    var recipients = new HashSet<string>(StringComparer.Ordinal);
                                     foreach (var member in members)
                                     {
                                         var holder = Entry($"{card.Id}:{member.Id}", label, seat, member.Id, card.Id,
@@ -234,8 +235,9 @@ internal static partial class EffectRuntime
                                         foreach (var recipient in board.Figures.Where(item => item.Owner == seat && InPlay(item)
                                                      && !item.IsIncapacitated
                                                      && execution.MatchesFigureScope(grantTarget, item.Id)))
-                                            yield return Entry($"{card.Id}:{recipient.Id}", label, seat, recipient.Id, card.Id,
-                                                holder.Hidden || !StoryVisibility.CanSeeGroup(board, recipient.GroupId, Opponent(seat)));
+                                            if (recipients.Add(recipient.Id))
+                                                yield return Entry($"{card.Id}:{recipient.Id}", label, seat, recipient.Id, card.Id,
+                                                    holder.Hidden || !StoryVisibility.CanSeeGroup(board, recipient.GroupId, Opponent(seat)));
                                     }
                                     continue;
                                 }
