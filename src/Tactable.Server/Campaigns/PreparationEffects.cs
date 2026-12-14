@@ -8,6 +8,10 @@ internal sealed record PreparationSelection(string Seat, string SourceId, string
 
 internal static class PreparationEffects
 {
+    public static long ExtraShopDraws(Campaign campaign) =>
+        OwnedSources(campaign).Where(item => item.Card.Seat == "p2" && item.Effect.Op == "drawExtraShopOffer")
+            .Sum(item => (long)item.Effect.Amount!.Value);
+
     public static (string[] Payments, string[] Ordering) InitialSources(Campaign campaign)
     {
         var sources = OwnedSources(campaign).ToArray();

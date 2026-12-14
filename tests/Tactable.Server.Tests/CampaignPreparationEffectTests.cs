@@ -130,6 +130,50 @@ public sealed class CampaignPreparationEffectTests
         Assert.Equal(15, Balance(hero, "p2", "credits"));
     }
 
+    [Theory]
+    [InlineData(true, 2, 1)]
+    [InlineData(false, 1, 2)]
+    public async Task ExtraShopDrawIsSharedAcrossTheRoundAndSaved(bool firstTierHasSpare, int firstCount, int secondCount)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var book = package["storybooks"]![0]!;
+            var decks = book["preparation"]!["decks"]!.AsArray();
+            book["flow"]!["steps"]![0]!["preparationAfter"]!["shopTiers"] = new JsonArray("1", "2");
+            decks[1]!["cardIds"]!.AsArray().Add("shop-training");
+            decks[1]!["startingCardIds"]!.AsArray().Add("shop-training");
+            if (firstTierHasSpare)
+                decks[2]!["cardIds"]!.AsArray().Add("shop-reserve");
+            decks.Add(JsonNode.Parse("""
+                {"id":"second-shop","kind":"shop","tier":"2","currency":"credits",
+                 "cardIds":["shop-case","shop-torch"]}
+                """));
+            AddCards(package, """
+                [{"id":"shop-training","name":"物资辨识","deck":"英雄职业","cost":0,"side":"p2",
+                  "preparation":{"effect":{"op":"drawExtraShopOffer","amount":1}}},
+                 {"id":"shop-case","name":"隔热箱","deck":"商店","cost":15,"side":"p2"},
+                 {"id":"shop-torch","name":"防水灯","deck":"商店","cost":20,"side":"p2"}]
+                """);
+        });
+        await game.JoinHero();
+        await SettleOpening(app, game, heroAlreadyJoined: true);
+        var officer = await game.Read(game.OfficerHttp);
+        var offers = officer["preparation"]!["shopOffers"]!.AsArray();
+        Assert.Equal(["1", "2"], offers.Select(offer => (string)offer!["tier"]!));
+        Assert.Equal([firstCount, secondCount], offers.Select(offer => offer!["cardDefIds"]!.AsArray().Count));
+        Assert.Equal(3, offers.SelectMany(offer => offer!["cardDefIds"]!.AsArray())
+            .Select(id => (string)id!).Distinct().Count());
+
+        await using var restarted = new TactableApp(app.DataPath);
+        using var hero = restarted.CreateClient();
+        hero.DefaultRequestHeaders.Add("X-Player-Id", game.HeroId);
+        var restored = await game.Read(hero);
+        Assert.True(JsonNode.DeepEquals(offers, restored["preparation"]!["shopOffers"]));
+        Assert.Contains(restored["ownedCards"]!.AsArray(), card => (string?)card!["cardDefId"] == "shop-training");
+    }
+
     [Fact]
     public async Task ReplacesARevealedSideMissionAndConsumesThePrivateCard()
     {
@@ -176,13 +220,16 @@ public sealed class CampaignPreparationEffectTests
         Assert.DoesNotContain("外勤改派", hero.ToJsonString());
     }
 
-    private static async Task SettleOpening(TactableApp app, PreparationGame game)
+    private static async Task SettleOpening(TactableApp app, PreparationGame game, bool heroAlreadyJoined = false)
     {
         var room = await game.Open("first");
         await using var officer = new TableSession(app, game.OfficerId);
         await using var hero = new TableSession(app, game.HeroId);
         await officer.Connect(room, "守卫", game.Token);
-        await hero.Join(room, "运输队", "p2", game.Token);
+        if (heroAlreadyJoined)
+            Assert.Equal("p2", (await hero.Connect(room, "运输队", game.Token)).You);
+        else
+            await hero.Join(room, "运输队", "p2", game.Token);
         game.Version = (await game.Settle(officer)).CampaignVersion!.Value;
     }
 

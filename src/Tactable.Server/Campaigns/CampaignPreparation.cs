@@ -260,13 +260,19 @@ internal static class PreparationRules
     {
         var prep = campaign.Preparation!;
         var config = campaign.Story!.Book.Preparation!;
-        var shop = tiers.Select(tier =>
+        var shop = new List<ShopOffer>(tiers.Length);
+        var extraDraws = tiers.Length == 0 ? 0 : PreparationEffects.ExtraShopDraws(campaign);
+        foreach (var tier in tiers)
         {
             var deck = config.Decks.Single(deck => deck.Kind == "shop" && deck.Tier == tier);
             var available = deck.CardIds.Where(id => !UnavailableInShop(campaign, id)).ToArray();
-        ReplayRandom.Shuffle(available);
-            return new ShopOffer(tier, available.Take(config.Shop!.DrawPerTier).ToArray());
-        }).ToArray();
+            ReplayRandom.Shuffle(available);
+            var normalDraw = Math.Min(config.Shop!.DrawPerTier, available.Length);
+            // 额外张数是本轮总量。前一个档位的余牌用完后再从下一个档位抽。
+            var extraDraw = (int)Math.Min(extraDraws, available.Length - normalDraw);
+            shop.Add(new(tier, available[..(normalDraw + extraDraw)]));
+            extraDraws -= extraDraw;
+        }
         prep.AgendaPool.RemoveAll(id => campaign.OwnedCards.Any(card => card.CardDefId == id));
         // 有抽牌前效果时先处理选择，再发议程候选。普通整备仍在结算时发牌。
         var agenda = Array.Empty<string>();
@@ -276,7 +282,7 @@ internal static class PreparationRules
         {
             Preparation = prep with
             {
-                Round = new(shop, agenda)
+                Round = new(shop.ToArray(), agenda)
                 {
                     Start = start.Payments.Length > 0 ? new PreparationStart("p2", start.Payments) : null,
                     CommanderSources = start.Ordering,
