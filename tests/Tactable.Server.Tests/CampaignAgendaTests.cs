@@ -652,9 +652,9 @@ public sealed class CampaignAgendaTests
                  {"ref":"south","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"}]
                 """);
             script["events"] = JsonNode.Parse("""
-                [{"id":"hit-north","name":"击中北侧守卫","mode":"manual","when":{"type":"manual"},
+                [{"id":"hit-north","name":"击中北侧守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"结算北侧落石"},
                   "actions":[{"type":"figure.adjust","groupRef":"north","damage":20}]},
-                 {"id":"hit-south","name":"击中南侧守卫","mode":"manual","when":{"type":"manual"},
+                 {"id":"hit-south","name":"击中南侧守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"结算南侧落石"},
                   "actions":[{"type":"figure.adjust","groupRef":"south","damage":20}]}]
                 """);
             script["results"]![0]!.AsObject().Remove("mode");
