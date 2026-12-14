@@ -1562,13 +1562,17 @@ public sealed class CampaignAgendaTests
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
-        await game.Setup(configure: package => package["effects"]!.AsArray().Add(JsonNode.Parse("""
-            {"id":"field-drill","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
-             "mode":"triggered","timing":["round.end"],"conditions":{"type":"round","round":1},
-             "operations":[{"type":"forEachTarget","target":{"kind":"enemy","objectKind":"hero"},"limit":8,
-                             "operations":[{"type":"insertAction","actionKind":"move","points":1}]},
-                           {"type":"waitForInsertedActions"},{"type":"finishAgenda","action":"choose"}]}
-            """)));
+        await game.Setup(configure: package =>
+        {
+            package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-1")!["figures"] = 1;
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"field-drill","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                 "mode":"triggered","timing":["round.end"],"conditions":{"type":"round","round":1},
+                 "operations":[{"type":"forEachTarget","target":{"kind":"enemy","objectKind":"hero"},"limit":8,
+                                 "operations":[{"type":"insertAction","actionKind":"move","points":1}]},
+                               {"type":"waitForInsertedActions"},{"type":"finishAgenda","action":"choose"}]}
+                """));
+        });
         var adjusted = await game.Change(game.OfficerHttp, "adjust", new
         {
             reason = "补记已购议程",
@@ -1599,10 +1603,18 @@ public sealed class CampaignAgendaTests
         Assert.Equal(secondMove.Action.Choice.Id, restored.Action.Choice!.Id);
         await rejoinedOfficer.Connect(room, "守卫", game.Token);
 
-        var passed = await Pick(rejoinedHero, restored, "pass", game.Token);
-        var finish = await rejoinedOfficer.View(view => view.Seq == passed.Seq
-            && view.Action.Choice?.Options?.Any(option => option.Id == "discard") == true, game.Token);
+        var passed = await rejoinedHero.Do(new
+        {
+            type = "choice.resolve", choiceId = restored.Action.Choice.Id, optionId = "pass",
+            restored.Seq, requestId = Guid.NewGuid()
+        }, game.Token);
+        Assert.True(passed.Ok, passed.Error);
+        Assert.Equal(restored.Seq, passed.Seq);
+        var finish = await rejoinedOfficer.View(view => view.Seq == passed.Seq, game.Token);
         Assert.Equal(1, finish.Round);
+        Assert.Equal("p1", finish.Action.ActiveSeat);
+        Assert.NotNull(finish.Action.Choice?.Options);
+        Assert.Contains(finish.Action.Choice.Options, option => option.Id == "discard");
         Assert.Contains(Cards(finish, "p1-play"), card => card.OwnedCardId == cardId);
         var done = await Pick(rejoinedOfficer, finish, "discard", game.Token);
         Assert.Null(done.Action.Choice);
