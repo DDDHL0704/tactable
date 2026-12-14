@@ -175,6 +175,9 @@ internal static class StoryValidation
                     $"场景 {scenario.Id} 的开局设置或部署组无效");
                 Require(setup.RoundCardCount is not { } roundCards || ValidCardCount(roundCards),
                     $"场景 {scenario.Id} 的开局轮次牌数无效");
+                Require(setup.RoundByHeroCount is not { } rounds || rounds.All(entry =>
+                    entry.Key is >= 2 and <= 4 && entry.Value is > 0 and < int.MaxValue),
+                    $"场景 {scenario.Id} 的按英雄人数设置开局轮次无效");
                 groups = setup.Groups.ToDictionary(group => group.Ref);
                 trackers.UnionWith(Ids(setup.Trackers ?? [], tracker => tracker.Id));
                 Require(setup.Groups.All(group => group.Stats is not { } stats ||
