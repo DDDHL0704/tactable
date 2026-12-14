@@ -145,6 +145,11 @@ export type PreparationState = {
   sideDeck?: SideDeckState | null;
   /** 关前整理物品（#245）：整备完、有任务可开、没有进行中的房间时才给英雄方。 */
   loadout?: MissionLoadoutView | null;
+  /**
+   * 本席现在能不能撤销上一笔买卖（#670），服务器按交易、待选、强制任务和余额判定。
+   * 买卖、撤销、换手后用接口返回的存档，重进页面用读到的存档；旧服务器不给时按能撤处理，被拒照常显示原话。
+   */
+  canUndo?: boolean;
 };
 
 /** 目标：属于哪一方，audience 缺省时只给所属一方看（后端已按座位过滤）。 */

@@ -4,6 +4,7 @@ import { MAX_ZIP, peekPackage } from "../api/zip";
 import type { CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef, Seat } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { BookPicker, BookSetup } from "../campaign/StoryCampaign";
+import { choosingIn, useActiveChoices } from "../campaign/activeChoices";
 import { toBody, useEsc } from "../campaign/StoryParts";
 import type { CampaignHero, Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
@@ -40,6 +41,9 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
   const { items: rooms, error: roomError } = useLobbyList(api.rooms);
   const packageList = useLobbyList(api.packages);
   const campaignList = useLobbyList(api.campaigns);
+  // 房外待选（#672）：进入、切回、停留时读，顶部那场和下面各行都用这一份。
+  const choices = useActiveChoices();
+  const choosing = (c: CampaignSummary) => choosingIn(choices, c.id, c.activeRoomId);
   const packages = packageList.items ?? [];
   const packageName = (id: string) => {
     const p = packages.find((x) => x.id === id);
@@ -89,7 +93,7 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
           读不到战役列表：{campaignList.error} <button className="ghost" onClick={campaignList.retry}>重试</button>
         </p>
       )}
-      {hero && <Continue campaign={hero} packageName={packageName(hero.packageId)} />}
+      {hero && <Continue campaign={hero} packageName={packageName(hero.packageId)} choosing={choosing(hero)} />}
       {others.length > 0 && (
         <ul className="lobby-campaigns">
           {others.map((c) => (
@@ -97,7 +101,7 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
               <a href={`#/campaign/${encodeURIComponent(c.id)}`}>
                 <strong>{c.name}</strong>
                 <span className="muted">{packageName(c.packageId)}</span>
-                <CampaignState campaign={c} />
+                <CampaignState campaign={c} choosing={choosing(c)} />
               </a>
             </li>
           ))}
@@ -226,18 +230,21 @@ function PackageImport({ packages, onDone, children }: { packages: PackageSummar
 }
 
 /**
- * 存档行的状态：任务进行中；整备中轮到本人写“去整备”、轮到对方写“等对方整备”（#665）；其余写上次时间。
- * 只换这一处文字，入口还是整行链接。
+ * 存档行的状态：任务进行中（房间在等本人选择时写“回房选择”，#672）；整备中轮到本人写“去整备”、轮到对方写“等对方整备”（#665）；
+ * 其余写上次时间。只换这一处文字，入口还是整行链接。
  */
-function CampaignState({ campaign: c }: { campaign: CampaignSummary }) {
-  if (c.activeRoomId) return <span className="lc-live">任务进行中</span>;
+function CampaignState({ campaign: c, choosing }: { campaign: CampaignSummary; choosing: boolean }) {
+  if (c.activeRoomId) return <span className="lc-live">{choosing ? "回房选择" : "任务进行中"}</span>;
   if (c.preparationTurn === "you") return <span className="lc-live">去整备</span>;
   if (c.preparationTurn === "opponent") return <span className="muted">等对方整备</span>;
   return <span className="muted">{when(c.updatedAt)}</span>;
 }
 
-/** 顶部这场不在下面的列表里，点战役名总能回存档。“继续”在任务进行中仍直接进房间；轮到本人整备时按钮写“去整备”，还是进存档页。 */
-function Continue({ campaign: c, packageName }: { campaign: CampaignSummary; packageName: string }) {
+/**
+ * 顶部这场不在下面的列表里，点战役名总能回存档。“继续”在任务进行中仍直接进房间，房间在等本人选择时写“回房选择”（#672）；
+ * 轮到本人整备时按钮写“去整备”，还是进存档页。
+ */
+function Continue({ campaign: c, packageName, choosing }: { campaign: CampaignSummary; packageName: string; choosing: boolean }) {
   const campaignHref = `#/campaign/${encodeURIComponent(c.id)}`;
   const href = c.activeRoomId ? `#/room/${encodeURIComponent(c.activeRoomId)}` : campaignHref;
   const preparing = !c.activeRoomId && c.preparationTurn === "you";
@@ -259,7 +266,7 @@ function Continue({ campaign: c, packageName }: { campaign: CampaignSummary; pac
         </p>
       </div>
       <a className="button primary lc-go" href={href}>
-        {preparing ? "去整备" : "继续"}
+        {choosing ? "回房选择" : preparing ? "去整备" : "继续"}
       </a>
     </section>
   );

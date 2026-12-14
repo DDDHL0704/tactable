@@ -1,6 +1,7 @@
 import { getIdentity } from "../identity";
 import type { Campaign, CampaignSides, CampaignSummary, ContentPackage, Mode, NewCampaign, PackageSummary, Plan, RoomSummary } from "./types";
 import type { MissionLoadout } from "../campaign/story";
+import type { ActiveChoice } from "../campaign/activeChoices";
 
 /** 后端的错误：message 是给人看的那句话，另外留着状态码和响应体（存档版本冲突时里面带最新存档）。 */
 export class ApiError extends Error {
@@ -17,7 +18,8 @@ export class ApiError extends Error {
 export const conflictCampaign = (e: unknown): Campaign | null =>
   e instanceof ApiError && e.status === 409 && e.body?.code === "campaign_version_conflict" ? (e.body.campaign ?? null) : null;
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** 发请求，出错时抛 ApiError；成功返回原始响应，要读响应头的接口自己取。 */
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(path, init);
   if (!res.ok) {
     // 后端的业务错误是 {error: "中文短句"}，取出来直接给人看。
@@ -30,8 +32,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(body?.error ?? (text || `${res.status} ${res.statusText}`), res.status, body);
   }
+  return res;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
+
+/** 内容包的修订号（#662）：读包和保存成功时后端在这个响应头里给，编辑器存盘时原样带回去当基线。 */
+const REVISION = "X-Package-Revision";
 
 const json = (body: unknown, method = "POST"): RequestInit => ({
   method,
@@ -44,13 +54,23 @@ const player = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { .
 export const api = {
   packages: () => request<PackageSummary[]>("/api/packages"),
   package: (id: string) => request<ContentPackage>(`/api/packages/${encodeURIComponent(id)}`),
-  /** 整包写入，同 id 的内容包会被整体替换。 */
-  savePackage: (pkg: ContentPackage) =>
-    request<{ id: string }>(`/api/packages/${encodeURIComponent(pkg.id)}`, {
+  /** 编辑器读包：连同修订号一起拿（#662），旧服务器没有这个头时 revision 为 null。 */
+  packageForEdit: async (id: string) => {
+    const res = await send(`/api/packages/${encodeURIComponent(id)}`);
+    return { pkg: (await res.json()) as ContentPackage, revision: res.headers.get(REVISION) };
+  },
+  /**
+   * 整包写入，同 id 的内容包会被整体替换。带上读包时的 revision，包在别处被改过就 409 不写（#662）；
+   * 不带就直接替换（大厅新建、导入用）。成功时返回新的修订号。
+   */
+  savePackage: async (pkg: ContentPackage, revision?: string | null) => {
+    const res = await send(`/api/packages/${encodeURIComponent(pkg.id)}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(revision ? { [REVISION]: revision } : {}) },
       body: JSON.stringify(pkg),
-    }),
+    });
+    return { revision: res.headers.get(REVISION) };
+  },
   /** 上传一张图片到内容包，返回资源编号。后端每次只收一个文件。 */
   uploadAsset: (packageId: string, file: File) => {
     const form = new FormData();
@@ -78,6 +98,8 @@ export const api = {
   // 写存档的接口带上读到的 version（后端还没有版本时是 undefined，JSON 里就不出现）；被别人先改了返回 409。
   campaigns: () => request<CampaignSummary[]>("/api/campaigns", player()),
   campaign: (id: string) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, player()),
+  /** 故事书任务里正在等本人选择的存档和房间（#672），见 campaign/activeChoices.ts。 */
+  activeChoices: () => request<ActiveChoice[]>("/api/campaigns/active-choices", player()),
   createCampaign: (body: NewCampaign) => request<Campaign>("/api/campaigns", player(json(body))),
   saveCampaign: (id: string, body: { name: string; sides: CampaignSides; version?: number }) => request<Campaign>(`/api/campaigns/${encodeURIComponent(id)}`, player(json(body, "PUT"))),
   deleteCampaign: (id: string, version?: number) =>

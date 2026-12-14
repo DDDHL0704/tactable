@@ -361,7 +361,7 @@ export function PrepRound(props: {
       {mine !== "finished" && rows.map(row)}
       {acting && (
         <footer>
-          <button className="ghost" disabled={busy} title="退回本方最近一笔买卖" onClick={onUndo}>
+          <button className="ghost" disabled={busy || prep.canUndo === false} title={prep.canUndo === false ? "现在没有能撤销的买卖" : "退回本方最近一笔买卖"} onClick={onUndo}>
             撤销上一笔
           </button>
           <button className="primary" disabled={busy} onClick={() => press("finish", onFinish)}>
