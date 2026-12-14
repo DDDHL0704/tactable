@@ -1114,7 +1114,7 @@ internal sealed partial class BoardActions
         var state = trigger.Data?.Deserialize<InteractionTestTrigger>(Database.Json)
             ?? throw new OperationError("检定窗口数据无效");
         var actions = new BoardActions(context.Room, context.Board, context.Seat, default, context);
-        actions.ApplyTestRerolls(context, state.AttackId, state.Seed, trigger.Key);
+        actions.ApplyWindowRerolls(context, state.AttackId, state.Seed, trigger.Key, "test");
         if (state.RerollCost > 0 && state.Seed is not null && context.Board.Rolls.Find(item => item.Id == state.AttackId) is { Dice.Length: > 0 } roll
             && FigureDamage.Endurance(context.Room, context.Board, FigureDamage.RequireFigure(context.Board, state.FigureId)) is { } endurance
             && state.RerollCost <= endurance - FigureDamage.RequireFigure(context.Board, state.FigureId).Strain)
@@ -1152,7 +1152,8 @@ internal sealed partial class BoardActions
         actions.ApplyInteractionTestResult(context, state, trigger.Key);
     }
 
-    internal void ApplyTestRerolls(RuleBatchContext context, string rollId, string? seedText, string triggerKey)
+    internal void ApplyWindowRerolls(RuleBatchContext context, string rollId, string? seedText, string triggerKey,
+        string pool)
     {
         var outputs = context.EffectOutputs.Where(output => output.TriggerKey == triggerKey && output.Type == "rerollDie").ToArray();
         context.EffectOutputs.RemoveAll(outputs.Contains);
@@ -1168,17 +1169,17 @@ internal sealed partial class BoardActions
         foreach (var output in outputs)
         {
             var args = output.Arguments;
-            if (args["pool"].GetString() != "test")
+            if (args["pool"].GetString() != pool)
                 continue;
             var count = args.GetValueOrDefault("count").TryGetInt32(out var value) ? value : 1;
             var selector = args.GetValueOrDefault("selector");
             var wanted = selector.ValueKind == JsonValueKind.String ? selector.GetString() : null;
-            var candidates = RerollCandidates(roll with { Dice = dice }, "test", wanted);
+            var candidates = RerollCandidates(roll with { Dice = dice }, pool, wanted);
             if (args.TryGetValue("index", out var choice))
                 candidates = candidates.Where(candidate => candidate.Index == choice.GetInt32()).ToArray();
             foreach (var (die, dieIndex) in candidates.Take(count))
             {
-                dice[dieIndex] = CastAttackDie(die.DieId, "test", seed, draw++) with { Rerolled = true };
+                dice[dieIndex] = CastAttackDie(die.DieId, pool, seed, draw++) with { Rerolled = true };
             }
         }
         board.Rolls[index] = roll with { Dice = dice };
@@ -1253,10 +1254,10 @@ internal sealed partial class BoardActions
         return seedText;
     }
 
-    internal ChoiceOptionView[] TestRerollOptions(string rollId, string? selector)
+    internal ChoiceOptionView[] WindowRerollOptions(string rollId, string pool, string? selector)
     {
         var roll = board.Rolls.Single(item => item.Id == rollId);
-        return RerollCandidates(roll, "test", selector)
+        return RerollCandidates(roll, pool, selector)
             .Select(item => Option(item.Index, $"第 {item.Index + 1} 颗，{DiceText([item.Die], showResult: true)}")).ToArray();
     }
 

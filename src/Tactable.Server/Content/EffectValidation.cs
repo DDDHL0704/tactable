@@ -131,6 +131,14 @@ internal sealed partial class EffectValidation
                 $"{label}的 source.testScope 只用于检定时点");
             ValidateTarget(testScope, $"{label}的 source.testScope");
         }
+        if (effect.Source.RollScope is { } rollScope)
+        {
+            Require(effect.Source.Kind is "unit" or "condition" or "card",
+                $"{label}的 source.rollScope 只用于单位、状态或卡牌来源");
+            Require((effect.Timing ?? []).Contains(RuleTiming.DiceRoll),
+                $"{label}的 source.rollScope 需要 dice.roll 时点");
+            ValidateTarget(rollScope, $"{label}的 source.rollScope");
+        }
         if (effect.Source.GrantTo is { } grant)
         {
             Require(effect.Source is { Kind: "card", SecretAgenda: false }

@@ -198,7 +198,7 @@
 type EffectDef = {
   id: string; schemaVersion: 1;
   source: { kind: "unit" | "card" | "condition" | "scenario" | "storybook" | "mission"; ref: string;
-    face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; groupAttachment?: "available" | "attached";
+    face?: "healthy" | "wounded"; attackScope?: TargetSpec; testScope?: TargetSpec; rollScope?: TargetSpec; weaponScope?: "holderAttack" | "holderDefense"; grantTo?: TargetSpec; grantToAnySeat?: true; groupAttachment?: "available" | "attached";
     groupAttachmentSeat?: "source";
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
@@ -208,7 +208,7 @@ type EffectDef = {
     "resource.beforeIncrease" |
     "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.check" | "interact.before" | "interact.after" |
-    "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
+    "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" | "dice.roll" |
     "move.action" | "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
     "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
     "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.markerDiscarded")[];
@@ -285,6 +285,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `interact.before` 在激活棋子选定需要花一个行动的互动后触发。可读 `interact.figure`、`interact.target`、`interact.targetKind` 和标记物的 `interact.targetRef`。绑定棋子的效果匹配实际发起者，未绑定棋子的卡牌按发起方匹配。`activated` 卡牌响应需要正面、未横置的在场牌。
 - `waiveInteractionAction` 免除当前互动的行动费用。可放在 `interact.before` 的 `test.onSuccess`。响应结束后重新检查同一个互动目标和规则。跳过响应或检定失败时，有可支付的行动就照常互动，否则结束本次操作。移动点费用和本来免费的互动沿用原流程。
 - 互动属性检定和效果操作 `test` 都提供 `test.beforeRoll`、`test.roll`、`test.resolve`。`test.beforeRoll` 在检定骰池掷出前触发，可用 `addDie` 增加检定骰。随后 `test.roll` 可用 `rerollDie` 重掷 `test` 骰池。指定 `choose` 时可逐颗选择。`test.rerollable` 为仍可重掷的骰数。结算前的 `test.resolve` 可用 `modifyRoll` 修正成功数。三个时点都提供 `test.attribute`（主要检定属性）、`test.figure`、`test.kind` 和 `test.source`。`test.kind` 区分互动检定与效果检定，`test.source` 分别是互动规则 ID 和发起效果检定的效果 ID，可用于筛选具体来源。单位、状态和绑定棋子的卡牌缺省只为实际检定棋子响应。它们可用 `source.testScope` 按目标筛选规则响应其他检定者，例如相邻友军或敌方棋子的检定。未绑定棋子的卡牌按检定方匹配。响应效果需要能看到本次检定。
+- 效果操作 `roll` 可用 `roller` 引用实际掷骰棋子，如 `source.figure` 或 `iteration.target`。提供棋子时，结果生成后先走 `dice.roll` 响应，然后把最终的图标合计写入 `storeAs` 和它的子字段，再继续原效果。响应可读取 `roll.figure`、`roll.rerollable`，可用 `source.rollScope` 按阵营和距离等筛选掷骰棋子。单位、状态和绑定棋子的卡牌缺省只响应自己的掷骰，未绑定棋子的卡牌缺省按掷骰方匹配。响应方须能看到掷骰。此窗口用 `rerollDie` 重掷 `free` 骰池。`choose` 由能看到骰面的掷骰方逐颗选择，每颗骰最多重掷一次。省略 `roller` 和玩家发起自由掷骰时沿用原流程。
 - `skirmish.setupComplete` 在遭遇战首轮开场布置结束、首次激活前触发一次。先手方可在双方完成布置后确认。旧客户端直接开始首次激活时，服务器也会关闭布置并结算该时点。有开场效果入队时，结算完再提交激活。开场效果和布置确认一起保存及撤销。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - `figure.markerDiscarded` 在棋子实际花费标记或被效果移除标记后触发。窗口提供 `marker.figure`、`marker.id` 和实扣的 `marker.amount`。一次扣多枚只触发一次。同一批里的多次扣款各自触发。转交标记仍留在桌面上，归为转交。
@@ -388,7 +389,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `attackTargetAdjacentToVisibleSpace` | 无参数。`attack.targetCheck` 被动规则，使远程攻击可指定与攻击者视线内空格相邻的敌方棋子 |
 | `modifyAttackSight` | `ignoreFigures?`（只能填 `true`）、`originRange?`（正整数）、`ignoreSourceFigure?`（只能填 `true`）、`forActivation?`（只能填 `true`）。`ignoreSourceFigure` 仅用于 `attack.targetCheck`。在 `attack.targetCheck` 也可仅填 `ignoreFigures`，来源棋子的攻击视线会忽略所有棋子。其余字段用于 `attack.targeting`。`forActivation` 须同时填 `ignoreFigures: true` |
 | `modifyAttack` | `options`（1–32 个选项；每项须有唯一 `id`、`label`，并至少填 `reach`、`damage`、`recoverStrain`、`cleave`、`pierce` 之一）。仅用于 `attack.targeting`。每个选项分别提供射程、伤害、恢复疲劳、顺劈或穿透修正 |
-| `rerollDie` | `pool`（`attack`、`defense`、`test`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
+| `rerollDie` | `pool`（`attack`、`defense`、`test`、`dice.roll` 的 `free`，或攻击时的 `attackOrDefense`）、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`）、`chooseSeat?`（攻击掷骰窗口）、`attackIcons?`（攻击掷骰窗口的攻击骰面图标总数）、`recordFlag?`（攻击掷骰窗口的重掷标记） |
 | `chooseDieFace` | `pool: "attack"`、`attackIcons?`、`choose?`（`optional` 或 `required`）。在 `attack.roll` 选一颗攻击骰并指定骰面，视为该骰已重掷。在 `attack.beforeSurges` 选一颗攻击骰和它的另一面。 |
 | `replaceDie` | `pool`、`from?`（骰子选择器）、`to?`（骰子编号或非空编号数组）、`chooseFrom?`（`optional` 或 `required`）、`chooseTo?`（布尔值） |
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。能力可在同一次购买中组合伤害、精度、穿透、恢复、爆炸、顺劈和状态等字段。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
@@ -446,7 +447,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `reveal` | `object`（牌、标记物或牌堆引用）、`visibility` |
 | `resource` | `resourceId`、`delta`、`target`（也可填 `p1`、`p2` 或 `owner`） |
 | `reduceResourceIncrease` | `amount`（正整数或数值引用）。仅用于 `resource.beforeIncrease`，从本次待入账的增量中扣减，最低减到零。 |
-| `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?` |
+| `roll` | `dice`（非空骰子编号数组）、`storeAs`、`visibility?`、`roller?`（棋子引用） |
 | `test` | `attribute` 或 `attributes`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。`attributes` 是不重复的属性编号数组，由实际检定棋子的控制方选一项。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。 |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正） |
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子或部署组 `target`，或牌实例引用 `card` |

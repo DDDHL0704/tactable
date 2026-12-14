@@ -53,6 +53,8 @@ internal static partial class EffectRuntime
         var checkingTarget = trigger.Timing == RuleTiming.AttackTargetCheck;
         var attackWindow = RuleTiming.IsAttackWindow(trigger.Timing);
         var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
+        var diceWindow = trigger.Timing == RuleTiming.DiceRoll;
+        var diceRoll = diceWindow ? board.Rolls.Find(item => item.Id == window.AttackId) : null;
         var interactionBefore = trigger.Timing == RuleTiming.InteractBefore;
         if (attackWindow && board.Attack?.SuppressAbilities == true)
             yield break;
@@ -104,17 +106,20 @@ internal static partial class EffectRuntime
                     && (source.Seat != window.Seat
                         || source.FigureId is { } interactingHolder && interactingHolder != window.FigureId))
                     continue;
-                // 默认只有检定棋子及其持牌方响应。显式范围供相邻友军或敌方来源检定使用。
-                if (testWindow && source.Scope != RuleHookScope.Mission)
+                if (diceWindow && (diceRoll is null || !StoryVisibility.CanSeeRoll(board, diceRoll, source.Seat)))
+                    continue;
+                // 默认只有掷骰棋子及其持牌方响应。显式范围可匹配其他掷骰棋子。
+                if ((testWindow || diceWindow) && source.Scope != RuleHookScope.Mission)
                 {
-                    if (effect.Source.TestScope is { } testScope)
+                    var scope = diceWindow ? effect.Source.RollScope : effect.Source.TestScope;
+                    if (scope is not null)
                     {
-                        if (window.FigureId is not { } tester
-                            || !new EffectExecution(rules, new(source, trigger, window)).MatchesFigureScope(testScope, tester))
+                        if (window.FigureId is not { } roller
+                            || !new EffectExecution(rules, new(source, trigger, window)).MatchesFigureScope(scope, roller))
                             continue;
                     }
-                    else if (!(source.FigureId is { } tester
-                        ? tester == window.FigureId : source.Seat == window.Seat))
+                    else if (!(source.FigureId is { } roller
+                        ? roller == window.FigureId : source.Seat == window.Seat))
                         continue;
                 }
                 if (attackWindow && effect.Source.AttackScope is { } attackScope)
@@ -129,7 +134,7 @@ internal static partial class EffectRuntime
                         continue;
                 }
                 else if (effect.Mode == "activated" && !onDeclaration
-                    && !(attackWindow || testWindow) && !offerActivated && !activationChoice)
+                    && !(attackWindow || testWindow || diceWindow) && !offerActivated && !activationChoice)
                 {
                     if (window.EffectId is null && !offerActivated && window.PurchasedEffectId != source.Id
                         || source.Seat != window.Seat
@@ -273,7 +278,7 @@ internal static partial class EffectRuntime
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
-                            if ((testWindow || interactionBefore || checkCard || source.GrantTo is not null)
+                            if ((testWindow || diceWindow || interactionBefore || checkCard || source.GrantTo is not null)
                                 && zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
                                 heroId ??= zone.Id[heroZonePrefix.Length..];
                             if (checkCard)
@@ -310,7 +315,7 @@ internal static partial class EffectRuntime
                                 continue;
                             }
                             if (figure is null && (hero is not null
-                                || (testWindow || interactionBefore || manual || selectingSight || checkingTarget || onDeclaration)
+                                || (testWindow || diceWindow || interactionBefore || manual || selectingSight || checkingTarget || onDeclaration)
                                     && heroId is not null))
                                 continue;
                             if (holderWeapon && (!attackWindow || figure is null || !MatchesHolderRole(figure))

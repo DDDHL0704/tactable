@@ -9,7 +9,7 @@ internal sealed record EffectWindow(
     string? Seat = null, string? FigureId = null, string? CardId = null,
     string? AttackId = null, string? EffectId = null,
     Dictionary<string, JsonElement>? Values = null, string? DrawEvent = null, string? PurchasedEffectId = null,
-    string? TestSeed = null, AttackFlag[]? AttackFlags = null);
+    string? TestSeed = null, AttackFlag[]? AttackFlags = null, string? RollSeed = null);
 
 internal sealed record AttackFlag(string SourceKind, string SourceRef, string? CardId, string? FigureId, string Key);
 

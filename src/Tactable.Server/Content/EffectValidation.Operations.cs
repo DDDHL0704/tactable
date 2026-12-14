@@ -167,8 +167,11 @@ internal sealed partial class EffectValidation
                 case "rerollDie":
                 case "replaceDie":
                     args.Check("pool", value => operation.Type == "rerollDie"
-                            ? String(value) is "attack" or "defense" or "test" or "attackOrDefense"
+                            ? String(value) is "attack" or "defense" or "test" or "free" or "attackOrDefense"
                         : String(value) is "attack" or "defense" or "test");
+                    if (String(args["pool"]) == "free")
+                        Require(OnlyAt(scope.Timing, RuleTiming.DiceRoll),
+                            $"{args.Label}的 free 骰池重掷需要 dice.roll 时点");
                     if (operation.Type != "replaceDie")
                         args.Value("count", 1);
                     if (operation.Type == "addDie")
@@ -199,14 +202,14 @@ internal sealed partial class EffectValidation
                     if (operation.Type is "rerollDie" or "removeDie" && args.Has("choose"))
                     {
                         args.Check("choose", value => String(value) is "optional" or "required");
-                        args.Check("pool", value => operation.Type == "rerollDie"
-                            ? String(value) is "attack" or "defense" or "test" or "attackOrDefense"
-                            : String(value) is "attack" or "defense");
                         if (operation.Type == "removeDie")
+                        {
+                            args.Check("pool", value => String(value) is "attack" or "defense");
                             Require(OnlyAt(scope.Timing, RuleTiming.AttackDicePool)
                                 || String(args["pool"]) == "defense" && OnlyAt(scope.Timing,
                                     RuleTiming.AttackDeclare, RuleTiming.AttackPowerMarker, RuleTiming.AttackDicePool),
                                 $"{position}的选择移骰需要 attack.dicePool 时点，防御骰也可在 attack.declare 或 attack.powerMarker 时选择");
+                        }
                     }
                     if (operation.Type == "rerollDie" && args.Has("attackIcons"))
                     {
@@ -783,6 +786,7 @@ internal sealed partial class EffectValidation
                 case "roll":
                     args.Check("dice", value => ArrayOf(value, Die));
                     args.String("storeAs");
+                    args.String("roller", optional: true);
                     args.Check("visibility", value => Visibility(String(value)), optional: true);
                     break;
                 case "test":
