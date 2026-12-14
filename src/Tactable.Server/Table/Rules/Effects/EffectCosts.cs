@@ -28,13 +28,7 @@ internal sealed partial class EffectExecution
         if (cost.Marker is { } markerCost && (markerHolder is null ||
             InstanceMarkers.Count(markerHolder.Markers, markerCost.Id) < cost.Amount))
             return false;
-        if (!CanPayResourceCost(cost, out var resource))
-            return false;
-        if (!CanPayAdditionalResourceCost(cost, out var additionalResource))
-            return false;
-        if (resource is not null && additionalResource is not null
-            && resource.Id == additionalResource.Id && resource.Owner == additionalResource.Owner
-            && (long)resource.Value < cost.Amount + cost.Resource!.Amount)
+        if (!TryGetResourcePayments(cost, out var resourcePayments))
             return false;
         var payer = FigurePayer(cost);
         if ((cost.Strain is not null || cost.Damage is not null) && payer is null)
@@ -42,10 +36,6 @@ internal sealed partial class EffectExecution
         var strainAsDamage = payer is not null && cost.Strain is not null
             && FigureDamage.Endurance(rules.Room, Board, payer) is null;
         var damage = cost.Damage ?? (strainAsDamage ? cost.Strain : null);
-        var resourceIndex = resource is null ? -1 : Board.Trackers.IndexOf(resource);
-        var additionalResourceIndex = additionalResource is null ? -1
-            : Board.Trackers.FindIndex(item => item.Id == additionalResource.Id && item.Owner == additionalResource.Owner);
-
         if (cost.Optional == true || onDeclaration)
         {
             var label = damage is { } damageAmount ? $"承受 {damageAmount} 点伤害并使用"
@@ -67,18 +57,12 @@ internal sealed partial class EffectExecution
             var label = InstanceMarkers.Label(markerHolder.Markers, paidMarker.Id);
             SpendMarkers(markerHolder, paidMarker.Id, label, cost.Amount);
         }
-        if (resource is not null)
+        foreach (var (index, amount) in resourcePayments)
         {
-            var updated = ModePreset.SetTracker(rules.Room, Board, resourceIndex, resource.Value - cost.Amount);
-            rules.Log("effect.cost", $"使用{EffectLabel}，支付 {cost.Amount} 点{resource.Name}，{resource.Value} → {updated.Value}。",
-                Stories.StoryVisibility.Intersect(Audience, resource.Owner));
-        }
-        if (additionalResource is not null && cost.Resource is { } additionalCost)
-        {
-            var updated = ModePreset.SetTracker(rules.Room, Board, additionalResourceIndex,
-                (long)additionalResource.Value - additionalCost.Amount);
-            rules.Log("effect.cost", $"使用{EffectLabel}，支付 {additionalCost.Amount} 点{additionalResource.Name}，{additionalResource.Value} → {updated.Value}。",
-                Stories.StoryVisibility.Intersect(Audience, additionalResource.Owner));
+            var tracker = Board.Trackers[index];
+            var updated = ModePreset.SetTracker(rules.Room, Board, index, tracker.Value - amount);
+            rules.Log("effect.cost", $"使用{EffectLabel}，支付 {amount} 点{tracker.Name}，{tracker.Value} → {updated.Value}。",
+                Stories.StoryVisibility.Intersect(Audience, tracker.Owner));
         }
         if (actions > 0)
         {
@@ -110,36 +94,38 @@ internal sealed partial class EffectExecution
 
     internal bool CanPayPreviewCosts() =>
         CanPayActionCost(ActionCost(Definition.Cost))
-        && CanPayResourceCost(Definition.Cost, out _)
-        && CanPayAdditionalResourceCost(Definition.Cost, out _)
+        && TryGetResourcePayments(Definition.Cost, out _)
         && (Definition.Cost is not { Strain: not null } and not { Damage: not null } || FigurePayer(Definition.Cost) is not null)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
 
-    private bool CanPayResourceCost(CostSpec? cost, out TrackerView? tracker)
+    private bool TryGetResourcePayments(CostSpec? cost, out Dictionary<int, long> payments)
     {
+        payments = [];
         // 旧内容可以把 marker 当作普通计数器编号。
-        tracker = null;
-        if (cost is not { Marker: null, Type: not (null or "action" or "surge") })
-            return true;
-        tracker = Board.Trackers.Find(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat));
-        return cost.Amount <= 0 || tracker is not null && tracker.Value >= cost.Amount;
-    }
-
-    private bool CanPayAdditionalResourceCost(CostSpec? cost, out TrackerView? tracker)
-    {
-        tracker = null;
-        if (cost?.Resource is not { } additional)
-            return true;
-        var owner = additional.Target switch
+        if (cost is { Marker: null, Type: not (null or "action" or "surge"), Amount: > 0 })
         {
-            "p1" or "p2" => additional.Target,
-            "owner" or null => Seat,
-            _ => null
-        };
-        tracker = owner is null ? null : Board.Trackers.Find(item => item.Id == additional.Id
-            && (item.Owner is null || item.Owner == owner));
-        return additional.Amount > 0 && tracker is not null && tracker.Value >= additional.Amount;
+            var index = Board.Trackers.FindIndex(item => item.Id == cost.Type && (item.Owner is null || item.Owner == Seat));
+            if (index < 0)
+                return false;
+            payments.Add(index, cost.Amount);
+        }
+        if (cost?.Resource is { } additional)
+        {
+            var owner = additional.Target switch
+            {
+                "p1" or "p2" => additional.Target,
+                "owner" or null => Seat,
+                _ => null
+            };
+            var index = owner is null ? -1 : Board.Trackers.FindIndex(item => item.Id == additional.Id
+                && (item.Owner is null || item.Owner == owner));
+            if (additional.Amount <= 0 || index < 0)
+                return false;
+            // 两笔费用可能解析到同一项共享计数器，按实际落到的条目合计。
+            payments[index] = payments.GetValueOrDefault(index) + additional.Amount;
+        }
+        return payments.All(payment => Board.Trackers[payment.Key].Value >= payment.Value);
     }
 
     private static int ActionCost(CostSpec? cost) => cost is null
