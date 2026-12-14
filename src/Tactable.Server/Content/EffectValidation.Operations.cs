@@ -885,8 +885,8 @@ internal sealed partial class EffectValidation
             {
                 "accuracy" or "pierce" or "surge" or "blast" => Integer(field.Value, 0),
                 "damage" => Integer(field.Value, int.MinValue),
-                "removeAttackDie" => field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-                "suppressAbilities" => field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                "removeAttackDie" or "clearDefenseDice" or "suppressAbilities" =>
+                    field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                 "attackDice" => ArrayOf(field.Value, die => String(die) is { } id && Text(id)
                     && dice.GetValueOrDefault(id)?.Pool == "attack"),
                 "defenseDice" => ArrayOf(field.Value, die => Text(String(die)) && defenseDice.Contains(String(die)!)),
