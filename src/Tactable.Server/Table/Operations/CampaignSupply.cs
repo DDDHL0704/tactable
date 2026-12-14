@@ -21,9 +21,14 @@ internal static class CampaignSupply
         var deck = board.Zones.Find(zone => zone.Id == ZoneId) ?? throw new OperationError("此任务未配置补给牌堆");
         if (deck.Cards.Count == 0)
             throw new OperationError("补给牌已抽完");
-        var card = deck.Cards[0] with { FaceUp = true, HeroId = heroId, SecretOwner = "p2" };
         var target = board.Zones.Single(zone => zone.Id == $"p2-hero-{heroId}");
-        deck.Cards.RemoveAt(0);
+        return Claim(deck, target, heroId, 0);
+    }
+
+    internal static CardView Claim(ZoneState deck, ZoneState target, string heroId, int index)
+    {
+        var card = deck.Cards[index] with { FaceUp = true, HeroId = heroId, SecretOwner = "p2" };
+        deck.Cards.RemoveAt(index);
         target.Cards.Add(card);
         return card;
     }
