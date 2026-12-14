@@ -157,7 +157,8 @@ internal sealed record RoomState(
                 DisplayLabel = display == figure.Label ? null : display,
                 EffectHealthDelta = 0,
                 EffectHealthInherited = false,
-                Evacuated = Board.Story?.EvacuatedFigures.Contains(figure.Id) == true
+                Evacuated = Board.Story?.EvacuatedFigures.Contains(figure.Id) == true,
+                Mobile = EffectRuntime.IsMobile(Board, figure)
             };
         }).ToArray();
         return new(RoomId, Code, Name, Mode, Package.Id, ScenarioId, Seq, Board.Round, Board.Initiative,

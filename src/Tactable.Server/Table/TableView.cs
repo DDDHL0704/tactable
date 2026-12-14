@@ -154,6 +154,9 @@ public sealed record FigureView(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? EvacuatedRound { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Mobile { get; init; }
+
     internal bool IsWounded => Flags.GetValueOrDefault("wounded");
     internal bool IsIncapacitated => Flags.GetValueOrDefault("incapacitated");
     internal bool IsWithdrawn => Flags.GetValueOrDefault("withdrawn");
