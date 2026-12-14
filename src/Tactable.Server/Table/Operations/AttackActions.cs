@@ -106,7 +106,7 @@ internal sealed partial class BoardActions
         hooks.Register(RuleTiming.AttackRoll, RuleHookScope.AfterSides, 0, "attack.pipeline.resolve",
             (rules, trigger) => ResumeAttack(rules, trigger)?.ContinueAfterRoll(rules));
         hooks.Register(RuleTiming.AttackBeforeSurges, RuleHookScope.AfterSides, 0, "attack.pipeline.offerSurges",
-            (rules, trigger) => ResumeAttack(rules, trigger)?.OfferSurge(rules));
+            (rules, trigger) => ResumeAttack(rules, trigger)?.BeginSurgeChoices(rules));
         hooks.Register(RuleTiming.AttackSurgeSpend, RuleHookScope.AfterSides, 0, "attack.pipeline.spend",
             (rules, trigger) => ResumeAttack(rules, trigger)?.EnqueueSurgeResolution(rules, trigger));
         hooks.Register(RuleTiming.AttackSurgeResolve, RuleHookScope.AfterSides, 0, "attack.pipeline.surge",
@@ -484,7 +484,7 @@ internal sealed partial class BoardActions
         var diceCount = attackDice.Count + defenseDice.Count;
         if (diceCount > 0 || !state.RemoveAttackDie)
             CheckDiceCount(diceCount);
-        var extraSurges = TakeAttackOutputs(rules, "addSurge");
+        var extraSurges = TakeAddedSurges(rules);
         var surgeUseBonus = TakeAttackOutputs(rules, "modifySurgeUses")
             .Sum(output => output.Arguments["amount"].GetInt32());
         var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
@@ -493,7 +493,7 @@ internal sealed partial class BoardActions
         var companionSurges = CompanionSurgeProvider(board, attacker) is { } provider
             ? AttackFace(provider).Surges : [];
         SurgeDef[] surges = [.. baseSurges, .. companionSurges, .. (state.AddedSurges ?? []),
-            .. extraSurges.Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!)];
+            .. extraSurges];
         var seed = RandomNumberGenerator.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();

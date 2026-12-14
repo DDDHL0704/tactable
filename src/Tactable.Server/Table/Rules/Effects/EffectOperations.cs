@@ -126,6 +126,7 @@ internal sealed partial class EffectExecution
         ["addSurge"] = effect => effect.AttackOutput(),
         ["addSurgesFromCarriedWeapons"] = effect => effect.AddSurgesFromCarriedWeapons(),
         ["addSurgeFromFigure"] = effect => effect.AddSurgeFromFigure(),
+        ["shareFigureSurges"] = effect => effect.ShareFigureSurges(),
         ["modifyAttackSight"] = effect => effect.ModifyAttackSight(),
         ["modifyAttack"] = effect => effect.ModifyAttack(),
         ["modifyRoll"] = effect => effect.AttackOutput(),
@@ -597,6 +598,18 @@ internal sealed partial class EffectExecution
 
         var ability = surges[int.Parse(selected, CultureInfo.InvariantCulture)];
         RecordOutput("addSurge", EffectRuntime.Fields(("ability", ability)));
+    }
+
+    private void ShareFigureSurges()
+    {
+        var target = Read<TargetSpec>("target")!;
+        if (Candidates(target, limit: false).Length == 0
+            || Board.Figures.Find(figure => figure.Id == Source.FigureId) is not { } source)
+            return;
+
+        var face = FigureRules.CurrentFace(ActionEngine.Unit(rules.Room, source), source.IsWounded);
+        foreach (var surge in face.Surges)
+            RecordOutput("addSurge", EffectRuntime.Fields(("ability", surge)));
     }
 
     private static string RollFieldLabel(string? field, bool isTest = false) => field switch
