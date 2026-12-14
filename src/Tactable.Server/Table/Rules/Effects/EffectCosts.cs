@@ -33,13 +33,20 @@ internal sealed partial class EffectExecution
         var payer = FigurePayer(cost);
         if ((cost.Strain is not null || cost.Damage is not null) && payer is null)
             return false;
-        var strainAsDamage = payer is not null && cost.Strain is not null
-            && FigureDamage.Endurance(rules.Room, Board, payer) is null;
+        var endurance = payer is not null && cost.Strain is not null
+            ? FigureDamage.Endurance(rules.Room, Board, payer) : null;
+        var strainAsDamage = payer is not null && cost.Strain is not null && endurance is null;
         var damage = cost.Damage ?? (strainAsDamage ? cost.Strain : null);
         if (cost.Optional == true || onDeclaration)
         {
             var label = damage is { } damageAmount ? $"承受 {damageAmount} 点伤害并使用"
                 : cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用" : "支付并使用";
+            if (damage is null && cost.Strain is { } strain && endurance is { } max && payer is not null
+                && actions == 0 && markerHolder is null && resourcePayments.Count == 0 && cost.Type != "surge")
+            {
+                var name = GroupDisplay.Figure(Board, payer);
+                label = $"{name}支付 {strain} 点疲劳（{payer.Strain} → {payer.Strain + strain}/{max}）";
+            }
             if (!ConfirmUse(label, "pay"))
                 return false;
         }

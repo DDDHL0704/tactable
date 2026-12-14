@@ -5582,7 +5582,7 @@ public sealed class EffectRuntimeTests
         {
             Units = package.Units.Select(unit => unit.Id switch
             {
-                Enemy => unit with { Figures = 1, Strain = 4, Attack = new("melee", ["strike"]) },
+                Enemy => unit with { Figures = 1, Strain = 2, Attack = new("melee", ["strike"]) },
                 Unit => unit with { Health = 3, Attack = new(attackType ?? "ranged", attackType is null ? [] : ["aim", "aim"]) },
                 _ => unit
             }).ToArray(),
@@ -5616,6 +5616,12 @@ public sealed class EffectRuntimeTests
         {
             Assert.Equal("effect", view.Action.Choice?.Kind);
             Assert.Equal(0, Threat(view));
+            var payer = view.Figures.Single(figure => figure.Id == attacker);
+            var pay = Assert.Single(view.Action.Choice!.Options!, option => option.Id == "pay");
+            Assert.Equal($"{payer.Label}支付 2 点疲劳（0 → 2/2）", pay.Label);
+            Assert.Contains(view.Action.Choice.Options!, option => option.Id == "@skip");
+            var other = await guard.View(item => item.Seq == view.Seq && item.Action.WaitingFor == "p2", token);
+            Assert.Null(other.Action.Choice?.Options);
             view = await hero.Apply(Choose(view, decision), token);
         }
 
