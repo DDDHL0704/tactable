@@ -188,6 +188,12 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.InteractCheck), $"{position}需要 interact.check 时点");
                     args.Target("target", optional: true);
                     break;
+                case "suppressAbilities":
+                    args.Check("effectIds", value => ArrayOf(value, item => String(item) is { } id
+                            && effects.Any(effect => effect.Source.Kind == "unit" && effect.Id == id))
+                        && ValidStrings(value.EnumerateArray().Select(item => String(item)!).ToArray()));
+                    args.Target("target", scope.Target);
+                    break;
                 case "modifyAttackSight":
                     var activeSight = OnlyAt(scope.Timing, RuleTiming.AttackTargeting)
                         && (args.Has("ignoreFigures") || args.Has("originRange"))

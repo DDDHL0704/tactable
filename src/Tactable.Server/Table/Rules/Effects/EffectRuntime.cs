@@ -79,6 +79,7 @@ internal sealed record EffectCostModifier(string GroupId, string CostKind, int D
     bool UntilDeployed = false);
 internal sealed record EffectDeploymentRestriction(string GroupId, bool NoReinforce, bool NoRedeploy,
     string Scope, string Period);
+internal sealed record SuppressedAbility(string FigureId, string EffectId, int Round);
 internal sealed record PendingGroupAttachment(string GroupId, string CardId, string? CardOwner = null);
 internal sealed record TimedEffectCondition(string FigureId, string InstanceId, string Scope, string Period);
 internal sealed record EffectChoiceMemory(string EffectId, string Seat, string Key, string Value,
@@ -106,6 +107,7 @@ internal sealed record EffectRoomState
     public List<EffectTrackerModifier> TrackerModifiers { get; init; } = [];
     public List<EffectCostModifier> CostModifiers { get; init; } = [];
     public List<EffectDeploymentRestriction> DeploymentRestrictions { get; init; } = [];
+    public List<SuppressedAbility> SuppressedAbilities { get; init; } = [];
     public List<TimedEffectCondition> TimedConditions { get; init; } = [];
     public Dictionary<string, CardOrigin> CardOrigins { get; init; } = [];
     public EffectRoute? Route { get; set; }

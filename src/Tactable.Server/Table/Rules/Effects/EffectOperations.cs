@@ -58,6 +58,7 @@ internal sealed partial class EffectExecution
         ["extraMovement"] = effect => effect.ExtraMovement(),
         ["setActivationLimits"] = effect => effect.SetActivationLimits(incapacitate: false),
         ["setActivationActionAvailability"] = effect => effect.SetActivationActionAvailability(),
+        ["suppressAbilities"] = effect => effect.SuppressAbilities(),
         ["allowMultipleAttacks"] = effect => effect.AllowMultipleAttacks(),
         ["incapacitate"] = effect => effect.SetActivationLimits(incapacitate: true),
         ["extraAction"] = effect => effect.ExtraAction(),
