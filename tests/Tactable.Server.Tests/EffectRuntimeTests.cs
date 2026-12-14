@@ -3346,6 +3346,93 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("select")]
+    [InlineData("skip")]
+    [InlineData("automatic")]
+    [InlineData("no-candidate")]
+    public async Task AttackRerollFlagRequiresAnActualReroll(string mode)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var defenderPlayer = Guid.NewGuid().ToString();
+        var optional = mode is "select" or "skip";
+        var rerolled = mode is "select" or "automatic";
+        var flag = new ConditionExpr("compare")
+        {
+            Ref = "attack.flag.guard", Operator = "eq", Value = JsonSerializer.SerializeToElement(true)
+        };
+        var arguments = optional ? ""","choose":"optional","chooseSeat":"attack.target.owner" """
+            : mode == "no-candidate" ? ""","selector":"missing-die" """ : "";
+        string room;
+        TableView view;
+        string? choiceId = null;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            room = await Create(http, token, [
+                Effect("offer-reroll", "unit", Unit, RuleTiming.AttackRoll,
+                    $$"""{"type":"rerollDie","pool":"defense","count":1,"recordFlag":"guard"{{arguments}}}"""),
+                Effect("convert-evades", "unit", Unit, RuleTiming.AttackBeforeSurges,
+                    """
+                    {"type":"convertRoll","pool":"defense","from":"evade","to":["block","block","evade"],
+                     "count":{"ref":"attack.result.defense.evade"}}
+                    """) with { Conditions = flag },
+                Effect("other-source", "unit", Enemy, RuleTiming.AttackBeforeSurges,
+                    """{"type":"modifyRoll","roll":"current","field":"block","delta":3}""") with { Conditions = flag }
+            ], package =>
+            {
+                var configured = NestedAttackPackage(package);
+                return configured with
+                {
+                    Dice = configured.Dice.Select(die => die.Id == "guard" ? die with
+                    {
+                        Faces = Enumerable.Repeat(new DieFace(0, 0, 0, 0, 1, 0, null), 6).ToArray()
+                    } : die).ToArray(),
+                    Units = configured.Units.Select(unit => unit.Id == Enemy ? unit with { Defense = ["guard"] } : unit).ToArray()
+                };
+            });
+            await using var red = new TableSession(app);
+            await using var blue = new TableSession(app, defenderPlayer);
+            await red.Join(room, "巡逻队", "p1", token);
+            await blue.Join(room, "守备队", "p2", token);
+            var attacker = await Place(red, "p1", 1, 1, token);
+            var defender = await Place(blue, "p2", 2, 1, token);
+            await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+            view = await red.Apply(new
+            {
+                type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+                target = new { kind = "figure", id = defender.FigureIds[0] }
+            }, token);
+            if (optional)
+            {
+                Assert.Equal("p2", view.Action.WaitingFor);
+                Assert.Null(view.Action.Choice!.Options);
+                var pending = await blue.View(item => item.Seq == view.Seq && item.Action.Choice?.Kind == "effect", token);
+                choiceId = Assert.IsType<string>(pending.Action.Choice!.Id);
+            }
+        }
+
+        if (optional)
+        {
+            await using var restarted = new TactableApp(storage.DataPath);
+            await using var defender = new TableSession(restarted, defenderPlayer);
+            var pending = await defender.Connect(room, "守备队", token);
+            Assert.Equal(choiceId, pending.Action.Choice!.Id);
+            Assert.Equal("finish", pending.Action.Choice.Options![1].Id);
+            view = await defender.Apply(Choose(pending,
+                rerolled ? pending.Action.Choice.Options[0].Id : "finish"), token);
+        }
+
+        Assert.Null(view.Action.Choice);
+        var roll = Assert.Single(view.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(rerolled, Assert.Single(roll.Dice, die => die.Pool == "defense").Rerolled);
+        Assert.Equal(rerolled ? 2 : 0, roll.Tally!.Block);
+        Assert.Equal(1, roll.Tally.Evade);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task OpponentChoosesWhetherToPayDuringAttack(bool canPay)

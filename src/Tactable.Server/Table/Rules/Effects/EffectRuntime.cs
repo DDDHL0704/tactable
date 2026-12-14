@@ -97,7 +97,10 @@ internal sealed record EffectChoiceMemory(string EffectId, string Seat, string K
         || Round == board.Round && (PersistForRound || ActivationId == board.Activation?.Id);
 }
 internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<string, JsonElement> Arguments,
-    string? AttackId = null, string? Seat = null);
+    string? AttackId = null, string? Seat = null)
+{
+    public AttackFlag? RerollFlag { get; init; }
+}
 
 internal sealed record EffectRoomState
 {
