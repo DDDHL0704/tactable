@@ -315,6 +315,14 @@ internal sealed partial class RoomService
             return ("手动结束任务", null);
         }
 
+        if (type == RuleTiming.SkirmishSetupComplete)
+        {
+            if (!SkirmishSetup.CanComplete(room, board) || seat != board.Initiative)
+                throw new OperationError("请由先手方在开场布置结束后确认");
+            SkirmishSetup.Complete(rules);
+            return ("完成遭遇战开场布置", null);
+        }
+
         if (type == "round.end")
         {
             if (room.Mode != "campaign")

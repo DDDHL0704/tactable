@@ -203,7 +203,7 @@ type EffectDef = {
     "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.check" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
     "move.action" | "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
-    "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
+    "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
     "figure.leaveSpace" | "figure.enterSpace" | "figure.beforeDisplacement" | "condition.applyCheck" | "condition.applied" | "condition.discarded" | "figure.markerDiscarded")[];
   operations: EffectOp[];
   conditions?: ConditionExpr;
@@ -270,6 +270,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `cost.damage` 让来源棋子承受指定伤害，可和标记或行动费用一起支付。伤害和疲劳费用只填一个。用 `source.grantTo` 授予能力时，战役中没有耐力的棋子用等量伤害支付疲劳费用。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`interact.figure` 和 `rest.figure` 分别指本次发起互动和休息的棋子，可与 `source.figure` 比较。
 - 互动属性检定和效果操作 `test` 都提供 `test.beforeRoll`、`test.roll`、`test.resolve`。`test.beforeRoll` 在检定骰池掷出前触发，可用 `addDie` 增加检定骰。随后 `test.roll` 可用 `rerollDie` 重掷 `test` 骰池。指定 `choose` 时可逐颗选择。`test.rerollable` 为仍可重掷的骰数。结算前的 `test.resolve` 可用 `modifyRoll` 修正成功数。三个时点都提供 `test.attribute`（主要检定属性）、`test.figure`、`test.kind` 和 `test.source`。`test.kind` 区分互动检定与效果检定，`test.source` 分别是互动规则 ID 和发起效果检定的效果 ID，可用于筛选具体来源。单位、状态和绑定棋子的卡牌缺省只为实际检定棋子响应。它们可用 `source.testScope` 按目标筛选规则响应其他检定者，例如相邻友军或敌方棋子的检定。未绑定棋子的卡牌按检定方匹配。响应效果需要能看到本次检定。
+- `skirmish.setupComplete` 在遭遇战首轮开场布置结束、首次激活前触发一次。先手方可在双方完成布置后确认。旧客户端直接开始首次激活时，服务器也会关闭布置并结算该时点。有开场效果入队时，结算完再提交激活。开场效果和布置确认一起保存及撤销。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
 - `figure.markerDiscarded` 在棋子实际花费标记或被效果移除标记后触发。窗口提供 `marker.figure`、`marker.id` 和实扣的 `marker.amount`。一次扣多枚只触发一次。同一批里的多次扣款各自触发。转交标记仍留在桌面上，归为转交。
 - `figure.beforeDisplacement` 在巨型棋子的 `figure.move` 最终占格内有其他棋子时触发一次。响应期间，移动棋子仍在起点。窗口提供 `movement.figure`、`movement.figure.owner`、最终占格数组 `movement.toSpaces` 和重叠棋子编号数组 `movement.overlappingFigures`。两个数组可用作 `context` 选择器。响应及其击败替代结算后，只推离原名单中仍在场且仍与落点重叠的棋子。
@@ -601,6 +602,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `status.deploy` | `groupId, cells?, regionId?` | 战役状态阶段和剧本部署窗口内由 p1 使用。部署整组并扣威胁。`cells` 按组内棋子顺序给出 `{x,y}[]` |
 | `status.deployDone` | 无 | p1 关闭当前剧本部署窗口，可直接跳过部署。同一批次发出 `deploy.windowClosed` |
 | `status.reinforce` | `groupId, cell?, regionId?` | 由 p1 在战役状态阶段或允许增援的剧本部署窗口使用。补回同组第一枚被击败的棋子并扣威胁。`cell` 为 `{x,y}` |
+| `skirmish.setupComplete` | 无 | 遭遇战首轮首次激活前由先手方确认双方完成开场布置。操作项由 `action.available` 提供。 |
 | `round.statusDone` | `askConfirmation?: boolean` | 战役由 p1 完成部署和增援，处理轮末剧本条件。传 `askConfirmation: true` 时先生成 `status.confirmFinish` 待选。遭遇战由本轮先手方确认进入下一轮 |
 | `effect.activate` | `effectId, requestId?, seq?` | `effectId` 取行动选项的 `id`。仅当前方可使用。 |
 | `choice.resolve` | `choiceId, optionId, requestId, seq` | 完成当前待选。只能由待选绑定的座位提交，成功后继续同一批次的剩余队列 |
