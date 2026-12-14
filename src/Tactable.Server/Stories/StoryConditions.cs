@@ -193,7 +193,7 @@ internal sealed partial class StoryEngine
 
     private bool HasExclusiveControl(TokenView token, string seat, BoardGeometry geometry)
     {
-        var target = MeasureTarget.At(new(token.X, token.Y));
+        var target = TableGeometry.TokenEndpoint(room, board, token);
         var nearby = board.Figures.Where(figure => IsDeployed(figure) && !figure.IsIncapacitated
             && geometry.Distance(target, MeasureTarget.ForFigure(figure.Id)) is <= 1).ToArray();
         return nearby.Any(figure => figure.Owner == seat)
@@ -238,12 +238,15 @@ internal sealed partial class StoryEngine
         var cells = condition.State switch
         {
             "inside" or "entered" => PositionCells(condition.RegionId, condition.Refs, condition.Within ?? 0),
-            "adjacent" or "lineOfSight" => PositionCells(null, condition.Refs, 0),
+            "lineOfSight" => PositionCells(null, condition.Refs, 0),
             _ => []
         };
         if (condition.State is "inside" or "entered" && cells.Count == 0)
             return null;
-        var geometry = condition.State is "adjacent" or "lineOfSight" && cells.Count > 0
+        var adjacentTargets = condition.State == "adjacent" && condition.Refs is { } refs
+            ? GroundTokens(refs).Select(token => TableGeometry.TokenEndpoint(room, board, token)).Distinct().ToArray()
+            : [];
+        var geometry = adjacentTargets.Length > 0 || condition.State == "lineOfSight" && cells.Count > 0
             ? TableGeometry.For(board, room.Package) : null;
         bool AtPosition(FigureView? figure) => IsAtPosition(figure, cells);
         return figure => condition.State switch
@@ -256,7 +259,7 @@ internal sealed partial class StoryEngine
             "inside" => AtPosition(figure),
             "entered" => EnteredPosition(figure, AtPosition),
             "adjacent" => geometry is not null && IsDeployed(figure)
-                && cells.Any(cell => geometry.IsAdjacent(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id))),
+                && adjacentTargets.Any(target => geometry.IsAdjacent(target, MeasureTarget.ForFigure(figure.Id))),
             "lineOfSight" => geometry is not null && IsDeployed(figure)
                 && cells.Any(cell => geometry.Measure(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id)).Los),
             "interacted" => interacted == figure.Id
@@ -314,12 +317,14 @@ internal sealed partial class StoryEngine
         };
     }
 
+    private IEnumerable<TokenView> GroundTokens(string[] refs) =>
+        board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
+            && state.Tokens.GetValueOrDefault(token.Id)?.Ref is { } reference && refs.Contains(reference));
+
     private HashSet<Cell> PositionCells(string? regionId, string[]? refs, int within)
     {
         var origins = refs is not null
-            ? board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
-                    && state.Tokens.GetValueOrDefault(token.Id)?.Ref is { } reference && refs.Contains(reference))
-                .Select(token => new Cell(token.X, token.Y))
+            ? GroundTokens(refs).Select(token => new Cell(token.X, token.Y))
             : (Regions.FirstOrDefault(item => item.Id == regionId)?.Cells ?? [])
                 .Select(cell => new Cell(cell[0], cell[1]));
         var cells = origins.ToHashSet();

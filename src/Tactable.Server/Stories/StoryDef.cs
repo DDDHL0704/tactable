@@ -69,6 +69,9 @@ public sealed record MissionScript(
     public StoryInteraction[]? Interactions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? MobileDistanceEndpointRefs { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, StoryCarrierStats>? CarrierStats { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

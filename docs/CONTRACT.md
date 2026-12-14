@@ -1250,6 +1250,8 @@ type StoryResultDef = {
 
 `compareFigureCounts` 的 `left` 和 `right` 都采用与 `tracker.adjust.figureCount` 相同的 `{where, weightBy?}`。用 `weightBy: "heroActivationTokens"` 按英雄组的激活标记总数加权。`op` 可用 `eq`、`gt`、`gte`、`lt` 或 `lte`。互动候选和实际提交都检查当时的棋子数量。
 
+剧本可在 `mobileDistanceEndpointRefs` 列出已有的标记物引用。列出的标记落在阻挡地形时，剧本的标记物控制、棋子与标记物的相邻判定和正式互动允许从该格计距或计距到该格。墙、关门和其他阻挡格照常影响计距。移动和视线按原地形计算。
+
 `present`、`faceUp` 或 `interacted` 可省略 `refs` 并填写 `defId`。`minCount` 按匹配的在场实例计数，`interacted` 只匹配本批次实际成功互动的标记物。要判断同类标记物已清空，用 `not` 包住按定义匹配的 `present`。
 
 `checked` 在标记物互动检定最终结算后匹配，含完成重掷及成功数修正后的结果。用 `refs` 指定目标，可用 `passed: true | false` 选结果，用 `seat` 和 `selector` 筛选实际检定者。省略 `passed` 时通过和失败都匹配。用 `token.remove` 配 `byActor: true` 可移除该标记并记为检定者所为。失败仍不会触发成功互动的 `interacted` 和 `interact.after`。

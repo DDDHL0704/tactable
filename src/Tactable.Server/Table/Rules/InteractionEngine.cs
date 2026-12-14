@@ -7,7 +7,7 @@ namespace Tactable.Server.Table.Rules;
 internal enum InteractionTargetKind { Door, Terminal, Crate, Objective, Figure }
 
 internal sealed record InteractionTarget(string Id, InteractionTargetKind Kind, IReadOnlyList<Cell> Cells,
-    bool Locked = false);
+    bool Locked = false, MeasureTarget? TokenEndpoint = null);
 
 internal sealed record InteractionRule(string Id, InteractionTargetKind TargetKind, string ResultActionId,
     string? TargetId = null, AttributeCheck? Check = null, bool CanUseOnLockedDoor = false, string? ProgressId = null,
@@ -47,7 +47,9 @@ internal static class InteractionEngine
         var options = new List<InteractionOption>();
         foreach (var target in targets)
         {
-            var distance = target.Cells.Select(cell => geometry.Distance(origin, MeasureTarget.At(cell))).Min();
+            var distance = target.TokenEndpoint is { } endpoint
+                ? geometry.Distance(origin, endpoint)
+                : target.Cells.Select(cell => geometry.Distance(origin, MeasureTarget.At(cell))).Min();
             // 门的候选格是与门共边的格子，棋子必须占其中一格。标记物则允许隔一格边互动。
             var inRange = target.Kind == InteractionTargetKind.Door ? distance == 0 : distance is 0 or 1;
             foreach (var rule in rules)
