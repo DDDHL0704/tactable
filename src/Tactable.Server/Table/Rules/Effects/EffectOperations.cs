@@ -848,6 +848,9 @@ internal sealed partial class EffectExecution
     {
         "attack.weapon" => EffectRuntime.Text(state.Window.Values?.GetValueOrDefault("attack.weaponCardId") ?? default),
         "source.card" => Source.CardId ?? selector,
+        "source.attachedWeapon" when FindCard(null) is { } source
+            && source.Card.AttachedToOwnedCardId is { } ownedId =>
+                source.Zone.Cards.Find(card => card.OwnedCardId == ownedId)?.Id ?? selector,
         _ => selector
     };
 

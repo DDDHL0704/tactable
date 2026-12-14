@@ -713,7 +713,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
 
-效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。
+效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。装到已携带武器的改装牌可在持有英雄当前激活时提供 `effect.activate` 主动效果。`extraAttack` 或 `insertAction` 填 `weapon: "source.attachedWeapon"`，使用该改装实际附着的武器实例。
 
 `extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的涌动能力。
 

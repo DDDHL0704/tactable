@@ -260,7 +260,9 @@ internal static partial class EffectRuntime
                                 (trigger.Timing is not (RuleTiming.CardDraw or RuleTiming.CardDiscard) || card.Id != window.CardId))
                                 continue;
                             var holderWeapon = source.WeaponScope is not null;
-                            var checkCard = holderWeapon || manual || selectingSight || checkingTarget
+                            var activeModification = def?.Modification is not null
+                                && effect.Mode == "activated" && trigger.Timing == RuleTiming.EffectActivate;
+                            var checkCard = activeModification || holderWeapon || manual || selectingSight || checkingTarget
                                 || onDeclaration || effect.Cost?.Type == "surge" || interactionBefore && effect.Mode == "activated";
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
@@ -307,12 +309,23 @@ internal static partial class EffectRuntime
                                 continue;
                             if (holderWeapon && (!attackWindow || figure is null || !MatchesHolderRole(figure))
                                 || !holderWeapon && def?.Weapon is not null && attackWindow && card.Id != weaponCardId
-                                || def?.Modification is not null && (!attackWindow || figure is null
-                                    || !participants.Any(participant => participant.Id == figure.Id)
-                                    || figure.Id == attackerId && card.AttachedToOwnedCardId != weaponOwnedCardId
-                                    || figure.Id != attackerId && card.AttachedToOwnedCardId is null))
+                                || def?.Modification is not null && !MatchesModification())
                                 continue;
                             yield return Entry(card.Id, label, seat, figure?.Id, card.Id, hidden);
+
+                            bool MatchesModification()
+                            {
+                                if (figure is null || card.AttachedToOwnedCardId is not { } attachedWeapon)
+                                    return false;
+                                if (attackWindow)
+                                    return participants.Any(participant => participant.Id == figure.Id)
+                                        && (figure.Id != attackerId || attachedWeapon == weaponOwnedCardId);
+
+                                // 主动行动只由当前激活的持有者使用，武器须实际带进本关。
+                                return activeModification && figure.Id == window.FigureId
+                                    && new BoardActions(rules.Room, board, seat, default).CarriedWeapons(figure)
+                                        .Any(weapon => weapon.OwnedCardId == attachedWeapon);
+                            }
 
                             bool MatchesHolderRole(FigureView holder) => source.WeaponScope == "holderAttack"
                                 ? holder.Id == attackerId
