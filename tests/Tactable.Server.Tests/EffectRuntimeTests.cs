@@ -5632,6 +5632,65 @@ public sealed class EffectRuntimeTests
         }
     }
 
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    public async Task EffectCanChooseAndMoveAnOpposingFigure(int destinationX, int enteredSpaces)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var command = Effect("direct-movement", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"choose","choiceId":"mover","source":{"kind":"playerChoice","relation":"enemy",
+             "objectKind":"figure","maxFigureCost":3},"required":true,"prompt":"选择移动棋子"}
+            """,
+            """
+            {"type":"move","target":"choice.mover","points":1,"mode":"voluntarySpaces","allowStay":true,
+             "destination":{"kind":"playerChoice","objectKind":"space"}}
+            """) with { Mode = "activated", Cost = new("action", 1) };
+        var respond = Effect("report-movement", "unit", Enemy, RuleTiming.FigureEnterSpace,
+            """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""");
+        var package = demo with
+        {
+            Effects = [command, respond],
+            Units = demo.Units.Select(unit => unit.Id == Enemy
+                ? unit with { Cost = 3, Figures = 1 } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var board = room.Board;
+        var caller = NoticeFigure("caller", "caller-group", "p1", Unit, 0, 1);
+        var enemy = NoticeFigure("enemy", "enemy-group", "p2", Enemy, 1, 1);
+        board.Figures.AddRange([caller, enemy]);
+        board.Groups.AddRange(new[] { caller, enemy }.Select(figure =>
+            new GroupView(figure.GroupId, figure.Owner, figure.UnitDefId, "巡逻小组", false, [figure.Id])));
+        board.Map = new("training-ground", "训练场", 3, 3, ["...", "...", "..."], [], null);
+        ModePreset.EnsureTrackers(room);
+        board.Activation = new(caller.GroupId, "p1", caller.Id, 2, []);
+        var batch = new RuleBatch(RoomState.NewId());
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), batch);
+        var action = Assert.Single(EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)));
+
+        EffectRuntime.Activate(rules, action.Id);
+        rules.Drain();
+        Assert.Equal("p1", batch.Choice!.Seat);
+        Assert.Equal(enemy.Id, Assert.Single(batch.Choice.Options).Id);
+        rules.Resolve(enemy.Id);
+        rules.Drain();
+        Assert.Equal("p1", batch.Choice!.Seat);
+        rules.Resolve($"cell:{destinationX}:1");
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        var moved = board.Figures.Single(figure => figure.Id == enemy.Id);
+        Assert.Equal("p2", moved.Owner);
+        Assert.Equal((destinationX, 1), (moved.X, moved.Y));
+        Assert.Equal(enteredSpaces, board.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
+        Assert.Equal(1, board.Activation!.ActionsLeft);
+    }
+
     [Fact]
     public async Task ConsecutiveExtraAttacksUseTheStoredCellAfterTheFirstTargetIsDefeated()
     {
