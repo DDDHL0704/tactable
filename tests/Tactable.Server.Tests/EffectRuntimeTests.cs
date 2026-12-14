@@ -169,6 +169,36 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task InteractionEffectCanFinishAsItsLastStep()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var interactOnly = Effect("interact-only", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"interact","target":{"kind":"range","objectKind":"door","range":1,"anchor":"source.figure"}}""") with
+        {
+            Mode = "activated",
+            Cost = new("action", 1)
+        };
+        var afterInteraction = Effect("interaction-after-last-step", "unit", Unit, RuleTiming.InteractAfter,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""");
+        var roomId = await Create(http, token, [interactOnly, afterInteraction]);
+        await using var red = new TableSession(app);
+        await red.Join(roomId, "守卫", "p1", token);
+        var group = await Place(red, "p1", 5, 4, token);
+        var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var effect = Assert.Single(table.Action.Available, option => option.Type == "effect.activate");
+
+        table = await red.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+
+        Assert.True(Assert.Single(table.Map.Edges, edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(1, table.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        Assert.Null(table.Action.Choice);
+    }
+
+    [Fact]
     public async Task MarkOnceCanBeSharedByGroupAndExpiresAtRoundEnd()
     {
         await using var app = new TactableApp();
