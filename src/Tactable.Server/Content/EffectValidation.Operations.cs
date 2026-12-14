@@ -503,9 +503,11 @@ internal sealed partial class EffectValidation
                     args.Check("attackerCondition", value => String(value) is { } id && conditions.Contains(id),
                         optional: true);
                     args.String("excludeTargetRef", optional: true);
+                    args.Check("excludeTargetRefs", value => ArrayOf(value, item => Text(String(item))), optional: true);
+                    args.Check("excludeDiceRefs", value => ArrayOf(value, item => Text(String(item))), optional: true);
                     args.String("excludeWeaponRef", optional: true);
-                    Require(!args.Has("excludeTargetRef") || !args.Has("target"),
-                        args.Label + "的 excludeTargetRef 只能用于普通攻击待选，请在 target 内使用 excludeRef");
+                    Require(!(args.Has("excludeTargetRef") || args.Has("excludeTargetRefs")) || !args.Has("target"),
+                        args.Label + "的目标排除引用只能用于普通攻击待选，请在 target 内使用 excludeRef");
                     args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     if (args.Has("attack"))
                     {
@@ -513,7 +515,11 @@ internal sealed partial class EffectValidation
                         Require(!args.Has("weapon") && !args.Has("attackFrom")
                             && PackageValidation.ValidAttack(attack, dice, attackOnly: true),
                             args.Label + "的临时攻击定义无效，且不能同时配置 weapon 或 attackFrom");
+                        Require(!args.Has("excludeDiceRefs") || attack?.DiceChoice is not null,
+                            args.Label + "的 excludeDiceRefs 需要临时攻击的 diceChoice");
                     }
+                    else
+                        Require(!args.Has("excludeDiceRefs"), args.Label + "的 excludeDiceRefs 需要临时攻击");
                     args.String("weapon", optional: true);
                     args.Check("attackType", value => String(value) is "melee" or "ranged", optional: true);
                     if (args.Has("attackType"))

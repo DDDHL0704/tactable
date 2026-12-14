@@ -891,12 +891,44 @@ internal sealed partial class EffectExecution
         if (!borrowed && !RequiresAttackCandidate && !Read<bool>("controlAttacker")
             && !AttackWeapon.IsTraitSelector(weapon) && Definition.Cost?.CountsAsAttack != true)
             return true;
-        var attack = borrowed ? DefeatedAttack() : Read<AttackDef>("attack");
+        if (!TryGetExtraAttackDefinition(out var attack))
+            return false;
         var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
         var excludedWeaponCardId = Reference(ArgText("excludeWeaponRef"));
-        return (!borrowed || attack is not null) && TargetCandidates(TargetSpecFor("attacker"))
+        return TargetCandidates(TargetSpecFor("attacker"))
             .Any(candidate => CanStartExtraAttack(candidate, attack, weapon, ArgText("attackType"),
                 excludedWeaponCardId, modifiers));
+    }
+
+    private HashSet<string> ExcludedAttackTargets() =>
+        (Read<string[]>("excludeTargetRefs") ?? []).Append(ArgText("excludeTargetRef"))
+            .Select(Reference).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+    private bool TryGetExtraAttackDefinition(out AttackDef? attack)
+    {
+        if (ArgText("attackFrom") == "defeat.figure")
+        {
+            attack = DefeatedAttack();
+            return attack is not null;
+        }
+        attack = Read<AttackDef>("attack");
+        if (attack?.DiceChoice is not { } choice || Read<string[]>("excludeDiceRefs") is not { } refs)
+            return true;
+
+        var excluded = refs.Select(Value).Where(value => value.ValueKind == JsonValueKind.Array)
+            .SelectMany(value => value.EnumerateArray()).Select(EffectRuntime.Text)
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (excluded.Count == 0)
+            return true;
+        var filtered = choice with
+        {
+            Limits = choice.Limits.Where(limit => !excluded.Contains(limit.Key)).ToDictionary()
+        };
+        // 骰种耗尽时跳过此击，避免退回单位的默认骰池。
+        if (!PackageValidation.ValidAttackDiceChoice(filtered, rules.Room.Package.Dice.ToDictionary(die => die.Id)))
+            return false;
+        attack = attack with { DiceChoice = filtered };
+        return true;
     }
 
     private bool CanStartExtraAttack(EffectTarget candidate, AttackDef? attack, string? weapon,
@@ -908,7 +940,7 @@ internal sealed partial class EffectExecution
         var actions = new BoardActions(rules.Room, Board, ExtraAttackSeat(attacker), default);
         if (Arg("target").ValueKind == JsonValueKind.Undefined)
             return actions.AttackOptions(attacker, effectAttack: attack, weaponSelector: weapon,
-                weaponAttackType: weaponAttackType, excludedTargetId: Reference(ArgText("excludeTargetRef")),
+                weaponAttackType: weaponAttackType, excludedTargetIds: ExcludedAttackTargets(),
                 excludedWeaponCardId: excludedWeaponCardId, modifiers: modifiers).Targets.Length > 0;
         return TargetCandidates(TargetSpecFor("target")).Any(item => AsAttackTarget(item) is { } target
             && actions.AttackOptions(attacker, target, attack, weaponSelector: weapon,
@@ -925,10 +957,8 @@ internal sealed partial class EffectExecution
         var weapon = ResolveAttackWeapon(ArgText("weapon"));
         var weaponAttackType = ArgText("attackType");
         var excludedWeaponCardId = Reference(ArgText("excludeWeaponRef"));
-        var borrowed = ArgText("attackFrom") == "defeat.figure";
-        var attack = borrowed ? DefeatedAttack() : Read<AttackDef>("attack");
         var modifiers = Read<InsertedAttackModifiers>("attackModifiers");
-        if (borrowed && attack is null)
+        if (!TryGetExtraAttackDefinition(out var attack))
         {
             EffectRuntime.StoreNestedAttackResult(state, storeAs);
             return;
@@ -986,12 +1016,12 @@ internal sealed partial class EffectExecution
         state.Changed = true;
         RecordUse();
         var surges = Read<SurgeDef[]>("surges");
-        var excludedTargetId = Reference(ArgText("excludeTargetRef"));
+        var excludedTargetIds = ExcludedAttackTargets();
         var controllerSeat = ExtraAttackSeat(attacker);
         CompleteStep();
         rules.InterruptWithAttack(controllerSeat, state, storeAs);
         BoardActions.DeclareInsertedAttack(rules, attacker, target, attack, surges, weapon, weaponAttackType, modifiers,
-            excludedTargetId, excludedWeaponCardId, controllerSeat);
+            excludedTargetIds, excludedWeaponCardId, controllerSeat);
         attackStarted = true;
     }
 
