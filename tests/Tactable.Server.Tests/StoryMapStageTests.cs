@@ -661,6 +661,67 @@ public sealed class StoryMapStageTests
     }
 
     [Fact]
+    public async Task DepartingFiguresUseControllerAdjustmentsAndLandEntirelyInTargetRegion()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var units = package["units"]!.AsArray();
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-4")!["faction"] = "crew";
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+        var escort = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+        escort["faction"] = "crew";
+        escort["figures"] = 1;
+        escort["health"] = 9;
+
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[
+                {"ref":"cart","unitDefId":"p1-unit-4","seat":"p1","cells":[[3,0]]},
+                {"ref":"escort","unitDefId":"p2-unit-1","seat":"p2","cells":[[7,0]]},
+                {"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[2,2]]}
+            ]}
+            """);
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"rear","name":"后段","cells":[[4,0],[7,0]]}"""));
+        script["regions"]!.AsArray().Add(JsonNode.Parse("""{"id":"retained","name":"保留段","cells":[[2,2]]}"""));
+        script["mapStages"]![0]!["regions"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"next-rear","name":"新后段","cells":[[3,1],[2,3],[3,3],[4,3],[7,3]]}
+            """));
+        script["events"]![2]!["actions"]![0] = JsonNode.Parse("""
+            {"type":"map.switch","stageId":"east-storage","offset":[0,1],"offsetRegionId":"retained",
+             "departingRegionId":"rear","departingLandingRegionId":"next-rear","nearestLanding":true,
+             "ownerAdjustments":{"p1":{"damage":2,"strain":0},"p2":{"damage":0,"strain":4}}}
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(cancellation));
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(roomId, "守卫", "p1", cancellation);
+        var cart = Assert.Single(before.Figures, figure => figure.UnitDefId == "p1-unit-4");
+        var escortId = Assert.Single(before.Figures, figure => figure.UnitDefId == "p2-unit-1").Id;
+        var guardId = Assert.Single(before.Figures, figure => figure.UnitDefId == "p1-unit-1").Id;
+
+        var switched = await officer.Apply(new { type = "story.trigger", eventId = "reveal" }, cancellation);
+
+        Assert.Equal("east-storage", switched.Story!.MapStageId);
+        Assert.Equal((2, 3), Position(switched, guardId));
+        Assert.Equal((3, 3), Position(switched, cart.Id));
+        Assert.Equal((7, 3), Position(switched, escortId));
+        Assert.Equal(0, switched.Figures.Single(figure => figure.Id == guardId).Damage);
+        Assert.Equal(2, switched.Figures.Single(figure => figure.Id == cart.Id).Damage);
+        // 非英雄没有耐力，四点疲劳都转为伤害。
+        Assert.Equal(4, switched.Figures.Single(figure => figure.Id == escortId).Damage);
+
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        Assert.Equal(before.Story!.MapStageId, undone.Story!.MapStageId);
+        Assert.Equal((3, 0), Position(undone, cart.Id));
+        Assert.All(undone.Figures, figure => Assert.Equal(0, figure.Damage));
+    }
+
+    [Fact]
     public async Task SwitchFindsDistinctNearestLandingsAroundAStationaryFootprint()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
