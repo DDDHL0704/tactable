@@ -463,6 +463,96 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OngoingAgendaGrantsInfluenceAtCurrentThreatLevelAndUndoRestoresBoth(bool endsMission)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var scout = package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p2-unit-3")!;
+            scout["figures"] = 1;
+            scout["health"] = 5;
+            scout["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            scout["wounded"] = JsonNode.Parse("""{"speed":4,"health":4}""");
+            package["cards"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"alarm-agenda","name":"警戒通报","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}
+                """));
+            var grant = JsonNode.Parse("""
+                {"id":"alarm-casualty","schemaVersion":1,"source":{"kind":"card","ref":"alarm-agenda"},
+                 "mode":"triggered","timing":["figure.defeated"],"cost":{"exhaustForTask":true},
+                 "conditions":{"type":"all","all":[
+                   {"type":"compare","ref":"defeat.figure.owner","operator":"eq","value":"p2"},
+                   {"type":"any","any":[
+                     {"type":"compare","ref":"defeat.kind","operator":"eq","value":"wounded"},
+                     {"type":"compare","ref":"defeat.kind","operator":"eq","value":"withdrawn"}
+                   ]}
+                 ]},
+                 "operations":[{"type":"grantCampaignResource","resource":"influence",
+                                "amount":{"ref":"threat-level","multiplier":2}}]}
+                """)!;
+            grant["recordDefeatAtMissionEnd"] = endsMission;
+            package["effects"]!.AsArray().Add(grant);
+            var script = package["scenarios"]![0]!["script"]!;
+            if (endsMission)
+            {
+                script["results"]![0]!.AsObject().Remove("mode");
+                script["results"]![0]!["when"] = JsonNode.Parse("""
+                    {"type":"figure","selector":{"unitDefId":"p2-unit-3","seat":"p2"},"state":"wounded"}
+                    """);
+            }
+            var events = script["events"]!.AsArray();
+            events.Add(Hazard("first-hazard", "第一次落石"));
+            events.Add(Hazard("second-hazard", "第二次落石"));
+        });
+        await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记议程",
+            addCards = new[] { new { cardDefId = "alarm-agenda" } }
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        await officer.Connect(room, "守卫", game.Token);
+        var initial = await hero.Join(room, "运输队", "p2", game.Token);
+        var scoutGroup = Assert.Single(initial.Groups, group => group.UnitDefId == "p2-unit-3");
+        var scoutId = Assert.Single(scoutGroup.FigureIds);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, game.Token);
+        var before = await Influence();
+
+        var first = await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
+        Assert.True(Assert.Single(first.Figures, figure => figure.Id == scoutId).IsWounded);
+        Assert.Equal(endsMission, first.Story!.Result is not null);
+        Assert.Equal(before + 6, await Influence());
+        // 任务结束会清除本关耗尽状态，影响力仍留在战役存档中。
+        Assert.Equal(!endsMission, Assert.Single(Cards(first, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
+
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Null(undone.Story!.Result);
+        Assert.Equal(before, await Influence());
+        Assert.False(Assert.Single(Cards(undone, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
+        var repeated = await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
+        Assert.Equal(endsMission, repeated.Story!.Result is not null);
+        Assert.Equal(before + 6, await Influence());
+
+        if (!endsMission)
+        {
+            var second = await officer.Apply(new { type = "story.trigger", eventId = "second-hazard" }, game.Token);
+            Assert.True(Assert.Single(second.Figures, figure => figure.Id == scoutId).IsWithdrawn);
+            Assert.Equal(before + 6, await Influence());
+        }
+
+        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+            .AsArray().Single(item => (string?)item!["resource"] == "influence")!["value"]!;
+
+        static JsonNode? Hazard(string id, string name) => JsonNode.Parse($$"""
+            {"id":"{{id}}","name":"{{name}}","mode":"manual","when":{"type":"manual"},"hint":{"text":"结算地形伤害"},
+             "actions":[{"type":"figure.adjust","chooseSeat":"p1","selector":{"unitDefId":"p2-unit-3","seat":"p2"},"damage":20}]}
+            """);
+    }
+
+    [Theory]
     [InlineData(100, "pay", 0, 0)]
     [InlineData(100, "@skip", 100, 2)]
     [InlineData(75, null, 75, 2)]
@@ -1298,7 +1388,7 @@ public sealed class CampaignAgendaTests
             {"id":"night-inspection","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
              "mode":"triggered","timing":["round.end"],"cost":{"type":"influence","amount":2},
              "conditions":{"type":"round","round":1},
-             "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1},
+             "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":{"ref":"threat-level"}},
                            {"type":"finishAgenda","action":"choose"}]}
             """)));
         var adjusted = await game.Change(game.OfficerHttp, "adjust", new
@@ -1319,6 +1409,7 @@ public sealed class CampaignAgendaTests
         await using var hero = new TableSession(app, game.HeroId);
         await officer.Connect(room, "守卫", game.Token);
         var initial = await hero.Join(room, "运输队", "p2", game.Token);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, game.Token);
         await hero.Apply(new { type = "round.end" }, game.Token);
         var offered = await officer.Apply(new { type = "round.statusDone" }, game.Token);
         Assert.Contains("保密巡查", offered.Action.Choice!.Prompt);
@@ -1339,6 +1430,7 @@ public sealed class CampaignAgendaTests
         }
 
         var played = await Resolve(officer, offered, "play");
+        Assert.Equal(Threat(offered) + 3, Threat(played));
         Assert.Equal(initial.CampaignVersion + 1, played.CampaignVersion);
         Assert.Equal(2, await Influence());
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));

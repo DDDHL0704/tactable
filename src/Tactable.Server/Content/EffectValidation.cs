@@ -217,15 +217,26 @@ internal sealed partial class EffectValidation
             ValidateCondition(expression, $"{label}的 conditions", 0);
 
         var effectTimings = effect.Timing ?? [];
+        var agendaKind = effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var card)
+            ? card.Preparation?.AgendaKind : null;
         if (effect.RecordDefeatAtMissionEnd)
-            Require(effect.Mode == "triggered" && OnlyAt(effectTimings, RuleTiming.FigureDefeated)
-                && effect.Source is { Kind: "card", SecretAgenda: false }
-                && effect.Cost is null && effect.Fallback is null && effect.Choices is null or { Length: 0 }
+        {
+            var recordsMarkers = effect.Cost is null
                 && effect.Operations is { Length: > 0 } operations
                 && operations.All(operation => operation is { Type: "changeMarker", Arguments: { } arguments }
-                    && arguments.TryGetValue("card", out var card) && String(card) == "source.card"
-                    && arguments.TryGetValue("markerId", out var marker) && String(marker) != "power"),
-                $"{label}的 recordDefeatAtMissionEnd 只用于无费用的击败响应，且只能调整来源牌标记");
+                    && arguments.TryGetValue("card", out var sourceCard) && String(sourceCard) == "source.card"
+                    && arguments.TryGetValue("markerId", out var marker) && String(marker) != "power");
+            var grantsInfluence = agendaKind == "ongoing"
+                && effect.Cost is { Type: null, ExhaustForTask: true, Actions: null, Strain: null,
+                    Damage: null, Resource: null, Optional: not true }
+                && effect.Operations is [{ Type: "grantCampaignResource", Arguments: { } grantArguments }]
+                && grantArguments.TryGetValue("resource", out var resource) && String(resource) == "influence";
+            Require(effect.Mode == "triggered" && OnlyAt(effectTimings, RuleTiming.FigureDefeated)
+                && effect.Source is { Kind: "card", SecretAgenda: false }
+                && effect.Fallback is null && effect.Choices is null or { Length: 0 }
+                && (recordsMarkers || grantsInfluence),
+                $"{label}的 recordDefeatAtMissionEnd 只用于无费用调整来源牌标记，或持续议程耗尽自身并增加影响力的击败响应");
+        }
         if (effect.Source.AllowExhausted)
             Require(effect.Source.Kind == "card" && effect.Cost?.Type == "surge"
                 && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
@@ -301,9 +312,7 @@ internal sealed partial class EffectValidation
         var scope = new OperationScope(effect.Target, manual,
             effect.Mode == "replacement" && OnlyAt(effectTimings, RuleTiming.FigureBeforeDefeat),
             OnlyAt(effectTimings, RuleTiming.MissionEnd, RuleTiming.CampaignSettle),
-            effectTimings, effect.Source.GroupAttachment,
-            effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var card)
-                ? card.Preparation?.AgendaKind : null,
+            effectTimings, effect.Source.GroupAttachment, agendaKind,
             effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var reward)
                 && reward.Deck == "奖励",
             effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null,

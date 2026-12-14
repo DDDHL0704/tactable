@@ -32,13 +32,25 @@ internal sealed partial class EffectExecution
 
     private void GrantCampaignResource()
     {
-        if (Board.Story is not { } story || rules.Story?.TryActiveCampaign()?.Preparation is null)
+        if (Board.Story is not { } story || rules.Story?.TryActiveCampaign() is not { Preparation: not null } campaign)
             return;
         var amount = Number("amount");
         if (amount == 0)
             return;
 
         var resource = ArgText("resource")!;
+        if (state.Trigger.Timing == RuleTiming.FigureDefeated)
+        {
+            if (FindCard(null) is not { Card: { OwnedCardId: { } id } }
+                || campaign.OwnedCards.FirstOrDefault(item => item.Id == id && item.Seat == "p1") is not { } owned)
+                return;
+
+            // 与耗尽牌的桌面批次一起入账，随后同批的影响力费用也能使用这笔收入。
+            Board.AgendaEffects.Add(new(owned, "grantInfluence", -amount));
+            rules.Log("campaign.influence.grant", $"「{Source.Label}」增加 {amount} 点影响力。", Audience);
+            state.Changed = true;
+            return;
+        }
         var recipient = resource == "credits" ? "p2" : "p1";
         var reward = new Reward(recipient, "value", PreparationRules.ResourceName(resource), null, amount,
             null, null, null, null, null, null, null, null) { Resource = resource };
