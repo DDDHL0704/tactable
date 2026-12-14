@@ -754,7 +754,7 @@ internal sealed partial class EffectValidation
         args.Check("attackModifiers", value => value.ValueKind == JsonValueKind.Object
             && value.EnumerateObject().All(field => field.Name switch
             {
-                "accuracy" or "pierce" => Integer(field.Value, 0),
+                "accuracy" or "pierce" or "surge" => Integer(field.Value, 0),
                 "damage" => Integer(field.Value, int.MinValue),
                 "removeAttackDie" => field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                 "suppressAbilities" => field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False,

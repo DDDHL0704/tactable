@@ -750,9 +750,12 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private string? ResolveAttackWeapon(string? selector) => selector == "attack.weapon"
-        ? EffectRuntime.Text(state.Window.Values?.GetValueOrDefault("attack.weaponCardId") ?? default)
-        : selector;
+    private string? ResolveAttackWeapon(string? selector) => selector switch
+    {
+        "attack.weapon" => EffectRuntime.Text(state.Window.Values?.GetValueOrDefault("attack.weaponCardId") ?? default),
+        "source.card" => Source.CardId ?? selector,
+        _ => selector
+    };
 
     private AttackDef? DefeatedAttack() =>
         state.Trigger.Data?.Deserialize<FigureDefeatEvent>(Database.Json)?.Attack;
