@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Tactable.Server.Storage;
 
 namespace Tactable.Server.Table.Rules.Effects;
@@ -46,7 +47,8 @@ internal sealed record FigureActivationLimits(int Actions = 2, string[]? Allowed
 
 internal sealed record EffectNotice(string Seat, string Id, string Text);
 
-internal sealed record EffectUse(string EffectId, int Round, string? Activation);
+internal sealed record EffectUse(string EffectId, int Round, string? Activation,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GroupId = null);
 internal sealed record PerformedAction(int Round, string ActivationId, string Seat, string GroupId,
     string FigureId, string Kind, string? TargetId)
 {

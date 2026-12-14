@@ -122,6 +122,10 @@ internal sealed partial class EffectValidation
                 case "applyCondition":
                     args.Check("conditionId", value => String(value) is { } id && conditions.Contains(id));
                     args.Target("target", scope.Target);
+                    args.Check("requiresAttackDamage", value => value.ValueKind == JsonValueKind.False, optional: true);
+                    Require(!args.Has("requiresAttackDamage") ||
+                        OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
+                        $"{position}的 requiresAttackDamage 需要 attack.surgeSpend 或 attack.surgeResolve 时点");
                     if (args.Has("duration"))
                         ValidateDuration(ReadObject<DurationSpec>(args["duration"], args.Label + "的 duration"),
                             args.Label + "的 duration");
@@ -335,6 +339,10 @@ internal sealed partial class EffectValidation
                     args.Check("convertTo", value => String(value) == "damage", optional: true);
                     Require(OnlyAt(scope.Timing, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
                         $"{position}的穿透扣减需要 defense.resolve 或 attack.resolve 时点");
+                    break;
+                case "forceAttackMiss":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
+                        $"{position}的失手效果需要 attack.surgeSpend 或 attack.surgeResolve 时点");
                     break;
                 case "replaceDamage":
                     args.Check("resource", value => String(value) is "strain" or "zero");

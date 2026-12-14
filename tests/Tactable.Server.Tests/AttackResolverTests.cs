@@ -96,16 +96,19 @@ public sealed class AttackResolverTests
     }
 
     [Theory]
-    [InlineData(1, 1)]
-    [InlineData(1, 4)]
-    [InlineData(0, 4)]
-    public void AResolvedMissStillAllowsRecoveryButNotDamageEffects(int dodge, int distance)
+    [InlineData(1, 1, false, "闪避成功")]
+    [InlineData(1, 4, false, "闪避成功")]
+    [InlineData(0, 4, false, "精度 2，需要 4")]
+    [InlineData(0, 1, true, "效果使攻击失手")]
+    public void AResolvedMissStillAllowsRecoveryButNotDamageEffects(int dodge, int distance, bool forceMiss,
+        string description)
     {
         var result = AttackResolver.Resolve([Face(damage: 2, surge: 1, accuracy: 1)], [Face(dodge: dodge)],
-            new(), [WithSecondaryEffects], [WithSecondaryEffects.Id], distance, ranged: true);
+            new(), [WithSecondaryEffects], [WithSecondaryEffects.Id], distance, ranged: true, forcedMiss: forceMiss);
 
         var outcome = Assert.IsType<AttackOutcome>(result.Outcome);
-        var reason = dodge == 1 ? AttackMissReason.Dodge : AttackMissReason.InsufficientAccuracy;
+        var reason = forceMiss ? AttackMissReason.ForcedMiss
+            : dodge == 1 ? AttackMissReason.Dodge : AttackMissReason.InsufficientAccuracy;
         Assert.Equal(reason, outcome.MissReason);
         Assert.False(outcome.Hit);
         Assert.Equal(0, outcome.Damage);
@@ -114,7 +117,7 @@ public sealed class AttackResolverTests
         Assert.Null(outcome.Cleave);
         Assert.Equal(2, outcome.RecoverDamage);
         Assert.Equal(1, outcome.RecoverStrain);
-        Assert.Contains(dodge == 1 ? "闪避成功" : "精度 2，需要 4", result.SummaryZh);
+        Assert.Contains(description, result.SummaryZh);
     }
 
     [Fact]

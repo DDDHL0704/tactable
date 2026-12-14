@@ -155,6 +155,7 @@ internal sealed partial class EffectExecution
         ["pierce"] = effect => effect.AttackOutput(),
         ["reducePierce"] = effect => effect.AttackOutput(),
         ["replaceDamage"] = effect => effect.ReplaceDamage(),
+        ["forceAttackMiss"] = effect => effect.ForceAttackMiss(),
         ["extraAttack"] = effect => effect.ExtraAttack()
     };
 
@@ -699,6 +700,18 @@ internal sealed partial class EffectExecution
             return;
 
         Output("replaceDamage", ("resource", resource));
+    }
+
+    private void ForceAttackMiss()
+    {
+        if (Board.Attack is not { } attack || attack.Id != state.Window.AttackId)
+            throw new OperationError("此效果需要当前攻击");
+        if (attack.ForcedMiss)
+            return;
+
+        Board.Attack = attack with { ForcedMiss = true };
+        state.Details.Add("本次攻击失手。");
+        state.Changed = true;
     }
 
     private void SuppressAttackKeyword()

@@ -765,6 +765,76 @@ public sealed class CampaignAgendaTests
         Assert.Contains(Cards(undone, "p1-hand"), card => card.OwnedCardId == cardId);
     }
 
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1, "@skip")]
+    [InlineData(1, "play")]
+    public async Task SecretAgendaPaysThreatOnlyAfterConfirmation(int threat, string? decision)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            package["units"]![0]!["figures"] = 1;
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+                """);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"signal-patrol","schemaVersion":1,
+                 "source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
+                 "mode":"triggered","timing":["activation.start"],"cost":{"type":"threat","amount":1},
+                 "conditions":{"type":"compare","ref":"activation.seat","operator":"eq","value":"p1"},
+                 "operations":[{"type":"changeMarker","target":{"kind":"context","selector":"activation.figure"},
+                   "markerId":"signal","delta":1}]}
+                """));
+        });
+        var cardId = await HoldSecretAgenda(game);
+        var room = await game.Open("first");
+        var token = game.Token;
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", token);
+        await hero.Join(room, "运输队", "p2", token);
+        var influence = await Influence();
+        if (Threat(initial) != threat)
+            await officer.Apply(new { type = "tracker.set", trackerId = "threat", value = threat }, token);
+        var group = Assert.Single(initial.Groups, item => item.UnitDefId == "p1-unit-1");
+        var figureId = Assert.Single(group.FigureIds);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "核对议程" }, token);
+        var offered = await officer.Apply(new { type = "activation.start", groupId = group.Id, figureId }, token);
+        Assert.Equal(threat, Threat(offered));
+        var other = await hero.View(view => view.Seq == offered.Seq, token);
+        Assert.DoesNotContain(Cards(other, "p1-hand"), card => card.OwnedCardId == cardId);
+        Assert.Null(other.Action.Choice?.Options);
+        if (decision is null)
+        {
+            Assert.Null(offered.Action.Choice);
+            Assert.Contains(Cards(offered, "p1-hand"), card => card.OwnedCardId == cardId && !card.FaceUp);
+            return;
+        }
+
+        var option = Assert.Single(offered.Action.Choice!.Options!, item => item.Id == "play");
+        Assert.Contains("支付 1 点威胁", option.Label);
+        var resolved = await Choose(officer, offered, decision, token);
+        Assert.Equal(influence, await Influence());
+        if (decision == "@skip")
+        {
+            Assert.Equal(threat, Threat(resolved));
+            Assert.Contains(Cards(resolved, "p1-hand"), card => card.OwnedCardId == cardId && !card.FaceUp);
+            return;
+        }
+
+        Assert.Equal(threat - 1, Threat(resolved));
+        Assert.Contains(Cards(resolved, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
+        Assert.Contains(resolved.Figures.Single(item => item.Id == figureId).Markers!, marker => marker.Id == "signal");
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(threat, Threat(undone));
+        Assert.Contains(Cards(undone, "p1-hand"), card => card.OwnedCardId == cardId);
+
+        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+            .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!;
+    }
+
     private static async Task<string> HoldSecretAgenda(PreparationGame game)
     {
         var campaign = await game.Change(game.OfficerHttp, "adjust", new

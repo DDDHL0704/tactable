@@ -219,7 +219,7 @@ type EffectDef = {
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   completion?: { targetRef?: string };
   duration?: { type: string; amount?: number };
-  limits?: { perRound?: number; perRoundByActivationTokens?: boolean; perActivation?: number; perTask?: number; once?: boolean; oncePerAttackChain?: boolean };
+  limits?: { perRound?: number; perRoundByActivationTokens?: boolean; perRoundPerGroup?: number; perActivation?: number; perTask?: number; once?: boolean; oncePerAttackChain?: boolean };
   visibility?: "owner" | "all" | "p1" | "p2";
   name?: string; nameZh?: string; text?: string; textZh?: string; log?: string; logZh?: string;
   hint?: { text: string; textZh?: string };
@@ -256,9 +256,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置 `deploy.cost` 或 `deploy.after` 的触发效果，效果定义省略 `cost`。秘密议程可在部署后用 `attachToGroup.influenceCost` 设置附属费用。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。`groupAttachmentSeat: "source"` 允许来源牌持有方响应另一方控制的部署费用窗口，并把牌附到符合筛选的目标组。
 - 轮末每张附属牌只询问一次时，用普通卡牌来源和 `source.attachedGroup`。此引用读出可见的实际附属组编号，可用 `sameGroupAs` 选择该组在场棋子，再用所选棋子作为位置范围的锚点。
 - 供应附属牌由单位效果用 `chooseGroupAttachment` 选择。战役双方共用每种一份，遭遇战每方有每种一份。整组部署后可选一张。每轮开始时，已有供应附牌的组可换成另一张。两次选择都可跳过。同组由第一枚匹配来源面的在场棋子提出选择。
-- 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。无费用的秘密议程也可填 `mode: "activated"` 和 `timing: ["effect.activate"]`。指挥官方在己方棋子激活期间可从自己的行动选项发动。确认发动即公开。可用 `activation.figure` 筛选正在激活的棋子。
+- 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。 也可用 `cost: { type: "threat", amount: N }` 支付桌面的威胁值，`N` 为正整数。撤销会退还这笔威胁。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。无费用的秘密议程也可填 `mode: "activated"` 和 `timing: ["effect.activate"]`。指挥官方在己方棋子激活期间可从自己的行动选项发动。确认发动即公开。可用 `activation.figure` 筛选正在激活的棋子。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
 - `limits.perRoundByActivationTokens: true` 以来源棋子所属组当前持有的激活标记数为本轮使用上限，不能同时配置 `perRound`。次数按同一效果实例累计，标记数变化时沿用本轮已用次数。没有棋子来源或标记数为 0 时不能发动。
+- `limits.perRoundPerGroup` 填正整数，只用于单位效果。该组内的棋子共享同一效果定义的本轮使用次数。不同部署组各自计数。达到上限后，服务端在提供发动选项或收取费用前拦截。可与按棋子实例计数的字段一起使用。
 - `limits.oncePerAttackChain: true` 适用于 `attack.declare` 和 `attack.after`。按来源效果实例计次。从同一攻击插入的子攻击沿用外层次数。另一枚棋子的同一能力可各用一次。独立的新攻击重新计次。
 - 单位、状态和卡牌效果可用 `source.attackScope` 指定攻击触发范围。服务器用目标筛选规则检查至少一枚参战棋子符合条件。相邻友军可填 `{"kind":"adjacent","relation":"ally","objectKind":"figure"}`。任意棋子发动攻击可填 `{"kind":"attacker"}`。 `target` 继续表示效果作用对象。主人单位效果的 `source.companion` 引用其绑定同伴在场棋子。
 
@@ -360,7 +361,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `cleave` | `amount` ≥ 0、`target` |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
 | `restoreHeroFace` | `target` 可选取在场、未退出、身上没有伤害的负伤英雄。翻回健康面并保留生命加成。可填正整数 `remainingHealth`，让英雄在翻面后承受健康面总生命超过该值的部分。 |
-| `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务 |
+| `applyCondition` | `conditionId`（包内状态编号）、`target`。可加 `duration: {type}`，支持当前攻击、激活、轮次或任务。涌动窗口对主目标施加的状态默认等该目标实际受到攻击伤害后结算。若独立于攻击伤害，填 `requiresAttackDamage: false` 即可当场施加。该参数只用于 `attack.surgeSpend` 或 `attack.surgeResolve` |
 | `removeCondition` | `target`、`conditionId?`（包内状态编号）。省略编号时按目标当前状态选一项，可用 `category` 筛选类别。默认由效果座位选择。填 `chooser: "targetOwner"` 时，由能看到效果和棋子的目标座位选择。填 `optional: true` 可跳过，即使只有一项也提问。必选且只有一项时直接弃置，没有候选时跳过。 |
 | `removeAllConditions` | `target`、`category?`（类别编号）。移除该类别的全部状态及其有效期记录。省略类别时移除全部状态 |
 | `blockCondition` | `category`（类别编号）。在 `condition.applyCheck` 中阻止来源棋子获得该类别的状态 |
@@ -489,6 +490,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setActivationActionAvailability` | `target`、`actions`（行动类型数组）、`available`（布尔值） |
 | `allowMultipleAttacks` | `target`（本次激活中的棋子） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
+| `forceAttackMiss` | 无参数。用于 `attack.surgeSpend` 或 `attack.surgeResolve`，使本次攻击失手。已花费的涌动和攻击者的恢复继续结算，主目标攻击伤害为零，伤害附带的状态、爆炸、顺劈均不触发。攻击骰卡的 `tally.hit` 为 `false`，`missReason` 为 `"effect"` |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256）、`storeAs`、`prompt`。所属座位逐个选择，已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
@@ -711,7 +713,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
 
-效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。
+效果的首个操作为 `extraAttack` 且填 `requireCandidate: true` 时，先用该步的攻击者、指定目标和武器选择检查候选。有合法攻击才列出主动效果、询问发动或支付费用。可把 `target` 填为 `{kind: "attacker"}`，锁定本次攻击的发起棋子。`weapon: "source.card"` 锁定提供当前效果的武器牌实例。
 
 `extraAttack` 在 `figure.defeated` 时点可用 `attackFrom: "defeat.figure"` 借用事件棋子击败前单位面的攻击类型和骰池，包含该面声明的选骰规则。此时省略 `weapon`，按借用类型的默认距离规则判定合法目标。将借用攻击放在付费效果的第一个顶层操作，服务器会先检查借用骰池、可攻击的棋子和合法目标，三项都具备才询问或扣除费用。`surges` 只用于这次子攻击，省略时沿用攻击棋子本来会用的涌动能力。
 
@@ -852,6 +854,7 @@ type Roll = {
            priorRetained?: number; successModifier?: number; total: number; retained: number; passed: boolean };
   attackDetails?: string[];
   damageSuffered?: number;
+  missReason?: "effect";
   applied: boolean;
 };
 ```
@@ -860,7 +863,7 @@ type Roll = {
 
 `Roll.attackDetails` 是自动攻击的中文结算明细，跟随该掷骰记录的可见范围。关掉涌动选择后，涌动明细沿用花费时的骰面和修正。攻击完成后，最后一行是主目标实际受到的伤害。旧记录可以没有该字段。房间日志同时保留初掷和重掷的骰面效果以及最终明细。
 
-自动攻击完成时，`Roll.damageSuffered` 记录主目标实际承受的伤害，包括 0。`tally.netDamage` 记录伤害替代和生命上限生效前的净伤害。旧记录可能缺少 `damageSuffered`。
+自动攻击完成时，`Roll.damageSuffered` 记录主目标实际承受的伤害，包括 0。`tally.netDamage` 记录伤害替代和生命上限生效前的净伤害。旧记录可能缺少 `damageSuffered`。因效果失手的攻击在 `missReason` 返回 `"effect"`，骰卡可显示「未命中：效果使攻击失手」。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 

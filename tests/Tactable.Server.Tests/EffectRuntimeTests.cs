@@ -3529,9 +3529,10 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(20)]
-    public async Task PurchasedSurgeRunsBothWindowsAndAppliesSecondaryEffectsOnlyOnDamage(int block)
+    [InlineData(0, false)]
+    [InlineData(20, false)]
+    [InlineData(0, true)]
+    public async Task PurchasedSurgeRunsBothWindowsAndResolvesDamageAndIndependentEffects(int block, bool forceMiss)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -3548,6 +3549,16 @@ public sealed class EffectRuntimeTests
             """{"type":"applyCondition","conditionId":"stalled","target":{"kind":"target"}}""", Database.Json)!;
         var recover = JsonSerializer.Deserialize<EffectOp>(
             """{"type":"recover","resource":"damage","amount":1,"target":{"kind":"attacker"}}""", Database.Json)!;
+        EffectOp[] operations = [.. surge.Operations, applyCondition, recover];
+        if (forceMiss)
+        {
+            var miss = JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"forceAttackMiss"}""", Database.Json)!;
+            var independentCondition = JsonSerializer.Deserialize<EffectOp>(
+                """{"type":"applyCondition","conditionId":"disoriented","target":{"kind":"target"},"requiresAttackDamage":false}""",
+                Database.Json)!;
+            operations = [.. operations, miss, independentCondition];
+        }
         var spend = Reward("spend", "scenario", "supplies", "p1", "确认涌动花费") with
         {
             Timing = [RuleTiming.AttackSurgeSpend]
@@ -3566,7 +3577,8 @@ public sealed class EffectRuntimeTests
                     ? new DieFace(0, 0, 0, block, 0, 0, null)
                     : new DieFace(1, 2, 6, 0, 0, 0, null), 6).ToArray()
             }).ToArray(),
-            Effects = [surge with { Operations = [.. surge.Operations, applyCondition, recover] }, spend, after]
+            Conditions = [.. demo.Conditions, new("disoriented", "失衡", "#8e653a")],
+            Effects = [surge with { Operations = operations }, spend, after]
         };
         using var result = await http.PutAsJsonAsync($"/api/packages/{package.Id}", package, token);
         Assert.True(result.IsSuccessStatusCode, await result.Content.ReadAsStringAsync(token));
@@ -3605,18 +3617,29 @@ public sealed class EffectRuntimeTests
         Assert.NotNull(effectLog.BatchId);
         Assert.True(texts.IndexOf("确认涌动花费") < texts.IndexOf("结算演习爆破"));
         Assert.False(Assert.Single(purchased.Rolls).Applied);
-        Assert.Empty(purchased.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions);
+        var pendingDefender = purchased.Figures.Single(item => item.Id == defender.FigureIds[0]);
+        Assert.DoesNotContain("stalled", pendingDefender.Conditions);
+        Assert.Equal(forceMiss, pendingDefender.Conditions.Contains("disoriented"));
 
         var finished = await blue.Apply(new { type = "choice.resolve", choiceId = next.Id,
             optionId = "finish", seq = purchased.Seq, requestId = "finish-surge" }, token);
-        Assert.True(Assert.Single(finished.Rolls).Applied);
-        Assert.Equal(1, Assert.Single(finished.Rolls).Modifiers.SurgeSpent);
+        var roll = Assert.Single(finished.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(1, roll.Modifiers.SurgeSpent);
+        Assert.Equal(!forceMiss, roll.Tally!.Hit);
+        Assert.Equal(forceMiss ? "effect" : null, roll.MissReason);
+        if (forceMiss)
+            Assert.Contains(roll.AttackDetails!, detail => detail.Contains("效果使攻击失手"));
         Assert.Contains(purchased.Log, entry => entry.Seq == purchased.Seq && entry.Text.Contains("伤害 1 → 0"));
-        // 命中时，攻击方也在爆破范围内，恢复后还会受到 1 点伤害。
-        Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == attacker.FigureIds[0]).Damage);
-        Assert.Equal(block == 0 ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
-        Assert.Equal(block == 0, finished.Figures.Single(item => item.Id == defender.FigureIds[0]).Conditions.Contains("stalled"));
-        Assert.Equal(block == 0, finished.Log.Any(entry => EffectLogText(entry.Text) == "主目标实际受伤"));
+        var dealtDamage = block == 0 && !forceMiss;
+        // 命中并承伤时，攻击方也在爆破范围内，恢复后会受到 1 点伤害。
+        Assert.Equal(dealtDamage ? 1 : 0, finished.Figures.Single(item => item.Id == attacker.FigureIds[0]).Damage);
+        Assert.Equal(dealtDamage ? 1 : 0, finished.Figures.Single(item => item.Id == nearby.FigureIds[0]).Damage);
+        var finishedDefender = finished.Figures.Single(item => item.Id == defender.FigureIds[0]);
+        Assert.Equal(dealtDamage, finishedDefender.Damage > 0);
+        Assert.Equal(dealtDamage, finishedDefender.Conditions.Contains("stalled"));
+        Assert.Equal(forceMiss, finishedDefender.Conditions.Contains("disoriented"));
+        Assert.Equal(dealtDamage, finished.Log.Any(entry => EffectLogText(entry.Text) == "主目标实际受伤"));
         var undone = await blue.Apply(new { type = "undo" }, token);
         Assert.Empty(undone.Rolls);
         Assert.All(undone.Figures, item => Assert.Equal(item.Id == attacker.FigureIds[0] ? 1 : 0, item.Damage));
@@ -5133,6 +5156,111 @@ public sealed class EffectRuntimeTests
         Assert.All(table.Rolls, roll => Assert.Equal(targetId, roll.Target?.Id));
         if (attacks == 2)
             Assert.Equal(allyGroup.FigureIds[0], table.Rolls[1].AttackerFigureId);
+    }
+
+    [Fact]
+    public async Task GroupRoundLimitChecksBothAttackCandidatesBeforeCharging()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("squad-support", "unit", Unit, RuleTiming.EffectActivate, """
+            {"type":"extraAttack","requireCandidate":true,
+             "attacker":{"kind":"ally","objectKind":"figure","sameGroupAs":"source.figure","excludeRef":"source.figure"},
+             "target":{"kind":"enemy","objectKind":"figure","anchor":"source.figure","lineOfSight":true}}
+            """) with
+        {
+            Mode = "activated",
+            Cost = new("action", 1),
+            Limits = new() { PerRoundPerGroup = 1 },
+            Conditions = new("compare")
+            {
+                Ref = "source.figure", Operator = "eq", Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+            }
+        };
+        var package = NestedAttackPackage(demo, blueHealth: 20);
+        package = package with
+        {
+            Effects = [effect],
+            Units = package.Units.Select(unit => unit.Id == Unit
+                ? unit with { Attack = new("melee", ["strike"]) } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package);
+        var board = room.Board;
+        var caller = NoticeFigure("caller", "squad-a", "p1", Unit, 1, 0);
+        var ally = NoticeFigure("ally", "squad-a", "p1", Unit, 1, 1);
+        var otherCaller = NoticeFigure("other-caller", "squad-b", "p1", Unit, 3, 1);
+        var otherAlly = NoticeFigure("other-ally", "squad-b", "p1", Unit, 2, 2);
+        var enemy = NoticeFigure("enemy", "enemy-squad", "p2", Enemy, 2, 1);
+        board.Figures.AddRange([caller, ally, otherCaller, otherAlly, enemy]);
+        board.Groups.AddRange(board.Figures.GroupBy(figure => figure.GroupId).Select(group =>
+            new GroupView(group.Key, group.First().Owner, group.First().UnitDefId, "演习小组", false,
+                group.Select(figure => figure.Id).ToArray())));
+        board.Map = new("training-ground", "训练场", 6, 3, ["......", "......", "......"], [], null);
+
+        var hooks = new RuleHooks();
+        BoardActions.RegisterAttack(hooks);
+        void Begin(FigureView figure) => board.Activation = new(figure.GroupId, "p1", figure.Id, 2, []);
+        ActionOptionView[] Options() => EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
+        void Use(string id)
+        {
+            var batch = new RuleBatch(RoomState.NewId());
+            var rules = new RuleBatchContext(room, board, "p1", null, hooks, batch);
+            EffectRuntime.Activate(rules, id);
+            rules.Drain();
+            if (batch.Choice is { Kind: "surge" })
+            {
+                rules.Resolve("finish");
+                rules.Drain();
+            }
+            Assert.Null(batch.Choice);
+        }
+
+        Begin(caller);
+        var id = Assert.Single(Options()).Id;
+        board.Map = board.Map with
+        {
+            Edges = [.. Enumerable.Range(0, 6).Select(x => new EdgeDef($"h:{x},1", "wall", false))]
+        };
+        Assert.Empty(Options());
+        Assert.Throws<OperationError>(() => Use(id));
+
+        board.Map = board.Map with { Edges = [] };
+        board.Figures[1] = ally with { X = 0, Y = 2 };
+        Assert.Empty(Options());
+        Assert.Throws<OperationError>(() => Use(id));
+        Assert.Equal(2, board.Activation!.ActionsLeft);
+        Assert.Empty(board.Effects.Uses);
+
+        board.Figures[1] = ally;
+        Use(id);
+        Assert.Equal(1, board.Activation!.ActionsLeft);
+        var roll = Assert.Single(board.Rolls);
+        Assert.Equal(ally.Id, roll.AttackerFigureId);
+        Assert.Equal(enemy.Id, roll.Target?.Id);
+
+        var use = Assert.Single(board.Effects.Uses);
+        Assert.Equal(caller.GroupId, use.GroupId);
+        board.Effects.Uses[0] = JsonSerializer.Deserialize<EffectUse>(
+            JsonSerializer.SerializeToUtf8Bytes(use, Database.Json), Database.Json)!;
+
+        board.Figures[0] = caller with { X = 2, Y = 0 };
+        Begin(ally);
+        Assert.Empty(Options());
+        Assert.Equal(2, board.Activation!.ActionsLeft);
+
+        Begin(otherCaller);
+        Use(Assert.Single(Options()).Id);
+        Assert.Equal(otherAlly.Id, board.Rolls[^1].AttackerFigureId);
+        Assert.Equal(2, board.Effects.Uses.Count);
+
+        board.Round++;
+        Begin(ally);
+        Use(Assert.Single(Options()).Id);
+        Assert.Equal(caller.Id, board.Rolls[^1].AttackerFigureId);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Storage;
 using Tactable.Server.Stories;
+using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 using static Tactable.Server.Content.PackageValidation;
 
@@ -99,9 +100,10 @@ internal sealed partial class EffectValidation
                     || effect.Mode == "activated" && effect.Cost is null
                         && OnlyAt(effect.Timing ?? [], RuleTiming.EffectActivate))
                 && effect.Fallback is null
-                && (effect.Cost is null or { Type: "influence", Marker: null, Actions: null, Strain: null, Damage: null })
+                && (effect.Cost is null or { Type: "influence", Marker: null, Actions: null, Strain: null, Damage: null }
+                    or { Type: ModePreset.Threat, Amount: > 0, Marker: null, Actions: null, Strain: null, Damage: null, Resource: null })
                 && cards.TryGetValue(effect.Source.Ref, out var agenda) && agenda.Preparation?.AgendaKind == "secret",
-                $"{label}的 secretAgenda 需要秘密议程和可选的影响力费用，无费用的主动模式仅用于 effect.activate");
+                $"{label}的 secretAgenda 需要秘密议程和可选的影响力或威胁费用，无费用的主动模式仅用于 effect.activate");
         if (effect.Source.AttackScope is { } attackScope)
         {
             Require(effect.Source.Kind is "unit" or "condition" or "card",
@@ -151,6 +153,9 @@ internal sealed partial class EffectValidation
             $"{label}的 completion 需要自动效果和有效的 targetRef");
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
             $"{label}的 limits 次数必须大于 0");
+        if (effect.Limits is { PerRoundPerGroup: { } groupRoundLimit })
+            Require(groupRoundLimit > 0 && effect.Source.Kind == "unit",
+                $"{label}的 perRoundPerGroup 需要单位来源和正整数次数");
         if (effect.Limits is { PerRoundByActivationTokens: true } roundLimit)
             Require(roundLimit.PerRound is null && effect.Source.Kind != "mission",
                 $"{label}的 perRoundByActivationTokens 需要棋子来源，且不能同时设置 perRound");
