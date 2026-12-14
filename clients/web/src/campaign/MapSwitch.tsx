@@ -1,7 +1,7 @@
 // 任务内换图（第 11 节扩展书补充）：指挥官方触发换图事件前，先看目标地图，给棋子和标记物定落点。
 // 不动的对象默认原地保留，带 offset 时整体平移（滚动地图），限定了来源区域的只平移区域里的（#459）；reset 的换图默认回备战区、收起。
-// 剧本开了 nearestLanding 时，放不下的由服务器就近找格子，这里按同一套找法预先摆出来（#619）。
-// 新地图放不下的必须挪或收，才能提交。
+// 剧本开了 nearestLanding 时，放不下的由服务器就近找格子，这里按同一套找法和顺序预先摆出来（#619、#676）。
+// 新地图放不下的、和别的棋子底座重叠的必须挪或收，才能提交。
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ContentPackage, MapDef, Owner, TableView, TokenDef, UnitDef } from "../api/types";
@@ -104,17 +104,25 @@ function shiftedCell(target: MapSwitch, p: Footprint): Cell {
   return [p.from[0] + target.offset[0], p.from[1] + target.offset[1]];
 }
 
+/** 底座占的格子，写成 "x,y"。 */
+function footprint(p: { w: number; h: number }, at: Cell): string[] {
+  const out: string[] = [];
+  for (let dx = 0; dx < p.w; dx++) for (let dy = 0; dy < p.h; dy++) out.push(`${at[0] + dx},${at[1] + dy}`);
+  return out;
+}
+
 /**
  * 和服务器 nearestLanding 同一套找法：从平移后的格子起按切比雪夫距离找最近的合法落点，同距离先取行号小的、再取列号小的；
- * 棋子按完整底座。逐行逐列扫、只在更近时替换，扫描顺序本身就是平局规则。整张图都放不下返回 null。
+ * 棋子按完整底座，并避开 taken 里已经有棋子的格子（#676，标记物不传，和棋子同格不算冲突）。
+ * 逐行逐列扫、只在更近时替换，扫描顺序本身就是平局规则。整张图都放不下返回 null。
  */
-function nearestCell(map: MapDef, p: { w: number; h: number }, from: Cell): Cell | null {
+function nearestCell(map: MapDef, p: { w: number; h: number }, from: Cell, taken?: Set<string>): Cell | null {
   let best: Cell | null = null;
   let bestDistance = Infinity;
   for (let y = 0; y < map.height; y++)
     for (let x = 0; x < map.width; x++) {
       const d = Math.max(Math.abs(x - from[0]), Math.abs(y - from[1]));
-      if (d < bestDistance && fits(map, p, [x, y])) {
+      if (d < bestDistance && fits(map, p, [x, y]) && !(taken && footprint(p, [x, y]).some((c) => taken.has(c)))) {
         best = [x, y];
         bestDistance = d;
       }
@@ -123,14 +131,67 @@ function nearestCell(map: MapDef, p: { w: number; h: number }, from: Cell): Cell
 }
 
 /**
- * 没改过的对象换图后默认落在哪：reset 回备战区、收起；收起区域里没人拿着的标记物收起；其余按平移后的格子。
- * 开了 nearestLanding 时平移后放不下的就近挪（#619）；整张图都放不下就仍给平移后的格子，界面照样标“放不下”。
+ * 标记物换图后默认落在哪：reset 收起；收起区域里没人拿着的收起；其余按平移后的格子。
+ * 开了 nearestLanding 时平移后放不下的就近挪（#619），标记物之间、和棋子同格都不算冲突；整张图都放不下就仍给平移后的格子，界面照样标“放不下”。
  */
-export function defaultCell(target: MapSwitch, p: Footprint): Cell | null {
+function tokenCell(target: MapSwitch, p: Footprint): Cell | null {
   if (target.reset || p.stow) return null;
   const at = shiftedCell(target, p);
   if (!target.nearest || fits(target.map, p, at)) return at;
   return nearestCell(target.map, p, at) ?? at;
+}
+
+/** 棋子的落点和状态：ok 照常；near 被就近挪过；bad 放不下；taken 和已保留的棋子底座重叠（服务器回“落点被占”）。 */
+type Landing = { cell: Cell | null; state: "ok" | "near" | "bad" | "taken" };
+
+/**
+ * 全部棋子换图后落在哪，照服务器的顺序（#676）：
+ * 1. 先保留原地不动的（平移后的格子就是现在的格子），再保留平移过去的，最后是玩家指定的；同一档按桌面顺序。
+ *    落点放不下或和已保留的底座重叠时：指定的、没开 nearestLanding 的直接判失败，其余留到第 2 步。
+ * 2. 按桌面顺序，把还没落下的逐枚就近放，避开前面已经占的格子。
+ * reset 的换图没指定的回备战区；指定回备战区（null）的总是合法。
+ */
+function planFigures(target: MapSwitch, figures: Piece[], moves: Map<string, Cell | null>): Map<string, Landing> {
+  const { map } = target;
+  const out = new Map<string, Landing>();
+  const taken = new Set<string>();
+  const entries = figures.map((p) => {
+    const origin = shiftedCell(target, p);
+    const explicit = moves.has(p.key);
+    // 服务器的默认落点只看左上格在不在图里，底座和空格留给下面的合法检查。
+    const inside = origin[0] >= 0 && origin[1] >= 0 && origin[0] < map.width && origin[1] < map.height;
+    const cell = explicit ? moves.get(p.key)! : !target.reset && inside ? origin : null;
+    const rank = explicit ? 2 : cell && cell[0] === p.from[0] && cell[1] === p.from[1] ? 0 : 1;
+    return { p, origin, cell, explicit, rank };
+  });
+  for (const e of [0, 1, 2].flatMap((r) => entries.filter((x) => x.rank === r))) {
+    if (!e.cell || !fits(map, e.p, e.cell)) {
+      if (e.explicit ? e.cell !== null : !target.reset && !target.nearest) out.set(e.p.key, { cell: e.cell ?? e.origin, state: "bad" });
+      continue;
+    }
+    const cells = footprint(e.p, e.cell);
+    if (cells.some((c) => taken.has(c))) {
+      if (e.explicit || !target.nearest) out.set(e.p.key, { cell: e.cell, state: "taken" });
+      continue;
+    }
+    cells.forEach((c) => taken.add(c));
+    out.set(e.p.key, { cell: e.cell, state: "ok" });
+  }
+  for (const e of entries) {
+    if (out.has(e.p.key)) continue;
+    if (target.reset || e.explicit) {
+      out.set(e.p.key, { cell: null, state: "ok" });
+      continue;
+    }
+    const near = nearestCell(map, e.p, e.origin, taken);
+    if (!near) {
+      out.set(e.p.key, { cell: e.origin, state: "bad" });
+      continue;
+    }
+    footprint(e.p, near).forEach((c) => taken.add(c));
+    out.set(e.p.key, { cell: near, state: "near" });
+  }
+  return out;
 }
 
 /** 离场调整写成一句：先受几点伤害、几点疲劳。 */
@@ -196,23 +257,51 @@ export function MapSwitchPlan(props: {
     ],
     [view.figures, view.tokens, units, tokenDefs, target],
   );
-  const defaultOf = (p: Piece) => defaultCell(target, p);
-  const destOf = (p: Piece): Cell | null => (moves.has(p.key) ? moves.get(p.key)! : defaultOf(p));
-  const bad = pieces.filter((p) => !fits(map, p, destOf(p)));
-  // 平移后放不下、被就近挪过的（#619）。
-  const landedNear = (p: Piece) => target.nearest && !target.reset && !p.stow && !fits(map, p, shiftedCell(target, p)) && fits(map, p, defaultOf(p));
-  // 按默认落点放不下的排最前，就近挪过和离场受伤的其次，玩家一眼看到要看哪些；处理完不挪位置，免得列表在手底下跳。
-  const rank = (p: Piece) => (!fits(map, p, defaultOf(p)) ? 0 : landedNear(p) || p.adjust ? 1 : 2);
+  // 棋子的落点互相影响（#676），整批一起算；没改过的叫“自动落点”，只看玩家改过的别的棋子。
+  const figurePieces = useMemo(() => pieces.filter((p) => p.kind === "figure"), [pieces]);
+  const plan = useMemo(() => planFigures(target, figurePieces, moves), [target, figurePieces, moves]);
+  const autoPlan = useMemo(() => planFigures(target, figurePieces, new Map()), [target, figurePieces]);
+  const landing = (p: Piece): Landing => {
+    if (p.kind === "figure") return plan.get(p.key)!;
+    const cell = moves.has(p.key) ? moves.get(p.key)! : tokenCell(target, p);
+    return { cell, state: fits(map, p, cell) ? "ok" : "bad" };
+  };
+  const destOf = (p: Piece) => landing(p).cell;
+  const blocked = (p: Piece) => ["bad", "taken"].includes(landing(p).state);
+  const bad = pieces.filter(blocked);
+  // 被就近挪过的（#619）：平移后放不下，或格子已经被别的棋子占了（#676）。
+  const landedNear = (p: Piece) => landing(p).state === "near";
+  // 什么都不改时就放不下（或被占）的排最前，就近挪过和离场受伤的其次，玩家一眼看到要看哪些；处理完不挪位置，免得列表在手底下跳。
+  const autoBlocked = (p: Piece) => (p.kind === "figure" ? ["bad", "taken"].includes(autoPlan.get(p.key)!.state) : !fits(map, p, tokenCell(target, p)));
+  const autoNear = (p: Piece) => (p.kind === "figure" ? autoPlan.get(p.key)!.state === "near" : false);
+  const rank = (p: Piece) => (autoBlocked(p) ? 0 : autoNear(p) || p.adjust ? 1 : 2);
   const rows = [0, 1, 2].flatMap((r) => pieces.filter((p) => rank(p) === r));
   const pick = pieces.find((p) => p.key === picked) ?? null;
 
+  // 不指定时（交给自动落点）这枚会落在哪、能不能落。
+  const autoOf = (p: Piece, cur: Map<string, Cell | null>): Landing => {
+    if (p.kind === "token") {
+      const cell = tokenCell(target, p);
+      return { cell, state: fits(map, p, cell) ? "ok" : "bad" };
+    }
+    const rest = new Map(cur);
+    rest.delete(p.key);
+    return planFigures(target, figurePieces, rest).get(p.key)!;
+  };
   const setDest = (p: Piece, at: Cell | null) =>
     setMoves((cur) => {
       const next = new Map(cur);
-      // 和默认（平移后的格子）一样就不算指定，提交时不带。
-      const def = defaultOf(p);
-      if (at === def || (at && def && at[0] === def[0] && at[1] === def[1])) next.delete(p.key);
+      // 和自动落点一样就不算指定，提交时不带。
+      const auto = autoOf(p, cur);
+      const def = auto.state === "bad" || auto.state === "taken" ? undefined : auto.cell;
+      if (def !== undefined && (at === def || (at && def && at[0] === def[0] && at[1] === def[1]))) next.delete(p.key);
       else next.set(p.key, at);
+      return next;
+    });
+  const unset = (p: Piece) =>
+    setMoves((cur) => {
+      const next = new Map(cur);
+      next.delete(p.key);
       return next;
     });
 
@@ -234,8 +323,9 @@ export function MapSwitchPlan(props: {
   const h = map.height * CELL;
   const s = skin(book, "p1", "story-veil ms-veil");
   const status = (p: Piece) => {
-    const d = destOf(p);
-    if (!fits(map, p, d)) return "放不下";
+    const { cell: d, state } = landing(p);
+    if (state === "bad") return "放不下";
+    if (state === "taken") return "落点被占";
     if (!moves.has(p.key)) return !d ? (p.kind === "figure" ? "回备战区" : "收起") : landedNear(p) ? "最近落点" : "";
     if (!d) return p.kind === "figure" ? "回备战区" : "收起";
     return "新位置";
@@ -266,15 +356,15 @@ export function MapSwitchPlan(props: {
             )}
             {pieces.map((p) => {
               const d = destOf(p);
-              if (!d || !fits(map, p, d)) return null;
+              if (!d || landing(p).state === "bad") return null;
               const inset = p.kind === "figure" ? 5 : 12;
               const pw = p.w * CELL - inset * 2;
               const ph = p.h * CELL - inset * 2;
               return (
                 <g
                   key={p.key}
-                  className={["ms-piece", p.kind, p.seat ?? "", p.key === picked ? "picked" : "", moves.has(p.key) ? "moved" : ""].join(" ")}
-                  // 选中棋子时点到别的棋子上，就是放到那一格（玩家自己处理重叠），不改选。
+                  className={["ms-piece", p.kind, p.seat ?? "", p.key === picked ? "picked" : "", moves.has(p.key) ? "moved" : "", landing(p).state === "taken" ? "clash" : ""].join(" ")}
+                  // 选中棋子时点到别的棋子上，就是放到那一格，不改选；棋子底座重叠的标“落点被占”，要再挪（#676）。
                   style={pick && pick.key !== p.key ? { pointerEvents: "none" } : undefined}
                   onClick={() => setPicked(p.key === picked ? null : p.key)}
                 >
@@ -298,7 +388,7 @@ export function MapSwitchPlan(props: {
             {rows.map((p) => {
               const st = status(p);
               return (
-                <li key={p.key} className={[p.key === picked ? "picked" : "", st === "放不下" ? "bad" : ""].join(" ")}>
+                <li key={p.key} className={[p.key === picked ? "picked" : "", blocked(p) ? "bad" : ""].join(" ")}>
                   <button className={`ms-row ${p.seat ?? ""}`} onClick={() => setPicked(p.key === picked ? null : p.key)}>
                     <i className={p.kind} style={p.kind === "token" && p.color ? { background: p.color } : undefined} />
                     <span>{p.name}</span>
@@ -308,8 +398,8 @@ export function MapSwitchPlan(props: {
                   {p.key === picked && (
                     <div className="ms-acts">
                       <span>点地图上的格子放下</span>
-                      {!target.reset && fits(map, p, defaultOf(p)) && moves.has(p.key) && (
-                        <button className="story-quiet" onClick={() => (setDest(p, defaultOf(p)), setPicked(null))}>
+                      {!target.reset && moves.has(p.key) && !["bad", "taken"].includes(autoOf(p, moves).state) && (
+                        <button className="story-quiet" onClick={() => (unset(p), setPicked(null))}>
                           原位
                         </button>
                       )}
