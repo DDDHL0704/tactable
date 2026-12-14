@@ -53,6 +53,8 @@ internal sealed record RuleBatch(string Id)
     public List<EffectOutput> EffectOutputs { get; init; } = [];
     public List<InsertedAction> InsertedActions { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PendingGroupActivation? PendingRoundStartGroupActivation { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SuspendedAttack[]? SuspendedAttacks { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HashSet<AttackChainUse>? AttackChainUses { get; set; }

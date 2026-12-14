@@ -2678,6 +2678,49 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task RoundStartInsertsAnEntireFriendlyActivationBeforeRegularTurns()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("round-start-relay", "scenario", "supplies", RuleTiming.RoundStart, """
+            {"type":"insertGroupActivation","target":{"kind":"playerChoice","objectKind":"deploymentGroup"},
+             "unitIds":["p1-unit-1"],"optional":true,"oncePerRoundKey":"round-start-relay"}
+            """);
+        var room = await Create(http, token, [effect]);
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+
+        var first = await Place(red, "p1", 1, 1, token);
+        var second = await Place(red, "p1", 2, 1, token);
+        await Place(blue, "p2", 5, 1, token);
+
+        var offered = await red.Apply(new { type = "round.end" }, token);
+        Assert.Equal(2, offered.Round);
+        Assert.Equal(new[] { first.Id, second.Id, "@skip" }.Order(),
+            offered.Action.Choice!.Options!.Select(option => option.Id).Order());
+
+        var started = await Resolve(offered, second.Id);
+        Assert.Equal(second.Id, started.Activation?.GroupId);
+        Assert.Equal(second.FigureIds[0], started.Activation?.FigureId);
+        Assert.Equal(2, started.Action.ActionsLeft);
+        Assert.False(started.Groups.Single(group => group.Id == second.Id).Activated);
+
+        var next = await red.Apply(new { type = "activation.end" }, token);
+        Assert.True(next.Groups.Single(group => group.Id == second.Id).Activated);
+        Assert.Null(next.Activation);
+
+        async Task<TableView> Resolve(TableView view, string optionId) => await red.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id,
+            optionId, seq = view.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+    }
+
+    [Fact]
     public async Task ReadyGroupOnlyOffersPublicUsedGroupsWithFiguresInPlay()
     {
         await using var app = new TactableApp();

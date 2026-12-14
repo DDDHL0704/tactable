@@ -99,6 +99,12 @@ internal sealed class RuleBatchContext
         set => batch.RoundEndPending = value;
     }
 
+    internal PendingGroupActivation? PendingRoundStartGroupActivation
+    {
+        get => batch.PendingRoundStartGroupActivation;
+        set => batch.PendingRoundStartGroupActivation = value;
+    }
+
     public RoomState Room { get; }
     public BoardState Board { get; }
     public string Seat { get; private set; }

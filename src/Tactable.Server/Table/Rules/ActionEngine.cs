@@ -263,6 +263,22 @@ internal static class ActionEngine
                 return;
             }
 
+            if (rules.PendingRoundStartGroupActivation is { } roundStartPending)
+            {
+                rules.PendingRoundStartGroupActivation = null;
+                if (board.Groups.Find(group => group.Id == roundStartPending.GroupId) is { } roundStartGroup
+                    && CanInsertGroup(board, roundStartGroup, roundStartPending.Seat))
+                {
+                    if (DeferGroupActivation(rules, roundStartPending))
+                    {
+                        previous = null;
+                        continue;
+                    }
+                    previous = StartQueuedGroup(rules, roundStartGroup, roundStartPending.Inserted!);
+                    continue;
+                }
+            }
+
             if (board.PendingGroupActivation is { } pending)
             {
                 if (board.Story?.DeploymentWindowOpen == true)
