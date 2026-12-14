@@ -174,6 +174,9 @@ internal sealed record RoomState(
                     .Select(notice => new ActionNoticeView(notice.Id, notice.Text)).ToArray()
             },
             MovementLinks = StoryMovementLinks.View(this),
+            UndoTarget = seat is not null && CampaignTaskStatus != SettledTask && UndoSnapshots.LastOrDefault() is { } undo
+                ? undo.ViewFor(seat)
+                : null,
             StatusDeployment = seat == "p1" && Mode == "campaign" && Board.Phase == BoardState.StatusPhase
                 && Board.Story?.ResultId is null && canCompleteDeployment is not null
                 ? StatusDeployment.View(this, canCompleteDeployment) : null
@@ -238,6 +241,17 @@ internal sealed record UndoSnapshot(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RuleBatch? PendingBatch { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Seat { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UndoId { get; init; }
+
+    [JsonIgnore]
+    public string TargetId => UndoId ?? (string.IsNullOrEmpty(BatchId) ? $"legacy-{Seq}" : BatchId);
+
+    public UndoTargetView ViewFor(string seat) => Seat is not null && StoryVisibility.Allows(Audience, seat)
+        ? new(TargetId, Seat, BatchId, Seq)
+        : new(TargetId);
 }
 internal sealed record RequestReplay(string Id, Guid PlayerId, TableResult Result);
 internal sealed record RoomSummary(

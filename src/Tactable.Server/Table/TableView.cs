@@ -29,7 +29,15 @@ public sealed record TableView(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MovementLinkView[]? MovementLinks { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UndoTargetView? UndoTarget { get; init; }
 }
+
+public sealed record UndoTargetView(string Id,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Seat = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BatchId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? Seq = null);
 
 public sealed record MovementLinkView(Cell From, Cell To);
 

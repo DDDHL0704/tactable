@@ -63,7 +63,12 @@ internal sealed partial class RoomService
                 return Remember(room, client.PlayerId, requestId, new TableResult(false, "任务已结算"));
             if (type == "undo")
             {
-                var step = room.UndoSnapshots.LastOrDefault() ?? throw new OperationError("没有可撤销的操作");
+                var step = room.UndoSnapshots.LastOrDefault();
+                if (input.OptionalText("undoTargetId") is { } expected && expected != step?.TargetId)
+                    return Remember(room, client.PlayerId, requestId,
+                        new TableResult(false, "撤销目标已变化，请重新确认", Code: "staleUndoTarget"));
+                if (step is null)
+                    throw new OperationError("没有可撤销的操作");
                 undoneSeq = step.Seq;
                 board = step.Board;
                 pending = step.PendingBatch;
@@ -108,7 +113,7 @@ internal sealed partial class RoomService
             else
             {
                 snapshots.Add(new(batchId, recorded.Seq, previous, audience,
-                    agenda is { Action: "discard" } ? agenda.Card : null));
+                    agenda is { Action: "discard" } ? agenda.Card : null) { Seat = seat });
                 if (snapshots.Count > UndoLimit)
                     snapshots.RemoveAt(0);
                 KeepAgendasPublic(previous, board, snapshots, agenda);
@@ -167,7 +172,10 @@ internal sealed partial class RoomService
         // 续跑共用原操作的 seq 和撤销快照，房间快照与新增日志一起保存。
         var snapshots = room.UndoSnapshots.ToList();
         if (startsDeployment)
-            snapshots.Add(new(batch.Id, seq, room.Board) { PendingBatch = pending });
+        {
+            // 撤销后重选会沿用开场批次。旧的确认须与新步骤区分。
+            snapshots.Add(new(batch.Id, seq, room.Board) { PendingBatch = pending, Seat = seat, UndoId = RoomState.NewId() });
+        }
         KeepAgendasPublic(room.Board, board, snapshots);
         var resumed = room with { Board = board, PendingBatch = batch.Choice is null ? null : batch,
             UndoSnapshots = snapshots };
