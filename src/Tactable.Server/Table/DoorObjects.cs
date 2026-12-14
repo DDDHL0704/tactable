@@ -16,9 +16,9 @@ internal sealed record DoorObject(string InstanceId, int? Health, int Damage, bo
 
 internal static class DoorObjects
 {
-    public static StoryDoor[] Groups(RoomState room, BoardState board) => board.Story is { } story
-        ? room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).Script!
-            .FindMapStage(story.MapStageId, board.Map)?.Doors ?? [] : [];
+    public static StoryDoor[] Groups(RoomState room, BoardState board) =>
+        StoryDeploymentCells.CurrentStage(room, board) is { } stage
+            ? StoryMapReveal.VisibleDoors(stage, board.Story!) : [];
 
     public static StoryDoor? Find(BoardState board, StoryDoor[] groups, string id)
     {

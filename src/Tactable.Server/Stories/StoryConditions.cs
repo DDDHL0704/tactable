@@ -23,6 +23,8 @@ internal sealed partial class StoryEngine
         "storySignal" => includeSignals && timing == StoryBatch.SignalTiming
             && storySignal?.Id == condition.Id,
         "door" => MatchDoor(condition, includeSignals),
+        "region" => condition.State == "revealed" && condition.RegionId is { } regionId
+            && state.RevealedRegions.Contains(regionId),
         "token" => MatchToken(condition, includeSignals),
         "figure" => MatchFigures(condition, timing, includeSignals),
         "tracker" => board.Trackers.Any(item => item.Id == condition.Id)
@@ -58,7 +60,8 @@ internal sealed partial class StoryEngine
     {
         var doors = Doors.Where(door => condition.DoorId is null || condition.DoorId == door.Id);
         if (condition.DoorId is { } edgeId && !Doors.Any(door => door.EdgeIds.Contains(edgeId))
-            && !doors.Any() && CurrentStage.Map.Edges.Any(edge => edge.Id == edgeId && edge.Kind == "door"))
+            && !doors.Any() && CurrentStage.Map.Edges.Any(edge => edge.Id == edgeId && edge.Kind == "door")
+            && !StoryMapReveal.HiddenEdges(CurrentStage, state.RevealedRegions).Contains(edgeId))
             doors = [new(edgeId, [edgeId])];
         return condition.State switch
         {

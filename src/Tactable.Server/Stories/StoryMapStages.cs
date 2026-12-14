@@ -20,6 +20,12 @@ internal sealed partial class StoryEngine
                 room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId).MapId))!
             : script.FindMapStage(id, board.Map) ?? throw new OperationError("找不到地图阶段");
 
+        var revealed = reset ? [] : (target.Regions ?? []).Where(region => region.Hidden
+            && state.RevealedRegions.Contains(region.Id)
+            && CurrentStage.Regions?.Any(previous => previous.Id == region.Id && previous.Hidden) == true)
+            .Select(region => region.Id).ToHashSet();
+        var targetMap = StoryMapReveal.Apply(target, revealed);
+
         var moves = new OperationInput(mapMoves);
         if (mapMoves.ValueKind != JsonValueKind.Undefined)
         {
@@ -67,9 +73,9 @@ internal sealed partial class StoryEngine
             var y = figure.Y!.Value;
             var cell = figureMoves.TryGetValue(figure.Id, out var move) ? move
                 : DefaultLanding(x, y, offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains));
-            if (cell is { } point && (!PackageValidation.IsPlayableCell(target.Map, point.X, point.Y)
+            if (cell is { } point && (!PackageValidation.IsPlayableCell(targetMap, point.X, point.Y)
                 || figure.W > target.Map.Width - point.X || figure.H > target.Map.Height - point.Y
-                || !Footprint(figure, point.X, point.Y).All(p => PackageValidation.IsPlayableCell(target.Map, p.X, p.Y))))
+                || !Footprint(figure, point.X, point.Y).All(p => PackageValidation.IsPlayableCell(targetMap, p.X, p.Y))))
                 throw new OperationError(InvalidLanding);
 
             board.Figures[board.Figures.IndexOf(figure)] = figure with { X = cell?.X, Y = cell?.Y };
@@ -96,7 +102,7 @@ internal sealed partial class StoryEngine
                 continue;
             }
             var (x, y) = cell.Value;
-            if (!PackageValidation.IsPlayableCell(target.Map, x, y))
+            if (!PackageValidation.IsPlayableCell(targetMap, x, y))
                 throw new OperationError(InvalidLanding);
             board.Tokens[i] = token with { X = x, Y = y };
         }
@@ -108,15 +114,17 @@ internal sealed partial class StoryEngine
             .Select(region => region.Id).ToArray();
         state.ActiveRegions.Clear();
         state.ActiveRegions.UnionWith(activeRegions);
-
         var previousDoors = Doors;
-        var keptDoors = reset || action.RestoreDoors ? [] : (target.Doors ?? []).Where(door =>
+        state.RevealedRegions.Clear();
+        state.RevealedRegions.UnionWith(revealed);
+        var targetDoors = StoryMapReveal.VisibleDoors(target, state);
+        var keptDoors = reset || action.RestoreDoors ? [] : targetDoors.Where(door =>
             previousDoors.Any(previous => previous.Id == door.Id && previous.EdgeIds.ToHashSet().SetEquals(door.EdgeIds))).ToArray();
         var previousDamage = action.RestoreDoors
             ? board.DoorObjects.ToDictionary(pair => pair.Key, pair => pair.Value.Damage)
             : null;
-        board.Map = target.Map with { Edges = SwitchEdges(target, keptDoors) };
-        DoorObjects.Initialize(board, target.Doors ?? [], keptDoors.Select(door => door.Id));
+        board.Map = targetMap with { Edges = SwitchEdges(targetMap, keptDoors) };
+        DoorObjects.Initialize(board, targetDoors, keptDoors.Select(door => door.Id));
         if (previousDamage is not null)
         {
             // 换图使用新阶段的门属性和位置，搬过仍在场的同编号门的伤害。
@@ -131,12 +139,12 @@ internal sealed partial class StoryEngine
         return new("map.switch", $"切换到地图「{ContentName.Display(target.Map.Name, target.Map.NameZh)}」");
     }
 
-    private EdgeDef[] SwitchEdges(StoryMapStage target, StoryDoor[] keptDoors)
+    private EdgeDef[] SwitchEdges(MapDef target, StoryDoor[] keptDoors)
     {
         var kept = keptDoors.SelectMany(door => door.EdgeIds).ToHashSet();
         var previousEdges = board.Map.Edges.ToDictionary(edge => edge.Id);
         // 旧地图中已拆除的门边不在快照里，切换后也保持拆除。
-        return target.Map.Edges.Select(edge => !kept.Contains(edge.Id) ? edge
+        return target.Edges.Select(edge => !kept.Contains(edge.Id) ? edge
             : previousEdges.TryGetValue(edge.Id, out var previous) ? previous with { OpenSeats = edge.OpenSeats } : null)
             .OfType<EdgeDef>().ToArray();
     }

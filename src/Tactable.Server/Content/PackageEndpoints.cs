@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Content;
 
@@ -104,6 +105,7 @@ internal static class PackageEndpoints
     internal static PackageDef PublicPackage(PackageDef package) => package with
     {
         Storybooks = package.Storybooks.Select(book => book with { Flow = null, Opening = null }).ToArray(),
+        Maps = StoryMapReveal.PublicMaps(package),
         Scenarios = package.Scenarios.Select(scenario => scenario with
         {
             HasScript = scenario.Script is not null,

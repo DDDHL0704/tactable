@@ -103,6 +103,9 @@ public sealed class StoryMapStageTests
             case "action":
                 transition["actions"]![1]!["x"] = 10;
                 break;
+            case "reveal-region":
+                transition["actions"]!.AsArray().Add(JsonNode.Parse("""{"type":"region.reveal","regionId":"landing"}"""));
+                break;
             case "edge-action":
                 script["events"]![0]!["actions"]!.AsArray().Add(JsonNode.Parse(
                     """{"type":"map.edge.set","edgeId":"missing","state":"removed"}"""));
@@ -121,6 +124,38 @@ public sealed class StoryMapStageTests
         using var response = await StoryDataTests.Import(http, package);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("supplies", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task HiddenRegionIsRevealedByStoryActionAndUndoRestoresIt()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        package["scenarios"]![0]!["script"]!["regions"]![1]!["hidden"] = true;
+        package["scenarios"]![0]!["script"]!["events"]!.AsArray().Add(JsonNode.Parse("""
+            {"id":"reveal-region","name":"揭示区域","mode":"manual","hint":{"text":"确认揭示"},"when":{"type":"manual"},
+              "actions":[{"type":"region.reveal","regionId":"private-area"}]}
+            """));
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync());
+
+        var room = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var initial = await officer.Join(room, "守卫", "p1", cancellation);
+        Assert.DoesNotContain("private-area", initial.Story!.RevealedRegions!);
+        Assert.Equal('_', initial.Map.Terrain[2][1]);
+
+        var revealed = await officer.Apply(new { type = "story.trigger", eventId = "reveal-region" }, cancellation);
+        Assert.Contains("private-area", revealed.Story!.RevealedRegions!);
+        Assert.NotEqual('_', revealed.Map.Terrain[2][1]);
+        Assert.Contains(revealed.Log, entry => entry.Text == "揭示区域 PrivateRegion");
+
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        Assert.DoesNotContain("private-area", undone.Story!.RevealedRegions!);
+        Assert.Equal('_', undone.Map.Terrain[2][1]);
     }
 
     [Fact]

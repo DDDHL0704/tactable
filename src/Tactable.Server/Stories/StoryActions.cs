@@ -30,6 +30,7 @@ internal sealed partial class StoryEngine
         "deploy.openWindow" => OpenDeploymentWindow(action),
         "status.setRules" => SetStatusRules(action),
         "region.setActive" => SetRegion(action.RegionId!, action.Active!.Value),
+        "region.reveal" => RevealRegion(action.RegionId!),
         "token.place" => PlaceToken(action.Ref, action.DefId!, action.X!.Value, action.Y!.Value, action.FaceUp ?? true, action.Audience, action.Attackable),
         "object.set" => SetObject(action),
         "token.remove" or "token.flip" => ChangeToken(action.Ref, action.Type, action.Reason, action.ByActor),
@@ -215,7 +216,7 @@ internal sealed partial class StoryEngine
         var occupied = board.Figures.Where(figure => figure.GroupId != group.Id && IsDeployed(figure))
             .SelectMany(figure => Footprint(figure, figure.X!.Value, figure.Y!.Value)).ToHashSet();
         var placements = new List<FigureView>();
-        var deploymentArea = StoryDeploymentCells.AllowedCells(CurrentStage, group.UnitDefId);
+        var deploymentArea = StoryDeploymentCells.AllowedCells(CurrentStage, group.UnitDefId, state);
         foreach (var figure in figures)
         {
             var cell = cells.FirstOrDefault(cell => Footprint(figure, cell[0], cell[1]).All(point =>
@@ -278,9 +279,30 @@ internal sealed partial class StoryEngine
         return new("region.setActive", $"{(active ? "启用" : "停用")}部署区 {ContentName.Display(region.Name, region.NameZh)}");
     }
 
+    private StoryLog? RevealRegion(string id)
+    {
+        var stage = CurrentStage;
+        var region = stage.Regions?.FirstOrDefault(item => item.Id == id && item.Hidden)
+            ?? throw new OperationError("当前地图找不到可揭示的区域");
+        var hiddenEdges = StoryMapReveal.HiddenEdges(stage, state.RevealedRegions);
+        if (!state.RevealedRegions.Add(id))
+            return null;
+
+        var stillHiddenEdges = StoryMapReveal.HiddenEdges(stage, state.RevealedRegions);
+        var revealed = StoryMapReveal.Apply(stage, state.RevealedRegions);
+        // 保留地图上已经开关或拆除的边，只补本次新揭示的边。
+        var edges = board.Map.Edges.ToDictionary(edge => edge.Id);
+        foreach (var edge in revealed.Edges.Where(edge => hiddenEdges.Contains(edge.Id) && !stillHiddenEdges.Contains(edge.Id)))
+            edges.TryAdd(edge.Id, edge);
+        board.Map = revealed with { Edges = [.. edges.Values] };
+        DoorObjects.Initialize(board, Doors, board.DoorObjects.Keys);
+        return new("region.reveal", $"揭示区域 {ContentName.Display(region.Name, region.NameZh)}");
+    }
+
     private StoryLog PlaceToken(string? reference, string defId, int x, int y, bool faceUp, string? audience, JsonElement attackable)
     {
-        if (script.MapStages is { Length: > 0 } && !PackageValidation.IsPlayableCell(board.Map, x, y))
+        if ((script.MapStages is { Length: > 0 } || CurrentStage.Regions?.Any(region => region.Hidden) == true)
+            && !PackageValidation.IsPlayableCell(board.Map, x, y))
             throw new OperationError("标记物坐标不在当前地图内");
         if (reference is not null && (ObjectToken(reference) is not null
             || state.TokenGroupAttachments.Keys.Any(id => state.Tokens[id].Ref == reference)))
@@ -422,9 +444,11 @@ internal sealed partial class StoryEngine
     private StoryLog RestoreDoors(StoryAction action)
     {
         var stage = CurrentStage;
-        var groups = stage.Doors ?? [];
+        var groups = Doors;
         var groupedEdges = groups.SelectMany(door => door.EdgeIds).ToHashSet();
-        var templateEdges = stage.Map.Edges.Where(edge => edge.Kind == "door").ToDictionary(edge => edge.Id);
+        var hiddenEdges = StoryMapReveal.HiddenEdges(stage, state.RevealedRegions);
+        var templateEdges = stage.Map.Edges.Where(edge => edge.Kind == "door" && !hiddenEdges.Contains(edge.Id))
+            .ToDictionary(edge => edge.Id);
         var doors = groups.Concat(templateEdges.Keys.Where(id => !groupedEdges.Contains(id))
             .Select(id => new StoryDoor(id, [id])));
         var targets = doors.Where(door => action.DoorId is null || door.Id == action.DoorId).ToArray();
@@ -457,8 +481,10 @@ internal sealed partial class StoryEngine
 
     private StoryLog SetMapEdge(string id, string target)
     {
-        var edge = CurrentStage.Map.Edges.FirstOrDefault(edge => edge.Id == id && edge.Kind != "door")
-            ?? throw new OperationError("当前地图找不到要调整的地图边");
+        var stage = CurrentStage;
+        var edge = stage.Map.Edges.FirstOrDefault(edge => edge.Id == id && edge.Kind != "door");
+        if (edge is null || StoryMapReveal.HiddenEdges(stage, state.RevealedRegions).Contains(id))
+            throw new OperationError("当前地图找不到要调整的地图边");
         var edges = board.Map.Edges;
         if (target == "removed")
             board.Map = board.Map with { Edges = edges.Where(current => current.Id != id).ToArray() };
