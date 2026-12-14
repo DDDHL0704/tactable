@@ -1697,6 +1697,76 @@ public sealed class AttackPipelineTests
         Assert.Empty(undone.Rolls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InsertedAttackCanClearOnlyItsDefenseDice(bool removeAttackDie)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, accuracy: 8, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var target = units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!;
+            target["size"] = JsonNode.Parse("""{"w":1,"h":1}""");
+            target["health"] = 10;
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["surges"] = new JsonArray();
+            package["effects"] = JsonNode.Parse($$"""
+                [{"id":"repeat-strike","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+                  "mode":"triggered","timing":["attack.after"],"limits":{"oncePerAttackChain":true},
+                  "operations":[
+                    {"type":"extraAttack","attacker":{"kind":"self"},"target":{"kind":"target"},
+                     "attackModifiers":{"clearDefenseDice":true,"defenseDice":["guard"],
+                                        "removeAttackDie":{{(removeAttackDie ? "true" : "false")}}
+                     }
+                    }
+                  ]},
+                 {"id":"adjust-guard-dice","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["attack.dicePool"],"operations":[
+                    {"type":"addDie","pool":"defense","die":"guard","count":1},
+                    {"type":"removeDie","pool":"defense","count":1,"choose":"required"}
+                  ]},
+                 {"id":"fixed-guard","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-1"},
+                  "mode":"triggered","timing":["defense.resolve"],
+                  "operations":[{"type":"modifyRoll","roll":"current","field":"block","delta":1}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var target = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+
+        await attacker.Apply(Attack(patrol.Id, target.Id), token);
+        var choosing = await defender.View(view => view.Action.Choice?.Kind == "effect", token);
+        var options = choosing.Action.Choice!.Options!;
+        Assert.Equal(2, options.Length);
+        var settled = await defender.Apply(Choose(choosing, options[0].Id), token);
+        if (removeAttackDie)
+        {
+            var removing = await attacker.View(view => view.Action.Choice?.Kind == "effect"
+                && view.Rolls.Count == 1 && view.Rolls[0].Applied, token);
+            var removed = Assert.Single(removing.Action.Choice!.Options!);
+            settled = await attacker.Apply(Choose(removing, removed.Id), token);
+        }
+
+        Assert.Null(settled.Action.Choice);
+        Assert.Equal(2, settled.Rolls.Count);
+        var normal = settled.Rolls[0];
+        var inserted = settled.Rolls[1];
+        Assert.Equal(target.Id, normal.Target?.Id);
+        Assert.Equal(target.Id, inserted.Target?.Id);
+        Assert.Single(normal.Dice, die => die.Pool == "defense");
+        Assert.DoesNotContain(inserted.Dice, die => die.Pool == "defense");
+        Assert.Equal(removeAttackDie ? 0 : 1, inserted.Dice.Length);
+        Assert.Equal(1, normal.Modifiers.Block);
+        Assert.Equal(1, inserted.Modifiers.Block);
+        Assert.True(inserted.Applied);
+    }
+
     [Fact]
     public async Task AttackDicePoolCanBeReplacedWithTheAttackerAttributeDice()
     {

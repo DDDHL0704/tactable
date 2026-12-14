@@ -28,7 +28,7 @@ internal sealed partial class BoardActions
         var (attack, defense, _, _) = actions.AttackDicePools(rules, attacker,
             actions.CurrentAttackDefinition(attacker), defender, position.Target);
         // 前面的效果已确定改骰结果，预览照同一顺序应用，留到掷骰时才取走。
-        ApplyAttackDicePool(attack, defense, attacker, rules.Room,
+        actions.ApplyAttackDicePool(attack, defense, attacker,
             rules.EffectOutputs.Where(output => actions.MatchesAttackOutput(output, DicePoolOutputs)));
         return (pool == "attack" ? attack : defense).ToArray();
     }
@@ -42,11 +42,11 @@ internal sealed partial class BoardActions
             ? ObjectDefense(TableGeometry.For(board, room.Package, ignoredTokenId: target.Id), target)
             : (MissionValues.DefenseBlockBonus(board, defender), AttackFace(defender).Defense);
         return ([.. baseDice, .. CurrentAttack.AttackDice, .. offense.Modifier.AddedDice],
-            [.. baseDefenseDice, .. CurrentAttack.DefenseDice], fixedBlock, offense);
+            CurrentAttack.ClearDefenseDice ? [] : [.. baseDefenseDice, .. CurrentAttack.DefenseDice], fixedBlock, offense);
     }
 
-    private static void ApplyAttackDicePool(List<string> attack, List<string> defense, FigureView attacker,
-        RoomState room, IEnumerable<EffectOutput> outputs)
+    private void ApplyAttackDicePool(List<string> attack, List<string> defense, FigureView attacker,
+        IEnumerable<EffectOutput> outputs)
     {
         foreach (var output in outputs)
         {
@@ -54,7 +54,7 @@ internal sealed partial class BoardActions
             var dice = args["pool"].GetString() switch
             {
                 "attack" => attack,
-                "defense" => defense,
+                "defense" when !CurrentAttack.ClearDefenseDice => defense,
                 _ => null
             };
             if (dice is null)

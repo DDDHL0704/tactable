@@ -40,6 +40,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public string[] AttackDice { get; init; } = [];
     public string[] ChosenDice { get; init; } = [];
     public bool RemoveAttackDie { get; init; }
+    public bool ClearDefenseDice { get; init; }
     public bool SuppressAbilities { get; init; }
     public int? RemovedAttackDieIndex { get; init; }
     public byte[] Seed { get; init; } = [];
@@ -215,6 +216,7 @@ internal sealed partial class BoardActions
             AttackDice = initialModifiers?.AttackDice ?? [],
             DefenseDice = initialModifiers?.DefenseDice ?? [],
             RemoveAttackDie = initialModifiers?.RemoveAttackDie ?? false,
+            ClearDefenseDice = initialModifiers?.ClearDefenseDice ?? false,
             SuppressAbilities = initialModifiers?.SuppressAbilities ?? false,
             AddedSurges = initialModifiers?.Surges,
             AddedBlast = initialModifiers?.Blast ?? 0
@@ -478,7 +480,7 @@ internal sealed partial class BoardActions
         var (attackDice, defenseDice, fixedBlock, offense) = AttackDicePools(rules, attacker, attack, defender, target);
         // 待选可能跨请求。保留骰池效果，恢复时按相同顺序重建候选。
         var dicePoolOutputs = rules.EffectOutputs.Where(output => MatchesAttackOutput(output, DicePoolOutputs)).ToArray();
-        ApplyAttackDicePool(attackDice, defenseDice, attacker, room, dicePoolOutputs);
+        ApplyAttackDicePool(attackDice, defenseDice, attacker, dicePoolOutputs);
         if (state.RemoveAttackDie && attackDice.Count > 0)
         {
             if (state.RemovedAttackDieIndex is not { } index)
@@ -490,7 +492,7 @@ internal sealed partial class BoardActions
         }
         rules.EffectOutputs.RemoveAll(dicePoolOutputs.Contains);
         var diceCount = attackDice.Count + defenseDice.Count;
-        if (diceCount > 0 || !state.RemoveAttackDie)
+        if (diceCount > 0 || !(state.RemoveAttackDie || state.ClearDefenseDice))
             CheckDiceCount(diceCount);
         var extraSurges = TakeAddedSurges(rules);
         var surgeUseBonus = TakeAttackOutputs(rules, "modifySurgeUses")
