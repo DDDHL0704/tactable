@@ -133,6 +133,14 @@ export function extendRoute(
 }
 
 /** 把 [lo, hi] 挪进 [min, max] 要挪的距离；本来就在里面或放不下时不挪。3D 桌面挪镜头也用它。 */
+/**
+ * 按住 Alt 标点，或有选中棋子时按住 Shift 测距：这是在看，不能开门、转向，那两样会花行动或移动点（审计 TAU-026）。
+ * 这时门和转向钮都当普通格子，交给 onCellClick 按按键处理。没选中棋子时按 Shift 测不了距，照常开门、转向。
+ */
+export function lookingClick(e: { altKey: boolean; shiftKey: boolean }, selectedId: string | null, figures: Figure[]) {
+  return e.altKey || (e.shiftKey && figures.some((f) => f.id === selectedId && f.x !== null));
+}
+
 export function nudge(lo: number, hi: number, min: number, max: number) {
   if (hi - lo > max - min) return 0;
   if (lo < min) return min - lo;
@@ -296,8 +304,9 @@ export function MapView(props: MapViewProps) {
     const mods = { altKey: e.altKey, shiftKey: e.shiftKey };
     if (d.kind === "pan") {
       if (d.moved) return;
-      if (d.door && props.onDoorClick) return props.onDoorClick(d.door);
-      if (d.rotate && props.onRotate) return props.onRotate(d.rotate);
+      const looking = lookingClick(mods, props.selectedId, props.figures);
+      if (!looking && d.door && props.onDoorClick) return props.onDoorClick(d.door);
+      if (!looking && d.rotate && props.onRotate) return props.onRotate(d.rotate);
       const cell = cellAt(e.clientX, e.clientY);
       if (cell) props.onCellClick(cell[0], cell[1], mods);
       else props.onSelectFigure(null, mods);

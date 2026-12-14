@@ -8,7 +8,7 @@ import { IconRecenter } from "../ui/icons";
 import { maxHealth } from "./activation";
 import { figureNo, markerTotal, tokenLook, zhName } from "./labels";
 import { loadModel, placeModel, placeTokenModel } from "./model3d";
-import { edgeSegment, extendRoute, hpBarColor, isVoid, nudge, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
+import { edgeSegment, extendRoute, hpBarColor, isVoid, lookingClick, nudge, stackLayout, tokenLayout, ZONE_INSET, zoneShape, type MapHint, type MapViewProps, type Ping } from "./MapView";
 import type { DoorObject } from "./objects";
 
 /*
@@ -1358,12 +1358,14 @@ class Board3D {
       else p.onSelectFigure(null, mods);
       return;
     }
-    if (d.pick.kind === "door") {
-      if (!d.moved) p.onDoorClick?.(d.pick.id);
-      return;
-    }
-    if (d.pick.kind === "rotate") {
-      if (!d.moved) p.onRotate?.(d.pick.id);
+    if (d.pick.kind === "door" || d.pick.kind === "rotate") {
+      if (d.moved) return;
+      // 标点、测距时门和转向钮当普通格子，和 2D 一样（审计 TAU-026）。
+      if (lookingClick(mods, p.selectedId, p.figures)) {
+        const cell = this.cellAt(e);
+        if (cell) p.onCellClick(cell[0], cell[1], mods);
+      } else if (d.pick.kind === "door") p.onDoorClick?.(d.pick.id);
+      else p.onRotate?.(d.pick.id);
       return;
     }
     if (!d.moved) {

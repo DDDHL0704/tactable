@@ -618,6 +618,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             overlay,
             onSelectFigure: (id, e, at) => {
               const f = id ? view.figures.find((x) => x.id === id) : undefined;
+              // 先认按键：Alt 标点、Shift 测距都只是看，不能落进攻击、互动、待选这些会花行动的分支（审计 TAU-017）。
+              const cell = at ?? (f && f.x !== null && f.y !== null ? { x: f.x, y: f.y } : undefined);
+              if (e.altKey && cell) return void actions.ping(cell.x, cell.y);
+              if (e.shiftKey && f && selected && f.id !== selected.id) return measureTo({ figureId: f.id }, figureName(f, units));
               const picked = f && !e.altKey && !e.shiftKey ? choiceOnFigure(f, at) : undefined;
               // 巨型棋子能停进失去行动能力的棋子的格子（#253）：移动中点到站在可停格上的别的棋子，当作点那一格。
               const stepOnto =
@@ -631,10 +635,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 if (id && id !== targeting) attack(targeting, { kind: "figure", id });
                 else setTargeting(null);
               } else if (stepOnto) void run({ type: "figure.move", figureId: movingId!, x: stepOnto.x, y: stepOnto.y });
-              else if (id && e.shiftKey && selected && id !== selected.id) {
-                const f = view.figures.find((x) => x.id === id);
-                measureTo({ figureId: id }, figureName(f, units));
-              } else select(id);
+              else select(id);
             },
             onCellClick: (x, y, e) => {
               if (placing && !e.altKey && !e.shiftKey) place(x, y);
@@ -664,6 +665,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               const t = view.tokens.find((x) => x.id === id);
               // 点地图摆放时，部署点这类标记就在要放的格上：点它等于点它所在的格。
               if (placing && t && !e.altKey && !e.shiftKey) return place(t.x, t.y);
+              // 和点棋子一样先认按键，攻击、互动之前（审计 TAU-017）。
+              if (e.altKey && t) return void actions.ping(t.x, t.y);
+              if (e.shiftKey && selected && t) return void measureTo({ x: t.x, y: t.y }, `(${t.x},${t.y})`);
               const picked = t && !e.altKey && !e.shiftKey ? choiceAt([{ x: t.x, y: t.y }]) : undefined;
               if (picked) return resolveChoice(picked);
               if (targeting) {
@@ -673,7 +677,6 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
                 return;
               }
               if (interacting && t) return interactWith(interacting, { kind: "token", id });
-              if (e.shiftKey && selected && t) return void measureTo({ x: t.x, y: t.y }, `(${t.x},${t.y})`);
               setSelectedId(null);
               setDoorId(null);
               setReach(null);
