@@ -524,7 +524,7 @@ internal sealed partial class BoardActions
                 ? [.. surges, HeroStrainRecovery] : surges,
             AttackConditions = offense
         };
-        board.RecordRoll(roll, rules);
+        RecordAttackRoll(roll, rules);
         rules.Log(RuleTiming.AttackRoll, $"{label}，攻击骰 {DiceText(dice.Where(die => die.Pool == "attack").ToArray(), showResult: true)}，"
             + $"防御骰 {DiceText(dice.Where(die => die.Pool == "defense").ToArray(), showResult: true)}", audience);
         EnqueueAttackWindow(rules, RuleTiming.AttackRoll);

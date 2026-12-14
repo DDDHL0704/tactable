@@ -493,6 +493,7 @@ internal static class ActionEngine
         var board = rules.Board;
         if (board.ActionState.EndingSeat is not null || board.Phase != BoardState.ActivationPhase)
             return;
+        var hasAttacked = board.ActionState.HasAttacked;
         var index = board.Groups.FindIndex(group => group.Id == active.GroupId);
         if (board.Activation is not null && index >= 0)
         {
@@ -505,7 +506,7 @@ internal static class ActionEngine
                 };
                 // 等这枚棋子的结束钩子完成后，再开始下一枚。
                 board.ActionState = new() { NextFigureId = board.ActionState.NextFigureId };
-                EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
+                EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);
                 rules.Log("activation.figure.end", "当前棋子的激活结束");
                 return;
             }
@@ -520,16 +521,16 @@ internal static class ActionEngine
             SuspendedActivation = board.ActionState.SuspendedActivation
         };
         if (active.FigureId is not null)
-            EnqueueActivation(rules, RuleTiming.ActivationEnd, active);
+            EnqueueActivation(rules, RuleTiming.ActivationEnd, active, hasAttacked);
         var count = index < 0 ? null : board.Groups[index].ActivationCount(board);
         rules.Log("activation.end", count is null ? "本次激活结束" : $"本次激活结束，{count}");
         EnqueueActivation(rules, RuleTiming.ActivationGroupEnd, active with { FigureId = null });
     }
 
-    private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active) =>
+    private static void EnqueueActivation(RuleBatchContext rules, string timing, ActivationView active, bool? hasAttacked = null) =>
         rules.Enqueue(timing, $"{timing}:{active.Id ?? active.GroupId}", JsonSerializer.SerializeToElement(
             new { active.Id, active.Seat, active.GroupId, active.FigureId, active.ActingGroupId,
-                FirstFigure = active.DoneFigureIds.Length == 0 }, Storage.Database.Json));
+                FirstFigure = active.DoneFigureIds.Length == 0, HasAttacked = hasAttacked }, Storage.Database.Json));
 
     public static string StartStatus(RuleBatchContext rules)
     {
