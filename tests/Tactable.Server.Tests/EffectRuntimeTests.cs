@@ -5054,15 +5054,17 @@ public sealed class EffectRuntimeTests
         };
     }
 
-    [Fact]
-    public async Task InsertedAttackModifiersOnlyAffectTheirOwnAttack()
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 3)]
+    public async Task InsertedAttackModifiersOnlyAffectTheirOwnAttack(bool buySurge, int blastDamage)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
         var token = timeout.Token;
         await using var app = new TactableApp();
         using var http = app.CreateClient();
         var insert = Effect("inserted-attack", "unit", Unit, RuleTiming.ActivationStart,
-            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackModifiers":{"accuracy":2,"damage":1,"attackDice":["aim"],"surges":[{"cost":1,"damage":5,"textZh":"临时涌动"}]}}""");
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackModifiers":{"accuracy":2,"damage":1,"blast":2,"attackDice":["aim"],"surges":[{"cost":1,"damage":5,"blast":1,"textZh":"临时涌动"}]}}""");
         var room = await Create(http, token, [insert], package =>
         {
             var configured = NestedAttackPackage(package, blueHealth: 20);
@@ -5077,23 +5079,28 @@ public sealed class EffectRuntimeTests
         var redGroup = await Place(red, "p1", 1, 1, token);
         var redId = redGroup.FigureIds[0];
         var blueId = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var adjacentId = (await Place(red, "p2", 2, 0, token)).FigureIds[0];
         var table = await red.Apply(new { type = "activation.start", groupId = redGroup.Id }, token);
         Assert.Equal("action.inserted", table.Action.Choice?.Kind);
         table = await red.Apply(Choose(table, "attack"), token);
-        if (table.Action.Choice?.Kind == "attack.target")
-            table = await red.Apply(Choose(table, blueId), token);
+        Assert.Equal("attack.target", table.Action.Choice?.Kind);
+        var targetOption = Assert.Single(table.Action.Choice!.Options!, option => option.Label.EndsWith("（2，1）"));
+        table = await red.Apply(Choose(table, targetOption.Id), token);
         Assert.Equal("surge", table.Action.Choice?.Kind);
         var options = table.Action.Choice!.Options!;
         Assert.Contains(options, option => option.Id == "0");
         var addedSurge = Assert.Single(options, option => option.Label.Contains("临时涌动"));
-        table = await red.Apply(Choose(table, addedSurge.Id), token);
+        if (buySurge)
+            table = await red.Apply(Choose(table, addedSurge.Id), token);
         table = await red.Apply(Choose(table, "finish"), token);
 
         Assert.Null(table.Action.Choice);
         var insertedRoll = Assert.Single(table.Rolls);
+        Assert.Equal(blueId, insertedRoll.Target?.Id);
         Assert.Equal(2, insertedRoll.Modifiers.Accuracy);
         Assert.Equal(1, insertedRoll.Modifiers.Damage);
-        Assert.Equal(12, insertedRoll.Tally!.Damage);
+        Assert.Equal(buySurge ? 12 : 7, insertedRoll.Tally!.Damage);
+        Assert.Equal(blastDamage, table.Figures.Single(figure => figure.Id == adjacentId).Damage);
         Assert.Equal(["strike", "aim", "aim"], insertedRoll.Dice.Where(die => die.Pool == "attack")
             .Select(die => die.DieId));
 
@@ -5107,6 +5114,7 @@ public sealed class EffectRuntimeTests
 
         Assert.Equal(2, table.Rolls.Count);
         var ordinaryRoll = table.Rolls[^1];
+        Assert.Equal(blastDamage, table.Figures.Single(figure => figure.Id == adjacentId).Damage);
         Assert.Equal(0, ordinaryRoll.Modifiers.Accuracy);
         Assert.Equal(0, ordinaryRoll.Modifiers.Damage);
         Assert.Equal(["strike", "aim"], ordinaryRoll.Dice.Where(die => die.Pool == "attack")
