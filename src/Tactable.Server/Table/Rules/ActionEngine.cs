@@ -133,6 +133,9 @@ internal static class ActionEngine
     internal static void CompleteEffectAttackAction(RuleBatchContext rules, ActivationView active, int actions) =>
         CompleteAction(rules, "effect.activate", "attack", active, null, emitAfterAction: false, actions: actions);
 
+    internal static void CompleteInteractionAction(RuleBatchContext rules, string operation, ActivationView active, string target) =>
+        CompleteAction(rules, operation, "interact", active, target, emitAfterAction: true);
+
     private static void CompleteAction(RuleBatchContext rules, string operation, string? kind, ActivationView? before,
         string? target, bool emitAfterAction, int actions = 1)
     {

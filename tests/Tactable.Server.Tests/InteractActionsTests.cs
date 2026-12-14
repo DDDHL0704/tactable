@@ -617,6 +617,89 @@ public sealed class InteractActionsTests
         Assert.All(roll.Dice, die => Assert.Equal("test", die.Pool));
     }
 
+    [Theory]
+    [InlineData(2, 1, true, 1)]
+    [InlineData(2, 0, true, 0)]
+    [InlineData(1, 1, true, 0)]
+    [InlineData(1, 0, false, 0)]
+    public void InteractBeforeResumesTheSameDoorAfterTesting(int successes, int actions, bool opens, int remaining)
+    {
+        var room = NewRoom(successes);
+        var board = room.Board;
+        var figure = board.Figures[0];
+        board.Activation = new(figure.GroupId, "p2", figure.Id, actions, []) { Id = "activation" };
+        board.ActionState = new() { BaseActions = 2, ActionsSpent = actions == 0 };
+        var zone = new ZoneState("gear", "p2", "play", "装备", "all", [new("tool-instance", "tool", true, false)]);
+        board.Zones.Add(zone);
+        var effect = new EffectDef("lever-assist", 1, new("card", "tool"), "activated", [RuleTiming.InteractBefore],
+            JsonSerializer.Deserialize<EffectOp[]>("""
+                [{"type":"exhaust","card":"source.card"},
+                 {"type":"test","target":{"kind":"context","selector":"interact.figure"},"attribute":"skill",
+                  "difficulty":2,"onSuccess":[{"type":"waiveInteractionAction"}]}]
+                """, Database.Json)!);
+        room = room with { Package = room.Package with { Effects = [effect] } };
+        EffectValidation.Validate(room.Package, room.Package.Dice.ToDictionary(die => die.Id));
+        var option = Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact");
+        var doorId = board.Map.Edges[0].Id;
+        Assert.Contains(doorId, option.TargetIds!);
+
+        var batch = new RuleBatch("互动批次");
+        var context = Apply(room, "interact", new { type = "interact", figureId = figure.Id, target = new { kind = "door", id = doorId } }, batch);
+        context.Drain();
+        Assert.Equal("p2", Assert.IsType<PendingChoice>(batch.Choice).Seat);
+        Assert.False(board.Map.Edges[0].Open);
+        Assert.Equal(actions, board.Activation!.ActionsLeft);
+
+        room = Restore(room);
+        context = Context(room, Restore(batch));
+        context.Resolve("activate");
+        context.Drain();
+        board = room.Board;
+        Assert.Equal(opens, board.Map.Edges[0].Open);
+        Assert.Equal(remaining, board.Activation!.ActionsLeft);
+        Assert.True(Assert.Single(board.Zones.Single(item => item.Id == zone.Id).Cards).Exhausted);
+        Assert.Equal(successes >= 2, Assert.Single(board.Rolls).Test!.Passed);
+        if (actions > remaining)
+            Assert.Equal(doorId, Assert.Single(board.Effects.ActionHistory).TargetId);
+        else
+            Assert.Empty(board.Effects.ActionHistory);
+        if (actions == 0)
+            Assert.False(Assert.Single(ActionProjection.Create(room, "p2").Available, item => item.Type == "interact").Enabled);
+    }
+
+    [Fact]
+    public void TestBeforeRollReplacesAnInteractionAttributeBeforeAddingDice()
+    {
+        var room = WithMissionRules(NewRoom(surge: 0),
+            new("inspect", new("token", "controls"), null, null, new(["skill"], 2)));
+        var figure = room.Board.Figures[0];
+        var unit = room.Package.Units[0];
+        unit.Attributes!["strength"] = ["strength-die"];
+        var strengthDie = room.Package.Dice[0] with { Id = "strength-die", Faces = [new(0, 1, 0, 0, 0, 0, null)] };
+        var source = new EffectSource("unit", unit.Id);
+        var replace = new EffectDef("test-by-strength", 1, source, "activated", [RuleTiming.TestBeforeRoll],
+            [JsonSerializer.Deserialize<EffectOp>("""{"type":"replaceTestAttribute","attribute":"strength"}""", Database.Json)!])
+        {
+            Conditions = new("compare") { Ref = "test.attribute", Operator = "eq", Value = JsonSerializer.SerializeToElement("skill") }
+        };
+        var add = new EffectDef("test-extra-die", 1, source, "passive", [RuleTiming.TestBeforeRoll],
+            [JsonSerializer.Deserialize<EffectOp>("""{"type":"addDie","pool":"test","die":"strength-die","count":1}""", Database.Json)!]);
+        room = room with { Package = room.Package with { Dice = [.. room.Package.Dice, strengthDie], Effects = [replace, add] } };
+        EffectValidation.Validate(room.Package, room.Package.Dice.ToDictionary(die => die.Id));
+        var batch = new RuleBatch("检定批次");
+        Apply(room, "interact", new { figureId = figure.Id, target = new { kind = "token", id = room.Board.Tokens[0].Id } }, batch);
+        Assert.NotNull(batch.Choice);
+        room = Restore(room);
+        var context = Context(room, Restore(batch));
+        context.Resolve("activate");
+        context.Drain();
+
+        var roll = Assert.Single(room.Board.Rolls);
+        Assert.Equal("strength", roll.Label);
+        Assert.Equal(new[] { "strength-die", "strength-die" }, roll.Dice.Select(die => die.DieId));
+        Assert.True(roll.Test!.Passed);
+    }
+
     [Fact]
     public void TestResponseWithoutHintUsesTheEffectName()
     {

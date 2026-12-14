@@ -52,7 +52,7 @@ internal static partial class EffectRuntime
             ResourceIncrease.ReadWindow(rules, trigger, values);
         if (figure is not null && trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd)
             values.TryAdd("activation.figure", JsonSerializer.SerializeToElement(figure));
-        if (figure is not null && trigger.Timing == RuleTiming.InteractAfter)
+        if (figure is not null && trigger.Timing is RuleTiming.InteractBefore or RuleTiming.InteractAfter)
             values.TryAdd("interact.figure", JsonSerializer.SerializeToElement(figure));
         if (trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve)
         {
@@ -179,7 +179,7 @@ internal static partial class EffectRuntime
             || hook.Trigger.Timing == RuleTiming.DefenseResolve;
         var testWindow = hook.Trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
         var activationStart = hook.Trigger.Timing == RuleTiming.ActivationStart;
-        var otherResponse = RuleTiming.IsSupplyResponse(hook.Trigger.Timing) || RuleTiming.IsResourceResponse(hook.Trigger.Timing);
+        var otherResponse = RuleTiming.IsInteractionResponse(hook.Trigger.Timing) || RuleTiming.IsResourceResponse(hook.Trigger.Timing);
         var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
                 offerActivationChoices: activationStart)
             .FirstOrDefault(item => item.Id == hook.EffectId);

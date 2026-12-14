@@ -37,6 +37,7 @@ internal static class RuleTiming
     public const string FigureBeforeDefeat = "figure.beforeDefeat";
     public const string InteractCheck = "interact.check";
     public const string ControlCheck = "control.check";
+    public const string InteractBefore = "interact.before";
     public const string InteractAfter = "interact.after";
     public const string BeforeSupplyDraw = "interact.beforeSupplyDraw";
     public const string SupplyDraw = "interact.supplyDraw";
@@ -67,11 +68,11 @@ internal static class RuleTiming
         SkirmishSetupComplete, RoundStart, ActivationBeforeStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
-        DefenseResolve, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, MoveAction, RestAfter, MissionStart, MissionEvent, EffectActivate,
+        DefenseResolve, FigureBeforeDefeat, InteractCheck, ControlCheck, InteractBefore, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, MoveAction, RestAfter, MissionStart, MissionEvent, EffectActivate,
         EffectAfter, DeployCost, DeployAfter, GroupAttached, DeployWindowClosed, CardDraw, CardDiscard,
         FigureLeaveSpace, FigureEnterSpace, FigureBeforeDisplacement, ConditionApplyCheck, ConditionApplied, ConditionDiscarded, FigureMarkerDiscarded];
 
-    public static bool IsSupplyResponse(string timing) => timing is BeforeSupplyDraw or SupplyDraw;
+    public static bool IsInteractionResponse(string timing) => timing is InteractBefore or BeforeSupplyDraw or SupplyDraw;
 
     public static bool IsResourceResponse(string timing) => timing is RoundBeforeStatus or ResourceBeforeIncrease;
 
