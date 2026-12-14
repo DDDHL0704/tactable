@@ -5445,6 +5445,56 @@ public sealed class EffectRuntimeTests
         Assert.All(undone.Figures, figure => Assert.Empty(figure.Conditions));
     }
 
+    [Fact]
+    public async Task RecoverFromChosenFiguresRemainingHealthBeforeDefeatingIt()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await Create(http, token,
+        [
+            Effect("salvage-repair", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"sequence","operations":[
+                    {"type":"choose","choiceId":"salvage","required":true,"prompt":"选择回收目标",
+                     "source":{"kind":"enemy","anchor":"source.figure","range":1,"objectKind":"figure"}},
+                    {"type":"forEachTarget","target":{"kind":"context","selector":"choice.salvage"},"limit":1,
+                     "operations":[
+                        {"type":"recover","target":{"kind":"self"},"resource":"damage",
+                         "amount":{"ref":"iteration.target.remainingHealth"}},
+                        {"type":"defeat"}
+                     ]}
+                ]}
+                """)
+        ], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id is Unit or Enemy
+                ? unit with { Figures = 1, Health = 8 }
+                : unit).ToArray()
+        });
+
+        await using var player = new TableSession(app);
+        await player.Join(roomId, "红方", "p1", token);
+        var source = await Place(player, "p1", 1, 1, token);
+        var sourceId = source.FigureIds[0];
+        var selected = (await Place(player, "p2", 2, 1, token)).FigureIds[0];
+        var other = (await Place(player, "p2", 1, 2, token)).FigureIds[0];
+        await player.Apply(new { type = "figure.adjust", figureId = sourceId, damage = 7 }, token);
+        await player.Apply(new { type = "figure.adjust", figureId = selected, damage = 5 }, token);
+        await player.Apply(new { type = "figure.adjust", figureId = other, damage = 2 }, token);
+
+        var view = await player.Apply(new { type = "activation.start", groupId = source.Id }, token);
+        Assert.Equal(new[] { selected, other }.Order(), view.Action.Choice!.Options!.Select(option => option.Id).Order());
+        view = await player.Apply(Choose(view, selected), token);
+
+        Assert.Null(view.Action.Choice);
+        Assert.Equal(4, view.Figures.Single(figure => figure.Id == sourceId).Damage);
+        Assert.True(view.Figures.Single(figure => figure.Id == selected).Defeated);
+        var untouched = view.Figures.Single(figure => figure.Id == other);
+        Assert.False(untouched.Defeated);
+        Assert.Equal(2, untouched.Damage);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
