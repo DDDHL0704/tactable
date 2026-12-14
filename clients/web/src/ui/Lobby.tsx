@@ -97,7 +97,7 @@ export function Lobby({ onEnter }: { onEnter: (roomId: string) => void }) {
               <a href={`#/campaign/${encodeURIComponent(c.id)}`}>
                 <strong>{c.name}</strong>
                 <span className="muted">{packageName(c.packageId)}</span>
-                {c.activeRoomId ? <span className="lc-live">任务进行中</span> : <span className="muted">{when(c.updatedAt)}</span>}
+                <CampaignState campaign={c} />
               </a>
             </li>
           ))}
@@ -225,10 +225,22 @@ function PackageImport({ packages, onDone, children }: { packages: PackageSummar
   );
 }
 
-/** 顶部这场不在下面的列表里，点战役名总能回存档。“继续”在任务进行中仍直接进房间。 */
+/**
+ * 存档行的状态：任务进行中；整备中轮到本人写“去整备”、轮到对方写“等对方整备”（#665）；其余写上次时间。
+ * 只换这一处文字，入口还是整行链接。
+ */
+function CampaignState({ campaign: c }: { campaign: CampaignSummary }) {
+  if (c.activeRoomId) return <span className="lc-live">任务进行中</span>;
+  if (c.preparationTurn === "you") return <span className="lc-live">去整备</span>;
+  if (c.preparationTurn === "opponent") return <span className="muted">等对方整备</span>;
+  return <span className="muted">{when(c.updatedAt)}</span>;
+}
+
+/** 顶部这场不在下面的列表里，点战役名总能回存档。“继续”在任务进行中仍直接进房间；轮到本人整备时按钮写“去整备”，还是进存档页。 */
 function Continue({ campaign: c, packageName }: { campaign: CampaignSummary; packageName: string }) {
   const campaignHref = `#/campaign/${encodeURIComponent(c.id)}`;
   const href = c.activeRoomId ? `#/room/${encodeURIComponent(c.activeRoomId)}` : campaignHref;
+  const preparing = !c.activeRoomId && c.preparationTurn === "you";
   return (
     <section className="lobby-continue">
       <div className="lc-text">
@@ -237,11 +249,17 @@ function Continue({ campaign: c, packageName }: { campaign: CampaignSummary; pac
         </h2>
         <p>
           <span>{packageName}</span>
-          {c.activeRoomId ? <span className="lc-live">任务进行中</span> : <span>{when(c.updatedAt)}</span>}
+          {c.activeRoomId ? (
+            <span className="lc-live">任务进行中</span>
+          ) : c.preparationTurn === "opponent" ? (
+            <span>等对方整备</span>
+          ) : (
+            <span>{when(c.updatedAt)}</span>
+          )}
         </p>
       </div>
       <a className="button primary lc-go" href={href}>
-        继续
+        {preparing ? "去整备" : "继续"}
       </a>
     </section>
   );

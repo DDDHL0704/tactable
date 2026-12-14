@@ -290,6 +290,7 @@ export type Token = {
 /** ownedCardId：开任务时按战役持有牌自动摆上的实例，指向存档里那张牌。 */
 /** supply：领补给箱抽到的补给牌，只在本任务用，不能交给别人，结算时收回洗进补给牌堆。 */
 /** disabled：英雄退出任务后个人牌保留但停用。 */
+/** heroId：看得见的牌所属的英雄（#657），暗牌和看不见的牌没有。打出英雄个人牌时按它回这名英雄的区。 */
 /** exhaustedForTask：本任务内已用掉，回合和激活开始都不复位，任务结束才恢复。fallback: "manual"：效果要玩家按牌面自己处理。 */
 export type CardInstance = {
   id: string;
@@ -414,6 +415,11 @@ export type TableView = {
   groups: Group[];
   activation?: Activation | null;
   /**
+   * 剧本的跨区移动连接（#663）：当前可用的每条连接按两个方向各给一项，坐标是两端标记物现在的格子；没有可用连接时省略。
+   * 只用来把跨区一步拼进拖动路线，这一步能不能走、能不能停由服务器按棋子判断。
+   */
+  movementLinks?: { from: { x: number; y: number }; to: { x: number; y: number } }[];
+  /**
    * 两次整组激活之间轮到哪方开始激活（#104）。双方都没有可激活的组、战役状态阶段或任务结束时为 null。
    * 旧服务器不发（undefined），前端按先手和已用标记推算。
    */
@@ -459,13 +465,15 @@ export type CampaignTask = {
   notes: string | null;
   before: CampaignSides;
   after: CampaignSides;
-  /** 按故事书打的任务才有。 */
+  /** 按故事书打的任务才有。resultId 是剧情任务按哪个结果结算的，有它的任务记录可以进原房间回看（#664）。 */
   missionId?: string;
+  resultId?: string | null;
   winner?: Seat | null;
   /** 结算时的奖励预览（#263）：notes 是要玩家定的事，calculations 是奖励怎么算的。旧记录没有。 */
   rewardPreview?: { notes?: string[] | null; calculations?: { text: string }[] | null } | null;
 };
-export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string };
+/** preparationTurn（#665）：故事书存档正在整备、没有进行中的任务时，轮到本人是 "you"，轮到对方是 "opponent"；别的时候省略。 */
+export type CampaignSummary = { id: string; name: string; packageId: string; activeRoomId: string | null; updatedAt: string; preparationTurn?: "you" | "opponent" };
 /** story：按故事书走的战役进程，只发给绑定了座位的参与者；自由战役没有。 */
 /** preparation、ownedCards 只在启用整备的故事书战役里有，按本人座位过滤过。 */
 export type Campaign = CampaignSummary & {

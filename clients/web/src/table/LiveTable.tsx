@@ -3,11 +3,15 @@ import { TableClient, type ConnectionState } from "../api/hub";
 import { api } from "../api/rest";
 import type { ContentPackage, TableView } from "../api/types";
 import { getIdentity } from "../identity";
+import { reviewFailed } from "../campaign/CampaignPage";
 import type { Ping } from "./MapView";
 import { Table, type TableActions } from "./Table";
 
-/** 连上服务器的桌面：建连接、拿内容包，把推送来的 TableView 交给 Table 显示。 */
-export function LiveTable({ roomId }: { roomId: string }) {
+/**
+ * 连上服务器的桌面：建连接、拿内容包，把推送来的 TableView 交给 Table 显示。
+ * reviewOf 是从哪个战役存档的任务记录来回看的（#664）：进房被拒（房间已归档、找不到）就带着原因回那条记录。
+ */
+export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: string }) {
   const [view, setView] = useState<TableView | null>(null);
   const [pkg, setPkg] = useState<ContentPackage | null>(null);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
@@ -40,6 +44,13 @@ export function LiveTable({ roomId }: { roomId: string }) {
       client.stop();
     };
   }, [roomId]);
+
+  useEffect(() => {
+    if (!reviewOf || view || !refused) return;
+    reviewFailed(reviewOf, roomId, refused);
+    // 用 replace：浏览器后退不会再回到这个进不去的房间。
+    location.replace(`#/campaign/${encodeURIComponent(reviewOf)}`);
+  }, [reviewOf, view, refused, roomId]);
 
   const packageId = view?.packageId;
   useEffect(() => {
