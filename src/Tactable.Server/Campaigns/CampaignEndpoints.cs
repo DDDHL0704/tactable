@@ -70,6 +70,11 @@ internal static class CampaignEndpoints
         preparation.MapPost("/resolve-agenda", (string id, ResolveAgendaPreparation request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.resolve-agenda",
                 (campaign, seat) => PreparationRules.ResolveAgenda(campaign, seat, request)));
+        preparation.MapPut("/loadout-editing", (string id, SetLoadoutEditing request, HttpRequest http, CampaignStore store) => Run(() =>
+        {
+            store.SetLoadoutEditing(id, Player(http), request);
+            return Results.NoContent();
+        }));
         preparation.MapPut("/loadout", (string id, SetMissionLoadout request, HttpRequest http, CampaignStore store) =>
             Prepare(id, http, store, request.Version, "preparation.loadout", (campaign, seat) => CampaignLoadout.Set(campaign, seat, request)));
         preparation.MapPost("/adjust", (string id, AdjustPreparation request, HttpRequest http, CampaignStore store) =>
@@ -127,7 +132,9 @@ internal static class CampaignEndpoints
 
     public static IResult Error(CampaignException exception) => exception.Latest is { } campaign
         ? Results.Conflict(new { code = CampaignException.VersionConflict, error = exception.Message, campaign })
-        : Results.Json(new { error = exception.Message }, statusCode: exception.StatusCode);
+        : exception.Code is { } code
+            ? Results.Json(new { code, error = exception.Message }, statusCode: exception.StatusCode)
+            : Results.Json(new { error = exception.Message }, statusCode: exception.StatusCode);
 
     private static IResult Prepare(string id, HttpRequest request, CampaignStore store, int? version, string operation,
         Func<Campaign, string, Campaign> change) => Run(() =>

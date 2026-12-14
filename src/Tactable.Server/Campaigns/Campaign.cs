@@ -11,6 +11,8 @@ internal sealed record Campaign(
     public CampaignStory? Story { get; init; }
     public CampaignPreparation? Preparation { get; init; }
     public MissionLoadout? Loadout { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LoadoutEditingUntil { get; init; }
     public OwnedCard[] OwnedCards { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CampaignTaskStart? TaskStart { get; init; }
@@ -31,6 +33,9 @@ internal sealed record CampaignView(string Id, string Name, string PackageId, st
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public OwnedCard[]? OwnedCards { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LoadoutEditingUntil { get; init; }
+
     public static CampaignView Create(Campaign campaign, Guid? player)
     {
         var story = CampaignStoryView.Create(campaign, player);
@@ -43,6 +48,7 @@ internal sealed record CampaignView(string Id, string Name, string PackageId, st
             }).ToArray(), campaign.Version, story)
         {
             Preparation = preparation,
+            LoadoutEditingUntil = seat == "p1" ? CampaignLoadout.EditingUntil(campaign) : null,
             OwnedCards = preparation is null ? null : campaign.OwnedCards.Where(card => card.VisibleTo(seat)).ToArray()
         };
     }
@@ -97,10 +103,12 @@ internal sealed record UpdateCampaign(string Name, CampaignSides Sides, int? Ver
 internal sealed record CampaignSettlement(CampaignSides Sides, string? Notes, int? Version, Guid Player,
     RewardRecipient[]? CardRecipients, RewardRecipient[]? ResourceRecipients);
 
-internal sealed class CampaignException(int statusCode, string message, CampaignView? latest = null) : Exception(message)
+internal sealed class CampaignException(int statusCode, string message, CampaignView? latest = null, string? code = null) : Exception(message)
 {
     public const string VersionConflict = "campaign_version_conflict";
+    public const string LoadoutEditing = "campaign_loadout_editing";
     public int StatusCode => statusCode;
+    public string? Code => code;
     public CampaignView? Latest => latest;
 }
 
