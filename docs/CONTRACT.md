@@ -206,7 +206,7 @@ type EffectDef = {
     "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "resource.beforeIncrease" |
     "attack.targetCheck" | "attack.targeting" | "attack.replaceTarget" | "attack.beforeDeclare" | "attack.beforePowerMarker" | "attack.powerMarker" | "attack.dicePool" | "attack.beforeSurges" | "attack.surgeSpend" | "attack.surgeResolve" | "attack.surgeAfter" |
-    "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.check" | "interact.after" |
+    "attack.resolve" | "attack.damage" | "defense.resolve" | "figure.beforeDefeat" | "interact.check" | "interact.before" | "interact.after" |
     "interact.beforeSupplyDraw" | "interact.supplyDraw" | "test.beforeRoll" | "test.roll" | "test.resolve" |
     "move.action" | "rest.after" | "mission.start" | "mission.event" | "effect.activate" | "effect.after" | "deploy.cost" |
     "skirmish.setupComplete" | "deploy.after" | "group.attached" | "deploy.windowClosed" | "card.draw" | "card.discard" |
@@ -276,6 +276,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
 - `cost.damage` 让来源棋子承受指定伤害，可和标记或行动费用一起支付。伤害和疲劳费用只填一个。用 `source.grantTo` 授予能力时，战役中没有耐力的棋子用等量伤害支付疲劳费用。
 - `figure.beforeDefeat` 在确定将击败某个棋子之后、移除之前。 `interact.after` 和 `rest.after` 分别在互动和休息成功后。`interact.figure` 和 `rest.figure` 分别指本次发起互动和休息的棋子，可与 `source.figure` 比较。
+- `interact.before` 在激活棋子选定需要花一个行动的互动后触发。可读 `interact.figure`、`interact.target`、`interact.targetKind` 和标记物的 `interact.targetRef`。绑定棋子的效果匹配实际发起者，未绑定棋子的卡牌按发起方匹配。`activated` 卡牌响应需要正面、未横置的在场牌。
+- `waiveInteractionAction` 免除当前互动的行动费用。可放在 `interact.before` 的 `test.onSuccess`。响应结束后重新检查同一个互动目标和规则。跳过响应或检定失败时，有可支付的行动就照常互动，否则结束本次操作。移动点费用和本来免费的互动沿用原流程。
 - 互动属性检定和效果操作 `test` 都提供 `test.beforeRoll`、`test.roll`、`test.resolve`。`test.beforeRoll` 在检定骰池掷出前触发，可用 `addDie` 增加检定骰。随后 `test.roll` 可用 `rerollDie` 重掷 `test` 骰池。指定 `choose` 时可逐颗选择。`test.rerollable` 为仍可重掷的骰数。结算前的 `test.resolve` 可用 `modifyRoll` 修正成功数。三个时点都提供 `test.attribute`（主要检定属性）、`test.figure`、`test.kind` 和 `test.source`。`test.kind` 区分互动检定与效果检定，`test.source` 分别是互动规则 ID 和发起效果检定的效果 ID，可用于筛选具体来源。单位、状态和绑定棋子的卡牌缺省只为实际检定棋子响应。它们可用 `source.testScope` 按目标筛选规则响应其他检定者，例如相邻友军或敌方棋子的检定。未绑定棋子的卡牌按检定方匹配。响应效果需要能看到本次检定。
 - `skirmish.setupComplete` 在遭遇战首轮开场布置结束、首次激活前触发一次。先手方可在双方完成布置后确认。旧客户端直接开始首次激活时，服务器也会关闭布置并结算该时点。有开场效果入队时，结算完再提交激活。开场效果和布置确认一起保存及撤销。
 - `figure.leaveSpace` 和 `figure.enterSpace` 按每个移动步骤依次入队，分别在棋子离开原格和进入新格时提供响应。窗口提供 `movement.figure`、`movement.figure.owner`、`movement.fromX`、`movement.fromY`、`movement.toX` 和 `movement.toY`。`movement.fromSpace` 和 `movement.toSpace` 是本步的 `cell:x:y` 引用，可作为距离筛选的 `anchor`。棋子走过多步时，引用仍指向触发本次响应的格子。正常移动、效果移动、插入移动及推离都会触发。`condition.applied` 和 `condition.discarded` 在状态实际增加或移除后触发，提供 `condition.figure` 和 `condition.id`。重复添加或移除不存在的状态不会触发。
@@ -386,6 +388,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `move` | `target`、`destination`（格子引用、`{x,y}`、同格式的坐标数组或筛选 `objectKind: "space"` 的 `TargetSpec`）、`points?` ≥ 0、`mode?`（`voluntary`、`voluntarySpaces` 或 `push`）、`resolveMovementHooks?`（布尔值）。用格子筛选时可填 `optional: true` 让玩家跳过。可填 `allowStay: true` 把符合终点条件的当前格也列入候选。可填 `requireCandidate: true` 筛掉没有合法终点的棋子。若本操作是效果首步，没有候选就不提供发动或扣费。用 `storeAs` 保存完成移动或选了原地的棋子 ID，供后续 `context` 目标引用。跳过或没有候选时保存空值。设 `resolveMovementHooks: true` 时，移动触发的响应先结算，再继续该效果。坐标从 0 起，单轴小于 256 |
 | `interact` | `target`（棋子、标记物或门）、`figure?`（棋子引用）。复用互动候选、检定、费用和 `interact.after` 响应，完成后继续当前效果序列。互动作为当前效果的一部分执行，不另扣行动，但仍按互动规则扣除 `movementPointCost`。
 | `chooseInteract` | `figure?`（棋子引用，默认来源棋子或时点棋子）。可以在与 `interact` 相同的时点使用。从发起棋子当前可用的门、标记物及棋子互动中选择。单一候选直接执行，多项用现有 `interact.choose` 待选。互动及其响应完成后，继续当前效果序列。费用规则与 `interact` 相同。作为首步时，没有候选就不提供主动效果或支付效果费用。 |
+| `waiveInteractionAction` | 只用于 `interact.before`。免除当前互动的行动费用，无参数。 |
+| `replaceTestAttribute` | `attribute` 指替换后的属性。只用于 `test.beforeRoll` 的单属性检定。先按新属性重建骰池，再加状态及效果提供的骰子。多个替换取第一个。 |
 | `place` | `target`（棋子）、`destination`（`TargetSpec`，必须筛选 `objectKind: "space"`）、`onPlaced?`（成功放置后执行的操作数组）、`requireCandidate?` 和 `fitAroundDestination?`（布尔值）。候选格按筛选条件由玩家选择，落点须可占用，不校验移动路线或移动点。`requireCandidate` 筛掉没有合法落点的棋子，且本操作为效果首步时，没有落点就不提供发动或支付费用。`fitAroundDestination` 允许所选空格位于完整底座内任意位置。可横放或竖放，若有多种合法落法，再选底座占格。可以在 `onPlaced` 中用 `extraAttack` 的 `optional` 提供攻击。若费用填 `countsAsAttack: true`，跳过攻击也占用本次激活的攻击行动额度。 |
 | `pushOutsideRegion` | `target`（在场棋子）、`regionId`（当前地图区域编号）。底座与区域相交时，按合法推移路线找最近的可占格，完整底座必须在区域外。只有一格时自动落位，并列时由棋子控制方选。没有合法落点时该批次报错 |
 | `placeToken` | `tokenDefId`（包内标记物定义编号）、`destination`（`TargetSpec`，筛选 `objectKind: "space"`，可指定范围等条件）、`count?`（正整数，默认 1）、`optional?`（默认 false）。依次选择不同的地图格，默认可与棋子同格。设 `allowOccupied: false` 可排除在场棋子的完整底座占格，已有标记物仍可同格。填写 `source?`（筛选 `objectKind: "token"` 的 `TargetSpec`）时，逐枚选择在场标记物作为来源，再选它对应的放置格。`destination` 直接填写相邻、范围或视线要求，省略 `anchor`。每个来源最多选一次，没有可用落点的来源不会出现。候选不足时按实际可用数量放置。设 `optional: true` 可提前结束选择。选完后一次放置全部公开标记物，随效果所在批次撤销。默认沿用定义的生命、防御和地形。可用 `health?`（正整数或数值表达式，如 `{"ref":"threat-level"}`）给当批物件设初始生命，沿用定义中的攻击阵营和防御。可用 `terrain?`（`~`、`x` 或 `#`）覆盖本批标记物实例的地形。 |

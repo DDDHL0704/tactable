@@ -539,6 +539,15 @@ internal sealed partial class EffectValidation
                     args.String("targetRef", optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: !args.Has("targetRef"));
                     break;
+                case "waiveInteractionAction":
+                    Require(OnlyAt(scope.Timing, RuleTiming.InteractBefore),
+                        $"{args.Label}只能在 interact.before 免除本次互动的行动费用");
+                    break;
+                case "replaceTestAttribute":
+                    Require(OnlyAt(scope.Timing, RuleTiming.TestBeforeRoll),
+                        $"{args.Label}只能在 test.beforeRoll 替换检定属性");
+                    args.String("attribute");
+                    break;
                 case "discardSupplyCrate":
                     Require(scope.Timing.All(timing => timing == RuleTiming.BeforeSupplyDraw),
                         $"{args.Label}只能在补给抽牌前弃置本次互动的箱子");
