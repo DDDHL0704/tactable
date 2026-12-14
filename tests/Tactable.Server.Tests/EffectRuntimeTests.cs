@@ -111,6 +111,33 @@ public sealed class EffectRuntimeTests
         Assert.Equal(3, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
     }
 
+    [Fact]
+    public async Task CardDiscardResponseCanMoveTheSameEventCardInstance()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("move-event-card", "scenario", "supplies", RuleTiming.CardDiscard,
+            """{"type":"card.move","card":"card.id","destination":"p2-play"}""");
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Cards = [.. package.Cards, new("practice-card", "Practice Card", "奖励", 0, null, null, "p2")]
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p2", token);
+        var added = await red.Apply(new { type = "card.add", defId = "practice-card", zoneId = "p2-hand" }, token);
+        var cardId = Assert.Single(added.Zones.Single(zone => zone.Id == "p2-hand").Cards).Id;
+
+        var moved = await red.Apply(new { type = "card.move", cardId, toZoneId = "p2-discard" }, token);
+
+        Assert.DoesNotContain(moved.Zones.Single(zone => zone.Id == "p2-discard").Cards, card => card.Id == cardId);
+        Assert.Contains(moved.Zones.Single(zone => zone.Id == "p2-play").Cards,
+            card => card.Id == cardId && card.FaceUp);
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Contains(undone.Zones.Single(zone => zone.Id == "p2-hand").Cards, card => card.Id == cardId);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

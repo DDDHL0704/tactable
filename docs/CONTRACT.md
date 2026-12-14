@@ -394,6 +394,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
 | `exhaust` | `card`（卡牌引用）或 `zone`（牌区引用）二选一；牌区待选参数同 `readyCard`。直接引用可填 `forTask?` |
 | `discard` | `card`（卡牌引用），可加 `destination` 牌堆引用 |
+| `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用）。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，常用于直接发给英雄） |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组） |
 | `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`cardDefIds?`（从整副牌按定义筛选）、`returnUnselected?`（`bottom`）、`shuffle?`、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |

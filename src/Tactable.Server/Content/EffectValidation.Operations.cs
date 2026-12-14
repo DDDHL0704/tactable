@@ -517,6 +517,10 @@ internal sealed partial class EffectValidation
                     args.String("card");
                     args.String("destination", optional: true);
                     break;
+                case "card.move":
+                    args.String("card");
+                    args.String("destination");
+                    break;
                 case "chooseMoveCard":
                     args.String("zone");
                     args.String("destination");
