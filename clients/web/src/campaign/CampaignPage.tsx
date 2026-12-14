@@ -179,6 +179,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   // 整备：有配置的书才有。开局没设置完、或整备没做完时星图上不给开任务。
   const heroes = campaign.story?.heroes ?? [];
   const foe: Seat = you === "p1" ? "p2" : "p1";
+  // 对方入席了没有：没入席时等待的话要写上“入席”，免得两边都以为在等对方开房（TAU-007）。
+  const joined = campaign.story?.seats[foe] ?? true;
   const deck = prep?.sideDeck ?? null;
   const hold =
     !prep || !config || !you
@@ -192,12 +194,12 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
         : deck?.needsChoice && !deck.built
           ? you === "p2"
             ? "先挑支线"
-            : `等${seatName("p2")}挑支线`
+            : `等${seatName("p2")}${joined ? "" : "入席并"}挑支线`
           : prep.status
           ? prep.status[you] === "finished"
-            ? `等${seatName(foe)}整备完`
+            ? `等${seatName(foe)}${joined ? "" : "入席并"}整备完`
             : prep.status[you] === "waiting"
-              ? `等${seatName(foe)}先整备`
+              ? `等${seatName(foe)}${joined ? "先" : "入席并"}整备`
               : "整备完再开下一个任务"
           : null;
   // 先卖后买（#237）：英雄方本轮买了物品就不能再卖，撤销完本轮买的物品才恢复。一轮从最近一次任务结束后算起。
@@ -479,9 +481,13 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           deck={deck?.built && <SideDeckStrip campaignId={campaign.id} deck={deck} config={config?.sideDeck ?? null} progress={campaign.story} cards={cards} />}
           current={current}
           invite={
-            // 入席邀请：要手选支线的书，指挥官方请英雄方第一关前入席；英雄方建的整备书，请指挥官方入席做开局设置。
-            (you === "p1" && deck?.needsChoice && !deck.built) || (you === "p2" && prep && !prep.setupComplete)
-              ? `${location.origin}${location.pathname}#/campaign/${encodeURIComponent(campaign.id)}/join`
+            // 入席邀请：第一关前对方就有事要做时（开局设置、挑支线、首关前整备），对方得先入席，不能等开了房间再进。
+            // 整备书不论谁建档都要这样；只看对方座位空不空，不再按建档的一方区分（TAU-007）。
+            !campaign.story.seats[foe] && (prep || deck?.needsChoice)
+              ? {
+                  href: `${location.origin}${location.pathname}#/campaign/${encodeURIComponent(campaign.id)}/join`,
+                  then: foe === "p1" ? "做开局设置" : deck?.needsChoice && !deck.built ? "先挑支线" : "整备",
+                }
               : undefined
           }
         />
