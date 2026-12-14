@@ -411,6 +411,69 @@ public sealed class StoryEngineTests
     }
 
     [Fact]
+    public async Task FollowUpStoryEventChoosesTestTargetsAfterInsertedMovement()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""[{"defId":"crate","x":3,"y":1,"ref":"supplies"}]""");
+        var script = scenario["script"]!;
+        script["setup"]!["groups"]!.AsArray().Clear();
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+        unit["figures"] = 1;
+        unit["attributes"] = JsonNode.Parse("""{"alertness":["strike"]}""");
+        script["events"] = JsonNode.Parse("""
+            [{"id":"approach","when":{"type":"round","timing":"end","rounds":[1]}},
+             {"id":"inspect","when":{"type":"event","eventId":"approach","timing":"now"},
+              "actions":[{"type":"waitForInsertedActions"},
+                         {"type":"figure.testTargets","selector":{"seat":"p1","unitDefId":"p1-unit-1"},
+                          "targetDefIds":["crate"],"targetWithin":1,"minimumTargetCount":1,
+                          "test":{"attribute":"alertness","requiredSuccesses":1}},
+                         {"type":"tracker.set","id":"threat","value":4}]}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"patrol","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"approach"},
+              "operations":[{"type":"insertAction","target":{"kind":"self"},"actionKind":"move","points":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var created = await guard.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var figureId = Assert.Single(created.Groups[^1].FigureIds);
+        await guard.Apply(new { type = "figure.move", figureId, x = 1, y = 1, reason = "布置棋子" }, token);
+        await hero.Apply(new { type = "round.end" }, token);
+        var movement = await guard.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal("action.inserted", movement.Action.Choice!.Kind);
+        Assert.Empty(movement.Rolls);
+
+        var check = await Resolve(movement, "cell:2:1", "approach");
+        Assert.Equal(movement.Seq, check.Seq);
+        Assert.Equal(1, check.Round);
+        Assert.Equal("story.figureTestTarget", check.Action.Choice!.Kind);
+        Assert.Equal(["cell:3:1", "$skip"], check.Action.Choice.Options!.Select(option => option.Id));
+        var done = await Resolve(check, "cell:3:1", "inspect");
+        Assert.Equal(2, done.Round);
+        Assert.Null(done.Action.Choice);
+        Assert.Equal(figureId, Assert.Single(done.Rolls).AttackerFigureId);
+        Assert.Equal(4, done.Trackers.Single(tracker => tracker.Id == "threat").Value);
+
+        Task<TableView> Resolve(TableView view, string optionId, string requestId) => guard.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, view.Seq, requestId
+        }, token);
+    }
+
+    [Fact]
     public async Task MissionGroupEndInsertsAnActionOnceAfterTheLastFigure()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

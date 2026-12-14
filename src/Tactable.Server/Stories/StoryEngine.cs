@@ -45,7 +45,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     }
     internal HashSet<string> OpenDeploymentIgnoredTags => state.OpenDeploymentIgnoredTags;
 
-    private bool StoryActionsPaused => state.TrackerAdjustmentPending || batch?.IsPaused == true;
+    private bool waitingForInsertedActions;
+    private bool StoryActionsPaused => state.TrackerAdjustmentPending || batch?.IsPaused == true || waitingForInsertedActions;
     public bool RestRecoversDamage => script.RestDamageRecoveryThroughRound is not { } lastRound || board.Round <= lastRound;
 
     public void BindBatch(RuleBatchContext context) => batch = context;
@@ -683,6 +684,8 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         finally
         {
             placementFrames.RemoveAt(placementFrames.Count - 1);
+            if (placementFrames.Count == 0)
+                waitingForInsertedActions = false;
         }
     }
 

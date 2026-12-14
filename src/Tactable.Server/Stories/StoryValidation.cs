@@ -641,6 +641,7 @@ internal static class StoryValidation
                 && (test.OnSuccessEventId is not null || test.OnFailureEventId is not null)
                 && ValidFollowEvent(test.OnSuccessEventId) && ValidFollowEvent(test.OnFailureEventId),
             "figure.testTargets" => ValidFigureTestTargets(action),
+            "waitForInsertedActions" => true,
             "figure.replace" => action.DefId is { } tokenDefinition
                 ? Has(tokenDefs, tokenDefinition) && Has(tokenRefs, action.Ref)
                     && (action.GroupRef is null || action.SourceGroupRef is null)
