@@ -29,7 +29,8 @@ internal sealed record InsertedAction(string FigureId, string? ActionKind, int? 
         var canAttack = ActionKind != "move" && FigureConditionHooks.AttackBlocked(rules.Room.Package, figure) is null
             && new BoardActions(rules.Room, rules.Board, figure.Owner, default)
                 .AttackOptions(figure, Target, Attack, weaponSelector: Weapon,
-                    weaponAttackType: WeaponAttackType).Targets.Length > 0;
+                    weaponAttackType: WeaponAttackType, suppressAbilities: Modifiers?.SuppressAbilities ?? false)
+                .Targets.Length > 0;
         if (FollowUpAttack)
         {
             if (canAttack)
