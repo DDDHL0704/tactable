@@ -5564,7 +5564,7 @@ public sealed class EffectRuntimeTests
             Conditions = new("compare")
             {
                 Ref = "source.seat", Operator = "eq",
-                Value = JsonSerializer.SerializeToElement("p1")
+                Value = JsonSerializer.SerializeToElement("p2")
             }
         };
         var package = NestedAttackPackage(demo, blueHealth: 20);
@@ -5577,44 +5577,46 @@ public sealed class EffectRuntimeTests
         PackageValidation.Validate(package);
         var room = TestRoom(package) with { Mode = "campaign" };
         var board = room.Board;
-        var caller = NoticeFigure("caller", "caller-group", "p1", Unit, 0, 1) with { Label = "观察员" };
-        var enemy = NoticeFigure("enemy", "enemy-group", "p2", Enemy, 1, 1)
+        var caller = NoticeFigure("caller", "caller-group", "p2", Unit, 0, 1) with { Label = "观察员" };
+        var enemy = NoticeFigure("enemy", "enemy-group", "p1", Enemy, 1, 1)
             with { Markers = [new("power.damage", "伤害强化", 1)] };
-        var defender = NoticeFigure("defender", "defender-group", "p2", "p2-unit-2", 2, 1)
+        var defender = NoticeFigure("defender", "defender-group", "p1", "p2-unit-2", 2, 1)
             with { Label = "巡卫", Markers = [new("power.block", "格挡强化", 1)] };
         board.Figures.AddRange([caller, enemy]);
         board.Groups.AddRange(new[] { caller, enemy, defender }.Select(figure =>
             new GroupView(figure.GroupId, figure.Owner, figure.UnitDefId, "演习小组", false, [figure.Id])));
         board.Map = new("training-ground", "训练场", 3, 3, ["...", "...", "..."], [], null);
-        board.Trackers.Add(new("threat-level", "威胁等级", "p2", 2));
-        board.Activation = new(caller.GroupId, "p1", caller.Id, 2, []);
+        ModePreset.EnsureTrackers(room);
+        var levelIndex = board.Trackers.FindIndex(tracker => tracker.Id == "threat-level");
+        board.Trackers[levelIndex] = board.Trackers[levelIndex] with { Value = 2 };
+        board.Activation = new(caller.GroupId, "p2", caller.Id, 2, []);
         var hooks = new RuleHooks();
         BoardActions.RegisterAttack(hooks);
         var batch = new RuleBatch(RoomState.NewId());
-        var rules = new RuleBatchContext(room, board, "p1", null, hooks, batch);
-        ActionOptionView[] Options() => EffectRuntime.Options(room, "p1",
-            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
+        var rules = new RuleBatchContext(room, board, "p2", null, hooks, batch);
+        ActionOptionView[] Options() => EffectRuntime.Options(room, "p2",
+            new(board.Phase, "p2", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
 
         Assert.Empty(Options());
-        board.Trackers[^1] = board.Trackers[^1] with { Value = 3 };
+        board.Trackers[levelIndex] = board.Trackers[levelIndex] with { Value = 3 };
         var action = Assert.Single(Options());
         board.Figures.Add(defender);
         EffectRuntime.Activate(rules, action.Id);
         rules.Drain();
         Assert.Equal(enemy.Id, Assert.Single(batch.Choice!.Options).Id);
-        Resolve("p1", "effect", enemy.Id);
+        Resolve("p2", "effect", enemy.Id);
         Assert.Collection(batch.Choice!.Options,
             option => Assert.Contains("观察员", option.Label),
             option => Assert.Contains("巡卫", option.Label));
         // 普通目标待选按枚举次序编号，选择第二枚棋子。
-        Resolve("p1", "attack.target", batch.Choice.Options[1].Id);
-        Resolve("p1", "attack.powerMarker", "power.damage");
-        Resolve("p2", "attack.powerMarker", "power.block");
+        Resolve("p2", "attack.target", batch.Choice.Options[1].Id);
+        Resolve("p2", "attack.powerMarker", "power.damage");
+        Resolve("p1", "attack.powerMarker", "power.block");
 
         Assert.Null(batch.Choice);
         Assert.Null(board.Attack);
         Assert.Equal(1, board.Activation!.ActionsLeft);
-        Assert.Equal("p2", board.Figures.Single(figure => figure.Id == enemy.Id).Owner);
+        Assert.Equal("p1", board.Figures.Single(figure => figure.Id == enemy.Id).Owner);
         var roll = Assert.Single(board.Rolls);
         Assert.Equal(enemy.Id, roll.AttackerFigureId);
         Assert.Equal(defender.Id, roll.Target?.Id);
