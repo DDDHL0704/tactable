@@ -2152,6 +2152,63 @@ public sealed class InteractActionsTests
         Assert.True(test.Passed);
     }
 
+    [Fact]
+    public void PushingAnInteractedFigureTriggersItsActualRegionEntryAndClaim()
+    {
+        var interaction = new StoryInteraction("push-target", new("figure", null)
+        {
+            Figure = new(null, "neutral-group", null, null, null)
+        }, new("p2", null, null, null, null), null, null);
+        var room = WithMissionRules(NewRoom(surge: 0), interaction);
+        var actor = room.Board.Figures[0];
+        var targetGroup = BoardActions.AddGroup(room.Board, room.Package.Units[0], "neutral", "中立目标");
+        room.Board.Story!.Groups.Add("neutral-group", targetGroup.Id);
+        var target = room.Board.Figures[^1] = room.Board.Figures[^1] with { X = 1, Y = 0 };
+        room.Board.Trackers.Add(new("claims", "认领数", "p1", 0));
+        var scene = Assert.Single(room.Package.Scenarios);
+        var selector = new FigureSelector(null, null, target.UnitDefId, "neutral", null, null);
+        var entered = new StoryEventDef("claim", "目标入区", null,
+            new("figure") { Selector = selector, State = "entered", RegionId = "holding-area" }, null,
+            null, null, null, null, [
+                new("tracker.adjust") { Id = "claims", Delta = JsonSerializer.SerializeToElement(1) },
+                new("figure.evacuate") { Selector = selector, RegionId = "holding-area" }
+            ]);
+        var updatedScene = scene with { Script = scene.Script! with
+        {
+            Regions = [new("holding-area", "收容区", null, [[3, 0]], null)], Events = [entered]
+        } };
+        room = room with { Package = room.Package with { Scenarios = [updatedScene] } };
+
+        var engine = new StoryEngine(room, room.Board, 1);
+        engine.InteractWithFigure(target.Id, actor, "p2");
+        var batch = new RuleBatch("互动推动");
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        var context = new RuleBatchContext(room, room.Board, "p2", engine, hooks, batch);
+        var operation = JsonSerializer.Deserialize<EffectOp>("""
+            {"type":"move","target":{"kind":"context","selector":"interact.target","objectKind":"figure"},
+             "mode":"push","points":6,"destination":{"x":3,"y":0}}
+            """, Database.Json)!;
+        var effect = new EffectDef("push-interacted", 1, new("scenario", scene.Id), "triggered",
+            [RuleTiming.InteractAfter], [operation]);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P1, 0, effect, "演习效果", "p2", actor.Id);
+        var state = new EffectContinuation(source, new(RuleTiming.InteractAfter, "interact", null),
+            new("p2", actor.Id, Values: EffectRuntime.Fields(("interact.target", target.Id),
+                ("interact.targetKind", "figure"))));
+        state.Steps.Add(new(operation, null));
+        var previous = room.Board with { Figures = [.. room.Board.Figures] };
+
+        new EffectExecution(context, state).Continue();
+        engine.AfterOperation(previous, "p2", movement: context.RegionMovement);
+        engine.CheckState(canRunEvents: true);
+
+        var claimed = Assert.Single(room.Board.Figures, figure => figure.Id == target.Id);
+        Assert.Null(claimed.X);
+        Assert.Null(claimed.Y);
+        Assert.Equal(1, room.Board.Trackers.Single(item => item.Id == "claims").Value);
+        Assert.Contains(room.Board.Story!.Events, item => item.Id == "claim");
+    }
+
     private static RoomState WithMissionRules(RoomState room, StoryInteraction interaction)
     {
         var scene = Assert.Single(room.Package.Scenarios) with
