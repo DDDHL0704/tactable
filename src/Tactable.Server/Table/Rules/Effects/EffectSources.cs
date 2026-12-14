@@ -162,18 +162,20 @@ internal static partial class EffectRuntime
                     case "unit":
                         var face = source.Face ?? (manual ? LegacyUnitFace(definition) : null);
                         if (definition.Cost?.Type == "surge" && attacker is not null && attacker.UnitDefId != source.Ref
-                            && surgeProvider?.UnitDefId == source.Ref
-                            && (face is null || surgeProvider.IsWounded == (face == "wounded")))
+                            && surgeProvider is not null && surgeProvider.UnitDefId == source.Ref && CanUseUnitEffect(surgeProvider))
                         {
                             // 借用的是单位定义。效果和次数都记在实际攻击的同伴上。
                             yield return Entry(attacker.Id, attacker.Label, attacker.Owner, attacker.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, attacker.GroupId, Opponent(attacker.Owner)));
                         }
-                        foreach (var figure in figures[source.Ref].Where(figure => face is null
-                            || figure.IsWounded == (face == "wounded")))
+                        foreach (var figure in figures[source.Ref].Where(CanUseUnitEffect))
                             yield return Entry(figure.Id, figure.Label, figure.Owner, figure.Id, hidden:
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
+
+                        bool CanUseUnitEffect(FigureView figure) =>
+                            (face is null || figure.IsWounded == (face == "wounded"))
+                            && board.Story?.GroupStats.GetValueOrDefault(figure.GroupId)?.SuppressedEffectIds?.Contains(definition.Id) != true;
                     case "condition":
                         foreach (var figure in board.Figures.Where(figure => InPlay(figure) && figure.Conditions.Contains(source.Ref)))
                             yield return Entry(figure.Id, figure.Label, figure.Owner, figure.Id, hidden:
