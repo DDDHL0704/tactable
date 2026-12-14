@@ -1454,7 +1454,7 @@ type StoryMapStage = {
   regions?: StoryRegion[];
   doors?: StoryDoor[];
 };
-type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; stowTokensInRegionId?: string; tokenLandings?: Record<string, [x: number, y: number]>; departingRegionId?: string; factionAdjustments?: Record<string, { damage: number; strain: number }>; nearestLanding?: boolean };
+type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; stowTokensInRegionId?: string; tokenLandings?: Record<string, [x: number, y: number]>; departingRegionId?: string; departingLandingRegionId?: string; factionAdjustments?: Record<string, { damage: number; strain: number }>; ownerAdjustments?: Record<string, { damage: number; strain: number }>; nearestLanding?: boolean };
 type StoryMapMoves = {
   seq: number;
   figures?: { figureId: string; cell: [number, number] | null }[];
@@ -1473,6 +1473,8 @@ type StoryMapMoves = {
 - 填写 `stowTokensInRegionId` 时，切换前收起该来源区域格内未被携带的标记物。检查位置时使用偏移前的坐标。`mapMoves.tokens` 和 `tokenLandings` 优先。该字段要求关闭 `reset`，导入时区域须在至少一个可用的来源阶段中声明，切换时当前阶段须有该区域。收起操作只改变布置，可随换图一起撤销。
 - `tokenLandings` 按剧情标记物引用指定目标格，只迁移换图时仍在桌上的实例。导入时检查引用已定义、坐标是目标地图的有效格。手动提交的 `mapMoves.tokens` 优先，其次用 `tokenLandings`，其余标记物按收起、重置和默认落点规则处理。
 - 填写 `departingRegionId` 时，换图前检查完整占格与来源区域是否重叠。位于区域内且阵营出现在 `factionAdjustments` 中的棋子，在迁移前按该阵营设置增加伤害和疲劳。若伤害使棋子离场，该棋子不再迁移。调整数不能为负数。区域引用须在来源阶段有效，且不可与 `reset` 同用。
+- `ownerAdjustments?: Record<string, { damage: number; strain: number }>` 可改为按棋子当前控制方 `p1` 或 `p2` 结算同一离场调整。需填写 `departingRegionId`，两种调整只配一种。
+- `departingLandingRegionId?: string` 限制离场棋子的完整底座留在目标阶段的指定区域。须同时填写来源离场区域并启用 `nearestLanding`。先安排其余棋子的正常落点，再从离场棋子加过 `offset` 的坐标找该区域内最近的合法空位。距离计算使用整个偏移量。手动指定坐标也须满足区域限制。
 - 填写 `nearestLanding: true` 时，默认落点无效的棋子或标记物会从其平移后的默认位置开始，按切比雪夫距离寻找最近的有效落点。距离相同时依次选择行号、列号较小的格。棋子按完整底座避开已占格子，并应用目标阶段的地形、地形例外和该棋子的机动状态。先保留原地不动的棋子，再安排有效的平移落点和手动落点，最后按桌面中的棋子顺序逐枚就近放置。关闭该选项时，无效落点会使整批操作回退。
 - 每个留下的标记物格及棋子的完整占格必须在目标地图的有效格内。标记物可以和棋子同格。手动指定的棋子落点与其它已保留落点重叠时，整批回退并返回“落点被占”。偏移或指定落点在新地图外时，整批回退并提示指定位置或收起。指挥官方可通过 `mapMoves` 改落点或收起。权限、地图和实例查询错误沿用本节的可见范围。
 - 新板块上的标记、部署组及目标更新用同一事件后续的已有动作。切换只更新当前状态，可与 `mapStage` 一起触发后续事件。换图迁移本身不产生走进区域、开门、击败或移除标记物的操作信号。旧地图收起的标记物也不新增任务中的 `removed` 记录。需要同时记录撤离、伤亡或目标销毁时，用相应的剧本动作或人工确认。
