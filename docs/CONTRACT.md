@@ -361,6 +361,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `addSurge` | `ability` 用单位 `surges` 的单项格式，`cost` 为正整数。能力可在同一次购买中组合伤害、精度、穿透、恢复、爆炸、顺劈和状态等字段。攻击宣告效果可通过 `test.onSuccess` 给本次攻击增加一次可购买的能力。 |
 | `addSurgesFromCarriedWeapons` | `cardDefIds` 为武器定义编号数组，只能在 `attack.beforeSurges` 使用。战役英雄本次攻击选用的武器以外，列出的已携带、公开且未停用武器所带涌动能力会加入本次攻击。 |
 | `addSurgeFromFigure` | `target` 限定有范围的友方棋子。`attack.powerMarker` 时选择该范围内的另一枚友方棋子及其当前面的一项涌动能力，加入本次攻击。 |
+| `shareFigureSurges` | 在 `attack.beforeSurges` 用单位来源的无费用触发效果，将来源棋子当前面 `surges[]` 加入本次攻击。必填 `target`，使用 `kind: "attacker"`、`relation: "ally"` 和 `range` 筛选另一枚友方攻击者，可加 `tagsAny` 限定标签。购买沿用原费用和 `maxUses`，效果作用于当前攻击及其参战棋子。 |
 | `modifyRoll` | `field`（攻击时为 `accuracy`、`damage`、`surge`、`block`、`evade` 或 `dodge`，检定时为 `successes`）、`delta`、`roll`（`"current"`、`"attack"` 或本次掷骰 ID） |
 | `convertRoll` | `pool`（`attack` 或 `defense`）、`from`、`to`（骰面图标或图标数组）、`count`（正整数或数值引用）。单个图标不能与 `from` 相同，数组可包含 `from` 以保留该图标。每个来源图标会生成 `to` 中的全部图标。配合 `choose` 的数值选项引用，可由玩家决定转换数量。 |
 | `allowPowerMarker` | `target` 筛选可借出强化的友军棋子，`markerIds?` 限定可借用的强化类别。只在 `attack.beforePowerMarker` 生效。 |

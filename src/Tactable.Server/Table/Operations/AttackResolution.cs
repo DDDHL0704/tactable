@@ -113,6 +113,19 @@ internal sealed partial class BoardActions
         };
     }
 
+    private SurgeDef[] TakeAddedSurges(RuleBatchContext rules) =>
+        TakeAttackOutputs(rules, "addSurge")
+            .Select(output => output.Arguments["ability"].Deserialize<SurgeDef>(Database.Json)!).ToArray();
+
+    private void BeginSurgeChoices(RuleBatchContext rules)
+    {
+        // 重掷后的效果可以加能力。只在首次列出待选前写入，购买后按原编号继续结算。
+        var added = TakeAddedSurges(rules);
+        if (added.Length > 0)
+            board.Attack = CurrentAttack with { Surges = [.. CurrentAttack.Surges, .. added] };
+        OfferSurge(rules);
+    }
+
     private void OfferSurge(RuleBatchContext rules)
     {
         ApplyAttackResultModifiers(rules);

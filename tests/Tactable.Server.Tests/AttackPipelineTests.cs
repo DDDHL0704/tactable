@@ -1837,6 +1837,63 @@ public sealed class AttackPipelineTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task TaggedAlliedAttackerCanBuySurgesFromNearbyUnit(bool tagged, bool nearby)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            var units = package["units"]!.AsArray();
+            if (tagged)
+                units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["tags"] = new JsonArray("Support");
+            units.Single(unit => (string?)unit!["id"] == "p2-unit-1")!["health"] = 10;
+            units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!["surges"] = JsonNode.Parse("""
+                [{"cost":1,"damage":2,"textZh":"精确打击"},
+                 {"cost":1,"condition":"focus","conditionOnAttacker":true,"textZh":"集中精神"},
+                 {"cost":2,"accuracy":2,"textZh":"调整准星"}]
+                """);
+            SetFaces(package["dice"]!.AsArray().Single(die => (string?)die!["id"] == "strike")!,
+                damage: 3, surge: 3, accuracy: 3);
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"spotter-abilities","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-2"},
+                  "mode":"triggered","timing":["attack.beforeSurges"],
+                  "operations":[{"type":"shareFigureSurges","target":{"kind":"attacker",
+                    "relation":"ally","range":1,"tagsAny":["Support","Scout"]}}]}]
+                """);
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var spotter = await Deploy(attacker, "p1-unit-2", "p1", 1, nearby ? 2 : 3, token);
+        var transport = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+
+        var cell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
+        var view = await attacker.Apply(Choose(cell, "0"), token);
+        Assert.Equal("surge", view.Action.Choice?.Kind);
+        Assert.Equal(tagged && nearby ? new[] { "0", "1", "2", "3", "4", "finish" } : new[] { "0", "1", "finish" },
+            view.Action.Choice!.Options!.Select(option => option.Id));
+        if (!tagged || !nearby)
+            return;
+
+        view = await attacker.Apply(Choose(view, "2"), token);
+        Assert.Equal(new[] { "0", "1", "3", "4", "finish" }, view.Action.Choice!.Options!.Select(option => option.Id));
+        view = await attacker.Apply(Choose(view, "3"), token);
+        Assert.DoesNotContain(view.Action.Choice!.Options!, option => option.Id is "2" or "3" or "4");
+        view = await attacker.Apply(Choose(view, "finish"), token);
+
+        Assert.Equal(3, view.Figures.Single(figure => figure.Id == transport.Id).Damage);
+        Assert.Contains("focus", view.Figures.Single(figure => figure.Id == patrol.Id).Conditions);
+        Assert.Empty(view.Figures.Single(figure => figure.Id == spotter.Id).Conditions);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
