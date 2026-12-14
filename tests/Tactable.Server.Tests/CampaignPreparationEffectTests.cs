@@ -158,7 +158,7 @@ public sealed class CampaignPreparationEffectTests
                 """);
         });
         await game.JoinHero();
-        await SettleOpening(app, game);
+        await SettleOpening(app, game, heroAlreadyJoined: true);
         var officer = await game.Read(game.OfficerHttp);
         var offers = officer["preparation"]!["shopOffers"]!.AsArray();
         Assert.Equal(["1", "2"], offers.Select(offer => (string)offer!["tier"]!));
