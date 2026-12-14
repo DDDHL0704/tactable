@@ -48,7 +48,7 @@ internal sealed partial class BoardActions
                 {
                     Damage = damageSuffered,
                     Conditions = damageSuffered > 0 ? outcome.Conditions : []
-                }, resolution.Surges, roll.Measure!.Distance!.Value);
+                }, resolution.Surges);
             }
         }
         if (outcome.Damage > 0)

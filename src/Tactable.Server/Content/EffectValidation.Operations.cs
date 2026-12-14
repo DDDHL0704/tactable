@@ -392,6 +392,11 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
                         $"{position}的追加顺劈需要 attack.surgeSpend 或 attack.surgeResolve 时点");
                     break;
+                case "requireAttackAccuracy":
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackResolve),
+                        $"{args.Label}只用于 attack.resolve");
+                    args.Value("amount", 1);
+                    break;
                 case "forceAttackMiss":
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
                         $"{position}的失手效果需要 attack.surgeSpend 或 attack.surgeResolve 时点");

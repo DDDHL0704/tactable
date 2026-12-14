@@ -529,6 +529,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `allowMultipleAttacks` | `target`（本次激活中的棋子）、`minDamage?`（当前伤害下限，整数 ≥ 1） |
 | `replaceDefeat` | 非空 `operations`。取消本次击败，按顺序执行替代操作 |
 | `forceAttackMiss` | 无参数。用于 `attack.surgeSpend` 或 `attack.surgeResolve`，使本次攻击失手。已花费的涌动和攻击者的恢复继续结算，主目标攻击伤害为零，伤害附带的状态、爆炸、顺劈均不触发。攻击骰卡的 `tally.hit` 为 `false`，`missReason` 为 `"effect"` |
+| `requireAttackAccuracy` | `amount`（正整数或数值引用）。在 `attack.resolve` 提高本次攻击的命中精度门槛。多项取最高值。远程攻击同时满足测得距离，近战攻击可因这项效果检查精度。用最终精度判定，包括骰面、修正和已购买的涌动。 |
 | `replaceDamage` | 只用于 `attack.damage`。填 `resource: "zero"` 把主目标净伤害置零，填 `resource: "strain"` 把棋子主目标的净伤害等量改成疲劳，溢出按疲劳规则转成伤害。按时点顺序采用第一笔伤害替代 |
 | `chooseTargets` | `target`、`maxCount`（1–256）、`storeAs`、`prompt`。所属座位逐个选择，已选项不再出现，可以随时跳过剩余选择。将选中编号存为数组，可用于 `context` 选择器。无选择时存空数组 |
 | `forEachTarget` | `target`、`limit`（1–256）、非空 `operations` |
@@ -913,6 +914,7 @@ type Roll = {
   attackDetails?: string[];
   damageSuffered?: number;
   missReason?: "effect";
+  requiredAccuracy?: number;
   applied: boolean;
 };
 ```
@@ -922,6 +924,8 @@ type Roll = {
 `Roll.attackDetails` 是自动攻击的中文结算明细，跟随该掷骰记录的可见范围。关掉涌动选择后，涌动明细沿用花费时的骰面和修正。攻击完成后，最后一行是主目标实际受到的伤害。旧记录可以没有该字段。房间日志同时保留初掷和重掷的骰面效果以及最终明细。
 
 自动攻击完成时，`Roll.damageSuffered` 记录主目标实际承受的伤害，包括 0。`tally.netDamage` 记录伤害替代和生命上限生效前的净伤害。旧记录可能缺少 `damageSuffered`。因效果失手的攻击在 `missReason` 返回 `"effect"`，骰卡可显示「未命中：效果使攻击失手」。
+
+效果提高本次命中精度门槛时，`Roll.requiredAccuracy` 返回结算使用的门槛。骰卡可用该值减 `tally.accuracy` 计算差额，实际距离仍读 `measure.distance`。
 
 `Roll.automatic` 标出自动攻击。`targetCell` 是本次使用的格坐标。自动攻击完成后返回十六进制 `seed`。旧的骰子记录会从 `rerolled` 得出 `rerollCount`。
 
