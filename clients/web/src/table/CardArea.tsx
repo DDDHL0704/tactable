@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetUrl } from "../api/rest";
 import type { CardDef, CardInstance, ContentPackage, Group, Op, Seat, TableView, Zone } from "../api/types";
-import { useArm } from "../campaign/StoryParts";
+import { useArm, useEsc } from "../campaign/StoryParts";
 import { IconShuffle } from "../ui/icons";
 import { markerText, origName, zhName } from "./labels";
 import { Peek, ZhNote } from "./Peek";
@@ -32,12 +32,19 @@ const moves: Record<Shown, { label: string; to: Kind; toTop?: boolean }[]> = {
   ],
 };
 
-/** 一方的牌区和牌的基本操作（挪区、横置、移出），卡区和组卡旁的附属牌共用。 */
-function cardOps(view: TableView, seat: Seat, run: Run) {
+/**
+ * 一方的牌区和牌的基本操作（挪区、横置、移出），卡区和组卡旁的附属牌共用。
+ * homeOf 给出一张牌原来所在的英雄区（见 CardArea），打出时回那里。
+ */
+function cardOps(view: TableView, seat: Seat, run: Run, homeOf?: (c: CardInstance) => string | undefined) {
   // 标准区的 ID 是“座位-类型”；英雄区也是这一方的场上区，按 ID 区分开。
   const zone = (k: Kind) => view.zones.find((z) => z.id === `${seat}-${k}`) ?? view.zones.find((z) => z.owner === seat && z.kind === k);
   const move = (c: CardInstance, to: Kind, toTop?: boolean) => {
-    const target = zone(to);
+    // 英雄的个人牌打出时回这个英雄的公开区：服务器只在英雄激活时复位自己区里的牌，落到团队区就不再复位（审计 TAU-051）。
+    // 桌面视图里的牌不带 heroId（服务器发出前清掉了），所以按这张牌待过的英雄区找；样例数据带 heroId 的也认。
+    const home = to === "play" ? (c.heroId ? `${seat}-hero-${c.heroId}` : homeOf?.(c)) : undefined;
+    const heroZone = home ? view.zones.find((z) => z.id === home) : undefined;
+    const target = heroZone ?? zone(to);
     if (!target) return;
     void run({ type: "card.move", cardId: c.id, toZoneId: target.id, faceUp: to === "play" || to === "discard" ? true : undefined, toTop });
   };
@@ -70,7 +77,11 @@ const attachedTo = (view: TableView, c: CardInstance) => {
 export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run; onAgenda?: OnAgenda }) {
   const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
   const [showDiscard, setShowDiscard] = useState(false);
-  const { zone, move, exhaust, remove } = cardOps(view, seat, run);
+  // 记下每张牌待过的英雄区（牌在区之间挪动时 ID 不变）：弃掉或回到手牌后再打出，就回原英雄区。
+  // 只记在这一页里，刷新后从弃牌堆、手牌打出的旧牌会落到团队区；英雄区本身不再给“收回手牌”，平时走不到这一步。
+  const homes = useRef(new Map<string, string>());
+  for (const z of view.zones) if (z.owner === seat && z.kind === "play" && z.id.startsWith(`${seat}-hero-`)) for (const c of z.cards) homes.current.set(c.id, z.id);
+  const { zone, move, exhaust, remove } = cardOps(view, seat, run, (c) => homes.current.get(c.id));
   const deck = zone("deck");
   const hand = zone("hand");
   const discard = zone("discard");
@@ -84,6 +95,21 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
   // 对手手牌里公开过的牌（撤销打出后回到手牌的议程，#310）服务器照给牌面，照公开牌画；其余只画牌背。
   const shownHand = !mine && hand ? hand.cards.filter((c) => c.defId) : [];
   const hiddenHand = hand ? hand.count - shownHand.length : 0;
+
+  // 自己牌区新来的牌（抽到的、领到的补给、刚挪过来的）在看得见的范围外时横着滚过去，整张看得见就不动（审计 TAU-056）。
+  // 按“区/牌”记见过的位置：空区第一次来牌、牌从一个区挪到另一个区都算新来；第一次画不算，有待选时不抢位置，对方的牌区不动。
+  const zoneRef = useRef<HTMLDivElement>(null);
+  const seen = useRef<Set<string> | null>(null);
+  const ids = view.zones.filter((z) => z.owner === seat).flatMap((z) => z.cards.map((c) => `${z.id}/${c.id}`));
+  const idKey = ids.join(",");
+  useLayoutEffect(() => {
+    const fresh = seen.current && act ? ids.filter((id) => !seen.current!.has(id)) : [];
+    seen.current = new Set(ids);
+    const last = fresh[fresh.length - 1]?.split("/").pop();
+    const el = last && zoneRef.current?.querySelector<HTMLElement>(`[data-card="${last}"]`);
+    if (el) revealX(el);
+    // ids 由 idKey 代表：牌的集合变了才重算。
+  }, [idKey, act]);
 
   const row = (kind: Shown, z: Zone | undefined, hero?: boolean) => {
     // 附在组上的牌画在组卡旁边，场上区不再重复。
@@ -105,30 +131,9 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
     ) : null;
   };
 
+  // 牌堆、弃牌堆固定在牌区最左边，手牌多了只在手牌那一格里横着滚，抽牌按钮不跟着往右挪（审计第 16 条）。
   return (
-    <div className="card-zone">
-      {row("play", play)}
-      {heroZones.map((z) => (
-        <div key={z.id} className={z.disabled ? "card-hero disabled" : "card-hero"} title={z.disabled ? "英雄已退出任务，个人牌保留但不能用" : undefined}>
-          <h5>{z.name}</h5>
-          {row("play", z, true)}
-        </div>
-      ))}
-      {mine ? (
-        row("hand", hand)
-      ) : (
-        <>
-          {row("hand", hand && { ...hand, cards: shownHand })}
-          {hiddenHand > 0 && (
-            <div className="card-backs" title={`对方手牌 ${hiddenHand} 张没公开`}>
-              {Array.from({ length: Math.min(hiddenHand, 7) }, (_, i) => (
-                <i key={i} className={`card-back ${seat}`} />
-              ))}
-              <b>{hiddenHand}</b>
-            </div>
-          )}
-        </>
-      )}
+    <div ref={zoneRef} className="card-zone">
       <div className="piles">
         {supply && (
           <span className="pile supply-pile" title={`补给牌堆还剩 ${supply.count} 张，英雄领取补给箱时从这里抽`}>
@@ -160,8 +165,45 @@ export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; 
         )}
       </div>
       {showDiscard && row("discard", discard)}
+      {mine ? (
+        row("hand", hand)
+      ) : (
+        <>
+          {row("hand", hand && { ...hand, cards: shownHand })}
+          {hiddenHand > 0 && (
+            <div className="card-backs" title={`对方手牌 ${hiddenHand} 张没公开`}>
+              {Array.from({ length: Math.min(hiddenHand, 7) }, (_, i) => (
+                <i key={i} className={`card-back ${seat}`} />
+              ))}
+              <b>{hiddenHand}</b>
+            </div>
+          )}
+        </>
+      )}
+      {row("play", play)}
+      {heroZones.map((z) => (
+        <div key={z.id} className={z.disabled ? "card-hero disabled" : "card-hero"} title={z.disabled ? "英雄已退出任务，个人牌保留但不能用" : undefined}>
+          <h5>{z.name}</h5>
+          {row("play", z, true)}
+        </div>
+      ))}
     </div>
   );
+}
+
+/**
+ * 把牌横着滚进看得见的地方：只动横向滚动的祖先（手牌格、座位条），不动整页和地图，整张已经看得见就不动。
+ * 立即滚，不用平滑：里外两层要按里层滚完后的位置再算外层。
+ */
+function revealX(el: HTMLElement) {
+  for (let box = el.parentElement; box; box = box.parentElement) {
+    const ox = getComputedStyle(box).overflowX;
+    if ((ox !== "auto" && ox !== "scroll") || box.scrollWidth <= box.clientWidth) continue;
+    const r = el.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    if (r.left < b.left) box.scrollLeft -= b.left - r.left + 8;
+    else if (r.right > b.right) box.scrollLeft += r.right - b.right + 8;
+  }
 }
 
 /** 组卡旁边的附属牌：紧挨着组卡，操作和场上牌一样；没有附属牌就什么都不画。 */
@@ -221,7 +263,26 @@ function CardRow(p: {
   disabled?: boolean;
 }) {
   const [peek, setPeek] = useState<{ def: CardDef; rect: DOMRect; manual: boolean } | null>(null);
+  // 点开的大图：按钮都在大图里，触屏也能用；牌被挪出这一排（打出、弃掉、撤销）大图就跟着关。
+  const [pinned, setPinned] = useState<{ id: string; rect: DOMRect } | null>(null);
+  const openCard = pinned ? p.cards.find((c) => c.id === pinned.id) : undefined;
   const { armed, press } = useArm();
+  useEffect(() => {
+    if (pinned && !openCard) setPinned(null);
+  }, [pinned, openCard]);
+  useEsc(() => setPinned(null));
+  // 点大图和这张牌以外的地方就关掉；点这张牌本身由牌的点击来开关。
+  useEffect(() => {
+    if (!pinned) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest(".peek.pinned") || t?.closest(`[data-card="${pinned.id}"]`)) return;
+      setPinned(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [pinned]);
+
   /**
    * 按战役持有牌摆上的议程。没翻开的是秘密议程，给“公开”；翻开的给“移出”（从存档里去掉）。
    * 按牌面朝向分，不按区：撤销打出后议程回到手牌但保持公开（#310），这时服务器只认“移出”。
@@ -244,6 +305,42 @@ function CardRow(p: {
         </button>
       </>
     );
+  /** 一张牌能做的事：悬停时盖在小卡上，点开时放在大图下面，两处同一组按钮。没有能做的就是 null。 */
+  const toolsFor = (c: CardInstance): ReactNode => {
+    const def = c.defId ? p.defs.get(c.defId) : undefined;
+    const agenda = p.onAgenda && c.ownedCardId && def?.preparation?.agendaKind ? c.ownedCardId : null;
+    const spent = Boolean(c.exhaustedForTask);
+    if (!p.mine || p.disabled || c.disabled) return null;
+    if (agenda) return agendaTools(c, agenda);
+    return (
+      <>
+        {p.kind === "play" && !spent && (
+          <button title={c.exhausted ? "转回竖着，表示又能用了" : "横过来，表示这一轮用过了"} onClick={() => p.onExhaust(c)}>
+            {c.exhausted ? "复位" : "横置"}
+          </button>
+        )}
+        {p.hero && !spent && !c.exhausted && (
+          <button title="用掉以后到这次任务结束都不能再用" onClick={() => p.onExhaust(c, true)}>
+            本任务用掉
+          </button>
+        )}
+        {/* 补给牌只能自己用：不给收回手牌，弃掉或移出游戏都行。英雄的个人牌留在英雄区，也不给收回手牌（审计 TAU-051）。 */}
+        {moves[p.kind]
+          .filter((m) => (!c.supply || m.to === "discard") && !(p.hero && m.to === "hand"))
+          .map((m) => (
+            <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
+              {m.label}
+            </button>
+          ))}
+        {(p.kind === "discard" || (c.supply && p.kind === "play")) && (
+          <button title="这一局不再用这张牌" onClick={() => p.onRemove(c)}>
+            移出游戏
+          </button>
+        )}
+      </>
+    );
+  };
+  const openDef = openCard?.defId ? p.defs.get(openCard.defId) : undefined;
   return (
     <>
       <ul className={`card-row ${p.kind}`}>
@@ -255,12 +352,22 @@ function CardRow(p: {
           const manual = c.fallback === "manual" || Boolean(c.supply);
           // 横置（这一轮用过，激活开始时自动复位）和本任务用掉（到任务结束都不能再用）分开画。
           const spent = Boolean(c.exhaustedForTask);
+          const tools = toolsFor(c);
+          // 点牌开大图（再点一下关）；点的是小卡上悬停出来的按钮就只做那件事。暗牌没有牌面，不开。
+          const toggle = (el: HTMLElement) => def && setPinned(pinned?.id === c.id ? null : { id: c.id, rect: el.getBoundingClientRect() });
           return (
             <li
               key={c.id}
-              className={["mini-card", p.seat, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled"].filter(Boolean).join(" ")}
+              data-card={c.id}
+              className={["mini-card", p.seat, c.exhausted && !spent && "exhausted", spent && "spent", c.supply && "supply", agenda && !c.faceUp && "secret", off && "disabled", pinned?.id === c.id && "open"]
+                .filter(Boolean)
+                .join(" ")}
+              tabIndex={def ? 0 : undefined}
+              aria-expanded={def ? pinned?.id === c.id : undefined}
               onMouseEnter={(e) => def && setPeek({ def, rect: e.currentTarget.getBoundingClientRect(), manual })}
               onMouseLeave={() => setPeek(null)}
+              onClick={(e) => !(e.target instanceof Element && e.target.closest("button")) && toggle(e.currentTarget)}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), toggle(e.currentTarget))}
             >
               <CardFace def={def} />
               {/* 牌上的标记（#276）：底部一行，名字和数量照服务器给的写。 */}
@@ -283,57 +390,33 @@ function CardRow(p: {
                   </i>
                 )
               )}
-              {p.mine && !off && (
-                <span className="card-tools">
-                  {agenda ? (
-                    agendaTools(c, agenda)
-                  ) : (
-                    <>
-                      {p.kind === "play" && !spent && (
-                        <button title={c.exhausted ? "转回竖着，表示又能用了" : "横过来，表示这一轮用过了"} onClick={() => p.onExhaust(c)}>
-                          {c.exhausted ? "复位" : "横置"}
-                        </button>
-                      )}
-                      {p.hero && !spent && !c.exhausted && (
-                        <button title="用掉以后到这次任务结束都不能再用" onClick={() => p.onExhaust(c, true)}>
-                          本任务用掉
-                        </button>
-                      )}
-                      {/* 补给牌只能自己用：不给收回手牌，弃掉或移出游戏都行。 */}
-                      {moves[p.kind]
-                        .filter((m) => !c.supply || m.to === "discard")
-                        .map((m) => (
-                          <button key={m.label} onClick={() => p.onMove(c, m.to, m.toTop)}>
-                            {m.label}
-                          </button>
-                        ))}
-                      {(p.kind === "discard" || (c.supply && p.kind === "play")) && (
-                        <button title="这一局不再用这张牌" onClick={() => p.onRemove(c)}>
-                          移出游戏
-                        </button>
-                      )}
-                    </>
-                  )}
-                </span>
-              )}
+              {tools && pinned?.id !== c.id && <span className="card-tools">{tools}</span>}
             </li>
           );
         })}
       </ul>
-      {peek && <CardPeek def={peek.def} rect={peek.rect} seat={p.seat} manual={peek.manual} />}
+      {openCard && openDef && pinned ? (
+        <CardPeek def={openDef} rect={pinned.rect} seat={p.seat} manual={openCard.fallback === "manual" || Boolean(openCard.supply)} tools={toolsFor(openCard)} />
+      ) : (
+        peek && <CardPeek def={peek.def} rect={peek.rect} seat={p.seat} manual={peek.manual} />
+      )}
     </>
   );
 }
 
-/** 悬停时在卡旁边放大显示，玩家导入的卡图上的字才看得清；有中文就在卡下面附上译文。 */
-export function CardPeek({ def, rect, seat, manual }: { def: CardDef; rect: DOMRect; seat: Seat; manual?: boolean }) {
+/**
+ * 卡旁边的放大层，玩家导入的卡图上的字才看得清；有中文就在卡下面附上译文。
+ * 悬停时只看；点开时（tools）大图下面放这张牌的按钮，能点。
+ */
+export function CardPeek({ def, rect, seat, manual, tools }: { def: CardDef; rect: DOMRect; seat: Seat; manual?: boolean; tools?: ReactNode }) {
   return (
-    <Peek rect={rect} width={220}>
+    <Peek rect={rect} width={220} pinned={tools !== undefined}>
       <div className={`card-peek mini-card ${seat}`}>
         <CardFace def={def} />
       </div>
       <ZhNote name={def.name} nameZh={def.nameZh} text={def.textZh} />
       {manual && <p className="peek-manual">平台不替这张牌结算，用的时候按牌面自己处理。</p>}
+      {tools && <div className="peek-tools">{tools}</div>}
     </Peek>
   );
 }
