@@ -87,6 +87,7 @@ public sealed record ConditionExpr(string Type)
     public string? Scope { get; init; }
     public string? Action { get; init; }
     public string? TargetRef { get; init; }
+    public string? ZoneOwner { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MarkerId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -199,6 +199,52 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task FigureInOpponentDeploymentZoneTransfersScoreOncePerEffectTask()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("deployment-zone-score", "unit", Unit, RuleTiming.RoundEnd,
+            """
+            {"type":"sequence","operations":[
+              {"type":"markOnce","key":"score-transfer","scope":"task","per":"effect","limit":1},
+              {"type":"transferScore","amount":2}
+            ]}
+            """) with
+        {
+            Conditions = new("deploymentZone") { ZoneOwner = "opponent" }
+        };
+        var scenario = package.Scenarios.First(item => item.Id == "supplies") with
+        {
+            Zones = [new("p1", "蓝方部署区", [[0, 0]]), new("p2", "红方部署区", [[2, 1]])]
+        };
+        var room = TestRoom(package with { Effects = [effect], Scenarios = package.Scenarios
+            .Select(item => item.Id == scenario.Id ? scenario : item).ToArray() });
+        room.Board.Trackers.Add(new("vp-p2", "胜利点", "p2", 3));
+        room.Board.Figures.AddRange([
+            NoticeFigure("in-zone-a", "group-a", "p1", Unit, 1, 1) with { W = 2 },
+            NoticeFigure("in-zone-b", "group-b", "p1", Unit, 2, 1),
+            NoticeFigure("own-zone", "group-c", "p2", Unit, 2, 1)
+        ]);
+        PackageValidation.Validate(room.Package);
+
+        void ResolveRoundEnd(string batchId)
+        {
+            var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new(batchId));
+            EffectRuntime.Enqueue(rules, RuleTiming.RoundEnd, batchId, new(Seat: "p1"));
+            rules.Drain();
+        }
+
+        ResolveRoundEnd("first-round-end");
+        Assert.Equal(2, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(1, room.Board.Trackers.Single(item => item.Id == "vp-p2").Value);
+
+        ResolveRoundEnd("repeated-round-end");
+        Assert.Equal(2, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(1, room.Board.Trackers.Single(item => item.Id == "vp-p2").Value);
+    }
+
+    [Fact]
     public async Task MarkOnceCanBeSharedByGroupAndExpiresAtRoundEnd()
     {
         await using var app = new TactableApp();

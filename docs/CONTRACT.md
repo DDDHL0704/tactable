@@ -222,7 +222,7 @@ type EffectDef = {
 type ConditionExpr = { type: string; all?: ConditionExpr[]; any?: ConditionExpr[];
   not?: ConditionExpr; ref?: string; operator?: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in";
   value?: unknown; tag?: string; phase?: string; round?: number; distance?: number;
-  lineOfSight?: boolean; state?: string; seat?: Seat; target?: TargetSpec };
+  lineOfSight?: boolean; state?: string; seat?: Seat; zoneOwner?: "self" | "opponent"; target?: TargetSpec };
 type TargetSpec = { kind: "self" | "ally" | "enemy" | "attacker" | "target" | "adjacent" |
   "range" | "region" | "tag" | "random" | "playerChoice" | "context"; relation?: string;
   seat?: Seat; tags?: string[]; tagsAny?: string[]; range?: number; selector?: string; anchor?: string;
@@ -324,6 +324,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `canAttack` 用 `ref` 引用发起棋子，可用 `targetRef` 指定目标棋子。省略目标时只需有一个合法目标。按当前可用攻击、视线、射程和棋子状态检查，可以在发出效果待选和支付费用前使用。攻击目标或视线候选预检中该条件返回 false。
 - `actionHistory` 需要 `scope`（`figure`、`group` 或 `seat`），可选 `action`（`move`、`attack`、`interact`、`rest` 或 `special`）和 `targetRef`。它检查本回合对应范围内已经完成的行动及目标。`firstActivation` 需要相同的 `scope`，用于判断本回合该棋子、部署组或座位是否刚开始首次激活。
 - `activationMovement` 的 `state` 可填 `leftStartingSpace` 或 `atStartingSpace`，检查来源棋子本次激活是否主动离开开始时占据的格子。离开后再返回仍算离开。
+- `deploymentZone` 检查 `ref` 指定的在场棋子占格是否与场景部署区重叠。省略 `ref` 时依次检查遍历目标和效果来源棋子。`zoneOwner` 可填 `self` 或 `opponent`，相对于该棋子的所属座位判断，省略时检查本方部署区。
 - `tag` 需要 `tag`。填 `ref: "attack.weapon"` 时检查本次攻击所选武器的 `traits`，没有卡牌武器或该特性时条件不成立。其他引用沿用现有目标和单位特性检查规则。`phase` 需要 `phase`（`setup`、`activation`、`resolution`、`status` 或 `ended`）。`round` 需要正整数 `round`，`distance` 需要非负整数 `distance`，`lineOfSight` 需要布尔值 `lineOfSight`。`figureState`、`cardState` 需要 `state`，`missionEvent` 需要 `ref` 引用剧情事件。缺省检查该事件是否曾触发。可填 `scope: "round"`，只检查当前轮已触发的事件。
 
 **冻结的操作参数**
@@ -382,7 +383,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `if` | `condition`（条件对象）、`then`、`else?`（操作数组） |
 | `sequence` | `operations`（操作数组） |
 | `resolveAbility` | `effectId`（本包另一条效果编号）、`times?`（1–8，默认 1）、`target?`（覆盖被引用效果的目标）、`range?`（覆盖目标范围） |
-| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group` 或 `shared`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 |
+| `transferScore` | `amount?`（正整数，默认 1），只用于 `round.end`。将目标棋子所属座位的对手计分转给该座位，最多转移对手现有计分。省略目标时使用效果来源棋子。 |
+| `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group`、`shared` 或 `effect`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。`per: "effect"` 在同一周期内按效果定义和 `key` 共用次数，不同来源的该效果实例共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、涌动、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
 | `emitStorySignal` | `id` 为剧情信号名，`figure` 为棋子实例的上下文引用，例如 `attack.attacker`。将信号排入当前任务的规则队列。效果操作完成后按队列顺序处理，找不到棋子或任务已结束时跳过。 |
 | `replaceAttackTarget` | 只用于 `attack.replaceTarget`。`target` 填棋子目标筛选或棋子引用。按当前武器、视线和射程重新检查。`ignoreRange?: true` 跳过原攻击射程检查，仍检查目标状态和视线。多个合法占格时由效果所属座位选择。 |
