@@ -584,6 +584,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             return JsonSerializer.SerializeToElement(distance);
         if (key == "source.activationTokens" && EffectRuntime.ActivationTokens(Board, Source) is { } tokens)
             return JsonSerializer.SerializeToElement(tokens);
+        if (key is "heroActivationsUsed.p1" or "heroActivationsUsed.p2")
+        {
+            var seat = key[^2..];
+            var heroes = Board.Story?.HeroGroups;
+            var used = Board.Groups.Where(group => group.Owner == seat
+                    && (heroes?.Contains(group.Id) == true || group.HeroId is not null)
+                    && StoryVisibility.CanSeeGroup(Board, group.Id, Seat))
+                .Sum(group => group.ActivationsUsed);
+            return JsonSerializer.SerializeToElement(used);
+        }
         if (key is "source.activationsUsed" or "source.availableActivationTokens"
             && EffectRuntime.ActivationGroup(Board, Source.FigureId) is { } sourceGroup)
             return JsonSerializer.SerializeToElement(key == "source.activationsUsed"
