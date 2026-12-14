@@ -58,6 +58,14 @@ public sealed class StoryDataTests
         Assert.False((bool)scenario["tokens"]![0]!["faceUp"]!);
         Assert.NotEmpty(visible["maps"]!.AsArray());
         Assert.EndsWith(".png", (string?)book["sides"]?["p1"]?["emblem"]);
+        using var created = await http.PostAsJsonAsync("/api/rooms",
+            new { name = "练习桌", mode = "skirmish", packageId = "story-test", scenarioId = "practice" });
+        created.EnsureSuccessStatusCode();
+        var roomId = (string?)(await created.Content.ReadFromJsonAsync<JsonObject>())?["roomId"];
+        Assert.NotNull(roomId);
+        var roomPackage = await http.GetFromJsonAsync<JsonObject>($"/api/rooms/{roomId}/package");
+        Assert.True(JsonNode.DeepEquals(visible, roomPackage));
+
         visible["name"] = "更新后的补给点";
         using var saved = await http.PutAsJsonAsync("/api/packages/story-test", visible);
         saved.EnsureSuccessStatusCode();

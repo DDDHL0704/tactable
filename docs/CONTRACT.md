@@ -77,6 +77,7 @@
 | POST | `/api/packages/import` | 上传 zip（根目录 `package.json` 加 `assets/`），返回 `{id}`。图片和模型字段写 `assets/` 下的相对路径，导入时换成 `assetId` |
 | GET | `/api/assets/{assetId}` | 取文件，带长缓存头。GLB 的 `Content-Type` 是 `model/gltf-binary` |
 | GET | `/api/rooms` | 未结束的房间：`[{roomId, code, name, mode, packageId, seats, updatedAt}]` |
+| GET | `/api/rooms/{roomId}/package` | 房间开局时的内容包公开快照，已结算房间仍可读取。未知或已归档的房间返回 404 |
 | POST | `/api/rooms` | `{name, mode, packageId, scenarioId}` → `{roomId, code}` |
 | POST | `/api/rooms/{roomId}/archive` | 结束并隐藏房间 |
 

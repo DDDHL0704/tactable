@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
 using Tactable.Server.Campaigns;
+using Tactable.Server.Content;
 
 namespace Tactable.Server.Table;
 
@@ -8,6 +9,10 @@ internal static class RoomEndpoints
     public static void MapRoomEndpoints(this WebApplication app)
     {
         app.MapGet("/api/rooms", (RoomService rooms) => rooms.List());
+        app.MapGet("/api/rooms/{roomId}/package", async (string roomId, RoomService rooms) =>
+            await rooms.GetPackage(roomId) is { } package
+                ? Results.Ok(PackageEndpoints.PublicPackage(package))
+                : Results.NotFound());
         app.MapPost("/api/rooms", async (CreateRoom request, HttpRequest http, RoomService rooms) =>
         {
             try
