@@ -996,6 +996,58 @@ public sealed class EffectRuntimeTests
         Assert.Equal(4, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task NumericEffectArgumentsReadStrainFromAChosenNeighbor(int strain)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("copy-strain", "unit", Unit, RuleTiming.ActivationStart,
+            """
+            {"type":"sequence","operations":[
+                {"type":"choose","choiceId":"recipient","prompt":"选择承受疲劳的英雄","required":true,
+                 "source":{"kind":"playerChoice","objectKind":"hero"}},
+                {"type":"choose","choiceId":"neighbor","prompt":"选择相邻英雄","required":true,
+                 "source":{"kind":"adjacent","anchor":"choice.recipient","objectKind":"hero",
+                           "excludeRef":"choice.recipient"}},
+                {"type":"strain","target":{"kind":"context","selector":"choice.recipient"},
+                 "amount":{"ref":"figure.strain.choice.neighbor"}}
+            ]}
+            """);
+        var room = TestRoom(package with
+        {
+            Effects = [effect],
+            Units = package.Units.Select(unit => unit.Id == Enemy ? unit with { Strain = 5 } : unit).ToArray()
+        }) with { Mode = "campaign" };
+        PackageValidation.Validate(room.Package);
+        var actor = NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1);
+        var recipient = NoticeFigure("recipient", "recipient-group", "p2", Enemy, 2, 1) with { Strain = 1 };
+        var neighbor = NoticeFigure("neighbor", "neighbor-group", "p2", Enemy, 2, 2) with { Strain = strain };
+        var distant = NoticeFigure("distant", "distant-group", "p2", Enemy, 5, 1) with { Strain = 4 };
+        room.Board.Figures.AddRange([actor, recipient, neighbor, distant]);
+
+        var batch = new RuleBatch("copy-strain");
+        var hooks = new RuleHooks();
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, actor.Id, new(FigureId: actor.Id));
+        rules.Drain();
+        Assert.Contains(Assert.IsType<PendingChoice>(batch.Choice).Options, option => option.Id == recipient.Id);
+        rules.Resolve(recipient.Id);
+        rules.Drain();
+        Assert.Equal(neighbor.Id, Assert.Single(Assert.IsType<PendingChoice>(batch.Choice).Options).Id);
+
+        var saved = JsonSerializer.SerializeToUtf8Bytes(batch, Database.Json);
+        var resumed = JsonSerializer.Deserialize<RuleBatch>(saved, Database.Json)!;
+        rules = new(room, room.Board, "p1", null, hooks, resumed);
+        rules.Resolve(neighbor.Id);
+        rules.Drain();
+
+        Assert.Equal(1 + strain, FigureDamage.RequireFigure(room.Board, recipient.Id).Strain);
+        Assert.Equal(strain, FigureDamage.RequireFigure(room.Board, neighbor.Id).Strain);
+    }
+
     [Fact]
     public async Task NumericEffectArgumentsCanCapAContextValue()
     {
