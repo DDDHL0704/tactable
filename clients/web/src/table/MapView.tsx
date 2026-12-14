@@ -21,8 +21,11 @@ export type MapViewProps = {
   groupsActivated: Set<string>;
   selectedId: string | null;
   reach: ReachCell[] | null;
-  /** 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。 */
-  marks?: { x: number; y: number; key: string; hot?: boolean }[];
+  /**
+   * 待选或选攻击目标时要点的格子（准星）：hot 是待选区里鼠标正指着的那一项。只画不接点击，点击照常落到格子或棋子上。
+   * 带 tokenId 的（剧情检定选目标标记，#666）同格叠着几枚时，准星只框那一枚。
+   */
+  marks?: { x: number; y: number; key: string; hot?: boolean; tokenId?: string }[];
   /** 现在必须看得见的格子（待选的落点、准星）：出了可视区或被状态条盖住时，地图挪最少的距离把它们露出来。 */
   focus?: { x: number; y: number }[];
   /** 地图顶上被状态条（含展开的待选区）盖住的高度，像素。 */
@@ -500,9 +503,15 @@ export function MapView(props: MapViewProps) {
           ))}
           {props.marks && (
             <g className="choice-marks" pointerEvents="none">
-              {props.marks.map((m) => (
-                <rect key={m.key} className={m.hot ? "choice-mark hot" : "choice-mark"} x={m.x * CELL + 2} y={m.y * CELL + 2} width={CELL - 4} height={CELL - 4} rx={4} />
-              ))}
+              {props.marks.map((m) => {
+                // 同格叠放的标记按 tokenLayout 缩小、挪到格里的一角，准星跟着框那一小格；格里只有它一枚时照常框整格。
+                const place = m.tokenId ? tokenPlace.get(m.tokenId) : undefined;
+                // 叠放时每枚各框一小格，留一点空隙，同格两枚的框不连在一起。
+                const half = place ? (CELL / 2 - 4) * place.s : CELL / 2 - 2;
+                const cx = (m.x + 0.5 + (place?.dx ?? 0)) * CELL;
+                const cy = (m.y + 0.5 + (place?.dy ?? 0)) * CELL;
+                return <rect key={m.key} className={m.hot ? "choice-mark hot" : "choice-mark"} x={cx - half} y={cy - half} width={half * 2} height={half * 2} rx={place ? 3 : 4} />;
+              })}
             </g>
           )}
           {props.picked && (

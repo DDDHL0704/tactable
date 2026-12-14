@@ -547,7 +547,8 @@ export type ChoiceView = {
   kind?: string;
   prompt?: string;
   /** preview：涌动待选里按当前骰面估算选这一项后的结果（#267），可缺省。 */
-  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null }[];
+  /** tokenId：剧情检定选目标标记（#666）时选项对应的那枚标记实例，同格有几枚时按它分开画准星、分开点。 */
+  options?: { id: string; label: string; preview?: string; cell?: { x: number; y: number } | null; tokenId?: string | null }[];
   placement?: { figureId: string; figureLabel: string; index: number; total: number; selectedCells: { x: number; y: number }[] } | null;
   /** 这个待选对应的攻击骰卡（#330），只发给选择方、且该方看得到这张卡时才有；嵌套攻击后可能指向更早的卡。 */
   rollId?: string;
