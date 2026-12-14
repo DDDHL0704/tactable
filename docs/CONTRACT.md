@@ -350,6 +350,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setDamageImmunity` | `target`（在场棋子）、`enabled`（布尔值）。按棋子实例启用或解除伤害免疫，免疫期间伤害不增加，疲劳超出耐力也不会转为伤害 |
 | `defeat` | `target` |
 | `addDie` | `pool`、`die`（骰子编号）、`count` ≥ 1 |
+| `setAttackDiceChoice` | `choice: {count, limits, maxPerColor?}`。仅用于 `attack.declare`，覆盖本次攻击的基本攻击骰选择规则，字段含义与 `attack.diceChoice` 相同 |
 | `setDiceFromAttribute` | `pool: "attack"`、`attribute`（攻击者当前棋子面的属性名）。仅用于 `attack.dicePool`，用该属性骰池替换本次攻击骰池 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `blockInteraction` | `target?`（棋子目标筛选）。`interact.check` 被动限制，筛选命中的发起者不能互动 |
@@ -675,7 +676,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `convertPowerMarker` 为符合条件的强化添加一种支付方式，借来的强化也可以转换。省略 `markerId` 时适用于所有强化种类。可同时提供多种转换方式。确认后从选中的棋子扣除一枚实际标记，只将选中的图标加入本次攻击。
 
-自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、重掷、`attack.beforeSurges`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.dicePool` 可以增删或替换攻击骰、防御骰，也可用攻击者当前面的指定属性骰池替换攻击骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
+自动攻击按 `attack.beforeDeclare`、`attack.declare`、`attack.dicePool`、`attack.roll`、重掷、`attack.beforeSurges`、涌动、`defense.resolve`、`attack.resolve`、`attack.damage`、`attack.after` 结算。同一时点按任务、攻击方、防守方处理效果。`attack.declare` 可以用 `setAttackDiceChoice` 覆盖本次攻击的基本骰选择规则。`attack.dicePool` 可以增删或替换攻击骰、防御骰，也可用攻击者当前面的指定属性骰池替换攻击骰。`attack.roll` 之后可以重掷或修正结果，每颗骰最多重掷一次。
 
 `extraAttack` 暂停当前效果及队列，由所选棋子发起一次自动攻击。可指定目标，省略时由攻击方按普通攻击选择。只提供合法的攻击者、目标和武器，无合法候选就跳过这步。子攻击免费执行，处理完整的攻击流水线和 `attack.after` 等待选，然后继续父效果。父效果完成后，仍在进行的原攻击会重新检查攻击者和原指定的占格，并重新计算距离。失效时结束原攻击并触发 `attack.after`，费用保留。已掷的骰面仍可查看，结果记为未命中。已进入伤害收尾的攻击会完成其击败和后置流程。
 
