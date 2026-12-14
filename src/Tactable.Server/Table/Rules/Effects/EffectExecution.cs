@@ -325,10 +325,16 @@ internal static partial class EffectRuntime
     {
         var window = ReadWindow(rules, trigger);
         return Discover(rules, trigger, offerActivated: true).Where(source =>
-            source.Definition.Cost is { Type: "surge", Amount: > 0 } && source.Definition.Fallback != "manual"
-            && source.Seat == window.Seat && (source.FigureId is null || source.FigureId == window.FigureId)
-            && !LimitReached(rules.Board, source)
-            && new EffectExecution(rules, new(source, trigger, window)).Matches(source.Definition.Conditions));
+        {
+            if (source.Definition.Cost is not { Type: "surge", Amount: > 0 }
+                || source.Definition.Fallback == "manual"
+                || source.Seat != window.Seat || source.FigureId is not null && source.FigureId != window.FigureId
+                || LimitReached(rules.Board, source))
+                return false;
+
+            var execution = new EffectExecution(rules, new(source, trigger, window));
+            return execution.Matches(source.Definition.Conditions) && execution.HasRequiredCardChoiceCandidates();
+        });
     }
 
     internal static int? ActivationTokens(BoardState board, ActiveEffect source) =>

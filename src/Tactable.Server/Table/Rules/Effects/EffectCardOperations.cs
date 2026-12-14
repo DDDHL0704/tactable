@@ -76,20 +76,7 @@ internal sealed partial class EffectExecution
             "p2" => "p2",
             _ => zone.Owner ?? Seat
         };
-        // 牌堆分类读取当前战役的整备定义，场上牌区还可能混有其他来源的牌。
-        HashSet<string>? deckCards = null;
-        if (ArgText("deckKind") is { } deckKind)
-        {
-            var book = rules.Room.Package.Storybooks.FirstOrDefault(item => item.Id == Board.Story?.StorybookId);
-            deckCards = (book?.Preparation?.Decks ?? []).Where(deck => deck.Kind == deckKind)
-                .SelectMany(deck => deck.CardIds).ToHashSet();
-        }
-        var options = zone.Cards.Where(card => deckCards is null || card.DefId is { } id && deckCards.Contains(id))
-            .Select(card => (Card: card, Definition: CardReadinessCandidate(zone, card, chooser, exhausted)))
-            .Where(item => item.Definition is not null)
-            .Select(item => new ChoiceOptionView(item.Card.Id,
-                ContentName.Display(item.Definition!.Name, item.Definition.NameZh)))
-            .ToArray();
+        var options = CardReadinessOptions(zone, chooser, exhausted);
         var prompt = ArgText("prompt") ?? (exhausted ? "选择一张要横置的牌" : "选择一张要重置的牌");
         if (Pick("card", options, prompt, always: true,
                 optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser) is not { } selected)
@@ -102,6 +89,58 @@ internal sealed partial class EffectExecution
         zone.Cards[index] = zone.Cards[index] with { Exhausted = exhausted };
         state.Changed = true;
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
+    }
+
+    internal bool HasRequiredCardChoiceCandidates()
+    {
+        foreach (var operation in Definition.Operations ?? [])
+        {
+            if (operation.Type is not ("exhaust" or "readyCard")
+                || operation.Arguments?.GetValueOrDefault("zone") is not { ValueKind: JsonValueKind.String } zone
+                || operation.Arguments.GetValueOrDefault("optional") is { ValueKind: JsonValueKind.True })
+                continue;
+
+            var preview = new EffectContinuation(Source, state.Trigger, state.Window);
+            preview.Steps.Add(new(operation, null));
+            var readiness = new EffectExecution(rules, preview);
+            if (readiness.CardReadinessOptions(exhausted: operation.Type == "exhaust").Length == 0)
+                return false;
+        }
+        return true;
+    }
+
+    private ChoiceOptionView[] CardReadinessOptions(bool exhausted)
+    {
+        var zoneId = CardZoneReference(ArgText("zone"));
+        var zone = Board.Zones.Find(item => item.Id == zoneId && !item.Disabled);
+        if (zone is null)
+            return [];
+
+        var chooser = ArgText("chooser") switch
+        {
+            "p1" => "p1",
+            "p2" => "p2",
+            _ => zone.Owner ?? Seat
+        };
+        return CardReadinessOptions(zone, chooser, exhausted);
+    }
+
+    private ChoiceOptionView[] CardReadinessOptions(ZoneState zone, string chooser, bool exhausted)
+    {
+        // 牌堆分类读取当前战役的整备定义，场上牌区还可能混有其他来源的牌。
+        HashSet<string>? deckCards = null;
+        if (ArgText("deckKind") is { } deckKind)
+        {
+            var book = rules.Room.Package.Storybooks.FirstOrDefault(item => item.Id == Board.Story?.StorybookId);
+            deckCards = (book?.Preparation?.Decks ?? []).Where(deck => deck.Kind == deckKind)
+                .SelectMany(deck => deck.CardIds).ToHashSet();
+        }
+        return zone.Cards.Where(card => deckCards is null || card.DefId is { } id && deckCards.Contains(id))
+            .Select(card => (Card: card, Definition: CardReadinessCandidate(zone, card, chooser, exhausted)))
+            .Where(item => item.Definition is not null)
+            .Select(item => new ChoiceOptionView(item.Card.Id,
+                ContentName.Display(item.Definition!.Name, item.Definition.NameZh)))
+            .ToArray();
     }
 
     private string? CardZoneReference(string? reference) => reference == "source.cardZone"
