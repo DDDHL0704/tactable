@@ -1116,6 +1116,159 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
     }
 
+    [Theory]
+    [InlineData(4, "patrol", "all", true)]
+    [InlineData(5, "patrol", "all", false)]
+    [InlineData(4, "other", "all", false)]
+    [InlineData(4, "patrol", "p1", false)]
+    public async Task EffectRollOffersCardResponseOnlyForVisibleRollerInScope(int x, string faction,
+        string visibility, bool offered)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var roll = Effect("practice-roll", "unit", Unit, RuleTiming.ActivationStart,
+            $$"""{"type":"roll","roller":"source.figure","dice":["aim"],"storeAs":"result","visibility":"{{visibility}}"}""");
+        var answer = Effect("practice-reroll", "card", "p2-card-01", RuleTiming.DiceRoll,
+            """{"type":"rerollDie","pool":"free","count":1,"choose":"optional"}""") with
+        {
+            Mode = "activated", Cost = new() { Exhaust = true },
+            Source = new("card", "p2-card-01")
+            {
+                RollScope = new("range") { ObjectKind = "figure", Range = 3, Faction = "patrol", Anchor = "source.figure" }
+            }
+        };
+        package = package with
+        {
+            Effects = [roll, answer],
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Faction = faction } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var roller = NoticeFigure("roller", "roller-group", "p1", Unit, x, 1);
+        var holder = NoticeFigure("holder", "holder-group", "p2", Enemy, 1, 1);
+        room.Board.Figures.AddRange([roller, holder]);
+        room.Board.Groups.AddRange([
+            new(roller.GroupId, "p1", Unit, "演习组", false, [roller.Id]),
+            new(holder.GroupId, "p2", Enemy, "支援组", false, [holder.Id]) { HeroId = "holder" }
+        ]);
+        room.Board.Zones.Add(new("p2-hero-holder", "p2", "play", "演习牌区", "all",
+            [new("support", "p2-card-01", true, false)]));
+        var batch = new RuleBatch("practice-roll");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "practice", new("p1", roller.Id));
+        rules.Drain();
+
+        var result = Assert.Single(room.Board.Rolls);
+        Assert.Equal(roller.Id, result.AttackerFigureId);
+        if (offered)
+        {
+            Assert.Equal("p2", batch.Choice?.Seat);
+            Assert.Null(result.Seed);
+            rules.Resolve("activate");
+            rules.Drain();
+            Assert.Equal("p1", batch.Choice?.Seat);
+            Assert.True(Assert.Single(room.Board.Zones.Single(zone => zone.Id == "p2-hero-holder").Cards).Exhausted);
+            rules.Resolve("0");
+            rules.Drain();
+            Assert.True(Assert.Single(Assert.Single(room.Board.Rolls).Dice).Rerolled);
+        }
+        else
+        {
+            Assert.True(result.Applied);
+            Assert.False(Assert.Single(result.Dice).Rerolled);
+        }
+        Assert.Null(batch.Choice);
+    }
+
+    [Fact]
+    public async Task EffectRollUsesFinalDiceAfterCrossSeatChoiceAndRestart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        await using var storage = new TactableApp();
+        var rollerPlayer = Guid.NewGuid().ToString();
+        var supportPlayer = Guid.NewGuid().ToString();
+        string roomId, cardId, choiceId;
+        await using (var app = new TactableApp(storage.DataPath))
+        {
+            using var http = app.CreateClient();
+            var roll = Effect("practice-roll", "unit", Unit, RuleTiming.ActivationStart, """
+                {"type":"roll","roller":"source.figure","dice":["aim","aim"],"storeAs":"result","visibility":"all"}
+                """, """{"type":"resource","resourceId":"vp-p1","target":"p1","delta":{"ref":"result.damage"}}""");
+            var reroll = Effect("practice-reroll", "card", "p2-card-01", RuleTiming.DiceRoll,
+                """{"type":"rerollDie","pool":"free","count":{"ref":"roll.rerollable"},"choose":"optional"}""") with
+            {
+                Mode = "activated", Cost = new() { Exhaust = true },
+                Source = new("card", "p2-card-01") { RollScope = new("enemy") }
+            };
+            var second = Effect("practice-follow-up", "unit", Enemy, RuleTiming.DiceRoll,
+                """{"type":"rerollDie","pool":"free","count":1,"choose":"optional"}""") with
+            {
+                Mode = "activated",
+                Source = new("unit", Enemy) { RollScope = new("enemy") }
+            };
+            roomId = await Create(http, token, [roll, reroll, second]);
+            await using var red = new TableSession(app, rollerPlayer);
+            await using var blue = new TableSession(app, supportPlayer);
+            await red.Join(roomId, "巡逻队", "p1", token);
+            await blue.Join(roomId, "支援队", "p2", token);
+            var group = await Place(red, "p1", 1, 1, token);
+            await Place(blue, "p2", 2, 1, token);
+            var setup = await blue.Apply(new { type = "card.add", defId = "p2-card-01", zoneId = "p2-play" }, token);
+            cardId = Assert.Single(setup.Zones.Single(zone => zone.Id == "p2-play").Cards).Id;
+
+            var first = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+            var offer = await blue.View(view => view.Seq == first.Seq, token);
+            Assert.Equal(new[] { "activate", "@skip" }, offer.Action.Choice!.Options!.Select(option => option.Id));
+            var waiting = await blue.Apply(Choose(offer, "activate"), token);
+            Assert.Null(waiting.Action.Choice!.Options);
+            var picking = await red.View(view => view.Seq == waiting.Seq, token);
+            Assert.Equal(new[] { "0", "1", "@skip" }, picking.Action.Choice!.Options!.Select(option => option.Id));
+            Assert.Equal(Assert.Single(picking.Rolls).Id, picking.Action.Choice.RollId);
+            Assert.Null(Assert.Single(picking.Rolls).Seed);
+            var partial = await red.Apply(Choose(picking, "1"), token);
+            choiceId = partial.Action.Choice!.Id!;
+            Assert.Equal(new[] { "0", "@skip" }, partial.Action.Choice.Options!.Select(option => option.Id));
+            Assert.Equal(0, partial.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        }
+
+        await using var restarted = new TactableApp(storage.DataPath);
+        await using var restored = new TableSession(restarted, rollerPlayer);
+        await using var support = new TableSession(restarted, supportPlayer);
+        var pending = await restored.Connect(roomId, "巡逻队", token);
+        await support.Connect(roomId, "支援队", token);
+        Assert.Equal(choiceId, pending.Action.Choice!.Id);
+        var afterReroll = await restored.Do(Choose(pending, "@skip"), token);
+        Assert.True(afterReroll.Ok, afterReroll.Error);
+        var nextOffer = await support.View(view => view.Seq == afterReroll.Seq
+            && view.Action.Choice?.Options?.Any(option => option.Id == "activate") == true, token);
+        var nextWaiting = await support.Do(Choose(nextOffer, "activate"), token);
+        Assert.True(nextWaiting.Ok, nextWaiting.Error);
+        // 待选续跑沿用同一 seq，重连推送仍可能包含上一份待选。
+        var nextPick = await restored.View(view => view.Seq == nextWaiting.Seq
+            && view.Action.Choice?.Id is { } id && id != choiceId, token);
+        Assert.Equal(new[] { "0", "@skip" }, nextPick.Action.Choice!.Options!.Select(option => option.Id));
+        var complete = await restored.Apply(Choose(nextPick, "@skip"), token);
+        Assert.Null(complete.Action.Choice);
+        var result = Assert.Single(complete.Rolls);
+        Assert.True(result.Applied);
+        Assert.NotNull(result.Seed);
+        Assert.False(result.Dice[0].Rerolled);
+        Assert.True(result.Dice[1].Rerolled);
+        using var packageClient = restarted.CreateClient();
+        var package = (await packageClient.GetFromJsonAsync<PackageDef>("/api/packages/effect-test", token))!;
+        var faces = package.Dice.Single(die => die.Id == "aim").Faces;
+        Assert.Equal(result.Dice.Sum(die => faces[die.Face].Damage),
+            complete.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+
+        var undone = await restored.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Rolls);
+        Assert.Null(undone.Activation);
+        Assert.Equal(0, undone.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
+        Assert.False(undone.Zones.SelectMany(zone => zone.Cards).Single(card => card.Id == cardId).Exhausted);
+    }
+
     [Fact]
     public async Task RerollSelectionForAnotherFiguresTestBelongsToTheTester()
     {

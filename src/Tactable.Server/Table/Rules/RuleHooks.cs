@@ -25,6 +25,7 @@ internal sealed class RuleHooks
         RegisterContinuation(EffectRuntime.AttackContinuationId, EffectRuntime.ResumeAfterAttack);
         RegisterContinuation(EffectRuntime.MovementContinuationId, EffectRuntime.ResumeAfterHooks);
         RegisterContinuation(EffectRuntime.DamageContinuationId, EffectRuntime.ResumeAfterHooks);
+        RegisterContinuation(EffectExecution.RollContinuationId, EffectExecution.FinishRoll);
         RegisterContinuation(EffectExecution.TestRollContinuationId, EffectExecution.ContinueTestRoll);
         RegisterContinuation(EffectExecution.TestBeforeRollContinuationId, EffectExecution.ContinueTestBeforeRoll);
         RegisterContinuation(EffectExecution.TestResolveContinuationId, EffectExecution.FinishTest);
@@ -66,13 +67,15 @@ internal sealed class RuleHooks
         var attackWindow = trigger.Timing.StartsWith("attack.", StringComparison.Ordinal)
             || trigger.Timing == RuleTiming.DefenseResolve;
         var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
-        var p2Attacks = (attackWindow || testWindow) && EffectRuntime.ReadWindow(context, trigger).Seat == "p2";
+        var diceWindow = trigger.Timing == RuleTiming.DiceRoll;
+        var p2RollsFirst = (attackWindow || testWindow || diceWindow) && EffectRuntime.ReadWindow(context, trigger).Seat == "p2";
         var activationStart = trigger.Timing == RuleTiming.ActivationStart;
         var activationSeat = activationStart ? EffectRuntime.ReadWindow(context, trigger).Seat : null;
         if (testWindow && EffectExecution.IsEffectTest(trigger))
             registered = registered.Where(item => !BoardActions.IsInteractionTestHook(item.EffectId));
         return registered.Concat(EffectRuntime.Discover(context, trigger)
-                .Concat(attackWindow || testWindow || (RuleTiming.IsInteractionResponse(trigger.Timing) || RuleTiming.IsResourceResponse(trigger.Timing))
+                .Concat(attackWindow || testWindow || diceWindow || RuleTiming.IsInteractionResponse(trigger.Timing)
+                    || RuleTiming.IsResourceResponse(trigger.Timing)
                     ? EffectRuntime.Discover(context, trigger, offerActivated: true)
                     .Where(effect => effect.Definition.Mode == "activated"
                         && effect.Definition.Cost?.Type != "surge"
@@ -81,7 +84,7 @@ internal sealed class RuleHooks
                     .Where(effect => effect.Definition.Mode == "activated" && effect.Seat != activationSeat) : [])
                 .DistinctBy(item => item.Id)
                 .Select(item => (item.Scope, item.Order, EffectId: item.Id)))
-            .OrderBy(item => p2Attacks ? item.Scope switch
+            .OrderBy(item => p2RollsFirst ? item.Scope switch
             {
                 RuleHookScope.P1 => RuleHookScope.P2,
                 RuleHookScope.P2 => RuleHookScope.P1,

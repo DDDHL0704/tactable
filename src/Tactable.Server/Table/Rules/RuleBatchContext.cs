@@ -84,12 +84,13 @@ internal sealed class RuleBatchContext
     internal void RemoveAttackHooks(string attackId) => batch.Queue.RemoveAll(hook =>
         hook.Trigger.Key == attackId || EffectRuntime.Text(EffectRuntime.Field(hook.Trigger.Data, "attackId")) == attackId);
 
-    internal bool IsRollInProgress(string id) => Board.Attack?.Id == id || HasTestContinuation(batch.Queue, id)
-        || batch.SuspendedAttacks?.Any(frame => frame.OuterAttack?.Id == id || HasTestContinuation(frame.Queue, id)) == true;
+    internal bool IsRollInProgress(string id) => Board.Attack?.Id == id || HasRollContinuation(batch.Queue, id)
+        || batch.SuspendedAttacks?.Any(frame => frame.OuterAttack?.Id == id || HasRollContinuation(frame.Queue, id)) == true;
 
-    private static bool HasTestContinuation(IEnumerable<QueuedRuleHook> queue, string id) =>
+    private static bool HasRollContinuation(IEnumerable<QueuedRuleHook> queue, string id) =>
         queue.Any(hook => hook.Trigger.Key == id && hook.EffectId is
-            EffectExecution.TestRollContinuationId or EffectExecution.TestResolveContinuationId);
+            EffectExecution.RollContinuationId or EffectExecution.TestBeforeRollContinuationId
+            or EffectExecution.TestRollContinuationId or EffectExecution.TestResolveContinuationId);
 
     public long Sequence { get; }
     internal bool IsPreview { get; }

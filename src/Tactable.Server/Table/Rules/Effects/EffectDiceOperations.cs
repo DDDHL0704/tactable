@@ -1,13 +1,14 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    internal const string RollContinuationId = "content.effect.finishRoll";
     internal const string TestRollContinuationId = "content.effect.continueTestRoll";
     internal const string TestBeforeRollContinuationId = "content.effect.continueTestBeforeRoll";
     internal const string TestResolveContinuationId = "content.effect.finishTest";
@@ -15,6 +16,9 @@ internal sealed partial class EffectExecution
     private sealed record EffectTest(string Seat, string FigureId, string AttackId, string? Seed, EffectContinuation Effect,
         bool ApplyConditions = false);
 
+    private sealed record EffectRoll(string Seat, string FigureId, string RollId, string Seed, EffectContinuation Effect);
+
+    private bool rollStarted;
     private bool testStarted;
 
     internal static bool IsEffectTest(RuleTrigger trigger) =>
@@ -22,8 +26,54 @@ internal sealed partial class EffectExecution
 
     private void Roll()
     {
+        var dice = Read<string[]>("dice")!;
+        if (ArgText("roller") is not { } roller)
+        {
+            StoreRoll(Cast(dice, ArgText("visibility")));
+            return;
+        }
+        if (FindTarget(Reference(roller))?.Figure is not { } figure)
+            throw new OperationError("找不到效果掷骰的棋子");
+        if (rules.IsPreview)
+            throw new OperationError("费用窗口需要掷骰");
+
+        var seed = ReplayRandom.GetBytes(32);
+        var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
+        var rolls = dice.Select((id, index) => actions.CastAttackDie(id, "free", seed, index)).ToArray();
+        var rollId = RoomState.NewId();
+        var audience = StoryVisibility.Intersect(RollAudience(ArgText("visibility")), Audience);
+        if (!StoryVisibility.CanSeeFigure(Board, figure.Id, "p2"))
+            audience = StoryVisibility.Intersect(audience, StoryVisibility.Only("p1"));
+        Board.Rolls.Add(new(rollId, rules.Sequence, figure.Owner, "free", "效果掷骰", figure.Id, null, null,
+            rolls, new(0, 0, 0, 0, 0, 0, 0, []), null, false) { TargetAudience = audience });
+
+        // 响应可能暂停批次。原效果在最终骰面确定后才写入变量并续跑。
+        var roll = new EffectRoll(figure.Owner, figure.Id, rollId, Convert.ToHexStringLower(seed), state);
+        rules.EnqueueNext(RuleTiming.DiceRoll, rollId, JsonSerializer.SerializeToElement(roll, Database.Json),
+            RollContinuationId);
+        Board.TrimRollHistory(rules);
+        rollStarted = true;
+    }
+
+    internal static void FinishRoll(RuleBatchContext rules, RuleTrigger trigger)
+    {
+        var pending = trigger.Data!.Value.Deserialize<EffectRoll>(Database.Json)!;
+        var actions = new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules);
+        actions.ApplyWindowRerolls(rules, pending.RollId, pending.Seed, trigger.Key, "free");
+        var index = rules.Board.Rolls.FindIndex(item => item.Id == pending.RollId);
+        var roll = rules.Board.Rolls[index];
+        rules.Board.Rolls[index] = roll with { Applied = true, Seed = pending.Seed };
+
+        var execution = new EffectExecution(rules, pending.Effect);
+        execution.StoreRoll(execution.SumRoll(roll.Dice));
+        execution.CompleteStep();
+        execution.Continue();
+    }
+
+    private void StoreRoll(Dictionary<string, int> total)
+    {
+        state.Changed = true;
         var store = ArgText("storeAs")!;
-        var total = Cast(Read<string[]>("dice")!, ArgText("visibility"));
         state.Values[store] = JsonSerializer.SerializeToElement(total);
         foreach (var (key, value) in total)
             state.Values[$"{store}.{key}"] = JsonSerializer.SerializeToElement(value);
@@ -103,7 +153,7 @@ internal sealed partial class EffectExecution
     {
         var test = trigger.Data!.Value.Deserialize<EffectTest>(Database.Json)!;
         var actions = new BoardActions(rules.Room, rules.Board, rules.Seat, default, rules);
-        actions.ApplyTestRerolls(rules, test.AttackId, test.Seed, trigger.Key);
+        actions.ApplyWindowRerolls(rules, test.AttackId, test.Seed, trigger.Key, "test");
         rules.EnqueueNext(RuleTiming.TestResolve, trigger.Key, trigger.Data.Value, TestResolveContinuationId);
     }
 
@@ -165,8 +215,14 @@ internal sealed partial class EffectExecution
 
     private void RerollDice()
     {
-        if (state.Trigger.Timing != RuleTiming.TestRoll || ArgText("pool") != "test"
-            || state.Window is not { AttackId: { } rollId, TestSeed: { } seed })
+        var pool = ArgText("pool");
+        var seed = (state.Trigger.Timing, pool) switch
+        {
+            (RuleTiming.TestRoll, "test") => state.Window.TestSeed,
+            (RuleTiming.DiceRoll, "free") => state.Window.RollSeed,
+            _ => null
+        };
+        if (pool is null || seed is null || state.Window.AttackId is not { } rollId)
         {
             AttackOutput();
             return;
@@ -177,14 +233,23 @@ internal sealed partial class EffectExecution
             AttackOutput();
         else
         {
-            var options = actions.TestRerollOptions(rollId, ArgText("selector")).ToList();
+            var options = actions.WindowRerollOptions(rollId, pool, ArgText("selector")).ToList();
+            var choosingSeat = Board.Figures.Find(figure => figure.Id == state.Window.FigureId)?.Owner;
+            if (pool == "free")
+            {
+                var roll = Board.Rolls.Single(item => item.Id == rollId);
+                choosingSeat = roll.Seat;
+                if (!StoryVisibility.CanSeeRoll(Board, roll, choosingSeat))
+                    return;
+            }
             var count = Number("count", 1);
             var selected = new List<int>();
             while (selected.Count < count && options.Count > 0)
             {
-                var choice = Pick($"rerollTestDie.{selected.Count}", [.. options], "请选择要重掷的检定骰",
-                    always: true, optional: mode == "optional",
-                    choosingSeat: Board.Figures.Find(figure => figure.Id == state.Window.FigureId)?.Owner);
+                var key = pool == "test" ? "rerollTestDie" : "rerollFreeDie";
+                var choice = Pick($"{key}.{selected.Count}", [.. options],
+                    pool == "test" ? "请选择要重掷的检定骰" : "请选择要重掷的骰子",
+                    always: true, optional: mode == "optional", choosingSeat: choosingSeat);
                 if (rules.IsPaused)
                     return;
                 if (choice is null)
@@ -193,9 +258,9 @@ internal sealed partial class EffectExecution
                 options.RemoveAll(option => option.Id == choice);
             }
             foreach (var index in selected)
-                Output("rerollDie", ("pool", "test"), ("count", 1), ("index", index));
+                Output("rerollDie", ("pool", pool), ("count", 1), ("index", index));
         }
-        actions.ApplyTestRerolls(rules, rollId, seed, state.Trigger.Key);
+        actions.ApplyWindowRerolls(rules, rollId, seed, state.Trigger.Key, pool);
     }
 
     private Dictionary<string, int> Cast(string[] dice, string? visibility)
@@ -203,18 +268,23 @@ internal sealed partial class EffectExecution
         var board = rules.Board;
         if (rules.IsPreview && dice.Length > 0)
             throw new OperationError("费用窗口需要掷骰");
-        var faces = new List<DieFace>();
         var rolls = dice.Select(id =>
         {
             var die = rules.Room.Package.Dice.Single(item => item.Id == id);
-            var face = ReplayRandom.GetInt32(die.Faces.Length);
-            faces.Add(die.Faces[face]);
-            return new RollDie(id, "test", face);
+            return new RollDie(id, "test", ReplayRandom.GetInt32(die.Faces.Length));
         }).ToArray();
-        var audience = visibility switch { "all" => Audience, "p1" or "p2" => visibility, _ => Seat };
         board.RecordRoll(new(RoomState.NewId(), rules.Sequence, Seat, "dice", "效果掷骰", null, null, null,
-            rolls, new(0, 0, 0, 0, 0, 0, 0, []), null, false) { TargetAudience = audience }, rules);
-        state.Changed = true;
+            rolls, new(0, 0, 0, 0, 0, 0, 0, []), null, false) { TargetAudience = RollAudience(visibility) }, rules);
+        return SumRoll(rolls);
+    }
+
+    private string? RollAudience(string? visibility) =>
+        visibility switch { "all" => Audience, "p1" or "p2" => visibility, _ => Seat };
+
+    private Dictionary<string, int> SumRoll(RollDie[] dice)
+    {
+        var faces = dice.Select(die =>
+            rules.Room.Package.Dice.Single(item => item.Id == die.DieId).Faces[die.Face]).ToArray();
         return new()
         {
             ["accuracy"] = faces.Sum(face => face.Accuracy), ["surge"] = faces.Sum(face => face.Surge),
