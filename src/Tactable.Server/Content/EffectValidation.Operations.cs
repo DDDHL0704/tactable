@@ -61,8 +61,11 @@ internal sealed partial class EffectValidation
                     ValidateBranch(args, "onDeclined", scope, depth);
                     break;
                 case "grantCampaignResource":
-                    Require(OnlyAt(scope.Timing, RuleTiming.MissionEnd), $"{args.Label}只用于 mission.end");
                     args.Check("resource", value => String(value) is "influence" or "credits" or "xp");
+                    Require(OnlyAt(scope.Timing, RuleTiming.MissionEnd)
+                        || OnlyAt(scope.Timing, RuleTiming.FigureDefeated) && scope.AgendaKind == "ongoing"
+                            && String(args["resource"]) == "influence",
+                        $"{args.Label}只用于 mission.end，或持续议程在 figure.defeated 获得影响力");
                     args.Value("amount", 0);
                     break;
                 case "removeCampaignReward":

@@ -463,7 +463,7 @@ public sealed class CampaignAgendaTests
     }
 
     [Fact]
-    public async Task OngoingAgendaAddsThreatAtCurrentLevelOnlyOncePerMission()
+    public async Task OngoingAgendaGrantsInfluenceAtCurrentThreatLevelAndUndoRestoresBoth()
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -487,7 +487,8 @@ public sealed class CampaignAgendaTests
                      {"type":"compare","ref":"defeat.kind","operator":"eq","value":"withdrawn"}
                    ]}
                  ]},
-                 "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":{"ref":"threat-level"}}]}
+                 "operations":[{"type":"grantCampaignResource","resource":"influence",
+                                "amount":{"ref":"threat-level","multiplier":2}}]}
                 """));
             var events = package["scenarios"]![0]!["script"]!["events"]!.AsArray();
             events.Add(Hazard("first-hazard", "第一次落石"));
@@ -503,18 +504,28 @@ public sealed class CampaignAgendaTests
         await using var hero = new TableSession(app, game.HeroId);
         await officer.Connect(room, "守卫", game.Token);
         var initial = await hero.Join(room, "运输队", "p2", game.Token);
-        var scoutGroup = Assert.Single(initial.Groups, group => group.HeroId == "scout");
+        var scoutGroup = Assert.Single(initial.Groups, group => group.UnitDefId == "p2-unit-3");
         var scoutId = Assert.Single(scoutGroup.FigureIds);
-        var before = await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, game.Token);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, game.Token);
+        var before = await Influence();
 
         var first = await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
         Assert.True(Assert.Single(first.Figures, figure => figure.Id == scoutId).IsWounded);
-        Assert.Equal(Threat(before) + 3, Threat(first));
+        Assert.Equal(before + 6, await Influence());
         Assert.True(Assert.Single(Cards(first, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
+
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(before, await Influence());
+        Assert.False(Assert.Single(Cards(undone, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
+        await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
+        Assert.Equal(before + 6, await Influence());
 
         var second = await officer.Apply(new { type = "story.trigger", eventId = "second-hazard" }, game.Token);
         Assert.True(Assert.Single(second.Figures, figure => figure.Id == scoutId).IsWithdrawn);
-        Assert.Equal(Threat(first), Threat(second));
+        Assert.Equal(before + 6, await Influence());
+
+        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
+            .AsArray().Single(item => (string?)item!["resource"] == "influence")!["value"]!;
 
         static JsonNode? Hazard(string id, string name) => JsonNode.Parse($$"""
             {"id":"{{id}}","name":"{{name}}","mode":"manual","when":{"type":"manual"},"hint":{"text":"结算地形伤害"},

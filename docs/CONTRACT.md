@@ -468,7 +468,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `consumeCampaignReward` | 无参数。当前效果来源是战役奖励牌时，将牌从桌面和战役存档一并移除。撤销操作会恢复存档中的牌。任务结算后不能执行。 |
 | `removeCampaignReward` | `seat`（`p1` 或 `p2`）、`cardDefId`（奖励牌定义编号）。用于 `campaign.settle`。确认结算时移除指定座位持有的该奖励的全部实例，没有持有时直接继续。房间牌区、持有记录与结算一起写入。 |
 | `chooseCampaignCreditPayment` | 用于启用整备的战役的 `mission.start`，效果须对英雄方可见。填写 `amount`（正整数或数值表达式）、`prompt` 和 `onDeclined`（操作列表），可选 `onPaid`。英雄方确认后从战役扣团队信用点，再执行 `onPaid`。选择跳过或余额不足时执行 `onDeclined`。扣款与房间进度一起保存。 |
-| `grantCampaignResource` | 仅用于启用整备的战役的 `mission.end`。填写 `resource` 和 `amount`（非负整数或数值表达式）。`influence` 和 `xp` 给指挥官方，`credits` 给英雄方。奖励进入任务结果的结算预览，确认结算后入账。 |
+| `grantCampaignResource` | 用于启用整备的战役。填写 `resource` 和 `amount`（非负整数或数值表达式）。在 `mission.end`，`influence` 和 `xp` 给指挥官方，`credits` 给英雄方，经结算预览确认后入账。持续议程可在 `figure.defeated` 配置 `influence`，随触发的桌面批次写入战役存档，撤销批次会一并恢复余额。 |
 
 `blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆破从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。非攻击爆破填 `includeCenter: true` 时也伤害占据中心格的棋子和标记物。`excludeRef` 可引用来源或上下文棋子，使该棋子不受此次非攻击爆破影响。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。
 
