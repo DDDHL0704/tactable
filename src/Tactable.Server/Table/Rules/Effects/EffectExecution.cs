@@ -179,7 +179,7 @@ internal static partial class EffectRuntime
         return raw with { Seat = raw.Seat ?? trigger.Seat ?? rules.Seat, FigureId = figure, AttackId = attackId, Values = values };
     }
 
-    internal static void Run(RuleBatchContext rules, QueuedRuleHook hook)
+    internal static void Run(RuleBatchContext rules, QueuedRuleHook hook, bool onlyRecordDefeat = false)
     {
         if (hook.Trigger.Timing == RuleTiming.AttackReplaceTarget && rules.Board.Attack?.TargetReplaced == true)
             return;
@@ -191,7 +191,8 @@ internal static partial class EffectRuntime
         var otherResponse = RuleTiming.IsInteractionResponse(hook.Trigger.Timing) || RuleTiming.IsResourceResponse(hook.Trigger.Timing);
         var source = Discover(rules, hook.Trigger, offerActivated: attackWindow || testWindow || otherResponse,
                 offerActivationChoices: activationStart)
-            .FirstOrDefault(item => item.Id == hook.EffectId);
+            .FirstOrDefault(item => item.Id == hook.EffectId
+                && (!onlyRecordDefeat || item.Definition.RecordDefeatAtMissionEnd));
         if (source is null)
             return;
         var window = ReadWindow(rules, hook.Trigger);

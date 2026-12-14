@@ -7,6 +7,8 @@ namespace Tactable.Server.Content;
 public sealed record EffectDef(
     string Id, int SchemaVersion, EffectSource Source, string Mode, string[] Timing, EffectOp[] Operations)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RecordDefeatAtMissionEnd { get; init; }
     public ConditionExpr? Conditions { get; init; }
     public TargetSpec? Target { get; init; }
     public CostSpec? Cost { get; init; }

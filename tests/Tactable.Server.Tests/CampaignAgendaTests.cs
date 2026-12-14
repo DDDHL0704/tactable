@@ -637,6 +637,72 @@ public sealed class CampaignAgendaTests
     }
 
     [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public async Task DefeatThatEndsMissionCanRecordItsCardMarkerBeforeSettlement(bool recordAtEnd, int expectedGrants)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var script = package["scenarios"]![0]!["script"]!;
+            script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1]]");
+            script["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"north","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"},
+                 {"ref":"south","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"}]
+                """);
+            script["events"] = JsonNode.Parse("""
+                [{"id":"hit-north","name":"击中北侧守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"结算北侧落石"},
+                  "actions":[{"type":"figure.adjust","groupRef":"north","damage":20}]},
+                 {"id":"hit-south","name":"击中南侧守卫","mode":"manual","when":{"type":"manual"},"hint":{"text":"结算南侧落石"},
+                  "actions":[{"type":"figure.adjust","groupRef":"south","damage":20}]}]
+                """);
+            script["results"]![0]!.AsObject().Remove("mode");
+            script["results"]![0]!["when"] = JsonNode.Parse("""
+                {"type":"figure","selector":{"seat":"p1","wasDeployed":true,"match":"all"},"state":"defeated"}
+                """);
+            var effects = package["effects"]!.AsArray();
+            var record = JsonNode.Parse("""
+                {"id":"record-defeat","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
+                 "mode":"triggered","timing":["figure.defeated"],
+                 "conditions":{"type":"all","all":[
+                   {"type":"compare","ref":"defeat.lastInGroup","operator":"eq","value":true},
+                   {"type":"compare","ref":"defeat.figure.owner","operator":"eq","value":"p1"}]},
+                 "operations":[{"type":"changeMarker","card":"source.card","markerId":"report","delta":1}]}
+                """)!;
+            record["recordDefeatAtMissionEnd"] = recordAtEnd;
+            effects.Add(record);
+            effects.Add(JsonNode.Parse("""
+                {"id":"file-defeats","schemaVersion":1,"source":{"kind":"card","ref":"class-start"},
+                 "mode":"triggered","timing":["mission.end"],"operations":[
+                   {"type":"readMarker","card":"source.card","markerId":"report","storeAs":"reports"},
+                   {"type":"grantCampaignResource","resource":"influence","amount":{"ref":"reports"}},
+                   {"type":"changeMarker","card":"source.card","markerId":"report",
+                    "delta":{"ref":"reports","multiplier":-1}}]}
+                """)!);
+        });
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        var initial = await officer.Connect(room, "守卫", game.Token);
+        var targets = initial.Figures.Where(figure => figure.Owner == "p1" && figure.X is not null)
+            .Select(figure => figure.Id).ToArray();
+        Assert.Equal(2, targets.Length);
+
+        var first = await officer.Apply(new { type = "story.trigger", eventId = "hit-north" }, game.Token);
+        Assert.Null(first.Story!.Result);
+        Assert.Equal(1, Assert.Single(ReportMarkers(first)).Count);
+
+        var ended = await officer.Apply(new { type = "story.trigger", eventId = "hit-south" }, game.Token);
+        var preview = ended.Story!.Result!.RewardPreview!;
+        Assert.Equal(expectedGrants, (preview.ResourceGrants ?? [])
+            .Where(grant => grant.Seat == "p1" && grant.Resource == "influence").Sum(grant => grant.Amount));
+        Assert.Empty(ReportMarkers(ended));
+
+        static InstanceMarkerView[] ReportMarkers(TableView view) =>
+            Cards(view, "p1-play").Single(card => card.DefId == "class-start").Markers ?? [];
+    }
+
+    [Theory]
     [InlineData("play", 1)]
     [InlineData("@skip", 0)]
     public async Task AttackAfterReadsFlagFromTheSameRevealedAgenda(string response, int expectedDamage)

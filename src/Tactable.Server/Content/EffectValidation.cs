@@ -209,6 +209,15 @@ internal sealed partial class EffectValidation
             ValidateCondition(expression, $"{label}的 conditions", 0);
 
         var effectTimings = effect.Timing ?? [];
+        if (effect.RecordDefeatAtMissionEnd)
+            Require(effect.Mode == "triggered" && OnlyAt(effectTimings, RuleTiming.FigureDefeated)
+                && effect.Source is { Kind: "card", SecretAgenda: false }
+                && effect.Cost is null && effect.Fallback is null && effect.Choices is null or { Length: 0 }
+                && effect.Operations is { Length: > 0 } operations
+                && operations.All(operation => operation is { Type: "changeMarker", Arguments: { } arguments }
+                    && arguments.TryGetValue("card", out var card) && String(card) == "source.card"
+                    && arguments.TryGetValue("markerId", out var marker) && String(marker) != "power"),
+                $"{label}的 recordDefeatAtMissionEnd 只用于无费用的击败响应，且只能调整来源牌标记");
         if (effect.Source.AllowExhausted)
             Require(effect.Source.Kind == "card" && effect.Cost?.Type == "surge"
                 && OnlyAt(effectTimings, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
