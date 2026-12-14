@@ -138,6 +138,16 @@ internal sealed partial class EffectValidation
                     id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"), maximum: units.Length)
                     && ValidStrings(value.EnumerateArray().Select(id => String(id)!).ToArray()));
                 break;
+            case "validateRoster":
+                Require(scope.UnitTrigger && OnlyAt(scope.Timing, RuleTiming.SkirmishSetupComplete),
+                    $"{args.Label}需要遭遇战开场完成时点的无费用单位触发效果");
+                args.Check("faction", value => String(value) is { } faction
+                    && units.Any(unit => unit.Faction == faction));
+                args.Check("tags", value => ArrayOf(value, item => Text(String(item)))
+                    && value.GetArrayLength() > 0
+                    && ValidStrings(value.EnumerateArray().Select(String).ToArray()!));
+                args.Check("maxGroups", value => Integer(value, 0));
+                break;
             case "reserveDeploymentGroups":
             case "selectOpenDeploymentGroups":
                 Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),

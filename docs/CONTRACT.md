@@ -428,6 +428,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `attachToGroup` | `faction?`（单位阵营编号）、`tags?`（必须具备的全部标签）、`tagsAny?`（至少匹配一项的非空标签列表）、`storeAs?`（将是否确认附上写为布尔值，可供同次效果的分支读取）、`influenceCost?`（正整数）。给出的筛选须同时满足。整组部署可在 `deploy.cost` 或 `deploy.after` 询问是否附上来源牌。选 `@skip` 可跳过。附上时将手牌公开移到场上牌区。`influenceCost` 用于 `deploy.after` 的手持秘密议程，来源只填 `groupAttachment: "available"`。余额足够且组合法时才询问。确认后同步扣除战役影响力并公开附牌。撤销退费，牌回手牌并保留已公开的信息 |
 | `chooseGroupAttachment` | `cardDefIds`（非空且不重复的牌定义编号数组）。仅用于无费用的单位触发效果，时点可填 `deploy.after`、`round.start`。通过 `choice.resolve` 提交牌定义编号或跳过选项。确认后建立正面朝上的场上牌实例，标记 `supplyAttachment: true`、`attachedToGroupId`，再触发 `group.attached`。换牌时归还旧牌并清除它的附属期修正。小组无在场棋子或被移除时归还供应牌 |
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
+| `validateRoster` | `faction`（单位阵营编号）、`tags`（非空且不重复的允许标签）、`maxGroups`（非负整数）。用于无费用的单位触发效果，时点为 `skirmish.setupComplete`。在场来源的阵营匹配时，检查本方所有部署组，含备战区和载入方案的组。同阵营组照常使用。异阵营组须匹配至少一个允许标签，合计不得超过上限。校验失败会退回开场确认，改好阵容后可重试 |
 | `consumeCampaignReward` | 无参数。当前效果来源是战役奖励牌时，将牌从桌面和战役存档一并移除。撤销操作会恢复存档中的牌。任务结算后不能执行。 |
 
 `blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆破从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。非攻击爆破填 `includeCenter: true` 时也伤害占据中心格的棋子和标记物。`excludeRef` 可引用来源或上下文棋子，使该棋子不受此次非攻击爆破影响。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。

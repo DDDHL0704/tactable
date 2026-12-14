@@ -7454,6 +7454,47 @@ public sealed class EffectRuntimeTests
     private static FigureView NoticeFigure(string id, string groupId, string seat, string unit, int x, int y) =>
         new(id, groupId, seat, unit, "演习棋子", x, y, 1, 1, 0, 0, [], [], false);
 
+    [Fact]
+    public async Task SkirmishSetupRejectsMoreForeignFactionTaggedGroupsThanConfigured()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("validate-roster", "unit", Unit, RuleTiming.SkirmishSetupComplete,
+            """{"type":"validateRoster","faction":"faction-one","tags":["auxiliary"],"maxGroups":1}""");
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Faction = "faction-one", Figures = 1 },
+                "p1-unit-2" or "p1-unit-3" => unit with { Faction = "faction-two", Tags = ["auxiliary"] },
+                "p1-unit-4" => unit with { Faction = "faction-two" },
+                _ => unit
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        await blue.Join(room, "蓝方", "p2", token);
+        var source = await red.Apply(new { type = "group.create", unitDefId = Unit, owner = "p1" }, token);
+        await red.Apply(new { type = "figure.move", figureId = source.Groups[^1].FigureIds[0], x = 1, y = 1 }, token);
+        var allowed = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        await red.Apply(new { type = "group.create", unitDefId = "p1-unit-3", owner = "p1" }, token);
+        var untagged = await red.Apply(new { type = "group.create", unitDefId = "p1-unit-4", owner = "p1" }, token);
+
+        var rejected = await red.Do(new { type = RuleTiming.SkirmishSetupComplete }, token);
+        Assert.False(rejected.Ok);
+        Assert.Contains("必须带有允许的标签", rejected.Error);
+        await red.Apply(new { type = "group.remove", groupId = untagged.Groups[^1].Id }, token);
+        rejected = await red.Do(new { type = RuleTiming.SkirmishSetupComplete }, token);
+        Assert.False(rejected.Ok);
+        Assert.Contains("不能超过 1 组", rejected.Error);
+        await red.Apply(new { type = "group.remove", groupId = allowed.Groups[^1].Id }, token);
+        var completed = await red.Apply(new { type = RuleTiming.SkirmishSetupComplete }, token);
+        Assert.True(completed.Action.Available.All(option => option.Type != RuleTiming.SkirmishSetupComplete));
+    }
+
     private static RoomState TestRoom(PackageDef package) => new("room", "code", "测试房间", "skirmish",
         package, "supplies", DateTimeOffset.UtcNow, [], new(package.Maps[0], 1, "p1")
         { Trackers = [new("vp-p1", "胜利点", "p1", 0)] });
