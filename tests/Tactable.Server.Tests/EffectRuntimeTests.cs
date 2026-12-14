@@ -7760,10 +7760,14 @@ public sealed class EffectRuntimeTests
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
         const string cardId = "practice-repair";
         var effect = Effect("practice-repair-effect", "card", cardId, RuleTiming.RestAfter,
-            """{"type":"choose","choiceId":"recipient","required":true,"prompt":"选择维修对象",
-                 "source":{"kind":"ally","objectKind":"figure","includeSelf":true,"respectCardEffectImmunity":true}}""",
-            """{"type":"recover","resource":"damage","amount":2,
-                 "target":{"kind":"context","selector":"choice.recipient","respectCardEffectImmunity":true}}""");
+            """
+            {"type":"choose","choiceId":"recipient","required":true,"prompt":"选择维修对象",
+             "source":{"kind":"ally","objectKind":"figure","includeSelf":true,"respectCardEffectImmunity":true}}
+            """,
+            """
+            {"type":"recover","resource":"damage","amount":2,
+             "target":{"kind":"context","selector":"choice.recipient","respectCardEffectImmunity":true}}
+            """);
         var package = demo with
         {
             Cards = [.. demo.Cards, new(cardId, "维修套件", "补给", 0, null, null, "p2")],
