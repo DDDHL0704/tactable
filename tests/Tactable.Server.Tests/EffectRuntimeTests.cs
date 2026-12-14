@@ -5085,9 +5085,18 @@ public sealed class EffectRuntimeTests
         var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
         var effect = Effect("squad-support", "unit", Unit, RuleTiming.EffectActivate, """
             {"type":"extraAttack","requireCandidate":true,
-             "attacker":{"kind":"ally","objectKind":"figure","sameGroupAs":"source.figure"},
+             "attacker":{"kind":"ally","objectKind":"figure","sameGroupAs":"source.figure","excludeRef":"source.figure"},
              "target":{"kind":"enemy","objectKind":"figure","anchor":"source.figure","lineOfSight":true}}
-            """) with { Mode = "activated", Cost = new("action", 1), Limits = new() { PerRoundPerGroup = 1 } };
+            """) with
+        {
+            Mode = "activated",
+            Cost = new("action", 1),
+            Limits = new() { PerRoundPerGroup = 1 },
+            Conditions = [new("compare")
+            {
+                Ref = "source.figure", Operator = "eq", Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+            }]
+        };
         var package = NestedAttackPackage(demo, blueHealth: 20);
         package = package with
         {
