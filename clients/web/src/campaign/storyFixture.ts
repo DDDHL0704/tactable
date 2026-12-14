@@ -163,7 +163,7 @@ export const sampleSettlePreview: RewardPreview = {
     p2: { values: [{ name: "经验", value: 3, group: null }, { name: "信用点", value: 400, group: null, resource: "credits" }], items: [{ name: "医疗包", count: 1, group: null }] },
   },
   notes: ["游击队选一名英雄拿走船期表（任务物品）。"],
-  resourceGrants: [{ id: "supply-crates", resource: "credits", amount: 100, seat: "p2", heroId: null, chooseHero: null, label: "补给箱", editable: true }],
+  resourceGrants: [{ id: "supply-crates", resource: "credits", amount: 100, seat: "p2", heroId: null, chooseHero: null, label: "补给箱", editable: true, crateCount: 2 }],
 };
 
 export const sampleStory: StoryState = {
