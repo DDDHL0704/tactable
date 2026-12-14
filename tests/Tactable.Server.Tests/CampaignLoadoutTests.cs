@@ -518,6 +518,89 @@ public sealed class CampaignLoadoutTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task OnlyAnAttachedModificationGrantsTheHolderAnActionWithItsWeapon(bool attached, bool hasTarget)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            ConfigureWeapons(package);
+            package["conditions"] = JsonNode.Parse("""[{"id":"focus","name":"专注","color":"#338844"}]""");
+            var die = package["dice"]!.AsArray().First(item => (string?)item!["id"] == "aim")!.DeepClone();
+            die["id"] = "green";
+            package["dice"]!.AsArray().Add(die);
+            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                {"id":"sight-action","schemaVersion":1,"source":{"kind":"card","ref":"reward"},
+                 "mode":"activated","timing":["effect.activate"],
+                 "cost":{"type":"action","amount":2,"countsAsAttack":true},
+                 "operations":[{"type":"extraAttack","attacker":{"kind":"self"},
+                  "weapon":"source.attachedWeapon","requireCandidate":true,"attackerCondition":"focus"}]}
+                """));
+        });
+        var campaign = await JoinHeroes(game);
+        var rifle = (string)Owned(campaign, "hero-start", "scout")["id"]!;
+        var staff = (string)Owned(campaign, "guide-start", "guide")["id"]!;
+        var sight = (string)Owned(campaign, "reward", "scout")["id"]!;
+        using var saved = await Save(game, new
+        {
+            transfers = new[] { new { ownedCardId = staff, heroId = "scout" } },
+            weaponAttachments = attached ? new[] { new { modificationOwnedCardId = sight, weaponOwnedCardId = rifle } } : []
+        });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(game.Token));
+        game.Version++;
+
+        var room = await game.Open("first", game.HeroHttp);
+        await using var hero = new TableSession(app, game.HeroId);
+        await using var officer = new TableSession(app, game.OfficerId);
+        var table = await hero.Connect(room, "巡线队", game.Token);
+        await officer.Connect(room, "守卫", game.Token);
+        var rifleCardId = table.Zones.Single(zone => zone.Id == "p2-hero-scout").Cards
+            .Single(card => card.OwnedCardId == rifle).Id;
+        var scout = Assert.Single(table.Figures, figure => figure.UnitDefId == "p2-unit-3");
+        var guard = table.Figures.First(figure => figure.Owner == "p1" && figure.UnitDefId == "p1-unit-1");
+        Assert.DoesNotContain(table.Action.Available, option => option.Type == "effect.activate");
+        await hero.Apply(new { type = "figure.move", figureId = scout.Id, x = 5, y = 4, reason = "布置巡线员" }, game.Token);
+        if (hasTarget)
+            await officer.Apply(new { type = "figure.move", figureId = guard.Id, x = 4, y = 4, reason = "布置守卫" }, game.Token);
+        else
+            foreach (var enemy in table.Figures.Where(figure => figure.Owner == "p1" && figure.X is not null))
+                await officer.Apply(new { type = "figure.defeat", figureId = enemy.Id }, game.Token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p2", reason = "巡线队开始任务" }, game.Token);
+        table = await hero.Apply(new { type = "activation.start", groupId = scout.GroupId }, game.Token);
+        if (!attached || !hasTarget)
+        {
+            Assert.DoesNotContain(table.Action.Available, option => option.Type == "effect.activate");
+            Assert.Equal(2, table.Action.ActionsLeft);
+            Assert.Empty(table.Figures.Single(figure => figure.Id == scout.Id).Conditions);
+            return;
+        }
+
+        var action = Assert.Single(table.Action.Available, option => option.Type == "effect.activate");
+        table = await hero.Apply(new { type = "effect.activate", effectId = action.Id }, game.Token);
+        while (table.Action.Choice is { } choice)
+        {
+            Assert.NotEqual("attack.weapon", choice.Kind);
+            var option = choice.Options!.FirstOrDefault(item => item.Id == "finish")
+                ?? choice.Options!.First(item => item.Id == guard.Id);
+            table = await hero.Apply(new
+            {
+                type = "choice.resolve", choiceId = choice.Id, optionId = option.Id, table.Seq, requestId = Guid.NewGuid()
+            }, game.Token);
+        }
+
+        var roll = Assert.Single(table.Rolls);
+        Assert.True(roll.Applied);
+        Assert.Equal(rifleCardId, roll.WeaponCardId);
+        Assert.Contains(roll.Dice, die => die.DieId == "green");
+        Assert.Empty(table.Figures.Single(figure => figure.Id == scout.Id).Conditions);
+        Assert.Equal(3, roll.Modifiers.Damage);
+        Assert.Equal(0, table.Action.ActionsLeft);
+    }
+
+    [Theory]
     [InlineData(1, "改装槽已满")]
     [InlineData(2, "特性相同")]
     public async Task RejectsExcessSlotsAndDuplicateTraits(int slots, string reason)

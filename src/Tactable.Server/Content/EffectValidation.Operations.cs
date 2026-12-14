@@ -474,6 +474,8 @@ internal sealed partial class EffectValidation
                 case "extraAttack":
                     args.Target("attacker", scope.Target);
                     args.Target("target", optional: true);
+                    args.Check("attackerCondition", value => String(value) is { } id && conditions.Contains(id),
+                        optional: true);
                     args.String("excludeTargetRef", optional: true);
                     args.String("excludeWeaponRef", optional: true);
                     Require(!args.Has("excludeTargetRef") || !args.Has("target"),

@@ -69,7 +69,7 @@ internal sealed partial class BoardActions
 
     internal string AttackLabel(FigureView attacker) => ScenarioAttack(attacker)?.Unarmed == true ? "徒手攻击" : "攻击";
 
-    private IEnumerable<AttackWeapon> CarriedWeapons(FigureView attacker)
+    internal IEnumerable<AttackWeapon> CarriedWeapons(FigureView attacker)
     {
         var group = board.Groups.Find(item => item.Id == attacker.GroupId);
         var heroId = group?.HeroId ?? board.Story?.HeroIdsByGroup.GetValueOrDefault(attacker.GroupId);
