@@ -1,7 +1,11 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tactable.Server.Content;
+using Tactable.Server.Storage;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Tests;
 
@@ -64,6 +68,66 @@ public sealed class GroupAttachmentTests
         Assert.True(GroupAttachments.OffMap(board, group.Id));
         GroupAttachments.ReturnSupply(board, group.Id);
         Assert.DoesNotContain(attached, board.Zones.SelectMany(zone => zone.Cards));
+    }
+
+    [Fact]
+    public async Task AttachmentSuppressesOnlyItsGroupAcrossRoundsAndReinforcements()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        const string unitId = "p1-unit-1";
+        const string abilityId = "patrol-training";
+        var attachment = new CardDef("harness", "负重带", "小组装备", null, null, null, "p1");
+        var ability = new EffectDef(abilityId, 1, new("unit", unitId), "triggered", [RuleTiming.ActivationStart],
+            [JsonSerializer.Deserialize<EffectOp>("""{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""", Database.Json)!]);
+        var suppress = new EffectDef("harness-effect", 1, new("card", attachment.Id) { GroupAttachment = "attached" },
+            "triggered", [RuleTiming.GroupAttached],
+            [JsonSerializer.Deserialize<EffectOp>("""
+                {"type":"suppressAbilities","effectIds":["patrol-training"],"duration":{"type":"attachment"}}
+                """, Database.Json)!]);
+        var package = demo with { Cards = [.. demo.Cards, attachment], Effects = [ability, suppress] };
+        PackageValidation.Validate(package);
+
+        var room = new RoomState("test-room", "code", "测试房间", "skirmish",
+            package, demo.Scenarios[0].Id, DateTimeOffset.UtcNow, [], new(demo.Maps[0], 1, "p1"));
+        var board = room.Board;
+        var first = new FigureView("first", "patrol", "p1", unitId, "步兵 1", 0, 0, 1, 1, 0, 0, [], [], false);
+        var other = first with { Id = "other", GroupId = "other-patrol", X = 1 };
+        var group = new GroupView(first.GroupId, "p1", unitId, "巡逻组", false, [first.Id, "reinforcement"]);
+        board.Figures.AddRange([first, other]);
+        board.Groups.Add(group);
+        var play = board.Zones.Single(zone => zone.Id == "p1-play");
+        var card = new CardView("harness-instance", attachment.Id, true, false);
+        play.Cards.Add(card);
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), new("attach"));
+
+        GroupAttachments.Attach(rules, group, (play, 0, card), null, new(Seat: "p1"));
+        rules.Drain();
+
+        Assert.False(HasAbility(first));
+        Assert.True(HasAbility(other));
+
+        board.Round++;
+        EffectRuntime.Expire(room, board);
+        var reinforcement = first with { Id = "reinforcement", X = 2 };
+        board.Figures.Add(reinforcement);
+        Assert.False(HasAbility(first));
+        Assert.False(HasAbility(reinforcement));
+
+        GroupAttachments.Return(board, group.Id);
+        Assert.True(HasAbility(first));
+        Assert.True(HasAbility(reinforcement));
+        EffectRuntime.Expire(room, board);
+        Assert.Empty(board.Effects.SuppressedAbilities);
+
+        bool HasAbility(FigureView figure)
+        {
+            var data = JsonSerializer.SerializeToElement(new EffectWindow("p1", figure.Id), Database.Json);
+            var trigger = new RuleTrigger(RuleTiming.ActivationStart, "probe", data, "p1");
+            return EffectRuntime.Discover(rules, trigger).Any(effect =>
+                effect.FigureId == figure.Id && effect.Definition.Id == abilityId);
+        }
     }
 
     [Fact]

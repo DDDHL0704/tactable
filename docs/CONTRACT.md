@@ -366,7 +366,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `blockInteraction` | `target?`（棋子目标筛选）。`interact.check` 被动限制，筛选命中的发起者不能互动 |
 | `blockControl` | `target?`（棋子目标筛选）。`control.check` 被动限制，筛选命中的棋子不参与控制计数 |
-| `suppressAbilities` | `effectIds` 是单位效果编号数组，`target` 筛选棋子。目标棋子本轮不再触发所列能力，下轮自动恢复 |
+| `suppressAbilities` | `effectIds` 是单位效果编号数组，`target` 筛选棋子。目标棋子本轮不再触发所列能力，下轮自动恢复。附属牌可在 `group.attached` 使用 `duration: {type: "attachment"}` 代替 `target`，其所附部署组的棋子（含增援）在该牌生效期间停用所列能力 |
 | `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
 | `suppressAttackKeyword` | `keyword`（`pierce`、`blast`、`cleave`）或 `conditionId`（包内状态编号），二选一。在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 取消本次攻击的对应关键词。已购买的涌动照常花费，其余效果继续结算。 |
 | `attackTargetAdjacentToVisibleSpace` | 无参数。`attack.targetCheck` 被动规则，使远程攻击可指定与攻击者视线内空格相邻的敌方棋子 |

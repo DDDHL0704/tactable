@@ -501,14 +501,23 @@ internal sealed partial class EffectExecution
 
     private void SuppressAbilities()
     {
-        if (Target(legal: item => item.Figure is not null)?.Figure is not { } figure)
+        var attachment = Read<DurationSpec>("duration")?.Type == "attachment";
+        var cardId = attachment ? Source.CardId : null;
+        var groupId = cardId is null ? null : Board.Zones.SelectMany(zone => zone.Cards)
+            .FirstOrDefault(card => card.Id == cardId)?.AttachedToGroupId;
+        var figure = attachment ? null : Target(legal: item => item.Figure is not null)?.Figure;
+        if (attachment ? groupId is null || cardId is null : figure is null)
             return;
 
         var effectIds = Read<string[]>("effectIds")!;
         var added = 0;
         foreach (var effectId in effectIds)
         {
-            var suppression = new SuppressedAbility(figure.Id, effectId, Board.Round);
+            var suppression = new SuppressedAbility(figure?.Id, effectId, attachment ? 0 : Board.Round)
+            {
+                GroupId = groupId,
+                AttachmentCardId = cardId
+            };
             if (Board.Effects.SuppressedAbilities.Contains(suppression))
                 continue;
             Board.Effects.SuppressedAbilities.Add(suppression);
@@ -517,7 +526,7 @@ internal sealed partial class EffectExecution
 
         if (added == 0)
             return;
-        state.Details.Add($"{figure.Label} 本轮停用 {added} 项能力。");
+        state.Details.Add(figure is null ? $"附属牌停用本组 {added} 项能力。" : $"{figure.Label} 本轮停用 {added} 项能力。");
         state.Changed = true;
     }
 
@@ -922,8 +931,11 @@ internal static partial class EffectRuntime
     };
 
     internal static bool IsAbilitySuppressed(BoardState board, string figureId, string effectId) =>
-        board.Effects.SuppressedAbilities.Any(item => item.FigureId == figureId
-            && item.EffectId == effectId && item.Round == board.Round);
+        board.Effects.SuppressedAbilities.Any(item => item.EffectId == effectId
+            && (item.AttachmentCardId is { } cardId
+                ? board.Figures.Any(figure => figure.Id == figureId && figure.GroupId == item.GroupId)
+                    && IsAttachmentActive(board, cardId, item.GroupId)
+                : item.FigureId == figureId && item.Round == board.Round));
 
     internal static int AdjustStat(BoardState board, string figureId, string stat, int value)
     {
@@ -959,18 +971,23 @@ internal static partial class EffectRuntime
         };
     }
 
+    private static bool IsAttachmentActive(BoardState board, string cardId, string? groupId = null) =>
+        board.Zones.Any(zone => zone.Kind == "play" && !zone.Disabled && zone.Cards.Any(card =>
+            card.Id == cardId && card.AttachedToGroupId is not null && (groupId is null || card.AttachedToGroupId == groupId)
+            && card.FaceUp && !card.Disabled));
+
     internal static void Expire(RoomState room, BoardState board)
     {
         bool Ended(EffectStat stat) => stat.Scope == "attachment"
-            ? !board.Zones.Where(zone => zone.Kind == "play" && !zone.Disabled).Any(zone =>
-                zone.Cards.Any(card => card.Id == stat.Period && card.AttachedToGroupId is not null && card.FaceUp && !card.Disabled))
+            ? !IsAttachmentActive(board, stat.Period)
             : stat.Period != Period(board, stat.Scope);
 
         ExpireStats(room, board, Ended);
         board.Effects.TrackerModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.CostModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.DeploymentRestrictions.RemoveAll(item => item.Period != Period(board, item.Scope));
-        board.Effects.SuppressedAbilities.RemoveAll(item => item.Round != board.Round);
+        board.Effects.SuppressedAbilities.RemoveAll(item => item.AttachmentCardId is { } cardId
+            ? !IsAttachmentActive(board, cardId, item.GroupId) : item.Round != board.Round);
         ExpireConditions(board);
         board.Effects.Choices.RemoveAll(choice => !choice.IsCurrent(board));
         board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
