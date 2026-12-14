@@ -280,18 +280,27 @@ public sealed class TerrainRuleTests
         var view = await hero.Connect(room, "运输队", token);
         var mover = view.Figures.First(figure => figure.Owner == "p2");
         var endpoint = view.Tokens.Single(item => item is { X: 10, Y: 8 });
+        MovementLinkView[] LinksTo(int x, int y) => [new(new(4, 4), new(x, y)), new(new(x, y), new(4, 4))];
+        Assert.Equal(LinksTo(10, 8), view.MovementLinks);
+        await using var commander = new TableSession(app);
+        var commanderView = await commander.Join(room, "调度员", "p1", token);
+        Assert.Equal(LinksTo(10, 8), commanderView.MovementLinks);
         await hero.Apply(new { type = "figure.move", figureId = mover.Id, x = 4, y = 4, reason = "布置起点" }, token);
 
         Task<ReachView> Reach() => hero.Invoke<ReachView>("QueryReach", [mover.Id, 1], token);
         Assert.Contains((await Reach()).Cells, item => item is { X: 10, Y: 8, Cost: 1, CanEnd: true });
         Assert.NotEqual(1, (await hero.Invoke<MeasureResult>("QueryMeasure",
             [new { figureId = mover.Id }, new { x = 10, y = 8 }], token)).Distance);
-        await hero.Apply(new { type = "token.move", tokenId = endpoint.Id, x = 9, y = 8 }, token);
+        var relocated = await hero.Apply(new { type = "token.move", tokenId = endpoint.Id, x = 9, y = 8 }, token);
+        Assert.Equal(LinksTo(9, 8), relocated.MovementLinks);
         Assert.DoesNotContain((await Reach()).Cells, item => item is { X: 10, Y: 8 });
         Assert.Contains((await Reach()).Cells, item => item is { X: 9, Y: 8, Cost: 1, CanEnd: true });
-        await hero.Apply(new { type = "token.flip", tokenId = endpoint.Id }, token);
+        var hidden = await hero.Apply(new { type = "token.flip", tokenId = endpoint.Id }, token);
+        Assert.Null(hidden.MovementLinks);
+        Assert.Null((await commander.View(view => view.Seq == hidden.Seq, token)).MovementLinks);
         Assert.DoesNotContain((await Reach()).Cells, item => item is { X: 9, Y: 8 });
-        await hero.Apply(new { type = "undo" }, token);
+        var restored = await hero.Apply(new { type = "undo" }, token);
+        Assert.Equal(LinksTo(9, 8), restored.MovementLinks);
 
         await hero.Apply(new { type = "activation.start", groupId = mover.GroupId }, token);
         var ready = await hero.Apply(new { type = "action.move" }, token);
