@@ -304,6 +304,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `resolveAbility` 按 `effectId` 插入本包另一条效果的操作。调用时不再收取被引用效果自身的费用，`times` 可重复执行，`target` 和 `range` 可覆盖本次执行的目标与范围。目标候选仍按正常的 `TargetSpec` 规则校验。被引用效果的条件不满足时跳过，能力引用嵌套最多 8 层。
 - 卡牌效果的接收者筛选可填 `respectCardEffectImmunity: true`，按来源卡牌定义编号排除免疫棋子。选目标前可用同一筛选写 `hasTargets`，没有合法接收者时就不提供发动。固定影响持有者或事件中的棋子时，可用带该筛选的 `hasTargets` 检查 `self` 或上下文棋子。以持牌人为测距起点或转交卡牌时，照常使用原目标筛选。
 - `hasTargets` 用 `target` 检查符合筛选的对象。默认至少一个候选，可用 `target.minCount` 要求更多候选。条件只读取当前可见候选。没有候选时可用 `not` 包住该条件。
+- 棋子目标可用 `nearFigure` 要求附近有另一枚符合条件的可见棋子。内层填 `kind: "adjacent"` 或 `kind: "range"`，`objectKind` 填 `figure` 或 `hero`，可用 `minCount` 要求更多棋子。起点是正在筛选的外层候选，内层省略 `anchor` 和 `nearFigure`。秘密议程可在 `hasTargets` 和首个 `choose.source` 使用同一目标筛选。
 - `objectKind: "token"` 可用 `tokenDefIds` 筛选标记物，填一个或多个不重复的定义编号。仅公开身份的正面标记可匹配。可结合 `adjacent` 或 `range` 检查位置，也可用在待选中。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "figure"` 或 `"hero"` 可用 `faction` 筛选单位定义上的部署阵营，值为非空编号。可同时用 `relation` 或 `seat` 筛选控制方。

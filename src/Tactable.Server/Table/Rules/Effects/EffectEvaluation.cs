@@ -241,7 +241,7 @@ internal sealed partial class EffectExecution
         Candidates(scope, limit: false).Any(target => target.Figure is not null && target.Id == figureId);
 
     private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null,
-        EffectTarget? spatialAnchor = null)
+        EffectTarget? spatialAnchor = null, string? excludedCandidateId = null)
     {
         if (spec.SurgeDeployment is not null && (!InSurgeDeploymentWindow || Seat != "p1"))
             return [];
@@ -290,7 +290,7 @@ internal sealed partial class EffectExecution
                 : BoardTargets(spec.ObjectKind)
         };
         var result = pool.Where(item =>
-                item.Id != excludedId &&
+                item.Id != excludedId && item.Id != excludedCandidateId &&
                 (!spec.RespectCardEffectImmunity || CanReceiveCardEffect(item.Figure)) &&
                 (item.Figure?.IsIncapacitated != true || spec.IncludeIncapacitated == true) &&
                 (spec.HealthyOnly != true || item.Figure is { IsWounded: false, Defeated: false, IsIncapacitated: false }) &&
@@ -330,7 +330,10 @@ internal sealed partial class EffectExecution
                 (spec.Kind != "region" || region is not null && region.Cells.Any(cell => Covers(item, cell))) &&
                 (spec.Kind != "adjacent" || Distance(item) == 1) &&
                 (spec.Range is not { } range || Distance(item) is { } distance && distance <= range) &&
-                (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los))
+                (spec.LineOfSight is not { } los || HasSight(geometry!, anchor!, item, spec.IgnoreFigures == true) == los) &&
+                (spec.NearFigure is not { } nearby || item.Figure is not null
+                    && Candidates(nearby, limit: false, spatialAnchor: item, excludedCandidateId: item.Id).Length
+                        >= (nearby.MinCount ?? 1)))
             .OrderBy(item => item.Id, StringComparer.Ordinal).ToArray();
         if (spec.LowestBy == "damage" && result.Length > 0)
         {
