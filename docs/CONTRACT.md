@@ -1220,7 +1220,8 @@ type StoryResultDef = {
 | `storySignal` | `id` 匹配效果用 `emitStorySignal` 发出的同名信号。可配合 `figure.inside` 的 `byActor: true` 检查发出信号的棋子。信号和棋子随剧情待选续跑，`repeat: "eachMatch"` 可在同一批次的不同信号分别匹配。 |
 | `door` | `doorId, state: "opened" \| "interacted" \| "open" \| "closed" \| "removed"`。省略 `doorId` 匹配任一门。`interacted` 匹配 `interact` 成功处理的门，含保持关闭的互动。可和 `mapStage` 组合触发换图。换图后清除本次互动信号。`count` 可指定同一任务第几扇不同的门第一次打开。 |
 | `token` | `refs`，`state: "interacted" \| "checked" \| "flipped" \| "removed" \| "present" \| "faceUp" \| "pickedUp" \| "carried" \| "attached" \| "inside" \| "controlled"`，可加 `reason, seat, minCount`。区分普通移除、摧毁、拆除和拿取。 |
-| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
+| `figure` | `selector, state: "deployed" \| "defeated" \| "wounded" \| "withdrawn" \| "evacuated" \| "entered" \| "inside" \| "adjacent" \| "lineOfSight" \| "interacted"`，`interacted` 匹配作为互动目标的棋子，可加 `seat` 限定发起座位。`inside` 和 `entered` 使用 `regionId` 或 `refs`，可加 `within`。可用 `op: "eq" \| "gte" \| "lte", value` 按满足条件的棋子数判断。 |
+| `compareFigureCounts` | `left, op, right`。按当前桌面比较两组棋子的数量。可用在互动的 `when`。 |
 | `tracker` | `id, op: "eq" \| "gte" \| "lte", value`。 |
 | `event` | `eventId`，可选 `timing: "ever" \| "thisRound" \| "now"`，默认 `ever`。 |
 | `result` | `resultId`。供奖励引用已选结果。 |
@@ -1234,6 +1235,10 @@ type StoryResultDef = {
 `figure` 的 `inside` 可加 `byActor: true`，只检查本批次的发起棋子是否符合 `selector` 并占据目标范围。适用于移动行动及互动，也包括标记物互动检定失败。剧情待选续跑时沿用同一发起棋子。此用法不能组合人数比较或 `match: "all"`，也不能用作互动入口的 `when`。
 
 `lineOfSight` 用 `refs` 指定观察标记。按当前地图的视线规则检查这些未被携带的在场标记所在格到棋子占格的视线。任一标记能看到在场棋子即匹配，多枚标记看到同一棋子也只计一次。没有可用标记时匹配零枚。
+
+`adjacent` 用 `refs` 指定一组未被携带的在场标记。按当前地图的相邻规则检查棋子。到任一标记格的距离为 1 即匹配。一个棋子只计一次。
+
+`compareFigureCounts` 的 `left` 和 `right` 都采用与 `tracker.adjust.figureCount` 相同的 `{where, weightBy?}`。用 `weightBy: "heroActivationTokens"` 按英雄组的激活标记总数加权。`op` 可用 `eq`、`gt`、`gte`、`lt` 或 `lte`。互动候选和实际提交都检查当时的棋子数量。
 
 `present`、`faceUp` 或 `interacted` 可省略 `refs` 并填写 `defId`。`minCount` 按匹配的在场实例计数，`interacted` 只匹配本批次实际成功互动的标记物。要判断同类标记物已清空，用 `not` 包住按定义匹配的 `present`。
 

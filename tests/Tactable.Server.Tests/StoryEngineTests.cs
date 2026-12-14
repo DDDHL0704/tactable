@@ -699,6 +699,64 @@ public sealed class StoryEngineTests
         Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public async Task ComparingAdjacentFigureCountsGatesInteractionInProjectionAndServer(int tokens, bool canOpen)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""
+            [{"defId":"crate","ref":"north-signal","x":4,"y":3},
+             {"defId":"crate","ref":"south-signal","x":4,"y":5}]
+            """);
+        var script = scenario["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[3,3],[4,5]]");
+        script["setup"]!["groups"]![0]!["reserve"] = false;
+        script["setup"]!["groups"]![0]!["regionId"] = "depot";
+        script["doors"] = JsonNode.Parse("""[{"id":"north","edgeIds":["v:6,4"]}]""");
+        script["interactions"] = JsonNode.Parse("""
+            [{"id":"open","target":{"kind":"door","ref":"north"},"actor":{"seat":"p2"},
+              "when":{"type":"compareFigureCounts","op":"gt",
+                "left":{"where":{"type":"figure","selector":{"seat":"p2"},"state":"adjacent",
+                  "refs":["north-signal","south-signal"]},"weightBy":"heroActivationTokens"},
+                "right":{"where":{"type":"figure","selector":{"seat":"p1"},"state":"adjacent",
+                  "refs":["north-signal","south-signal"]}}}}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var actor = initial.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = actor.Id, x = 5, y = 4, reason = "布置运输队" }, token);
+        await hero.Apply(new { type = "group.setActivationTokens", groupId = actor.GroupId, tokens }, token);
+        await guard.Apply(new { type = "activation.passTurn", seat = "p2", reason = "运输队先行动" }, token);
+        var active = await hero.Apply(new { type = "activation.start", groupId = actor.GroupId }, token);
+        var door = new { kind = "door", id = "north" };
+        var interact = new { type = "interact", figureId = actor.Id, target = door };
+
+        // 运输队员靠近两枚标记，只计一次。守卫中一枚相邻，另一枚站在标记上。
+        Assert.Equal(canOpen, active.Action.Available.Where(option => option.Type == "interact")
+            .SelectMany(option => option.TargetIds ?? []).Contains(door.id));
+        if (canOpen)
+        {
+            var opened = await hero.Apply(interact, token);
+            Assert.True(Assert.Single(opened.Map.Edges, edge => edge.Id == "v:6,4").Open);
+        }
+        else
+        {
+            Assert.Equal("当前棋子不符合互动条件", (await hero.Do(interact, token)).Error);
+        }
+    }
+
     [Fact]
     public async Task TokenInsideRegionGatesInteractionInProjectionAndServer()
     {
