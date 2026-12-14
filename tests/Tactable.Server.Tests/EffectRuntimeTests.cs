@@ -3671,6 +3671,7 @@ public sealed class EffectRuntimeTests
                 } : unit),
                     training with { Id = "reserve-crew", Name = "后备小队", Figures = 2, Cost = 3, ReinforceCost = 3 },
                     training with { Id = "costly-crew", Name = "重装小队", Figures = 2, Cost = 4, ReinforceCost = 4 },
+                    training with { Id = "repeat-crew", Name = "轮换小队", Figures = 1, Attack = new("ranged", ["aim"]), Surges = [] },
                     training with { Id = "oversized-crew", Name = "大型小队", Figures = 1, Cost = 3,
                         Size = new(package.Maps[0].Width + 1, 1) }],
                 Scenarios = choosePoint ? package.Scenarios.Select(scenario => scenario with
@@ -3691,6 +3692,17 @@ public sealed class EffectRuntimeTests
         await hero.Join(room, "巡查员", "p2", token);
         var target = await Place(hero, "p2", 2, 1, token);
         var attacker = await Place(commander, "p1", 1, 1, token);
+        GroupView? otherTarget = null;
+        GroupView? repeatedAttacker = null;
+        if (!reinforce && !choosePoint)
+        {
+            otherTarget = await Place(hero, "p2", 5, 1, token);
+            repeatedAttacker = await AddCrew("repeat-crew", 4);
+            await commander.Apply(new
+            {
+                type = "figure.move", figureId = repeatedAttacker.FigureIds[0], x = 1, y = 2
+            }, token);
+        }
         var eligible = await AddCrew("reserve-crew", 3);
         await AddCrew("costly-crew", 5);
         if (!reinforce)
@@ -3719,6 +3731,20 @@ public sealed class EffectRuntimeTests
         var roll = Assert.Single(finished.Rolls);
         Assert.True(roll.Applied);
         Assert.Equal(3, roll.Modifiers.SurgeSpent);
+        if (!reinforce && !choosePoint)
+        {
+            await commander.Apply(new { type = "activation.end" }, token);
+            await hero.Apply(new { type = "activation.start", groupId = otherTarget!.Id }, token);
+            await hero.Apply(new { type = "activation.end" }, token);
+            await commander.Apply(new { type = "activation.start", groupId = repeatedAttacker!.Id }, token);
+            var repeatedAttack = await commander.Apply(new
+            {
+                type = "attack.declare", attackerFigureId = repeatedAttacker.FigureIds[0],
+                target = new { kind = "figure", id = target.FigureIds[0] }
+            }, token);
+            Assert.DoesNotContain(repeatedAttack.Action.Choice?.Options ?? [],
+                option => option.Label == "花 1 点：演习增援");
+        }
 
         async Task<GroupView> AddCrew(string unitDefId, int x)
         {
