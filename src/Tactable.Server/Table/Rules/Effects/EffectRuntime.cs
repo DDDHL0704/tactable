@@ -80,7 +80,14 @@ internal sealed record EffectStat(string FigureId, string Stat, int Delta, strin
 }
 internal sealed record EffectTrackerModifier(string TrackerId, int Delta, string Scope, string Period);
 internal sealed record EffectCostModifier(string GroupId, string CostKind, int Delta, string Scope, string Period,
-    bool UntilDeployed = false);
+    bool UntilDeployed = false)
+{
+    public string[]? SharedUnitDefIds { get; init; }
+
+    public bool Matches(GroupView group, string kind) => CostKind == kind
+        && (SharedUnitDefIds is null ? GroupId == group.Id
+            : group.Owner == "p1" && SharedUnitDefIds.Contains(group.UnitDefId));
+}
 internal sealed record EffectDeploymentRestriction(string GroupId, bool NoReinforce, bool NoRedeploy,
     string Scope, string Period);
 internal sealed record SuppressedAbility(string? FigureId, string EffectId, int Round)

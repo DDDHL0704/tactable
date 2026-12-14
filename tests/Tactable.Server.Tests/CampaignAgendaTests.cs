@@ -152,19 +152,36 @@ public sealed class CampaignAgendaTests
         Assert.DoesNotContain(heroView.Groups, item => item.Id == group.Id);
     }
 
-    [Fact]
-    public async Task SecretAgendaDiscountFollowsOnlyTheAddedGroupAndSurvivesUndo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecretAgendaFirstDeploymentDiscountFollowsItsScopeAndSurvivesUndo(bool share)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
         await game.Setup(configure: package =>
         {
-            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+            var effect = JsonNode.Parse("""
                 {"id":"scout-dispatch","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
                  "mode":"triggered","timing":["mission.start"],"operations":[
                    {"type":"addOpenDeploymentGroup","prompt":"选择巡逻组","unitDefIds":["p1-unit-2","p1-unit-3"],
                     "firstDeployDiscount":2}]}
-                """));
+                """)!;
+            if (share)
+            {
+                effect["operations"]![0]!["shareFirstDeployDiscount"] = true;
+                package["effects"]!.AsArray().Add(JsonNode.Parse("""
+                    {"id":"select-patrol-roster","schemaVersion":1,"source":{"kind":"mission","ref":"first"},
+                     "mode":"triggered","timing":["mission.start"],"operations":[
+                       {"type":"selectOpenDeploymentGroups","prompt":"选择自选组","unitDefIds":["p1-unit-3"],"count":1}]}
+                    """));
+                effect["operations"]![0]!["maxCopies"] = 2;
+                var reserveUnit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-3")!;
+                reserveUnit["unique"] = false;
+                reserveUnit["cost"] = 3;
+                reserveUnit["figures"] = 1;
+            }
+            package["effects"]!.AsArray().Add(effect);
             package["effects"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"scout-dispatch-finish","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
                  "mode":"triggered","timing":["mission.end"],"operations":[{"type":"finishAgenda","action":"choose"}]}
@@ -185,23 +202,37 @@ public sealed class CampaignAgendaTests
         var room = await game.Open("first");
         await using var officer = new TableSession(app, game.OfficerId);
         var opening = await officer.Connect(room, "守卫", game.Token);
+        if (share)
+            opening = await Pick(officer, opening, "unit:p1-unit-3", game.Token);
         var choosing = await Pick(officer, opening, "play", game.Token);
         Assert.Equal(["p1-unit-2", "p1-unit-3"], choosing.Action.Choice!.Options!.Select(option => option.Id));
         var added = await Pick(officer, choosing, "p1-unit-2", game.Token);
         var discounted = Assert.Single(added.Groups, group => group.UnitDefId == "p1-unit-2");
         Assert.Contains(Cards(added, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
 
-        var staged = await officer.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-2" }, game.Token);
-        var other = Assert.Single(staged.Groups, group => group.UnitDefId == "p1-unit-2" && group.Id != discounted.Id);
+        var staged = share ? added
+            : await officer.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-2" }, game.Token);
+        var other = Assert.Single(staged.Groups, group => group.UnitDefId == (share ? "p1-unit-3" : "p1-unit-2")
+            && group.Id != discounted.Id);
+        if (share)
+            Assert.Contains(opening.Groups, group => group.Id == other.Id);
         var normal = await officer.Apply(new { type = "status.deploy", groupId = other.Id }, game.Token);
-        Assert.Equal(Threat(staged) - 3, Threat(normal));
+        Assert.Equal(Threat(staged) - (share ? 1 : 3), Threat(normal));
+        if (share)
+        {
+            var restored = await officer.Apply(new { type = "undo" }, game.Token);
+            Assert.Equal(Threat(staged), Threat(restored));
+            normal = await officer.Apply(new { type = "status.deploy", groupId = other.Id }, game.Token);
+            Assert.Equal(Threat(staged) - 1, Threat(normal));
+        }
 
         var first = await officer.Apply(new { type = "status.deploy", groupId = discounted.Id }, game.Token);
-        Assert.Equal(Threat(normal) - 1, Threat(first));
+        var remainingCost = share ? 3 : 1;
+        Assert.Equal(Threat(normal) - remainingCost, Threat(first));
         var undone = await officer.Apply(new { type = "undo" }, game.Token);
         Assert.Equal(Threat(normal), Threat(undone));
         var retried = await officer.Apply(new { type = "status.deploy", groupId = discounted.Id }, game.Token);
-        Assert.Equal(Threat(normal) - 1, Threat(retried));
+        Assert.Equal(Threat(normal) - remainingCost, Threat(retried));
 
         Assert.Contains(Cards(retried, "p1-play"), card => card.OwnedCardId == cardId && card.FaceUp);
     }
