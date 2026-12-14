@@ -181,14 +181,14 @@ public sealed class StoryMapStageTests
             Story = new("depot", "crate-run", 1),
             Figures =
             [
-                new("imperial", "imperial", "p1", "p1-unit-1", "守卫", 1, 1, 1, 1, 0, 0, [], [], false),
+                new("guard", "guard-group", "p1", "p1-unit-1", "守卫", 1, 1, 1, 1, 0, 0, [], [], false),
                 new("hero", "hero", "p2", "p2-unit-1", "步兵", 1, 1, 1, 1, 0, 0, [], [], false)
             ]
         };
         var room = new RoomState("room", "code", "补给点", "campaign", package, scenario.Id,
             DateTimeOffset.UtcNow, [], board);
         var engine = new StoryEngine(room, board, 1);
-        engine.AfterOperation(board, "p1", movement: new(board.Map.Id, "imperial", new(1, 0), [new(1, 1)]));
+        engine.AfterOperation(board, "p1", movement: new(board.Map.Id, "guard", new(1, 0), [new(1, 1)]));
         Assert.Empty(board.Story!.RevealedRegions);
 
         engine.AfterOperation(board, "p2", movement: new(board.Map.Id, "hero", new(1, 0), [new(1, 1)]));

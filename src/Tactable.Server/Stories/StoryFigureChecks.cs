@@ -1,4 +1,7 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using Tactable.Geometry;
+using Tactable.Server.Storage;
 using Tactable.Server.Table;
 using Tactable.Server.Table.Rules;
 
@@ -6,6 +9,11 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
+    internal const string FigureTestTargetChoiceKind = "story.figureTestTarget";
+
+    private sealed record FigureTestTargetChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
+        string FigureId, string[] RemainingFigureIds);
+
     private int RollFigureDamage(string[] pool, FigureView target, string? audience)
     {
         var definitions = room.Package.Dice.ToDictionary(die => die.Id);
@@ -29,13 +37,28 @@ internal sealed partial class StoryEngine
             return new("figure.test", "检定需要恰好一枚符合条件的在场棋子", "p1");
 
         var figure = figures[0];
+        var result = RollFigureTest(figure, test, item?.Audience, item?.Id ?? "figure.test");
+        var followUp = result.Passed switch
+        {
+            true => test.OnSuccessEventId,
+            false => test.OnFailureEventId,
+            null => null
+        };
+        if (followUp is not null)
+            FollowEvent(followUp, "event.run", timing);
+        return result.Log;
+    }
+
+    private (StoryLog Log, bool? Passed) RollFigureTest(FigureView figure, StoryFigureTest test,
+        string? audience, string testId)
+    {
         var unit = FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded);
         var attributes = unit.Attributes?.GetValueOrDefault(test.Attribute);
         var automatic = attributes is null ? unit.FixedAttributeSuccesses : null;
         if (attributes is null && automatic is null)
-            return new("figure.test", "当前单位面缺少剧本检定所需的属性骰池", "p1");
+            return (new("figure.test", "当前单位面缺少剧本检定所需的属性骰池", "p1"), null);
 
-        var audience = StoryVisibility.Intersect(figure.Owner, item?.Audience);
+        audience = StoryVisibility.Intersect(figure.Owner, audience);
         var conditions = automatic is null ? FigureConditionHooks.CaptureRoll(batch!, figure.Id, ConditionRollRole.Test) : null;
         string[] pool = [.. attributes ?? [], .. conditions?.Modifier.AddedDice ?? []];
         var definitions = room.Package.Dice.ToDictionary(die => die.Id);
@@ -47,7 +70,7 @@ internal sealed partial class StoryEngine
             null, null, dice, new(0, 0, 0, 0, 0, 0, 0, []), null, true)
         {
             TargetAudience = audience,
-            Test = new(item?.Id ?? "figure.test", test.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses, 0, result.Passed)
+            Test = new(testId, test.RequiredSuccesses, result.RolledSuccesses, result.TotalSuccesses, 0, result.Passed)
             {
                 AutomaticSuccesses = automatic
             }
@@ -55,11 +78,108 @@ internal sealed partial class StoryEngine
         if (conditions is not null)
             FigureConditionHooks.ResolveRoll(batch!, figure.Id, conditions, audience);
 
-        var followUp = result.Passed ? test.OnSuccessEventId : test.OnFailureEventId;
-        if (followUp is not null)
-            FollowEvent(followUp, "event.run", timing);
-
         var outcome = result.Passed ? "成功" : "失败";
-        return new("figure.test", $"{figure.Label} 检定「{AttributeNames.Display(test.Attribute)}」得到 {result.TotalSuccesses}/{test.RequiredSuccesses} 点，{outcome}", audience);
+        return (new("figure.test", $"{figure.Label} 检定「{AttributeNames.Display(test.Attribute)}」得到 {result.TotalSuccesses}/{test.RequiredSuccesses} 点，{outcome}", audience), result.Passed);
     }
+
+    private StoryLog? StartFigureTestTargets(StoryAction action, string? timing)
+    {
+        var figures = board.Figures.Where(figure => CanChooseTestTarget(action, figure))
+            .Select(figure => figure.Id).ToArray();
+        return OfferFigureTestTarget(action, timing, figures)
+            ? null : new("figure.testTargets", "没有符合条件的检定目标");
+    }
+
+    private bool OfferFigureTestTarget(StoryAction action, string? timing, string[] figureIds)
+    {
+        for (var index = 0; index < figureIds.Length; index++)
+        {
+            var figure = board.Figures.Find(candidate => candidate.Id == figureIds[index]
+                && CanChooseTestTarget(action, candidate));
+            if (figure is null)
+                continue;
+
+            // 前一枚棋子的检定可能已使一格低于数量门槛。
+            var targets = FigureTestTargets(action, figure);
+            if (targets.Length == 0)
+                continue;
+
+            var options = targets.Select(target => new ChoiceOptionView(TargetCellOption(target.Key),
+                $"{CellLabel.For(target.Key.X, target.Key.Y)}（{target.Count()} 枚）"))
+                .Append(new ChoiceOptionView(SkipChoiceOption, "跳过")).ToArray();
+            var data = new FigureTestTargetChoice([.. placementFrames], SaveChoiceSignals(timing),
+                figure.Id, figureIds[(index + 1)..]);
+            batch!.Ask(figure.Owner, FigureTestTargetChoiceKind, $"{GroupDisplay.Figure(board, figure)} 选择检定目标", options,
+                FigureTestTargetChoiceKind, JsonSerializer.SerializeToElement(data, Database.Json));
+            return true;
+        }
+
+        return false;
+    }
+
+    public void ResumeFigureTestTargetChoice(string option, JsonElement data)
+    {
+        var pending = data.Deserialize<FigureTestTargetChoice>(Database.Json)!;
+        RestoreChoiceSignals(pending.Signals);
+        placementFrames.AddRange(pending.Frames);
+        var frame = placementFrames[^1];
+        var item = frame.EventId is { } id ? script.Events.Single(candidate => candidate.Id == id) : null;
+        var actions = item is null ? script.Setup?.Actions : item.Actions;
+        var action = actions![frame.NextAction - 1];
+        var figure = board.Figures.Find(candidate => candidate.Id == pending.FigureId
+            && CanChooseTestTarget(action, candidate));
+        if (figure is null)
+            throw new OperationError("该棋子当前不能检定");
+
+        if (option == SkipChoiceOption)
+        {
+            RecordAction(frame, new("figure.testTargets", $"{GroupDisplay.Figure(board, figure)} 跳过检定", figure.Owner));
+        }
+        else
+        {
+            var target = FigureTestTargets(action, figure).SingleOrDefault(candidate => TargetCellOption(candidate.Key) == option)
+                ?? throw new OperationError("所选检定目标已经不可及");
+            var result = RollFigureTest(figure, action.Test!, item?.Audience, item?.Id ?? "figure.testTargets");
+            RecordAction(frame, result.Log);
+            if (result.Passed == true)
+            {
+                var selectedToken = target.First();
+                RemoveStoryToken(selectedToken, "removed", figure.Owner);
+                var audience = state.Tokens.GetValueOrDefault(selectedToken.Id)?.Audience;
+                RecordAction(frame, new("token.remove", $"{figure.Label} 移除所选位置的一枚标记物", audience));
+            }
+        }
+
+        CheckResult(frame.Timing);
+        if (!IsEnded && !StoryActionsPaused && !OfferFigureTestTarget(action, frame.Timing, pending.RemainingFigureIds))
+            ResumeActionFrames(pending.Signals.Timing);
+    }
+
+    private bool CanChooseTestTarget(StoryAction action, FigureView figure)
+    {
+        if (!IsDeployed(figure) || figure.IsIncapacitated || figure.Owner is not ("p1" or "p2")
+            || !SelectsFigure(action.Selector!, figure)
+            || !StoryVisibility.CanSeeFigure(board, figure.Id, figure.Owner))
+            return false;
+
+        var unit = FigureRules.CurrentFace(ActionEngine.Unit(room, figure), figure.IsWounded);
+        return unit.Attributes?.ContainsKey(action.Test!.Attribute) == true || unit.FixedAttributeSuccesses is not null;
+    }
+
+    private IGrouping<Cell, TokenView>[] FigureTestTargets(StoryAction action, FigureView figure)
+    {
+        var geometry = TableGeometry.For(board, room.Package);
+        var origin = MeasureTarget.ForFigure(figure.Id);
+        return board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
+                && action.TargetDefIds!.Contains(token.DefId, StringComparer.Ordinal)
+                && StoryVisibility.CanSeeToken(state, token.Id, figure.Owner)
+                && StoryVisibility.CanSeeTokenFace(state, token, figure.Owner))
+            .GroupBy(token => new Cell(token.X, token.Y))
+            .Where(group => group.Count() >= action.MinimumTargetCount!.Value
+                && geometry.Distance(origin, MeasureTarget.At(group.Key)) is { } distance
+                && distance <= action.TargetWithin!.Value)
+            .OrderBy(group => group.Key.Y).ThenBy(group => group.Key.X).ToArray();
+    }
+
+    private static string TargetCellOption(Cell cell) => $"cell:{cell.X}:{cell.Y}";
 }
