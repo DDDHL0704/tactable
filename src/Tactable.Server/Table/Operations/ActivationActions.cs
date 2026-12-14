@@ -80,6 +80,9 @@ internal sealed partial class BoardActions
         var figureId = input.OptionalText("figureId");
         var figure = figureId is not null ? Find(figures, figureId, item => item.Id, "本次可激活棋子")
             : activation.CompanionFigureIds is null ? figures[0] : null;
+        // 旧客户端可以直接点激活。开场效果先单独结算，避免用布置前的棋子状态开始激活。
+        if (rules is not null && SkirmishSetup.CanComplete(room, board) && SkirmishSetup.Complete(rules))
+            return "完成遭遇战开场布置，请在效果结算后开始激活";
         // 先手例外只用于这一轮的第一次常规激活。
         if (board.Story is { PriorityActivation: { } priority } story && priority.Round <= board.Round)
             story.PriorityActivation = null;

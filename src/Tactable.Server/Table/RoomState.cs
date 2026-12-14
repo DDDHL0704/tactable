@@ -41,6 +41,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public EffectRoomState Effects { get; init; } = new();
     public List<AgendaEffectChange> AgendaEffects { get; init; } = [];
     public string Phase { get; set; } = ActivationPhase;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SkirmishSetupCompleted { get; set; }
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
     public ActivationView? Activation { get; set; }
