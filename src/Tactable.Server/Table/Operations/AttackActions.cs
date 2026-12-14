@@ -322,9 +322,7 @@ internal sealed partial class BoardActions
         var target = position.Target.Kind == "figure"
             ? board.Figures.Find(figure => figure.Id == position.Target.Id)
             : null;
-        var targetHasMelee = target is not null
-            && (AttackFace(target).Attack.Type == "melee"
-                || CarriedWeapons(target).Any(weapon => weapon.Profile.Attack.Type == "melee"));
+        var targetHasMelee = target is not null && TargetHasMelee(target);
         var values = EffectRuntime.Fields(
             ("attack.target", position.Target.Id), ("attack.targetKind", position.Target.Kind),
             ("attack.targetCell", position.Cell), ("attack.distance", position.Distance),

@@ -41,6 +41,10 @@ internal sealed partial class BoardActions
     private UnitDef AttackFace(FigureView figure) =>
         FigureRules.CurrentFace(Find(room.Package.Units, figure.UnitDefId, unit => unit.Id, "单位"), figure.IsWounded);
 
+    internal bool TargetHasMelee(FigureView figure) =>
+        AttackFace(figure).Attack.Type == "melee"
+        || CarriedWeapons(figure).Any(weapon => weapon.Profile.Attack.Type == "melee");
+
     private ScenarioDef? AttackScenario =>
         room.Package.Scenarios.FirstOrDefault(scenario => scenario.Id == room.ScenarioId);
 
