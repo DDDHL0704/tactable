@@ -121,7 +121,7 @@ public sealed partial class BoardGeometry
     }
 
     public int? Distance(MeasureTarget from, MeasureTarget to) =>
-        CountSpaces(Resolve(from), Resolve(to), from.FigureId, to.FigureId);
+        CountSpaces(Resolve(from), Resolve(to), from, to);
 
     public bool IsAdjacent(MeasureTarget from, MeasureTarget to) => Distance(from, to) == 1;
 
@@ -129,7 +129,7 @@ public sealed partial class BoardGeometry
     {
         var sources = Resolve(from);
         var targets = Resolve(to);
-        var distance = CountSpaces(sources, targets, from.FigureId, to.FigureId);
+        var distance = CountSpaces(sources, targets, from, to);
         var lines = FindSightLines(sources, targets, from.FigureId, to.FigureId, ignoreTargetCellOccupants);
         return new(distance, distance == 1, lines is not null, lines);
     }
@@ -161,10 +161,14 @@ public sealed partial class BoardGeometry
         TerrainAt(cell) == '#' && figureId is not null && _figures.TryGetValue(figureId, out var figure)
         && figure.Mobile && figure.Cells.Contains(cell);
 
-    private int? CountSpaces(IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, string? sourceId, string? targetId)
+    private bool IsDistanceEndpointInBlockingTerrain(Cell cell, MeasureTarget target) =>
+        target.IsMobileObject ? TerrainAt(cell) == '#' : MobileEndpoint(cell, target.FigureId);
+
+    private int? CountSpaces(IReadOnlyList<Cell> sources, IReadOnlyList<Cell> targets, MeasureTarget source,
+        MeasureTarget target)
     {
-        var mobile = sources.Where(cell => MobileEndpoint(cell, sourceId))
-            .Concat(targets.Where(cell => MobileEndpoint(cell, targetId))).ToHashSet();
+        var mobile = sources.Where(cell => IsDistanceEndpointInBlockingTerrain(cell, source))
+            .Concat(targets.Where(cell => IsDistanceEndpointInBlockingTerrain(cell, target))).ToHashSet();
         var goal = targets.Where(cell => !BlocksStep(cell, moving: false, mobile.Contains)).ToHashSet();
         if (goal.Count == 0)
         {

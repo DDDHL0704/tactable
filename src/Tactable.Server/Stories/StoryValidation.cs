@@ -217,6 +217,8 @@ internal static class StoryValidation
             Require(script.MovementLinks?.All(link => link is not null && link.FromRef != link.ToRef
                 && Has(tokenRefs, link.FromRef) && Has(tokenRefs, link.ToRef)) != false,
                 $"场景 {scenario.Id} 的跨区移动必须引用两个不同的标记物");
+            Require(script.MobileDistanceEndpointRefs is null || ValidTokenRefs(script.MobileDistanceEndpointRefs),
+                $"场景 {scenario.Id} 的计距端点引用了无效标记物");
             ValidateInteractions();
             ValidateActions(script.Setup?.Actions, [initial], "开局设置");
             foreach (var item in script.Events)

@@ -56,6 +56,19 @@ public class TraversalTests
     }
 
     [Fact]
+    public void MobileObjectInBlockingTerrainCanBeADistanceEndpoint()
+    {
+        var board = Parse("A##B");
+        var endpoint = MeasureTarget.ForMobileObject(new(1, 0));
+
+        Assert.True(board.IsAdjacent(A, endpoint));
+        Assert.True(board.IsAdjacent(endpoint, A));
+        Assert.Null(board.Distance(A, At(1, 0)));
+        Assert.Null(board.Distance(endpoint, B));
+        Assert.Single(board.Reach("A", 4));
+    }
+
+    [Fact]
     public void DifficultGroundCostsOneMoreToEnterAndNothingExtraToLeave()
     {
         var board = Parse("A~.");

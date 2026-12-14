@@ -33,6 +33,15 @@ internal static partial class TableGeometry
             new(diagonal, settings?.BlockLosCorners ?? true, settings?.AllowLosGrazing ?? true));
     }
 
+    public static MeasureTarget TokenEndpoint(RoomState room, BoardState board, TokenView token)
+    {
+        var cell = new Cell(token.X, token.Y);
+        var mobile = MissionInteractions.TokenRef(board, token.Id) is { } reference
+            && room.Package.Scenarios.Single(scenario => scenario.Id == room.ScenarioId)
+                .Script?.MobileDistanceEndpointRefs?.Contains(reference) == true;
+        return mobile ? MeasureTarget.ForMobileObject(cell) : MeasureTarget.At(cell);
+    }
+
     public static MeasureTarget Target(BoardState board, JsonElement value, string? seat)
     {
         var input = new OperationInput(value);
