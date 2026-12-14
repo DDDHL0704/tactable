@@ -72,6 +72,63 @@ public sealed class ActivationTests
         Assert.Equal("p2", nextRound.Action.ActiveSeat);
     }
 
+    [Theory]
+    [InlineData("p1", "p2")]
+    [InlineData("p2", "p1")]
+    public async Task SkirmishCardsReadyTogetherOnStatusConfirmationAndUndoRestoresBoth(string firstSeat, string secondSeat)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var roomId = await TableSession.Create(http, token);
+        await using var first = new TableSession(app);
+        await using var second = new TableSession(app);
+        await first.Join(roomId, "先手方", firstSeat, token);
+        await second.Join(roomId, "后手方", secondSeat, token);
+        await first.Apply(new { type = "initiative.set", seat = firstSeat }, token);
+        var firstGroup = await Place(first, firstSeat, 1, 1, token);
+        var secondGroup = await Place(second, secondSeat, 3, 1, token);
+
+        async Task<TableView> ExhaustCard(TableSession player, string seat)
+        {
+            var zoneId = $"{seat}-play";
+            var view = await player.Apply(new { type = "card.add", defId = $"{seat}-card-01", zoneId }, token);
+            var cardId = Assert.Single(view.Zones.Single(zone => zone.Id == zoneId).Cards).Id;
+            return await player.Apply(new { type = "card.setExhausted", cardId, exhausted = true }, token);
+        }
+
+        static void AssertCards(TableView view, bool exhausted)
+        {
+            foreach (var zoneId in new[] { "p1-play", "p2-play" })
+                Assert.Equal(exhausted, Assert.Single(view.Zones.Single(zone => zone.Id == zoneId).Cards).Exhausted);
+        }
+
+        await ExhaustCard(first, firstSeat);
+        AssertCards(await ExhaustCard(second, secondSeat), exhausted: true);
+        await first.Apply(new { type = "activation.start", groupId = firstGroup.Id }, token);
+        await first.Apply(new { type = "activation.end" }, token);
+        await second.Apply(new { type = "activation.start", groupId = secondGroup.Id }, token);
+        var status = await second.Apply(new { type = "activation.end" }, token);
+        Assert.Equal("status", status.Action.Phase);
+        Assert.Equal(1, status.Round);
+        Assert.Equal(firstSeat, status.Initiative);
+        AssertCards(status, exhausted: true);
+
+        Assert.False((await second.Do(new { type = "round.statusDone" }, token)).Ok);
+        var nextRound = await first.Apply(new { type = "round.statusDone" }, token);
+        Assert.Equal("activation", nextRound.Action.Phase);
+        Assert.Equal(2, nextRound.Round);
+        Assert.Equal(secondSeat, nextRound.Initiative);
+        AssertCards(nextRound, exhausted: false);
+
+        var undone = await first.Apply(new { type = "undo" }, token);
+        Assert.Equal("status", undone.Action.Phase);
+        Assert.Equal(1, undone.Round);
+        Assert.Equal(firstSeat, undone.Initiative);
+        AssertCards(undone, exhausted: true);
+    }
+
     [Fact]
     public async Task NonHeroAttackActionLimitSurvivesReconnectAndResetsForTheNextFigure()
     {
