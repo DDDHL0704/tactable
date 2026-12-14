@@ -51,6 +51,7 @@ internal sealed partial class StoryEngine
         "figure.grantMovement" => GrantRegionMovement(action),
         "moveAction.reducePoints" => ReduceMoveActionPoints(action.Value.GetInt32(), timing),
         "figure.test" => TestFigure(action, timing, item),
+        "figure.testTargets" => StartFigureTestTargets(action, timing),
         "figure.evacuate" => EvacuateFigures(action),
         "figure.replace" => ReplaceFigure(action),
         "group.setOwner" => SetGroupOwner(action),

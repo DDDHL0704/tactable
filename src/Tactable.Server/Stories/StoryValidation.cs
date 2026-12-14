@@ -593,6 +593,7 @@ internal static class StoryValidation
                 && action.Test is { RequiredSuccesses: > 0 } test && !string.IsNullOrWhiteSpace(test.Attribute)
                 && (test.OnSuccessEventId is not null || test.OnFailureEventId is not null)
                 && ValidFollowEvent(test.OnSuccessEventId) && ValidFollowEvent(test.OnFailureEventId),
+            "figure.testTargets" => ValidFigureTestTargets(action),
             "figure.replace" => action.DefId is { } tokenDefinition
                 ? Has(tokenDefs, tokenDefinition) && Has(tokenRefs, action.Ref)
                     && (action.GroupRef is null || action.SourceGroupRef is null)
@@ -710,6 +711,16 @@ internal static class StoryValidation
             && (selector.Match == "entered"
                 ? ValidPosition(action.RegionId, action.Refs, action.Within)
                 : action.RegionId is null && action.Refs is null && action.Within is null);
+
+        private bool ValidFigureTestTargets(StoryAction action) => action.Selector is { Match: null } selector
+            && ValidSelector(selector)
+            && action.TargetDefIds is { Length: > 0 } definitions
+            && definitions.All(tokenDefs.Contains)
+            && action.TargetWithin is >= 0
+            && action.MinimumTargetCount is > 0
+            && action.Test is { RequiredSuccesses: > 0, OnSuccessEventId: null, OnFailureEventId: null } test
+            && !string.IsNullOrWhiteSpace(test.Attribute)
+            && action.RegionId is null && action.Refs is null && action.Within is null;
 
         private bool ValidFollowEvent(string? id) => id is null || events.Contains(id) && !choiceEvents.Contains(id);
 

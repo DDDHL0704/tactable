@@ -438,6 +438,12 @@ public sealed record StoryAction(string Type)
     public string? ResultId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryFigureTest? Test { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? TargetDefIds { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TargetWithin { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MinimumTargetCount { get; init; }
 }
 
 public sealed record StoryFigureTest(string Attribute, int RequiredSuccesses,

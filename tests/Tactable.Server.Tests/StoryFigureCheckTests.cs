@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Tactable.Server.Table;
 
 namespace Tactable.Server.Tests;
 
@@ -163,6 +164,82 @@ public sealed class StoryFigureCheckTests
         Assert.Empty(restored.Rolls);
         Assert.DoesNotContain(restored.Story!.Events, item => item.Id is "arrive" or "pass");
         Assert.Equal(initial.Trackers, restored.Trackers);
+    }
+
+    [Theory]
+    [InlineData(1, "cell:2:2")]
+    [InlineData(2, "cell:2:1")]
+    public async Task TargetChecksUseEachFiguresReachAndUpdateOnlyItsSelection(int required, string remainingTarget)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        Configure(package, required);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"] = JsonNode.Parse("""
+            [{"defId":"crate","x":2,"y":1,"ref":"north-one"},
+             {"defId":"crate","x":2,"y":1,"ref":"north-two"},
+             {"defId":"crate","x":2,"y":2,"ref":"south-one"},
+             {"defId":"crate","x":2,"y":2,"ref":"south-two"},
+             {"defId":"crate","x":2,"y":2,"ref":"hidden","audience":"p1"},
+             {"defId":"crate","x":2,"y":3,"ref":"single"},
+             {"defId":"crate","x":8,"y":8,"ref":"far-one"},
+             {"defId":"crate","x":8,"y":8,"ref":"far-two"}]
+            """);
+        var script = scenario["script"]!;
+        script["setup"]!["groups"]!.AsArray().Clear();
+        var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p2-unit-3")!;
+        unit["attributes"] = JsonNode.Parse("""{"alertness":["strike"]}""");
+        script["events"] = JsonNode.Parse($$$"""
+            [{"id":"check","name":"检查补给","when":{"type":"manual"},"mode":"manual",
+              "hint":{"text":"开始检查"},
+              "actions":[{"type":"figure.testTargets","selector":{"seat":"p2","unitDefId":"p2-unit-3"},
+                          "targetDefIds":["crate"],"targetWithin":1,"minimumTargetCount":2,
+                          "test":{"attribute":"alertness","requiredSuccesses":{{{required}}}}},
+                         {"type":"tracker.set","id":"threat","value":4}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var player = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, player.PlayerId, token);
+        var initial = await player.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var figures = initial.Figures.Where(figure => figure.UnitDefId == "p2-unit-3").ToArray();
+        Assert.Equal(2, figures.Length);
+        await player.Apply(new { type = "figure.move", figureId = figures[0].Id, x = 1, y = 1, reason = "布置棋子" }, token);
+        await player.Apply(new { type = "figure.move", figureId = figures[1].Id, x = 1, y = 2, reason = "布置棋子" }, token);
+
+        var opened = await officer.Apply(new { type = "story.trigger", eventId = "check" }, token);
+        var first = await player.View(view => view.Seq == opened.Seq && view.Action.Choice?.Options is not null, token);
+        Assert.Equal("story.figureTestTarget", first.Action.Choice!.Kind);
+        Assert.Equal(["cell:2:1", "cell:2:2", "$skip"], first.Action.Choice.Options!.Select(option => option.Id));
+        var second = await Resolve(first, "cell:2:1", "first-check");
+        var result = Assert.Single(second.Rolls);
+        Assert.Equal(figures[0].Id, result.AttackerFigureId);
+        Assert.Equal(required == 1, result.Test!.Passed);
+        var expectedRemaining = required == 1
+            ? new[] { "cell:2:2", "$skip" }
+            : new[] { "cell:2:1", "cell:2:2", "$skip" };
+        Assert.Equal(expectedRemaining, second.Action.Choice!.Options!.Select(option => option.Id));
+        Assert.Equal(required == 1 ? 1 : 2, second.Tokens.Count(item => item.X == 2 && item.Y == 1));
+        Assert.Equal(2, second.Tokens.Count(item => item.X == 2 && item.Y == 2));
+        Assert.Contains(second.Action.Choice.Options!, option => option.Id == remainingTarget);
+        var done = await Resolve(second, "$skip", "second-check");
+        Assert.Null(done.Action.Choice);
+        Assert.Single(done.Rolls);
+        Assert.Equal(4, done.Trackers.Single(item => item.Id == "threat").Value);
+        var restored = await officer.Apply(new { type = "undo" }, token);
+        Assert.Empty(restored.Rolls);
+        Assert.Equal(2, restored.Tokens.Count(item => item.X == 2 && item.Y == 1));
+
+        Task<TableView> Resolve(TableView view, string optionId, string requestId) => player.Apply(new
+        {
+            type = "choice.resolve", choiceId = view.Action.Choice!.Id, optionId, view.Seq, requestId
+        }, token);
     }
 
     [Theory]
