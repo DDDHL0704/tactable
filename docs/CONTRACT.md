@@ -440,6 +440,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `finishAgenda` | `action: "discard" \| "shuffle" \| "choose"`。在任务内处理已公开的来源议程。弃置移出本战役。洗回将牌放回牌堆的随机位置。填 `choose` 时由指挥官方二选一 |
 | `validateRoster` | `faction`（单位阵营编号）、`tags`（非空且不重复的允许标签）、`maxGroups`（非负整数）。用于无费用的单位触发效果，时点为 `skirmish.setupComplete`。在场来源的阵营匹配时，检查本方所有部署组，含备战区和载入方案的组。同阵营组照常使用。异阵营组须匹配至少一个允许标签，合计不得超过上限。校验失败会退回开场确认，改好阵容后可重试 |
 | `consumeCampaignReward` | 无参数。当前效果来源是战役奖励牌时，将牌从桌面和战役存档一并移除。撤销操作会恢复存档中的牌。任务结算后不能执行。 |
+| `grantCampaignResource` | 仅用于启用整备的战役的 `mission.end`。填写 `resource` 和 `amount`（非负整数或数值表达式）。`influence` 和 `xp` 给指挥官方，`credits` 给英雄方。奖励进入任务结果的结算预览，确认结算后入账。 |
 
 `blast` 在攻击相关效果中沿用攻击结算，在其他效果时点立即结算。非攻击爆破从中心格计算半径，伤害范围内可受攻击的棋子、标记物和关闭的门。非攻击爆破填 `includeCenter: true` 时也伤害占据中心格的棋子和标记物。`excludeRef` 可引用来源或上下文棋子，使该棋子不受此次非攻击爆破影响。标记物达到生命值时移除，门达到生命值时摧毁并触发开门事件。
 
