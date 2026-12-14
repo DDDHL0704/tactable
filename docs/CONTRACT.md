@@ -756,6 +756,8 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 
 `attack.beforeSurges` 在首次重掷流程全部结束后触发，每次自动攻击触发一次。`attack.result.accuracy`、`attack.result.damage`、`attack.result.surge`、`attack.result.block`、`attack.result.evade`、`attack.result.dodge` 分别读取当前各图标总数。数值包含当前骰面、状态和已生效的结果修正，最低为 0。格挡、闪避和伤害按各自图标读取。
 
+`attack.rolled.attack.<图标>` 和 `attack.rolled.defense.<图标>` 在该时点按骰池统计重掷后的当前骰面。图标名同上。只计骰面上的图标，排除强化、状态、固定修正和结果转换。
+
 在该时点执行的 `modifyRoll` 和 `convertRoll` 即时生效，后续条件和数值引用读取更新后的结果。可以先用 `compare` 检查图标数量，再提供 `choose` 或可选发动。检查某一骰池可转换的数量时，用 `attack.result.attack.<图标>` 或 `attack.result.defense.<图标>`。数量采用与 `convertRoll` 相同的骰池归属规则。该时点处理完后按新结果计算可花的涌动。
 
 ### 攻击汇总规则
