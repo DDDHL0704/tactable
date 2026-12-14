@@ -186,8 +186,22 @@ export type MissionScript = {
   setup?: { instructions?: StoryText | null } | null;
   events?: {
     id: string;
-    /** offsetRegionId（#459）：只平移完整占格都在这个区域里的棋子和格子在区域里的标记物，区域按换图前的阶段算。 */
-    actions?: { type: string; stageId?: string | null; reset?: boolean | null; offset?: [number, number] | null; offsetRegionId?: string | null }[] | null;
+    /**
+     * offsetRegionId（#459）：只平移完整占格都在这个区域里的棋子和格子在区域里的标记物，区域按换图前的阶段算。
+     * stowTokensInRegionId：这个区域里没人拿着的标记物换图时收起。departingRegionId + factionAdjustments（#619）：
+     * 占格碰到离场区域的棋子按阵营先受伤害和疲劳。nearestLanding（#619）：默认落点放不下时就近找格子。
+     */
+    actions?: {
+      type: string;
+      stageId?: string | null;
+      reset?: boolean | null;
+      offset?: [number, number] | null;
+      offsetRegionId?: string | null;
+      stowTokensInRegionId?: string | null;
+      departingRegionId?: string | null;
+      factionAdjustments?: Record<string, { damage: number; strain: number }> | null;
+      nearestLanding?: boolean | null;
+    }[] | null;
   }[] | null;
   /** 开局阶段（initial）的区域；换过图后看 mapStages 里当前阶段的。 */
   regions?: StoryRegion[] | null;

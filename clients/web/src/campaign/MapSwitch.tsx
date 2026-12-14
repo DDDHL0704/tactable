@@ -1,5 +1,6 @@
 // 任务内换图（第 11 节扩展书补充）：指挥官方触发换图事件前，先看目标地图，给棋子和标记物定落点。
 // 不动的对象默认原地保留，带 offset 时整体平移（滚动地图），限定了来源区域的只平移区域里的（#459）；reset 的换图默认回备战区、收起。
+// 剧本开了 nearestLanding 时，放不下的由服务器就近找格子，这里按同一套找法预先摆出来（#619）。
 // 新地图放不下的必须挪或收，才能提交。
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,8 +17,24 @@ export type MapMoves = {
   figures?: { figureId: string; cell: Cell | null }[];
   tokens?: { tokenId: string; cell: Cell | null }[];
 };
-/** inRegion：限定了来源区域时，这一格在不在区域里；没限定是 null，所有对象都平移。 */
-export type MapSwitch = { stageId: string; reset: boolean; offset: Cell; map: MapDef; inRegion: ((x: number, y: number) => boolean) | null };
+type CellTest = (x: number, y: number) => boolean;
+type Adjust = { damage: number; strain: number };
+/**
+ * inRegion：限定了来源区域时，这一格在不在区域里；没限定是 null，所有对象都平移。
+ * stowIn：这些格子里没人拿着的标记物换图时收起。departing、adjust：占格碰到离场区域的棋子按单位阵营先受的伤害和疲劳。
+ * nearest：默认落点放不下时就近找格子（#619）。
+ */
+export type MapSwitch = {
+  stageId: string;
+  reset: boolean;
+  offset: Cell;
+  map: MapDef;
+  inRegion: CellTest | null;
+  stowIn: CellTest | null;
+  departing: CellTest | null;
+  adjust: Record<string, Adjust> | null;
+  nearest: boolean;
+};
 
 /** 这个待触发事件是不是换图：第一个动作是 map.switch。返回目标阶段、整体偏移、平移的来源区域和它的整张地图。 */
 export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPackage, scenarioId: string): MapSwitch | null {
@@ -29,32 +46,47 @@ export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPack
       ? pkg.maps.find((m) => m.id === pkg.scenarios.find((s) => s.id === scenarioId)?.mapId)
       : story.script?.mapStages?.find((s) => s.id === first.stageId)?.map;
   if (!map) return null;
-  // 来源区域按换图前（当前）阶段声明的格子算，和服务器一致；当前阶段没有这个区域时服务器会拒绝，这里就当没有对象在区域里。
-  let inRegion: MapSwitch["inRegion"] = null;
-  if (first.offsetRegionId) {
-    const stageId = story.mapStageId ?? "initial";
-    const regions = stageId === "initial" ? story.script?.regions : story.script?.mapStages?.find((s) => s.id === stageId)?.regions;
-    const cells = new Set((regions?.find((r) => r.id === first.offsetRegionId)?.cells ?? []).map(([x, y]) => `${x},${y}`));
-    inRegion = (x, y) => cells.has(`${x},${y}`);
-  }
-  return { stageId: first.stageId, reset: Boolean(first.reset), offset: first.offset ?? [0, 0], map, inRegion };
+  // 各种来源区域都按换图前（当前）阶段声明的格子算，和服务器一致；当前阶段没有这个区域时服务器会拒绝，这里就当没有对象在区域里。
+  const stageId = story.mapStageId ?? "initial";
+  const regions = stageId === "initial" ? story.script?.regions : story.script?.mapStages?.find((s) => s.id === stageId)?.regions;
+  const regionTest = (id?: string | null): CellTest | null => {
+    if (!id) return null;
+    const cells = new Set((regions?.find((r) => r.id === id)?.cells ?? []).map(([x, y]) => `${x},${y}`));
+    return (x, y) => cells.has(`${x},${y}`);
+  };
+  const departing = regionTest(first.departingRegionId);
+  return {
+    stageId: first.stageId,
+    reset: Boolean(first.reset),
+    offset: first.offset ?? [0, 0],
+    map,
+    inRegion: regionTest(first.offsetRegionId),
+    stowIn: regionTest(first.stowTokensInRegionId),
+    departing,
+    adjust: departing ? (first.factionAdjustments ?? null) : null,
+    nearest: Boolean(first.nearestLanding),
+  };
 }
 
-type Piece = { key: string; id: string; kind: "figure" | "token"; name: string; label: string; seat: Owner | null; color: string | null; w: number; h: number; from: Cell };
-
-/**
- * 没改过的对象换图后默认落在哪：reset 收起（回备战区）；限定了来源区域时，棋子完整占格、标记物所在格都在区域里才平移，
- * 其余留在原坐标（#459）；没限定就全部平移。
- */
-export function defaultCell(target: MapSwitch, p: { from: Cell; w: number; h: number }): Cell | null {
-  if (target.reset) return null;
-  const { inRegion } = target;
-  for (let dx = 0; dx < p.w; dx++) for (let dy = 0; dy < p.h; dy++) if (inRegion && !inRegion(p.from[0] + dx, p.from[1] + dy)) return p.from;
-  return [p.from[0] + target.offset[0], p.from[1] + target.offset[1]];
-}
+/** stow：在收起区域里、没人拿着的标记物。adjust：离场前要受的伤害和疲劳，没有是 null。 */
+type Piece = {
+  key: string;
+  id: string;
+  kind: "figure" | "token";
+  name: string;
+  label: string;
+  seat: Owner | null;
+  color: string | null;
+  w: number;
+  h: number;
+  from: Cell;
+  stow: boolean;
+  adjust: Adjust | null;
+};
+type Footprint = { from: Cell; w: number; h: number; stow?: boolean };
 
 /** 落点合法：完整占格都在新地图里，且不是地图外的空格。null（收起、回备战区）总是合法。 */
-const fits = (map: MapDef, p: Piece, at: Cell | null) => {
+const fits = (map: MapDef, p: { w: number; h: number }, at: Cell | null) => {
   if (!at) return true;
   for (let dx = 0; dx < p.w; dx++)
     for (let dy = 0; dy < p.h; dy++) {
@@ -64,6 +96,45 @@ const fits = (map: MapDef, p: Piece, at: Cell | null) => {
     }
   return true;
 };
+
+/** 平移后的格子：限定了来源区域时，棋子完整占格、标记物所在格都在区域里才平移，其余留在原坐标（#459）；没限定就全部平移。 */
+function shiftedCell(target: MapSwitch, p: Footprint): Cell {
+  const { inRegion } = target;
+  for (let dx = 0; dx < p.w; dx++) for (let dy = 0; dy < p.h; dy++) if (inRegion && !inRegion(p.from[0] + dx, p.from[1] + dy)) return p.from;
+  return [p.from[0] + target.offset[0], p.from[1] + target.offset[1]];
+}
+
+/**
+ * 和服务器 nearestLanding 同一套找法：从平移后的格子起按切比雪夫距离找最近的合法落点，同距离先取行号小的、再取列号小的；
+ * 棋子按完整底座。逐行逐列扫、只在更近时替换，扫描顺序本身就是平局规则。整张图都放不下返回 null。
+ */
+function nearestCell(map: MapDef, p: { w: number; h: number }, from: Cell): Cell | null {
+  let best: Cell | null = null;
+  let bestDistance = Infinity;
+  for (let y = 0; y < map.height; y++)
+    for (let x = 0; x < map.width; x++) {
+      const d = Math.max(Math.abs(x - from[0]), Math.abs(y - from[1]));
+      if (d < bestDistance && fits(map, p, [x, y])) {
+        best = [x, y];
+        bestDistance = d;
+      }
+    }
+  return best;
+}
+
+/**
+ * 没改过的对象换图后默认落在哪：reset 回备战区、收起；收起区域里没人拿着的标记物收起；其余按平移后的格子。
+ * 开了 nearestLanding 时平移后放不下的就近挪（#619）；整张图都放不下就仍给平移后的格子，界面照样标“放不下”。
+ */
+export function defaultCell(target: MapSwitch, p: Footprint): Cell | null {
+  if (target.reset || p.stow) return null;
+  const at = shiftedCell(target, p);
+  if (!target.nearest || fits(target.map, p, at)) return at;
+  return nearestCell(target.map, p, at) ?? at;
+}
+
+/** 离场调整写成一句：先受几点伤害、几点疲劳。 */
+const adjustText = (a: Adjust) => `先受 ${[a.damage > 0 ? `${a.damage} 伤害` : "", a.strain > 0 ? `${a.strain} 疲劳` : ""].filter(Boolean).join("、")}`;
 
 export function MapSwitchPlan(props: {
   book?: Storybook | null;
@@ -95,34 +166,44 @@ export function MapSwitchPlan(props: {
     () => [
       ...view.figures
         .filter((f) => f.x !== null && f.y !== null)
-        .map((f) => ({
-          key: `f:${f.id}`,
-          id: f.id,
-          kind: "figure" as const,
-          name: figureName(f, units),
-          label: figureNo(f, units.get(f.unitDefId)),
-          seat: f.owner,
-          color: null,
-          w: f.w,
-          h: f.h,
-          from: [f.x!, f.y!] as Cell,
-        })),
+        .map((f) => {
+          // 离场调整：完整占格碰到离场区域就算（和服务器一样看重叠），再按单位阵营查调整数；两项都是 0 不提。
+          let touches = false;
+          for (let dx = 0; dx < f.w; dx++) for (let dy = 0; dy < f.h; dy++) if (target.departing?.(f.x! + dx, f.y! + dy)) touches = true;
+          const faction = units.get(f.unitDefId)?.faction;
+          const adjust = touches && faction ? (target.adjust?.[faction] ?? null) : null;
+          return {
+            key: `f:${f.id}`,
+            id: f.id,
+            kind: "figure" as const,
+            name: figureName(f, units),
+            label: figureNo(f, units.get(f.unitDefId)),
+            seat: f.owner,
+            color: null,
+            w: f.w,
+            h: f.h,
+            from: [f.x!, f.y!] as Cell,
+            stow: false,
+            adjust: adjust && (adjust.damage > 0 || adjust.strain > 0) ? adjust : null,
+          };
+        }),
       ...view.tokens.map((t) => {
         const def = t.defId ? tokenDefs.get(t.defId) : undefined;
         const name = t.label.trim() || (def ? zhName(def) : "标记物");
-        return { key: `t:${t.id}`, id: t.id, kind: "token" as const, name, label: name.slice(0, 1), seat: t.owner, color: t.color ?? def?.color ?? null, w: 1, h: 1, from: [t.x, t.y] as Cell };
+        const stow = Boolean(target.stowIn?.(t.x, t.y)) && !t.carrierFigureId;
+        return { key: `t:${t.id}`, id: t.id, kind: "token" as const, name, label: name.slice(0, 1), seat: t.owner, color: t.color ?? def?.color ?? null, w: 1, h: 1, from: [t.x, t.y] as Cell, stow, adjust: null };
       }),
     ],
-    [view.figures, view.tokens, units, tokenDefs],
+    [view.figures, view.tokens, units, tokenDefs, target],
   );
   const defaultOf = (p: Piece) => defaultCell(target, p);
   const destOf = (p: Piece): Cell | null => (moves.has(p.key) ? moves.get(p.key)! : defaultOf(p));
   const bad = pieces.filter((p) => !fits(map, p, destOf(p)));
-  // 按默认落点放不下的排前面，玩家一眼看到要处理哪些；处理完不挪位置，免得列表在手底下跳。
-  const rows = [
-    ...pieces.filter((p) => !fits(map, p, defaultOf(p))),
-    ...pieces.filter((p) => fits(map, p, defaultOf(p))),
-  ];
+  // 平移后放不下、被就近挪过的（#619）。
+  const landedNear = (p: Piece) => target.nearest && !target.reset && !p.stow && !fits(map, p, shiftedCell(target, p)) && fits(map, p, defaultOf(p));
+  // 按默认落点放不下的排最前，就近挪过和离场受伤的其次，玩家一眼看到要看哪些；处理完不挪位置，免得列表在手底下跳。
+  const rank = (p: Piece) => (!fits(map, p, defaultOf(p)) ? 0 : landedNear(p) || p.adjust ? 1 : 2);
+  const rows = [0, 1, 2].flatMap((r) => pieces.filter((p) => rank(p) === r));
   const pick = pieces.find((p) => p.key === picked) ?? null;
 
   const setDest = (p: Piece, at: Cell | null) =>
@@ -155,7 +236,7 @@ export function MapSwitchPlan(props: {
   const status = (p: Piece) => {
     const d = destOf(p);
     if (!fits(map, p, d)) return "放不下";
-    if (!moves.has(p.key)) return target.reset ? (p.kind === "figure" ? "回备战区" : "收起") : "";
+    if (!moves.has(p.key)) return !d ? (p.kind === "figure" ? "回备战区" : "收起") : landedNear(p) ? "最近落点" : "";
     if (!d) return p.kind === "figure" ? "回备战区" : "收起";
     return "新位置";
   };
@@ -221,6 +302,7 @@ export function MapSwitchPlan(props: {
                   <button className={`ms-row ${p.seat ?? ""}`} onClick={() => setPicked(p.key === picked ? null : p.key)}>
                     <i className={p.kind} style={p.kind === "token" && p.color ? { background: p.color } : undefined} />
                     <span>{p.name}</span>
+                    {p.adjust && <em className="ms-hurt">{adjustText(p.adjust)}</em>}
                     {st && <em>{st}</em>}
                   </button>
                   {p.key === picked && (
