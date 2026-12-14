@@ -717,9 +717,12 @@ internal sealed partial class EffectExecution
     {
         var operation = state.Steps.FirstOrDefault()?.Operation.Type;
         if (operation == "replaceAttackTarget")
+        {
+            var ignoreRange = Arg("ignoreRange").ValueKind == System.Text.Json.JsonValueKind.True;
             return ArgText("target") is { } reference
-                ? FindTarget(Reference(reference)) is { } target && CanReplaceAttackTargetWith(target)
-                : TargetCandidates(TargetSpecFor("target")).Any(CanReplaceAttackTargetWith);
+                ? FindTarget(Reference(reference)) is { } target && CanReplaceAttackTargetWith(target, ignoreRange)
+                : TargetCandidates(TargetSpecFor("target")).Any(target => CanReplaceAttackTargetWith(target, ignoreRange));
+        }
         if (operation != "extraAttack")
             return true;
         var weapon = ResolveAttackWeapon(ArgText("weapon"));

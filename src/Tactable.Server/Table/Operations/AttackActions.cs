@@ -22,6 +22,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackActionCharge? ActionCharge { get; init; }
     public AttackPosition? Position { get; init; }
     public bool TargetReplaced { get; init; }
+    public bool TargetReplacementIgnoreRange { get; init; }
     public AttackCandidate[] Candidates { get; init; } = [];
     public AttackWeapon? Weapon { get; init; }
     public AttackWeaponChoice[]? WeaponChoices { get; init; }
@@ -389,7 +390,8 @@ internal sealed partial class BoardActions
         try
         {
             updated = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
-                    figuresOnly: state.AttackOverride?.Unarmed == true, weapon: state.Weapon, sight: state.Sight)
+                figuresOnly: state.AttackOverride?.Unarmed == true, weapon: state.Weapon, sight: state.Sight,
+                ignoreRange: state.TargetReplacementIgnoreRange)
                 .Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell
                     && (instanceId is null || candidate.TargetInstanceId == instanceId));
         }
@@ -457,7 +459,8 @@ internal sealed partial class BoardActions
         var position = state.Position!;
         var target = position.Target;
         var geometry = TableGeometry.For(board, room.Package, attacker);
-        var assessed = AssessTarget(geometry, attacker, attack, target, weapon: state.Weapon, sight: state.Sight);
+        var assessed = AssessTarget(geometry, attacker, attack, target, weapon: state.Weapon, sight: state.Sight,
+            ignoreRange: state.TargetReplacementIgnoreRange);
         var currentPosition = assessed.Positions.FirstOrDefault(candidate => candidate.Cell == position.Cell);
         if (currentPosition is null)
             throw new OperationError(assessed.Reason ?? "指定占格已不能攻击");

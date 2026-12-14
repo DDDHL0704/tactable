@@ -298,7 +298,8 @@ internal sealed partial class EffectExecution
                     || BoardActions.CanDeployUsingSurges(rules, item.Id,
                         spec.SurgeDeployment is "reinforce" or "reinforceAtPoint", PaidSurges,
                         choosePoint: spec.SurgeDeployment is "deployAtPoint" or "reinforceAtPoint")) &&
-                (spec.AttackReplacement != true || CanReplaceAttackTargetWith(item)) &&
+                (spec.AttackReplacement != true || item.Figure is not null && BoardActions.AttackReplacementPositions(
+                    rules, state.Window.AttackId, item.Id, spec.AttackReplacementIgnoreRange == true).Length > 0) &&
                 (spec.BaseSize is null || item.Figure is { } sizedFigure
                     && sizedFigure.W == spec.BaseSize.W && sizedFigure.H == spec.BaseSize.H) &&
                 (spec.TokenDefIds is null || item.TokenDefId is { } tokenDefId && spec.TokenDefIds.Contains(tokenDefId)) &&
