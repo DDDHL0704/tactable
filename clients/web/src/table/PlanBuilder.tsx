@@ -45,6 +45,9 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   const [plan, setPlan] = useState<Plan>(() => blank(pkg.id));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // 方案已经放到桌面、只差洗牌或抽到场上时那一步失败了：记下还差哪步，重试只补这一步。
+  // 再载入一遍方案会把部署组和卡重复放一份（界面检查第 24 条）。
+  const [rest, setRest] = useState<{ to: "deck" | "play"; count: number } | null>(null);
 
   useEffect(() => {
     api.plans(pkg.id).then((list) => {
@@ -102,13 +105,21 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
   };
   // 载入总是把卡按方案顺序追加到牌库底。洗进牌库就紧接着洗一次；
   // 摆到场上就从牌库顶抽同样张数到场上，所以要求载入前牌库是空的，否则会抽到原来的牌。
+  const finish = async (step: { to: "deck" | "play"; count: number }) => {
+    const ok =
+      step.to === "deck"
+        ? await run({ type: "card.shuffle", zoneId: deck.id })
+        : !play || (await run({ type: "card.draw", fromZoneId: deck.id, toZoneId: play.id, count: step.count }));
+    if (ok) return onClose();
+    setRest(step);
+    setFailure(step.to === "deck" ? "方案已放到桌面，洗牌没成功" : "方案已放到桌面，抽到场上没成功");
+  };
   const apply = (to: "deck" | "play") =>
     guard(async () => {
       const stored = await save();
-      if (!(await run({ type: "plan.apply", planId: stored.id }))) return;
-      if (totalCards > 0 && to === "deck") await run({ type: "card.shuffle", zoneId: deck.id });
-      if (totalCards > 0 && to === "play" && play) await run({ type: "card.draw", fromZoneId: deck.id, toZoneId: play.id, count: totalCards });
-      onClose();
+      if (!(await run({ type: "plan.apply", planId: stored.id }))) return setFailure("没能放到桌面，方案已保存");
+      if (totalCards === 0) return onClose();
+      await finish({ to, count: totalCards });
     });
   const canPlay = play !== null && deck.count === 0;
   const remove = () => {
@@ -227,26 +238,34 @@ export function PlanBuilder(p: { pkg: ContentPackage; seat: Seat; deck: Zone; pl
           </span>
           {failure && <span className="error">{failure}</span>}
           <span className="spacer" />
-          {saved && (
-            <button className="ghost" disabled={busy} onClick={remove}>
-              删除
-            </button>
-          )}
-          <button disabled={busy || empty} onClick={() => void guard(async () => void (await save()))}>
-            保存
-          </button>
-          {totalCards === 0 ? (
-            <button className="primary" disabled={busy || empty} onClick={() => void apply("deck")}>
-              放到桌面
+          {rest ? (
+            <button className="primary" disabled={busy} onClick={() => void guard(() => finish(rest))}>
+              {rest.to === "deck" ? "重试洗牌" : "重试抽到场上"}
             </button>
           ) : (
             <>
-              <button className={p.campaign ? "" : "primary"} disabled={busy} onClick={() => void apply("deck")}>
-                洗进牌库
+              {saved && (
+                <button className="ghost" disabled={busy} onClick={remove}>
+                  删除
+                </button>
+              )}
+              <button disabled={busy || empty} onClick={() => void guard(async () => void (await save()))}>
+                保存
               </button>
-              <button className={p.campaign ? "primary" : ""} disabled={busy || !canPlay} title={canPlay ? undefined : "牌库里还有牌"} onClick={() => void apply("play")}>
-                摆到场上
-              </button>
+              {totalCards === 0 ? (
+                <button className="primary" disabled={busy || empty} onClick={() => void apply("deck")}>
+                  放到桌面
+                </button>
+              ) : (
+                <>
+                  <button className={p.campaign ? "" : "primary"} disabled={busy} onClick={() => void apply("deck")}>
+                    洗进牌库
+                  </button>
+                  <button className={p.campaign ? "primary" : ""} disabled={busy || !canPlay} title={canPlay ? undefined : "牌库里还有牌"} onClick={() => void apply("play")}>
+                    摆到场上
+                  </button>
+                </>
+              )}
             </>
           )}
         </footer>
