@@ -92,7 +92,7 @@ internal sealed partial class BoardActions
     internal (string[] Targets, AttackWeaponOption[]? Weapons) AttackOptions(
         FigureView attacker, AttackTarget? required = null, AttackDef? effectAttack = null,
         string? weaponSelector = null, string? weaponAttackType = null, string? excludedTargetId = null,
-        string? excludedWeaponCardId = null, bool suppressAbilities = false)
+        string? excludedWeaponCardId = null, InsertedAttackModifiers? modifiers = null)
     {
         if (!IsAttackFigure(attacker))
             return ([], null);
@@ -118,7 +118,8 @@ internal sealed partial class BoardActions
 
         string[] Targets(AttackDef attack, AttackWeapon? weapon = null) =>
             AvailableAttackTargets(geometry, attacker, attack, figuresOnly: profile?.Unarmed == true, weapon: weapon,
-                previewSight: true, suppressAbilities: suppressAbilities)
+                previewSight: true, sight: new(IgnoreFigures: modifiers?.IgnoreFigureBlockers == true),
+                suppressAbilities: modifiers?.SuppressAbilities == true)
                 .Where(candidate => candidate.Positions.Length > 0 && candidate.Target.Id != excludedTargetId
                     && (required is null || candidate.Target == required))
                 .Select(candidate => candidate.Target.Id).ToArray();
@@ -225,13 +226,13 @@ internal sealed partial class BoardActions
 
     private IEnumerable<AttackCandidate> AvailableAttackTargets(BoardGeometry geometry, FigureView attacker,
         AttackDef attack, AttackTarget? excluded = null, bool figuresOnly = false, AttackWeapon? weapon = null,
-        bool previewSight = false, bool suppressAbilities = false)
+        bool previewSight = false, AttackSight sight = default, bool suppressAbilities = false)
     {
         foreach (var figure in board.Figures)
             if (figure.Owner != attacker.Owner && CanBeAttacked(figure) && figure.Id != excluded?.Id
                 && StoryVisibility.CanSeeGroup(board, figure.GroupId, seat))
                 yield return AssessTarget(geometry, attacker, attack, new("figure", figure.Id), weapon: weapon,
-                    previewSight: previewSight, suppressAbilities: suppressAbilities);
+                    previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
 
         if (figuresOnly)
             yield break;
@@ -240,14 +241,14 @@ internal sealed partial class BoardActions
             if (token.Health.HasValue && !token.IsIncapacitated && (excluded?.Kind != "token" || token.Id != excluded.Id)
                 && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, seat)))
                 yield return AssessTarget(geometry, attacker, attack, new("token", token.Id), weapon: weapon,
-                    previewSight: previewSight, suppressAbilities: suppressAbilities);
+                    previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
 
         var doors = DoorObjects.Groups(room, board);
         foreach (var (id, state) in board.DoorObjects)
             if (state.Health.HasValue && !state.IsIncapacitated && (excluded?.Kind != "door" || id != excluded.Id)
                 && DoorObjects.Find(board, doors, id) is { } door && !DoorObjects.IsOpen(board, door))
                 yield return AssessTarget(geometry, attacker, attack, new("door", id), weapon: weapon,
-                    previewSight: previewSight, suppressAbilities: suppressAbilities);
+                    previewSight: previewSight, sight: sight, suppressAbilities: suppressAbilities);
     }
 
     private IEnumerable<Cell> AttackCells(FigureView figure)
