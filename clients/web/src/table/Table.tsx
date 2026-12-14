@@ -494,6 +494,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       (myChoice?.options ?? []).flatMap((o) => {
         // 服务器给了零基坐标就用它（目标改向，#251）；旧格式的标签“（x，y）”只作兜底。
         if (o.cell) return [{ x: o.cell.x, y: o.cell.y, key: o.id }];
+        const target = targetCell(myChoice?.kind, o.id);
+        if (target) return [{ ...target, key: o.id }];
         const m = /（(\d+)，(\d+)）/.exec(o.label);
         if (m) return [{ x: Number(m[1]), y: Number(m[2]), key: o.id }];
         // 选项编号就是棋子编号的（选携带者 #225 这类）：准星画在棋子上，点棋子也能选。大棋子只画左上一格，点它任一格都算。
@@ -1660,8 +1662,16 @@ function TurnHandOff({ view, name, askReason }: { view: TableView; name: (s: Sea
 /**
  * 待选项里的落点：插入行动的 `cell:x:y`（#188）、剧情和状态阶段放置的 `x,y`（`story.placeCell`，#193）。
  * 这些画在地图上点，待选区不逐个列按钮（全图选空格时会有几百个）。
+ * 剧情检定选目标格（#613）也写成 `cell:x:y`，但它选的是放着标记物的格子、只有几处，标签还带枚数：
+ * 不当落点，按准星画（见 targetCell），待选区照样列按钮。
  */
+const TEST_TARGET = "story.figureTestTarget";
+const targetCell = (kind: string | undefined, id: string) => {
+  const m = kind === TEST_TARGET ? /^cell:(\d+):(\d+)$/.exec(id) : null;
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+};
 function optionCell(kind: string | undefined, id: string) {
+  if (kind === TEST_TARGET) return null;
   const m = /^cell:(\d+):(\d+)$/.exec(id) ?? (kind === "story.placeCell" ? /^(\d+),(\d+)$/.exec(id) : null);
   return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 }
