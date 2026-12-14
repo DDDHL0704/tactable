@@ -2315,6 +2315,28 @@ button.initiative:hover {
   font-size: 15px;
   font-weight: 650;
 }
+/* 有公开牌的英雄名能点开看牌（审计 TAU-102）：样子还是名字，只多一条虚线下划，展开后换成本方颜色的实线。 */
+.inspector header .name-cards,
+.inspector header .name-cards:hover:not(:disabled) {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed var(--muted);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.inspector header .name-cards[aria-expanded="true"] {
+  border-bottom: 1px solid var(--seat);
+}
+.hero-cards {
+  margin-top: 8px;
+  overflow-x: auto;
+}
+.hero-cards .card-row .mini-card {
+  width: 62px;
+}
 .close {
   width: 24px;
   height: 24px;

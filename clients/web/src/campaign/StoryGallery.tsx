@@ -225,7 +225,7 @@ export function StoryGallery() {
             </div>
           ) : screen === "setup" ? (
             <div className="story-veil book-veil">
-              <BookSetup book={book} units={pkg.units} onBack={() => go({ s: "shelf" })} onCreate={() => go({ s: "journey" })} />
+              <BookSetup book={book} units={pkg.units} cards={pkg.cards} onBack={() => go({ s: "shelf" })} onCreate={() => go({ s: "journey" })} />
             </div>
           ) : (
             <>

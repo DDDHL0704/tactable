@@ -34,7 +34,7 @@ import { useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
-import { AttachedCards, CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
+import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
@@ -160,6 +160,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const detailsHidden = detailsShut || (narrow && rollChoice);
   // 状态阶段指挥官方指定落点部署或增援（#106）：在地图上依次点够格子就提交。
   const [placing, setPlacing] = useState<Placing | null>(null);
+  // 备战区的棋子点了“放到地图”（审计 TAU-029）：记下是哪一枚，下一次点格子就把它放上去，和从组卡拖进地图一样交 figure.move。
+  // 触屏拖不动小编号时用它。换选别的、开始激活、出现待选、按 Esc 或已经放上去了都退出（见下面 benchOn），免得看完详情误落子。
+  const [benchPick, setBenchPick] = useState<string | null>(null);
   // 点了状态条上的“互动”：记下互动的棋子，底部提示去点门或标记物；点到了就提交 interact，按 Esc 收起。
   const [interacting, setInteracting] = useState<string | null>(null);
   // 刚被击败的棋子（C 包起攻击满伤自动击败）：在原格子上留两秒多红叉和名字，看得出谁倒在哪，再淡出。
@@ -320,17 +323,18 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const onAgenda = live.campaignId ? agenda : undefined;
 
   useEffect(() => {
-    if (!targeting && !placing && !interacting && !ask) return;
+    if (!targeting && !placing && !interacting && !ask && !benchPick) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setTargeting(null);
       setPlacing(null);
       setInteracting(null);
       setAsk(null);
+      setBenchPick(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [targeting, placing, interacting, ask]);
+  }, [targeting, placing, interacting, ask, benchPick]);
   // 打开了门或标记物的详情、换了行动的棋子、或者这次激活结束了，互动提示就收起。
   // 只认“打开了”详情：点“互动”时会先关掉详情（select），那一下不能把刚进的互动又收掉（审计 TAU-075）。
   const activationId = view.action?.activationId ?? view.activation?.groupId ?? null;
@@ -387,6 +391,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setSelectedId(id);
     setReach(null);
     setMeasure(null);
+    setBenchPick((cur) => (cur === id ? cur : null));
   };
 
   // 替换（#211）后本次激活可能保留编号、换成另一组的棋子：选中的是原来行动的那枚，就跟着选新的；瞄准作废。
@@ -476,6 +481,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 待选的选项里带格子坐标的（攻击目标“步兵 2（3，4）”、大型目标的占格“坐标（3，4），距离 2”）：在地图上画准星，点准星格或格上的棋子就选它。
   // 不按 kind 分别处理，以后别的待选带坐标也一样。
   const myChoice = view.action?.choice?.id ? view.action.choice : null;
+  // 能“放到地图”的：自己的、在备战区、没被击败也没退出任务，而且是两次激活之间（开局布置也算）、不在状态阶段、没有待选。
+  // 和从组卡拖进地图不用写理由的那种情况一致，能不能放、放哪由服务器判断。
+  const benchable = (f: Figure | undefined) =>
+    Boolean(f && view.you !== null && f.owner === view.you && f.x === null && !f.defeated && !f.flags.withdrawn && !view.activation && !inStatusPhase(view) && !myChoice);
+  const benchOn = benchPick ? view.figures.find((f) => f.id === benchPick && benchable(f)) : undefined;
+  useEffect(() => {
+    if (benchPick && !benchOn) setBenchPick(null);
+  }, [benchPick, benchOn]);
   const choiceMarks = useMemo(
     () =>
       (myChoice?.options ?? []).flatMap((o) => {
@@ -629,8 +642,10 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   // 正在选攻击目标、互动对象或落点时，状态条第一行就是这件事：可选的目标、武器和取消都在这里（审计第 23 条）。
   // Esc 也能取消（见上面的键盘处理）。
-  const cancelPrompt = () => (placing ? setPlacing(null) : targeting ? setTargeting(null) : setInteracting(null));
-  const hudPrompt = placing ? (
+  const cancelPrompt = () => (benchOn ? setBenchPick(null) : placing ? setPlacing(null) : targeting ? setTargeting(null) : setInteracting(null));
+  const hudPrompt = benchOn ? (
+    <b>点要放 {figureName(benchOn, units)} 的格子</b>
+  ) : placing ? (
     <>
       <b>{placing.need > 1 ? `按棋子顺序点 ${placing.need} 个格子，还差 ${placing.need - placing.cells.length} 个` : "点要放的格子"}</b>
       {placing.cells.length > 0 && <button onClick={() => setPlacing({ ...placing, cells: placing.cells.slice(0, -1) })}>退回一枚</button>}
@@ -778,6 +793,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             },
             onCellClick: (x, y, e) => {
               if (placing && !e.altKey && !e.shiftKey) place(x, y);
+              else if (benchOn && !e.altKey && !e.shiftKey) void run({ type: "figure.move", figureId: benchOn.id, x, y });
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) measureTo({ x, y }, `(${x},${y})`);
               else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
@@ -956,6 +972,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               reachOn={reach !== null}
               measure={measure}
               onReach={() => showReach(selected)}
+              onPlace={benchable(selected) ? () => setBenchPick(benchOn?.id === selected.id ? null : selected.id) : undefined}
+              placeOn={benchOn?.id === selected.id}
               onClose={() => select(null)}
               onAttack={view.you ? () => aimAt(selected.id) : undefined}
               targeting={targeting === selected.id}
@@ -2862,6 +2880,9 @@ function Inspector(p: {
   reachOn: boolean;
   measure: { to: string; result: Measure } | null;
   onReach: () => void;
+  /** 在备战区、现在能放上地图时才有：点了再到地图上点格子（审计 TAU-029）。 */
+  onPlace?: () => void;
+  placeOn?: boolean;
   onClose: () => void;
   onAttack?: () => void;
   targeting: boolean;
@@ -2901,6 +2922,14 @@ function Inspector(p: {
   const settled = hero && withdrawn;
   const manual = manualOn && !paused && !settled;
   const seated = view.you !== null;
+  // 英雄的公开牌（审计 TAU-102）：点详情里的英雄名，就在这里展开这名英雄公开区（<座位>-hero-<英雄ID>）的牌。
+  // 只读，点牌看大图；牌被转交、挪走或撤销时跟着桌面变。没有公开牌的英雄名字照旧不能点。
+  const heroSeat = figure.owner === "neutral" ? null : figure.owner;
+  const heroZone = group?.heroId && heroSeat ? view.zones.find((z) => z.id === `${heroSeat}-hero-${group.heroId}`) : undefined;
+  const heroCards = heroZone?.cards.filter((c) => c.defId) ?? [];
+  const [cardsOn, setCardsOn] = useState(false);
+  const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
+  const name = unit ? zhName(unit) : "?";
   return (
     <section className={`inspector ${figure.owner}${manual ? " manual" : ""}`}>
       {unitPeek.layer}
@@ -2908,7 +2937,14 @@ function Inspector(p: {
       <div className="inspector-body">
         <header>
           <strong title={origName(unit)}>
-            {unit ? zhName(unit) : "?"} <span className="muted">{figureNo(figure, unit)}{groupSuffix(figure)}</span>
+            {heroCards.length > 0 ? (
+              <button className="name-cards" aria-expanded={cardsOn} title="看这名英雄本关的公开牌" onClick={() => setCardsOn(!cardsOn)}>
+                {name}
+              </button>
+            ) : (
+              name
+            )}{" "}
+            <span className="muted">{figureNo(figure, unit)}{groupSuffix(figure)}</span>
             {stateTags(figure).map((t) => (
               <span key={t.text} className="face-tag">
                 {t.text}
@@ -2963,6 +2999,11 @@ function Inspector(p: {
                 {markerText(m)}
               </span>
             ))}
+          </div>
+        )}
+        {cardsOn && heroSeat && heroCards.length > 0 && (
+          <div className="hero-cards">
+            <CardRow kind="play" cards={heroCards} defs={defs} seat={heroSeat} mine={false} onMove={() => {}} onExhaust={() => {}} onRemove={() => {}} />
           </div>
         )}
 
@@ -3079,11 +3120,17 @@ function Inspector(p: {
               发起攻击
             </button>
           )}
-          {!acting && (
-            <button className={p.reachOn ? "on" : ""} title="在地图上标出这一步能走到的格子" onClick={p.onReach} disabled={figure.x === null}>
-              {p.reachOn ? "收起移动范围" : "看移动范围"}
-            </button>
-          )}
+          {/* 备战区的棋子没有移动范围可看，能放上地图时这个位置换成“放到地图”。 */}
+          {!acting &&
+            (p.onPlace ? (
+              <button className={p.placeOn ? "on" : ""} aria-pressed={p.placeOn} title="点了以后再到地图上点要放的格子" onClick={p.onPlace}>
+                放到地图
+              </button>
+            ) : (
+              <button className={p.reachOn ? "on" : ""} title="在地图上标出这一步能走到的格子" onClick={p.onReach} disabled={figure.x === null}>
+                {p.reachOn ? "收起移动范围" : "看移动范围"}
+              </button>
+            ))}
           {manual && (
             <button
               title="从地图上拿下来，之后可以再拖上去"
