@@ -189,7 +189,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
                 ("agenda.cardDefId", agenda.CardDefId));
         batch.PendingMissionStart = new(RuleTiming.MissionStart, $"mission-start:{missionId}",
             JsonSerializer.SerializeToElement(new EffectWindow(Seat: "p1", Values: values), Database.Json));
-        rules.Drain();
+        ActionEngine.Drain(rules, () => batch.Choice is not null, "mission.start");
         room = room with { PendingBatch = batch.Choice is null ? null : batch };
         var entries = engine.Logs.ToArray();
         var log = entries.TakeLast(200).Select(entry => new LogEntry(0, room.UpdatedAt, null, entry.Text, false)

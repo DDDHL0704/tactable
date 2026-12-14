@@ -318,6 +318,11 @@ internal sealed partial class EffectValidation
                 args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.String("oncePerRoundKey", optional: true);
                 args.String("suppressGroupKey", optional: true);
+                if (args.Has("storeAs"))
+                {
+                    Require(OnlyAt(scope.Timing, RuleTiming.RoundStart), $"{args.Label}的 storeAs 只能用于 round.start");
+                    args.String("storeAs");
+                }
                 break;
             case "insertCompanionActivation":
                 Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.ActivationGroupEnd),

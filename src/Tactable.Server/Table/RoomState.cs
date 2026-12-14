@@ -48,6 +48,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public ActivationView? Activation { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PendingGroupActivation? PendingGroupActivation { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RoundStartActivationContinuation? RoundStartActivation { get; set; }
     public ActivationState ActionState { get; set; } = new();
     public Dictionary<string, int> StoredMovementPoints { get; init; } = [];
     public string? NextActivationSeat { get; set; }
