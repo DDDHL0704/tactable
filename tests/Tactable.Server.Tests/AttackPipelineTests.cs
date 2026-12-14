@@ -88,8 +88,10 @@ public sealed class AttackPipelineTests
         Assert.Equal(1, Assert.Single(view.Rolls).Modifiers.Pierce);
     }
 
-    [Fact]
-    public async Task PassiveAllyTagCanModifySpeedAndAttackAccuracyDuringActivation()
+    [Theory]
+    [InlineData(1, 2, true)]
+    [InlineData(-2, -1, false)]
+    public async Task PassiveAllyTagCanModifySpeedAndAttackAccuracyDuringActivation(int accuracyDelta, int expectedAccuracy, bool hit)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -100,7 +102,7 @@ public sealed class AttackPipelineTests
             var robot = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
             robot["speed"] = 2;
             robot["tags"] = new JsonArray("robot");
-            package["effects"] = JsonNode.Parse("""
+            package["effects"] = JsonNode.Parse($$$"""
                 [{"id":"ally-trait-stat-bonus","schemaVersion":1,
                   "source":{"kind":"unit","ref":"p1-unit-2"},
                   "mode":"passive","timing":["activation.start"],
@@ -109,7 +111,7 @@ public sealed class AttackPipelineTests
                      "target":{"kind":"context","selector":"activation.figure","objectKind":"figure",
                                "relation":"ally","tagsAny":["robot"]},
                      "duration":{"type":"activation"}},
-                    {"type":"modifyStat","stat":"accuracy","delta":1,
+                    {"type":"modifyStat","stat":"accuracy","delta":{{{accuracyDelta}}},
                      "target":{"kind":"context","selector":"activation.figure","objectKind":"figure",
                                "relation":"ally","tagsAny":["robot"]},
                      "duration":{"type":"activation"}}]}]
@@ -134,9 +136,9 @@ public sealed class AttackPipelineTests
             attack = await player.Apply(Choose(attack, "finish"), token);
 
         var roll = Assert.Single(attack.Rolls);
-        Assert.Equal(1, roll.Modifiers.Accuracy);
-        Assert.Equal(2, roll.Tally!.Accuracy);
-        Assert.True(roll.Tally.Hit);
+        Assert.Equal(accuracyDelta, roll.Modifiers.Accuracy);
+        Assert.Equal(expectedAccuracy, roll.Tally!.Accuracy);
+        Assert.Equal(hit, roll.Tally.Hit);
     }
 
     [Fact]
