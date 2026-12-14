@@ -651,6 +651,7 @@ public sealed class CampaignAgendaTests
                 [{"ref":"north","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"},
                  {"ref":"south","unitDefId":"p1-unit-3","seat":"p1","regionId":"depot"}]
                 """);
+            script["results"]![0]!.AsObject().Remove("mode");
             script["results"]![0]!["when"] = JsonNode.Parse("""
                 {"type":"figure","selector":{"seat":"p1","wasDeployed":true,"match":"all"},"state":"defeated"}
                 """);
@@ -676,7 +677,7 @@ public sealed class CampaignAgendaTests
             effects.Add(JsonNode.Parse("""
                 {"id":"run-practice-strike","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
                  "mode":"activated","timing":["effect.activate"],
-                 "operations":[{"type":"defeat","target":{"kind":"playerChoice","relation":"enemy"}}]}
+                 "operations":[{"type":"defeat","target":{"kind":"playerChoice","relation":"enemy","objectKind":"figure"}}]}
                 """)!);
         });
         var room = await game.Open("first");
@@ -688,8 +689,11 @@ public sealed class CampaignAgendaTests
         var active = await hero.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
         var first = await Defeat(active);
         Assert.Null(first.Story!.Result);
+        Assert.True(first.Figures.Count(figure => figure.Owner == "p1" && figure.Defeated) == 1,
+            string.Join(" / ", first.Log.TakeLast(6).Select(entry => entry.Text)));
         var observed = await officer.View(view => view.Seq == first.Seq, game.Token);
-        Assert.Equal(1, Assert.Single(ReportMarkers(observed)).Count);
+        Assert.True(ReportMarkers(observed).SingleOrDefault()?.Count == 1,
+            string.Join(" / ", observed.Log.TakeLast(6).Select(entry => entry.Text)));
 
         var ended = await Defeat(first);
         var preview = ended.Story!.Result!.RewardPreview!;
