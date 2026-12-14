@@ -269,6 +269,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `defense.resolve` 在涌动结算后、计算伤害前处理防御。 `attack.resolve` 在防御结果确定后、计算最终命中和伤害前。攻击声明时对骰面结果的修正随本次攻击保存，合并到相应攻防结果。`attack.damage` 在算出命中和净伤害后、主目标承伤前。需要等整次攻击结束的效果用 `attack.after`，此时可读取实际承伤和击败结果。
 - `condition.applyCheck` 在添加新状态前只读检查。单位来源填 `mode: "passive"`，时点只填此项，操作只填一个 `blockCondition`。规则作用于来源棋子，可用 `source.face` 限定当前面。条件中可读取 `condition.figure`、`condition.id` 和 `condition.category`。
 - `interact.check` 在投影候选和校验互动发起者时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockInteraction`。省略操作的 `target` 时只限制来源棋子。可用 `{kind: "context", selector: "interact.figure", objectKind: "figure", relation: "enemy", range: 3}` 限制三格内的敌方发起者。也可用 `conditions` 检查 `interact.figureCost`。单棋子组用部署费用，多棋子组用增援费用，同伴为 0，缺费用时该引用为空。判定不支付费用或写入状态。规则覆盖旧补给、任务标记拾取及指定棋子的开门入口。
+- `control.check` 在判断棋子是否参与控制区域计数时运行。来源为单位或状态，`mode` 填 `passive`，`timing` 只填此时点，`operations` 只填一个 `blockControl`。用 `target` 筛选不计入控制的棋子，例如 `{kind: "context", selector: "control.figure", objectKind: "figure", relation: "enemy", range: 3}`。`conditions` 可检查 `control.figureCost`，费用口径与 `interact.figureCost` 相同。该只读查询由故事条件接线调用，不支付费用或写入状态。
 - `move.action` 在棋子执行移动行动、取得速度对应的移动点之后触发。此时棋子还未花费这些移动点。`movement.figure` 指执行行动的棋子。场上牌可用 `triggered` 配合 `cost.optional: true` 让持牌方决定是否付费响应。首步用 `extraAttack` 时可将 `movement.figure` 作为指定目标，并设置 `requireCandidate: true`。
 - 正面场上牌可填 `source.grantTo: TargetSpec`，按持牌方筛选 `effect.activate` 的当前激活棋子或 `move.action` 的行动棋子。附属牌也可用它把效果按 `TargetSpec` 授予附属组外的本方棋子，常用 `{kind: "context", selector: "source.companion"}` 定位绑定同伴。实际发动者必须在场，归持牌方控制。`source.figure` 和 `self` 指实际发动者，`source.card` 仍指授予能力的牌。次数按牌实例和实际发动的棋子分别记。用 `cost.marker.figure: "source.figure"` 只向实际发动者扣标记。
 - `cost.damage` 让来源棋子承受指定伤害，可和标记或行动费用一起支付。伤害和疲劳费用只填一个。用 `source.grantTo` 授予能力时，战役中没有耐力的棋子用等量伤害支付疲劳费用。
@@ -358,6 +359,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `setDiceFromAttribute` | `pool: "attack"`、`attribute`（攻击者当前棋子面的属性名）。仅用于 `attack.dicePool`，用该属性骰池替换本次攻击骰池 |
 | `removeDie` | `pool`、`count` ≥ 1、`selector?`、`choose?`（`optional` 或 `required`） |
 | `blockInteraction` | `target?`（棋子目标筛选）。`interact.check` 被动限制，筛选命中的发起者不能互动 |
+| `blockControl` | `target?`（棋子目标筛选）。`control.check` 被动限制，筛选命中的棋子不参与控制计数 |
 | `suppressAbilities` | `effectIds` 是单位效果编号数组，`target` 筛选棋子。目标棋子本轮不再触发所列能力，下轮自动恢复 |
 | `blockAttackTarget` | 无参数。单位、状态或附属卡牌的被动目标限制 |
 | `suppressAttackKeyword` | `keyword`（`pierce`、`blast`、`cleave`）或 `conditionId`（包内状态编号），二选一。在 `attack.roll`、`defense.resolve` 或 `attack.resolve` 取消本次攻击的对应关键词。已购买的涌动照常花费，其余效果继续结算。 |

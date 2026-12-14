@@ -233,6 +233,17 @@ internal sealed partial class EffectValidation
                     Operations: [{ Type: "blockInteraction" }]
                 }, $"{label}的 interact.check 只接受单位或状态来源的单个被动互动限制");
         }
+        if (effectTimings.Contains(RuleTiming.ControlCheck))
+        {
+            Require(OnlyAt(effectTimings, RuleTiming.ControlCheck)
+                && effect.Source.Kind is "unit" or "condition"
+                && effect is
+                {
+                    Mode: "passive", Fallback: null, Cost: null, Limits: null,
+                    Duration: null, Choices: null, Target: null,
+                    Operations: [{ Type: "blockControl" }]
+                }, $"{label}的 control.check 只接受单位或状态来源的单个被动控制限制");
+        }
         if (effectTimings.Contains(RuleTiming.AttackTargeting))
         {
             var attackModifier = effect.Operations is [{ Type: "modifyAttack" }, ..]
