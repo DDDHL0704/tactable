@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Tactable.Server.Content;
+using Tactable.Server.Table.Rules;
 using Tactable.Geometry;
 
 namespace Tactable.Server.Table;
@@ -80,8 +81,19 @@ internal sealed partial class BoardActions
         {
             Target = legacy ? null : target, TargetInstanceId = instanceId, TargetAudience = audience
         });
-        board.RecordRoll(roll);
+        if (attack)
+            RecordAttackRoll(roll);
+        else
+            board.RecordRoll(roll);
         return $"掷骰{(label is null ? "" : $"（{label}）")}，{DiceText(dice)}";
+    }
+
+    private void RecordAttackRoll(RollView roll, RuleBatchContext? rules = null)
+    {
+        // 两种掷骰入口都在实际产生攻击掷骰后记录，其他棋子的插入攻击不计。
+        if (board.Activation?.FigureId is { } activeFigureId && activeFigureId == roll.AttackerFigureId)
+            board.ActionState = board.ActionState with { HasAttacked = true };
+        board.RecordRoll(roll, rules);
     }
 
     private string Reroll()
