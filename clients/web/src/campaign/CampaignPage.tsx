@@ -54,8 +54,28 @@ function rebase(e: Edit, c: Campaign): { edit: Edit; clash: Clash } {
  * 两方资料上面列各自的余额和持有的牌，余额只能通过整备的买卖和修正改。
  * 配了支线牌堆的书：牌堆摆在星图下面；要英雄方挑支线时先挑，建好堆才能开第一关。
  */
+/**
+ * 回看失败（#664）：LiveTable 进不了已结算的房间时记下原因再跳回存档页，这里在那条任务记录上写出来。
+ * 放 sessionStorage 只为跨一次跳转，存档页读到本存档的就删，别的标签页、别的存档不受影响。
+ */
+const REVIEW_FAILURE = "tactable.review-failure";
+export function reviewFailed(campaignId: string, roomId: string, reason: string) {
+  sessionStorage.setItem(REVIEW_FAILURE, JSON.stringify({ campaignId, roomId, reason }));
+}
+function takeReviewFailure(campaignId: string): { roomId: string; reason: string } | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(REVIEW_FAILURE) ?? "null") as { campaignId: string; roomId: string; reason: string } | null;
+    if (v?.campaignId !== campaignId) return null;
+    sessionStorage.removeItem(REVIEW_FAILURE);
+    return v;
+  } catch {
+    return null;
+  }
+}
+
 export function CampaignPage({ campaignId, invite }: { campaignId: string; invite?: boolean }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const [reviewFailure] = useState(() => takeReviewFailure(campaignId));
   const [edit, setEdit] = useState<Edit | null>(null);
   const [loadoutDraft, setLoadoutDraft] = useState<LoadoutDraft | null>(null);
   const [clash, setClash] = useState<Clash>({});
@@ -597,13 +617,24 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                   </header>
                 </li>
               ) : (
-                <li key={h.task.roomId} className={h.task.status}>
+                <li key={h.task.roomId} className={h.task.status} ref={reviewFailure?.roomId === h.task.roomId ? (el) => el?.scrollIntoView({ block: "center" }) : undefined}>
                   <header>
                     <strong>{scenarioName(h.task.scenarioId)}</strong>
                     <span className="muted">{new Date(h.task.endedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
                     {h.task.status === "abandoned" && <span className="cp-tag">放弃</span>}
                     {h.task.status === "settled" && h.task.winner && <span className={`cp-tag ${h.task.winner}`}>{seatName(h.task.winner)}胜</span>}
+                    {/* 按剧情结果结算的任务能进原房间回看（#664），座位照旧、桌上的结局有“回到战役”。 */}
+                    {h.task.status === "settled" && h.task.resultId && (
+                      <a className="cp-review" href={`#/room/${encodeURIComponent(h.task.roomId)}/review/${encodeURIComponent(campaign.id)}`}>
+                        回看
+                      </a>
+                    )}
                   </header>
+                  {reviewFailure?.roomId === h.task.roomId && (
+                    <p className="error" role="alert">
+                      回看没有打开：{reviewFailure.reason}
+                    </p>
+                  )}
                   {h.task.notes && <p>{h.task.notes}</p>}
                   {h.task.status === "settled" &&
                     (["p1", "p2"] as Seat[]).map((seat) => {

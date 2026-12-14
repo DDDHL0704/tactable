@@ -465,8 +465,9 @@ export type CampaignTask = {
   notes: string | null;
   before: CampaignSides;
   after: CampaignSides;
-  /** 按故事书打的任务才有。 */
+  /** 按故事书打的任务才有。resultId 是剧情任务按哪个结果结算的，有它的任务记录可以进原房间回看（#664）。 */
   missionId?: string;
+  resultId?: string | null;
   winner?: Seat | null;
   /** 结算时的奖励预览（#263）：notes 是要玩家定的事，calculations 是奖励怎么算的。旧记录没有。 */
   rewardPreview?: { notes?: string[] | null; calculations?: { text: string }[] | null } | null;

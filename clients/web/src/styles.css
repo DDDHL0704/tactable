@@ -3220,6 +3220,13 @@ a.button.primary {
   align-items: baseline;
   gap: 10px;
 }
+.cp-history header .cp-review {
+  margin-left: auto;
+  font-size: 13px;
+}
+.cp-history p.error {
+  color: var(--danger);
+}
 .cp-history p {
   margin: 0;
   font-size: 13px;
