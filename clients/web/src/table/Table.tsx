@@ -1626,9 +1626,16 @@ function ActivationHints({ view, pkg, units, run }: { view: TableView; pkg: Cont
  */
 function DefeatAsk({ view, units, run }: { view: TableView; units: Map<string, UnitDef>; run: Run }) {
   const [later, setLater] = useState<string | null>(null);
-  const f = view.pendingDefeat ? view.figures.find((x) => x.id === view.pendingDefeat!.figureId) : undefined;
+  const pending = view.pendingDefeat?.figureId ?? null;
+  // “先不”只管这一次待确认：服务器撤掉提示（伤害改回上限以下、撤销、确认了）就忘掉，
+  // 下一次满伤哪怕同一枚、同样的伤害也重新问（审计 TAU-104）。
+  useEffect(() => {
+    if (!pending) setLater(null);
+  }, [pending]);
+  const f = pending ? view.figures.find((x) => x.id === pending) : undefined;
   if (!f || view.you === null) return null;
-  const key = `${f.id}:${f.damage}`;
+  // 负伤前后是两种确认（负伤翻面、退出任务），收起也分开记。
+  const key = `${f.id}:${f.damage}:${f.flags.wounded ? "wounded" : ""}`;
   if (later === key) return null;
   const hero = Boolean(view.groups.find((g) => g.id === f.groupId)?.heroId);
   const acting = view.activation?.figureId === f.id;
