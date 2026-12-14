@@ -162,7 +162,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const [placing, setPlacing] = useState<Placing | null>(null);
   // 备战区的棋子点了“放到地图”（审计 TAU-029）：记下是哪一枚，下一次点格子就把它放上去，和从组卡拖进地图一样交 figure.move。
   // 触屏拖不动小编号时用它。换选别的、开始激活、出现待选、按 Esc 或已经放上去了都退出（见下面 benchOn），免得看完详情误落子。
-  const [benchPick, setBenchPick] = useState<string | null>(null);
+  // reason：战役状态阶段在详情的手动修正里摆一枚（#669），点了格子先问理由。
+  const [benchPick, setBenchPick] = useState<{ id: string; reason: boolean } | null>(null);
   // 点了状态条上的“互动”：记下互动的棋子，底部提示去点门或标记物；点到了就提交 interact，按 Esc 收起。
   const [interacting, setInteracting] = useState<string | null>(null);
   // 刚被击败的棋子（C 包起攻击满伤自动击败）：在原格子上留两秒多红叉和名字，看得出谁倒在哪，再淡出。
@@ -362,7 +363,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     if (!statusNow) setPlacing(null);
   }, [statusNow]);
   const p1Regions = useMemo(() => (storyZones ?? []).filter((r) => r.deployment?.seat === "p1"), [storyZones]);
-  const place = (x: number, y: number) => {
+  const place = (x: number, y: number) => placeInto(placing, x, y);
+  const placeInto = (placing: Placing | null, x: number, y: number) => {
     if (!placing) return;
     const cells = [...placing.cells, { x, y }];
     if (cells.length < placing.need) return setPlacing({ ...placing, cells });
@@ -404,7 +406,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     setSelectedId(id);
     setReach(null);
     setMeasure(null);
-    setBenchPick((cur) => (cur === id ? cur : null));
+    setBenchPick((cur) => (cur?.id === id ? cur : null));
   };
 
   // 替换（#211）后本次激活可能保留编号、换成另一组的棋子：选中的是原来行动的那枚，就跟着选新的；瞄准作废。
@@ -498,7 +500,25 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   // 和从组卡拖进地图不用写理由的那种情况一致，能不能放、放哪由服务器判断。
   const benchable = (f: Figure | undefined) =>
     Boolean(f && view.you !== null && f.owner === view.you && f.x === null && !f.defeated && !f.flags.withdrawn && !view.activation && !inStatusPhase(view) && !myChoice);
-  const benchOn = benchPick ? view.figures.find((f) => f.id === benchPick && benchable(f)) : undefined;
+  /**
+   * 战役状态阶段指挥官方从备战区上场要整组部署（#669）：这枚所在的组整组都在备战区时返回这组，
+   * 拖它进地图或点“放到地图”就开始点这一组的落点，点齐后一次交 status.deploy（费用、落点由服务器校验）。
+   * 组里有棋子已经在地图上、被击败或退出的没法整组部署，只能手动修正（要写理由）。
+   */
+  const statusReserve = (f: Figure | undefined) =>
+    Boolean(f && view.you === "p1" && f.owner === "p1" && f.x === null && !f.defeated && !f.flags.withdrawn && inStatusPhase(view) && !myChoice && !view.story?.result);
+  const statusGroup = (f: Figure | undefined) => {
+    const g = f && statusReserve(f) ? view.groups.find((x) => x.id === f.groupId) : undefined;
+    return g && g.figureIds.every((id) => statusReserve(view.figures.find((x) => x.id === id))) ? g : undefined;
+  };
+  const deployGroup = (g: Group, first?: { x: number; y: number }) => {
+    setBenchPick(null);
+    // 正在点这一组的落点时又拖了一枚进来：接着点，不从头来。
+    const p: Placing = placing?.kind === "deploy" && placing.groupId === g.id ? placing : { kind: "deploy", groupId: g.id, need: g.figureIds.length, cells: [] };
+    if (first) placeInto(p, first.x, first.y);
+    else setPlacing(p);
+  };
+  const benchOn = benchPick ? view.figures.find((f) => f.id === benchPick.id && (benchPick.reason ? statusReserve(f) : benchable(f))) : undefined;
   useEffect(() => {
     if (benchPick && !benchOn) setBenchPick(null);
   }, [benchPick, benchOn]);
@@ -811,7 +831,14 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
             },
             onCellClick: (x, y, e) => {
               if (placing && !e.altKey && !e.shiftKey) place(x, y);
-              else if (benchOn && !e.altKey && !e.shiftKey) void run({ type: "figure.move", figureId: benchOn.id, x, y });
+              else if (benchOn && !e.altKey && !e.shiftKey) {
+                const op: Op = { type: "figure.move", figureId: benchOn.id, x, y };
+                if (!benchPick?.reason) void run(op);
+                else {
+                  setBenchPick(null);
+                  setAsk({ label: `把 ${figureName(benchOn, units)} 放到第 ${y + 1} 行第 ${x + 1} 列`, op });
+                }
+              }
               else if (e.altKey) actions.ping(x, y);
               else if (e.shiftKey && selected) measureTo({ x, y }, `(${x},${y})`);
               else if (choiceAt([{ x, y }])) resolveChoice(choiceAt([{ x, y }])!);
@@ -828,6 +855,11 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               // 只走一步的和点格子一样，由服务器挑省点的路线。路线走不通服务器会说。
               const path = figureId === movingId && route && route.length > 1 ? route.map(([px, py]) => ({ x: px, y: py })) : undefined;
               const op: Op = { type: "figure.move", figureId, x, y, ...(path ? { path } : {}) };
+              // 战役状态阶段指挥官方从备战区拖进地图（#669）：整组都在备战区就从这一格开始点整组落点；
+              // 不能整组部署的只能手动修正，先问理由（旧服务器不收理由时也一样问，状态阶段服务器要理由）。
+              const group = statusGroup(f);
+              if (group) return deployGroup(group, { x, y });
+              if (statusReserve(f)) return setAsk({ label: `把 ${figureName(f, units)} 放到第 ${y + 1} 行第 ${x + 1} 列`, op });
               // 正在行动的棋子拖动是花移动点；两次激活之间从备战区摆上地图是部署；别的挪动都是手动修正，要写理由。
               const normal = !view.action || figureId === movingId || figureId === view.action.figureId || (f && f.x === null && !f.defeated && !view.activation);
               if (normal) void run(op);
@@ -990,8 +1022,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               reachOn={reach !== null}
               measure={measure}
               onReach={() => showReach(selected)}
-              onPlace={benchable(selected) ? () => setBenchPick(benchOn?.id === selected.id ? null : selected.id) : undefined}
-              placeOn={benchOn?.id === selected.id}
+              onPlace={
+                benchable(selected)
+                  ? () => setBenchPick(benchOn?.id === selected.id ? null : { id: selected.id, reason: false })
+                  : statusGroup(selected)
+                    ? () => (placing?.groupId === selected.groupId ? setPlacing(null) : deployGroup(statusGroup(selected)!))
+                    : undefined
+              }
+              placeOn={(benchOn?.id === selected.id && !benchPick?.reason) || (Boolean(statusGroup(selected)) && placing?.kind === "deploy" && placing.groupId === selected.groupId)}
+              onPlaceOne={statusReserve(selected) ? () => setBenchPick(benchOn?.id === selected.id ? null : { id: selected.id, reason: true }) : undefined}
+              placeOneOn={benchOn?.id === selected.id && Boolean(benchPick?.reason)}
               onClose={() => select(null)}
               onAttack={view.you ? () => aimAt(selected.id) : undefined}
               targeting={targeting === selected.id}
@@ -3023,9 +3063,12 @@ function Inspector(p: {
   reachOn: boolean;
   measure: { to: string; result: Measure } | null;
   onReach: () => void;
-  /** 在备战区、现在能放上地图时才有：点了再到地图上点格子（审计 TAU-029）。 */
+  /** 在备战区、现在能放上地图时才有：点了再到地图上点格子（审计 TAU-029）；战役状态阶段是点整组的落点（#669）。 */
   onPlace?: () => void;
   placeOn?: boolean;
+  /** 战役状态阶段手动修正里只摆这一枚（#669）：点格子后要写理由。 */
+  onPlaceOne?: () => void;
+  placeOneOn?: boolean;
   onClose: () => void;
   onAttack?: () => void;
   targeting: boolean;
@@ -3263,9 +3306,13 @@ function Inspector(p: {
               发起攻击
             </button>
           )}
-          {/* 备战区的棋子没有移动范围可看，能放上地图时这个位置换成“放到地图”。 */}
+          {/* 备战区的棋子没有移动范围可看，能放上地图时这个位置换成“放到地图”。战役状态阶段平时放整组，手动修正里只放这一枚（#669）。 */}
           {!acting &&
-            (p.onPlace ? (
+            (manual && p.onPlaceOne ? (
+              <button className={p.placeOneOn ? "on" : ""} aria-pressed={p.placeOneOn} title="只放这一枚，点格子后写理由" onClick={p.onPlaceOne}>
+                放到地图
+              </button>
+            ) : p.onPlace ? (
               <button className={p.placeOn ? "on" : ""} aria-pressed={p.placeOn} title="点了以后再到地图上点要放的格子" onClick={p.onPlace}>
                 放到地图
               </button>

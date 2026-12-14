@@ -39,6 +39,8 @@ export class TableClient {
   state: ConnectionState = "connecting";
   /** 进房被拒的原因。 */
   failure: string | null = null;
+  /** 在房里时房间被归档了（#668）：桌面停在归档那一刻，不再重连。 */
+  archived = false;
   private last: TableView | null = null;
   /** 自己已确认生效的操作里最大的序号；推送可能还没到，所以单独记。 */
   private acked = -1;
@@ -58,6 +60,14 @@ export class TableClient {
       .build();
     this.conn.on("View", (v: TableView) => this.show(v));
     this.conn.on("Pinged", (p: { seat: Seat | null; x: number; y: number }) => this.pingListeners.forEach((f) => f(p)));
+    // 房间被归档（#668，比如另一方在战役页放弃了任务）：服务器通知还连着的人。只认本房间的；
+    // 它排在之前的推送后面，收到时桌面已经是最后一份，直接停在这里。
+    this.conn.on("RoomArchived", (n: { roomId: string }) => {
+      if (n.roomId !== this.roomId || this.stopped) return;
+      console.info(`[tactable] 房间 ${this.roomId} 已归档，停止操作`);
+      this.archived = true;
+      this.end("房间已归档");
+    });
     this.conn.onreconnecting(() => this.setState("reconnecting"));
     // 重连后连接 id 变了，要重新 JoinRoom，服务器按 playerId 恢复座位并给最新桌面。
     this.conn.onreconnected(() => void this.enter());
@@ -131,6 +141,11 @@ export class TableClient {
 
   private fail(message: string) {
     console.warn(`[tactable] 房间 ${this.roomId} 进房失败：${message}`);
+    this.end(message);
+  }
+
+  /** 不再连这个房间：没回音的操作按失败结束，状态改成 offline（桌面锁住）。 */
+  private end(message: string) {
     this.failure = message;
     this.unsure.splice(0).forEach((u) => u.reject(new Error(message)));
     this.setState("offline");

@@ -1794,6 +1794,13 @@
   stroke-dasharray: none;
 }
 
+/* 和别的棋子底座重叠（#676），提交会被拒。 */
+.ms-piece.clash rect {
+  stroke: var(--danger);
+  stroke-width: 3;
+  stroke-dasharray: none;
+}
+
 .ms-piece text {
   fill: #fff;
   font: 700 16px/1 var(--font-num);
