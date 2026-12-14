@@ -2314,6 +2314,8 @@ function TokenInspector(p: {
   const remove = (reason?: string) => void p.run({ type: "token.remove", tokenId: token.id, ...(reason ? { reason } : {}) }).then((ok) => ok && p.onClose());
   // 打到生命值由玩家确认摧毁（第 12 节），这时把“摧毁”（普通房间是“移除”）标亮。
   const broken = token.health != null && (token.damage ?? 0) >= token.health;
+  // 剧本房间按原因移除收在“移除”里：“拿取”是记一笔拿走、把标记移出地图，不是带在身上，和上面的互动挨着容易点错（审计 TAU-073）。
+  const [removing, setRemoving] = useState(false);
   return (
     <section className="inspector token-inspector">
       <span className={look.dim ? "token-art back" : "token-art"} style={{ ["--tok" as string]: look.color }}>
@@ -2383,11 +2385,22 @@ function TokenInspector(p: {
           <div className="actions">
             <button onClick={() => void p.run({ type: "token.flip", tokenId: token.id })}>{token.faceUp ? "翻到背面" : "翻到正面"}</button>
             {p.story ? (
-              REMOVE_REASONS.map(([reason, text]) => (
-                <button key={reason} className={broken && reason === "destroyed" ? "primary" : undefined} onClick={() => remove(reason)}>
-                  {text}
+              <>
+                <button className={removing ? "on" : broken ? "primary" : undefined} aria-expanded={removing || broken} onClick={() => setRemoving((v) => !v)}>
+                  移除
                 </button>
-              ))
+                {(removing || broken) &&
+                  REMOVE_REASONS.map(([reason, text]) => (
+                    <button
+                      key={reason}
+                      className={broken && reason === "destroyed" ? "primary" : undefined}
+                      title={reason === "claimed" ? "记作被拿走，标记移出地图；要带着走用上面的互动" : undefined}
+                      onClick={() => remove(reason)}
+                    >
+                      {reason === "removed" ? "直接移除" : `按${text}移除`}
+                    </button>
+                  ))}
+              </>
             ) : (
               <button className={broken ? "primary" : undefined} onClick={() => remove()}>
                 移除
@@ -2449,8 +2462,12 @@ function DoorInspector({
   const who = seats === null || (seats.includes("p1") && seats.includes("p2")) ? null : seats.length ? `只有${seatName(seats[0])}能开` : "谁都不能开";
   // 限定了开门阵营时以它为准，锁只挡别的几方；没限定时才看锁（和服务器一致）。
   const lockBlocks = seats === null && door.locked;
+  // 服务器把这扇门列进了正在行动的棋子的互动目标，就以它为准：剧情检定的门锁着也能互动，结果由服务器按任务规则定（审计 TAU-074）。
+  const check = Boolean(actor?.canOpen) && (lockBlocks || door.shut);
   // 开门按钮不能点时的原因：锁着、这一方开不了、行动中的棋子开不了（不在门边、没行动了）、限定了阵营的门不在行动中。
-  const reason = lockBlocks
+  const reason = actor?.canOpen
+    ? null
+    : lockBlocks
     ? "门已锁"
     : door.shut
       ? who
@@ -2486,10 +2503,10 @@ function DoorInspector({
             <button
               className={broken ? undefined : "primary"}
               disabled={reason !== null}
-              title={actor?.canOpen ? "花 1 个行动互动开门" : (reason ?? "要检定的门先掷骰，通过了再开")}
+              title={check ? "花 1 个行动互动，能不能开按任务规则" : actor?.canOpen ? "花 1 个行动互动开门" : (reason ?? "要检定的门先掷骰，通过了再开")}
               onClick={open}
             >
-              开门
+              {check ? "互动" : "开门"}
             </button>
           )}
           {door.health !== null && !door.open && (
