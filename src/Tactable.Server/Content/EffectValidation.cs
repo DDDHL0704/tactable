@@ -441,7 +441,8 @@ internal sealed partial class EffectValidation
                     : MarkerId(expression.MarkerId)
                         && (Text(expression.Ref) && expression.Card is null || expression.Ref is null && Text(expression.Card))),
             "compare" => Text(expression.Ref) && (ValidComparison(expression.Operator, expression.Value)
-                || expression.Operator is "eq" or "neq" or "in" && expression.Value is { ValueKind: JsonValueKind.Object } reference
+                || expression.Operator is "eq" or "neq" or "in" or "gt" or "gte" or "lt" or "lte"
+                    && expression.Value is { ValueKind: JsonValueKind.Object } reference
                     && reference.EnumerateObject().Count() == 1 && reference.TryGetProperty("ref", out var key)
                     && Text(String(key))),
             "tag" => Text(expression.Tag),
