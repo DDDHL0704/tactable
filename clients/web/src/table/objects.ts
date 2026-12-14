@@ -8,7 +8,7 @@ import { edgeSegment } from "./MapView";
 /**
  * 桌面上的一扇门：剧本编成一扇的几条门边算一扇（id 用门组 ID），其余门边各算一扇（id 用边 ID），
  * 和 attack.roll、object.adjust、door.destroy 的门目标一致。拆掉的门边不在地图里，自然不出现。
- * health 为 null 是不能攻击；cx、cy 是整扇门的中点（格子单位），画锁和生命用。
+ * health 为 null 是不能攻击；incapacitated 是打满伤害后按设定留在原地（#404），也不能再攻击；cx、cy 是整扇门的中点（格子单位），画锁和生命用。
  */
 export type DoorObject = {
   id: string;
@@ -24,6 +24,7 @@ export type DoorObject = {
   shut: boolean;
   health: number | null;
   damage: number;
+  incapacitated: boolean;
   cx: number;
   cy: number;
 };
@@ -55,6 +56,7 @@ export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefi
       shut: shut(d.locked ?? list.some((e) => e.locked), d.openSeats ?? null),
       health: d.health ?? null,
       damage: d.damage ?? 0,
+      incapacitated: Boolean(d.incapacitated),
       ...center(list),
     });
   }
@@ -72,14 +74,15 @@ export function doorObjects(map: MapDef, storyDoors: StoryDoor[] | null | undefi
       shut: shut(Boolean(e.locked), openSeats),
       health: e.health ?? null,
       damage: e.damage ?? 0,
+      incapacitated: Boolean(e.incapacitated),
       ...center([e]),
     });
   }
   return out;
 }
 
-/** 开着的门不能攻击；拆掉的已经不在列表里。 */
-export const canAttackDoor = (d: DoorObject) => d.health !== null && !d.open;
+/** 开着的门、失能的门不能攻击；拆掉的已经不在列表里。 */
+export const canAttackDoor = (d: DoorObject) => d.health !== null && !d.open && !d.incapacitated;
 
 /** 攻击记录的目标名字；标记物已经不在场时退回笼统的叫法。 */
 export function targetName(r: Roll, view: TableView, units: Map<string, UnitDef>, tokenDefs: Map<string, TokenDef>) {

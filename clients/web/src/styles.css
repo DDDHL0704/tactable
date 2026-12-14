@@ -838,6 +838,11 @@ select {
   background: var(--accent);
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
 }
+/* 部署组身上的标记（#410）：菱形，和地图上的标记角标一个形状。 */
+.group-markers i {
+  width: 11px;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
 .unit-cost {
   margin-left: auto;
   font: 700 12px/18px var(--font-num);
@@ -1975,6 +1980,10 @@ button.initiative:hover {
 /* 失去行动能力（#192）：留在原地，但不挡视线、别的棋子能穿过，画成半透明。 */
 .figure.incapacitated {
   opacity: 0.5;
+}
+/* 打满伤害后留在原地的标记物（#404）：不能再攻击，褪成灰色；互动照常。 */
+.token.incapacitated {
+  filter: grayscale(0.8) brightness(0.8);
 }
 .figure.faded,
 .token.faded {

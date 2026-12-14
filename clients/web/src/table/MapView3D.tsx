@@ -245,9 +245,12 @@ function rotateKnob(hot: boolean) {
 }
 
 /** 门和标记物头上的小牌：锁着画一把锁，可攻击写剩余生命（按比例变色）。scale 是所在组的缩放，小牌照样按屏幕像素大小显示。 */
-function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1) {
+function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1, markers = 0) {
   const H = 40;
-  const W = 8 + (locked ? 34 : 0) + (hp === null ? 0 : 42);
+  // 从左到右：锁、剩余生命、标记总枚数（#421，琥珀色菱形，和棋子头顶的一样）；有哪样画哪样。
+  const hpX = 4 + (locked ? 34 : 0) + 21;
+  const markerX = 4 + (locked ? 34 : 0) + (hp === null ? 0 : 42) + 15;
+  const W = 8 + (locked ? 34 : 0) + (hp === null ? 0 : 42) + (markers ? 30 : 0);
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
@@ -273,7 +276,23 @@ function objectBadge(locked: boolean, hp: number | null, max: number, scale = 1)
     g.font = "bold 28px 'DIN Alternate', -apple-system, sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText(String(hp), W - 4 - 21, 22);
+    g.fillText(String(hp), hpX, 22);
+  }
+  if (markers) {
+    const y = H / 2;
+    g.beginPath();
+    g.moveTo(markerX, y - 13);
+    g.lineTo(markerX + 13, y);
+    g.lineTo(markerX, y + 13);
+    g.lineTo(markerX - 13, y);
+    g.closePath();
+    g.fillStyle = "#e8b14a";
+    g.fill();
+    g.fillStyle = "#15130a";
+    g.font = "bold 16px 'DIN Alternate', -apple-system, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(String(markers), markerX, y + 1);
   }
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, sizeAttenuation: false }));
   s.userData.px = [W / 2 / scale, H / 2 / scale];
@@ -835,7 +854,7 @@ class Board3D {
     for (const t of p.tokens) {
       const def = t.defId ? p.tokenDefs.get(t.defId) : undefined;
       const st = places.get(t.id);
-      const key = [t.faceUp, t.color, t.backImage ?? "", t.backColor ?? "", t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, st?.s ?? 1].join("|");
+      const key = [t.faceUp, t.color, t.backImage ?? "", t.backColor ?? "", t.label, t.defId, def?.model ?? "", def?.image ?? "", t.health ?? "", t.damage ?? 0, markerTotal(t.markers), st?.s ?? 1].join("|");
       alive.add(t.id);
       let g = this.pieces.get(t.id);
       if (!g || this.pieceKeys.get(t.id) !== key) {
@@ -935,8 +954,9 @@ class Board3D {
 
   private token(t: Token, def: TokenDef | undefined, scale: number) {
     const g = new THREE.Group();
-    if (t.health != null) {
-      const s = objectBadge(false, Math.max(0, t.health - (t.damage ?? 0)), t.health, scale);
+    const markers = markerTotal(t.markers);
+    if (t.health != null || markers) {
+      const s = objectBadge(false, t.health != null ? Math.max(0, t.health - (t.damage ?? 0)) : null, t.health ?? 0, scale, markers);
       s.position.y = 0.3;
       g.add(s);
     }
