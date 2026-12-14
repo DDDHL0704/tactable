@@ -1,3 +1,4 @@
+using Tactable.Geometry;
 using Tactable.Server.Table;
 
 namespace Tactable.Server.Stories;
@@ -58,6 +59,22 @@ internal static class StoryVisibility
     public static IReadOnlyList<LogEntry> Log(RoomState room, string? seat) => room.Log
         .Where(entry => Allows(entry.Audience, seat)).Select(entry => entry with { Audience = null }).ToArray();
 
+    private static StoryPending PendingView(BoardState board, StoryState story, StoryEventDef item)
+    {
+        var pending = new StoryPending(item.Id, new(item.Name, item.NameZh), item.Hint!);
+        if (item.Actions is not [{ Type: "map.switch", TokenLandings.Count: > 0 } transition, ..])
+            return pending;
+
+        var landings = new Dictionary<string, Cell>();
+        foreach (var token in board.Tokens)
+        {
+            if (CanSeeToken(story, token.Id, "p1")
+                && StoryEngine.ScriptedTokenLanding(story, transition, token.Id) is { } landing)
+                landings.Add(token.Id, new(landing[0], landing[1]));
+        }
+        return landings.Count == 0 ? pending : pending with { TokenLandings = landings };
+    }
+
     public static StoryView? View(RoomState room, string? seat)
     {
         if (room.Board.Story is not { } story)
@@ -88,7 +105,7 @@ internal static class StoryVisibility
                 story.Resolution?.Epilogue, story.Resolution?.After, story.Resolution?.RewardPreview.ForSeat(seat)),
             Script = seat == "p1" ? script : null,
             Pending = seat == "p1" ? StoryEngine.Pending(room)
-                .Select(item => new StoryPending(item.Id, new(item.Name, item.NameZh), item.Hint!)).ToArray() : null,
+                .Select(item => PendingView(room.Board, story, item)).ToArray() : null,
             RevealedEvents = story.EarlyRevealedEvents.Count == 0 ? null : story.EarlyRevealedEvents.Select(item =>
             {
                 var definition = definitions[item.Key];

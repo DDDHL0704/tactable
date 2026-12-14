@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Tactable.Geometry;
 using Tactable.Server.Campaigns;
 
 namespace Tactable.Server.Stories;
@@ -33,7 +34,11 @@ public sealed record StoryView(
 
 public sealed record StoryEventView(string Id, long Seq, StoryText Title, StoryText? Text, string[] Actions);
 public sealed record StoryRevealedEventView(string Id, long Seq, StoryText Title, StoryText Text);
-public sealed record StoryPending(string Id, StoryText Title, StoryText Hint);
+public sealed record StoryPending(string Id, StoryText Title, StoryText Hint)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, Cell>? TokenLandings { get; init; }
+}
 public sealed record StoryResultView(string Id, string? Winner, StoryText Story,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? Epilogue,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StoryText? After,

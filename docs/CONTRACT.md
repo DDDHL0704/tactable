@@ -1483,6 +1483,7 @@ type StoryMapMoves = {
 - 填写 `offsetRegionId` 时，偏移只用于完整占格都在来源区域内的棋子，以及格子在区域内的标记物。区域使用切换前阶段声明的 `cells`。其余对象使用原坐标，显式 `mapMoves` 优先。该字段要求填写 `offset` 且关闭 `reset`。导入时区域须在至少一个可用的来源阶段中声明。切换时当前阶段须有该区域。
 - 填写 `stowTokensInRegionId` 时，切换前收起该来源区域格内未被携带的标记物。检查位置时使用偏移前的坐标。`mapMoves.tokens` 和 `tokenLandings` 优先。该字段要求关闭 `reset`，导入时区域须在至少一个可用的来源阶段中声明，切换时当前阶段须有该区域。收起操作只改变布置，可随换图一起撤销。
 - `tokenLandings` 按剧情标记物引用指定目标格，只迁移换图时仍在桌上的实例。导入时检查引用已定义、坐标是目标地图的有效格。手动提交的 `mapMoves.tokens` 优先，其次用 `tokenLandings`，其余标记物按收起、重置和默认落点规则处理。
+- 指挥官方的 `story.pending[]` 在手动换图事件上可带只读 `tokenLandings`，以桌面标记实例 ID 为键，值为目标格 `{x, y}`。只列当前在场且对该座位可见的指定标记。没有匹配项时省略。
 - 填写 `departingRegionId` 时，换图前检查完整占格与来源区域是否重叠。位于区域内且阵营出现在 `factionAdjustments` 中的棋子，在迁移前按该阵营设置增加伤害和疲劳。若伤害使棋子离场，该棋子不再迁移。调整数不能为负数。区域引用须在来源阶段有效，且不可与 `reset` 同用。
 - `ownerAdjustments?: Record<string, { damage: number; strain: number }>` 可改为按棋子当前控制方 `p1` 或 `p2` 结算同一离场调整。需填写 `departingRegionId`，两种调整只配一种。
 - `departingLandingRegionId?: string` 限制离场棋子的完整底座留在目标阶段的指定区域。须同时填写来源离场区域并启用 `nearestLanding`。先安排其余棋子的正常落点，再从离场棋子加过 `offset` 的坐标找该区域内最近的合法空位。距离计算使用整个偏移量。手动指定坐标也须满足区域限制。
