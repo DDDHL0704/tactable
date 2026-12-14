@@ -51,7 +51,7 @@ public sealed class ModeTests(TactableApp app) : IClassFixture<TactableApp>
         Assert.Equal(1, view.Trackers.Single(tracker => tracker.Id == "threat-level").Value);
         Assert.False((await commander.Do(new { type = "initiative.set", seat = "p1" }, token)).Ok);
 
-        await commander.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, token);
+        await commander.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 6 }, token);
         await using var hero = new TableSession(app);
         await hero.Join(room, "巡查队", "p2", token);
         var prepared = await hero.Apply(new { type = "group.create", unitDefId = "p2-unit-3", owner = "p2" }, token);
@@ -61,7 +61,7 @@ public sealed class ModeTests(TactableApp app) : IClassFixture<TactableApp>
         Assert.Equal("status", view.Phase);
         Assert.Null(view.ActivationTurn);
         Assert.Equal(1, view.Round);
-        Assert.Equal(3, view.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Equal(6, view.Trackers.Single(tracker => tracker.Id == "threat").Value);
         Assert.False((await hero.Do(new { type = "round.statusDone" }, token)).Ok);
         Assert.False((await commander.Do(new { type = "round.end" }, token)).Ok);
 
@@ -69,8 +69,8 @@ public sealed class ModeTests(TactableApp app) : IClassFixture<TactableApp>
         var figure = view.Figures.First(item => item.Owner == "p1");
         Assert.False((await commander.Do(new { type = "activation.start", groupId = figure.GroupId }, token)).Ok);
         Assert.False((await commander.Do(new { type = "activationTurn.set", seat = "p2" }, token)).Ok);
-        await commander.Apply(new { type = "figure.move", figureId = figure.Id, x = 1, y = 1 }, token);
-        await commander.Apply(new { type = "tracker.adjust", trackerId = "threat", delta = -2 }, token);
+        var cells = new[] { new { x = 1, y = 1 }, new { x = 1, y = 2 }, new { x = 1, y = 3 } };
+        await commander.Apply(new { type = "status.deploy", groupId = figure.GroupId, cells }, token);
 
         view = await commander.Apply(new { type = "round.statusDone" }, token);
         Assert.Equal("activation", view.Phase);

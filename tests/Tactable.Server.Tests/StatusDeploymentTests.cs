@@ -119,6 +119,10 @@ public sealed class StatusDeploymentTests
 
         var funded = await commander.Apply(new { type = "tracker.set", trackerId = "threat", value = 8 }, token);
         Assert.Equal(groupId, Assert.Single(funded.StatusDeployment!.DeployableGroupIds));
+        var stagedFigure = funded.Figures.First(figure => figure.GroupId == groupId);
+        var freePlacement = await commander.Do(new { type = "figure.move", figureId = stagedFigure.Id, x = 0, y = 0 }, token);
+        Assert.False(freePlacement.Ok);
+        Assert.Contains("整组部署", freePlacement.Error);
         Assert.False((await commander.Do(new { type = "status.deploy", groupId, regionId = "yard" }, token)).Ok);
         var overlap = new[] { new { x = 0, y = 0 }, new { x = 1, y = 0 }, new { x = 1, y = 0 } };
         Assert.False((await commander.Do(new { type = "status.deploy", groupId, cells = overlap }, token)).Ok);
