@@ -39,8 +39,23 @@ internal sealed partial class EffectExecution
             "actionHistory" => HasActionHistory(expression),
             "activationMovement" => HasActivationMovement(expression),
             "firstActivation" => IsFirstActivation(expression.Scope!),
+            "deploymentZone" => IsInDeploymentZone(expression),
             _ => false
         };
+    }
+
+    private bool IsInDeploymentZone(ConditionExpr expression)
+    {
+        var id = Reference(expression.Ref) ?? DefaultTarget ?? Source.FigureId;
+        var figure = Board.Figures.Find(item => item.Id == id && EffectRuntime.InPlay(item));
+        var scenario = rules.Room.Package.Scenarios.FirstOrDefault(item => item.Id == rules.Room.ScenarioId);
+        if (figure is null || scenario is null)
+            return false;
+
+        var zoneSeat = expression.ZoneOwner == "opponent" ? EffectRuntime.Opponent(figure.Owner) : figure.Owner;
+        var zones = scenario.Zones.Where(zone => zone.Seat == zoneSeat);
+        return BoardActions.OccupiedCells(Board, figure).Any(cell =>
+            zones.Any(zone => zone.Cells.Any(point => point is [var x, var y] && x == cell.X && y == cell.Y)));
     }
 
     private bool CanAttack(ConditionExpr expression)

@@ -41,6 +41,7 @@ internal sealed partial class EffectExecution
         ["spendMarker"] = effect => effect.SpendMarker(),
         ["spendMarkerForRoll"] = effect => effect.SpendMarkerForRoll(),
         ["resource"] = effect => effect.Resource(),
+        ["transferScore"] = effect => effect.TransferScore(),
         [ResourceIncrease.Reduction] = effect => effect.Output(ResourceIncrease.Reduction, ("amount", effect.Number("amount", 1))),
         ["modifyThreatLevel"] = effect => effect.ModifyThreatLevel(),
         ["modifyStat"] = effect => effect.ModifyStat(),
@@ -323,7 +324,12 @@ internal sealed partial class EffectExecution
         }
         string? groupId = null;
         var per = ArgText("per");
-        var effectId = per == "shared" ? null : Source.Id;
+        var effectId = per switch
+        {
+            "shared" => null,
+            "effect" => Definition.Id,
+            _ => Source.Id
+        };
         if (per == "group")
         {
             groupId = Source.FigureId is { } figureId
@@ -382,6 +388,31 @@ internal sealed partial class EffectExecution
             state.Details.Add(detail);
         else
             rules.Log("effect.result", $"{EffectLabel}，{detail}", Stories.StoryVisibility.Intersect(Audience, tracker.Owner));
+        state.Changed = true;
+    }
+
+    private void TransferScore()
+    {
+        var target = Target() ?? FindTarget(Source.FigureId);
+        if (target?.Figure is not { } figure)
+            return;
+        var amount = Number("amount", minimum: 1);
+        var fromId = figure.Owner == "p1" ? "vp-p2" : "vp-p1";
+        var toId = figure.Owner == "p1" ? "vp-p1" : "vp-p2";
+        var fromIndex = Board.Trackers.FindIndex(item => item.Id == fromId);
+        var toIndex = Board.Trackers.FindIndex(item => item.Id == toId);
+        if (fromIndex < 0 || toIndex < 0)
+            throw new OperationError("找不到双方的计分资源");
+
+        var from = Board.Trackers[fromIndex];
+        var transferred = Math.Min(amount, Math.Max(0, from.Value));
+        if (transferred == 0)
+            return;
+        var fromUpdated = ModePreset.SetTracker(rules.Room, Board, fromIndex, (long)from.Value - transferred);
+        var to = Board.Trackers[toIndex];
+        var toUpdated = ModePreset.SetTracker(rules.Room, Board, toIndex, (long)to.Value + transferred);
+        rules.Log("effect.result", $"{GroupDisplay.Figure(Board, figure)} 转移 {transferred} 点计分，{from.Value} → {fromUpdated.Value}，{to.Value} → {toUpdated.Value}。",
+            Stories.StoryVisibility.Intersect(Audience, figure.Owner));
         state.Changed = true;
     }
 

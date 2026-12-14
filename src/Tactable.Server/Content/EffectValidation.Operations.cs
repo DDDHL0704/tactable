@@ -479,7 +479,7 @@ internal sealed partial class EffectValidation
                 case "markOnce":
                     args.String("key");
                     args.Check("scope", value => String(value) is "round" or "activation" or "attack" or "task");
-                    args.Check("per", value => String(value) is "source" or "group" or "shared", optional: true);
+                    args.Check("per", value => String(value) is "source" or "group" or "shared" or "effect", optional: true);
                     args.Check("limit", value => Integer(value, 1));
                     args.String("targetRef", optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: !args.Has("targetRef"));
@@ -605,6 +605,11 @@ internal sealed partial class EffectValidation
                         args.Target("target", scope.Target);
                     else
                         args.Check("target", value => String(value) is "p1" or "p2" or "owner");
+                    break;
+                case "transferScore":
+                    args.Value("amount", 1);
+                    Require(OnlyAt(scope.Timing, RuleTiming.RoundEnd),
+                        $"{args.Label}只能在 round.end 时点执行");
                     break;
                 case "roll":
                     args.Check("dice", value => ArrayOf(value, Die));
