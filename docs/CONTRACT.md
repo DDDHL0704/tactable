@@ -347,6 +347,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 |---|---|
 | `damage` | `amount` ≥ 0、`target`、`damageType?`、`resolveDamageHooks?`（布尔值）。设为 `true` 时，先处理这次伤害排入的响应及其后续响应，包括击败前替代和击败后响应，再继续本效果。后续操作按棋子当前是否在场、底座等条件重新筛选。 |
 | `destroyToken` | `target` 选一个对效果所属座位可见的地图标记物。移除标记物并清理其互动记录。剧本按 `destroyed` 记录，供标记物移除事件使用。 |
+| `removeToken` | `target` 选一个对效果所属座位可见的地图标记物。移除标记物、清理互动记录，剧本原因记为 `removed`。移除物资箱时不抽补给牌，领取计数不增加。 |
 | `strain` | `amount` ≥ 0、`target`。遭遇战中，目标棋子的所属座位可以从自己的牌堆顶弃置指令牌。每张抵消 1 点疲劳，剩余疲劳转为伤害。待选只显示可弃张数，确认后公开弃置。没有可弃牌时直接结算。 |
 | `cleave` | `amount` ≥ 0、`target` |
 | `recover` | `resource`（`damage`、`strain`、`strainThenDamage` 或 `both`）、`amount` ≥ 0、`target`。用 `strainThenDamage` 时，战役英雄先按总额度恢复疲劳，再用剩余额度恢复伤害。 |
