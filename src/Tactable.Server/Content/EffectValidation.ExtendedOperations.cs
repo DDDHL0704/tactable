@@ -131,8 +131,8 @@ internal sealed partial class EffectValidation
                 break;
             case "deployOpenGroupFree":
                 Require(OnlyAt(scope.Timing, RuleTiming.RoundStatus, RuleTiming.RoundEnd,
-                    RuleTiming.ActivationEnd),
-                    $"{args.Label}只能用于状态阶段、轮末或激活结束");
+                    RuleTiming.ActivationEnd, RuleTiming.ActivationBeforeStart),
+                    $"{args.Label}只能用于状态阶段、轮末、整组激活前或激活结束");
                 args.String("prompt");
                 args.Check("unitDefIds", value => ArrayOf(value,
                     id => units.Any(unit => unit.Id == String(id) && unit.Side == "p1"), maximum: units.Length)
@@ -164,6 +164,8 @@ internal sealed partial class EffectValidation
                     || value.ValueKind == JsonValueKind.True && args.Has("regionId"), optional: true);
                 args.Check("allowReinforcement", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("exhaustGroups", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                args.Check("optionalDeployment", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                args.Value("maxTotalCost", 0, optional: true);
                 args.String("regionId", optional: true);
                 args.Check("unitDefIds", value => ArrayOf(value,
                     item => String(item) is { } id && units.Any(unit => unit.Id == id)), optional: true);

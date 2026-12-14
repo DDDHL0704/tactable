@@ -83,20 +83,29 @@ internal sealed partial class BoardActions
         // 旧客户端可以直接点激活。开场效果先单独结算，避免用布置前的棋子状态开始激活。
         if (rules is not null && SkirmishSetup.CanComplete(room, board) && SkirmishSetup.Complete(rules))
             return "完成遭遇战开场布置，请在效果结算后开始激活";
+        if (rules is not null && ActionEngine.DeferGroupActivation(rules, new(group.Id, seat, figureId, null)))
+            return $"准备激活 {GroupDisplay.Group(board, group)}";
+        return BeginRegularActivation(board, group, activation, figures, figure, rules?.Story);
+    }
+
+    internal static string BeginRegularActivation(BoardState board, GroupView group, ActivationView activation,
+        FigureView[] figures, FigureView? figure, StoryEngine? engine)
+    {
         // 先手例外只用于这一轮的第一次常规激活。
         if (board.Story is { PriorityActivation: { } priority } story && priority.Round <= board.Round)
             story.PriorityActivation = null;
         // 同一座位成功开始常规激活时消耗约定，所选组已失效也一样。
-        board.Effects.NextActivationGroups.Remove(seat);
-        board.NextActivationSeat = seat;
+        board.Effects.NextActivationGroups.Remove(group.Owner);
+        board.NextActivationSeat = group.Owner;
+        var ready = engine?.ReadyHeroCards(group.Id) == true ? "，复位个人卡牌" : "";
         if (figure is null)
         {
             board.Activation = activation;
             board.ActionState = new();
-            return $"{GroupDisplay.Group(board, group)} 开始激活，选择先行动的棋子";
+            return $"{GroupDisplay.Group(board, group)} 开始激活，选择先行动的棋子{ready}";
         }
         ActionEngine.StartFigure(board, activation, figure);
-        return StartFigureLog(board, figure, 1, figures.Length);
+        return StartFigureLog(board, figure, 1, figures.Length) + ready;
     }
 
     internal static string ActingGroupId(BoardState board, string groupId) =>

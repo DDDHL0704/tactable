@@ -195,7 +195,7 @@ type EffectDef = {
     groupAttachmentSeat?: "source";
     secretAgenda?: boolean };
   mode: "passive" | "triggered" | "activated" | "replacement" | "script";
-  timing: ("round.start" | "activation.start" | "action.after" | "attack.declare" |
+  timing: ("round.start" | "activation.beforeStart" | "activation.start" | "action.after" | "attack.declare" |
     "attack.roll" | "attack.after" | "figure.defeated" | "activation.end" | "activation.groupEnd" |
     "round.beforeStatus" | "round.status" | "round.end" | "mission.end" | "campaign.settle" |
     "resource.beforeIncrease" |
@@ -280,7 +280,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `deploy.cost` 提供 `deploy.figure`、`deploy.groupId`、`deploy.seat`、`deploy.costKind` 和 `deploy.baseCost`。`deploy.seat` 是被部署组的座位。整组部署用第一枚待部署棋子作为费用目标，增援用待补回的棋子。用 `context` 目标和 `selector: "deploy.figure"` 引用，待选也可用该引用。 `costKind` 取 `deploy` 或 `reinforce`。服务器合计本窗口同费用类型、同目标的 `modifyCost` 和该组的任务期修正，费用最低为零。待选、摆放和扣款共用同一批次。
 - `deploy.cost` 和 `deploy.after` 都提供 `deploy.unitDefId`，取部署组的单位定义编号。用 `compare` 的 `eq` 匹配一个编号，或用 `in` 匹配多个编号。
 - 在 `deploy.cost` 或 `figure.defeated` 给 `modifyCost` 加 `duration: {"type":"task"}`，按目标所属组保存修正，到本任务结束为止。击败窗口可用 `context` 目标的 `selector: "defeat.figure"` 引用刚被击败的棋子。修正计入该组同类的威胁费用，含当前费用窗口。
-- `deploy.after` 在整组成功摆放后提供 `deploy.groupId`、`deploy.seat`、第一枚在场棋子 `deploy.figure` 和本次在场棋子的 ID 列表 `deploy.figures`。`deploy.costCards` 列出本次费用结算采纳的一次性 `modifyCost` 的来源牌实例 ID。可用 `compare` 的 `in` 检查 `source.card` 是否在 `{"ref":"deploy.costCards"}` 中，再按需消耗奖励牌。开局部署的附属牌待选先于 `mission.start`。增援时沿用该组已有的附属牌。 `group.attached` 在附上成功后为本次附属牌和该组各在场棋子结算，可用 `modifyStat` 和 `duration: {"type":"attachment"}` 持续增减属性。牌脱离该组时结束属性修正。整组部署的 `deploy.cost` 中确认附牌后，等该组成功落位再把牌附到场上并触发 `group.attached`。
+- `deploy.after` 在整组成功摆放后提供 `deploy.groupId`、`deploy.seat`、第一枚在场棋子 `deploy.figure` 和本次在场棋子的 ID 列表 `deploy.figures`。布尔值 `deploy.optional` 在常规状态阶段部署或标为可选部署的效果窗口中为真，其他整组摆放为假。`deploy.costCards` 列出本次费用结算采纳的一次性 `modifyCost` 的来源牌实例 ID。可用 `compare` 的 `in` 检查 `source.card` 是否在 `{"ref":"deploy.costCards"}` 中，再按需消耗奖励牌。开局部署的附属牌待选先于 `mission.start`。增援时沿用该组已有的附属牌。 `group.attached` 在附上成功后为本次附属牌和该组各在场棋子结算，可用 `modifyStat` 和 `duration: {"type":"attachment"}` 持续增减属性。牌脱离该组时结束属性修正。整组部署的 `deploy.cost` 中确认附牌后，等该组成功落位再把牌附到场上并触发 `group.attached`。
 - 服务端按当前在场实例调度效果。通常按任务、p1、p2 排序。攻击时点（`attack.*` 和 `defense.resolve`）按任务、攻击方、防守方排序。同层按效果在内容包数组的位置和稳定的实例效果编号排序。单位离场、牌离开场上区后，尚未执行的效果也会跳过。各流程负责在对应时点入队。
 
 **目标和条件**
@@ -292,6 +292,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `objectKind: "token"` 可用 `tokenDefIds` 筛选标记物，填一个或多个不重复的定义编号。仅公开身份的正面标记可匹配。可结合 `adjacent` 或 `range` 检查位置，也可用在待选中。
 - `objectKind: "figure"` 或 `"hero"` 可加 `baseSize: { w, h }`，按棋子当前底座的宽、高精确筛选。宽、高均为正整数。
 - `objectKind: "figure"` 或 `"hero"` 可加 `nearToken: { defIds, range }`。服务端逐个检查候选棋子到符合定义的正面标记物的距离。至少有一枚当前座位可见的标记在指定范围内时，该棋子才符合。距离按棋子的完整底座测量。同格的距离是 0。`range` 为非负整数，`defIds` 填一个或多个不重复的定义编号。
+- `activation.beforeStart` 在确认一个普通或插入部署组可以开始激活后触发一次。此时提供 `activation.groupId`、`activation.seat`、`activation.hero` 及适用的 `activation.groupRef`。待选和部署窗口完成后重新检查该组与首枚棋子，再开始激活。组内换人和独立同伴激活沿用各自的时点。
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。激活时还提供 `activation.seat`、`activation.groupId` 和 `activation.hero`。`activation.seat` 是开始激活的一方，`activation.hero` 表示该组是否为战役英雄组。`activation.start` 另提供布尔值 `activation.firstFigure`，只在组内第一枚棋子开始激活时为真。`mode: "activated"` 配在 `activation.start` 时，效果所属方可选择发动或跳过，不论刚开始激活的是哪一方；可比较 `activation.seat` 和 `source.seat` 来区分自己的激活与敌方响应。`source.activationTokens`、`source.activationsUsed` 和 `source.availableActivationTokens` 分别读取来源棋子所在组的激活标记总数、已用数和剩余数。`forEachTarget` 的遍历目标是棋子时，也可用 `iteration.target.activationTokens`、`iteration.target.activationsUsed` 和 `iteration.target.availableActivationTokens` 读取该棋子所在组的对应数量。剩余数最低为零。用比较 `activation.figure` 和 `source.figure` 的条件，可以限定效果只在来源棋子自己的激活时触发。
 - `activation.start` 和 `activation.end` 的 `activation.strain` 和 `activation.conditionCount` 读取当前激活棋子的疲劳值和状态数。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
@@ -459,10 +460,10 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `deploy` | `groupRef`（剧本部署组引用）、`regionId?`（本剧本的部署区域） |
 | `reserveDeploymentGroup` | `groupRef`（效果窗口或选项提供的指挥官方部署组实例编号）。把当前可从备战区部署的一组保存为任务预留组，后续可由 `deploy` 部署。 |
 | `addOpenDeploymentGroup` | `unitDefIds`、`prompt`，可选 `optional`、`maxCopies`、`firstDeployDiscount`。在 `mission.start`、`round.start`、`round.end` 或 `activation.end` 由指挥官方从内容包单位定义中选一项，创建该组并秘密加入开放部署组。首次落位时公开。`firstDeployDiscount` 为可选非负整数，记录在所选组上，只对该组首次成功整组部署的威胁费用生效，之后失效。费用待选、摆放失败或撤销不会消耗。候选排除任务阵容限制、模式不符和已在场的同名唯一单位。默认允许每个非唯一单位定义重复选取，按任务可用模型数量设置 `maxCopies`。 |
-| `deployOpenGroupFree` | `unitDefIds`、`prompt`。用于 `round.status`、`round.end` 或 `activation.end`。指挥官方从手牌里能部署的指定组中选一组，按可用部署点和最近合法格完成落位。剧本允许任意空格时直接选格。整组落位后触发 `deploy.after`。花费为 0。用在秘密议程的首步时，若无可完成部署的组，跳过打出提示。 |
+| `deployOpenGroupFree` | `unitDefIds`、`prompt`。用于 `round.status`、`round.end`、`activation.beforeStart` 或 `activation.end`。指挥官方从手牌里能部署的指定组中选一组，按可用部署点和最近合法格完成落位。剧本允许任意空格时直接选格。整组落位后触发 `deploy.after`。花费为 0。作为效果首步时，若无组能完成部署，跳过费用确认和秘密议程的打出提示。 |
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`。在 `mission.start` 由 p1 私下选固定数量的自选部署组。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
-| `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
+| `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`、`maxTotalCost?`、`optionalDeployment?`。从效果时点打开 p1 的剧本部署窗口。原有字段沿用 `deploy.openWindow`。开窗时将 `maxTotalCost` 数值表达式求值为非负整数，例如指挥官方效果可读 `{"sum":[{"ref":"threat-level"},2]}`。候选按费用响应后的可支付结果筛选。每次完整落位累计实际扣除的威胁。花费上限适用于窗口内的部署及允许的增援，随窗口保存和撤销。`optionalDeployment: true` 将本窗口的整组部署标为可选部署，默认 false。 |
 | `setDeploymentGroupRestrictions` | `groupRef` 或 `target`、`noReinforce?`、`noRedeploy?`、`duration`（`round` 或 `task`）。按部署组实例临时禁止增援或全灭后重新部署，周期结束自动清除。 |
 | `setOpenDeploymentEligibility` | 仅任务开始时点使用。`ignoreRosterExclusions?` 临时忽略本任务的阵容限制，`ignoreTags?` 忽略场景配置的开放部署组标签限制。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
@@ -562,7 +563,7 @@ dotnet run --project src/Tactable.Server -- export-package 包编号 输出.zip
 | `activation.start` | `groupId, figureId?` | 轮到的一方开始激活本方可激活的组，同时只能激活一个组。可指定本次可行动的棋子。省略时取第一个可行动棋子。有共享同伴可行动时，省略后等待用 `activation.figure` 选择首枚棋子。每枚初始剩 2 个行动。英雄开始激活时复位自己 `p2-hero-<heroId>` 区里的职业、装备和奖励牌。补给牌按牌面使用 |
 | `activation.figure` | `figureId` | 选择本次尚未激活的棋子，含本次登记的共享同伴。如果当前棋子仍在激活，先结束它的激活并放弃余点。结束钩子处理完才开始下一枚，下一枚有 2 个行动 |
 | `activation.setActions` | `actionsLeft` | 手动修正剩余行动，范围 0～2。普通操作由服务器扣减 |
-| `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒 |
+| `activation.end` | 无 | 结束当前棋子的激活并放弃余点。等待选择下一枚棋子时请用 `activation.figure`。组内可激活棋子都结束后用掉一个激活标记，再按下文规则交棒。若结束响应打开部署窗口，关闭后才交棒或进入状态阶段 |
 | `activation.passTurn`、`activationTurn.set` | `seat, reason` | 两次组激活之间，手动交给仍有可激活组的一方。须填写理由，记日志，可撤销 |
 | `action.move` | 无 | 当前棋子花 1 个行动，获得当前速度对应的移动点 |
 | `action.strainMove` | 无 | 当前英雄支付 1 点疲劳，获得 1 点移动。一次激活最多两次，不能超过耐力 |

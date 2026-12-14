@@ -1033,5 +1033,215 @@ public sealed class StoryDeploymentTests
         Assert.DoesNotContain(next.Action.Available, option => option.Type == "status.deployDone");
     }
 
+    [Fact]
+    public async Task ActivationEndDeploymentWindowCountsAdjustedCostsAndUndoRestoresBudget()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = true;
+        script["setup"]!["actions"] = JsonNode.Parse("""
+            [{"type":"tracker.set","id":"threat","value":10},{"type":"tracker.set","id":"threat-level","value":1}]
+            """);
+        var units = package["units"]!.AsArray();
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+        var second = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+        second["figures"] = 1;
+        second["cost"] = 2;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"dispatch-level","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["mission.start"],"operations":[
+                {"type":"modifyThreatLevel","delta":1,"duration":{"type":"task"}}]},
+             {"id":"dispatch-window","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+              "mode":"triggered","timing":["activation.groupEnd"],"operations":[
+                {"type":"openDeploymentWindow","maxTotalCost":{"sum":[{"ref":"threat-level"},2]},"optionalDeployment":true}]},
+             {"id":"dispatch-discount","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"triggered","timing":["deploy.cost"],
+              "conditions":{"type":"compare","ref":"deploy.unitDefId","operator":"eq","value":"p1-unit-1"},
+              "operations":[{"type":"modifyCost","costKind":"deploy","delta":-2,"limit":2,
+                "target":{"kind":"playerChoice","selector":"deploy.figure"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        await officer.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-1", owner = "p1" }, token);
+        var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var firstGroup = staging.Groups.Single(group => group.UnitDefId == "p1-unit-1"
+            && DeployableFigure(staging, group.Id));
+        var secondGroup = staging.Groups.Single(group => group.UnitDefId == "p1-unit-2");
+        var heroGroup = initial.Groups.First(group => group.Owner == "p2");
+        await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, token);
+        var opened = await hero.Apply(new { type = "activation.end" }, token);
+        Assert.Equal("p1", opened.Action.DeploymentWindowSeat);
+        Assert.Equal("activation", opened.Action.Phase);
+        var officerView = await officer.View(view => view.Seq == opened.Seq, token);
+        Assert.Contains(firstGroup.Id, DeploymentCandidates(officerView));
+        Assert.Contains(secondGroup.Id, DeploymentCandidates(officerView));
+
+        var cell = new[] { new { x = 0, y = 0 } };
+        var choosing = await officer.Apply(new { type = "status.deploy", groupId = firstGroup.Id, cells = cell }, token);
+        var choice = Assert.IsType<ChoiceView>(choosing.Action.Choice);
+        var placed = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+            optionId = Assert.Single(choice.Options!).Id, seq = choosing.Seq, requestId = "dispatch-discount" }, token);
+        Assert.Equal(Threat(opened) - 3, Threat(placed));
+        Assert.DoesNotContain(secondGroup.Id, DeploymentCandidates(placed));
+        var secondOrder = new { type = "status.deploy", groupId = secondGroup.Id, cells = new[] { new { x = 1, y = 0 } } };
+        Assert.Contains("剩余费用上限 1", (await officer.Do(secondOrder, token)).Error);
+
+        var undone = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal(Threat(opened), Threat(undone));
+        Assert.Contains(secondGroup.Id, DeploymentCandidates(undone));
+        var deployed = await officer.Apply(secondOrder, token);
+        Assert.Equal(Threat(opened) - 2, Threat(deployed));
+        var closed = await officer.Apply(new { type = "status.deployDone" }, token);
+        Assert.Null(closed.Action.DeploymentWindowSeat);
+        Assert.Equal("p1", closed.Action.ActiveSeat);
+
+        static bool DeployableFigure(TableView view, string groupId) =>
+            view.Figures.Any(figure => figure.GroupId == groupId && figure.X is null);
+        static string[] DeploymentCandidates(TableView view) =>
+            Assert.Single(view.Action.Available, option => option.Type == "status.deploy").TargetIds!;
+    }
+
+    [Fact]
+    public async Task FreeDeploymentFromBeforeGroupActivationResumesForTheOriginalSeat()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["statusPlacementAnywhere"] = true;
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["figures"] = 1;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"reserve-support","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+              "mode":"triggered","timing":["activation.beforeStart"],
+              "cost":{"type":"action","amount":0,"optional":true},
+              "conditions":{"type":"all","all":[
+                {"type":"cardState","ref":"self","state":"ready"},
+                {"type":"compare","ref":"activation.seat","operator":"eq","value":"p2"}]},
+              "operations":[
+                {"type":"deployOpenGroupFree","prompt":"选择免费部署组","unitDefIds":["p1-unit-2"]},
+                {"type":"exhaust","card":"self"}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var ready = await officer.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        var heroGroup = initial.Groups.First(group => group.Owner == "p2");
+        var start = new { type = "activation.start", groupId = heroGroup.Id };
+        var withoutReserve = await hero.Apply(start, token);
+        Assert.Equal(heroGroup.Id, withoutReserve.Activation?.GroupId);
+        Assert.Null(withoutReserve.Action.Choice);
+        var restored = await hero.Apply(new { type = "undo" }, token);
+        var readyAgain = await officer.View(view => view.Seq == restored.Seq, token);
+        Assert.False(Card(readyAgain).Exhausted);
+
+        var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var reserve = Assert.Single(staging.Groups, group => group.UnitDefId == "p1-unit-2");
+        var waiting = await hero.Apply(start, token);
+        Assert.Null(waiting.Activation);
+        var placing = await officer.View(view => view.Seq == waiting.Seq && view.Action.Choice is not null, token);
+        Assert.Contains(placing.Action.Choice!.Options!, option => option.Id == "pay");
+        Assert.False(Card(placing).Exhausted);
+        Assert.Null(Assert.Single(placing.Figures, figure => figure.GroupId == reserve.Id).X);
+        while (placing.Action.Choice is { } choice)
+        {
+            placing = await officer.Apply(new { type = "choice.resolve", choiceId = choice.Id,
+                optionId = choice.Options![0].Id, seq = placing.Seq, requestId = $"deploy-{choice.Id}" }, token);
+        }
+
+        Assert.True(Card(placing).Exhausted);
+        Assert.Equal(Threat(ready), Threat(placing));
+        Assert.NotNull(Assert.Single(placing.Figures, figure => figure.GroupId == reserve.Id).X);
+        Assert.Equal(heroGroup.Id, placing.Activation?.GroupId);
+        Assert.Equal("p2", placing.Activation?.Seat);
+        Assert.Equal(waiting.Seq, placing.Seq);
+
+        static CardView Card(TableView view) =>
+            Assert.Single(view.Zones.Single(zone => zone.Id == "p1-play").Cards, card => card.DefId == "p1-card-01");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OptionalDeploymentResponseSelectsEnemyAfterMovement(bool optional)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"]!["actions"] = JsonNode.Parse("""[{"type":"tracker.set","id":"threat","value":10}]""");
+        script["statusPlacementAnywhere"] = true;
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-2")!["figures"] = 1;
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"call-support","schemaVersion":1,"source":{"kind":"mission","ref":"crate-run"},
+              "mode":"script","timing":["activation.groupEnd"],
+              "operations":[{"type":"openDeploymentWindow"}]},
+             {"id":"advance-support","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+              "mode":"triggered","timing":["deploy.after"],
+              "cost":{"type":"action","amount":0,"optional":true},
+              "conditions":{"type":"compare","ref":"deploy.optional","operator":"eq","value":true},
+              "operations":[
+                {"type":"move","points":2,"allowStay":true,"resolveMovementHooks":true,
+                  "target":{"kind":"context","selector":"deploy.figure"},
+                  "destination":{"kind":"playerChoice","objectKind":"space"}},
+                {"type":"damage","amount":1,"target":{"kind":"playerChoice","objectKind":"figure",
+                  "anchor":"deploy.figure","range":1,"relation":"enemy"}},
+                {"type":"exhaust","card":"self"}]}]
+            """);
+        package["effects"]![0]!["operations"]![0]!["optionalDeployment"] = optional;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var initial = await hero.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var heroFigure = initial.Figures.First(figure => figure.Owner == "p2");
+        await hero.Apply(new { type = "figure.move", figureId = heroFigure.Id, x = 3, y = 0, reason = "演练就位" }, token);
+        await officer.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+        var staging = await officer.Apply(new { type = "group.create", unitDefId = "p1-unit-2", owner = "p1" }, token);
+        var reserve = Assert.Single(staging.Groups, group => group.UnitDefId == "p1-unit-2");
+        await hero.Apply(new { type = "activation.start", groupId = heroFigure.GroupId }, token);
+        await hero.Apply(new { type = "activation.end" }, token);
+        var deployed = await officer.Apply(new { type = "status.deploy", groupId = reserve.Id,
+            cells = new[] { new { x = 0, y = 0 } } }, token);
+        if (optional)
+        {
+            var confirm = Assert.IsType<ChoiceView>(deployed.Action.Choice);
+            deployed = await officer.Apply(new { type = "choice.resolve", choiceId = confirm.Id,
+                optionId = "pay", seq = deployed.Seq, requestId = "confirm-advance" }, token);
+            var move = Assert.IsType<ChoiceView>(deployed.Action.Choice);
+            var destination = Assert.Single(move.Options!, option => option.Id == "cell:2:0");
+            var moved = await officer.Apply(new { type = "choice.resolve", choiceId = move.Id,
+                optionId = destination.Id, seq = deployed.Seq, requestId = "advance" }, token);
+            var damage = Assert.IsType<ChoiceView>(moved.Action.Choice);
+            Assert.Equal(heroFigure.Id, Assert.Single(damage.Options!).Id);
+            deployed = await officer.Apply(new { type = "choice.resolve", choiceId = damage.Id,
+                optionId = heroFigure.Id, seq = moved.Seq, requestId = "damage" }, token);
+        }
+
+        Assert.Null(deployed.Action.Choice);
+        Assert.Equal(optional ? 2 : 0, Assert.Single(deployed.Figures, figure => figure.GroupId == reserve.Id).X);
+        Assert.Equal(optional ? 1 : 0, deployed.Figures.Single(figure => figure.Id == heroFigure.Id).Damage);
+        Assert.Equal(optional, Assert.Single(deployed.Zones.Single(zone => zone.Id == "p1-play").Cards).Exhausted);
+    }
+
     private static int Threat(TableView view) => view.Trackers.Single(item => item.Id == "threat").Value;
 }
