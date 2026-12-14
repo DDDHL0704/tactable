@@ -238,7 +238,7 @@ function CopyLink({ href }: { href?: string }) {
  * 指挥官议程加进来的支线（agendaSideMissionIds，#238）到支线选关这一步才出现，和普通支线一起当候选，只有英雄方能开；
  * 它们不是翻出来的牌，不参与登记。强制任务议程买下后就是 next 里唯一的一关，照常显示。
  * 配了支线牌堆的存档（sideDeck）：后端给的候选已经只有翻开的支线，不再登记；牌堆（deck）摆在星图下面。
- * 第一关前就要对方入席时（要英雄方手选支线的书；英雄方建的整备书要指挥官方做开局设置），invite 是发给对方的入席链接，
+ * 第一关前就要对方入席时（开局设置、挑支线、首关前整备），invite 是发给对方的入席链接和对方加入后先做的事，
  * 代替“开了任务对方就能进”的说法。
  */
 export function Journey(props: {
@@ -254,7 +254,7 @@ export function Journey(props: {
   hold?: string | null;
   sideDeck?: boolean;
   deck?: ReactNode;
-  invite?: string;
+  invite?: { href: string; then: string };
   /** 现在要做的那一步（开局设置、挑支线、整备），放在书名下面、星图上面。 */
   current?: ReactNode;
 }) {
@@ -344,11 +344,9 @@ export function Journey(props: {
         {!progress.seats[foe] && (
           <p className="jr-hint">
             {invite
-              ? foe === "p1"
-                ? `${sideName(book, foe)}还没加入：把这个链接发给对方，对方加入后做开局设置。`
-                : `${sideName(book, foe)}还没加入：把这个链接发给对方，对方加入后先挑支线。`
+              ? `${sideName(book, foe)}还没加入：把这个链接发给对方，对方加入后${invite.then}。`
               : `${sideName(book, foe)}还没加入：把这页的链接发给对方，你开了任务，对方那页就会出现进房间的按钮。`}
-            <CopyLink href={invite} />
+            <CopyLink href={invite?.href} />
           </p>
         )}
       </header>
