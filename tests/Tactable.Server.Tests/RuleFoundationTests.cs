@@ -11,6 +11,17 @@ namespace Tactable.Server.Tests;
 public sealed class RuleFoundationTests(TactableApp app) : IClassFixture<TactableApp>
 {
     [Fact]
+    public void PublicCardViewKeepsHeroId()
+    {
+        var zone = new ZoneState("p2-hero-scout", "p2", "hero", "英雄区", "all",
+            [new CardView("card", "supply-card", true, false) { HeroId = "scout" }]);
+
+        var view = zone.View(null, new HashSet<string>(), new HashSet<string>(), new HashSet<string>());
+
+        Assert.Equal("scout", Assert.Single(view.Cards).HeroId);
+    }
+
+    [Fact]
     public async Task RetryingRequestReturnsFirstResultWithoutApplyingAgain()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
