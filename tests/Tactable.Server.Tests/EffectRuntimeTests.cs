@@ -3928,6 +3928,47 @@ public sealed class EffectRuntimeTests
             .Select(die => die.DieId));
     }
 
+    [Fact]
+    public async Task SuppressedInsertedAttackSkipsAttackWindowEffects()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var response = Effect("attack-response", "unit", Unit, RuleTiming.AttackDeclare,
+            """{"type":"modifyRoll","roll":"current","field":"block","delta":1}""");
+        var insert = Effect("inserted-attack", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackModifiers":{"suppressAbilities":true}}""");
+        var room = await Create(http, token, [response, insert], package => NestedAttackPackage(package));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var target = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+
+        var table = await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        table = await red.Apply(Choose(table, "attack"), token);
+        if (table.Action.Choice?.Kind == "attack.target")
+            table = await red.Apply(Choose(table, target), token);
+        if (table.Action.Choice?.Kind == "surge")
+            table = await red.Apply(Choose(table, "finish"), token);
+
+        var inserted = Assert.Single(table.Rolls);
+        Assert.Equal(0, inserted.Modifiers.Block);
+
+        table = await red.Apply(new
+        {
+            type = "attack.declare", attackerFigureId = attacker.FigureIds[0],
+            target = new { kind = "figure", id = target }
+        }, token);
+        if (table.Action.Choice?.Kind == "surge")
+            table = await red.Apply(Choose(table, "finish"), token);
+
+        Assert.Equal(2, table.Rolls.Count);
+        var ordinary = table.Rolls[^1];
+        Assert.Equal(attacker.FigureIds[0], ordinary.AttackerFigureId);
+        Assert.Equal(1, ordinary.Modifiers.Block);
+    }
+
     private static PackageDef NestedAttackPackage(PackageDef package, int redHealth = 8, int blueHealth = 8) => package with
     {
         Dice = package.Dice.Select(die => die with

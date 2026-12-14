@@ -37,6 +37,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public string[] AttackDice { get; init; } = [];
     public string[] ChosenDice { get; init; } = [];
     public bool RemoveAttackDie { get; init; }
+    public bool SuppressAbilities { get; init; }
     public int? RemovedAttackDieIndex { get; init; }
     public byte[] Seed { get; init; } = [];
     public bool TargetStillLegal { get; init; } = true;
@@ -209,6 +210,7 @@ internal sealed partial class BoardActions
             AttackDice = initialModifiers?.AttackDice ?? [],
             DefenseDice = initialModifiers?.DefenseDice ?? [],
             RemoveAttackDie = initialModifiers?.RemoveAttackDie ?? false,
+            SuppressAbilities = initialModifiers?.SuppressAbilities ?? false,
             AddedSurges = initialModifiers?.Surges
         };
         if (weapons.Length <= 1)
