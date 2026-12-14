@@ -1387,7 +1387,11 @@ public sealed class InstanceMarkerTests
         var room = await Create(http, token,
             Effect("receive-charge", "unit", "p2-unit-3", RuleTiming.ActivationStart, """
                 [{"type":"changeMarker","markerId":"charge","delta":2,"target":{"kind":"self"}}]
-                """),
+                """) with
+            {
+                Conditions = JsonSerializer.Deserialize<ConditionExpr>(
+                    """{"type":"compare","ref":"activation.seat","operator":"eq","value":"p2"}""", Database.Json)
+            },
             Effect("release-charge", "card", card, RuleTiming.EffectActivate, """
                 [{"type":"changeMarker","markerId":"receipt","delta":1,"card":"source.card"}]
                 """) with
