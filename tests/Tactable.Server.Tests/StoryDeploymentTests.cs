@@ -347,6 +347,76 @@ public sealed class StoryDeploymentTests
     }
 
     [Fact]
+    public async Task OpeningReservationBatchesKeepEnoughBudgetAndCardsForEveryBatch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var units = package["units"]!.AsArray();
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!["cost"] = 2;
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-3")!["cost"] = 3;
+        var guard = units.Single(unit => (string?)unit!["id"] == "p1-unit-4")!;
+        guard["cost"] = 5;
+        var heavy = guard.DeepClone();
+        heavy["id"] = "p1-unit-5";
+        heavy["name"] = "重装守卫";
+        heavy["cost"] = 6;
+        units.Add(heavy);
+        foreach (var unit in units.Where(unit => (string?)unit!["side"] == "p1"))
+            unit!["figures"] = 1;
+
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"] = JsonNode.Parse("""
+            [{"id":"depot","name":"仓库","cells":[[0,0],[1,0],[2,0],[3,0]]}]
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"second-arrives","name":"支援抵达","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"部署支援"},
+              "actions":[{"type":"deploy.reserved","reservationId":"backup","regionId":"depot"}]}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-batches","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script","visibility":"owner",
+              "timing":["mission.start"],"operations":[
+                {"type":"reserveDeploymentBatches","reservationIds":["patrol","backup"],
+                  "prompt":"选择预留部署组","unitDefIds":["p1-unit-2","p1-unit-3","p1-unit-4","p1-unit-5"],
+                  "minBatchCost":5,"maxBatchCost":6,"maxTotalCost":10}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        var heroView = await hero.Connect(room, "运输队", token);
+        Assert.Null(heroView.Action.Choice?.Options);
+        var initial = await officer.Join(room, "守卫", "p1", token);
+        Assert.Equal(new[] { "unit:p1-unit-2", "unit:p1-unit-3", "unit:p1-unit-4" },
+            initial.Action.Choice!.Options!.Select(option => option.Id));
+
+        var partial = await Choose(initial, "unit:p1-unit-2");
+        Assert.Equal("unit:p1-unit-3", Assert.Single(partial.Action.Choice!.Options!).Id);
+        var second = await Choose(partial, "unit:p1-unit-3");
+        Assert.Equal("unit:p1-unit-4", Assert.Single(second.Action.Choice!.Options!).Id);
+        var reserved = await Choose(second, "unit:p1-unit-4");
+        var reserves = reserved.Groups.Where(group => group.Owner == "p1").ToArray();
+        Assert.Equal(3, reserves.Length);
+        Assert.All(reserved.Figures.Where(figure => figure.Owner == "p1"), figure => Assert.Null(figure.X));
+        var hidden = await hero.View(view => view.Seq == reserved.Seq, token);
+        Assert.DoesNotContain(hidden.Groups, group => group.Owner == "p1");
+
+        var deployed = await officer.Apply(new { type = "story.trigger", eventId = "second-arrives" }, token);
+        var visible = await hero.View(view => view.Seq == deployed.Seq, token);
+        Assert.Equal("p1-unit-4", Assert.Single(visible.Groups, group => group.Owner == "p1").UnitDefId);
+        Assert.NotNull(Assert.Single(visible.Figures, figure => figure.Owner == "p1").X);
+
+        Task<TableView> Choose(TableView view, string optionId) =>
+            officer.Apply(new { type = "choice.resolve", choiceId = view.Action.Choice!.Id,
+                optionId, seq = view.Seq, requestId = $"reserve-{optionId}" }, token);
+    }
+
+    [Fact]
     public async Task OpeningReservationSharesBudgetAndDeploysBeforeTheNextEvent()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));

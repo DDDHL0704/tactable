@@ -511,6 +511,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `redeployDefeatedFigure` | 只用于 `figure.defeated`。从效果座位的启用部署点中选择一个，再按完整底座选择最近的合法格。只有一个候选时自动选定。让被击败的同一枚本方棋子恢复并落位，保留原部署组。清除伤害、疲劳和状态。离场前正在进行的这枚棋子的激活结束。此次落位免付威胁。操作作为效果首步且无合法落点时，跳过费用和秘密议程待选。 |
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`，可选 `sharedSlotUnitDefIds`、`maxCopies`。在 `mission.start` 由 p1 私下选自选部署组。名单内的非唯一单位共占一个名额。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
+| `reserveDeploymentBatches` | `reservationIds`（至少两项且互不重复）、`unitDefIds`、`minBatchCost`、`maxBatchCost`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 分批秘密预留部署组。 |
 | `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`、`maxTotalCost?`、`optionalDeployment?`。从效果时点打开 p1 的剧本部署窗口。原有字段沿用 `deploy.openWindow`。开窗时将 `maxTotalCost` 数值表达式求值为非负整数，例如指挥官方效果可读 `{"sum":[{"ref":"threat-level"},2]}`。候选按费用响应后的可支付结果筛选。每次完整落位累计实际扣除的威胁。花费上限适用于窗口内的部署及允许的增援，随窗口保存和撤销。`optionalDeployment: true` 将本窗口的整组部署标为可选部署，默认 false。 |
 | `setDeploymentGroupRestrictions` | `groupRef` 或 `target`、`noReinforce?`、`noRedeploy?`、`duration`（`round` 或 `task`）。按部署组实例临时禁止增援或全灭后重新部署，周期结束自动清除。 |
 | `setOpenDeploymentEligibility` | 仅任务开始时点使用。`ignoreRosterExclusions?` 临时忽略本任务的阵容限制，`ignoreTags?` 忽略场景配置的开放部署组标签限制。 |
@@ -1287,6 +1288,8 @@ type StoryResultDef = {
 `selectOpenDeploymentGroups` 从指定的指挥官方单位中选满 `count` 个名额。每个单位定义占一个名额，同名唯一单位只能选一组。可用 `sharedSlotUnitDefIds` 列出 `unitDefIds` 内的非唯一单位定义。这些定义可以混选和重复选，合计占一个名额。每个共享名额的定义最多选 `maxCopies` 组，默认 256。名额选满后可结束，或继续选择已占共享名额的定义。候选排除已给布置或阵容分配的单位、任务禁用单位及其他模式的单位。配置须提供足量候选。选定的组进入可部署阵容，第一次有棋子落位才公开。后续秘密预留会排除已选的单位。启用此操作的任务选完后，指挥官方不能用 `group.create` 或 `plan.apply` 另加组。其他任务仍可手工组建阵容。
 
 `reserveDeploymentGroups` 的候选单位由内容指定，排除已给布置或阵容分配的单位、任务禁用单位和其他模式的单位。有候选时先选一组，之后可结束选择或继续选费用够付的其他组。每个单位定义只能选一次。选择结束后创建棋子并保存预留组，英雄方看不到组，普通部署候选也不包含预留组。`noReinforce: true` 禁止为这批组增援，`noRedeploy: true` 禁止这批组被全灭后再次部署。两项默认关闭，按组实例记录。
+
+`reserveDeploymentBatches` 沿用同一候选规则，按 `reservationIds` 的顺序逐批选择。同一单位定义及同名唯一单位在整次操作中至多选一次。每一批的费用须落在单批上下限内，各批合计不得超过总费用。候选只包含选中后仍能完成所有批次的单位。达到下限且后续批次可完成时可确认本批。如果当前批次已达下限且没有合法增选，自动进入下一批。若没有任何合法组合，开场会报告配置错误。全部选完才登记，之后可分别引用各批编号整批部署。
 
 | 动作 `type` | 字段与效果 |
 |---|---|
