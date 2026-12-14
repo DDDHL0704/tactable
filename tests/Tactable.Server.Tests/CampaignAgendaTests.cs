@@ -850,6 +850,108 @@ public sealed class CampaignAgendaTests
             table.Seq, requestId = Guid.NewGuid() }, token);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecretAgendaCanAttachDuringAnotherGroupsActivationAndIsDiscarded(bool endMission)
+    {
+        await using var app = new TactableApp();
+        using var game = new PreparationGame(app);
+        await game.Setup(configure: package =>
+        {
+            var units = package["units"]!.AsArray();
+            var patrol = units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!;
+            patrol["figures"] = 1;
+            var leaders = units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!;
+            leaders["figures"] = 2;
+            leaders["tags"] = new JsonArray("统领");
+            package["scenarios"]![0]!["script"]!["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+            package["scenarios"]![0]!["script"]!["setup"]!["groups"] = JsonNode.Parse("""
+                [{"ref":"patrol","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"},
+                 {"ref":"leaders","unitDefId":"p1-unit-2","seat":"p1","regionId":"depot"}]
+                """);
+            foreach (var effect in JsonNode.Parse("""
+                [{"id":"attach-field-orders","schemaVersion":1,
+                  "source":{"kind":"card","ref":"secret-agenda","groupAttachment":"available"},
+                  "mode":"activated","timing":["effect.activate"],
+                  "operations":[{"type":"attachToGroup","tags":["统领"]}]},
+                 {"id":"read-field-orders","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                  "mode":"triggered","timing":["round.status"],
+                  "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1}]},
+                 {"id":"discard-field-orders-after-defeat","schemaVersion":1,
+                  "source":{"kind":"card","ref":"secret-agenda","groupAttachment":"attached"},
+                  "mode":"triggered","timing":["figure.defeated"],
+                  "conditions":{"type":"compare","ref":"defeat.lastInGroup","operator":"eq","value":true},
+                  "operations":[{"type":"finishAgenda","action":"discard"}]},
+                 {"id":"remove-leader-from-drill","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"activated","timing":["effect.activate"],
+                  "operations":[{"type":"defeat","target":{"kind":"playerChoice","tags":["统领"]}}]},
+                 {"id":"discard-field-orders-at-end","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda"},
+                  "mode":"triggered","timing":["mission.end"],
+                  "operations":[{"type":"finishAgenda","action":"discard"}]}]
+                """)!.AsArray())
+                package["effects"]!.AsArray().Add(effect!.DeepClone());
+        });
+        var adjusted = await game.Change(game.OfficerHttp, "adjust", new
+        {
+            reason = "补记已购议程",
+            addCards = new[] { new { cardDefId = "secret-agenda" } }
+        });
+        var ownedId = OwnedId(adjusted, "secret-agenda");
+        var room = await game.Open("first");
+        await using var officer = new TableSession(app, game.OfficerId);
+        await using var hero = new TableSession(app, game.HeroId);
+        var initial = await officer.Connect(room, "守卫", game.Token);
+        var joined = await hero.Join(room, "运输队", "p2", game.Token);
+        Assert.DoesNotContain(initial.Action.Available, option => option.Type == "effect.activate");
+        var heroGroup = joined.Groups.First(group => group.Owner == "p2");
+        await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, game.Token);
+        await hero.Apply(new { type = "activation.end" }, game.Token);
+        var patrolGroup = initial.Groups.Single(group => group.UnitDefId == "p1-unit-1");
+        var targetGroup = initial.Groups.Single(group => group.UnitDefId == "p1-unit-2");
+        var acting = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id }, game.Token);
+        var attach = Assert.Single(acting.Action.Available, option => option.Type == "effect.activate"
+            && option.Id!.Contains("attach-field-orders", StringComparison.Ordinal));
+        var offered = await officer.Apply(new { type = "effect.activate", effectId = attach.Id }, game.Token);
+        Assert.Equal([targetGroup.Id, "@skip"], offered.Action.Choice!.Options!.Select(option => option.Id));
+        var hidden = await hero.View(table => table.Seq == offered.Seq, game.Token);
+        Assert.Null(hidden.Action.Choice!.Options);
+        Assert.DoesNotContain(Cards(hidden, "p1-play"), card => card.OwnedCardId == ownedId);
+        var attached = await Pick(officer, offered, targetGroup.Id, game.Token);
+        Assert.Equal(acting.Action.ActionsLeft, attached.Action.ActionsLeft);
+        Assert.Equal(targetGroup.Id, Assert.Single(Cards(attached, "p1-play"), card => card.OwnedCardId == ownedId).AttachedToGroupId);
+        Assert.Equal(ownedId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
+
+        await officer.Apply(new { type = "activation.end" }, game.Token);
+        var status = await hero.Apply(new { type = "round.end" }, game.Token);
+        Assert.Equal(Threat(attached) + 2, Threat(status));
+
+        TableView discarded;
+        if (endMission)
+        {
+            discarded = await officer.Apply(new { type = "story.end", resultId = "done" }, game.Token);
+        }
+        else
+        {
+            await officer.Apply(new { type = "round.statusDone" }, game.Token);
+            await hero.Apply(new { type = "activation.start", groupId = heroGroup.Id }, game.Token);
+            await hero.Apply(new { type = "activation.end" }, game.Token);
+            var next = await officer.Apply(new { type = "activation.start", groupId = patrolGroup.Id }, game.Token);
+            var effect = Assert.Single(next.Action.Available, option => option.Type == "effect.activate");
+            var first = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);
+            var partial = await Pick(officer, first, targetGroup.FigureIds[0], game.Token);
+            Assert.Contains(Cards(partial, "p1-play"), card => card.OwnedCardId == ownedId);
+            var last = await officer.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);
+            discarded = await Pick(officer, last, targetGroup.FigureIds[1], game.Token);
+        }
+        Assert.DoesNotContain(discarded.Zones.SelectMany(zone => zone.Cards), card => card.OwnedCardId == ownedId);
+        Assert.DoesNotContain((await game.Read(game.HeroHttp))["ownedCards"]!.AsArray(),
+            card => (string?)card!["id"] == ownedId);
+        var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Equal(targetGroup.Id, Assert.Single(Cards(undone, "p1-play"), card => card.OwnedCardId == ownedId).AttachedToGroupId);
+        Assert.Equal(ownedId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
+    }
+
+    [Theory]
     [InlineData("@skip")]
     [InlineData("discard")]
     [InlineData("shuffle")]

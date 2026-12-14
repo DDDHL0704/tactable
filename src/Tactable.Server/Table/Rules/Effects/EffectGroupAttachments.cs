@@ -49,43 +49,78 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    internal bool HasRequiredAttachmentCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "attachToGroup" || ActivationAttachmentGroups().Any();
+
+    private IEnumerable<GroupView> ActivationAttachmentGroups() => Board.Groups.Where(group => group.Owner == Seat
+        && !GroupAttachments.OffMap(Board, group.Id) && MatchesAttachmentUnit(group));
+
+    private bool MatchesAttachmentUnit(GroupView group)
+    {
+        if (ArgText("faction") is { } faction
+            && !rules.Room.Package.Units.Any(unit => unit.Id == group.UnitDefId && unit.Faction == faction))
+            return false;
+
+        if (Read<UnitSize>("baseSize") is { } size && Board.Figures.Any(figure =>
+                figure.GroupId == group.Id && (figure.W != size.W || figure.H != size.H)))
+            return false;
+
+        var requiredTags = Read<string[]>("tags");
+        var tagsAny = Read<string[]>("tagsAny");
+        if (requiredTags is null && tagsAny is null)
+            return true;
+
+        var tags = UnitTags(group.UnitDefId);
+        return (requiredTags is null || requiredTags.All(tags.Contains))
+            && (tagsAny is null || tagsAny.Any(tags.Contains));
+    }
+
+    private void AttachAgendaDuringActivation((ZoneState Zone, int Index, CardView Card) entry, string? result)
+    {
+        var agenda = GroupAttachments.SecretAgenda(rules, entry.Card, Seat);
+        if (entry.Card.SecretOwner is not null && agenda is null)
+            return;
+
+        var groups = ActivationAttachmentGroups().ToArray();
+        var options = groups.Select(group => new ChoiceOptionView(group.Id, GroupDisplay.Group(Board, group))).ToArray();
+        var selected = Pick("attach", options, $"将「{Source.Label}」附到哪个部署组？", optional: true);
+        if (selected is null)
+            return;
+
+        var group = groups.Single(item => item.Id == selected);
+        // 附属时点的棋子来自被选组。当前激活的棋子可能属于另一组。
+        var member = Board.Figures.First(item => item.GroupId == group.Id && EffectRuntime.InPlay(item));
+        GroupAttachments.Attach(rules, group, entry, agenda, state.Window with { FigureId = member.Id });
+        if (result is not null)
+            state.Values[result] = JsonSerializer.SerializeToElement(true);
+        state.Changed = true;
+    }
+
     private void AttachToGroup()
     {
         var result = ArgText("storeAs");
         if (result is not null)
             state.Values[result] = JsonSerializer.SerializeToElement(false);
 
-        var groupId = Reference("deploy.groupId");
-        var beforePlacement = state.Trigger.Timing == RuleTiming.DeployCost;
         if (FindCard(null) is not { } entry || entry.Card.AttachedToGroupId is not null
             || entry.Zone.Kind is not ("play" or "hand")
-            || !string.Equals(Definition.Source.GroupAttachmentSeat, "source", StringComparison.Ordinal)
-                && entry.Zone.Owner != Seat
-            || Board.Groups.Find(item => item.Id == groupId
-                && (Definition.Source.GroupAttachmentSeat == "source" || item.Owner == Seat)) is not { } group
-            || rules.PendingGroupAttachments.Any(item => item.CardId == entry.Card.Id)
-            || (beforePlacement
-                ? Reference("deploy.costKind") != "deploy"
-                : !Board.Figures.Any(item => item.GroupId == group.Id && EffectRuntime.InPlay(item))))
+            || Definition.Source.GroupAttachmentSeat != "source" && entry.Zone.Owner != Seat
+            || rules.PendingGroupAttachments.Any(item => item.CardId == entry.Card.Id))
             return;
 
-        if (ArgText("faction") is { } faction
-            && !rules.Room.Package.Units.Any(unit => unit.Id == group.UnitDefId && unit.Faction == faction))
-            return;
-
-        if (Read<UnitSize>("baseSize") is { } size && Board.Figures.Any(figure =>
-                figure.GroupId == group.Id && (figure.W != size.W || figure.H != size.H)))
-            return;
-
-        var requiredTags = Read<string[]>("tags");
-        var tagsAny = Read<string[]>("tagsAny");
-        if (requiredTags is not null || tagsAny is not null)
+        if (state.Trigger.Timing == RuleTiming.EffectActivate)
         {
-            var tags = UnitTags(group.UnitDefId);
-            if (requiredTags is not null && !requiredTags.All(tags.Contains)
-                || tagsAny is not null && !tagsAny.Any(tags.Contains))
-                return;
+            AttachAgendaDuringActivation(entry, result);
+            return;
         }
+
+        var groupId = Reference("deploy.groupId");
+        var beforePlacement = state.Trigger.Timing == RuleTiming.DeployCost;
+        if (Board.Groups.Find(item => item.Id == groupId
+                && (Definition.Source.GroupAttachmentSeat == "source" || item.Owner == Seat)) is not { } group
+            || (beforePlacement ? Reference("deploy.costKind") != "deploy" : GroupAttachments.OffMap(Board, group.Id))
+            || !MatchesAttachmentUnit(group))
+            return;
         var influence = Arg("influenceCost");
         var influenceCost = influence.ValueKind == JsonValueKind.Number ? influence.GetInt32() : 0;
         var agenda = GroupAttachments.SecretAgenda(rules, entry.Card, Seat);
