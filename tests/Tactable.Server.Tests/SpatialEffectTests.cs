@@ -140,6 +140,29 @@ public sealed class SpatialEffectTests
     }
 
     [Fact]
+    public async Task RoundStartTestsOnlyHeroesInTheConfiguredRegion()
+    {
+        var region = new StoryRegion("rough-ground", "崎岖地带", null, [[1, 1], [2, 1]], null);
+        var room = await Create("""
+            {"id":"weather","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+             "mode":"triggered","timing":["round.start"],
+             "operations":[{"type":"forEachTarget","target":{"kind":"region","selector":"rough-ground","objectKind":"hero"},
+               "limit":16,"operations":[{"type":"test","attribute":"training","difficulty":2,
+                 "onFailure":[{"type":"damage","amount":1}]}]}]}
+            """, regions: [region]);
+        var board = room.Board;
+        board.Figures.AddRange([Figure("inside", 1, 1, "p2"), Figure("outside", 4, 1, "p2"), Figure("guard", 2, 1)]);
+        board.Story!.HeroGroups.UnionWith(["inside", "outside"]);
+        var rules = Batch(room, new("weather"));
+        EffectRuntime.Enqueue(rules, RuleTiming.RoundStart, "round-start", new(Seat: "p1"));
+
+        rules.Drain();
+
+        Assert.Single(board.Rolls);
+        Assert.Equal([1, 0, 0], board.Figures.Select(figure => figure.Damage));
+    }
+
+    [Fact]
     public async Task OpeningDoorTestsNearbyFiguresAndResumesEachInOrder()
     {
         var room = await Create("""

@@ -95,11 +95,13 @@ internal sealed partial class EffectValidation
                 $"{label}的 available 只用于无费用的部署费用或部署后触发效果");
         if (effect.Source.SecretAgenda)
             Require(effect.Source.Kind == "card" && effect.Source.GroupAttachment is null
-                && effect.Mode == "triggered" && effect.Fallback is null
-                && !(effect.Timing ?? []).Contains(RuleTiming.CampaignSettle)
+                && (effect.Mode == "triggered" && !(effect.Timing ?? []).Contains(RuleTiming.CampaignSettle)
+                    || effect.Mode == "activated" && effect.Cost is null
+                        && OnlyAt(effect.Timing ?? [], RuleTiming.EffectActivate))
+                && effect.Fallback is null
                 && (effect.Cost is null or { Type: "influence", Marker: null, Actions: null, Strain: null, Damage: null })
                 && cards.TryGetValue(effect.Source.Ref, out var agenda) && agenda.Preparation?.AgendaKind == "secret",
-                $"{label}的 secretAgenda 需要秘密议程、触发模式和可选的影响力费用");
+                $"{label}的 secretAgenda 需要秘密议程和可选的影响力费用，无费用的主动模式仅用于 effect.activate");
         if (effect.Source.AttackScope is { } attackScope)
         {
             Require(effect.Source.Kind is "unit" or "condition" or "card",
@@ -270,7 +272,8 @@ internal sealed partial class EffectValidation
                 ? card.Preparation?.AgendaKind : null,
             effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var reward)
                 && reward.Deck == "奖励",
-            effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null);
+            effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null,
+            CardSource: effect.Source.Kind == "card");
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

@@ -110,6 +110,10 @@ internal sealed partial class EffectValidation
             case "placeGroupNearDeployment":
                 args.String("groupRef");
                 break;
+            case "redeployDefeatedFigure":
+                Require(OnlyAt(scope.Timing, RuleTiming.FigureDefeated),
+                    $"{args.Label}只能用于 figure.defeated");
+                break;
             case "deploy":
                 args.String("groupRef");
                 args.String("regionId", optional: true);

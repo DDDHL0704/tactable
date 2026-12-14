@@ -193,7 +193,7 @@ internal static partial class EffectRuntime
                             var hidden = card.SecretOwner is not null || zone.Visibility != "all" || !card.FaceUp;
                             if (source.SecretAgenda)
                             {
-                                if (rules.Story is not null && seat == "p1" && zone.Kind == "hand"
+                                if (board.Story is { ResultId: null } && seat == "p1" && zone.Kind == "hand"
                                     && card.OwnedCardId is not null && card.SecretOwner == seat)
                                     yield return Entry(card.Id, label, seat, cardId: card.Id, hidden: true);
                                 continue;
