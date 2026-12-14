@@ -54,16 +54,12 @@ internal sealed partial class StoryEngine
             return region.Cells.Select(cell => (cell[0], cell[1])).ToHashSet();
         }
 
-        (int X, int Y)? DefaultLanding(int x, int y, bool applyOffset)
-        {
-            if (reset)
-                return null;
-            var left = (long)x + (applyOffset ? dx : 0);
-            var top = (long)y + (applyOffset ? dy : 0);
-            if (left < 0 || left >= target.Map.Width || top < 0 || top >= target.Map.Height)
-                return null;
-            return ((int)left, (int)top);
-        }
+        (long X, long Y) ShiftedLanding(int x, int y, bool applyOffset) =>
+            ((long)x + (applyOffset ? dx : 0), (long)y + (applyOffset ? dy : 0));
+
+        (int X, int Y)? DefaultLanding((long X, long Y) point) =>
+            !reset && point.X >= 0 && point.X < targetMap.Width && point.Y >= 0 && point.Y < targetMap.Height
+                ? ((int)point.X, (int)point.Y) : null;
 
         bool ValidFigureLanding(FigureView figure, (int X, int Y) point) =>
             PackageValidation.IsPlayableCell(targetMap, point.X, point.Y)
@@ -71,12 +67,15 @@ internal sealed partial class StoryEngine
             && figure.H <= target.Map.Height - point.Y
             && Footprint(figure, point.X, point.Y).All(p => PackageValidation.IsPlayableCell(targetMap, p.X, p.Y));
 
-        (int X, int Y)? NearestFigureLanding(FigureView figure, long x, long y)
+        var occupied = new HashSet<(int X, int Y)>();
+
+        (int X, int Y)? NearestFigureLanding(FigureView figure, (long X, long Y) origin)
         {
             var candidates = Enumerable.Range(0, target.Map.Height).SelectMany(row =>
                 Enumerable.Range(0, target.Map.Width).Select(column => (X: column, Y: row)))
-                .Where(point => ValidFigureLanding(figure, point))
-                .OrderBy(point => Math.Max(Math.Abs(point.X - x), Math.Abs(point.Y - y)))
+                .Where(point => ValidFigureLanding(figure, point)
+                    && Footprint(figure, point.X, point.Y).All(cell => !occupied.Contains(cell)))
+                .OrderBy(point => Math.Max(Math.Abs(point.X - origin.X), Math.Abs(point.Y - origin.Y)))
                 .ThenBy(point => point.Y).ThenBy(point => point.X);
             return candidates.Cast<(int X, int Y)?>().FirstOrDefault();
         }
@@ -93,6 +92,7 @@ internal sealed partial class StoryEngine
         var figureMoves = ReadMoves(moves, "figures", "figureId", placedFigures.Select(figure => figure.Id).ToHashSet(), "棋子");
         var tokenMoves = ReadMoves(moves, "tokens", "tokenId", board.Tokens.Select(token => token.Id).ToHashSet(), "标记物");
 
+        var landings = new List<(FigureView Figure, (long X, long Y) Origin, (int X, int Y)? Cell, bool Explicit)>();
         foreach (var original in placedFigures)
         {
             var figure = original;
@@ -109,23 +109,43 @@ internal sealed partial class StoryEngine
                 x = figure.X.Value;
                 y = figure.Y.Value;
             }
-            var cell = figureMoves.TryGetValue(figure.Id, out var move) ? move
-                : DefaultLanding(x, y, offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains));
-            if (cell is null && !reset && !figureMoves.ContainsKey(figure.Id) && !action.NearestLanding)
-                throw new OperationError(InvalidLanding);
-            if (cell is null && !reset && !figureMoves.ContainsKey(figure.Id) && action.NearestLanding)
-                cell = NearestFigureLanding(figure, (long)x + (offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains) ? dx : 0),
-                    (long)y + (offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains) ? dy : 0));
-            if (cell is { } point && !ValidFigureLanding(figure, point))
-            {
-                if (!action.NearestLanding || figureMoves.ContainsKey(figure.Id))
-                    throw new OperationError(InvalidLanding);
-                cell = NearestFigureLanding(figure, (long)x + (offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains) ? dx : 0),
-                    (long)y + (offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains) ? dy : 0));
-            }
-            if (cell is null && !reset && !figureMoves.ContainsKey(figure.Id))
-                throw new OperationError(InvalidLanding);
+            var origin = ShiftedLanding(x, y, offsetCells is null || Footprint(figure, x, y).All(offsetCells.Contains));
+            var explicitMove = figureMoves.TryGetValue(figure.Id, out var move);
+            landings.Add((figure, origin, explicitMove ? move : DefaultLanding(origin), explicitMove));
+        }
 
+        // 先保留原地和平移落点，再检查手动落点，最后逐枚找最近空位。
+        var placed = new Dictionary<string, (int X, int Y)>();
+        foreach (var (figure, _, cell, explicitMove) in landings.OrderBy(landing =>
+            landing.Explicit ? 2 : landing.Cell == (landing.Figure.X, landing.Figure.Y) ? 0 : 1))
+        {
+            if (cell is not { } point || !ValidFigureLanding(figure, point))
+            {
+                if (explicitMove ? cell is not null : !reset && !action.NearestLanding)
+                    throw new OperationError(InvalidLanding);
+                continue;
+            }
+
+            var footprint = Footprint(figure, point.X, point.Y).ToArray();
+            if (occupied.Overlaps(footprint))
+            {
+                if (explicitMove || !action.NearestLanding)
+                    throw new OperationError("落点被占");
+                continue;
+            }
+            occupied.UnionWith(footprint);
+            placed.Add(figure.Id, point);
+        }
+
+        foreach (var (figure, origin, _, explicitMove) in landings)
+        {
+            (int X, int Y)? cell = placed.TryGetValue(figure.Id, out var point) ? point : null;
+            if (cell is null && !reset && !explicitMove)
+            {
+                var nearest = NearestFigureLanding(figure, origin) ?? throw new OperationError(InvalidLanding);
+                occupied.UnionWith(Footprint(figure, nearest.X, nearest.Y));
+                cell = nearest;
+            }
             board.Figures[board.Figures.IndexOf(figure)] = figure with { X = cell?.X, Y = cell?.Y };
         }
 
@@ -139,16 +159,16 @@ internal sealed partial class StoryEngine
         {
             var token = board.Tokens[i];
             var point = (token.X, token.Y);
+            var origin = ShiftedLanding(token.X, token.Y, offsetCells is null || offsetCells.Contains(point));
             var cell = tokenMoves.TryGetValue(token.Id, out var move) ? move
                 : stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id) ? null
-                : DefaultLanding(token.X, token.Y, offsetCells is null || offsetCells.Contains(point));
+                : DefaultLanding(origin);
             if (cell is null && !reset && !tokenMoves.ContainsKey(token.Id) && !action.NearestLanding
                 && !(stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id)))
                 throw new OperationError(InvalidLanding);
             if (cell is null && !reset && !tokenMoves.ContainsKey(token.Id) && action.NearestLanding
                 && !(stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id)))
-                cell = NearestTokenLanding((long)token.X + (offsetCells is null || offsetCells.Contains(point) ? dx : 0),
-                    (long)token.Y + (offsetCells is null || offsetCells.Contains(point) ? dy : 0));
+                cell = NearestTokenLanding(origin.X, origin.Y);
             if (cell is null)
             {
                 // 收起只改变布置，避免被剧情当作已拿取或摧毁的标记物。
