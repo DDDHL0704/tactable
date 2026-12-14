@@ -189,6 +189,26 @@ internal static partial class EffectRuntime
                                 !StoryVisibility.CanSeeGroup(board, figure.GroupId, Opponent(figure.Owner)));
                         break;
                     case "card":
+                        if (source.RoundGrant)
+                        {
+                            if (window.FigureId is not { } actorId
+                                || board.Figures.Find(item => item.Id == actorId && InPlay(item)
+                                    && !item.IsIncapacitated) is not { } actor)
+                                break;
+
+                            var cardDef = package.Cards.Single(item => item.Id == source.Ref);
+                            var cardLabel = ContentName.Display(cardDef.Name, cardDef.NameZh);
+                            foreach (var grant in board.Effects.RoundActions.Where(item =>
+                                         item.EffectId == effect.Id && item.Round == board.Round && item.Seat == actor.Owner))
+                            {
+                                var holder = Entry(grant.CardId, cardLabel, grant.Seat, cardId: grant.CardId);
+                                if (new EffectExecution(rules, new(holder, trigger, window with { FigureId = null }))
+                                    .MatchesFigureScope(source.GrantTo!, actor.Id))
+                                    yield return Entry($"{grant.CardId}:{actor.Id}", cardLabel, grant.Seat, actor.Id, grant.CardId,
+                                        hidden: !StoryVisibility.CanSeeGroup(board, actor.GroupId, Opponent(actor.Owner)));
+                            }
+                            break;
+                        }
                         foreach (var (zone, card) in cards[source.Ref])
                         {
                             var seat = card.SecretOwner ?? (card.OwnedCardId is { } ownedId
@@ -265,8 +285,15 @@ internal static partial class EffectRuntime
                                 }
 
                                 foreach (var member in members)
-                                    yield return Entry($"{card.Id}:{member.Id}", label, seat, member.Id, card.Id, hidden:
-                                        hidden || !StoryVisibility.CanSeeGroup(board, groupId, Opponent(seat)));
+                                {
+                                    // 附属可以由另一方选择。特殊行动仍由实际激活的棋子支付。
+                                    var effectSeat = trigger.Timing == RuleTiming.EffectActivate && effect.Mode == "activated"
+                                        ? member.Owner : seat;
+                                    if (effectSeat != seat && hidden)
+                                        continue;
+                                    yield return Entry($"{card.Id}:{member.Id}", label, effectSeat, member.Id, card.Id, hidden:
+                                        hidden || !StoryVisibility.CanSeeGroup(board, groupId, Opponent(effectSeat)));
+                                }
                                 continue;
                             }
                             if (zone.Kind is "hand" or "discard" &&

@@ -174,6 +174,20 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private void GrantRoundAction()
+    {
+        if (Source.CardId is not { } cardId)
+            return;
+
+        // 议程可在同一效果中离场，授予的行动跟随轮次。
+        var action = new RoundGrantedAction(ArgText("effectId")!, cardId, Seat, Board.Round);
+        if (Board.Effects.RoundActions.Contains(action))
+            return;
+        Board.Effects.RoundActions.Add(action);
+        rules.Log("agenda.grantRoundAction", $"「{Source.Label}」为本轮授予特殊行动。", Audience);
+        state.Changed = true;
+    }
+
     private void DrawCampaignAgenda()
     {
         if (Seat != "p1" || rules.Story?.TryActiveCampaign() is not { Story: { } flow, Preparation: not null } campaign
