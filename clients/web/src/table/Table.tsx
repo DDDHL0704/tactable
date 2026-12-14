@@ -530,7 +530,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     const t = view.tokens.find((x) => x.id === id);
     return t ? [{ x: t.x, y: t.y, key: id, hot: id === hotTarget }] : [];
   });
-  const marks = choiceMarks.length ? choiceMarks.map((m) => ({ ...m, hot: m.key === hoverOption })) : targetMarks.length ? targetMarks : undefined;
+  // 部署栏里鼠标指着或键盘停在哪个部署区按钮上，地图上就描亮这个区的格子（审计 TAU-045）。
+  const [hotRegion, setHotRegion] = useState<string | null>(null);
+  const regionMarks = (p1Regions.find((r) => r.id === hotRegion)?.cells ?? []).map(([x, y]) => ({ x, y, key: `${hotRegion}:${x},${y}`, hot: true }));
+  const marks = choiceMarks.length
+    ? choiceMarks.map((m) => ({ ...m, hot: m.key === hoverOption }))
+    : targetMarks.length
+      ? targetMarks
+      : regionMarks.length
+        ? regionMarks
+        : undefined;
 
   // 自己正在行动、还有移动点：服务器给的可落格一直标在地图上，点格子或拖棋子就走过去。
   const moveOption = view.you !== null && view.activation?.seat === view.you ? option(view, "figure.move") : undefined;
@@ -749,7 +758,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
           units={units}
           run={run}
           regions={p1Regions}
+          placing={placing}
           onPlace={setPlacing}
+          onHoverRegion={setHotRegion}
           onMove={(f) => nowMove(f)}
           onAttack={nowAttack}
           onInteract={nowInteract}
@@ -1075,7 +1086,9 @@ function StatusHud({
   units,
   run,
   regions,
+  placing,
   onPlace,
+  onHoverRegion,
   onMove,
   onAttack,
   onInteract,
@@ -1092,7 +1105,9 @@ function StatusHud({
   units: Map<string, UnitDef>;
   run: Run;
   regions: StoryRegion[];
-  onPlace: (p: Placing) => void;
+  placing: Placing | null;
+  onPlace: (p: Placing | null) => void;
+  onHoverRegion: (regionId: string | null) => void;
   onMove: (f: Figure) => void;
   onAttack: (f: Figure) => void;
   onInteract: (f: Figure) => void;
@@ -1296,7 +1311,7 @@ function StatusHud({
         </div>
       )}
       <DefeatAsk view={view} units={units} run={run} />
-      {!choosing && <StatusDeploy view={view} units={units} regions={regions} onPlace={onPlace} run={run} />}
+      {!choosing && <StatusDeploy view={view} units={units} regions={regions} placing={placing} onPlace={onPlace} onHoverRegion={onHoverRegion} run={run} />}
       <ChoicePanel key={view.action?.choice?.id ?? ""} view={view} dice={pkg.dice} name={name} sending={choiceSending} onResolve={onResolveChoice} onHover={onHoverChoice} />
       {/* 流血、虚弱这些到点结算由服务器自动做（C 包），日志里有记录；旧服务器才需要提醒玩家手动处理。 */}
       {!view.action && <ActivationHints view={view} pkg={pkg} units={units} run={run} />}
@@ -1313,7 +1328,23 @@ type Placing = { kind: "deploy" | "reinforce"; groupId: string; need: number; ce
  * （只提交组 ID，后端从第一个启用的部署区由近到远摆）、指定另一个启用的部署区，或者在地图上点落点；
  * 后两种由服务器校验落点，放不下时把它的错误原样显示。
  */
-function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView; units: Map<string, UnitDef>; regions: StoryRegion[]; onPlace: (p: Placing) => void; run: Run }) {
+function StatusDeploy({
+  view,
+  units,
+  regions,
+  placing,
+  onPlace,
+  onHoverRegion,
+  run,
+}: {
+  view: TableView;
+  units: Map<string, UnitDef>;
+  regions: StoryRegion[];
+  placing: Placing | null;
+  onPlace: (p: Placing | null) => void;
+  onHoverRegion: (regionId: string | null) => void;
+  run: Run;
+}) {
   const [pick, setPick] = useState<{ kind: Placing["kind"]; groupId: string } | null>(null);
   const windowDeploy = option(view, "status.deploy");
   const sd = windowDeploy ? { deployableGroupIds: windowDeploy.targetIds ?? [], reinforceableGroupIds: [] } : view.statusDeployment;
@@ -1346,18 +1377,21 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
             const unit = units.get(g.unitDefId);
             // 按钮上是基础费用。战役效果可能减费（#158），实际扣多少以服务器为准；要选怎么减的会停在待选区。
             const cost = l.kind === "deploy" ? (unit?.cost ?? 0) : (unit?.reinforceCost ?? null);
-            const on = picked?.kind === l.kind && picked.groupId === id;
+            // 正在地图上点落点的组也算选中：按钮高亮的就是点格子时会放下去的那组。
+            const placingThis = placing?.kind === l.kind && placing.groupId === id;
+            const on = placingThis || (picked?.kind === l.kind && picked.groupId === id);
             return (
               <button
                 key={id}
                 className={on ? "on" : undefined}
                 aria-pressed={on}
                 title={cost === null ? undefined : cost > threat ? `基础费用 ${cost}，减费后付得起` : `基础费用 ${cost}，剩 ${threat - cost}`}
-                onClick={() =>
-                  manual
-                    ? onPlace({ kind: l.kind, groupId: id, need: l.kind === "deploy" ? g.figureIds.length : 1, cells: [] })
-                    : setPick(on ? null : { kind: l.kind, groupId: id })
-                }
+                onClick={() => {
+                  // 点地图点到一半改选别的组：旧组的落点和已点的格一起作废，免得下一格把旧组放上去、按旧组扣费（审计 TAU-059）。
+                  if (manual) return onPlace(placingThis ? null : { kind: l.kind, groupId: id, need: l.kind === "deploy" ? g.figureIds.length : 1, cells: [] });
+                  if (placing) onPlace(null);
+                  setPick(on ? null : { kind: l.kind, groupId: id });
+                }}
               >
                 {groupName(g, unit)}
                 <i className="deploy-cost">{cost ?? "—"}</i>
@@ -1367,28 +1401,63 @@ function StatusDeploy({ view, units, regions, onPlace, run }: { view: TableView;
         </span>
       ))}
       {picked && chosen && (
-        <span className="deploy-where">
-          <button className="primary" title="在第一个启用的部署区由近到远摆" onClick={() => send({})}>
-            自动摆放
-          </button>
-          {regions.length > 1 &&
-            regions.map((r) => (
-              <button key={r.id} title="摆到这个部署区" onClick={() => send({ regionId: r.id })}>
-                {zhName(r)}
-              </button>
-            ))}
-          <button
-            title="在地图上点落点"
-            onClick={() => {
-              onPlace({ kind: picked.kind, groupId: chosen.id, need: picked.kind === "deploy" ? chosen.figureIds.length : 1, cells: [] });
-              setPick(null);
-            }}
-          >
-            点地图
-          </button>
-        </span>
+        <DeployWhere
+          regions={regions}
+          onHoverRegion={onHoverRegion}
+          onSend={send}
+          onMap={() => {
+            onPlace({ kind: picked.kind, groupId: chosen.id, need: picked.kind === "deploy" ? chosen.figureIds.length : 1, cells: [] });
+            setPick(null);
+          }}
+        />
       )}
     </div>
+  );
+}
+
+/** 选好组以后放到哪：自动摆、指定部署区、或去地图上点。 */
+function DeployWhere({
+  regions,
+  onHoverRegion,
+  onSend,
+  onMap,
+}: {
+  regions: StoryRegion[];
+  onHoverRegion: (regionId: string | null) => void;
+  onSend: (extra: Record<string, unknown>) => void;
+  onMap: () => void;
+}) {
+  // 这一栏因为摆好了、撤销了或换了组收起时，鼠标还停在按钮上也收不到离开事件：收起时把地图上的描亮一起撤掉。
+  useEffect(() => () => onHoverRegion(null), [onHoverRegion]);
+  // 三个都叫“绿色部署点”时光看名字分不清：只给重名的补上第一格的行列，写法和日志一样（审计 TAU-045）。
+  const label = (r: StoryRegion) => {
+    const name = zhName(r);
+    const first = r.cells[0];
+    return first && regions.some((o) => o !== r && zhName(o) === name) ? `${name}（第 ${first[1] + 1} 行第 ${first[0] + 1} 列）` : name;
+  };
+  return (
+    <span className="deploy-where">
+      <button className="primary" title="在第一个启用的部署区由近到远摆" onClick={() => onSend({})}>
+        自动摆放
+      </button>
+      {regions.length > 1 &&
+        regions.map((r) => (
+          <button
+            key={r.id}
+            title="摆到这个部署区"
+            onMouseEnter={() => onHoverRegion(r.id)}
+            onMouseLeave={() => onHoverRegion(null)}
+            onFocus={() => onHoverRegion(r.id)}
+            onBlur={() => onHoverRegion(null)}
+            onClick={() => onSend({ regionId: r.id })}
+          >
+            {label(r)}
+          </button>
+        ))}
+      <button title="在地图上点落点" onClick={onMap}>
+        点地图
+      </button>
+    </span>
   );
 }
 
