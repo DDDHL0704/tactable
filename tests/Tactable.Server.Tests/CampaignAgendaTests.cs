@@ -1298,7 +1298,7 @@ public sealed class CampaignAgendaTests
             {"id":"night-inspection","schemaVersion":1,"source":{"kind":"card","ref":"secret-agenda","secretAgenda":true},
              "mode":"triggered","timing":["round.end"],"cost":{"type":"influence","amount":2},
              "conditions":{"type":"round","round":1},
-             "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":1},
+             "operations":[{"type":"resource","target":"owner","resourceId":"threat","delta":{"ref":"threat-level"}},
                            {"type":"finishAgenda","action":"choose"}]}
             """)));
         var adjusted = await game.Change(game.OfficerHttp, "adjust", new
@@ -1319,6 +1319,7 @@ public sealed class CampaignAgendaTests
         await using var hero = new TableSession(app, game.HeroId);
         await officer.Connect(room, "守卫", game.Token);
         var initial = await hero.Join(room, "运输队", "p2", game.Token);
+        await officer.Apply(new { type = "tracker.set", trackerId = "threat-level", value = 3 }, game.Token);
         await hero.Apply(new { type = "round.end" }, game.Token);
         var offered = await officer.Apply(new { type = "round.statusDone" }, game.Token);
         Assert.Contains("保密巡查", offered.Action.Choice!.Prompt);
@@ -1339,6 +1340,7 @@ public sealed class CampaignAgendaTests
         }
 
         var played = await Resolve(officer, offered, "play");
+        Assert.Equal(Threat(offered) + 3, Threat(played));
         Assert.Equal(initial.CampaignVersion + 1, played.CampaignVersion);
         Assert.Equal(2, await Influence());
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "secret-agenda"));
