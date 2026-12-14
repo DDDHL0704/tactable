@@ -1440,7 +1440,7 @@ public sealed class EffectRuntimeTests
         var effect = Effect("placement", "unit", Unit, RuleTiming.ActivationStart, """
             {"type":"placeToken","tokenDefId":"practice-crate","count":2,"optional":true,
              "destination":{"kind":"playerChoice","objectKind":"space","range":1},
-             "health":{"ref":"threat-level"}}
+             "health":{"ref":"threat-level"},"terrain":"~"}
             """);
         var room = await Create(http, token, [effect], package => package with
         {
@@ -1476,7 +1476,10 @@ public sealed class EffectRuntimeTests
             Assert.True(item.FaceUp);
             Assert.Equal(4, item.Health);
             Assert.Equal(0, item.Damage);
+            Assert.Equal("~", item.Terrain);
         });
+        var reach = await red.Invoke<ReachView>("QueryReach", [actor.FigureIds[0], 1], token);
+        Assert.DoesNotContain(reach.Cells, item => item is { X: 1, Y: 2 });
         var attacked = await red.Apply(new
         {
             type = "attack.declare", attackerFigureId = actor.FigureIds[0],

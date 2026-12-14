@@ -391,7 +391,8 @@ internal sealed partial class EffectExecution
             var token = new TokenView(RoomState.NewId(), definition.Id, label, definition.Color, cell.X, cell.Y, true, null)
             {
                 BackImage = definition.BackImage,
-                BackColor = definition.BackColor
+                BackColor = definition.BackColor,
+                Terrain = ArgText("terrain") ?? definition.Terrain
             };
             Board.Tokens.Add(AttackableOptions.Initialize(token, attackable));
         }
