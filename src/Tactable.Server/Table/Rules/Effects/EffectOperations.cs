@@ -42,6 +42,7 @@ internal sealed partial class EffectExecution
         ["changeMarker"] = effect => effect.ChangeMarker(),
         ["distributePowerMarkers"] = effect => effect.DistributePowerMarkers(),
         ["distributeDamage"] = effect => effect.DistributeDamage(),
+        ["distributeStrain"] = effect => effect.DistributeStrain(),
         ["transferMarker"] = effect => effect.TransferMarker(),
         ["readMarker"] = effect => effect.ReadMarker(),
         ["spendMarker"] = effect => effect.SpendMarker(),
