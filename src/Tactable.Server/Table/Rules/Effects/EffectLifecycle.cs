@@ -42,11 +42,10 @@ internal static partial class EffectRuntime
                     EnqueueDraw(rules, $"draw:{rules.Sequence}:{i}", to.Owner ?? rules.Seat, card.Id, from.Id);
                 }
                 break;
-            case "card.move" when rules.Board.Zones.Find(zone => zone.Id == input.Text("toZoneId"))?.Kind == "discard":
+            case "card.move" when rules.Board.Zones.Find(zone => zone.Id == input.Text("toZoneId")) is { Kind: "discard" } discard:
                 var cardId = input.Text("cardId");
                 var previousZone = rules.Room.Board.Zones.FirstOrDefault(zone => zone.Cards.Any(card => card.Id == cardId));
-                var owner = rules.Board.Zones.Single(zone => zone.Id == input.Text("toZoneId")).Owner ?? rules.Seat;
-                EnqueueDiscard(rules, owner, cardId, previousZone?.Id);
+                EnqueueDiscard(rules, discard.Owner ?? rules.Seat, discard.Cards.Single(card => card.Id == cardId), previousZone?.Id);
                 break;
         }
     }
@@ -58,10 +57,11 @@ internal static partial class EffectRuntime
             new(seat, CardId: cardId, Values: Fields(("card.id", cardId), ("card.deck", deckId)), DrawEvent: drawEvent));
     }
 
-    internal static void EnqueueDiscard(RuleBatchContext rules, string seat, string cardId, string? fromZoneId)
+    internal static void EnqueueDiscard(RuleBatchContext rules, string seat, CardView card, string? fromZoneId)
     {
-        Enqueue(rules, RuleTiming.CardDiscard, $"discard:{rules.Sequence}:{cardId}",
-            new(seat, CardId: cardId, Values: Fields(("card.id", cardId), ("card.deck", fromZoneId))));
+        Enqueue(rules, RuleTiming.CardDiscard, $"discard:{rules.Sequence}:{card.Id}",
+            new(seat, CardId: card.Id, Values: Fields(("card.id", card.Id), ("card.deck", fromZoneId),
+                ("card.supply", card.Supply == true))));
     }
 
     // 投影只读房间快照，主动效果仍在执行时重新校验。

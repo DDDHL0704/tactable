@@ -195,7 +195,7 @@ internal sealed partial class EffectExecution
         entry.Zone.Cards.RemoveAt(entry.Index);
         destination.Cards.Add(entry.Card with { FaceUp = destination.Visibility == "all", AttachedToGroupId = null });
         if (destination.Kind == "discard")
-            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, entry.Card.Id, entry.Zone.Id);
+            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, entry.Card, entry.Zone.Id);
         state.Changed = true;
     }
 
@@ -219,9 +219,17 @@ internal sealed partial class EffectExecution
             SecretOwner = destination.Visibility == "owner" ? destination.Owner : null,
             AttachedToGroupId = null
         };
+        if (moved.Supply == true)
+        {
+            // 补给回收仍是英雄方私牌。弃牌堆取回时按接收牌区登记新的持有者。
+            moved = moved with { SecretOwner = "p2" };
+            const string heroZonePrefix = "p2-hero-";
+            if (entry.Zone.Kind == "discard" && destination.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
+                moved = moved with { HeroId = destination.Id[heroZonePrefix.Length..], Exhausted = false };
+        }
         destination.Cards.Add(moved);
         if (destination.Kind == "discard")
-            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, moved.Id, entry.Zone.Id);
+            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, moved, entry.Zone.Id);
         state.Changed = true;
     }
 
@@ -270,7 +278,7 @@ internal sealed partial class EffectExecution
             destination.Cards.AddRange(shuffled);
         }
         if (destination.Kind == "discard")
-            EffectRuntime.EnqueueDiscard(rules, Seat, moving.Id, source.Id);
+            EffectRuntime.EnqueueDiscard(rules, Seat, moving, source.Id);
 
         state.Changed = true;
         Insert(Read<EffectOp[]>("onSuccess") ?? []);
@@ -500,7 +508,7 @@ internal sealed partial class EffectExecution
         foreach (var card in discarded)
         {
             destination!.Cards.Add(card with { FaceUp = destination.Visibility == "all", AttachedToGroupId = null });
-            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, card.Id, deck.Id);
+            EffectRuntime.EnqueueDiscard(rules, destination.Owner ?? Seat, card, deck.Id);
         }
         state.Changed = true;
     }

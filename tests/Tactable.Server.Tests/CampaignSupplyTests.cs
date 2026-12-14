@@ -68,6 +68,54 @@ public sealed class CampaignSupplyTests
             entry => entry.Text.Contains("急修包"));
     }
 
+    [Fact]
+    public async Task DiscardResponseRecoversOnlySupplyAndKeepsItPrivate()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var game = new SupplyGame(token);
+        var start = await game.Open(customize: package =>
+        {
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"recover-supply","schemaVersion":1,"source":{"kind":"card","ref":"hero-start"},
+                  "mode":"triggered","timing":["card.discard"],"cost":{"exhaustForTask":true,"optional":true},
+                  "conditions":{"type":"compare","ref":"card.supply","operator":"eq","value":true},
+                  "operations":[{"type":"card.move","card":"card.id","destination":"source.cardZone"}]}]
+                """);
+        });
+        var scout = Hero(start, "scout");
+        var claimed = await game.Hero.Apply(new
+        {
+            type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id
+        }, token);
+        var supply = Assert.Single(HeroZone(claimed).Cards, item => item.Supply == true);
+        var other = Assert.Single(HeroZone(claimed).Cards, item => item.DefId == "hero-start");
+        var otherDiscarded = await game.Hero.Apply(new { type = "card.move", cardId = other.Id, toZoneId = "p2-discard" }, token);
+        Assert.Null(otherDiscarded.Action.Choice);
+        Assert.Contains(otherDiscarded.Zones.Single(zone => zone.Id == "p2-discard").Cards, card => card.Id == other.Id);
+        await game.Hero.Apply(new { type = "card.exhaust", cardId = supply.Id }, token);
+
+        var waiting = await game.Hero.Apply(new { type = "card.move", cardId = supply.Id, toZoneId = "p2-discard" }, token);
+        var choice = Assert.IsType<ChoiceView>(waiting.Action.Choice);
+        Assert.Contains(choice.Options!, option => option.Id == "pay");
+        var resolved = await game.Hero.Apply(new
+        {
+            type = "choice.resolve", choiceId = choice.Id, optionId = "pay",
+            seq = waiting.Seq, requestId = Guid.NewGuid().ToString()
+        }, token);
+        Assert.Null(resolved.Action.Choice);
+        var recipient = resolved.Zones.Single(zone => zone.Id == "p2-hero-hero-2");
+        var recovered = Assert.Single(recipient.Cards, card => card.Id == supply.Id);
+        Assert.True(recovered.Supply);
+        Assert.True(recovered.FaceUp);
+        Assert.False(recovered.Exhausted);
+        Assert.Equal("hero-2", recovered.HeroId);
+        Assert.DoesNotContain(resolved.Zones.Single(zone => zone.Id == "p2-discard").Cards, card => card.Id == supply.Id);
+        Assert.True(Assert.Single(recipient.Cards, card => card.DefId == "hero-start").ExhaustedForTask);
+        var officer = await game.Officer.View(view => view.Seq == resolved.Seq, token);
+        Assert.DoesNotContain(officer.Zones.SelectMany(zone => zone.Cards), card => card.Id == supply.Id);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
