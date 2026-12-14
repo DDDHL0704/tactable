@@ -250,8 +250,8 @@ internal static partial class EffectRuntime
                             if (zone.Kind is "hand" or "discard" &&
                                 (trigger.Timing is not (RuleTiming.CardDraw or RuleTiming.CardDiscard) || card.Id != window.CardId))
                                 continue;
-                            var holderAttack = source.WeaponScope == "holderAttack";
-                            var checkCard = holderAttack || manual || selectingSight || checkingTarget
+                            var holderWeapon = source.WeaponScope is not null;
+                            var checkCard = holderWeapon || manual || selectingSight || checkingTarget
                                 || onDeclaration || effect.Cost?.Type == "surge";
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
@@ -262,7 +262,7 @@ internal static partial class EffectRuntime
                             if (checkCard)
                             {
                                 if (zone.Kind != "play" || zone.Owner != seat || !card.FaceUp
-                                    || (holderAttack || !checkingTarget)
+                                    || (holderWeapon || !checkingTarget)
                                         && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card),
                                             source.AllowExhausted) is not null)
                                     continue;
@@ -294,14 +294,18 @@ internal static partial class EffectRuntime
                             if (figure is null && (hero is not null
                                 || (testWindow || manual || selectingSight || checkingTarget || onDeclaration) && heroId is not null))
                                 continue;
-                            if (holderAttack && (!attackWindow || figure is null || figure.Id != attackerId)
-                                || !holderAttack && def?.Weapon is not null && attackWindow && card.Id != weaponCardId
+                            if (holderWeapon && (!attackWindow || figure is null || !MatchesHolderRole(figure))
+                                || !holderWeapon && def?.Weapon is not null && attackWindow && card.Id != weaponCardId
                                 || def?.Modification is not null && (!attackWindow || figure is null
                                     || !participants.Any(participant => participant.Id == figure.Id)
                                     || figure.Id == attackerId && card.AttachedToOwnedCardId != weaponOwnedCardId
                                     || figure.Id != attackerId && card.AttachedToOwnedCardId is null))
                                 continue;
                             yield return Entry(card.Id, label, seat, figure?.Id, card.Id, hidden);
+
+                            bool MatchesHolderRole(FigureView holder) => source.WeaponScope == "holderAttack"
+                                ? holder.Id == attackerId
+                                : targetKind == "figure" && holder.Id == targetId;
                         }
                         break;
                     case "scenario" when source.Ref == rules.Room.ScenarioId:
