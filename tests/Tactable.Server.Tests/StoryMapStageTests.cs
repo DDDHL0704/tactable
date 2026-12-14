@@ -198,6 +198,83 @@ public sealed class StoryMapStageTests
     }
 
     [Fact]
+    public async Task SwitchAdjustsOnlyLandedFiguresMatchingCurrentMobility()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var units = package["units"]!.AsArray();
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-1")!["figures"] = 1;
+        units.Single(unit => (string?)unit!["id"] == "p1-unit-2")!["figures"] = 1;
+        var script = package["scenarios"]![0]!["script"]!;
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[
+                {"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[1,0]]},
+                {"ref":"escort","unitDefId":"p1-unit-2","seat":"p1","cells":[[4,0]]}
+            ]}
+            """);
+        script["events"] = JsonNode.Parse("""
+            [{"id":"transfer","name":"转移到货仓","mode":"manual","when":{"type":"manual"},
+              "hint":{"text":"指定落点并转移"},"actions":[
+                {"type":"map.switch","stageId":"east-storage","reset":true},
+                {"type":"figure.adjust","selector":{"seat":"p1","mobile":false},"damage":1}]}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"all-terrain","schemaVersion":1,"source":{"kind":"unit","ref":"p1-unit-1"},
+              "mode":"triggered","timing":["activation.start"],"operations":[
+                {"type":"grantMobile","groupRef":"activation.groupId","duration":{"type":"round"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var transport = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, transport.PlayerId, token);
+        await transport.Connect(room, "运输队", token);
+        var ready = await officer.Join(room, "守卫", "p1", token);
+        var guards = ready.Groups.Single(group => group.UnitDefId == "p1-unit-1");
+        var mobile = guards.FigureIds[0];
+        var convoy = ready.Figures.First(figure => figure.Owner == "p2" && figure.X is not null).Id;
+        var ordinary = ready.Groups.Single(group => group.UnitDefId == "p1-unit-2").FigureIds[0];
+        var reserveGroup = await officer.Apply(new { type = "group.create", owner = "p1", unitDefId = "p1-unit-2" }, token);
+        var reserve = reserveGroup.Groups.Last().FigureIds[0];
+
+        await officer.Apply(new { type = "activation.passTurn", seat = "p1", reason = "守卫开始行动" }, token);
+        await officer.Apply(new { type = "activation.start", groupId = guards.Id }, token);
+        var before = await officer.Apply(new { type = "activation.end" }, token);
+        Assert.True(before.Figures.Single(figure => figure.Id == mobile).Mobile);
+
+        var switched = await officer.Apply(new
+        {
+            type = "story.trigger", eventId = "transfer",
+            mapMoves = new
+            {
+                seq = before.Seq,
+                figures = new[]
+                {
+                    new { figureId = mobile, cell = new[] { 1, 1 } },
+                    new { figureId = ordinary, cell = new[] { 4, 1 } },
+                    new { figureId = convoy, cell = new[] { 0, 2 } }
+                }
+            }
+        }, token);
+
+        Assert.Equal("east-storage", switched.Story!.MapStageId);
+        Assert.Equal((4, 1), Position(switched, ordinary));
+        Assert.Equal(1, switched.Figures.Single(figure => figure.Id == ordinary).Damage);
+        Assert.All(new[] { mobile, convoy, reserve },
+            id => Assert.Equal(0, switched.Figures.Single(figure => figure.Id == id).Damage));
+        Assert.Equal((null, null), Position(switched, reserve));
+
+        var restored = await officer.Apply(new { type = "undo" }, token);
+        Assert.Equal("initial", restored.Story!.MapStageId);
+        Assert.Equal((4, 0), Position(restored, ordinary));
+        Assert.Equal(0, restored.Figures.Single(figure => figure.Id == ordinary).Damage);
+    }
+
+    [Fact]
     public async Task SwitchKeepsOrMovesInstancesAndUndoRestoresTheWholeBatch()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

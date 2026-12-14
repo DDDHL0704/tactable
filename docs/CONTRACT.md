@@ -1245,7 +1245,7 @@ type StoryResultDef = {
 | `storybook` | `storybookId`，用于同场景在不同战役中的结果或奖励。 |
 | `manual` | 指挥官方确认才成立。可与可机读的前置条件组合。 |
 
-`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}`、`{heroes: true}`、`{seat}` 或 `{carryingRef}`。可追加 `carryingRef` 筛选指定任务标记的携带者，追加 `onMap: true` 筛选当前在场者，追加 `wasDeployed: true` 筛选曾在场者，或用 `wounded: true | false` 筛选当前负伤状态。普通条件用 `match: "any" | "all"`，默认 `any`。`all` 要求集合非空。统计数量时省略 `match`。全体英雄负伤包含因伤退出的英雄。
+`figure.selector` 可写 `{groupRef, index?}`、`{unitDefId, seat?}`、`{heroes: true}`、`{seat}` 或 `{carryingRef}`。可追加 `carryingRef` 筛选指定任务标记的携带者，追加 `onMap: true` 筛选当前在场者，追加 `wasDeployed: true` 筛选曾在场者，或用 `wounded: true | false` 筛选当前负伤状态。用 `mobile: true | false` 筛选棋子此时是否有机动，按实际移动规则读取棋子和组的效果。普通条件用 `match: "any" | "all"`，默认 `any`。`all` 要求集合非空。统计数量时省略 `match`。全体英雄负伤包含因伤退出的英雄。
 
 `inside` 检查棋子当前占格。`entered` 检查从外到内的变化，普通移动逐步检查，手动摆放或修正只检查起点和终点。使用 `refs` 时，目标是这些引用对应的未被携带标记的格子。各棋子可以抵达不同格子。`within` 默认 0，大于 0 时按数格规则扩展目标。区域不在当前地图或标记都已离场时，空间条件不成立。
 
@@ -1319,7 +1319,7 @@ type StoryResultDef = {
 | `map.edge.set` | `edgeId, state: "present" \| "removed"`。移除当前地图上的非门边，或按剧本地图初始属性恢复。 |
 | `tracker.set`、`tracker.adjust` | `id, value` 或 `id, delta`。增减值可用整数或 `{trackerId, multiplier}`。`tracker.adjust` 也可用 `figureCount: {where, weightBy?}` 或 `cardCount: {zoneId?, decks?, cardDefIds?, side?, multiplier?}` 代替 `delta`。`figureCount` 按棋盘上的符合条件棋子数增加计数器。`where` 使用棋子条件。`weightBy: "heroActivationTokens"` 时，每名战役英雄按其部署组的激活标记数计入，其他棋子各计 1。`cardCount` 按当前启用牌区中符合定义筛选的牌数增加计数器，未指定 `zoneId` 时统计所有牌区。`decks`、`cardDefIds` 和 `side` 是定义筛选，`multiplier` 默认为 1。停用牌和没有定义的牌不计入。 |
 | `tracker.blockIncrease` | `id, active`。为 true 时暂停计数增长，覆盖状态阶段、剧情、效果和玩家操作。仍允许扣减。为 false 时恢复增长。 |
-| `figure.adjust` | `groupRef, index?, damage?, strain?, movementPoints?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。`movementPoints` 可填非负整数或 `{trackerId, multiplier}`，给目标棋子增加可保存的移动点。正在激活的棋子立即增加当前移动点，其他在场棋子在下次激活时获得。也可填写 `chooseSeat`、`selector`，由指定座位从符合条件且可见的在场棋子中选择一枚并应用调整。没有候选时跳过，只有一枚时自动选中，多枚时使用可恢复和撤销的剧情待选。选择模式不能同时填写 `groupRef` 或 `index`。 |
+| `figure.adjust` | `groupRef, index?, damage?, strain?, movementPoints?, conditionsAdd?, conditionsRemove?`。沿用第 7 节的数值与状态语义。`movementPoints` 可填非负整数或 `{trackerId, multiplier}`，给目标棋子增加可保存的移动点。正在激活的棋子立即增加当前移动点，其他在场棋子在下次激活时获得。也可填写 `chooseSeat`、`selector`，由指定座位从符合条件且可见的在场棋子中选择一枚并应用调整。没有候选时跳过，只有一枚时自动选中，多枚时使用可恢复和撤销的剧情待选。选择模式省略 `groupRef` 和 `index`。只填 `selector` 时，自动调整每枚符合条件的在场棋子。自动模式省略 `match`、`groupRef` 和 `index`。同一事件换图后调整时，按新图上的棋子及其当前机动状态筛选。 |
 | `figure.grantMovement` | `selector, regionId, movementPoints`。给区域内符合筛选条件的每枚在场棋子指定数额的移动点。当前激活的棋子直接加点。其他棋子按顺序通过 `action.inserted` 花点移动，可跳过，剩余点数在本次插入行动结束时清空。金额写法沿用 `figure.adjust`。 |
 | `moveAction.reducePoints` | `value` 为正整数。在移动行动的剧情中减少本次发放的移动点。最多减去本次剩余新增点数，保留行动前的余额。选择、移动行动费用及后续剧情属于同一可撤销批次。 |
 | `figure.test` | `selector, test: {attribute, requiredSuccesses, onSuccessEventId?, onFailureEventId?}`。在当前剧情时点让指定棋子检定，按结果跟进对应事件。两条分支至少填一条，成功门槛填正整数。可填 `selector.match: "entered"` 和 `regionId` 或 `refs`，并可填 `within`。位置字段沿用 `figure` 入格条件。 |
