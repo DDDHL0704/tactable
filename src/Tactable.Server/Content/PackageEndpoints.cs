@@ -11,12 +11,19 @@ namespace Tactable.Server.Content;
 
 internal static class PackageEndpoints
 {
+    private const string RevisionHeader = "X-Package-Revision";
+
     public static void MapPackageEndpoints(this WebApplication app)
     {
         app.MapGet("/api/packages", (HttpContext context, PackageStore store, IOptions<JsonOptions> json) =>
             CacheableJson(context, store.List(), json.Value.SerializerOptions));
         app.MapGet("/api/packages/{id}", (string id, HttpContext context, PackageStore store, IOptions<JsonOptions> json) =>
-            store.Get(id) is { } package ? CacheableJson(context, PublicPackage(package), json.Value.SerializerOptions) : Results.NotFound());
+        {
+            if (store.GetWithRevision(id) is not { } saved)
+                return Results.NotFound();
+            context.Response.Headers[RevisionHeader] = saved.Revision;
+            return CacheableJson(context, PublicPackage(saved.Package), json.Value.SerializerOptions);
+        });
 
         app.MapPut("/api/packages/{id}", async (string id, HttpRequest request, PackageStore store) =>
         {
@@ -29,8 +36,14 @@ internal static class PackageEndpoints
                     return Error("路径和内容包编号必须一致");
                 }
 
-                store.SavePublicEdit(package);
+                var expectedRevision = request.Headers.TryGetValue(RevisionHeader, out var revision)
+                    ? revision.ToString() : null;
+                request.HttpContext.Response.Headers[RevisionHeader] = store.SavePublicEdit(package, expectedRevision);
                 return Results.Ok(new { package.Id });
+            }
+            catch (PackageRevisionConflictException exception)
+            {
+                return Results.Conflict(new { error = exception.Message });
             }
             catch (JsonException)
             {
