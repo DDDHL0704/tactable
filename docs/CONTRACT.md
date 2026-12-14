@@ -421,6 +421,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `card.move` | `card`（卡牌实例引用，可用 `card.id` 指向本次事件牌）、`destination`（目标牌区引用，可用 `source.cardZone` 指向来源牌所在区）。按目标牌区调整牌面可见性，移入弃牌堆触发 `card.discard`。 |
 | `draw` | `deck`（牌堆编号或 `source.deck`）、`count` ≥ 1、`visibility`、`destination?`（指定牌区，常用于直接发给英雄） |
 | `chooseMoveCard` | `zone`、`destination`（效果所属座位的不同牌区编号，也可用 `owner.hand`、`owner.discard`、`owner.deck`、`owner.play`）、`prompt`、`deck?`（筛选牌种）、`optional?`、`shuffle?`、`onSuccess?`（移动成功后才执行的操作数组） |
+| `chooseSupplyCard` | `target`（本方在场的已登记英雄）、`cardDefIds`（非空且不重复的牌定义编号数组）、`prompt`。英雄方按编号在补给牌堆中筛选一张牌，选定后放到该英雄的牌区，再洗剩余的牌 |
 | `searchDeck` | `deck`、查看数量 `count` ≥ 1、`destination` 牌区、`cardDefIds?`（从整副牌按定义筛选）、`returnUnselected?`（`bottom`）、`shuffle?`、`prompt?`、`chooser?`（`owner`、`p1` 或 `p2`） |
 | `peekDeck` | `deck`、`chooser?`（`owner`、`p1` 或 `p2`）。查看牌堆顶牌后选择放回牌堆顶或牌堆底 |
 | `arrangeDeck` | `deck`、`count` ≥ 1、`destination?` 弃牌区、`chooser?`。查看牌堆顶若干张，逐张选择弃置，再依次选择余牌的牌堆顶顺序 |
@@ -1662,6 +1663,7 @@ type MissionLoadoutView = {
 - `p2` 可用本方在场的已登记英雄，通过 `interact` 或 `token.claimSupply` 领取可见的通用补给箱。领取移走箱子，把堆顶一张牌放进该英雄的 `p2-hero-<heroId>` 区，并增加任务领取数。领取日志只写领取者，牌名在 `p2` 看到的英雄牌区显示。剧情同时收到该箱的 `interacted` 信号和原因是 `claimed` 的移除。撤销会一并恢复箱子、牌堆顺序、领取数和本次剧情变更。牌抽完时整笔操作失败。
 - 领取前处理 `interact.beforeSupplyDraw`。可用 `interact.figure` 找到领取者，执行 `test` 后在 `onFailure` 用 `discardSupplyCrate`。弃箱时仍花已支付的行动并照常抽补给牌，箱子记为普通移除。抽牌后先处理 `interact.supplyDraw`，再处理 `interact.after`。双方可配置主动响应，待选走通用 `effect`。另一方可用 `discardSupplyDraw` 拦截本次牌实例，牌面仍只对英雄方可见。
 - 领取的牌实例带 `supply: true` 和 `fallback: "manual"`。英雄方按牌面处理效果，可用 `card.exhaust` 耗用、用 `card.move` 弃到 `p2-discard`，或用 `card.removeInstance` 移除。补给牌不能转交，且只在本任务使用。确认结算时用原配置收回并洗匀整副牌，含本局已经用掉的牌。
+- `chooseSupplyCard` 的候选只发给 `p2`，每种牌只列一次，`choice.resolve.optionId` 填所选定义编号。筛不到牌时跳过待选并洗牌。领取沿用英雄牌区的保密规则，任务领取箱数和剧情箱子事件仍由箱子互动结算。
 - 结算预览的 `resourceGrants` 增加团队奖励 `id: "supply-crates"`、`resource: "credits"`、`seat: "p2"`、`label: "补给箱"`、`editable: true`。该行的 `crateCount` 是领取箱数，零箱时也返回。默认金额为箱数乘每箱金额。编辑金额时箱数沿用原值。`Do({type: "campaign.settle", ..., resourceAmounts?: {grantId, amount}[]})` 可改标记为 `editable` 的金额，填非负整数，未提交的行用预填金额。确认时一次入账并写入任务记录，重复提交不会再次入账。
 - 旧房间和未启用补给牌堆的故事书沿用手动拿取和结算。依据《规则参考手册》第 10、15、19、23 页及《入门规则书》第 13 页。
 

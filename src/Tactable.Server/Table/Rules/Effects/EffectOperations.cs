@@ -102,6 +102,7 @@ internal sealed partial class EffectExecution
         ["discard"] = effect => effect.DiscardCard(),
         ["card.move"] = effect => effect.MoveCard(),
         ["chooseMoveCard"] = effect => effect.ChooseMoveCard(),
+        ["chooseSupplyCard"] = effect => effect.ChooseSupplyCard(),
         ["draw"] = effect => effect.Draw(),
         ["peekDeck"] = effect => effect.PeekDeck(),
         ["searchDeck"] = effect => effect.SearchDeck(),

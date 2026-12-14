@@ -608,6 +608,14 @@ internal sealed partial class EffectValidation
                         optional: true);
                     ValidateBranch(args, "onSuccess", scope, depth, optional: true);
                     break;
+                case "chooseSupplyCard":
+                    args.Target("target", scope.Target);
+                    args.String("prompt");
+                    args.Check("cardDefIds", value => ArrayOf(value, item =>
+                            String(item) is { } id && cards.ContainsKey(id))
+                        && value.GetArrayLength() > 0 && value.EnumerateArray().Select(String).Distinct().Count()
+                        == value.GetArrayLength());
+                    break;
                 case "draw":
                     args.String("deck");
                     args.Value("count", 1);
