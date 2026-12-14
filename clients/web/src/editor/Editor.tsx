@@ -287,6 +287,12 @@ type Common = {
 
 type Item = { id: string; name: string; nameZh?: string | null };
 
+/** 左栏检索（审计 TAU-044）：中文名、原名包含这几个字就算，编号要完整写对，免得短编号搜出一大串。不分大小写。 */
+const matches = (it: Item, q: string) => {
+  const k = q.trim().toLowerCase();
+  return !k || it.name.toLowerCase().includes(k) || Boolean(it.nameZh?.toLowerCase().includes(k)) || it.id.toLowerCase() === k;
+};
+
 function Pane<T extends Item>(p: {
   items: T[];
   selectedId: string | undefined;
@@ -298,9 +304,13 @@ function Pane<T extends Item>(p: {
   onAdd?: () => void;
   onRemove?: (it: T) => void;
   emptyText?: string;
+  /** 左栏顶上加检索框：只筛左栏，右边正在改的那一项不跟着换，清空后列表照旧。 */
+  searchable?: boolean;
   children: (it: T) => ReactNode;
 }) {
   const [over, setOver] = useState(false);
+  const [query, setQuery] = useState("");
+  const shown = p.searchable ? p.items.filter((it) => matches(it, query)) : p.items;
   const input = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const current = p.items.find((it) => it.id === p.selectedId) ?? p.items[0];
@@ -351,9 +361,13 @@ function Pane<T extends Item>(p: {
               +
             </button>
           )}
+          {p.searchable && (
+            <input className="ed-search" type="search" placeholder="按中文名、原名或编号找" value={query} onChange={(e) => setQuery(e.target.value)} />
+          )}
         </div>
         <ul>
-          {p.items.map((it) => (
+          {query.trim() && shown.length === 0 && <li className="ed-none">没有找到</li>}
+          {shown.map((it) => (
             <li key={it.id}>
               <button className={it === current ? "ed-item on" : "ed-item"} onClick={() => p.onSelect(it.id)}>
                 {p.thumb(it)}
@@ -432,6 +446,7 @@ function UnitsTab(c: Common) {
       selectedId={c.selectedId}
       onSelect={c.onSelect}
       head={<SideFilter value={side} onChange={setSide} />}
+      searchable
       thumb={(u) => <Thumb assetId={u.image} glyph={zhName(u)} color={seatColor(u.side)} />}
       meta={(u) => <i className="ed-dot" style={{ background: seatColor(u.side) }} />}
       onImport={(files) => void c.runImport("units", "units", files, make)}
@@ -541,6 +556,7 @@ function CardsTab(c: Common) {
       selectedId={c.selectedId}
       onSelect={c.onSelect}
       head={<SideFilter value={side} onChange={setSide} />}
+      searchable
       thumb={(x) => <Thumb assetId={x.image} glyph={zhName(x)} color={seatColor(x.side)} />}
       meta={(x) => x.deck}
       onImport={(files) => void c.runImport("cards", "cards", files, make)}

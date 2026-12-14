@@ -134,6 +134,16 @@
   height: 26px;
   font-size: 16px;
 }
+/* 检索框单独占一行，压在阵营切换和导入按钮下面。 */
+.ed-list-head .ed-search {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.ed-none {
+  padding: 10px 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
 .ed-list ul {
   list-style: none;
   margin: 0;
