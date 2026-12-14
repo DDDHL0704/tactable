@@ -1051,7 +1051,7 @@ public sealed class CampaignAgendaTests
         var heroes = initial.Figures.Where(item => item.Owner == "p2").Select(item => item.Id).ToArray();
         Assert.Equal(2, heroes.Length);
         await hero.Apply(new { type = "figure.move", figureId = heroes[0], x = 10, y = 8, reason = "布置信号员" }, token);
-        await hero.Apply(new { type = "figure.move", figureId = heroes[1], x = 10, y = adjacent ? 9 : 11, reason = "布置信号员" }, token);
+        await hero.Apply(new { type = "figure.move", figureId = heroes[1], x = 10, y = adjacent ? 9 : 6, reason = "布置信号员" }, token);
         var patrol = Assert.Single(initial.Groups, item => item.UnitDefId == "p1-unit-1");
         await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "核对议程" }, token);
         var offered = await officer.Apply(new { type = "activation.start", groupId = patrol.Id, figureId = patrol.FigureIds[0] }, token);
