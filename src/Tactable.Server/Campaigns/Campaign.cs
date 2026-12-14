@@ -48,7 +48,11 @@ internal sealed record CampaignView(string Id, string Name, string PackageId, st
     }
 }
 
-internal sealed record CampaignSummary(string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt);
+internal sealed record CampaignSummary(string Id, string Name, string PackageId, string? ActiveRoomId, DateTimeOffset UpdatedAt)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreparationTurn { get; init; }
+}
 
 public sealed record CampaignSides(CampaignSide P1, CampaignSide P2);
 public sealed record CampaignSide(CampaignValue[] Values, CampaignItem[] Items);

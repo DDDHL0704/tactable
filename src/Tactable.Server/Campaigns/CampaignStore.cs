@@ -53,9 +53,15 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         while (reader.Read())
         {
             var campaign = JsonSerializer.Deserialize<Campaign>(reader.GetString(0), Database.Json)!;
-            if (campaign.Story is { } story && story.SeatOf(player) is null)
+            var seat = campaign.Story?.SeatOf(player);
+            if (campaign.Story is not null && seat is null)
                 continue;
-            result.Add(new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt));
+            var currentSeat = seat is not null && campaign.ActiveRoomId is null
+                ? PreparationRules.VisibleRound(campaign)?.CurrentSeat : null;
+            result.Add(new(campaign.Id, campaign.Name, campaign.PackageId, campaign.ActiveRoomId, campaign.UpdatedAt)
+            {
+                PreparationTurn = currentSeat is null ? null : currentSeat == seat ? "you" : "opponent"
+            });
         }
 
         return result;

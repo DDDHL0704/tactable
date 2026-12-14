@@ -152,6 +152,7 @@ public sealed class CampaignPreparationTests
         var version = 0;
 
         Assert.False((bool)initial["preparation"]!["setupComplete"]!);
+        Assert.Null((await Summary(officerHttp))["preparationTurn"]);
         Assert.Equal("commander", (string?)Assert.Single(initial["preparation"]!["commanderDeckIds"]!.AsArray()));
         using var premature = await Open("first");
         Assert.Equal(HttpStatusCode.Conflict, premature.StatusCode);
@@ -177,6 +178,9 @@ public sealed class CampaignPreparationTests
         var roomId = (string)(await opened.Content.ReadFromJsonAsync<JsonObject>(token))!["roomId"]!;
         await officer.Connect(roomId, "守卫", token);
         var joined = await hero.Join(roomId, "运输队", "p2", token);
+        var active = await Summary(heroHttp);
+        Assert.Equal(roomId, (string?)active["activeRoomId"]);
+        Assert.Null(active["preparationTurn"]);
         version = joined.CampaignVersion!.Value;
         var ended = await officer.Apply(new { type = "story.end", resultId = "done" }, token);
         var preview = ended.Story!.Result!.RewardPreview!;
@@ -200,6 +204,8 @@ public sealed class CampaignPreparationTests
         Assert.Single(officerSettled.Log, entry => entry.Text.Contains("获得「保密调令」×1"));
         version = settled.CampaignVersion!.Value;
         var heroAfter = (await heroHttp.GetFromJsonAsync<JsonObject>(path, token))!;
+        Assert.Equal("you", (string?)(await Summary(heroHttp))["preparationTurn"]);
+        Assert.Equal("opponent", (string?)(await Summary(officerHttp))["preparationTurn"]);
         Assert.Equal(4, Balance(heroAfter, "p2", "xp", "scout"));
         Assert.Equal(3, heroAfter["ownedCards"]!.AsArray().Count(card => (string?)card!["cardDefId"] == "reward"));
         Assert.DoesNotContain("secret-reward", heroAfter.ToJsonString());
@@ -285,6 +291,8 @@ public sealed class CampaignPreparationTests
         Assert.Equal("finished", (string?)finished["preparation"]!["status"]!["p2"]);
         Assert.Equal("inProgress", (string?)finished["preparation"]!["status"]!["p1"]);
         Assert.Equal("p1", (string?)finished["story"]!["waitingFor"]);
+        Assert.Equal("opponent", (string?)(await Summary(heroHttp))["preparationTurn"]);
+        Assert.Equal("you", (string?)(await Summary(officerHttp))["preparationTurn"]);
         Assert.DoesNotContain("secret-agenda", finished.ToJsonString());
         using var stillBlocked = await Open("next");
         Assert.Equal(HttpStatusCode.Conflict, stillBlocked.StatusCode);
@@ -329,12 +337,16 @@ public sealed class CampaignPreparationTests
         Assert.True(JsonNode.DeepEquals(choice, undoOfficer["story"]!["choice"]));
         var completed = await Change(officerHttp, "choice", new { version, choiceId, optionId = "finish" });
         Assert.Null(completed["preparation"]!["status"]);
+        Assert.Null((await Summary(heroHttp))["preparationTurn"]);
         var ledger = completed["preparation"]!["log"]!.AsArray().Select(line => line!["transaction"])
             .OfType<JsonObject>().Where(entry => (string?)entry["ownedCardId"] == itemId).ToArray();
         Assert.Equal(new[] { "buy", "undo" }, ledger.Select(entry => (string?)entry["kind"]));
         Assert.Equal(new[] { -40, 40 }, ledger.Select(entry => (int)entry["delta"]!));
         using var next = await Open("next");
         next.EnsureSuccessStatusCode();
+
+        async Task<JsonNode> Summary(HttpClient client) =>
+            Assert.Single((await client.GetFromJsonAsync<JsonArray>("/api/campaigns", token))!)!;
 
         async Task Reject(HttpClient client, string kind, object body, string reason,
             HttpStatusCode status = HttpStatusCode.Conflict)
@@ -515,6 +527,8 @@ public sealed class CampaignPreparationTests
         }
 
         AssertQueue(await Load(officerHttp), "forced-a", "forced-b");
+        var paused = Assert.Single((await officerHttp.GetFromJsonAsync<JsonArray>("/api/campaigns", token))!);
+        Assert.Null(paused!["preparationTurn"]);
         using (var denied = await heroHttp.PostAsJsonAsync($"{path}/preparation/finish", new { version = (int)(await Load(officerHttp))["version"]! }, token))
             Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
         var abandonedRoom = await Start("forced-a");

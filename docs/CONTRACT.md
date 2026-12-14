@@ -943,7 +943,7 @@ type Roll = {
 
 | 方法 | 路径或调用 | 请求与结果 |
 |---|---|---|
-| GET | `/api/campaigns` | 返回存档列表，每项含 `id, name, packageId, activeRoomId, updatedAt` |
+| GET | `/api/campaigns` | 返回存档列表，每项含 `id, name, packageId, activeRoomId, updatedAt`，可带 `preparationTurn` |
 | POST | `/api/campaigns` | 提交 `{name, packageId, sides}`，返回新存档，初始 `tasks: []` |
 | GET | `/api/campaigns/{id}` | 返回存档详情，包括历次任务记录 |
 | PUT | `/api/campaigns/{id}` | 提交 `{name, sides}` 覆盖资料并返回更新后的存档。任务进行中时返回 HTTP 409 |
@@ -957,6 +957,8 @@ type Roll = {
 | SignalR | `Do({type: "plan.apply", planId})` | 将自己的方案载入当前座位，返回 `Result` |
 
 存档资料供同一服务器上的双方查看，房间暗区沿用第 8 节的过滤。方案接口用 `X-Player-Id` 传浏览器已有的 UUID。方案只对创建它的玩家可读写，载入时用当前 SignalR 连接的玩家身份查找方案。其他连接的桌面只收到载入后的公开部署组以及按座位过滤的卡区。
+
+故事书存档正在整备且没有活跃任务时，列表向已入席的玩家返回 `preparationTurn`。值为 `"you"` 表示轮到本人，为 `"opponent"` 表示轮到对方。强制任务暂停整备或整备结束时省略字段。
 
 ### 战役存档和任务记录
 
