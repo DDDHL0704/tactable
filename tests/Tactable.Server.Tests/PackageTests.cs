@@ -83,11 +83,49 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         create.EnsureSuccessStatusCode();
         using var replace = await client.PutAsJsonAsync("/api/packages/example", package with { Version = 3, Name = "新名称" });
         replace.EnsureSuccessStatusCode();
-        using var stale = await client.PutAsJsonAsync("/api/packages/example", package with { Name = "旧名称" });
-        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        Assert.Contains("已更新", await stale.Content.ReadAsStringAsync());
         var listed = await client.GetFromJsonAsync<PackageDef>("/api/packages/example");
         Assert.Equal("新名称", listed?.Name);
+    }
+
+    [Fact]
+    public async Task PackageEditRejectsStaleRevisionAfterAnotherEditOrZipImport()
+    {
+        using var client = app.CreateClient();
+        const string path = "/api/packages/edit-revision";
+        const string header = "X-Package-Revision";
+        var demo = (await client.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var package = demo with { Id = "edit-revision" };
+        using var created = await client.PutAsJsonAsync(path, package);
+        created.EnsureSuccessStatusCode();
+        using var loaded = await client.GetAsync(path);
+        var original = Assert.Single(loaded.Headers.GetValues(header));
+        Assert.Equal(original, Assert.Single(created.Headers.GetValues(header)));
+
+        var next = package with { Version = package.Version + 1 };
+        using var saved = await Save(next with { Name = "甲页保存" }, original);
+        saved.EnsureSuccessStatusCode();
+        var revision = Assert.Single(saved.Headers.GetValues(header));
+        Assert.NotEqual(original, revision);
+        using var staleTab = await Save(next with { Name = "乙页草稿" }, original);
+        Assert.Equal(HttpStatusCode.Conflict, staleTab.StatusCode);
+        Assert.Equal("甲页保存", (await client.GetFromJsonAsync<PackageDef>(path))?.Name);
+
+        var replacement = JsonSerializer.SerializeToNode(next with { Name = "ZIP 更新" },
+            JsonSerializerOptions.Web)!.AsObject();
+        using var imported = await StoryDataTests.Import(client, replacement);
+        imported.EnsureSuccessStatusCode();
+        using var staleAfterImport = await Save(next with { Version = next.Version + 1, Name = "旧草稿" }, revision);
+        Assert.Equal(HttpStatusCode.Conflict, staleAfterImport.StatusCode);
+        var error = await staleAfterImport.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal("内容包已更新，请先刷新后再保存", error?["error"]?.GetValue<string>());
+        Assert.Equal("ZIP 更新", (await client.GetFromJsonAsync<PackageDef>(path))?.Name);
+
+        async Task<HttpResponseMessage> Save(PackageDef edit, string baseRevision)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(edit) };
+            request.Headers.Add(header, baseRevision);
+            return await client.SendAsync(request);
+        }
     }
 
     [Fact]
