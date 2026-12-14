@@ -150,6 +150,11 @@ internal static partial class EffectRuntime
                     values.TryAdd("defeat.source.owner", JsonSerializer.SerializeToElement(sourceFigure.Owner));
             }
             values.TryAdd("defeat.lastInGroup", JsonSerializer.SerializeToElement(defeat.LastInGroup));
+            // 剧本指定的是部署组实例。同一种单位也可能另行部署。
+            var storyGroupRef = rules.Board.Story?.Groups.FirstOrDefault(group => group.Value == defeat.GroupId).Key;
+            if (storyGroupRef is not null)
+                values.TryAdd("defeat.groupRef", JsonSerializer.SerializeToElement(storyGroupRef));
+
             values.TryAdd("defeat.hasAttack", JsonSerializer.SerializeToElement(defeat.Attack is not null));
             values.TryAdd("defeat.kind", JsonSerializer.SerializeToElement(defeat.Kind switch
             {
