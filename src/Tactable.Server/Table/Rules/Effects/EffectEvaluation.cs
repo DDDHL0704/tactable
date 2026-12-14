@@ -308,6 +308,8 @@ internal sealed partial class EffectExecution
                 }) &&
                 (spec.Tags is null || spec.Tags.All(item.Tags.Contains)) &&
                 (spec.TagsAny is null || spec.TagsAny.Any(item.Tags.Contains)) &&
+                (spec.Faction is null || item.Figure is { } factionFigure
+                    && ActionEngine.Unit(rules.Room, factionFigure).Faction == spec.Faction) &&
                 (spec.UnitRank is null || rules.Room.Package.Units.Any(unit => unit.Id == item.UnitDefId
                     && unit.Rank == spec.UnitRank)) &&
                 (spec.SurgeDeployment is null
