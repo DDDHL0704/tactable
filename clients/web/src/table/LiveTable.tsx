@@ -19,6 +19,8 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
   const [failure, setFailure] = useState<string | null>(null);
   /** 进房被服务器拒绝的原因（房间已归档等），这时不再重连。 */
   const [refused, setRefused] = useState<string | null>(null);
+  /** 在房里时房间被归档了（#668）。 */
+  const [archived, setArchived] = useState(false);
   const [pings, setPings] = useState<Ping[]>([]);
   const clientRef = useRef<TableClient | null>(null);
 
@@ -30,6 +32,7 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
     const offState = client.onState((s) => {
       setConnection(s);
       setRefused(client.failure);
+      setArchived(client.archived);
     });
     let pingId = 0;
     const offPing = client.onPing((p) => {
@@ -76,7 +79,9 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
   return (
     <>
       <Table view={view} pkg={pkg} actions={actions} connection={connection} pings={pings} />
-      {refused ? (
+      {archived ? (
+        <Refused reason={view.campaignId ? "任务已归档" : "对局已归档"} campaignId={view.campaignId} />
+      ) : refused ? (
         <Refused reason={refused} />
       ) : (
         connection !== "online" && <div className="conn-note">连接断开，正在重新连接…</div>
@@ -85,11 +90,12 @@ export function LiveTable({ roomId, reviewOf }: { roomId: string; reviewOf?: str
   );
 }
 
-/** 进不了房间（房间已归档、身份无效）：说明原因，给回大厅的路。 */
-function Refused({ reason }: { reason: string }) {
+/** 进不了房间（房间已归档、身份无效）或在房里时被归档（#668）：说明原因，给回去的路；战役任务先给回存档。 */
+function Refused({ reason, campaignId }: { reason: string; campaignId?: string }) {
   return (
     <div className="conn-note refused" role="alert">
       {reason}
+      {campaignId && <a href={`#/campaign/${encodeURIComponent(campaignId)}`}>回到战役</a>}
       <a href="#/">回大厅</a>
     </div>
   );
