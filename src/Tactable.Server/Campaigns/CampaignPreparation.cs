@@ -65,6 +65,8 @@ internal sealed record PreparationLedgerEntry(string Kind, string CardDefId, str
 
 internal sealed record PreparationView(bool SetupComplete)
 {
+    public bool CanUndo { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[]? CommanderDeckIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -106,6 +108,7 @@ internal sealed record PreparationView(bool SetupComplete)
 
         var view = new PreparationView(true)
         {
+            CanUndo = PreparationRules.CanUndo(campaign, seat),
             SideDeck = SideDeckView.Create(prep, config.SideDeck, seat),
             Loadout = seat == "p2" ? CampaignLoadout.View(campaign) : null,
             Log = prep.Log.Where(entry => entry.Audience is null || entry.Audience == seat)
@@ -409,12 +412,28 @@ internal static class PreparationRules
         return campaign with { Sides = sides, OwnedCards = campaign.OwnedCards.Where(item => item.Id != card.Id).ToArray() };
     }
 
-    public static Campaign Undo(Campaign campaign, string seat)
+    public static bool CanUndo(Campaign campaign, string seat)
+    {
+        var round = campaign.Preparation?.Round;
+        if (campaign.ActiveRoomId is not null || round?.CurrentSeat != seat || !round.Trades.Any(trade => trade.Card.Seat == seat))
+            return false;
+
+        try
+        {
+            UndoTrade(campaign, seat);
+            return true;
+        }
+        catch (CampaignException)
+        {
+            return false;
+        }
+    }
+
+    private static (PreparationRound Round, int Index, CampaignSides Sides) UndoTrade(Campaign campaign, string seat)
     {
         if (campaign.ActiveRoomId is not null)
             throw Conflict("战役已有进行中的任务房间");
-        var prep = campaign.Preparation!;
-        var round = prep.Round;
+        var round = campaign.Preparation?.Round;
         if (round?.CurrentSeat != seat)
             throw Conflict("当前还未轮到本方整备，或本方已完成整备");
         PreparationEffects.RequireNoChoice(campaign, seat);
@@ -429,6 +448,15 @@ internal static class PreparationRules
         if (trade.Bought && trade.Resource == "influence" && !campaign.OwnedCards.Any(item => item.Id == card.Id))
             throw Conflict("这张议程已处理，不能撤销购买");
         var sides = AddBalance(campaign, campaign.Sides, seat, trade.Resource, trade.PayingHero, -trade.Delta, checkFunds: !trade.Bought);
+        return (round, index, sides);
+    }
+
+    public static Campaign Undo(Campaign campaign, string seat)
+    {
+        var (round, index, sides) = UndoTrade(campaign, seat);
+        var prep = campaign.Preparation!;
+        var trade = round.Trades[index];
+        var card = trade.Card;
         round.Trades.RemoveAt(index);
         if (trade.RemovedFromShop)
             prep.SoldShopCards.Remove(card.CardDefId);

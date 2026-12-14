@@ -267,9 +267,12 @@ public sealed class CampaignPreparationTests
             (string?)card!["cardDefId"] == "hero-start" && (string?)card["heroId"] == "scout")!["id"]!;
         var sold = await Change(heroHttp, "sell", new { version, ownedCardId = starterId });
         Assert.Equal(125, Balance(sold, "p2", "credits"));
+        Assert.True((bool)sold["preparation"]!["canUndo"]!);
         Assert.DoesNotContain(sold["ownedCards"]!.AsArray(), card => (string?)card!["id"] == starterId);
         var saleUndone = await Change(heroHttp, "undo", new { version });
         Assert.Equal(75, Balance(saleUndone, "p2", "credits"));
+        Assert.False((bool)saleUndone["preparation"]!["canUndo"]!);
+        Assert.False((bool)(await heroHttp.GetFromJsonAsync<JsonObject>(path, token))!["preparation"]!["canUndo"]!);
         Assert.Contains(saleUndone["ownedCards"]!.AsArray(), card => (string?)card!["id"] == starterId);
 
         var purchased = await Change(heroHttp, "buy", new { version, cardDefId = "shop-item", heroId = "scout" });
@@ -299,6 +302,7 @@ public sealed class CampaignPreparationTests
 
         Assert.Null(finished["story"]!["choice"]);
         var officerTurn = (await restored.GetFromJsonAsync<JsonObject>(path, token))!;
+        Assert.False((bool)officerTurn["preparation"]!["canUndo"]!);
         var choice = officerTurn["story"]!["choice"]!;
         Assert.Equal("campaign.agenda", (string?)choice["kind"]);
         var choiceId = (string)choice["id"]!;
