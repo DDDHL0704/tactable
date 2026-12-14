@@ -82,9 +82,29 @@ public sealed class StoryVisibilityTests
 
         var privateAction = await officer.Do(new { type = "story.trigger", eventId = "private-tip" }, token);
         Assert.True(privateAction.Ok, privateAction.Error);
-        await View(privateAction.Seq!.Value);
+        var hiddenStep = await View(privateAction.Seq!.Value);
+        var hiddenTarget = hiddenStep.GetProperty("undoTarget");
+        Assert.False(hiddenTarget.TryGetProperty("seat", out _));
+        Assert.False(hiddenTarget.TryGetProperty("batchId", out _));
+        Assert.False(hiddenTarget.TryGetProperty("seq", out _));
+        var officerView = await officer.View(view => view.Seq == privateAction.Seq, token);
+        Assert.Equal("p1", officerView.UndoTarget?.Seat);
+        Assert.Equal(officerView.UndoTarget?.Id, hiddenTarget.GetProperty("id").GetString());
         var group = await Do(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" });
         var placed = await View(group.GetProperty("seq").GetInt64());
+        var groupTarget = placed.GetProperty("undoTarget");
+        var groupBatchId = groupTarget.GetProperty("batchId").GetString();
+        var groupSeq = groupTarget.GetProperty("seq").GetInt64();
+        Assert.Equal("p2", groupTarget.GetProperty("seat").GetString());
+        Assert.Contains(placed.GetProperty("log").EnumerateArray(), item =>
+            item.GetProperty("seq").GetInt64() == groupSeq &&
+            item.TryGetProperty("batchId", out var batch) && batch.GetString() == groupBatchId);
+        var staleUndo = await Do(new
+        {
+            type = "undo", undoTargetId = hiddenTarget.GetProperty("id").GetString(),
+            seq = placed.GetProperty("seq").GetInt64()
+        });
+        Assert.Equal("staleUndoTarget", staleUndo.GetProperty("code").GetString());
         var figureId = placed.GetProperty("figures")[0].GetProperty("id").GetString();
         var interacted = await Do(new { type = "token.interact", tokenId = publicToken.GetProperty("id").GetString(), figureId });
         Assert.True(interacted.GetProperty("ok").GetBoolean());
@@ -96,6 +116,12 @@ public sealed class StoryVisibilityTests
         var doorView = await View(opened.GetProperty("seq").GetInt64());
         Assert.True(doorView.GetProperty("map").GetProperty("edges").EnumerateArray()
             .Single(edge => edge.GetProperty("id").GetString() == "v:6,4").GetProperty("open").GetBoolean());
+
+        var undo = await Do(new { type = "undo", undoTargetId = doorView.GetProperty("undoTarget").GetProperty("id").GetString() });
+        Assert.True(undo.GetProperty("ok").GetBoolean());
+        var nextTarget = (await View(undo.GetProperty("seq").GetInt64())).GetProperty("undoTarget");
+        Assert.Equal(revealed.GetProperty("undoTarget").GetProperty("id").GetString(),
+            nextTarget.GetProperty("id").GetString());
 
         foreach (var message in messages)
         {

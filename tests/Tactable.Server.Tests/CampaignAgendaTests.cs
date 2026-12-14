@@ -188,6 +188,13 @@ public sealed class CampaignAgendaTests
         Assert.DoesNotContain(undone.Groups, item => item.Id == groupId);
         Assert.Equal("story.openingAlly", undone.Action.Choice!.Kind);
         var selectedAgain = await Pick(restored, undone, "unit:p2-unit-2", game.Token);
+        Assert.Equal(deployed.UndoTarget!.BatchId, selectedAgain.UndoTarget!.BatchId);
+        Assert.NotEqual(deployed.UndoTarget.Id, selectedAgain.UndoTarget.Id);
+        var staleUndo = await restored.Do(new
+        {
+            type = "undo", undoTargetId = deployed.UndoTarget.Id, seq = selectedAgain.Seq
+        }, game.Token);
+        Assert.Equal("staleUndoTarget", staleUndo.Code);
         while (selectedAgain.Action.Choice is { } choice)
             selectedAgain = await Pick(restored, selectedAgain, choice.Options![0].Id, game.Token);
         await officer.Connect(room, "守卫", game.Token);
