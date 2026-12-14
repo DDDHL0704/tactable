@@ -652,6 +652,12 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 "iteration.target.activationsUsed" => iterationGroup.ActivationsUsed,
                 _ => Math.Max(0, iterationGroup.ActivationTokens - iterationGroup.ActivationsUsed)
             });
+        const string figureStrainPrefix = "figure.strain.";
+        if (key.StartsWith(figureStrainPrefix, StringComparison.Ordinal)
+            && Reference(key[figureStrainPrefix.Length..]) is { } referencedFigureId
+            && Board.Figures.Find(figure => figure.Id == referencedFigureId && EffectRuntime.InPlay(figure)
+                && StoryVisibility.CanSeeFigure(Board, figure.Id, Seat)) is { } strainFigure)
+            return JsonSerializer.SerializeToElement(strainFigure.Strain);
         if (key == "attack.target.strain"
             && EffectRuntime.Text(state.Window.Values!.GetValueOrDefault("attack.targetKind")) == "figure"
             && EffectRuntime.Text(state.Window.Values.GetValueOrDefault("attack.target")) is { } strainTarget
