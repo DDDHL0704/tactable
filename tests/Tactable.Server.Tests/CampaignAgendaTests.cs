@@ -462,8 +462,10 @@ public sealed class CampaignAgendaTests
         Assert.Equal(cardId, OwnedId(await game.Read(game.HeroHttp), "supply-token"));
     }
 
-    [Fact]
-    public async Task OngoingAgendaGrantsInfluenceAtCurrentThreatLevelAndUndoRestoresBoth()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OngoingAgendaGrantsInfluenceAtCurrentThreatLevelAndUndoRestoresBoth(bool endsMission)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -477,7 +479,7 @@ public sealed class CampaignAgendaTests
             package["cards"]!.AsArray().Add(JsonNode.Parse("""
                 {"id":"alarm-agenda","name":"警戒通报","deck":"议程","side":"p1","preparation":{"agendaKind":"ongoing"}}
                 """));
-            package["effects"]!.AsArray().Add(JsonNode.Parse("""
+            var grant = JsonNode.Parse("""
                 {"id":"alarm-casualty","schemaVersion":1,"source":{"kind":"card","ref":"alarm-agenda"},
                  "mode":"triggered","timing":["figure.defeated"],"cost":{"exhaustForTask":true},
                  "conditions":{"type":"all","all":[
@@ -489,8 +491,18 @@ public sealed class CampaignAgendaTests
                  ]},
                  "operations":[{"type":"grantCampaignResource","resource":"influence",
                                 "amount":{"ref":"threat-level","multiplier":2}}]}
-                """));
-            var events = package["scenarios"]![0]!["script"]!["events"]!.AsArray();
+                """)!;
+            grant["recordDefeatAtMissionEnd"] = endsMission;
+            package["effects"]!.AsArray().Add(grant);
+            var script = package["scenarios"]![0]!["script"]!;
+            if (endsMission)
+            {
+                script["results"]![0]!.AsObject().Remove("mode");
+                script["results"]![0]!["when"] = JsonNode.Parse("""
+                    {"type":"figure","selector":{"unitDefId":"p2-unit-3","seat":"p2"},"state":"wounded"}
+                    """);
+            }
+            var events = script["events"]!.AsArray();
             events.Add(Hazard("first-hazard", "第一次落石"));
             events.Add(Hazard("second-hazard", "第二次落石"));
         });
@@ -511,18 +523,25 @@ public sealed class CampaignAgendaTests
 
         var first = await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
         Assert.True(Assert.Single(first.Figures, figure => figure.Id == scoutId).IsWounded);
+        Assert.Equal(endsMission, first.Story!.Result is not null);
         Assert.Equal(before + 6, await Influence());
-        Assert.True(Assert.Single(Cards(first, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
+        // 任务结束会清除本关耗尽状态，影响力仍留在战役存档中。
+        Assert.Equal(!endsMission, Assert.Single(Cards(first, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
 
         var undone = await officer.Apply(new { type = "undo" }, game.Token);
+        Assert.Null(undone.Story!.Result);
         Assert.Equal(before, await Influence());
         Assert.False(Assert.Single(Cards(undone, "p1-play"), card => card.DefId == "alarm-agenda").ExhaustedForTask);
-        await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
+        var repeated = await officer.Apply(new { type = "story.trigger", eventId = "first-hazard" }, game.Token);
+        Assert.Equal(endsMission, repeated.Story!.Result is not null);
         Assert.Equal(before + 6, await Influence());
 
-        var second = await officer.Apply(new { type = "story.trigger", eventId = "second-hazard" }, game.Token);
-        Assert.True(Assert.Single(second.Figures, figure => figure.Id == scoutId).IsWithdrawn);
-        Assert.Equal(before + 6, await Influence());
+        if (!endsMission)
+        {
+            var second = await officer.Apply(new { type = "story.trigger", eventId = "second-hazard" }, game.Token);
+            Assert.True(Assert.Single(second.Figures, figure => figure.Id == scoutId).IsWithdrawn);
+            Assert.Equal(before + 6, await Influence());
+        }
 
         async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
             .AsArray().Single(item => (string?)item!["resource"] == "influence")!["value"]!;
