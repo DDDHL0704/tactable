@@ -177,8 +177,7 @@ internal sealed partial class EffectExecution
         if (ResolveChoiceSeat() is not { } choosingSeat)
             return;
         var value = Arg("source");
-        var excluded = ArgText("excludeChoiceId") is { } excludeChoiceId
-            ? EffectRuntime.Text(Value("choice." + excludeChoiceId)) : null;
+        var excluded = ExcludedChoiceOption();
         var options = value.ValueKind == JsonValueKind.Array
             ? value.EnumerateArray()
                 .Where(item => item.ValueKind == JsonValueKind.String ||
@@ -252,6 +251,9 @@ internal sealed partial class EffectExecution
         state.Values[ArgText("storeAs")!] = JsonSerializer.SerializeToElement(selected, Database.Json);
         state.Changed |= selected.Count > 0;
     }
+
+    private string? ExcludedChoiceOption() => ArgText("excludeChoiceId") is { } choiceId
+        ? EffectRuntime.Text(Value("choice." + choiceId)) : null;
 
     private ChoiceOptionView[] ChooseTargetOptions(TargetSpec source, string? excluded)
     {

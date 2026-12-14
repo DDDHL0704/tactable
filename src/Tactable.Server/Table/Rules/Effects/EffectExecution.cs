@@ -321,21 +321,22 @@ internal static partial class EffectRuntime
         new EffectExecution(rules, state).Continue();
     }
 
-    internal static IEnumerable<ActiveEffect> AttackSurgeOptions(RuleBatchContext rules, RuleTrigger trigger)
+    internal static IEnumerable<(ActiveEffect Source, bool CanDeploy)> AttackSurgeOptions(
+        RuleBatchContext rules, RuleTrigger trigger, int remainingSurges)
     {
         var window = ReadWindow(rules, trigger);
-        return Discover(rules, trigger, offerActivated: true).Where(source =>
+        foreach (var source in Discover(rules, trigger, offerActivated: true))
         {
             if (source.Definition.Cost is not { Type: "surge", Amount: > 0 }
                 || source.Definition.Fallback == "manual"
                 || source.Seat != window.Seat || source.FigureId is not null && source.FigureId != window.FigureId
                 || LimitReached(rules.Board, source))
-                return false;
+                continue;
 
             var execution = new EffectExecution(rules, new(source, trigger, window));
-            return execution.Matches(source.Definition.Conditions) && execution.HasRequiredCardChoiceCandidates()
-                && execution.HasRequiredSurgeDeploymentCandidate();
-        });
+            if (execution.Matches(source.Definition.Conditions) && execution.HasRequiredCardChoiceCandidates())
+                yield return (source, execution.HasRequiredSurgeDeploymentCandidate(remainingSurges));
+        }
     }
 
     internal static int? ActivationTokens(BoardState board, ActiveEffect source) =>
@@ -358,7 +359,8 @@ internal static partial class EffectRuntime
     }
 }
 
-internal sealed partial class EffectExecution(RuleBatchContext rules, EffectContinuation state)
+internal sealed partial class EffectExecution(RuleBatchContext rules, EffectContinuation state,
+    int? surgeDeploymentBudget = null)
 {
     private BoardState Board => rules.Board;
     private ActiveEffect Source => state.Source;
@@ -383,24 +385,31 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         }
     }
 
-    internal bool HasRequiredSurgeDeploymentCandidate()
+    internal bool HasRequiredSurgeDeploymentCandidate(int remainingSurges)
     {
-        var operation = Definition.Operations.FirstOrDefault();
+        var operation = Definition.Choices is { Length: > 0 } ? null : Definition.Operations.FirstOrDefault();
         if (operation is not { Type: "choose", Arguments: { } arguments }
             || !arguments.TryGetValue("required", out var required) || required.ValueKind != JsonValueKind.True
-            || !arguments.TryGetValue("source", out var source))
+            || !arguments.TryGetValue("source", out var source) || source.ValueKind != JsonValueKind.Object)
             return true;
 
         var target = source.Deserialize<TargetSpec>(Database.Json);
         if (target is not { Kind: "playerChoice", ObjectKind: "deploymentGroup", SurgeDeployment: not null })
             return true;
 
-        var values = state.Window.Values is null
-            ? new Dictionary<string, JsonElement>()
-            : new Dictionary<string, JsonElement>(state.Window.Values);
-        values["attack.surgeCost"] = JsonSerializer.SerializeToElement(Definition.Cost?.Amount ?? 0, Database.Json);
-        var preview = new EffectExecution(rules, state with { Window = state.Window with { Values = values } });
-        return preview.Candidates(target, limit: false).Length > 0;
+        var cost = Definition.Cost!.Amount;
+        if (remainingSurges < cost)
+            return false;
+
+        var values = new Dictionary<string, JsonElement>(state.Window.Values!)
+        {
+            ["attack.surgeCost"] = JsonSerializer.SerializeToElement(cost)
+        };
+        var previewState = state with { Window = state.Window with { Values = values }, Steps = [new(operation, null)] };
+        // 落位校验只看购入后的余额，已付费用继续抵扣部署费用。
+        var preview = new EffectExecution(rules, previewState, surgeDeploymentBudget: remainingSurges - cost);
+        return preview.ResolveChoiceSeat() is not null
+            && preview.ChooseTargetOptions(target, preview.ExcludedChoiceOption()).Length > 0;
     }
 
     private string? Audience => Stories.StoryVisibility.Intersect(
