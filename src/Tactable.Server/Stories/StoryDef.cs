@@ -375,6 +375,12 @@ public sealed record StoryAction(string Type)
     public string? OffsetRegionId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StowTokensInRegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DepartingRegionId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, StoryFactionAdjustment>? FactionAdjustments { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NearestLanding { get; init; }
     public string? GroupRef { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SourceGroupRef { get; init; }
@@ -445,6 +451,7 @@ public sealed record StoryAction(string Type)
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MinimumTargetCount { get; init; }
 }
+public sealed record StoryFactionAdjustment(int Damage, int Strain);
 
 public sealed record StoryFigureTest(string Attribute, int RequiredSuccesses,
     string? OnSuccessEventId, string? OnFailureEventId);
