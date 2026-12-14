@@ -2025,6 +2025,47 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task AttackCanChooseAnyDieFaceAndConsumeThatDieReroll()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 1, customize: package =>
+        {
+            var unit = package["units"]!.AsArray().Single(item => (string?)item!["id"] == "p1-unit-1")!;
+            unit["attack"]!["dice"] = new JsonArray("strike");
+            var strike = package["dice"]!.AsArray().Single(item => (string?)item!["id"] == "strike")!;
+            SetFaces(strike, accuracy: 3);
+            strike["faces"]![5]!["damage"] = 2;
+            package["effects"] = JsonNode.Parse("""
+                [{"id":"practice-die-face","schemaVersion":1,
+                  "source":{"kind":"unit","ref":"p1-unit-1"},"mode":"triggered",
+                  "timing":["attack.roll"],
+                  "operations":[{"type":"chooseDieFace","pool":"attack","choose":"required"}]}]
+                """);
+        });
+        await using var player = new TableSession(app);
+        await using var opponent = new TableSession(app);
+        await player.Join(roomId, "巡逻队", "p1", token);
+        await opponent.Join(roomId, "运输队", "p2", token);
+        var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
+        var defender = await Deploy(opponent, "p2-unit-1", "p2", 3, 1, token);
+        await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
+
+        var view = await player.Apply(Attack(attacker.Id, defender.Id), token);
+        view = await player.Apply(Choose(view, "0"), token);
+        Assert.Equal(6, view.Action.Choice!.Options!.Length);
+        view = await player.Apply(Choose(view, "5"), token);
+
+        var roll = Assert.Single(view.Rolls);
+        var die = Assert.Single(roll.Dice, item => item.Pool == "attack");
+        Assert.Equal(5, die.Face);
+        Assert.True(die.Rerolled);
+        Assert.Equal(2, roll.Tally!.Damage);
+        Assert.Null(view.Action.Choice);
+    }
+
+    [Fact]
     public async Task DefeatDropsCarriedTokenFromAnOccupiedCellAfterRestart()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
