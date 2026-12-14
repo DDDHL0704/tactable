@@ -429,6 +429,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         // 首步有明确的候选要求时，先检查再扣费或公开秘密牌。
         if (!state.CostPaid && (!HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
+            || !HasDefeatedFigureDeploymentCandidate()
             || !HasSecretAgendaOpenDeploymentCandidate() || !HasRequiredInteractionCandidate()
             || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
                 && !HasRequiredAttackCandidate()))
@@ -585,6 +586,16 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (key == "source.attachedGroup" && FindCard(null)?.Card.AttachedToGroupId is { } attachedGroup
             && StoryVisibility.CanSeeGroup(Board, attachedGroup, Seat))
             return JsonSerializer.SerializeToElement(attachedGroup);
+        if (key == "source.placedToken" && Source.CardId is { } tokenCard
+            && Board.Effects.CardTokens.TryGetValue(tokenCard, out var tokenId)
+            && Board.Tokens.Any(token => token.Id == tokenId && token.CarrierFigureId is null
+                && !Board.Interaction.Carriers.ContainsKey(tokenId)
+                && (Board.Story is null || StoryVisibility.CanSeeToken(Board.Story, tokenId, Seat))))
+            return JsonSerializer.SerializeToElement(tokenId);
+        if (key == "defeat.figure.reinforceCost" && state.Trigger.Timing == RuleTiming.FigureDefeated
+            && Board.Figures.Find(item => item.Id == state.Window.FigureId
+                && StoryVisibility.CanSeeGroup(Board, item.GroupId, Seat)) is { } defeated)
+            return JsonSerializer.SerializeToElement(FigureDamage.Unit(rules.Room.Package, defeated).ReinforceCost);
         const string attackFlagPrefix = "attack.flag.";
         if (key.StartsWith(attackFlagPrefix, StringComparison.Ordinal) && state.Window.AttackId is { } flagAttackId)
         {

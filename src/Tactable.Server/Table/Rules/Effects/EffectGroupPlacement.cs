@@ -49,6 +49,49 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
+    private bool HasDefeatedFigureDeploymentCandidate() =>
+        state.Steps.FirstOrDefault()?.Operation.Type != "redeployDefeatedFigure"
+        || DefeatedFigureForDeployment() is { } figure && DefeatedDeploymentPoints(figure).Any();
+
+    private FigureView? DefeatedFigureForDeployment() =>
+        rules.Story is { IsEnded: false } && Reference("defeat.kind") == "defeated"
+            ? Board.Figures.Find(figure => figure.Id == state.Window.FigureId && figure.Defeated
+                && figure.Owner == Seat && StoryVisibility.CanSeeGroup(Board, figure.GroupId, Seat))
+            : null;
+
+    private IEnumerable<(Cell Point, Cell[] Cells)> DefeatedDeploymentPoints(FigureView figure)
+    {
+        var placement = new StoryPlacementDef(Seat) { Origin = new("activeDeployment"), Nearest = true };
+        return StoryDeploymentCells.ActivePoints(rules.Room, Board, Seat)
+            .OrderBy(cell => cell.Y).ThenBy(cell => cell.X)
+            .Select(point => (Point: point, Cells: StoryPlacement.Candidates(rules.Room, Board, placement,
+                null, [point], figure, deploy: true)))
+            .Where(item => item.Cells.Length > 0);
+    }
+
+    private void RedeployDefeatedFigure()
+    {
+        if (DefeatedFigureForDeployment() is not { } figure)
+            return;
+        var points = DefeatedDeploymentPoints(figure).ToArray();
+        if (PickCell("redeployPoint", points.Select(item => item.Point).ToArray(), "选择部署点") is not { } point)
+            return;
+        var label = GroupDisplay.Figure(Board, figure);
+        if (PickCell("redeployCell", points.Single(item => item.Point == point).Cells, $"选择 {label} 的落点",
+                new(figure.Id, label, 1, 1, [])) is not { } cell)
+            return;
+
+        // 击败结束当前棋子的激活，即使落点可以自动选定。
+        if (Board.Activation is { } active && active.FigureId == figure.Id)
+            ActionEngine.EndActivation(rules, active);
+        BoardActions.WriteStatusPlacement(Board, figure, cell);
+        var unit = FigureDamage.Unit(rules.Room.Package, figure);
+        if (unit.Unique)
+            Board.DefeatedUniqueUnits.Remove(unit.Name);
+        rules.Log("figure.redeploy", $"将 {label} 重新部署到{CellLabel.For(cell.X, cell.Y)}。", Audience);
+        state.Changed = true;
+    }
+
     private bool HasRequiredFreeDeploymentCandidate() =>
         state.Steps.FirstOrDefault()?.Operation.Type != "deployOpenGroupFree"
         || FreeDeploymentCandidates().Length > 0;

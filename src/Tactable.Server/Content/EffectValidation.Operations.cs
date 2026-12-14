@@ -8,7 +8,8 @@ namespace Tactable.Server.Content;
 internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
-        string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false);
+        string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false,
+        bool CardSource = false);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -70,6 +71,11 @@ internal sealed partial class EffectValidation
                     args.Check("tagsAny", value => ArrayOf(value, tag => Text(String(tag)))
                         && value.GetArrayLength() > 0, optional: true);
                     args.String("faction", optional: true);
+                    if (args.Has("baseSize"))
+                    {
+                        var size = ReadObject<UnitSize>(args["baseSize"], args.Label + "的 baseSize");
+                        Require(size is { W: > 0, H: > 0 }, $"{args.Label}的底座宽高须为正整数");
+                    }
                     args.String("storeAs", optional: true);
                     args.Check("influenceCost", value => Integer(value, 1), optional: true);
                     if (args.Has("influenceCost"))
@@ -423,6 +429,12 @@ internal sealed partial class EffectValidation
                     args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     args.Value("health", 1, optional: true);
                     args.Check("terrain", value => String(value) is "~" or "x" or "#", optional: true);
+                    args.Check("linkToCard", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
+                    if (args["linkToCard"].ValueKind == JsonValueKind.True)
+                        Require(scope.CardSource && !args.Has("source")
+                            && (!args.Has("count") || args["count"].GetInt32() == 1),
+                            args.Label + "的 linkToCard 要求卡牌来源且只放置一枚标记物");
                     break;
                 case "extraMovement":
                     args.Target("target", scope.Target);

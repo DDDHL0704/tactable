@@ -73,6 +73,10 @@ internal sealed partial class EffectExecution
             && !rules.Room.Package.Units.Any(unit => unit.Id == group.UnitDefId && unit.Faction == faction))
             return;
 
+        if (Read<UnitSize>("baseSize") is { } size && Board.Figures.Any(figure =>
+                figure.GroupId == group.Id && (figure.W != size.W || figure.H != size.H)))
+            return;
+
         var requiredTags = Read<string[]>("tags");
         var tagsAny = Read<string[]>("tagsAny");
         if (requiredTags is not null || tagsAny is not null)
