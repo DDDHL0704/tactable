@@ -327,8 +327,13 @@ internal sealed partial class EffectExecution
 
     private void EmitStorySignal()
     {
-        var figureId = Reference(ArgText("figure"));
-        if (rules.Story?.IsEnded != false || figureId is null || !Board.Figures.Any(figure => figure.Id == figureId))
+        if (rules.Story?.IsEnded != false)
+            return;
+
+        var figureReference = ArgText("figure");
+        var figureId = figureReference is null ? null : Reference(figureReference);
+        // 省略发起棋子表示场景信号。明确指定的引用失效时仍跳过。
+        if (figureReference is not null && !Board.Figures.Any(figure => figure.Id == figureId))
             return;
 
         // 剧情可发出待选。排入规则队列，让本效果先完成自己的操作。

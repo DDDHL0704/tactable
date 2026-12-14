@@ -929,6 +929,62 @@ public sealed class StoryEngineTests
         Assert.Equal(4, board.Trackers.Single(tracker => tracker.Id == "threat").Value);
     }
 
+    [Fact]
+    public async Task ScenarioEffectCanSignalTaskEndAfterResolvingItsChoice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["events"] = JsonNode.Parse("""
+            [
+              {"id":"sweep","name":"场地清扫","when":{"type":"round","timing":"end"}},
+              {"id":"actor","name":"发起者","when":{"type":"all","conditions":[
+                {"type":"storySignal","id":"sweeping"},
+                {"type":"figure","state":"inside","regionId":"depot","selector":{"seat":"p2"},"byActor":true}]}},
+              {"id":"missing","name":"引用失效","when":{"type":"storySignal","id":"invalid"}}
+            ]
+            """);
+        script["results"]![0]!["mode"] = "auto";
+        script["results"]![0]!["when"] = JsonNode.Parse("""{"type":"storySignal","id":"swept"}""");
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"sweep","schemaVersion":1,"source":{"kind":"scenario","ref":"supplies"},
+              "mode":"script","timing":["mission.event"],
+              "conditions":{"type":"compare","ref":"mission.eventId","operator":"eq","value":"sweep"},
+              "operations":[
+                {"type":"emitStorySignal","id":"invalid","figure":"attack.attacker"},
+                {"type":"choose","choiceId":"sweep","required":true,"prompt":"选择清扫方式","source":["slow","fast"]},
+                {"type":"resource","target":"p1","resourceId":"threat","delta":1},
+                {"type":"emitStorySignal","id":"sweeping"},
+                {"type":"emitStorySignal","id":"swept"}
+              ]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var guard = new TableSession(app);
+        var room = await Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        await guard.Join(room, "守卫", "p1", token);
+        var status = await hero.Apply(new { type = "round.end" }, token);
+        var pending = await guard.Apply(new { type = "round.statusDone" }, token);
+        Assert.Null(pending.Story?.Result);
+        var threat = status.Trackers.Single(tracker => tracker.Id == "threat").Value;
+        Assert.Equal(threat, pending.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.Equal("选择清扫方式", pending.Action.Choice!.Prompt);
+
+        var finished = await guard.Apply(new { type = "choice.resolve", choiceId = pending.Action.Choice.Id,
+            optionId = "slow", seq = pending.Seq, requestId = "sweep" }, token);
+        Assert.Equal(1, finished.Round);
+        Assert.Equal("done", finished.Story?.Result?.Id);
+        Assert.Equal(threat + 1, finished.Trackers.Single(tracker => tracker.Id == "threat").Value);
+        Assert.DoesNotContain(finished.Log, entry => entry.Text.Contains("引用失效"));
+        Assert.DoesNotContain(finished.Log, entry => entry.Text.Contains("发起者"));
+    }
+
     [Theory]
     [InlineData("quiet", 3, 0)]
     [InlineData("loud", 4, 2)]
