@@ -295,6 +295,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activation.beforeStart` 在确认一个普通或插入部署组可以开始激活后触发一次。此时提供 `activation.groupId`、`activation.seat`、`activation.hero` 及适用的 `activation.groupRef`。待选和部署窗口完成后重新检查该组与首枚棋子，再开始激活。组内换人和独立同伴激活沿用各自的时点。
 - `activation.start` 和 `activation.end` 提供 `activation.figure`，指当次开始或结束激活的棋子。激活时还提供 `activation.seat`、`activation.groupId` 和 `activation.hero`。`activation.seat` 是开始激活的一方，`activation.hero` 表示该组是否为战役英雄组。`activation.start` 另提供布尔值 `activation.firstFigure`，只在组内第一枚棋子开始激活时为真。`mode: "activated"` 配在 `activation.start` 时，效果所属方可选择发动或跳过，不论刚开始激活的是哪一方；可比较 `activation.seat` 和 `source.seat` 来区分自己的激活与敌方响应。`source.activationTokens`、`source.activationsUsed` 和 `source.availableActivationTokens` 分别读取来源棋子所在组的激活标记总数、已用数和剩余数。`forEachTarget` 的遍历目标是棋子时，也可用 `iteration.target.activationTokens`、`iteration.target.activationsUsed` 和 `iteration.target.availableActivationTokens` 读取该棋子所在组的对应数量。剩余数最低为零。用比较 `activation.figure` 和 `source.figure` 的条件，可以限定效果只在来源棋子自己的激活时触发。
 - `activation.start` 和 `activation.end` 的 `activation.strain` 和 `activation.conditionCount` 读取当前激活棋子的疲劳值和状态数。
+- `heroActivationsUsed.p1` 和 `heroActivationsUsed.p2` 汇总指定座位可见的战役英雄组已用激活标记数。每组按标记枚数计，同座位的盟友部署牌不计入。没有符合条件的组时为 0。
 - `source.damage` 读取效果来源棋子当前累计承受的伤害。可用 `compare` 检查伤害阈值。没有来源棋子时引用缺失。
 - `source.deck` 指效果所属座位的牌堆编号，即 `p1-deck` 或 `p2-deck`。用 `source.drawableCards` 读取从牌堆顶连续可抽的张数。牌堆缺失或停用时是 0。主动抽牌效果可先用 `compare` 检查够不够抽。
 - `effect.activate` 在棋子激活期间提供 `activation.figure`、`activation.seat`、`activation.groupId`、`activation.hero`、`activation.damage` 和 `activation.tokens`。后两个分别读取棋子累计承受的伤害和组的激活标记总数。场景、任务和故事书的主动效果只能由当前激活棋子的所属方发动。以这些来源配置时，`target.kind: "self"` 指当前激活棋子。
@@ -411,6 +412,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `test` | `attribute` 或 `attributes`、`target`、`difficulty` ≥ 1、`onSuccess?`、`onFailure?`（操作数组）、`storeAs?`（保存修正后的成功数，分支及同一效果的后续操作可读取）。`attributes` 是不重复的属性编号数组，由实际检定棋子的控制方选一项。检定记录和检定响应沿用发起效果的私密座位。检定完成后再执行分支及剩余效果。 |
 | `modifyCost` | `costKind`、`target`、`delta`、`limit` ≥ 0（改价幅度上限），`duration?: {type: "task"}`（在部署费用或击败窗口为目标组登记任务期费用修正） |
 | `changeMarker` | `markerId`、有符号 `delta`、`label?`，以及棋子或部署组 `target`，或牌实例引用 `card` |
+| `distributePowerMarkers` | `amount`（非负整数或数值表达式）和筛选在场棋子的 `target`。效果所属座位逐枚选择接收者和强化种类。每种在本次分配中最多选一次，同一棋子可接收多枚。 |
 | `transferMarker` | `markerId`、正整数或 `"all"` 的 `amount`，来源填 `target` 或 `card`，去向填 `destination`（棋子或部署组）或 `destinationCard`（牌实例引用）。`markerId: "power"` 时选余额足够的强化类型 |
 | `readMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card` |
 | `spendMarker` | `markerId`、`storeAs`，以及棋子或部署组 `target`，或牌实例引用 `card`。由效果所属座位从 0 到余额选择数量并支付 |
@@ -431,6 +433,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 部署组标记使用 `objectKind: "deploymentGroup"`。用 `deploymentState: "open"` 选择还在备战区的组。部署成功后，在 `deploy.after` 可用 `{"kind":"context","objectKind":"deploymentGroup","selector":"deploy.groupId"}` 引用该组，并用 `sameGroupAs: "deploy.groupId"` 筛选接收标记的棋子。`markerCount.ref` 也接受可见的部署组实例引用。强化标记的持有上限适用于接收标记的棋子。
 
 `transferMarker.amount: "all"` 从已选来源逐枚转交，直到余额为零或没有合法去向。每枚可另选接收者。配合 `markerId: "power"` 可逐枚分配各种强化标记。选择过程可重连续跑，整批一起撤销。
+
+`distributePowerMarkers` 的实际分配数最多为四枚。数量为 0 或无合法接收者时直接跳过。用 `sameGroupAs: "activation.groupId"` 可限定到当前激活组。超出持有上限时，各棋子的控制方分别选保留项，整批选择完成后一起写入。待选沿用 `effect`，支持重连续跑和撤销。
 
 `figure.defeated` 在棋子离场时保留离场前的标记余额。同一击败事件的响应共享余额，转交后立即扣减，响应结束后未转出的标记随事件结束。棋子留在地图上的负伤事件继续读取棋子当前余额。`markerCount` 用 `ref: "defeat.figure"` 检查余额，`readMarker` 和 `transferMarker` 可用 `{"kind":"context","selector":"defeat.figure"}` 作为读取或转出的来源。接收棋子可用 `anchor: "defeat.origin"` 按离场前的占格筛选。
 
