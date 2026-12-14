@@ -1,7 +1,8 @@
 // 任务内换图（第 11 节扩展书补充）：指挥官方触发换图事件前，先看目标地图，给棋子和标记物定落点。
 // 不动的对象默认原地保留，带 offset 时整体平移（滚动地图），限定了来源区域的只平移区域里的（#459）；reset 的换图默认回备战区、收起。
 // 剧本开了 nearestLanding 时，放不下的由服务器就近找格子，这里按同一套找法和顺序预先摆出来（#619、#676），
-// 棋子还要按目标地图的地形判断能不能落（#699）。离场棋子可以限定只落在目标地图的某个区域里（#701）。
+// 棋子还要按目标地图的地形判断能不能落（#699），有机动的不看地形（#722）。离场棋子可以限定只落在目标地图的某个区域里（#701）。
+// 剧本给标记物定了落点的，默认就放在那一格（#713）。
 // 新地图放不下的、和别的棋子底座重叠的必须挪或收，才能提交。
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +26,7 @@ type Adjust = { damage: number; strain: number };
  * stowIn：这些格子里没人拿着的标记物换图时收起。departing、adjust：占格碰到离场区域的棋子先受的伤害和疲劳，
  * adjustBy 说 adjust 按单位阵营还是按棋子的控制座位查（#701）。landIn：离场棋子在目标地图上只能落在这些格子（"x,y"），没限定是 null。
  * nearest：默认落点放不下时就近找格子（#619）。
+ * tokenLandings：剧本给标记物定的落点（#713），键是标记实例 ID。
  */
 export type MapSwitch = {
   stageId: string;
@@ -38,6 +40,7 @@ export type MapSwitch = {
   adjustBy: "faction" | "owner";
   landIn: Set<string> | null;
   nearest: boolean;
+  tokenLandings: Map<string, Cell>;
 };
 
 /** 这个待触发事件是不是换图：第一个动作是 map.switch。返回目标阶段、整体偏移、平移的来源区域和它的整张地图。 */
@@ -74,6 +77,9 @@ export function mapSwitchOf(story: StoryState, eventId: string, pkg: ContentPack
     adjustBy: first.ownerAdjustments ? "owner" : "faction",
     landIn: landRegion ? new Set(landRegion.cells.map(([x, y]) => `${x},${y}`)) : null,
     nearest: Boolean(first.nearestLanding),
+    tokenLandings: new Map(
+      Object.entries(story.pending?.find((p) => p.id === eventId)?.tokenLandings ?? {}).map(([id, c]): [string, Cell] => [id, [c.x, c.y]]),
+    ),
   };
 }
 
@@ -84,6 +90,8 @@ type Piece = {
   kind: "figure" | "token";
   /** 棋子的单位，地形覆盖按它认（#699）；标记物是 null。 */
   unitDefId: string | null;
+  /** 棋子当前有机动（#722），落点不看地形；标记物是 false。 */
+  mobile: boolean;
   name: string;
   label: string;
   seat: Owner | null;
@@ -95,7 +103,7 @@ type Piece = {
   departing: boolean;
   adjust: Adjust | null;
 };
-type Footprint = { from: Cell; w: number; h: number; stow?: boolean };
+type Footprint = { id: string; from: Cell; w: number; h: number; stow?: boolean };
 
 /** 落点合法：完整占格都在新地图里，且不是地图外的空格。null（收起、回备战区）总是合法。 */
 const fits = (map: MapDef, p: { w: number; h: number }, at: Cell | null) => {
@@ -122,7 +130,7 @@ const overrideFor = (o: TerrainOverride, p: Piece, trackers: Tracker[]) =>
  * 棋子落点的判断，照服务器（#699）：
  * - 没开 nearestLanding：完整底座都在新地图里、不是空格就行。
  * - 开了：另外每格按目标地图的地形，套上对这枚棋子生效的地形覆盖（只影响移动的也算，后写的盖前面的），必须是空地或困难地形；
- *   旧图的标记物还没迁过去，不算它们的地形。服务器对机动状态的棋子不看地形，但桌面视图不给这个状态，这里一律按没有机动算。
+ *   旧图的标记物还没迁过去，不算它们的地形。有机动的棋子不看地形（#722），只要底座都在图里。
  */
 function figureLanding(target: MapSwitch, trackers: Tracker[]): LandTest {
   const { map } = target;
@@ -139,6 +147,7 @@ function figureLanding(target: MapSwitch, trackers: Tracker[]): LandTest {
   };
   return (p, at) => {
     if (!fits(map, p, at)) return false;
+    if (p.mobile) return true;
     const over = overrides(p);
     return footprint(p, at).every((c) => {
       const [x, y] = c.split(",").map(Number);
@@ -182,10 +191,13 @@ function nearestCell(map: MapDef, p: { w: number; h: number }, from: Cell, ok: (
 }
 
 /**
- * 标记物换图后默认落在哪：reset 收起；收起区域里没人拿着的收起；其余按平移后的格子。
+ * 标记物换图后默认落在哪：剧本定了落点的放在那一格，reset、收起区域都不管（#713，和服务器一样，放不下就标“放不下”）；
+ * 其余 reset 收起；收起区域里没人拿着的收起；再其余按平移后的格子。
  * 开了 nearestLanding 时平移后放不下的就近挪（#619），标记物之间、和棋子同格都不算冲突；整张图都放不下就仍给平移后的格子，界面照样标“放不下”。
  */
 function tokenCell(target: MapSwitch, p: Footprint): Cell | null {
+  const scripted = target.tokenLandings.get(p.id);
+  if (scripted) return scripted;
   if (target.reset || p.stow) return null;
   const at = shiftedCell(target, p);
   if (!target.nearest || fits(target.map, p, at)) return at;
@@ -303,6 +315,7 @@ export function MapSwitchPlan(props: {
             name: figureName(f, units),
             label: figureNo(f, units.get(f.unitDefId)),
             unitDefId: f.unitDefId,
+            mobile: Boolean(f.mobile),
             seat: f.owner,
             color: null,
             w: f.w,
@@ -317,7 +330,7 @@ export function MapSwitchPlan(props: {
         const def = t.defId ? tokenDefs.get(t.defId) : undefined;
         const name = t.label.trim() || (def ? zhName(def) : "标记物");
         const stow = Boolean(target.stowIn?.(t.x, t.y)) && !t.carrierFigureId;
-        return { key: `t:${t.id}`, id: t.id, kind: "token" as const, unitDefId: null, name, label: name.slice(0, 1), seat: t.owner, color: t.color ?? def?.color ?? null, w: 1, h: 1, from: [t.x, t.y] as Cell, stow, departing: false, adjust: null };
+        return { key: `t:${t.id}`, id: t.id, kind: "token" as const, unitDefId: null, mobile: false, name, label: name.slice(0, 1), seat: t.owner, color: t.color ?? def?.color ?? null, w: 1, h: 1, from: [t.x, t.y] as Cell, stow, departing: false, adjust: null };
       }),
     ],
     [view.figures, view.tokens, units, tokenDefs, target],
@@ -339,7 +352,8 @@ export function MapSwitchPlan(props: {
   const landedNear = (p: Piece) => landing(p).state === "near";
   // 什么都不改时就放不下（或被占）的排最前，就近挪过和离场受伤的其次，玩家一眼看到要看哪些；处理完不挪位置，免得列表在手底下跳。
   const autoBlocked = (p: Piece) => (p.kind === "figure" ? blockedState(autoPlan.get(p.key)!) : !fits(map, p, tokenCell(target, p)));
-  const autoNear = (p: Piece) => (p.kind === "figure" ? autoPlan.get(p.key)!.state === "near" : false);
+  const scripted = (p: Piece) => p.kind === "token" && target.tokenLandings.has(p.id);
+  const autoNear = (p: Piece) => (p.kind === "figure" ? autoPlan.get(p.key)!.state === "near" : scripted(p));
   const rank = (p: Piece) => (autoBlocked(p) ? 0 : autoNear(p) || p.adjust ? 1 : 2);
   const rows = [0, 1, 2].flatMap((r) => pieces.filter((p) => rank(p) === r));
   const pick = pieces.find((p) => p.key === picked) ?? null;
@@ -394,7 +408,7 @@ export function MapSwitchPlan(props: {
     if (state === "bad") return "放不下";
     if (state === "taken") return "落点被占";
     if (state === "out") return "超出落点区域";
-    if (!moves.has(p.key)) return !d ? (p.kind === "figure" ? "回备战区" : "收起") : landedNear(p) ? "最近落点" : "";
+    if (!moves.has(p.key)) return !d ? (p.kind === "figure" ? "回备战区" : "收起") : landedNear(p) ? "最近落点" : scripted(p) ? "剧本落点" : "";
     if (!d) return p.kind === "figure" ? "回备战区" : "收起";
     return "新位置";
   };
@@ -468,9 +482,9 @@ export function MapSwitchPlan(props: {
                   {p.key === picked && (
                     <div className="ms-acts">
                       <span>点地图上的格子放下</span>
-                      {!target.reset && moves.has(p.key) && !blockedState(autoOf(p, moves)) && (
+                      {(!target.reset || scripted(p)) && moves.has(p.key) && !blockedState(autoOf(p, moves)) && (
                         <button className="story-quiet" onClick={() => (unset(p), setPicked(null))}>
-                          原位
+                          {scripted(p) ? "剧本落点" : "原位"}
                         </button>
                       )}
                       <button className="story-quiet" onClick={() => (setDest(p, null), setPicked(null))}>

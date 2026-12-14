@@ -235,7 +235,8 @@ export type StoryEvent = {
 };
 
 /** 平台判断不了、要指挥官方点一下才触发的事件。只发给指挥官方。 */
-export type PendingEvent = { id: string; title: StoryText; hint: StoryText };
+/** tokenLandings：手动换图事件里剧本给在场标记物定的落点（#713），键是桌面标记实例 ID；只发给指挥官方，没有就省略。 */
+export type PendingEvent = { id: string; title: StoryText; hint: StoryText; tokenLandings?: Record<string, { x: number; y: number }> | null };
 
 /**
  * 结束时后端算好的结算预填：sides 是双方结算后的完整资料，直接放进结算弹窗；
