@@ -191,11 +191,22 @@ public sealed class CampaignSupplyTests
         var claim = new { type = "token.claimSupply", tokenId = start.Tokens[0].Id, figureId = scout.Id };
         var first = await game.Hero.Apply(claim, token);
         var firstCard = Assert.Single(HeroZone(first).Cards, card => card.Supply == true);
-        await Respond(first, "@skip");
+        var reminder = Assert.IsType<JsonObject>(Assert.Single(await game.ActiveChoices(game.Officer.PlayerId)));
+        Assert.Equal(2, reminder.Count);
+        var campaign = await game.Load();
+        Assert.Equal((string?)campaign["id"], (string?)reminder["campaignId"]);
+        Assert.Equal((string?)campaign["activeRoomId"], (string?)reminder["roomId"]);
+        Assert.Empty(await game.ActiveChoices(game.Hero.PlayerId));
+        Assert.Empty(await game.ActiveChoices(Guid.NewGuid().ToString()));
+        Assert.Empty(await game.ActiveChoices(null));
+        var skipped = await Respond(first, "@skip");
+        Assert.Equal(first.Seq, skipped.Seq);
+        Assert.Empty(await game.ActiveChoices(game.Officer.PlayerId));
         var second = await game.Hero.Apply(claim with { tokenId = start.Tokens[1].Id }, token);
         var secondCard = Assert.Single(HeroZone(second).Cards, card => card.Supply == true && card.Id != firstCard.Id);
         var restored = await game.ReconnectHero();
         Assert.Equal(second.Seq, restored.Seq);
+        Assert.Single(await game.ActiveChoices(game.Officer.PlayerId));
         var response = await Respond(restored, "activate");
         Assert.DoesNotContain(response.Zones.SelectMany(zone => zone.Cards), card => card.Id == secondCard.Id);
         var resolved = await game.Hero.View(view => view.Seq == response.Seq && view.Action.Choice is null, token);
@@ -207,6 +218,11 @@ public sealed class CampaignSupplyTests
         Assert.Equal(firstCard, Assert.Single(HeroZone(undone).Cards, card => card.Supply == true));
         Assert.Empty(undone.Zones.Single(zone => zone.Id == "p2-discard").Cards);
         AssertHiddenDeck(undone, 1);
+        Assert.Empty(await game.ActiveChoices(game.Officer.PlayerId));
+        await game.Hero.Apply(claim with { tokenId = start.Tokens[1].Id }, token);
+        Assert.Single(await game.ActiveChoices(game.Officer.PlayerId));
+        await game.Archive();
+        Assert.Empty(await game.ActiveChoices(game.Officer.PlayerId));
 
         async Task<TableView> Respond(TableView heroView, string option)
         {
@@ -531,6 +547,20 @@ public sealed class CampaignSupplyTests
         }
 
         public async Task<JsonObject> Load() => (await http!.GetFromJsonAsync<JsonObject>(path, token))!;
+
+        public async Task<JsonArray> ActiveChoices(string? player)
+        {
+            using var client = (restarted ?? app).CreateClient();
+            if (player is not null)
+                client.DefaultRequestHeaders.Add("X-Player-Id", player);
+            return (await client.GetFromJsonAsync<JsonArray>("/api/campaigns/active-choices", token))!;
+        }
+
+        public async Task Archive()
+        {
+            using var response = await http!.PostAsync($"/api/rooms/{roomId}/archive", null, token);
+            response.EnsureSuccessStatusCode();
+        }
 
         public BoardState SavedBoard() =>
             (restarted ?? app).Services.GetRequiredService<RoomStore>().LoadActive().Single(room => room.RoomId == roomId).Board;

@@ -305,6 +305,22 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         return Read(connection, id);
     }
 
+    public bool IsActiveStorySeat(string campaign, string room, string seat, Guid player)
+    {
+        // 即使还没进房，也按存档绑定的座位判断。轮询只读当前待选房间对应的绑定。
+        using var connection = database.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT json_extract(document, '$.story.players.' || $seat)
+              FROM campaigns
+             WHERE id = $campaign AND json_extract(document, '$.activeRoomId') = $room
+            """;
+        command.Parameters.AddWithValue("$campaign", campaign);
+        command.Parameters.AddWithValue("$room", room);
+        command.Parameters.AddWithValue("$seat", seat);
+        return command.ExecuteScalar() is string value && Guid.TryParse(value, out var bound) && bound == player;
+    }
+
     public int? CurrentVersion(RoomState room)
     {
         if (room.CampaignId is not { } id)
