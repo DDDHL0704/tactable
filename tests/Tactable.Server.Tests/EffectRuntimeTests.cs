@@ -1371,6 +1371,64 @@ public sealed class EffectRuntimeTests
         Assert.Equal(1, table.Action.MovementPoints);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SkirmishSetupResolvesBeforeTheFirstActivation(bool confirmSetup)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var room = await Create(http, token, [
+            Effect("assign-shield", "unit", Unit, RuleTiming.SkirmishSetupComplete, """
+                {"type":"choose","choiceId":"leader","required":true,"prompt":"选择领队",
+                 "source":{"kind":"ally","objectKind":"figure","tagsAny":["leader"]}}
+                """, """
+                {"type":"changeMarker","markerId":"power.block","delta":1,
+                 "target":{"kind":"context","selector":"choice.leader","objectKind":"figure"}}
+                """)
+        ], package => package with
+        {
+            Units = package.Units.Select(unit => unit.Id switch
+            {
+                Unit => unit with { Figures = 1 },
+                Enemy => unit with { Figures = 1, Tags = ["leader"] },
+                _ => unit
+            }).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await using var blue = new TableSession(app);
+        await red.Join(room, "运输队", "p1", token);
+        await blue.Join(room, "巡逻队", "p2", token);
+        var source = await Place(red, "p1", 1, 1, token);
+        var created = await red.Apply(new { type = "group.create", unitDefId = Enemy, owner = "p1" }, token);
+        var leader = created.Groups[^1].FigureIds[0];
+        await red.Apply(new { type = "figure.move", figureId = leader, x = 2, y = 1 }, token);
+        await Place(blue, "p2", 3, 1, token);
+        var confirm = new { type = RuleTiming.SkirmishSetupComplete };
+        var start = new { type = "activation.start", groupId = source.Id };
+        Assert.False((await blue.Do(confirm, token)).Ok);
+
+        var setup = confirmSetup ? await red.Apply(confirm, token) : await red.Apply(start, token);
+        Assert.Null(setup.Activation);
+        Assert.Equal(leader, Assert.Single(setup.Action.Choice!.Options!).Id);
+        var resolved = await red.Apply(Choose(setup, leader), token);
+        Assert.Null(resolved.Activation);
+        var marker = Assert.Single(resolved.Figures.Single(figure => figure.Id == leader).Markers!);
+        Assert.Equal(("power.block", 1), (marker.Id, marker.Count));
+        Assert.False((await red.Do(confirm, token)).Ok);
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Empty(undone.Figures.Single(figure => figure.Id == leader).Markers ?? []);
+        Assert.Contains(undone.Action.Available, option => option.Type == RuleTiming.SkirmishSetupComplete && option.Enabled);
+        setup = await red.Apply(confirm, token);
+        await red.Apply(Choose(setup, leader), token);
+        var started = await red.Apply(start, token);
+        Assert.Equal(source.Id, started.Activation!.GroupId);
+        Assert.Null(started.Action.Choice);
+    }
+
     [Fact]
     public async Task EnterSpaceTargetsUseTheStepCellWhenTheMoverHasContinued()
     {

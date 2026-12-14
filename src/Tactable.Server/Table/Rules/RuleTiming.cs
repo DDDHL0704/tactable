@@ -2,6 +2,7 @@ namespace Tactable.Server.Table.Rules;
 
 internal static class RuleTiming
 {
+    public const string SkirmishSetupComplete = "skirmish.setupComplete";
     public const string RoundStart = "round.start";
     public const string ActivationStart = "activation.start";
     public const string AfterAction = "action.after";
@@ -61,7 +62,7 @@ internal static class RuleTiming
     public const string FigureMarkerDiscarded = "figure.markerDiscarded";
 
     private static readonly HashSet<string> Names = [
-        RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
+        SkirmishSetupComplete, RoundStart, ActivationStart, AfterAction, AttackDeclare, AttackRoll, AttackAfter,
         FigureDefeated, ActivationEnd, ActivationGroupEnd, RoundBeforeStatus, ResourceBeforeIncrease, RoundStatus, RoundEnd, MissionEnd, CampaignSettle,
         AttackTargetCheck, AttackTargeting, AttackReplaceTarget, AttackBeforeDeclare, AttackBeforePowerMarker, AttackPowerMarker, AttackDicePool, AttackBeforeSurges, AttackSurgeSpend, AttackSurgeResolve, AttackSurgeAfter, AttackResolve, AttackDamage,
         DefenseResolve, FigureBeforeDefeat, InteractCheck, InteractAfter, BeforeSupplyDraw, SupplyDraw, TestBeforeRoll, TestRoll, TestResolve, MoveAction, RestAfter, MissionStart, MissionEvent, EffectActivate,

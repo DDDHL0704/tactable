@@ -52,6 +52,8 @@ internal static class ActionProjection
                     .ToDictionary(group => group.Id, group => GroupDisplay.Group(board, group));
                 available = [new("activationStart", "activation.start", "开始激活", startReason is null, startReason, groups)
                     { TargetLabels = labels }];
+                if (seat == board.Initiative && SkirmishSetup.CanComplete(room, board))
+                    available = [Option(RuleTiming.SkirmishSetupComplete, "完成开场布置", null), .. available];
             }
         }
 
