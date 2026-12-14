@@ -90,6 +90,7 @@ internal sealed partial class EffectExecution
         ["chooseGroupAttachment"] = effect => effect.ChooseGroupAttachment(),
         ["exhaust"] = effect => effect.ExhaustCard(),
         ["discard"] = effect => effect.DiscardCard(),
+        ["card.move"] = effect => effect.MoveCard(),
         ["chooseMoveCard"] = effect => effect.ChooseMoveCard(),
         ["draw"] = effect => effect.Draw(),
         ["peekDeck"] = effect => effect.PeekDeck(),
