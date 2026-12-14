@@ -6284,6 +6284,56 @@ public sealed class EffectRuntimeTests
         Assert.Empty(undone.Figures.Single(figure => figure.Id == group.FigureIds[0]).Conditions);
     }
 
+    [Theory]
+    [InlineData("jammed")]
+    [InlineData("skip")]
+    public async Task RemovingAnOptionalConditionLetsTheTargetOwnerChoose(string selection)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("field-repair", "unit", Unit, RuleTiming.ActivationStart,
+            """
+            {"type":"removeCondition","category":"harmful","chooser":"targetOwner","optional":true,
+             "target":{"kind":"context","selector":"repair.target"}}
+            """);
+        var room = TestRoom(package with
+        {
+            Effects = [effect],
+            Conditions =
+            [
+                .. package.Conditions,
+                new("jammed", "卡滞", "#885566") { Category = "harmful" },
+                new("steady", "稳固", "#558866") { Category = "beneficial" }
+            ]
+        });
+        PackageValidation.Validate(room.Package);
+        var actor = NoticeFigure("actor", "actor-group", "p1", Unit, 1, 1);
+        var target = NoticeFigure("target", "target-group", "p2", Enemy, 2, 1) with
+        {
+            Conditions = ["jammed", "steady"]
+        };
+        room.Board.Figures.AddRange([actor, target]);
+        var batch = new RuleBatch("field-repair");
+        var hooks = new RuleHooks();
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "field-repair",
+            new(FigureId: actor.Id, Values: EffectRuntime.Fields(("repair.target", target.Id))));
+        rules.Drain();
+
+        var choice = Assert.IsType<PendingChoice>(batch.Choice);
+        Assert.Equal("p2", choice.Seat);
+        Assert.Equal(new[] { "卡滞", "跳过" }, choice.Options.Select(option => option.Label));
+        var resumed = JsonSerializer.Deserialize<RuleBatch>(
+            JsonSerializer.SerializeToUtf8Bytes(batch, Database.Json), Database.Json)!;
+        rules = new(room, room.Board, "p2", null, hooks, resumed);
+        rules.Resolve(selection == "jammed" ? "jammed" : choice.Options[1].Id);
+        rules.Drain();
+
+        var expected = selection == "jammed" ? new[] { "steady" } : new[] { "jammed", "steady" };
+        Assert.Equal(expected, FigureDamage.RequireFigure(room.Board, target.Id).Conditions);
+    }
+
     [Fact]
     public async Task RemovingOneConditionCategoryKeepsOtherConditionsAndTheirExpiry()
     {

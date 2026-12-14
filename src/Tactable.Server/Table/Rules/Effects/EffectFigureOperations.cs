@@ -182,10 +182,28 @@ internal sealed partial class EffectExecution
     {
         if (FigureTarget() is not { } figure)
             return;
-        var id = ArgText("conditionId") ?? Pick("removeCondition",
-            FigureDamage.Conditions(Board, figure).Select(condition =>
-                new ChoiceOptionView(condition.Id, FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id))).ToArray(),
-            $"选择要弃置的状态（{GroupDisplay.Figure(Board, figure)}）");
+        var id = ArgText("conditionId");
+        if (id is null)
+        {
+            var chooser = Seat;
+            if (ArgText("chooser") == "targetOwner")
+            {
+                chooser = figure.Owner;
+                if (chooser is not ("p1" or "p2") || !StoryVisibility.Allows(Audience, chooser)
+                    || !StoryVisibility.CanSeeFigure(Board, figure.Id, chooser))
+                    return;
+            }
+
+            var category = ArgText("category");
+            var options = FigureDamage.Conditions(Board, figure)
+                .Where(condition => category is null || rules.Room.Package.Conditions.Any(
+                    definition => definition.Id == condition.Id && definition.Category == category))
+                .Select(condition => new ChoiceOptionView(condition.Id,
+                    FigureConditionHooks.ConditionName(rules.Room.Package, condition.Id))).ToArray();
+            id = Pick("removeCondition", options,
+                $"选择要弃置的状态（{GroupDisplay.Figure(Board, figure)}）",
+                optional: Arg("optional").ValueKind == JsonValueKind.True, choosingSeat: chooser);
+        }
         if (id is null)
             return;
         var changed = FigureDamage.RemoveCondition(rules, figure.Id, id);
