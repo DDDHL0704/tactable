@@ -185,6 +185,9 @@ internal static class StoryValidation
                     && (stats.HealthBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.HealthBonus))
                     && (stats.SpeedBonus.ValueKind == JsonValueKind.Undefined || ValidAmount(stats.SpeedBonus))),
                     $"场景 {scenario.Id} 的部署组属性数值无效");
+                // 剧本 ZIP 可以先导入，公开效果之后再单独上传。
+                Require(setup.Groups.All(group => group.Stats?.SuppressedEffectIds is not { } effects || ValidTags(effects)),
+                    $"场景 {scenario.Id} 的部署组停用效果编号无效");
                 Require((setup.Trackers ?? []).All(tracker => tracker.Owner is null || IsSeat(tracker.Owner)),
                     $"场景 {scenario.Id} 的计数器座位无效");
             }

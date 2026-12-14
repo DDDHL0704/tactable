@@ -57,6 +57,35 @@ public sealed class InteractActionsTests
     }
 
     [Fact]
+    public void StoryGroupSuppressesOnlyItsOwnUnitEffectsAcrossRounds()
+    {
+        var room = WithMissionRules(NewRoom(surge: 0),
+            new("inspect", new("token", "controls"), new("p2", null, null, null, null), null, null));
+        var unit = Assert.Single(room.Package.Units);
+        var effect = new EffectDef("no-interaction", 1, new("unit", unit.Id), "passive",
+            [RuleTiming.InteractCheck], [new("blockInteraction")]);
+        var stats = new StoryGroupStats { SuppressedEffectIds = [effect.Id] };
+        var scene = Assert.Single(room.Package.Scenarios);
+        var group = new StoryGroup("scout", unit.Id, "p2", false, null, [[0, 0]]) { Stats = stats };
+        var script = scene.Script! with { Setup = new([group], null, null, null, null, null) };
+        var package = room.Package with { Scenarios = [scene with { Script = script }], Effects = [effect] };
+        var maps = package.Maps.ToDictionary(map => map.Id);
+        StoryValidation.Validate(package, maps);
+        StoryValidation.Validate(package with { Effects = [] }, maps);
+
+        room = room with { Package = package };
+        var scout = room.Board.Figures[0];
+        room.Board.Story!.GroupStats.Add(scout.GroupId, stats);
+        BoardActions.AddGroup(room.Board, unit, "p2", "巡逻兵");
+        var patrol = room.Board.Figures[1] = room.Board.Figures[1] with { X = 1, Y = 1 };
+
+        room = Restore(room);
+        room.Board.Round++;
+        Assert.Null(EffectRuntime.InteractionBlocked(room, room.Board, scout));
+        Assert.Equal("该棋子当前不能互动", EffectRuntime.InteractionBlocked(room, room.Board, patrol));
+    }
+
+    [Fact]
     public void PassiveAuraChecksHostilityDistanceAndIndividualCost()
     {
         var original = NewRoom(surge: 0);

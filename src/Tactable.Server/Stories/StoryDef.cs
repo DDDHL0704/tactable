@@ -227,6 +227,8 @@ public sealed record StoryGroup(string Ref, string UnitDefId, string Seat, bool 
 }
 public sealed record StoryGroupStats
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? SuppressedEffectIds { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Health { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
