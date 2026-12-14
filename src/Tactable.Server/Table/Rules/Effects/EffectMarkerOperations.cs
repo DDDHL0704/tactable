@@ -406,7 +406,54 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private InstanceMarkerView[] LimitPower(MarkerHolder holder, InstanceMarkerView[] updated)
+    private void DistributePowerMarkers()
+    {
+        var amount = Math.Min(Number("amount"), InstanceMarkers.Power.Length);
+        if (amount == 0)
+            return;
+        var recipients = TargetCandidates(TargetSpecFor("target"))
+            .Select(item => FindMarkerFigure(item.Figure?.Id)).OfType<MarkerHolder>()
+            .ToDictionary(holder => holder.Id, StringComparer.Ordinal);
+        var recipientOptions = recipients.Values.Select(holder => new ChoiceOptionView(holder.Id, holder.Label)).ToArray();
+        var types = InstanceMarkers.Power.Select(marker => new ChoiceOptionView(marker.Id, marker.Label)).ToList();
+        var grants = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        for (var index = 0; index < amount; index++)
+        {
+            var recipient = Pick($"power.distribute.figure.{index}", recipientOptions,
+                $"选择第 {index + 1}/{amount} 枚强化标记的接收棋子");
+            if (recipient is null)
+                return;
+            var type = Pick($"power.distribute.type.{index}", [.. types], $"选择第 {index + 1}/{amount} 枚强化标记的种类");
+            if (type is null)
+                return;
+            if (!grants.TryGetValue(recipient, out var granted))
+                grants[recipient] = granted = [];
+            granted.Add(type);
+            types.RemoveAll(option => option.Id == type);
+        }
+
+        // 待选会从本步开头恢复。所有接收者确认保留哪些标记后，再整批写入。
+        var updates = new List<(MarkerHolder Holder, InstanceMarkerView[] Markers, int Amount)>();
+        foreach (var (id, granted) in grants)
+        {
+            var holder = recipients[id];
+            var updated = holder.Markers ?? [];
+            foreach (var type in granted)
+                updated = InstanceMarkers.Change(updated, type, InstanceMarkers.Label(updated, type), 1);
+            updated = LimitPower(holder, updated, $"power.distribute.keep.{id}");
+            if (rules.IsPaused)
+                return;
+            updates.Add((holder, updated, granted.Count));
+        }
+        foreach (var (holder, markers, count) in updates)
+        {
+            StoreMarkers(holder, markers);
+            LogPowerGain(holder, $"获得 {count} 枚强化标记", PowerSummary(markers));
+        }
+        state.Changed = true;
+    }
+
+    private InstanceMarkerView[] LimitPower(MarkerHolder holder, InstanceMarkerView[] updated, string choiceKey = "power.keep")
     {
         var power = updated.Where(marker => InstanceMarkers.IsPower(marker.Id)).ToArray();
         var limit = Math.Min(EffectRuntime.AdjustStat(Board, holder.Id, "powerLimit", InstanceMarkers.PowerLimit),
@@ -414,7 +461,7 @@ internal sealed partial class EffectExecution
         if (power.Sum(marker => (long)marker.Count) <= limit)
             return updated;
         if (limit != InstanceMarkers.PowerLimit)
-            return KeepPowerByType(holder, updated, power, limit);
+            return KeepPowerByType(holder, updated, power, limit, choiceKey);
         // 直接选保留的两枚。同类标记只生成一个选项，避免逐枚弃置时反复询问。
         var pairs = (from first in power
                      from second in power
@@ -422,7 +469,7 @@ internal sealed partial class EffectExecution
                      select (first, second)).ToArray();
         var options = pairs.Select((pair, index) => new ChoiceOptionView(index.ToString(),
             pair.first.Id == pair.second.Id ? $"保留 2 枚{pair.first.Label}" : $"保留{pair.first.Label}和{pair.second.Label}")).ToArray();
-        var selected = Pick("power.keep", options, $"{holder.Label} 最多持有 2 枚强化标记，请选择保留的标记",
+        var selected = Pick(choiceKey, options, $"{holder.Label} 最多持有 2 枚强化标记，请选择保留的标记",
             choosingSeat: holder.Owner ?? Seat);
         if (selected is null)
             return updated;
@@ -434,7 +481,7 @@ internal sealed partial class EffectExecution
     }
 
     private InstanceMarkerView[] KeepPowerByType(MarkerHolder holder, InstanceMarkerView[] updated,
-        InstanceMarkerView[] power, int limit)
+        InstanceMarkerView[] power, int limit, string choiceKey)
     {
         var remaining = limit;
         var unprocessed = power.Sum(marker => (long)marker.Count);
@@ -447,7 +494,7 @@ internal sealed partial class EffectExecution
             var maximum = Math.Min(remaining, marker.Count);
             var options = Enumerable.Range(minimum, maximum - minimum + 1)
                 .Select(count => new ChoiceOptionView(count.ToString(), $"保留 {count} 枚{marker.Label}")).ToArray();
-            var selected = Pick($"power.keep.{marker.Id}", options,
+            var selected = Pick($"{choiceKey}.{marker.Id}", options,
                 $"{holder.Label} 最多持有 {limit} 枚强化标记，还可保留 {remaining} 枚",
                 choosingSeat: holder.Owner ?? Seat);
             if (selected is null)

@@ -36,6 +36,7 @@ internal sealed partial class EffectExecution
         ["discardSupplyCrate"] = effect => effect.Output("discardSupplyCrate"),
         ["discardSupplyDraw"] = effect => effect.DiscardSupplyDraw(),
         ["changeMarker"] = effect => effect.ChangeMarker(),
+        ["distributePowerMarkers"] = effect => effect.DistributePowerMarkers(),
         ["transferMarker"] = effect => effect.TransferMarker(),
         ["readMarker"] = effect => effect.ReadMarker(),
         ["spendMarker"] = effect => effect.SpendMarker(),

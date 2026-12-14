@@ -678,6 +678,92 @@ public sealed class InstanceMarkerTests
     }
 
     [Fact]
+    public async Task DistinctPowerDistributionCountsUsedHeroTokensAndResumesEachRecipientsRetention()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["regions"]![0]!["cells"] = JsonNode.Parse("[[1,1],[2,1],[3,1]]");
+        script["setup"]!["groups"] = JsonNode.Parse("""
+            [{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","regionId":"depot"}]
+            """);
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"distribute","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+              "mode":"triggered","timing":["activation.beforeStart"],"limits":{"perRound":1},
+              "cost":{"type":"action","amount":0,"optional":true},
+              "conditions":{"type":"all","all":[
+                {"type":"compare","ref":"activation.seat","operator":"eq","value":{"ref":"source.seat"}},
+                {"type":"compare","ref":"heroActivationsUsed.p2","operator":"gt","value":0}]},
+              "operations":[
+                {"type":"forEachTarget","limit":3,"target":{"kind":"playerChoice","objectKind":"figure","sameGroupAs":"activation.groupId"},
+                 "operations":[{"type":"changeMarker","markerId":"power.damage","delta":2}]},
+                {"type":"distributePowerMarkers","amount":{"ref":"heroActivationsUsed.p2"},
+                 "target":{"kind":"playerChoice","objectKind":"figure","sameGroupAs":"activation.groupId"}}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+        await using var heroes = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, heroes.PlayerId, token);
+        var initial = await heroes.Connect(room, "运输队", token);
+        await officer.Join(room, "守卫", "p1", token);
+        var heroGroups = initial.Groups.Where(group => group.Owner == "p2").ToArray();
+        Assert.Equal(2, heroGroups.Length);
+        await heroes.Apply(new { type = "group.setActivationTokens", groupId = heroGroups[0].Id, tokens = 2 }, token);
+        foreach (var group in new[] { heroGroups[0], heroGroups[0], heroGroups[1] })
+            await heroes.Apply(new { type = "group.setActivated", groupId = group.Id, activated = true }, token);
+        var allied = (await heroes.Apply(new { type = "group.create", unitDefId = "p2-unit-1", owner = "p2" }, token)).Groups[^1];
+        await heroes.Apply(new { type = "group.setActivated", groupId = allied.Id, activated = true }, token);
+        var other = await Place(officer, "p1", 4, token, "p1-unit-2");
+        await officer.Apply(new { type = "card.add", zoneId = "p1-play", defId = "p1-card-01" }, token);
+
+        var guard = Assert.Single(initial.Groups, group => group.Owner == "p1");
+        var first = guard.FigureIds[0];
+        var second = guard.FigureIds[1];
+        var start = new { type = "activation.start", groupId = guard.Id };
+        var offer = await officer.Apply(start, token);
+        var skipped = await Resolve(officer, offer, Assert.Single(offer.Action.Choice!.Options!, option => option.Id != "pay").Id, token);
+        Assert.Equal(guard.Id, skipped.Activation?.GroupId);
+        Assert.All(skipped.Figures, figure => Assert.Null(figure.Markers));
+        await officer.Apply(new { type = "undo" }, token);
+
+        offer = await officer.Apply(start, token);
+        var recipient = await Resolve(officer, offer, "pay", token);
+        Assert.Equal(guard.FigureIds.Order(), recipient.Action.Choice!.Options!.Select(option => option.Id).Order());
+        var type = await Resolve(officer, recipient, first, token);
+        recipient = await Resolve(officer, type, "power.surge", token);
+        type = await Resolve(officer, recipient, second, token);
+        Assert.DoesNotContain(type.Action.Choice!.Options!, option => option.Id == "power.surge");
+        recipient = await Resolve(officer, type, "power.block", token);
+        type = await Resolve(officer, recipient, first, token);
+        Assert.Equal(["power.damage", "power.evade"], type.Action.Choice!.Options!.Select(option => option.Id));
+        var retainFirst = await Resolve(officer, type, "power.evade", token);
+        Assert.All(retainFirst.Figures.Where(figure => figure.GroupId == guard.Id),
+            figure => Assert.Equal(2, Assert.Single(figure.Markers!).Count));
+
+        await using var restarted = new TactableApp(app.DataPath);
+        await using var restored = new TableSession(restarted, officer.PlayerId);
+        var restoredChoice = await restored.Connect(room, "守卫", token);
+        Assert.Equal(retainFirst.Action.Choice!.Id, restoredChoice.Action.Choice!.Id);
+        var selected = Assert.Single(restoredChoice.Action.Choice.Options!,
+            option => option.Label.Contains("涌动") && option.Label.Contains("闪避"));
+        var retainSecond = await Resolve(restored, restoredChoice, selected.Id, token);
+        Assert.NotEqual(retainFirst.Action.Choice.Prompt, retainSecond.Action.Choice!.Prompt);
+        var retained = Assert.Single(retainSecond.Action.Choice.Options!, option => option.Label.Contains("格挡"));
+        var complete = await Resolve(restored, retainSecond, retained.Id, token);
+        Assert.Null(complete.Action.Choice);
+        Assert.Equal(guard.Id, complete.Activation?.GroupId);
+        Assert.Equal(["power.evade", "power.surge"], complete.Figures.Single(figure => figure.Id == first)
+            .Markers!.Select(marker => marker.Id).Order());
+        Assert.Equal(["power.block", "power.damage"], complete.Figures.Single(figure => figure.Id == second)
+            .Markers!.Select(marker => marker.Id).Order());
+        Assert.All(complete.Figures.Where(figure => figure.GroupId == other.Id), figure => Assert.Null(figure.Markers));
+    }
+
+    [Fact]
     public async Task AttackDeclarationOnlyOffersMarkedTargetEffectForTheExactFigure()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));

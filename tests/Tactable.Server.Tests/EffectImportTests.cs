@@ -103,6 +103,8 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
 
     public static TheoryData<string, string, string> ExtendedOperations => new()
     {
+        { "activation.beforeStart", """{"type":"distributePowerMarkers","amount":{"ref":"heroActivationsUsed.p2"},"target":{"kind":"playerChoice","objectKind":"figure","sameGroupAs":"activation.groupId"}}""",
+            """{"type":"distributePowerMarkers","amount":-1,"target":{"kind":"playerChoice","objectKind":"figure"}}""" },
         { "figure.defeated", """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackFrom":"defeat.figure"}""",
             """{"type":"insertAction","target":{"kind":"self"},"actionKind":"attack","attackFrom":"defeat.figure","attack":{"type":"ranged","dice":["aim"]}}""" },
         { "mission.start", """{"type":"modifyStat","stat":"health","delta":2,"duration":{"type":"task"}}""",
