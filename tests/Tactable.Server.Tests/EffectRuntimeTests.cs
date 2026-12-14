@@ -5394,6 +5394,62 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ConsecutiveExtraAttacksUseTheStoredCellAfterTheFirstTargetIsDefeated()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var ability = Effect("linked-attacks", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},"storeAs":"first",
+             "attack":{"type":"melee","dice":["strike"]},
+             "target":{"kind":"range","objectKind":"figure","relation":"enemy","range":0,"anchor":"cell:2:1"}}
+            """);
+        var followUp = JsonSerializer.Deserialize<EffectOp>(
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},
+             "target":{"kind":"range","objectKind":"figure","relation":"enemy","range":3,"anchor":"first.targetCell"},
+             "attackModifiers":{"defenseDice":["guard"]}}
+            """, Database.Json)!;
+        ability = ability with
+        {
+            Mode = "activated",
+            Cost = new("action", 1) { CountsAsAttack = true },
+            Operations = [.. ability.Operations, followUp]
+        };
+        var room = await Create(http, token, [ability], package => NestedAttackPackage(package, blueHealth: 2));
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var firstTarget = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var secondTarget = (await Place(red, "p2", 1, 2, token)).FigureIds[0];
+        var table = await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var option = Assert.Single(table.Action.Available, item => item.Type == "effect.activate");
+        table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        for (var step = 0; table.Action.Choice is { } choice && step < 12; step++)
+        {
+            var selected = choice.Options!.FirstOrDefault(item => item.Id == "finish") ?? choice.Options![0];
+            table = await red.Apply(Choose(table, selected.Id), token);
+        }
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        Assert.True(table.Figures.Single(item => item.Id == firstTarget).Defeated);
+        Assert.Collection(table.Rolls,
+            first =>
+            {
+                Assert.Equal(firstTarget, first.Target?.Id);
+                Assert.Equal(new Cell(2, 1), first.TargetCell);
+            },
+            second =>
+            {
+                Assert.Equal(secondTarget, second.Target?.Id);
+                Assert.Contains(second.Dice, die => die.Pool == "defense" && die.DieId == "guard");
+            });
+    }
+
+    [Fact]
     public async Task ExtraAttackCanUseThePreviousTargetCellAndAddDefenseDice()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));

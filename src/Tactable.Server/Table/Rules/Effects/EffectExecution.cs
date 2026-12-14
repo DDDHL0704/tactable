@@ -30,7 +30,7 @@ internal static partial class EffectRuntime
     internal const string MovementContinuationId = "content.effect.resumeAfterMovement";
     internal const string DamageContinuationId = "content.effect.resumeAfterDamage";
     internal const string Skip = "@skip";
-    private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated", "target", "weaponCardId"];
+    private static readonly string[] AttackResultFields = ["hit", "netDamage", "damageSuffered", "defeated", "target", "targetCell", "weaponCardId"];
 
     internal static Dictionary<string, JsonElement> Fields(params (string Key, object? Value)[] values) =>
         values.ToDictionary(item => item.Key, item => JsonSerializer.SerializeToElement(item.Value, Database.Json));
@@ -307,9 +307,8 @@ internal static partial class EffectRuntime
             state.Values[$"{storeAs}.{field}"] = result?.GetValueOrDefault(field) is { ValueKind: not JsonValueKind.Undefined } value
                 ? value : field switch
                 {
-                    "target" => JsonSerializer.SerializeToElement<string?>(null),
+                    "target" or "targetCell" or "weaponCardId" => JsonSerializer.SerializeToElement<string?>(null),
                     "hit" or "defeated" => JsonSerializer.SerializeToElement(false),
-                    "weaponCardId" => JsonSerializer.SerializeToElement<string?>(null),
                     _ => JsonSerializer.SerializeToElement(0)
                 };
         }
