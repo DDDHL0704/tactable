@@ -9,6 +9,8 @@ namespace Tactable.Server.Stories;
 
 internal sealed partial class StoryEngine
 {
+    private sealed record FigureTestTarget(Cell Cell, TokenView[] Tokens, string Option, long Count);
+
     internal const string FigureTestTargetChoiceKind = "story.figureTestTarget";
 
     private sealed record FigureTestTargetChoice(PlacementFrame[] Frames, ChoiceContinuation Signals,
@@ -104,8 +106,8 @@ internal sealed partial class StoryEngine
             if (targets.Length == 0)
                 continue;
 
-            var options = targets.Select(target => new ChoiceOptionView(TargetCellOption(target.Key),
-                $"{CellLabel.For(target.Key.X, target.Key.Y)}（{target.Count()} 枚）"))
+            var options = targets.Select(target => new ChoiceOptionView(target.Option,
+                $"{CellLabel.For(target.Cell.X, target.Cell.Y)}（{target.Count} 枚）"))
                 .Append(new ChoiceOptionView(SkipChoiceOption, "跳过")).ToArray();
             var data = new FigureTestTargetChoice([.. placementFrames], SaveChoiceSignals(timing),
                 figure.Id, figureIds[(index + 1)..]);
@@ -137,16 +139,25 @@ internal sealed partial class StoryEngine
         }
         else
         {
-            var target = FigureTestTargets(action, figure).SingleOrDefault(candidate => TargetCellOption(candidate.Key) == option)
+            var target = FigureTestTargets(action, figure).SingleOrDefault(candidate => candidate.Option == option)
                 ?? throw new OperationError("所选检定目标已经不可及");
             var result = RollFigureTest(figure, action.Test!, item?.Audience, item?.Id ?? "figure.testTargets");
             RecordAction(frame, result.Log);
             if (result.Passed == true)
             {
-                var selectedToken = target.First();
-                RemoveStoryToken(selectedToken, "removed", figure.Owner);
-                var audience = state.Tokens.GetValueOrDefault(selectedToken.Id)?.Audience;
-                RecordAction(frame, new("token.remove", $"{figure.Label} 移除所选位置的一枚标记物", audience));
+                var selectedToken = target.Tokens[0];
+                var selectedTokenRef = state.Tokens.GetValueOrDefault(selectedToken.Id)?.Ref;
+                var targetTracker = action.TargetTrackers?.SingleOrDefault(candidate => candidate.TokenRef == selectedTokenRef);
+                if (targetTracker is not null)
+                {
+                    RecordAction(frame, SetTracker(targetTracker.TrackerId, targetTracker.SuccessDelta, true, frame.Timing));
+                }
+                else
+                {
+                    RemoveStoryToken(selectedToken, "removed", figure.Owner);
+                    var audience = state.Tokens.GetValueOrDefault(selectedToken.Id)?.Audience;
+                    RecordAction(frame, new("token.remove", $"{figure.Label} 移除所选位置的一枚标记物", audience));
+                }
             }
         }
 
@@ -166,19 +177,31 @@ internal sealed partial class StoryEngine
         return unit.Attributes?.ContainsKey(action.Test!.Attribute) == true || unit.FixedAttributeSuccesses is not null;
     }
 
-    private IGrouping<Cell, TokenView>[] FigureTestTargets(StoryAction action, FigureView figure)
+    private FigureTestTarget[] FigureTestTargets(StoryAction action, FigureView figure)
     {
         var geometry = TableGeometry.For(board, room.Package);
         var origin = MeasureTarget.ForFigure(figure.Id);
-        return board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
-                && action.TargetDefIds!.Contains(token.DefId, StringComparer.Ordinal)
+        var trackers = action.TargetTrackers?.ToDictionary(target => target.TokenRef, StringComparer.Ordinal);
+        var tokens = board.Tokens.Where(token => !board.Interaction.Carriers.ContainsKey(token.Id)
+                && (trackers is null
+                    ? action.TargetDefIds!.Contains(token.DefId, StringComparer.Ordinal)
+                    : state.Tokens.GetValueOrDefault(token.Id)?.Ref is { } reference
+                        && trackers.TryGetValue(reference, out var targetTracker)
+                        && Tracker(targetTracker.TrackerId).Value >= targetTracker.MinimumValue)
                 && StoryVisibility.CanSeeToken(state, token.Id, figure.Owner)
-                && StoryVisibility.CanSeeTokenFace(state, token, figure.Owner))
-            .GroupBy(token => new Cell(token.X, token.Y))
-            .Where(group => group.Count() >= action.MinimumTargetCount!.Value
-                && geometry.Distance(origin, MeasureTarget.At(group.Key)) is { } distance
-                && distance <= action.TargetWithin!.Value)
-            .OrderBy(group => group.Key.Y).ThenBy(group => group.Key.X).ToArray();
+                && StoryVisibility.CanSeeTokenFace(state, token, figure.Owner)
+                && geometry.Distance(origin, MeasureTarget.At(new(token.X, token.Y))) is { } distance
+                && distance <= action.TargetWithin!.Value).ToArray();
+        if (trackers is not null)
+            return tokens.Select(token => new FigureTestTarget(new(token.X, token.Y), [token],
+                    $"token:{state.Tokens[token.Id].Ref}",
+                    Tracker(trackers[state.Tokens[token.Id].Ref!].TrackerId).Value))
+                .OrderBy(target => target.Cell.Y).ThenBy(target => target.Cell.X).ToArray();
+
+        return tokens.GroupBy(token => new Cell(token.X, token.Y))
+            .Where(group => group.Count() >= action.MinimumTargetCount!.Value)
+            .OrderBy(group => group.Key.Y).ThenBy(group => group.Key.X)
+            .Select(group => new FigureTestTarget(group.Key, group.ToArray(), TargetCellOption(group.Key), group.Count())).ToArray();
     }
 
     private static string TargetCellOption(Cell cell) => $"cell:{cell.X}:{cell.Y}";
