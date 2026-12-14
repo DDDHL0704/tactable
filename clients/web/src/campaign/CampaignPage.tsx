@@ -439,8 +439,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
           agenda={agendaChoice}
           effect={effectChoice}
           discounted={you === "p2" ? discountedBuy(prep.log, lastEnded, cards) : null}
+          sellBlock={sellBlock}
           onEffect={choose}
           onBuy={(cardDefId, heroId) => void prepare("buy", heroId ? { cardDefId, heroId } : { cardDefId })}
+          onSell={(ownedCardId) => void prepare("sell", { ownedCardId })}
           onAgenda={choose}
           onUndo={() => void prepare("undo")}
           // 轮到指挥官方时议程待选里有“完成整备”选项，走待选完成（服务器洗回没买的议程）；否则走整备接口。
@@ -566,10 +568,7 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
                   config={config}
                   cards={cards}
                   editable={seat === you}
-                  selling={seat === you && seat === "p2" && prep.status?.[seat] === "inProgress"}
-                  sellBlock={seat === you ? sellBlock : null}
                   busy={busy}
-                  onSell={(ownedCardId) => void prepare("sell", { ownedCardId })}
                   onAdjust={(body: AdjustBody) => prepare("adjust", body)}
                   resolved={campaign.story?.resolvedAgendaCardIds}
                   onResolve={seat === "p1" && you === "p1" && !active && !campaign.story?.campaignWinner ? (ownedCardId) => void prepare("resolve-agenda", { ownedCardId }) : undefined}
