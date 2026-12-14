@@ -10,6 +10,7 @@ namespace Tactable.Server.Table;
 internal sealed record StatusDeploymentOrder(string GroupId, bool Reinforce, JsonElement Cells, string? RegionId)
 {
     public string CostKind => Reinforce ? "reinforce" : "deploy";
+    public bool PreviewCostOnly { get; init; }
 
     internal static StatusDeploymentOrder Automatic(string groupId, bool reinforce) => new(groupId, reinforce, default, null);
 }
@@ -123,6 +124,11 @@ internal sealed partial class BoardActions
         var threat = board.Trackers[index];
         if (!surgeFunded && cost > threat.Value)
             throw new OperationError($"威胁值不足，需要 {cost}，当前 {threat.Value}");
+        if (!surgeFunded && window?.MaxTotalCost is { } maximum && cost > maximum - window.SpentThreat)
+            throw new OperationError($"超过本次部署剩余费用上限 {maximum - window.SpentThreat}");
+        if (order.PreviewCostOnly)
+            return "";
+        var optionalDeployment = !surgeFunded && (!storyWindow || window?.OptionalDeployment == true);
 
         var requested = order.Cells;
         var regionId = order.RegionId;
@@ -131,7 +137,8 @@ internal sealed partial class BoardActions
         {
             if (regionId is not null)
                 throw new OperationError("此任务的状态阶段部署请选择空格");
-            return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, price.Delta, price.Cards), requested);
+            return PlaceAnywhere(new(group.Id, placing, reinforce, cost, [], baseCost, price.Delta, price.Cards,
+                optionalDeployment), requested);
         }
         var strictArea = window?.StrictRegion == true ? RequireDeploymentOrigins(requiredRegion) : null;
         if (requested.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
@@ -166,7 +173,7 @@ internal sealed partial class BoardActions
         if (previewPlacement)
             return "";
         var log = PayForStatusPlacement(group, placing.Length, reinforce, cost, index, baseCost, price.Delta,
-            payThreat: !surgeFunded, costCards: price.Cards);
+            payThreat: !surgeFunded, costCards: price.Cards, optionalDeployment: optionalDeployment);
         if (surgeFunded)
             board.Attack = CurrentAttack with
             {
@@ -176,7 +183,7 @@ internal sealed partial class BoardActions
     }
 
     private string PayForStatusPlacement(GroupView group, int count, bool reinforce, long cost, int index,
-        long baseCost, long delta, bool payThreat = true, string[]? costCards = null)
+        long baseCost, long delta, bool payThreat = true, string[]? costCards = null, bool optionalDeployment = false)
     {
         var threat = board.Trackers[index];
         var window = board.Story?.DeploymentWindow;
@@ -184,12 +191,16 @@ internal sealed partial class BoardActions
         if (exhaust || !reinforce)
             UpdateActivations(board, GroupIndex(group.Id), group.ActivationTokens, exhaust ? group.ActivationTokens : 0);
         if (payThreat)
+        {
             ModePreset.SetTracker(room, board, index, threat.Value - cost);
+            if (window?.MaxTotalCost is not null)
+                window.SpentThreat += cost;
+        }
         if (!reinforce)
         {
             board.Story?.UnrevealedReserveGroups.Remove(group.Id);
             if (rules is not null && !rules.IsPreview)
-                GroupAttachments.Deployed(rules, group, costCards);
+                GroupAttachments.Deployed(rules, group, costCards, optionalDeployment);
         }
         if (window is { MaxGroups: not null })
             window.DeployedGroups++;

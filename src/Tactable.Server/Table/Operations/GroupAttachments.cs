@@ -12,7 +12,8 @@ internal static class GroupAttachments
 {
     internal const string ReturnContinuation = "group.returnAttachments";
 
-    internal static void Deployed(RuleBatchContext rules, GroupView group, string[]? costCards = null)
+    internal static void Deployed(RuleBatchContext rules, GroupView group, string[]? costCards = null,
+        bool optionalDeployment = false)
     {
         var figures = rules.Board.Figures.Where(item => item.GroupId == group.Id && EffectRuntime.InPlay(item))
             .Select(item => item.Id).ToArray();
@@ -24,7 +25,7 @@ internal static class GroupAttachments
         var window = new EffectWindow(Seat: group.Owner, FigureId: figures[0],
             Values: EffectRuntime.Fields(("deploy.groupId", group.Id), ("deploy.figure", figures[0]),
                 ("deploy.figures", figures), ("deploy.unitDefId", group.UnitDefId),
-                ("deploy.seat", group.Owner), ("deploy.costCards", costCards ?? [])));
+                ("deploy.seat", group.Owner), ("deploy.costCards", costCards ?? []), ("deploy.optional", optionalDeployment)));
         ApplyPending(rules, group, window);
         EffectRuntime.Enqueue(rules, RuleTiming.DeployAfter, $"deploy:{group.Id}:{RoomState.NewId()}",
             window);

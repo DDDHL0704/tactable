@@ -226,7 +226,9 @@ internal sealed partial class RoomService
                     rules.Resolve(optionId);
                 rules.Drain();
                 if (batch.Choice is not { } choice || batch.PendingDeployment is null)
-                    return StatusDeployment.Placed(room.Board, board, order);
+                    return order.PreviewCostOnly
+                        ? batch.Choice is null && board.Story?.ResultId is null
+                        : StatusDeployment.Placed(room.Board, board, order);
                 foreach (var option in choice.Options)
                 {
                     if (remainingOptions-- <= 0)
@@ -385,8 +387,6 @@ internal sealed partial class RoomService
             }
         }
         var description = actions.Apply(type);
-        if (type == "activation.start" && engine?.ReadyHeroCards(input.Text("groupId")) == true)
-            description += "，复位个人卡牌";
         if (board.Story is not null && type == "token.place" && !board.Tokens[^1].FaceUp)
             audience = "p1";
         var destroyedDoor = type == "door.destroy" ? AttackTarget.Read(input).Id : null;

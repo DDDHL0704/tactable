@@ -77,7 +77,7 @@ internal static partial class EffectRuntime
             }
             raw = raw with { TestSeed = raw.TestSeed ?? Text(Field(data, "seed")) };
         }
-        if (trigger.Timing is RuleTiming.ActivationStart or RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd
+        if (trigger.Timing is RuleTiming.ActivationBeforeStart or RuleTiming.ActivationStart or RuleTiming.ActivationEnd or RuleTiming.ActivationGroupEnd
             && Text(Field(data, "groupId")) is { } groupId)
         {
             var story = rules.Board.Story;

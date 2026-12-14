@@ -46,6 +46,8 @@ internal sealed record BoardState(MapDef Map, int Round, string Initiative)
     public MapDef Map { get; set; } = Map;
     public StoryState? Story { get; init; }
     public ActivationView? Activation { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PendingGroupActivation? PendingGroupActivation { get; set; }
     public ActivationState ActionState { get; set; } = new();
     public Dictionary<string, int> StoredMovementPoints { get; init; } = [];
     public string? NextActivationSeat { get; set; }
@@ -145,7 +147,7 @@ internal sealed record RoomState(
         var zones = Board.Zones.Select(zone => zone.View(seat, Board.Interaction.ExhaustedCardIds, manualCardDefIds, visibleGroups)).ToArray();
         var rolls = Board.Rolls.Where(roll => StoryVisibility.CanSeeRoll(Board, roll, seat))
             .Select(roll => roll with { TargetInstanceId = null, TargetAudience = null }).ToArray();
-        var action = ActionProjection.Create(this, seat);
+        var action = ActionProjection.Create(this, seat, canCompleteDeployment);
         var pending = figures.FirstOrDefault(figure => PendingBatch?.PendingDefeats.Contains(figure.Id) != true
             && BoardActions.CanConfirmDefeat(figure, Package));
         var projectedFigures = figures.Select(figure =>

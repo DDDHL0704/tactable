@@ -694,7 +694,9 @@ internal sealed partial class EffectExecution
             Arg("allowInactiveRegion").ValueKind == JsonValueKind.True,
             Arg("allowReinforcement").ValueKind == JsonValueKind.True,
             Arg("exhaustGroups").ValueKind == JsonValueKind.True,
-            Arg("strictRegion").ValueKind == JsonValueKind.True);
+            Arg("strictRegion").ValueKind == JsonValueKind.True,
+            Arg("maxTotalCost").ValueKind == JsonValueKind.Undefined ? null : Number("maxTotalCost"),
+            Arg("optionalDeployment").ValueKind == JsonValueKind.True);
         rules.Log(result.Type, result.Text, "p1");
         state.Changed = true;
     }
