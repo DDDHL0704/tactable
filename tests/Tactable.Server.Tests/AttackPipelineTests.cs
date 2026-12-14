@@ -1055,7 +1055,7 @@ public sealed class AttackPipelineTests
         await enemy.Join(room, "运输队", "p2", token);
         var attacker = await Deploy(player, "p1-unit-1", "p1", 1, 1, token);
         var target = await Deploy(enemy, "p2-unit-1", "p2", 2, 1, token);
-        var adjacent = await Deploy(enemy, "p2-unit-1", "p2", 3, 1, token);
+        var adjacent = await Deploy(enemy, "p2-unit-1", "p2", 1, 2, token);
         await player.Apply(new { type = "figure.adjust", figureId = attacker.Id, damage = 3 }, token);
         await player.Apply(new { type = "activation.start", groupId = attacker.GroupId }, token);
 
