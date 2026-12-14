@@ -952,6 +952,18 @@ internal sealed partial class EffectExecution
             return;
         }
 
+        if (ArgText("attackerCondition") is { } condition)
+        {
+            // 候选和确认都通过后才获得状态，攻击骰池随后读取这个状态。
+            var changed = FigureDamage.AddCondition(rules, attacker.Id, condition);
+            if (!ReferenceEquals(changed, attacker))
+            {
+                FigureConditionHooks.NotifyConditionChange(rules, changed, condition, applied: true);
+                LogFigureResult(attacker, $"获得{FigureConditionHooks.ConditionName(rules.Room.Package, condition)}。");
+                attacker = changed;
+            }
+        }
+
         // 同一个限次效果不能在子攻击里再次使用尚未登记的次数。
         state.Changed = true;
         RecordUse();
