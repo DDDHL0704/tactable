@@ -686,6 +686,7 @@ internal sealed partial class EffectValidation
                         args.Value("delta", String(args["markerId"]) == "power" ? 1 : int.MinValue);
                     }
                     break;
+                case "distributeDamage":
                 case "distributePowerMarkers":
                     args.Value("amount", 0);
                     args.Target("target", scope.Target);
