@@ -922,8 +922,7 @@ internal static partial class EffectRuntime
         board.Effects.CostModifiers.RemoveAll(item => item.Period != Period(board, item.Scope));
         board.Effects.DeploymentRestrictions.RemoveAll(item => item.Period != Period(board, item.Scope));
         ExpireConditions(board);
-        board.Effects.Choices.RemoveAll(choice => !choice.PersistForTask
-            && (choice.Round != board.Round || choice.ActivationId != board.Activation?.Id));
+        board.Effects.Choices.RemoveAll(choice => !choice.IsCurrent(board));
         board.Effects.Marks.RemoveAll(mark => mark.Period != Period(board, mark.Scope));
     }
 

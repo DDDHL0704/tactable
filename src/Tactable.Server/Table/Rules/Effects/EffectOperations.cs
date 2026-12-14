@@ -208,7 +208,7 @@ internal sealed partial class EffectExecution
             if (choice is not null)
                 Board.Effects.Choices.Add(new(Source.Id, Seat, key, choice, state.Trigger.Timing,
                     Board.Round, Board.Activation?.Id, state.Window.AttackId,
-                    ArgText("remember") == "task"));
+                    ArgText("remember") == "task") { PersistForRound = ArgText("remember") == "round" });
         }
     }
 
@@ -257,8 +257,9 @@ internal sealed partial class EffectExecution
     // 同一实例在不同窗口可引用已完成的选择。目标型待选仍用当前候选重新校验。
     private string? PreviousChoice(string key) => Definition.Timing.Length > 1
         ? Board.Effects.Choices.Find(item => item.EffectId == Source.Id && item.Seat == Seat && item.Key == key
-            && (item.PersistForTask || item.Timing != state.Trigger.Timing && item.Round == Board.Round
-                && item.ActivationId == Board.Activation?.Id && item.AttackId == state.Window.AttackId))?.Value
+            && item.IsCurrent(Board)
+            && (item.PersistForTask || item.PersistForRound
+                || item.Timing != state.Trigger.Timing && item.AttackId == state.Window.AttackId))?.Value
         : null;
 
     private void ForEach()

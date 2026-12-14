@@ -473,7 +473,7 @@ internal sealed partial class EffectValidation
                     else
                         ValidateChoiceOptions(args);
                     args.Check("required", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False);
-                    args.Check("remember", value => String(value) is "task", optional: true);
+                    args.Check("remember", value => String(value) is "round" or "task", optional: true);
                     args.Value("maxCost", 0, optional: true);
                     args.String("prompt");
                     break;
