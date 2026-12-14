@@ -318,6 +318,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `choose.chooseSeat` 可选 `p1`、`p2`、`opponent`（效果所属方的对手）、`attack.attacker.owner` 或 `attack.target.owner`。只用于显式列出的选项。省略时由效果所属座位选择。座位缺失或看不到效果时跳过该步。选项条件及后续操作沿用效果的来源，选择结果仍用 `choice.<id>` 读取。
+- 多时点效果的 `choose.remember` 可填 `round` 或 `task`。同一效果来源实例和座位可在后续窗口用 `choice.<id>` 读取。填 `round` 时可以跨激活和攻击，进入下一轮时清除。填 `task` 时保留到本任务结束。再次执行同一待选时，已选项仍在候选中就直接复用。
 - 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。
 - `ConditionExpr` 的 `all`、`any` 要填对应的非空子条件数组。`not` 要填对应的子条件对象。条件最多嵌套 24 层。
 - `compare`、`counter`、`storyVariable` 需要 `ref`、`operator` 和 `value`。`eq`、`neq` 接受整数、字符串或布尔值。大小比较只接收整数。`in` 接收非空的标量数组。`compare` 的 `in` 也可用 `{"ref":"..."}` 读取列表，例如 `deploy.costCards`。`counter` 只接收整数。

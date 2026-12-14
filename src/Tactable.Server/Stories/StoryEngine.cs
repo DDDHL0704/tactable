@@ -164,7 +164,7 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
     public static RoomState Initialize(RoomState room, Campaign campaign, RuleHooks hooks)
     {
         var flow = campaign.Story!;
-        room.Board.Effects.Choices.RemoveAll(choice => choice.PersistForTask);
+        room.Board.Effects.Choices.RemoveAll(choice => choice.PersistForTask || choice.PersistForRound);
         var board = room.Board with
         {
             Story = new(flow.StorybookId, room.MissionId!, campaign.Tasks.Count(task => task.Status == "settled") + 1)
