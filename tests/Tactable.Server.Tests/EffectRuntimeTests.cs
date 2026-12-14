@@ -3743,7 +3743,15 @@ public sealed class EffectRuntimeTests
             {"type":"deployWithSurge","groupRef":"choice.group","costKind":"{{costKind}}",
              "chooseDeploymentPoint":{{pickPoint}}}
             """, Database.Json)!;
-        var room = await Create(http, token, [ability with { Operations = [.. ability.Operations, deploy] }], package =>
+        var repeat = Effect("repeat-training-surge", "unit", Unit, RuleTiming.AttackBeforeDeclare, """
+            {"type":"modifySurgeUses","amount":1}
+            """);
+        var repeatDeployment = !reinforce && !choosePoint;
+        var surges = repeatDeployment ? 5 : 3;
+        EffectDef[] effects = repeatDeployment
+            ? [ability with { Operations = [.. ability.Operations, deploy] }, repeat]
+            : [ability with { Operations = [.. ability.Operations, deploy] }];
+        var room = await Create(http, token, effects, package =>
         {
             var training = package.Units.Single(unit => unit.Id == Unit);
             return package with
@@ -3753,8 +3761,8 @@ public sealed class EffectRuntimeTests
                     Figures = 1, Attack = new("ranged", ["aim"]), Surges = []
                 } : unit),
                     training with { Id = "reserve-crew", Name = "后备小队", Figures = 2, Cost = 3, ReinforceCost = 3 },
-                    training with { Id = "costly-crew", Name = "重装小队", Figures = 2, Cost = 4, ReinforceCost = 4 },
-                    training with { Id = "repeat-crew", Name = "轮换小队", Figures = 1, Attack = new("ranged", ["aim"]), Surges = [] },
+                    training with { Id = "costly-crew", Name = "重装小队", Figures = 2,
+                        Cost = surges + 1, ReinforceCost = surges + 1 },
                     training with { Id = "oversized-crew", Name = "大型小队", Figures = 1, Cost = 3,
                         Size = new(package.Maps[0].Width + 1, 1) }],
                 Scenarios = choosePoint ? package.Scenarios.Select(scenario => scenario with
@@ -3765,7 +3773,7 @@ public sealed class EffectRuntimeTests
                 Dice = package.Dice.Select(die => die with
                 {
                     Faces = Enumerable.Repeat(die.Id == "aim"
-                        ? new DieFace(0, 3, 6, 0, 0, 0, null) : new DieFace(0, 0, 0, 0, 0, 0, null), 6).ToArray()
+                        ? new DieFace(0, surges, 6, 0, 0, 0, null) : new DieFace(0, 0, 0, 0, 0, 0, null), 6).ToArray()
                 }).ToArray()
             };
         }, mode: "campaign");
@@ -3777,14 +3785,13 @@ public sealed class EffectRuntimeTests
         var attacker = await Place(commander, "p1", 1, 1, token);
         GroupView? otherTarget = null;
         GroupView? repeatedAttacker = null;
-        if (!reinforce && !choosePoint)
+        if (repeatDeployment)
         {
             otherTarget = await Place(hero, "p2", 5, 1, token);
-            repeatedAttacker = await AddCrew("repeat-crew", 4);
-            await commander.Apply(new
-            {
-                type = "figure.move", figureId = repeatedAttacker.FigureIds[0], x = 1, y = 2
-            }, token);
+            var repeatedView = await commander.Apply(new { type = "group.create", unitDefId = Unit, owner = "p1" }, token);
+            repeatedAttacker = Assert.Single(repeatedView.Groups,
+                group => group.Owner == "p1" && group.Id != attacker.Id);
+            await commander.Apply(new { type = "figure.move", figureId = repeatedAttacker.FigureIds[0], x = 1, y = 2 }, token);
         }
         var eligible = await AddCrew("reserve-crew", 3);
         await AddCrew("costly-crew", 5);
@@ -3814,8 +3821,10 @@ public sealed class EffectRuntimeTests
         var roll = Assert.Single(finished.Rolls);
         Assert.True(roll.Applied);
         Assert.Equal(3, roll.Modifiers.SurgeSpent);
-        if (!reinforce && !choosePoint)
+        if (repeatDeployment)
         {
+            Assert.DoesNotContain(finished.Action.Choice?.Options ?? [],
+                option => option.Label == "花 1 点：演习增援");
             await commander.Apply(new { type = "activation.end" }, token);
             await hero.Apply(new { type = "activation.start", groupId = otherTarget!.Id }, token);
             await hero.Apply(new { type = "activation.end" }, token);

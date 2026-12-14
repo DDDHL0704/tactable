@@ -132,13 +132,19 @@ internal sealed partial class BoardActions
     {
         ApplyAttackResultModifiers(rules);
         var roll = RefreshResultConditions(rules, CurrentAttackRoll);
-        var contentSurges = FindContentSurges(rules);
+        var remainingSurges = ResolveAttack(roll, SurgeAbilities(roll.Target!.Kind == "figure"),
+            CurrentAttack.Purchases).Surges.Remaining;
+        var unavailableDeployments = new HashSet<string>();
+        var contentSurges = FindContentSurges(rules, remainingSurges, unavailableDeployments);
         RegisterContentSurges(contentSurges.Values);
         var definitions = CurrentAttack.Surges;
         var abilities = SurgeAbilities(roll.Target!.Kind == "figure");
         var resolution = ResolveAttack(roll, abilities, CurrentAttack.Purchases);
         UpdateAttackRoll(WithAttackTally(roll, resolution, abilities));
-        var options = resolution.Options.Where(option => option.CanSelect).ToArray();
+        // 保留已登记的编号和费用，只从下一次待选中隐藏已经不能部署的能力。
+        var options = resolution.Options.Where(option => option.CanSelect
+            && !(CurrentAttack.ContentSurges!.TryGetValue(option.Ability.Id, out var effectId)
+                && unavailableDeployments.Contains(effectId))).ToArray();
         if (options.Length == 0)
         {
             CloseSurges(rules, resolution.Surges);
@@ -211,7 +217,8 @@ internal sealed partial class BoardActions
             $"{CurrentAttack.Id}:surge:{CurrentAttack.Purchases.Length}:{option}", window);
     }
 
-    private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules)
+    private Dictionary<string, ActiveEffect> FindContentSurges(RuleBatchContext rules, int remainingSurges,
+        HashSet<string> unavailableDeployments)
     {
         var sources = new Dictionary<string, ActiveEffect>();
         var data = JsonSerializer.SerializeToElement(AttackWindow(), Database.Json);
@@ -219,9 +226,15 @@ internal sealed partial class BoardActions
                      RuleTiming.AttackSurgeAfter })
         {
             var trigger = new RuleTrigger(timing, CurrentAttack.Id, data, seat);
-            foreach (var source in EffectRuntime.AttackSurgeOptions(rules, trigger))
-                sources.TryAdd(source.Id, source);
+            foreach (var (source, canDeploy) in EffectRuntime.AttackSurgeOptions(rules, trigger, remainingSurges))
+            {
+                if (canDeploy)
+                    sources.TryAdd(source.Id, source);
+                else
+                    unavailableDeployments.Add(source.Id);
+            }
         }
+        unavailableDeployments.ExceptWith(sources.Keys);
         return sources;
     }
 
