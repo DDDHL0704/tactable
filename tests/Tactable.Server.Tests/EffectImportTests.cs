@@ -265,6 +265,29 @@ public sealed class EffectImportTests(TactableApp app) : IClassFixture<TactableA
     }
 
     [Fact]
+    public async Task AttackDiceChoiceOperationRequiresValidChoiceAtDeclaration()
+    {
+        using var http = app.CreateClient();
+        var package = await Demo(http);
+        package["id"] = "attack-dice-choice-test";
+        var effect = Effect("unit", "p1-unit-1",
+            """{"type":"setAttackDiceChoice","choice":{"count":2,"limits":{"strike":2}}}""");
+        effect["timing"] = new JsonArray("attack.declare");
+        package["effects"] = new JsonArray(effect);
+        using var success = await StoryDataTests.Import(http, package);
+        Assert.True(success.IsSuccessStatusCode, await success.Content.ReadAsStringAsync());
+
+        effect["operations"] = new JsonArray(JsonNode.Parse(
+            """{"type":"setAttackDiceChoice","choice":{"count":2,"limits":{"missing":2}}}"""));
+        Assert.Contains("攻击骰选择规则无效", await Error(http, package));
+
+        effect["operations"] = new JsonArray(JsonNode.Parse(
+            """{"type":"setAttackDiceChoice","choice":{"count":2,"limits":{"strike":2}}}"""));
+        effect["timing"] = new JsonArray("attack.roll");
+        Assert.Contains("需要 attack.declare 时点", await Error(http, package));
+    }
+
+    [Fact]
     public async Task CompanionDeploymentRequiresASingleFigureUnit()
     {
         using var http = app.CreateClient();

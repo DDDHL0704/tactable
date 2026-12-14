@@ -28,6 +28,7 @@ internal sealed record AttackState(string Id, long Seq, string Seat, string Atta
     public AttackWeaponChoice[]? WeaponChoices { get; init; }
     public ScenarioAttackOverride? AttackOverride { get; init; }
     public AttackDef? EffectAttack { get; init; }
+    public AttackDiceChoice? DiceChoice { get; init; }
     public int? ModifiedReach { get; init; }
     public int RecoverStrain { get; init; }
     public int Cleave { get; init; }
@@ -340,6 +341,10 @@ internal sealed partial class BoardActions
 
     private void PrepareDeclaredAttack(RuleBatchContext rules)
     {
+        var diceChoice = TakeAttackOutputs(rules, "setAttackDiceChoice")
+            .LastOrDefault()?.Arguments["choice"].Deserialize<AttackDiceChoice>(Database.Json);
+        if (diceChoice is not null)
+            board.Attack = CurrentAttack with { DiceChoice = diceChoice };
         if (!FinishIfParticipantLeft(rules, PrepareAttackAfterDefeat))
             OfferObjectDefense(rules);
     }

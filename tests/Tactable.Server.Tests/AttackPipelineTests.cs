@@ -1816,6 +1816,46 @@ public sealed class AttackPipelineTests
     }
 
     [Fact]
+    public async Task AttackDeclarationCanReplaceTheDiceChoiceRules()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        var roomId = await CreateRoom(app, token, rerolls: 0, customize: package =>
+        {
+            package["effects"] = new JsonArray(new JsonObject
+            {
+                ["id"] = "unit-dice-selection",
+                ["schemaVersion"] = 1,
+                ["source"] = new JsonObject { ["kind"] = "unit", ["ref"] = "p1-unit-1" },
+                ["mode"] = "triggered",
+                ["timing"] = new JsonArray("attack.declare"),
+                ["target"] = new JsonObject { ["kind"] = "self" },
+                ["operations"] = new JsonArray(JsonNode.Parse("""
+                    {"type":"setAttackDiceChoice","choice":{"count":2,"limits":{"strike":2,"green":2},"maxPerColor":1}}
+                    """))
+            });
+        });
+        await using var attacker = new TableSession(app);
+        await using var defender = new TableSession(app);
+        await attacker.Join(roomId, "巡逻队", "p1", token);
+        await defender.Join(roomId, "运输队", "p2", token);
+        var patrol = await Deploy(attacker, "p1-unit-1", "p1", 1, 1, token);
+        var transport = await Deploy(defender, "p2-unit-1", "p2", 3, 1, token);
+        await attacker.Apply(new { type = "activation.start", groupId = patrol.GroupId }, token);
+
+        var targetCell = await attacker.Apply(Attack(patrol.Id, transport.Id), token);
+        var choosing = await attacker.Apply(Choose(targetCell, "0"), token);
+        Assert.Equal("attack.dice", choosing.Action.Choice!.Kind);
+        Assert.Equal(new[] { "strike", "green" }, choosing.Action.Choice.Options!.Select(option => option.Id));
+
+        var next = await attacker.Apply(Choose(choosing, "strike"), token);
+        Assert.Equal("surge", next.Action.Choice!.Kind);
+        Assert.Equal(new[] { "strike", "green" },
+            Assert.Single(next.Rolls).Dice.Where(die => die.Pool == "attack").Select(die => die.DieId));
+    }
+
+    [Fact]
     public async Task ImportRejectsAttackPoolWithoutEnoughCapacityAcrossColors()
     {
         await using var app = new TactableApp();

@@ -30,7 +30,7 @@ internal static partial class PackageValidation
         && (attack.FocusDie is null || dice.GetValueOrDefault(attack.FocusDie)?.Pool == "attack")
         && (attack.DiceChoice is null || ValidAttackDiceChoice(attack.DiceChoice, dice));
 
-    private static bool ValidAttackDiceChoice(AttackDiceChoice choice, IReadOnlyDictionary<string, DieDef> dice)
+    internal static bool ValidAttackDiceChoice(AttackDiceChoice choice, IReadOnlyDictionary<string, DieDef> dice)
     {
         if (choice is not { Count: >= 1 and <= 100, Limits.Count: > 0 }
             || choice.Limits.Any(limit => dice.GetValueOrDefault(limit.Key)?.Pool != "attack"
