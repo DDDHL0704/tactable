@@ -152,6 +152,7 @@ internal sealed partial class EffectValidation
                     && ValidStrings(value.EnumerateArray().Select(String).ToArray()!));
                 args.Check("maxGroups", value => Integer(value, 0));
                 break;
+            case "reserveDeploymentBatches":
             case "reserveDeploymentGroups":
             case "selectOpenDeploymentGroups":
                 Require(OnlyAt(scope.Timing, RuleTiming.MissionStart),
@@ -172,8 +173,22 @@ internal sealed partial class EffectValidation
                     args.Check("maxCopies", value => args.Has("sharedSlotUnitDefIds") && Integer(value, 1), optional: true);
                     break;
                 }
-                args.String("reservationId");
-                args.Value("maxTotalCost", 0);
+                if (type == "reserveDeploymentBatches")
+                {
+                    args.Check("reservationIds", value => ArrayOf(value, item => Text(String(item)))
+                        && value.GetArrayLength() > 1
+                        && ValidStrings(value.EnumerateArray().Select(String).ToArray()!));
+                    args.Check("minBatchCost", value => Integer(value, 1));
+                    args.Check("maxBatchCost", value => Integer(value, args["minBatchCost"].GetInt32()));
+                    args.Check("maxTotalCost", value => Integer(value, 1)
+                        && value.GetInt32() >= (long)args["minBatchCost"].GetInt32()
+                            * args["reservationIds"].GetArrayLength());
+                }
+                else
+                {
+                    args.String("reservationId");
+                    args.Value("maxTotalCost", 0);
+                }
                 args.Check("noReinforce", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 args.Check("noRedeploy", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 break;
