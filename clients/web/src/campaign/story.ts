@@ -230,6 +230,8 @@ export type ResourceGrant = {
   editable?: boolean;
   deferred?: boolean | null;
   mayDefer?: boolean | null;
+  /** 补给箱这一行才有：领了几箱。结算时改金额不改箱数；旧记录没有。 */
+  crateCount?: number | null;
 };
 /** 结算时改过的奖励金额。 */
 export type ResourceAmount = { grantId: string; amount: number };
