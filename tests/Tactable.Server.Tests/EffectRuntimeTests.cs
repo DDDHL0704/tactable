@@ -5741,13 +5741,17 @@ public sealed class EffectRuntimeTests
         var option = Assert.Single(table.Action.Available, item => item.Type == "effect.activate");
         table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
         Assert.Equal("attack.target", table.Action.Choice!.Kind);
-        table = await red.Apply(Choose(table, first), token);
+        var firstTarget = Assert.Single(table.Action.Choice.Options!, item => item.Label.EndsWith("（2，1）"));
+        table = await red.Apply(Choose(table, firstTarget.Id), token);
         Assert.Equal("attack.dice", table.Action.Choice!.Kind);
         table = await red.Apply(Choose(table, "strike"), token);
 
         Assert.Equal("attack.target", table.Action.Choice!.Kind);
-        Assert.Equal(new[] { last, next }.Order(), table.Action.Choice.Options!.Select(item => item.Id).Order());
-        table = await red.Apply(Choose(table, next), token);
+        var remainingTargets = table.Action.Choice.Options!;
+        Assert.Equal(2, remainingTargets.Length);
+        var nextTarget = Assert.Single(remainingTargets, item => item.Label.EndsWith("（1，2）"));
+        Assert.Single(remainingTargets, item => item.Label.EndsWith("（0，1）"));
+        table = await red.Apply(Choose(table, nextTarget.Id), token);
         Assert.Equal("attack.dice", table.Action.Choice!.Kind);
         Assert.Equal(new[] { "aim", "practice" }.Order(), table.Action.Choice.Options!.Select(item => item.Id).Order());
         table = await red.Apply(Choose(table, "aim"), token);
