@@ -347,7 +347,8 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
     if (sid) void start(sid, missionId);
   };
   const abandon = () => {
-    if (!confirm("放弃这次任务？房间会归档，存档资料保持任务开始时的样子。")) return;
+    // 后端 #580：任务里得到的战役资源和牌退回开局，带理由的手动修正保留。
+    if (!confirm("放弃这次任务？房间会归档，战役资源和牌退回任务开始时，带理由的手动修正保留。")) return;
     void guard(async () => {
       await api.archiveRoom(campaign.activeRoomId!);
       adopt(await api.campaign(campaign.id));
