@@ -461,7 +461,8 @@ public sealed class CampaignAgendaTests
     [InlineData("discard")]
     [InlineData("shuffle")]
     [InlineData("undo-play")]
-    public async Task ResolvesSecretAgendaAndSavesCampaignChanges(string action)
+    [InlineData("shuffle", true)]
+    public async Task ResolvesSecretAgendaAndSavesCampaignChanges(string action, bool abandon = false)
     {
         await using var app = new TactableApp();
         using var game = new PreparationGame(app);
@@ -530,6 +531,52 @@ public sealed class CampaignAgendaTests
             return;
         }
 
+        if (abandon)
+        {
+            var shuffled = await Resolve(officer, played, action);
+            Assert.Null(shuffled.Action.Choice);
+            Assert.True(await IsInPool());
+            Assert.DoesNotContain(cardId, (await game.Read(game.OfficerHttp))["ownedCards"]!.ToJsonString());
+
+            game.Version = shuffled.CampaignVersion!.Value;
+            const string reason = "补记手动收入";
+            var corrected = await game.Change(game.OfficerHttp, "adjust", new
+            {
+                reason,
+                values = new[] { new { resource = "influence", value = 3 } }
+            });
+            Assert.Equal(3, Balance(corrected["sides"], "p1", "influence"));
+            var correctedHero = await game.Change(game.HeroHttp, "adjust", new
+            {
+                reason,
+                values = new[] { new { resource = "credits", value = 76.5 } }
+            });
+            Assert.Equal(76.5, Balance(correctedHero["sides"], "p2", "credits"));
+
+            await using var afterRestart = new TactableApp(app.DataPath);
+            using var restartedOfficer = afterRestart.CreateClient();
+            restartedOfficer.DefaultRequestHeaders.Add("X-Player-Id", game.OfficerId);
+            using var archived = await restartedOfficer.PostAsync($"/api/rooms/{room}/archive", null, game.Token);
+            Assert.Equal(HttpStatusCode.NoContent, archived.StatusCode);
+            var campaign = await game.Read(restartedOfficer);
+            Assert.Null(campaign["activeRoomId"]);
+            Assert.Equal(5, Balance(campaign["sides"], "p1", "influence"));
+            Assert.Equal(76.5, Balance(campaign["sides"], "p2", "credits"));
+            Assert.Equal(cardId, OwnedId(campaign, "secret-agenda"));
+            Assert.Equal("owner", (string?)campaign["ownedCards"]!.AsArray()
+                .Single(card => (string?)card!["id"] == cardId)!["visibility"]);
+            Assert.False(await IsInPool());
+            Assert.Contains(campaign["preparation"]!["log"]!.AsArray(), entry => (string?)entry!["reason"] == reason);
+            var task = Assert.Single(campaign["tasks"]!.AsArray())!;
+            Assert.Equal("abandoned", (string?)task["status"]);
+            Assert.Equal(4, Balance(task["before"], "p1", "influence"));
+            Assert.Equal(75, Balance(task["before"], "p2", "credits"));
+            Assert.True(JsonNode.DeepEquals(task["before"], task["after"]));
+            game.Version = (int)campaign["version"]!;
+            Assert.NotEqual(room, await game.Open("first", restartedOfficer));
+            return;
+        }
+
         await using var restarted = new TactableApp(app.DataPath);
         await using var rejoined = new TableSession(restarted, game.OfficerId);
         await using var rejoinedHero = new TableSession(restarted, game.HeroId);
@@ -570,8 +617,10 @@ public sealed class CampaignAgendaTests
             return await player.View(table => table.Seq == view.Seq && table.Action.Choice?.Id != choiceId, game.Token);
         }
 
-        async Task<double> Influence() => (double)(await game.Read(game.OfficerHttp))["sides"]!["p1"]!["values"]!
-            .AsArray().Single(value => (string?)value!["resource"] == "influence")!["value"]!;
+        async Task<double> Influence() => Balance((await game.Read(game.OfficerHttp))["sides"], "p1", "influence");
+
+        static double Balance(JsonNode? sides, string seat, string resource) => (double)sides![seat]!["values"]!
+            .AsArray().Single(value => (string?)value!["resource"] == resource)!["value"]!;
 
         async Task<bool> IsInPool()
         {

@@ -100,6 +100,8 @@ public sealed class CampaignTests
         var roomId = await CreateRoom(http, campaignId);
         using var archive = await http.PostAsync($"/api/rooms/{roomId}/archive", null);
         Assert.Equal(HttpStatusCode.NoContent, archive.StatusCode);
+        var afterArchive = (await http.GetFromJsonAsync<JsonObject>($"/api/campaigns/{campaignId}"))!;
+        Assert.Equal(2, Experience(afterArchive["sides"]));
 
         using var updated = await http.PutAsJsonAsync($"/api/campaigns/{campaignId}", Update(1));
         updated.EnsureSuccessStatusCode();

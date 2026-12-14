@@ -284,7 +284,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         } : null;
         return Save(transaction, campaign with
         {
-            ActiveRoomId = room.RoomId, Story = story, Loadout = null, UpdatedAt = room.UpdatedAt
+            ActiveRoomId = room.RoomId, Story = story, Loadout = null, UpdatedAt = room.UpdatedAt,
+            TaskStart = new(campaign.Sides, campaign.OwnedCards, campaign.Preparation?.AgendaPool.ToArray())
         });
     }
 
@@ -419,7 +420,8 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
                 room = room with { Board = room.Board with { Story = mission with { Resolution = resolved } } };
         }
 
-        var before = campaign.Sides;
+        var abandonedStart = settlement is null ? campaign.TaskStart : null;
+        var before = abandonedStart?.Sides ?? campaign.Sides;
         var after = settlement?.Sides ?? before;
         var round = default(PreparationAfter);
         if (campaign is { Preparation: { } preparation, Story: { } currentStory } && settlement is not null)
@@ -478,11 +480,15 @@ internal sealed class CampaignStore(Database database, PackageStore packages, IL
         campaign = campaign with
         {
             ActiveRoomId = null,
+            TaskStart = null,
             Story = story,
             UpdatedAt = task.EndedAt,
-            Sides = after,
+            Sides = abandonedStart?.CorrectedSides ?? after,
+            OwnedCards = abandonedStart?.CorrectedOwnedCards ?? abandonedStart?.OwnedCards ?? campaign.OwnedCards,
             Tasks = [.. campaign.Tasks, task]
         };
+        if (abandonedStart?.AgendaPool is { } pool && campaign.Preparation is { } currentPreparation)
+            campaign = campaign with { Preparation = currentPreparation with { AgendaPool = [.. pool] } };
         if (round is not null && story is { Forced.Length: 0, Finished: false }
             && campaign.Preparation?.Round is not { InProgress: true })
             campaign = PreparationRules.StartRound(campaign, round.ShopTiers);
