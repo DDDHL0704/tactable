@@ -1482,7 +1482,8 @@ public sealed class AttackPipelineTests
         Assert.Equal("surge", resolved.Action.Choice?.Kind);
         if (buySurge)
             resolved = await attacker.Apply(Choose(resolved, "0"), token);
-        resolved = await attacker.Apply(Choose(resolved, "finish"), token);
+        if (resolved.Action.Choice?.Kind == "surge")
+            resolved = await attacker.Apply(Choose(resolved, "finish"), token);
 
         var roll = Assert.Single(resolved.Rolls);
         Assert.True(roll.Applied);
