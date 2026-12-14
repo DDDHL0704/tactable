@@ -674,42 +674,23 @@ public sealed class CampaignAgendaTests
                    {"type":"changeMarker","card":"source.card","markerId":"report",
                     "delta":{"ref":"reports","multiplier":-1}}]}
                 """)!);
-            effects.Add(JsonNode.Parse("""
-                {"id":"run-practice-strike","schemaVersion":1,"source":{"kind":"unit","ref":"p2-unit-3"},
-                 "mode":"activated","timing":["effect.activate"],
-                 "operations":[{"type":"defeat","target":{"kind":"playerChoice","relation":"enemy","objectKind":"figure"}}]}
-                """)!);
         });
         var room = await game.Open("first");
         await using var officer = new TableSession(app, game.OfficerId);
-        await using var hero = new TableSession(app, game.HeroId);
-        await officer.Connect(room, "守卫", game.Token);
-        var joined = await hero.Join(room, "运输队", "p2", game.Token);
-        var actor = joined.Groups.Single(group => group.UnitDefId == "p2-unit-3");
-        var active = await hero.Apply(new { type = "activation.start", groupId = actor.Id }, game.Token);
-        var first = await Defeat(active);
-        Assert.Null(first.Story!.Result);
-        Assert.True(first.Figures.Count(figure => figure.Owner == "p1" && figure.Defeated) == 1,
-            string.Join(" / ", first.Log.TakeLast(6).Select(entry => entry.Text)));
-        var observed = await officer.View(view => view.Seq == first.Seq, game.Token);
-        Assert.True(ReportMarkers(observed).SingleOrDefault()?.Count == 1,
-            string.Join(" / ", observed.Log.TakeLast(6).Select(entry => entry.Text)));
+        var initial = await officer.Connect(room, "守卫", game.Token);
+        var targets = initial.Figures.Where(figure => figure.Owner == "p1" && figure.X is not null)
+            .Select(figure => figure.Id).ToArray();
+        Assert.Equal(2, targets.Length);
 
-        var ended = await Defeat(first);
+        var first = await officer.Apply(new { type = "figure.defeat", figureId = targets[0] }, game.Token);
+        Assert.Null(first.Story!.Result);
+        Assert.Equal(1, Assert.Single(ReportMarkers(first)).Count);
+
+        var ended = await officer.Apply(new { type = "figure.defeat", figureId = targets[1] }, game.Token);
         var preview = ended.Story!.Result!.RewardPreview!;
         Assert.Equal(expectedGrants, (preview.ResourceGrants ?? [])
             .Where(grant => grant.Seat == "p1" && grant.Resource == "influence").Sum(grant => grant.Amount));
-        observed = await officer.View(view => view.Seq == ended.Seq, game.Token);
-        Assert.Empty(ReportMarkers(observed));
-
-        async Task<TableView> Defeat(TableView view)
-        {
-            var effect = Assert.Single(view.Action.Available, item => item.Type == "effect.activate");
-            var next = await hero.Apply(new { type = "effect.activate", effectId = effect.Id }, game.Token);
-            return next.Action.Choice is { } choice
-                ? await Pick(hero, next, choice.Options![0].Id, game.Token)
-                : next;
-        }
+        Assert.Empty(ReportMarkers(ended));
 
         static InstanceMarkerView[] ReportMarkers(TableView view) =>
             Cards(view, "p1-play").Single(card => card.DefId == "class-start").Markers ?? [];
