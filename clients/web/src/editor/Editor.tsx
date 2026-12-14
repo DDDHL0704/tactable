@@ -654,7 +654,7 @@ function MapsTab(c: Common) {
       }}
       emptyText="还没有地图"
     >
-      {(m) => <MapEditor key={m.id} map={m} tiles={c.pkg.tiles} onChange={(next) => c.setList("maps", (l) => l.map((x) => (x.id === m.id ? next : x)))} />}
+      {(m) => <MapEditor key={m.id} map={m} tiles={c.pkg.tiles} scenarios={c.pkg.scenarios.filter((s) => s.mapId === m.id)} onChange={(next) => c.setList("maps", (l) => l.map((x) => (x.id === m.id ? next : x)))} />}
     </Pane>
   );
 }
