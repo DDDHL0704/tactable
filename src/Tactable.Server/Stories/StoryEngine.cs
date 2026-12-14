@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Tactable.Geometry;
 using Tactable.Server.Campaigns;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
@@ -376,22 +377,37 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
 
     private void RevealAdjacentRegions(RegionMovement? movement)
     {
-        if (movement is null || movement.MapId != board.Map.Id)
+        if (movement is null || movement.MapId != board.Map.Id
+            || board.Figures.Find(figure => figure.Id == movement.FigureId) is not { Owner: "p2" } mover)
             return;
 
-        foreach (var step in movement.Steps)
+        var stage = CurrentStage;
+        var regions = (stage.Regions ?? []).Where(region => !StoryMapReveal.IsVisible(region, state)).ToArray();
+        if (regions.Length == 0)
+            return;
+
+        // 相邻判定用完整地形，已在桌面出现的边沿用当前开关和拆除状态。
+        var hiddenEdges = StoryMapReveal.HiddenEdges(stage, state.RevealedRegions);
+        var edges = board.Map.Edges.ToDictionary(edge => edge.Id);
+        foreach (var edge in stage.Map.Edges.Where(edge => hiddenEdges.Contains(edge.Id)))
+            edges.TryAdd(edge.Id, edge);
+        var geometry = TableGeometry.For(board with { Map = stage.Map with { Edges = [.. edges.Values] } }, room.Package);
+        for (var index = 0; index < movement.Steps.Length; index++)
         {
-            var nearby = new HashSet<(int X, int Y)>
+            var step = movement.Steps[index];
+            var footprint = movement.Footprints?[index];
+            for (var x = step.X; x < step.X + (footprint?.W ?? mover.W); x++)
+            for (var y = step.Y; y < step.Y + (footprint?.H ?? mover.H); y++)
             {
-                (step.X + 1, step.Y), (step.X - 1, step.Y), (step.X, step.Y + 1), (step.X, step.Y - 1)
-            };
-            foreach (var region in CurrentStage.Regions ?? [])
-            {
-                if (!region.Hidden || state.RevealedRegions.Contains(region.Id)
-                    || !region.Cells.Any(cell => nearby.Contains((cell[0], cell[1]))))
-                    continue;
-                if (RevealRegion(region.Id) is { } entry)
-                    logs.Add(entry);
+                var from = MeasureTarget.At(new(x, y));
+                foreach (var region in regions)
+                {
+                    if (state.RevealedRegions.Contains(region.Id)
+                        || !region.Cells.Any(cell => geometry.IsAdjacent(from, MeasureTarget.At(new(cell[0], cell[1])))))
+                        continue;
+                    if (RevealRegion(region.Id) is { } entry)
+                        logs.Add(entry);
+                }
             }
         }
     }
