@@ -2636,7 +2636,9 @@ function Inspector(p: {
   // 有待选时服务器只收选择和撤销（choicePending）：手动修正的按钮先收起，选完自动回来。
   const paused = Boolean(view.action?.choice);
   const [manualOn, setManual] = useState(false);
-  const manual = manualOn && !paused;
+  // 已退出任务的战役英雄只读：服务器不收对它的任何修正，开关点了也一定被拒。要回退就用顶栏撤销（审计 TAU-106）。
+  const settled = hero && withdrawn;
+  const manual = manualOn && !paused && !settled;
   const seated = view.you !== null;
   return (
     <section className={`inspector ${figure.owner}${manual ? " manual" : ""}`}>
@@ -2838,7 +2840,7 @@ function Inspector(p: {
                 击败
               </button>
             ))}
-          {seated && (
+          {seated && !settled && (
             <button className={manual ? "manual-toggle on" : "manual-toggle"} aria-expanded={manual} disabled={paused} onClick={() => setManual((v) => !v)}>
               手动修正
             </button>

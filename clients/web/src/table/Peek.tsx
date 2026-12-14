@@ -58,16 +58,29 @@ export function UnitPeek({ unit, seat, rect }: { unit: UnitDef; seat: Owner; rec
   );
 }
 
+/** 放大层画出来的几项（卡图、名字、中文说明）一样，就算同一面。 */
+const sameFace = (a: UnitDef, b: UnitDef) => a.image === b.image && a.name === b.name && a.nameZh === b.nameZh && a.textZh === b.textZh;
+
 /** 悬停哪个单位就放大哪个：返回放大层状态和要挂到触发元素上的事件。 */
 export function useUnitPeek() {
-  const [peek, setPeek] = useState<{ unit: UnitDef; seat: Owner; rect: DOMRect } | null>(null);
-  const bind = (unit: UnitDef | undefined, seat: Owner) =>
-    unit
-      ? {
-          onMouseEnter: (e: React.MouseEvent<HTMLElement>) => setPeek({ unit, seat, rect: e.currentTarget.getBoundingClientRect() }),
-          onMouseLeave: () => setPeek(null),
-        }
-      : {};
+  const [peek, setPeek] = useState<{ key: string; unit: UnitDef; seat: Owner; rect: DOMRect } | null>(null);
+  // 每次渲染时触发元素按当前这一面登记（负伤的英雄是负伤面）。
+  const latest = useRef(new Map<string, UnitDef>());
+  const bind = (unit: UnitDef | undefined, seat: Owner) => {
+    if (!unit) return {};
+    const key = `${seat}:${unit.id}`;
+    latest.current.set(key, unit);
+    return {
+      onMouseEnter: (e: React.MouseEvent<HTMLElement>) => setPeek({ key, unit, seat, rect: e.currentTarget.getBoundingClientRect() }),
+      onMouseLeave: () => setPeek(null),
+    };
+  };
+  // 鼠标停着不动时对面确认了负伤（或撤销了），这一面换了：放大层跟着换，不再一直显示移入那一刻的旧面（审计 TAU-105）。
+  // 触发元素是子组件，登记发生在这次渲染的子组件里，所以放到 layout effect 里比较；只比画出来的几项，同一面不重设，不会来回渲染。
+  useLayoutEffect(() => {
+    const now = peek && latest.current.get(peek.key);
+    if (peek && now && !sameFace(now, peek.unit)) setPeek({ ...peek, unit: now });
+  });
   const layer = peek && <UnitPeek unit={peek.unit} seat={peek.seat} rect={peek.rect} />;
   return { bind, layer };
 }
