@@ -6,6 +6,12 @@ using Tactable.Server.Stories;
 
 namespace Tactable.Server.Content;
 
+internal sealed class PackageVersionConflictException : Exception
+{
+    public PackageVersionConflictException()
+        : base("内容包已更新，请先刷新后再保存") { }
+}
+
 internal sealed record PackageSummary(
     string Id, string Name, int Version,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NameZh);
@@ -51,6 +57,8 @@ internal sealed class PackageStore(Database database)
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
         var previous = Get(connection, package.Id, transaction);
+        if (previous is not null && package.Version != previous.Version + 1)
+            throw new PackageVersionConflictException();
         // 编辑器保存的是公开版本。剧本场景的布置和正文由 ZIP 更新。
         PackageValidation.Require(package.Scenarios is not null, "内容包缺少场景列表");
         var scripts = (previous?.Scenarios ?? []).Where(scenario => scenario.Script is not null).ToDictionary(scenario => scenario.Id);

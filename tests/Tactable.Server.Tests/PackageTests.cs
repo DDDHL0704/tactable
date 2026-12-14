@@ -81,8 +81,11 @@ public sealed class PackageTests(TactableApp app) : IClassFixture<TactableApp>
         var package = demo with { Id = "example", Version = 2 };
         using var create = await client.PutAsJsonAsync("/api/packages/example", package);
         create.EnsureSuccessStatusCode();
-        using var replace = await client.PutAsJsonAsync("/api/packages/example", package with { Name = "新名称" });
+        using var replace = await client.PutAsJsonAsync("/api/packages/example", package with { Version = 3, Name = "新名称" });
         replace.EnsureSuccessStatusCode();
+        using var stale = await client.PutAsJsonAsync("/api/packages/example", package with { Name = "旧名称" });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Contains("已更新", await stale.Content.ReadAsStringAsync());
         var listed = await client.GetFromJsonAsync<PackageDef>("/api/packages/example");
         Assert.Equal("新名称", listed?.Name);
     }

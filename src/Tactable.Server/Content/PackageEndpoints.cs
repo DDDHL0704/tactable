@@ -32,6 +32,10 @@ internal static class PackageEndpoints
                 store.SavePublicEdit(package);
                 return Results.Ok(new { package.Id });
             }
+            catch (PackageVersionConflictException exception)
+            {
+                return Results.Conflict(new { error = exception.Message });
+            }
             catch (JsonException)
             {
                 return Error("内容包 JSON 格式错误");
