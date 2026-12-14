@@ -20,7 +20,7 @@ internal sealed record DeploymentCost(int Base, long Delta, string[] Cards)
             .Where(output => output.Type == "modifyCost"
                 && EffectRuntime.Text(output.Arguments["targetId"]) == figureId
                 && EffectRuntime.Text(output.Arguments["costKind"]) == kind).ToArray();
-        var delta = board.Effects.CostModifiers.Where(item => item.GroupId == group.Id && item.CostKind == kind)
+        var delta = board.Effects.CostModifiers.Where(item => item.Matches(group, kind))
             .Sum(item => (long)item.Delta) + outputs.Sum(output => (long)output.Arguments["delta"].GetInt32());
         var cards = outputs.Select(output => EffectRuntime.Text(output.Arguments.GetValueOrDefault("sourceCardId")))
             .OfType<string>().Distinct().ToArray();
