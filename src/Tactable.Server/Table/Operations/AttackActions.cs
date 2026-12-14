@@ -167,11 +167,11 @@ internal sealed partial class BoardActions
 
     internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
         AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null,
-        string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null, string? excludedTargetId = null,
+        string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null, IReadOnlySet<string>? excludedTargetIds = null,
         string? excludedWeaponCardId = null, string? controllerSeat = null) =>
         new BoardActions(rules.Room, rules.Board, controllerSeat ?? figure.Owner, default)
             .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon,
-                initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetId: excludedTargetId,
+                initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetIds: excludedTargetIds,
                 excludedWeaponCardId: excludedWeaponCardId);
 
     private string DeclareAttack(RuleBatchContext rules)
@@ -186,7 +186,7 @@ internal sealed partial class BoardActions
     private string DeclareAttack(RuleBatchContext rules, FigureView attacker, AttackTarget? target,
         AttackDef? effectAttack = null, SurgeDef[]? effectSurges = null, string? weaponCardId = null,
         string? weaponSelector = null, InsertedAttackModifiers? initialModifiers = null, string? weaponAttackType = null,
-        string? excludedTargetId = null, string? excludedWeaponCardId = null)
+        IReadOnlySet<string>? excludedTargetIds = null, string? excludedWeaponCardId = null)
     {
         var profile = ScenarioAttack(attacker);
         var weapons = effectAttack is null && profile is null ? CarriedWeapons(attacker).ToArray() : [];
@@ -256,7 +256,7 @@ internal sealed partial class BoardActions
         AttackCandidate[] Candidates(AttackDef attack, AttackWeapon? weapon) => target is null
             ? AvailableAttackTargets(geometry, attacker, attack, figuresOnly: unarmed, weapon: weapon,
                 previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities)
-                .Where(candidate => candidate.Positions.Length > 0 && candidate.Target.Id != excludedTargetId).ToArray()
+                .Where(candidate => candidate.Positions.Length > 0 && excludedTargetIds?.Contains(candidate.Target.Id) != true).ToArray()
             : [AssessTarget(geometry, attacker, attack, target, figuresOnly: unarmed, weapon: weapon,
                 previewSight: true, sight: CurrentAttack.Sight, suppressAbilities: CurrentAttack.SuppressAbilities)];
 

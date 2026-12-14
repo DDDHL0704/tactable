@@ -5692,6 +5692,74 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ConsecutiveInsertedAttacksExcludeAllUsedTargetsAndDice()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("split-volley", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"extraAttack","attacker":{"kind":"self"},
+             "attack":{"type":"ranged","dice":[],"diceChoice":{"count":1,"limits":{"strike":1,"aim":1,"practice":1}}},
+             "storeAs":"first"}
+            """) with { Mode = "activated", Cost = new("action", 1) };
+        var second = JsonSerializer.Deserialize<EffectOp>("""
+            {"type":"extraAttack","attacker":{"kind":"self"},
+             "attack":{"type":"ranged","dice":[],"diceChoice":{"count":1,"limits":{"strike":1,"aim":1,"practice":1}}},
+             "excludeTargetRefs":["first.target"],"excludeDiceRefs":["first.chosenDice"],"storeAs":"second"}
+            """, Database.Json)!;
+        var third = JsonSerializer.Deserialize<EffectOp>("""
+            {"type":"if","condition":{"type":"compare","ref":"second.performed","operator":"eq","value":true},
+             "then":[{"type":"extraAttack","attacker":{"kind":"self"},
+             "attack":{"type":"ranged","dice":[],"diceChoice":{"count":1,"limits":{"strike":1,"aim":1,"practice":1}}},
+             "excludeTargetRefs":["first.target","second.target"],
+             "excludeDiceRefs":["first.chosenDice","second.chosenDice"],"storeAs":"third"}]}
+            """, Database.Json)!;
+        var exhausted = JsonSerializer.Deserialize<EffectOp>("""
+            {"type":"extraAttack","attacker":{"kind":"self"},
+             "attack":{"type":"ranged","dice":[],"diceChoice":{"count":1,"limits":{"strike":1,"aim":1,"practice":1}}},
+             "excludeDiceRefs":["first.chosenDice","second.chosenDice","third.chosenDice"]}
+            """, Database.Json)!;
+        effect = effect with { Operations = [.. effect.Operations, second, third, exhausted] };
+        var room = await Create(http, token, [effect], package =>
+        {
+            var configured = NestedAttackPackage(package, blueHealth: 20);
+            return configured with
+            {
+                Dice = [.. configured.Dice, configured.Dice.Single(die => die.Id == "strike")
+                    with { Id = "practice", Name = "练习骰" }]
+            };
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var attacker = await Place(red, "p1", 1, 1, token);
+        var first = (await Place(red, "p2", 2, 1, token)).FigureIds[0];
+        var next = (await Place(red, "p2", 1, 2, token)).FigureIds[0];
+        var last = (await Place(red, "p2", 0, 1, token)).FigureIds[0];
+        var table = await red.Apply(new { type = "activation.start", groupId = attacker.Id }, token);
+        var option = Assert.Single(table.Action.Available, item => item.Type == "effect.activate");
+        table = await red.Apply(new { type = "effect.activate", effectId = option.Id }, token);
+        Assert.Equal("attack.target", table.Action.Choice!.Kind);
+        table = await red.Apply(Choose(table, first), token);
+        Assert.Equal("attack.dice", table.Action.Choice!.Kind);
+        table = await red.Apply(Choose(table, "strike"), token);
+
+        Assert.Equal("attack.target", table.Action.Choice!.Kind);
+        Assert.Equal(new[] { last, next }.Order(), table.Action.Choice.Options!.Select(item => item.Id).Order());
+        table = await red.Apply(Choose(table, next), token);
+        Assert.Equal("attack.dice", table.Action.Choice!.Kind);
+        Assert.Equal(new[] { "aim", "practice" }.Order(), table.Action.Choice.Options!.Select(item => item.Id).Order());
+        table = await red.Apply(Choose(table, "aim"), token);
+
+        Assert.Null(table.Action.Choice);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        Assert.Equal(new[] { first, next, last }, table.Rolls.Select(roll => roll.Target!.Id));
+        Assert.Equal(new[] { "strike", "aim", "practice" },
+            table.Rolls.Select(roll => Assert.Single(roll.Dice, die => die.Pool == "attack").DieId));
+    }
+
+    [Fact]
     public async Task ConsecutiveExtraAttacksUseTheStoredCellAfterTheFirstTargetIsDefeated()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
