@@ -301,6 +301,7 @@ internal sealed partial class StoryEngine
         if (selector.OnMap && !IsDeployed(figure)
             || selector.WasDeployed && !state.DeployedFigures.Contains(figure.Id) && !IsDeployed(figure)
             || selector.Wounded is { } wounded && figure.IsWounded != wounded
+            || selector.Mobile is { } mobile && EffectRuntime.IsMobile(board, figure) != mobile
             || selector.CarryingRef is { } reference && !board.Tokens.Any(token =>
                 state.Tokens.GetValueOrDefault(token.Id)?.Ref == reference
                 && board.Interaction.Carriers.GetValueOrDefault(token.Id) == figure.Id))

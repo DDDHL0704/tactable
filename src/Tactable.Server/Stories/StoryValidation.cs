@@ -721,7 +721,9 @@ internal static class StoryValidation
                     && ValidMovementPoints(action.MovementPoints)
                     && (action.ConditionsAdd ?? []).All(conditionDefs.Contains)
                     && (action.ConditionsRemove ?? []).All(conditionDefs.Contains)
-                : ValidGroup(action.GroupRef, action.Index)
+                : (action.GroupRef is null
+                    ? action.Index is null && action.Selector is { Match: null } && ValidSelector(action.Selector)
+                    : ValidGroup(action.GroupRef, action.Index))
                 && ValidMovementPoints(action.MovementPoints)
                 && (action.ConditionsAdd ?? []).All(conditionDefs.Contains) && (action.ConditionsRemove ?? []).All(conditionDefs.Contains),
             "heroCards.hold" => (action.Decks is { Length: > 0 } || action.CardDefIds is { Length: > 0 })

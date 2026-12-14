@@ -613,6 +613,16 @@ internal sealed partial class StoryEngine
                 : AdjustFigure(action, actor, audience);
         }
 
+        if (action.Selector is { } selector && action.GroupRef is null)
+        {
+            var figures = board.Figures.Where(figure => IsDeployed(figure) && SelectsFigure(selector, figure)).ToArray();
+            var visibility = figures.Any(figure => !StoryVisibility.CanSeeFigure(board, figure.Id, "p2"))
+                ? "p1" : audience;
+            foreach (var figure in figures)
+                AdjustFigure(action, figure, audience);
+            return new(action.Type, $"调整 {figures.Length} 枚在场棋子", visibility);
+        }
+
         var group = board.Groups.Find(group => group.Id == state.Groups.GetValueOrDefault(action.GroupRef!));
         if (group is null)
             return new(action.Type, "部署组当前不在桌上", "p1");

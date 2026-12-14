@@ -333,6 +333,8 @@ public sealed record FigureSelector(string? GroupRef, int? Index, string? UnitDe
     public bool WasDeployed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Wounded { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Mobile { get; init; }
 }
 
 public sealed record StoryFigureCount(StoryCondition Where, string? WeightBy);
