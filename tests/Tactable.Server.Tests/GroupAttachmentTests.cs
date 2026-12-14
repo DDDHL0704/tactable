@@ -413,7 +413,11 @@ public sealed class GroupAttachmentTests
                  {"id":"cross-seat-attached","schemaVersion":1,
                   "source":{"kind":"card","ref":"cross-seat-award","groupAttachment":"attached"},
                   "mode":"triggered","timing":["group.attached"],
-                  "operations":[{"type":"modifyStat","stat":"health","delta":1,"target":{"kind":"self"},"duration":{"type":"attachment"}}]}]
+                  "operations":[{"type":"modifyStat","stat":"health","delta":1,"target":{"kind":"self"},"duration":{"type":"attachment"}}]},
+                 {"id":"cross-seat-action","schemaVersion":1,
+                  "source":{"kind":"card","ref":"cross-seat-award","groupAttachment":"attached"},
+                  "mode":"activated","timing":["effect.activate"],"cost":{"type":"action","amount":2},
+                  "operations":[{"type":"changeMarker","target":{"kind":"self"},"markerId":"training","delta":1}]}]
                 """);
         });
         var room = await game.Open("first");
@@ -434,6 +438,15 @@ public sealed class GroupAttachmentTests
         Assert.Equal(group.Id, Assert.Single(deployed.Zones.SelectMany(zone => zone.Cards), card =>
             card.DefId == "cross-seat-award").AttachedToGroupId);
         Assert.Equal(4, deployed.Figures.Single(figure => figure.Id == group.FigureIds[0]).Health);
+
+        await commander.Apply(new { type = "round.statusDone" }, token);
+        await hero.Apply(new { type = "activation.passTurn", seat = "p1", reason = "验证附属行动" }, token);
+        var active = await commander.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var action = Assert.Single(active.Action.Available, option => option.Id?.Contains("cross-seat-action") == true);
+        var trained = await commander.Apply(new { type = "effect.activate", effectId = action.Id }, token);
+        Assert.Equal(0, trained.Action.ActionsLeft);
+        Assert.Contains(Assert.Single(trained.Figures, figure => figure.Id == group.FigureIds[0]).Markers ?? [],
+            marker => marker.Id == "training" && marker.Count == 1);
     }
 
     [Theory]

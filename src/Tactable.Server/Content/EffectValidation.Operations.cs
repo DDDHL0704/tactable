@@ -9,7 +9,7 @@ internal sealed partial class EffectValidation
 {
     private sealed record OperationScope(TargetSpec? Target, bool Manual, bool ReplaceDefeat, bool MissionRoute,
         string[] Timing, string? GroupAttachment, string? AgendaKind, bool CampaignReward, bool UnitTrigger = false,
-        bool CardSource = false);
+        string? CardRef = null);
 
     private void ValidateOperations(EffectOp[] operations, string label, OperationScope scope, int depth)
     {
@@ -49,6 +49,13 @@ internal sealed partial class EffectValidation
                     args.Check("action", value => String(value) is "discard" or "shuffle" or "choose");
                     Require(scope.AgendaKind is "secret" or "ongoing" && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需要以秘密或持续议程为来源，并在任务结算前处理");
+                    break;
+                case "grantRoundAction":
+                    Require(scope.AgendaKind == "secret" && !scope.Manual && OnlyAt(scope.Timing, RuleTiming.RoundStart),
+                        $"{args.Label}需要在 round.start 由秘密议程授予行动");
+                    args.Check("effectId", value => String(value) is { } id && effects.Any(effect =>
+                        effect is { Source: { Kind: "card", RoundGrant: true } source }
+                        && source.Ref == scope.CardRef && effect.Id == id));
                     break;
                 case "drawCampaignAgenda":
                     Require(!scope.Timing.Contains(RuleTiming.CampaignSettle), $"{args.Label}只用于任务内");
@@ -478,7 +485,7 @@ internal sealed partial class EffectValidation
                     args.Check("linkToCard", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                         optional: true);
                     if (args["linkToCard"].ValueKind == JsonValueKind.True)
-                        Require(scope.CardSource && !args.Has("source")
+                        Require(scope.CardRef is not null && !args.Has("source")
                             && (!args.Has("count") || args["count"].GetInt32() == 1),
                             args.Label + "的 linkToCard 要求卡牌来源且只放置一枚标记物");
                     break;

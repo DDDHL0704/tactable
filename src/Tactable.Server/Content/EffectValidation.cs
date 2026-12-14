@@ -153,6 +153,14 @@ internal sealed partial class EffectValidation
             Require(effect.Source is { Kind: "card", GrantTo: not null, GroupAttachment: null }
                 && effect.Mode == "activated" && effect.Timing is [RuleTiming.EffectActivate],
                 $"{label}的 source.grantToAnySeat 只用于场上牌以 grantTo 授予激活期间的主动效果");
+        if (effect.Source.RoundGrant)
+            Require(effect.Source is { Kind: "card", GrantTo: not null, GrantToAnySeat: false,
+                    GroupAttachment: null, SecretAgenda: false, WeaponScope: null }
+                && cards.TryGetValue(effect.Source.Ref, out var grantCard) && grantCard.Preparation?.AgendaKind == "secret"
+                && effect is { Mode: "activated", Timing: [RuleTiming.EffectActivate], Fallback: null }
+                && effect.Cost is { Type: "action", Amount: > 0, Exhaust: false, ExhaustForTask: false }
+                && effect.Cost.Marker?.Card is null,
+                $"{label}的 source.roundGrant 需要秘密议程以 grantTo 授予花费行动的主动效果，费用不能依赖来源牌");
         Require(effect.FallbackReason is null || manual && Text(effect.FallbackReason),
             $"{label}的 fallbackReason 只用于人工兜底且不能为空");
         Require(effect.Timing is { } timings && (manual || timings.Length > 0), $"{label}缺少 timing 时点");
@@ -316,7 +324,7 @@ internal sealed partial class EffectValidation
             effect.Source.Kind == "card" && cards.TryGetValue(effect.Source.Ref, out var reward)
                 && reward.Deck == "奖励",
             effect.Source.Kind == "unit" && effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null,
-            CardSource: effect.Source.Kind == "card");
+            CardRef: effect.Source.Kind == "card" ? effect.Source.Ref : null);
         ValidateOperations(effect.Operations ?? [], label, scope, 0);
     }
 

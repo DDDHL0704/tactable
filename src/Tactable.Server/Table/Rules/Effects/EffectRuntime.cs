@@ -49,6 +49,8 @@ internal sealed record FigureActivationLimits(int Actions = 2, string[]? Allowed
 
 internal sealed record EffectNotice(string Seat, string Id, string Text);
 
+internal sealed record RoundGrantedAction(string EffectId, string CardId, string Seat, int Round);
+
 internal sealed record EffectUse(string EffectId, int Round, string? Activation,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GroupId = null);
 internal sealed record PerformedAction(int Round, string ActivationId, string Seat, string GroupId,
@@ -114,6 +116,7 @@ internal sealed record EffectOutput(string TriggerKey, string Type, Dictionary<s
 internal sealed record EffectRoomState
 {
     public List<EffectNotice> Notices { get; init; } = [];
+    public List<RoundGrantedAction> RoundActions { get; init; } = [];
     public List<EffectUse> Uses { get; init; } = [];
     public List<PerformedAction> ActionHistory { get; init; } = [];
     public List<RecordedActivation> Activations { get; init; } = [];
