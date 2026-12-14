@@ -91,9 +91,17 @@ internal sealed partial class EffectValidation
             || effect.Source.GroupAttachment == "available" && effect.Source.GroupAttachmentSeat == "source",
             $"{label}的 source.groupAttachmentSeat 只用于 available 附属牌来源，可填 source");
         if (effect.Source.GroupAttachment == "available")
-            Require(effect.Mode == "triggered" && effect.Cost is null && effect.Choices is null
-                && effect.Fallback is null && OnlyAt(effect.Timing ?? [], RuleTiming.DeployCost, RuleTiming.DeployAfter),
-                $"{label}的 available 只用于无费用的部署费用或部署后触发效果");
+        {
+            var duringActivation = effect.Mode == "activated"
+                && effect.Timing is [RuleTiming.EffectActivate] && effect.Source.GroupAttachmentSeat is null
+                && cards.TryGetValue(effect.Source.Ref, out var attachment) && attachment.Preparation?.AgendaKind == "secret"
+                && effect.Operations?.FirstOrDefault()?.Type == "attachToGroup";
+            var duringDeployment = effect.Mode == "triggered"
+                && OnlyAt(effect.Timing ?? [], RuleTiming.DeployCost, RuleTiming.DeployAfter);
+            Require(effect.Cost is null && effect.Choices is null && effect.Fallback is null
+                && (duringActivation || duringDeployment),
+                $"{label}的 available 需要无费用的部署触发效果，或以 attachToGroup 开始的秘密议程主动效果");
+        }
         if (effect.Source.SecretAgenda)
             Require(effect.Source.Kind == "card" && effect.Source.GroupAttachment is null
                 && (effect.Mode == "triggered" && !(effect.Timing ?? []).Contains(RuleTiming.CampaignSettle)
