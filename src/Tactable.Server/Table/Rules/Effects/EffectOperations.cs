@@ -76,6 +76,7 @@ internal sealed partial class EffectExecution
         ["reserveDeploymentGroup"] = effect => effect.ReserveDeploymentGroup(),
         ["reserveDeploymentGroups"] = effect => effect.ReserveDeploymentGroups(),
         ["selectOpenDeploymentGroups"] = effect => effect.SelectOpenDeploymentGroups(),
+        ["validateRoster"] = effect => effect.ValidateRoster(),
         ["addOpenDeploymentGroup"] = effect => effect.AddOpenDeploymentGroup(),
         ["deployOpenGroupFree"] = effect => effect.DeployOpenGroupFree(),
         ["openDeploymentWindow"] = effect => effect.OpenDeploymentWindow(),
