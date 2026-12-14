@@ -499,7 +499,7 @@ internal sealed partial class BoardActions
             ? AttackFace(provider).Surges : [];
         SurgeDef[] surges = [.. baseSurges, .. companionSurges, .. (state.AddedSurges ?? []),
             .. extraSurges];
-        var seed = RandomNumberGenerator.GetBytes(32);
+        var seed = ReplayRandom.GetBytes(32);
         var dice = attackDice.Select((id, index) => CastAttackDie(id, "attack", seed, index))
             .Concat(defenseDice.Select((id, index) => CastAttackDie(id, "defense", seed, attackDice.Count + index))).ToArray();
         var accuracy = checked(defense.Accuracy + (state.EffectModifiers?.Accuracy ?? 0));

@@ -9,12 +9,12 @@ internal sealed record CampaignSideDeck(StorySideCard[] Undrawn, StorySideCard[]
     public static CampaignSideDeck Build(StorySideDeck config, CampaignHero[] heroes, StoryChosenSideCard[] chosen)
     {
         var random = config.Random.ToArray();
-        Random.Shared.Shuffle(random);
+        ReplayRandom.Shuffle(random);
         var cards = config.Personal.Where(card => heroes.Any(hero => hero.UnitDefId == card.HeroUnitDefId))
             .Select(card => new StorySideCard(card.CardDefId, card.MissionId))
             .Concat(chosen.Select(card => new StorySideCard(card.CardDefId, card.MissionId)))
             .Concat(random.Take(config.RandomCount)).ToArray();
-        Random.Shared.Shuffle(cards);
+        ReplayRandom.Shuffle(cards);
         return new(cards, []);
     }
 

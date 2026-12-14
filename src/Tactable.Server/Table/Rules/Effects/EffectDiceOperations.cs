@@ -62,7 +62,7 @@ internal sealed partial class EffectExecution
         string? seedText = null;
         if (pool is not null)
         {
-            seed = RandomNumberGenerator.GetBytes(32);
+            seed = ReplayRandom.GetBytes(32);
             seedText = Convert.ToHexStringLower(seed);
             var actions = new BoardActions(rules.Room, Board, Seat, default, rules);
             dice = pool
@@ -207,7 +207,7 @@ internal sealed partial class EffectExecution
         var rolls = dice.Select(id =>
         {
             var die = rules.Room.Package.Dice.Single(item => item.Id == id);
-            var face = RandomNumberGenerator.GetInt32(die.Faces.Length);
+            var face = ReplayRandom.GetInt32(die.Faces.Length);
             faces.Add(die.Faces[face]);
             return new RollDie(id, "test", face);
         }).ToArray();

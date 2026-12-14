@@ -226,7 +226,7 @@ internal sealed partial class EffectExecution
         if (shuffle)
         {
             var shuffled = destination.Cards.ToArray();
-            Random.Shared.Shuffle(shuffled);
+            ReplayRandom.Shuffle(shuffled);
             destination.Cards.Clear();
             destination.Cards.AddRange(shuffled);
         }
@@ -329,7 +329,7 @@ internal sealed partial class EffectExecution
         if (Arg("shuffle").ValueKind == JsonValueKind.True)
         {
             var shuffled = deck.Cards.ToArray();
-            Random.Shared.Shuffle(shuffled);
+            ReplayRandom.Shuffle(shuffled);
             deck.Cards.Clear();
             deck.Cards.AddRange(shuffled);
         }

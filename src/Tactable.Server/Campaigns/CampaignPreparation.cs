@@ -170,7 +170,7 @@ internal static class PreparationRules
             throw BadRequest("请选择规定数量的不同议程套组");
 
         var pool = config.Decks.Where(deck => agendaSets.Contains(deck.Id)).SelectMany(deck => deck.CardIds).ToArray();
-        Random.Shared.Shuffle(pool);
+        ReplayRandom.Shuffle(pool);
         var prepared = new CampaignPreparation(commander.Id, agendaSets, [.. pool], []);
         if (config.SideDeck is { } sideDeck && sideDeck.Chosen.Length == sideDeck.ChooseCount)
             prepared = prepared with { SideDeck = CampaignSideDeck.Build(sideDeck, story.Heroes, sideDeck.Chosen) };
@@ -257,7 +257,7 @@ internal static class PreparationRules
         {
             var deck = config.Decks.Single(deck => deck.Kind == "shop" && deck.Tier == tier);
             var available = deck.CardIds.Where(id => !UnavailableInShop(campaign, id)).ToArray();
-            Random.Shared.Shuffle(available);
+        ReplayRandom.Shuffle(available);
             return new ShopOffer(tier, available.Take(config.Shop!.DrawPerTier).ToArray());
         }).ToArray();
         prep.AgendaPool.RemoveAll(id => campaign.OwnedCards.Any(card => card.CardDefId == id));
@@ -451,7 +451,7 @@ internal static class PreparationRules
             var remaining = round.AgendaOffers.Where(id => !round.Trades.Any(trade => trade.Bought && trade.Card.CardDefId == id)
                 && !campaign.OwnedCards.Any(card => card.CardDefId == id));
             var pool = prep.AgendaPool.Concat(remaining).ToArray();
-            Random.Shared.Shuffle(pool);
+        ReplayRandom.Shuffle(pool);
             prep = prep with { AgendaPool = [.. pool] };
         }
 
