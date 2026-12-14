@@ -182,7 +182,11 @@ export type StoryMapStage = { id: string; map: MapDef; regions?: StoryRegion[] |
 export type MissionScript = {
   results: { id: string; winner: Seat | null; story: StoryText; mode?: "auto" | "manual" | null }[];
   setup?: { instructions?: StoryText | null } | null;
-  events?: { id: string; actions?: { type: string; stageId?: string | null; reset?: boolean | null; offset?: [number, number] | null }[] | null }[] | null;
+  events?: {
+    id: string;
+    /** offsetRegionId（#459）：只平移完整占格都在这个区域里的棋子和格子在区域里的标记物，区域按换图前的阶段算。 */
+    actions?: { type: string; stageId?: string | null; reset?: boolean | null; offset?: [number, number] | null; offsetRegionId?: string | null }[] | null;
+  }[] | null;
   /** 开局阶段（initial）的区域；换过图后看 mapStages 里当前阶段的。 */
   regions?: StoryRegion[] | null;
   mapStages?: StoryMapStage[] | null;
