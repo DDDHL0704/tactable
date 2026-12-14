@@ -154,8 +154,9 @@ internal sealed partial class EffectExecution
                 "owner" or null => Seat,
                 _ => null
             };
-            var controllingAttacker = state.Window.Values!.GetValueOrDefault("attack.controlled").ValueKind == JsonValueKind.True
-                && Source.FigureId is { } figureId && figureId == EffectRuntime.Text(state.Window.Values.GetValueOrDefault("attack.attacker"));
+            var controllingAttacker = state.Window.Values is { } values
+                && values.GetValueOrDefault("attack.controlled").ValueKind == JsonValueKind.True
+                && Source.FigureId is { } figureId && figureId == EffectRuntime.Text(values.GetValueOrDefault("attack.attacker"));
             if (controllingAttacker && owner != Seat)
                 return false;
             var index = owner is null ? -1 : Board.Trackers.FindIndex(item => item.Id == additional.Id
