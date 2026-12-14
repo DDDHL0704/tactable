@@ -592,7 +592,7 @@ internal sealed partial class EffectValidation
                     break;
                 case "emitStorySignal":
                     args.String("id");
-                    args.String("figure");
+                    args.String("figure", optional: true);
                     Require(!scope.Timing.Contains(RuleTiming.MissionEnd) && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需在任务结束前执行");
                     break;
