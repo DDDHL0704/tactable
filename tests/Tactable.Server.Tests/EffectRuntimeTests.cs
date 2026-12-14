@@ -5078,6 +5078,111 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task GroupRoundLimitChecksBothAttackCandidatesBeforeCharging()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("squad-support", "unit", Unit, RuleTiming.EffectActivate, """
+            {"type":"extraAttack","requireCandidate":true,
+             "attacker":{"kind":"ally","objectKind":"figure","sameGroupAs":"source.figure","excludeRef":"source.figure"},
+             "target":{"kind":"enemy","objectKind":"figure","anchor":"source.figure","lineOfSight":true}}
+            """) with
+        {
+            Mode = "activated",
+            Cost = new("action", 1),
+            Limits = new() { PerRoundPerGroup = 1 },
+            Conditions = new("compare")
+            {
+                Ref = "source.figure", Operator = "eq", Value = JsonSerializer.SerializeToElement(new { @ref = "activation.figure" })
+            }
+        };
+        var package = NestedAttackPackage(demo, blueHealth: 20);
+        package = package with
+        {
+            Effects = [effect],
+            Units = package.Units.Select(unit => unit.Id == Unit
+                ? unit with { Attack = new("melee", ["strike"]) } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+
+        var room = TestRoom(package);
+        var board = room.Board;
+        var caller = NoticeFigure("caller", "squad-a", "p1", Unit, 1, 0);
+        var ally = NoticeFigure("ally", "squad-a", "p1", Unit, 1, 1);
+        var otherCaller = NoticeFigure("other-caller", "squad-b", "p1", Unit, 3, 1);
+        var otherAlly = NoticeFigure("other-ally", "squad-b", "p1", Unit, 2, 2);
+        var enemy = NoticeFigure("enemy", "enemy-squad", "p2", Enemy, 2, 1);
+        board.Figures.AddRange([caller, ally, otherCaller, otherAlly, enemy]);
+        board.Groups.AddRange(board.Figures.GroupBy(figure => figure.GroupId).Select(group =>
+            new GroupView(group.Key, group.First().Owner, group.First().UnitDefId, "演习小组", false,
+                group.Select(figure => figure.Id).ToArray())));
+        board.Map = new("training-ground", "训练场", 6, 3, ["......", "......", "......"], [], null);
+
+        var hooks = new RuleHooks();
+        BoardActions.RegisterAttack(hooks);
+        void Begin(FigureView figure) => board.Activation = new(figure.GroupId, "p1", figure.Id, 2, []);
+        ActionOptionView[] Options() => EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
+        void Use(string id)
+        {
+            var batch = new RuleBatch(RoomState.NewId());
+            var rules = new RuleBatchContext(room, board, "p1", null, hooks, batch);
+            EffectRuntime.Activate(rules, id);
+            rules.Drain();
+            if (batch.Choice is { Kind: "surge" })
+            {
+                rules.Resolve("finish");
+                rules.Drain();
+            }
+            Assert.Null(batch.Choice);
+        }
+
+        Begin(caller);
+        var id = Assert.Single(Options()).Id;
+        board.Map = board.Map with
+        {
+            Edges = [.. Enumerable.Range(0, 6).Select(x => new EdgeDef($"h:{x},1", "wall", false))]
+        };
+        Assert.Empty(Options());
+        Assert.Throws<OperationError>(() => Use(id));
+
+        board.Map = board.Map with { Edges = [] };
+        board.Figures[1] = ally with { X = 0, Y = 2 };
+        Assert.Empty(Options());
+        Assert.Throws<OperationError>(() => Use(id));
+        Assert.Equal(2, board.Activation!.ActionsLeft);
+        Assert.Empty(board.Effects.Uses);
+
+        board.Figures[1] = ally;
+        Use(id);
+        Assert.Equal(1, board.Activation!.ActionsLeft);
+        var roll = Assert.Single(board.Rolls);
+        Assert.Equal(ally.Id, roll.AttackerFigureId);
+        Assert.Equal(enemy.Id, roll.Target?.Id);
+
+        var use = Assert.Single(board.Effects.Uses);
+        Assert.Equal(caller.GroupId, use.GroupId);
+        board.Effects.Uses[0] = JsonSerializer.Deserialize<EffectUse>(
+            JsonSerializer.SerializeToUtf8Bytes(use, Database.Json), Database.Json)!;
+
+        board.Figures[0] = caller with { X = 2, Y = 0 };
+        Begin(ally);
+        Assert.Empty(Options());
+        Assert.Equal(2, board.Activation!.ActionsLeft);
+
+        Begin(otherCaller);
+        Use(Assert.Single(Options()).Id);
+        Assert.Equal(otherAlly.Id, board.Rolls[^1].AttackerFigureId);
+        Assert.Equal(2, board.Effects.Uses.Count);
+
+        board.Round++;
+        Begin(ally);
+        Use(Assert.Single(Options()).Id);
+        Assert.Equal(caller.Id, board.Rolls[^1].AttackerFigureId);
+    }
+
+    [Fact]
     public async Task ExtraAttackCanUseThePreviousTargetCellAndAddDefenseDice()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));

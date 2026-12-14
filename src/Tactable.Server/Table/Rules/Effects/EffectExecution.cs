@@ -355,7 +355,14 @@ internal static partial class EffectRuntime
     {
         if (source.Definition.Limits is not { } limit)
             return false;
-        var uses = board.Effects.Uses.Where(use => use.EffectId == source.Id).ToArray();
+        if (limit.PerRoundPerGroup is { } groupLimit)
+        {
+            var group = ActivationGroup(board, source.FigureId);
+            if (group is null || board.Effects.Uses.Count(use => use.GroupId == group.Id
+                && use.EffectId == source.Definition.Id && use.Round == board.Round) >= groupLimit)
+                return true;
+        }
+        var uses = board.Effects.Uses.Where(use => use.GroupId is null && use.EffectId == source.Id).ToArray();
         var roundLimit = limit.PerRoundByActivationTokens ? ActivationTokens(board, source) ?? 0 : limit.PerRound;
         return uses.Length >= limit.PerTask || limit.Once == true && uses.Length > 0
             || uses.Count(use => use.Round == board.Round) >= roundLimit
@@ -506,6 +513,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
         if (limits is { Once: true } or { PerTask: not null } or { PerRound: not null }
             or { PerRoundByActivationTokens: true } or { PerActivation: not null })
             Board.Effects.Uses.Add(new(Source.Id, Board.Round, Board.Activation?.Id));
+        if (limits.PerRoundPerGroup is not null && EffectRuntime.ActivationGroup(Board, Source.FigureId) is { } group)
+            Board.Effects.Uses.Add(new(Definition.Id, Board.Round, null, group.Id));
         state.UseRecorded = true;
     }
 

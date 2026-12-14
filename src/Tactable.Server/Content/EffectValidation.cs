@@ -153,6 +153,9 @@ internal sealed partial class EffectValidation
             $"{label}的 completion 需要自动效果和有效的 targetRef");
         Require(effect.Limits is null or { PerRound: null or > 0, PerActivation: null or > 0, PerTask: null or > 0 },
             $"{label}的 limits 次数必须大于 0");
+        if (effect.Limits is { PerRoundPerGroup: { } groupRoundLimit })
+            Require(groupRoundLimit > 0 && effect.Source.Kind == "unit",
+                $"{label}的 perRoundPerGroup 需要单位来源和正整数次数");
         if (effect.Limits is { PerRoundByActivationTokens: true } roundLimit)
             Require(roundLimit.PerRound is null && effect.Source.Kind != "mission",
                 $"{label}的 perRoundByActivationTokens 需要棋子来源，且不能同时设置 perRound");
