@@ -214,7 +214,7 @@ type EffectDef = {
   operations: EffectOp[];
   conditions?: ConditionExpr;
   target?: TargetSpec;
-  cost?: { type?: string; amount?: number; actions?: number; strain?: number; damage?: number; exhaust?: boolean; optional?: boolean; countsAsAttack?: boolean;
+  cost?: { type?: string; amount?: number; actions?: number; strain?: number; damage?: number; exhaust?: boolean; exhaustForTask?: boolean; optional?: boolean; countsAsAttack?: boolean;
            marker?: { id: string; figure?: string; card?: string }; resource?: { id: string; amount: number; target?: "owner" | "p1" | "p2" } };
   choices?: { id: string; prompt: string; optionIds: string[] }[];
   completion?: { targetRef?: string };
@@ -254,6 +254,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - 单位效果可用 `source.face` 指定健康面或负伤面。一般省略时两面都可用。旧版人工效果的 `draft-序号-单位编号` 和 `draft-序号-单位编号-wounded` 仍按各自的面处理。
 - 武器牌的单项效果可用 `source.weaponScope: "holderAttack"` 响应持牌棋子的攻击。来源牌须正面朝上、位于英雄的场上牌区且可用。持牌棋子用任意武器攻击时都能检查这项效果的条件，可用 `attack.weaponType` 限定攻击类型。省略时，攻击窗口只从本次使用的武器牌发现武器效果。填 `holderDefense` 时，持有者作为本次攻击的目标棋子才响应，沿用同样的牌状态校验。
 - 小组附属牌用卡牌来源的 `groupAttachment: "available"` 配置 `deploy.cost` 或 `deploy.after` 的触发效果，效果定义省略 `cost`。秘密议程可在部署后用 `attachToGroup.influenceCost` 设置附属费用。用 `groupAttachment: "attached"` 配置附上后由组内棋子获得的能力。`source.figure` 和 `self` 对应该组的棋子，`source.card` 指附属牌实例。攻击时只匹配该组的参战棋子。`groupAttachmentSeat: "source"` 允许来源牌持有方响应另一方控制的部署费用窗口，并把牌附到符合筛选的目标组。
+- 轮末每张附属牌只询问一次时，用普通卡牌来源和 `source.attachedGroup`。此引用读出可见的实际附属组编号，可用 `sameGroupAs` 选择该组在场棋子，再用所选棋子作为位置范围的锚点。
 - 供应附属牌由单位效果用 `chooseGroupAttachment` 选择。战役双方共用每种一份，遭遇战每方有每种一份。整组部署后可选一张。每轮开始时，已有供应附牌的组可换成另一张。两次选择都可跳过。同组由第一枚匹配来源面的在场棋子提出选择。
 - 秘密议程用卡牌来源的 `secretAgenda: true`、`mode: "triggered"` 和任务内时点配置。可填 `cost: { type: "influence", amount: N }`。指挥官方持有未公开的牌且付得起费用时，服务器在该时点发私有待选。用 `choice.resolve` 确认，或选 `@skip` 继续。确认后扣费、公开牌并执行效果。秘密议程也可用 `groupAttachment: "available"` 配置无费用的附属操作，确认附上时公开。
 - 攻击类时点默认只提醒本次攻击和防守的在场棋子。单位定义编号对应部署组。同组有多枚棋子时，按参战棋子匹配。卡牌须正面朝上、位于持有者的场上区且可用。英雄牌按持有者棋子匹配，其余场上牌按参战棋子所属座位匹配。任务层效果按自己的条件判断。
@@ -329,6 +330,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 - `activated` 由玩家确认后执行，若时点是响应窗口则在该窗口提供选项。带费用的替代效果可放弃支付，原处理继续。费用的 `actions` 可以填写消耗的额外行动数，正整数，与 `type` 和 `amount` 描述的费用一起支付。单位可在 `effect.activate` 的主动效果中用 `cost: { type: "action", amount: 1, countsAsAttack: true }`，让含攻击的特殊行动计入本次激活的攻击次数。多个子攻击仍只记一次攻击行动。若牌面要求花两个行动，将 `amount` 设为 2。若第一步是 `extraAttack`，服务端先检查是否能发动第一段攻击。
 - `cost.strain` 是来源英雄支付的疲劳，填正整数。可以与行动或追踪项费用一起支付。`cost.resource` 可增加一笔按资源 ID 和付款方支付的附加资源费用，服务器在执行效果前同时检查并扣除所有费用。只需支付疲劳时可省略 `type` 和 `amount`。英雄须在场，支付后疲劳不得超过当前耐力。所有费用都够付时，`cost.optional: true` 给效果所属座位一个确认待选，可用 `hint.textZh` 指定提示。选择跳过或费用不足时继续原流程，跳过扣费、效果操作和次数扣减。涌动由购买窗口单独确认。
 - `cost.exhaust: true` 可让场上牌的主动或触发效果支付横置来源牌的费用。来源牌须正面朝上且可用。可以只填这项费用，也可以和疲劳等费用一起结算。用 `cost.optional: true` 让所属座位确认。首步若为带 `requireCandidate: true` 的 `extraAttack`，先检查追加攻击是否合法，再询问并横置。
+- `cost.exhaustForTask: true` 以耗尽来源牌支付费用。已横置的场上牌也能耗尽。任务结算会清除该状态。两种牌费用只可选一种。
 - `choose.chooseSeat` 可选 `p1`、`p2`、`opponent`（效果所属方的对手）、`attack.attacker.owner` 或 `attack.target.owner`。只用于显式列出的选项。省略时由效果所属座位选择。座位缺失或看不到效果时跳过该步。选项条件及后续操作沿用效果的来源，选择结果仍用 `choice.<id>` 读取。
 - 多时点效果的 `choose.remember` 可填 `round` 或 `task`。同一效果来源实例和座位可在后续窗口用 `choice.<id>` 读取。填 `round` 时可以跨激活和攻击，进入下一轮时清除。填 `task` 时保留到本任务结束。再次执行同一待选时，已选项仍在候选中就直接复用。
 - 结构化效果可用 `compare` 读取遭遇战公开计分 `vp-p1` 和 `vp-p2`。付费候选可按付款方当前余额筛选，再用 `resource` 修改两个座位各自的计分。

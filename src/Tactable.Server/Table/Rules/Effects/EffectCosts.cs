@@ -20,8 +20,9 @@ internal sealed partial class EffectExecution
         // 涨落与每次选购次数由攻击流水线核算。只接收已购买的涌动效果。
         if (cost.Type == "surge" && state.Window.PurchasedEffectId != Source.Id)
             return false;
-        var exhaust = cost.Exhaust ? ExhaustCostCard() : null;
-        if (cost.Exhaust && exhaust is null)
+        var requiresExhaustion = cost.Exhaust || cost.ExhaustForTask;
+        var exhaust = requiresExhaustion ? ExhaustCostCard(cost.ExhaustForTask) : null;
+        if (requiresExhaustion && exhaust is null)
             return false;
         var actions = ActionCost(cost);
         var active = Board.Activation;
@@ -45,9 +46,12 @@ internal sealed partial class EffectExecution
             var label = damage is { } damageAmount ? $"承受 {damageAmount} 点伤害并使用"
                 : cost.Strain is { } amount ? $"支付 {amount} 点疲劳并使用" : "支付并使用";
             if (exhaust is not null)
+            {
+                var cardAction = cost.ExhaustForTask ? "耗尽此牌" : "横置此牌";
                 label = damage is null && cost.Strain is null && actions == 0
                     && markerHolder is null && resourcePayments.Count == 0
-                    ? "横置此牌并使用" : $"横置此牌，{label}";
+                    ? $"{cardAction}并使用" : $"{cardAction}，{label}";
+            }
             if (damage is null && cost.Strain is { } strain && endurance is { } max && payer is not null
                 && exhaust is null && actions == 0 && markerHolder is null && resourcePayments.Count == 0 && cost.Type != "surge")
             {
@@ -63,8 +67,12 @@ internal sealed partial class EffectExecution
 
         if (exhaust is { } entry)
         {
-            entry.Zone.Cards[entry.Index] = CardLifecycle.Exhaust(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)).Card;
-            rules.Log("effect.cost", $"使用{EffectLabel}，横置来源牌。", Audience);
+            if (cost.ExhaustForTask)
+                Board.Interaction.ExhaustedCardIds.Add(entry.Card.Id);
+            else
+                entry.Zone.Cards[entry.Index] = CardLifecycle.Exhaust(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)).Card;
+            var action = cost.ExhaustForTask ? "耗尽" : "横置";
+            rules.Log("effect.cost", $"使用{EffectLabel}，{action}来源牌。", Audience);
         }
         if (payer is not null && cost.Strain is { } paidStrain && !strainAsDamage)
         {
@@ -113,15 +121,17 @@ internal sealed partial class EffectExecution
 
     internal bool CanPayPreviewCosts() =>
         CanPayActionCost(ActionCost(Definition.Cost))
-        && (Definition.Cost?.Exhaust != true || ExhaustCostCard() is not null)
+        && (Definition.Cost is not ({ Exhaust: true } or { ExhaustForTask: true })
+            || ExhaustCostCard(Definition.Cost.ExhaustForTask) is not null)
         && TryGetResourcePayments(Definition.Cost, out _)
         && (Definition.Cost is not { Strain: not null } and not { Damage: not null } || FigurePayer(Definition.Cost) is not null)
         && (Definition.Cost is not { Marker: { } marker } cost ||
             MarkerPayer(marker) is { } holder && InstanceMarkers.Count(holder.Markers, marker.Id) >= cost.Amount);
 
-    private (ZoneState Zone, int Index, CardView Card)? ExhaustCostCard() =>
+    private (ZoneState Zone, int Index, CardView Card)? ExhaustCostCard(bool forTask) =>
         FindCard(null) is { Zone.Kind: "play", Card: { FaceUp: true, SecretOwner: null } } entry
-        && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card)) is null
+        && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(Board, entry.Zone, entry.Card),
+            allowExhausted: forTask) is null
             ? entry : null;
 
     private bool TryGetResourcePayments(CostSpec? cost, out Dictionary<int, long> payments)

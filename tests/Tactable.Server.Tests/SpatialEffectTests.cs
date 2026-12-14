@@ -657,6 +657,82 @@ public sealed class SpatialEffectTests
         Assert.Contains(board.Story.Events, entry => entry.Id == "burst-resolved");
     }
 
+    [Fact]
+    public async Task RoundEndAttachmentCanExhaustForTaskAndPlaceAnAreaEffect()
+    {
+        var room = await Create("""
+            {
+              "id":"clear-path","schemaVersion":1,"source":{"kind":"card","ref":"p1-card-01"},
+              "mode":"triggered","timing":["round.end"],"cost":{"exhaustForTask":true,"optional":true},
+              "conditions":{"type":"hasTargets","target":{"kind":"playerChoice","sameGroupAs":"source.attachedGroup"}},
+              "operations":[
+                {"type":"choose","choiceId":"anchor","prompt":"选择附属组的棋子","required":true,
+                 "source":{"kind":"playerChoice","sameGroupAs":"source.attachedGroup"}},
+                {"type":"choose","choiceId":"centre","prompt":"选择落点","required":true,
+                 "source":{"kind":"range","objectKind":"space","anchor":"choice.anchor","range":3}},
+                {"type":"placeToken","tokenDefId":"practice-rubble",
+                 "destination":{"kind":"context","selector":"choice.centre","objectKind":"space"}},
+                {"type":"forEachTarget","target":{"kind":"range","objectKind":"figure","anchor":"choice.centre","range":1},
+                 "limit":16,"operations":[{"type":"damage","amount":1},{"type":"strain","amount":1}]}
+              ]
+            }
+            """, tokenDefs: [new("practice-rubble", "瓦砾", null, null)]);
+        var board = room.Board;
+        var zone = board.Zones.Single(item => item.Id == "p1-play");
+        var card = new CardView("route-plan", "p1-card-01", true, true) { AttachedToGroupId = "patrol" };
+        zone.Cards.Add(card);
+        board.Groups.Add(new("patrol", "p1", "p1-unit-1", "巡逻组", false, ["west", "east"]));
+        board.Figures.AddRange([
+            Figure("west", 1, 1) with { GroupId = "patrol" },
+            Figure("east", 3, 1) with { GroupId = "patrol" },
+            Figure("centre", 5, 1, "p2", "p2-unit-1"),
+            Figure("near", 4, 1),
+            Figure("far", 0, 1)
+        ]);
+
+        var (decline, declineRules) = EndRound("decline");
+        Assert.Equal(["pay", "@skip"], ChoiceIds(decline));
+        declineRules.Resolve("@skip");
+        declineRules.Drain();
+        Assert.Empty(board.Interaction.ExhaustedCardIds);
+        Assert.Empty(board.Tokens);
+
+        var (batch, rules) = EndRound("use");
+        rules.Resolve("pay");
+        rules.Drain();
+        Assert.Equal(["west", "east"], ChoiceIds(batch));
+        Assert.Contains(card.Id, board.Interaction.ExhaustedCardIds);
+        rules.Resolve("east");
+        rules.Drain();
+        Assert.Contains("cell:5:1", ChoiceIds(batch));
+
+        batch = RoundTrip(batch);
+        rules = Batch(room, batch);
+        rules.Resolve("cell:5:1");
+        rules.Drain();
+        Assert.Null(batch.Choice);
+        var rubble = Assert.Single(board.Tokens);
+        Assert.Equal(("practice-rubble", 5, 1), (rubble.DefId, rubble.X, rubble.Y));
+        Assert.Equal([0, 0, 2, 2, 0], board.Figures.Select(figure => figure.Damage));
+
+        Assert.Null(EndRound("already-used").Batch.Choice);
+        var nextTask = CampaignCards.EndTask(board);
+        Assert.Empty(nextTask.Interaction.ExhaustedCardIds);
+        Assert.False(Assert.Single(nextTask.Zones.Single(item => item.Id == zone.Id).Cards).Exhausted);
+
+        (RuleBatch Batch, RuleBatchContext Rules) EndRound(string id)
+        {
+            var pending = new RuleBatch(id);
+            var context = Batch(room, pending);
+            EffectRuntime.Enqueue(context, RuleTiming.RoundEnd, id, new(Seat: "p1"));
+            context.Drain();
+            return (pending, context);
+        }
+
+        static IEnumerable<string> ChoiceIds(RuleBatch pending) =>
+            Assert.IsType<PendingChoice>(pending.Choice).Options.Select(option => option.Id);
+    }
+
     private static T RoundTrip<T>(T item) =>
         JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(item, Database.Json), Database.Json)!;
 
