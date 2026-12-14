@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api/rest";
 import type { CampaignSummary, ContentPackage, Mode, PackageSummary, ScenarioDef, Seat } from "../api/types";
 import { emptySides } from "../campaign/SideEditor";
 import { BookPicker, BookSetup } from "../campaign/StoryCampaign";
+import { toBody, useEsc } from "../campaign/StoryParts";
 import type { CampaignHero, Storybook } from "../campaign/story";
 import { getIdentity, setNickname } from "../identity";
 import { origName, zhName } from "../table/labels";
@@ -200,9 +201,26 @@ function createCampaign(packageId: string, story?: StoryChoice, name?: string) {
 function StoryVeil(props: { pkg: ContentPackage; books: Storybook[]; initial?: Storybook; busy: boolean; onClose: () => void; onCreate: (story: StoryChoice) => void; onFree?: () => void }) {
   const { pkg, books, initial, busy, onClose, onCreate, onFree } = props;
   const [book, setBook] = useState<Storybook | null>(initial ?? null);
-  return (
+  const box = useRef<HTMLDivElement>(null);
+  useEsc(() => !busy && onClose());
+  // 浮层只拦了鼠标：以前按 Tab 会走到背后大厅的“不按故事书，自由开任务”，再按回车就误建一个自由战役（审计 TAU-008）。
+  // 浮层挂到 body 上，打开期间把整个页面（#root）设成 inert，Tab 只在浮层里转；关掉后焦点回到打开它的那本书。
+  useEffect(() => {
+    const root = document.getElementById("root");
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    root?.setAttribute("inert", "");
+    return () => {
+      root?.removeAttribute("inert");
+      opener?.focus();
+    };
+  }, []);
+  // 打开时和换书（选书 ↔ 选人）后，焦点放进浮层里的第一个按钮。
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>("button:not([disabled]), input, select, textarea, [href]")?.focus();
+  }, [book]);
+  return toBody(
     <div className="story-veil book-veil" onClick={() => !busy && onClose()}>
-      <div onClick={(e) => e.stopPropagation()}>
+      <div ref={box} onClick={(e) => e.stopPropagation()}>
         {book ? (
           <BookSetup book={book} units={pkg.units} busy={busy} onBack={() => setBook(null)} onCreate={(seat, heroes) => onCreate({ book, seat, heroes })} />
         ) : (
