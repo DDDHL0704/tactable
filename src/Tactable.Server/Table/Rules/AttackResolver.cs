@@ -45,7 +45,8 @@ internal static class AttackResolver
 {
     public static AttackResolution Resolve(IReadOnlyList<DieFace> attackFaces, IReadOnlyList<DieFace> defenseFaces,
         AttackModifiers modifiers, IReadOnlyList<SurgeAbility> abilities, IReadOnlyList<string> selectedAbilityIds,
-        int distance, bool ranged, int? blastTargetCount = null, SurgeTally? closedSurges = null)
+        int distance, bool ranged, int? blastTargetCount = null, SurgeTally? closedSurges = null,
+        int additionalCleave = 0, bool suppressCleave = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(distance);
         if (blastTargetCount is { } count)
@@ -92,7 +93,8 @@ internal static class AttackResolver
         var conditions = damage == 0 ? [] : purchased.Select(effect => effect.Condition).OfType<AttackCondition>()
             .Distinct().ToArray();
         var blast = damage == 0 ? 0 : purchased.Sum(effect => effect.Blast);
-        var cleave = damage == 0 ? 0 : purchased.Sum(effect => effect.Cleave);
+        var cleave = damage == 0 || suppressCleave ? 0
+            : checked(purchased.Sum(effect => effect.Cleave) + additionalCleave);
         // 规则参考手册第 17、22 页。
         var outcome = new AttackOutcome(miss, accuracy, damage, conditions,
             purchased.Sum(effect => effect.RecoverDamage),

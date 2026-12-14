@@ -156,6 +156,25 @@ public sealed class AttackResolverTests
         Assert.Contains("攻击者恢复 1 点疲劳", result.SummaryZh);
     }
 
+    [Fact]
+    public void AdditionalCleaveUsesTheSharedDamageAndSuppressionChecks()
+    {
+        SurgeAbility purchased = new("顺劈", 1, new(Cleave: 1));
+
+        var blocked = AttackResolver.Resolve([Face(damage: 2, surge: 1)], [Face(block: 2)],
+            new(), [purchased], [purchased.Id], 1, ranged: false, additionalCleave: 2);
+        Assert.Null(Assert.IsType<AttackOutcome>(blocked.Outcome).Cleave);
+
+        var suppressed = AttackResolver.Resolve([Face(damage: 2, surge: 1)], [],
+            new(), [purchased], [purchased.Id], 1, ranged: false,
+            additionalCleave: 2, suppressCleave: true);
+        Assert.Null(Assert.IsType<AttackOutcome>(suppressed.Outcome).Cleave);
+
+        var stacked = AttackResolver.Resolve([Face(damage: 2, surge: 1)], [],
+            new(), [purchased], [purchased.Id], 1, ranged: false, additionalCleave: 2);
+        Assert.Equal(new AttackAreaDamage(3, 1), Assert.IsType<AttackOutcome>(stacked.Outcome).Cleave);
+    }
+
     private static readonly SurgeAbility WithSecondaryEffects = new("强力扫击", 1,
         new(Damage: 1, Accuracy: 1, Condition: new("受阻"), RecoverDamage: 2, RecoverStrain: 1, Blast: 2, Cleave: 1));
 
