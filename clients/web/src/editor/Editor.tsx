@@ -517,6 +517,9 @@ function TokensTab(c: Common) {
         c.onSelect(t.id);
       }}
       onRemove={(t) => {
+        // 带剧本的场景，初始标记物保存时按原样保留，删了定义那边就悬空了，服务器会拒绝保存。
+        const scripted = c.pkg.scenarios.filter((s) => s.hasScript && s.tokens?.some((x) => x.defId === t.id));
+        if (scripted.length) return c.setNotice({ text: `剧本场景「${scripted.map(zhName).join("、")}」摆着这个标记物，删不掉`, bad: true });
         c.setList("tokens", (l) => l.filter((x) => x.id !== t.id));
         c.setList("scenarios", (l) => l.map((s) => ({ ...s, tokens: (s.tokens ?? []).filter((x) => x.defId !== t.id) })));
       }}
@@ -654,7 +657,12 @@ function ScenariosTab(c: Common) {
         c.setList("scenarios", (l) => [...l, s]);
         c.onSelect(s.id);
       }}
-      onRemove={(s) => c.setList("scenarios", (l) => l.filter((x) => x.id !== s.id))}
+      onRemove={(s) =>
+        // 服务器不让在这里删带剧本的场景，提前说，免得改了一堆最后存不住。
+        s.hasScript
+          ? c.setNotice({ text: "带剧本的场景只能导出 ZIP 删掉后再导入", bad: true })
+          : c.setList("scenarios", (l) => l.filter((x) => x.id !== s.id))
+      }
       emptyText="还没有场景，开房间时要选一个"
     >
       {(s) => <ScenarioEditor key={s.id} scenario={s} pkg={c.pkg} onChange={(next) => c.setList("scenarios", (l) => l.map((x) => (x.id === s.id ? next : x)))} />}
