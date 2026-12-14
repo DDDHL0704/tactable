@@ -55,6 +55,8 @@ export type StoryPreparation = {
   shop?: { drawPerTier: number; sellRoundUpTo: number; sellUnpricedFor: number } | null;
   /** 支线牌堆；没有就是英雄方在全部支线里挑的旧做法。 */
   sideDeck?: SideDeckConfig | null;
+  /** 按出战英雄人数发的补偿牌（两人、三人队每人一张这类）：建档选人时就能看到，实际发牌由服务器在开局设置时做。 */
+  startingAwards?: { heroCount: number; eachHeroCardIds: string[] }[] | null;
   /** 补给牌堆（第 12 节）：每领一个补给箱抽一张，结算时每箱给英雄方 creditsPerCrate 信用点。 */
   supply?: { cardIds: string[]; creditsPerCrate: number } | null;
 };

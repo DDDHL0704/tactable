@@ -1550,6 +1550,79 @@
   justify-self: start;
 }
 
+/* 起始牌（审计 TAU-014）：默认收着，展开后和上面的英雄按钮同样分列，每位已选英雄一格，名字在上、小卡图在下；
+   补偿牌全员一样，排在最后一格只列一次。 */
+.bs-cards summary {
+  width: fit-content;
+  font-size: 13px;
+  color: var(--sk-text-2);
+  cursor: pointer;
+}
+
+.bs-cards ul {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0 2px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px 8px;
+}
+
+.bs-cards li {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--sk-text-2);
+}
+
+/* 手机上英雄按钮是一列，起始牌一格只有一张小卡，排两列省得拉得太长。 */
+@media (max-width: 520px) {
+  .bs-cards ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.bs-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bs-card {
+  position: relative;
+  margin: 0;
+  width: 52px;
+  aspect-ratio: 63 / 88;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sk-panel-2);
+  box-shadow: inset 0 0 0 1px var(--sk-line);
+}
+
+.bs-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 没有卡图的只写名字：格子放宽，字按格子折行。 */
+.bs-card:has(figcaption) {
+  width: auto;
+  min-width: 52px;
+  aspect-ratio: auto;
+  padding: 4px 8px;
+}
+
+.bs-card figcaption {
+  font-size: 12px;
+  color: var(--sk-text);
+}
+
 .bs-foot {
   display: flex;
   align-items: center;
