@@ -101,9 +101,16 @@ internal sealed partial class EffectExecution
             || !isActivationStart && !isActivationGroupEnd)
             return;
 
+        var limitOwnerId = Arg("oncePerHostActivation").ValueKind == JsonValueKind.True ? owner.Id : null;
+        if (limitOwnerId is not null && Board.ActionState.ActivatedCompanionOwnerIds.Contains(limitOwnerId))
+            return;
+        if (Arg("optional").ValueKind == JsonValueKind.True
+            && Pick("activate", [new("activate", "激活同伴")], "是否激活同伴？", optional: true) is null)
+            return;
+
         Board.ActionState = Board.ActionState with
         {
-            QueuedCompanionActivation = new(group.Id, isActivationStart)
+            QueuedCompanionActivation = new(group.Id, isActivationStart, limitOwnerId)
         };
         state.Changed = true;
     }

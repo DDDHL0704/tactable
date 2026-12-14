@@ -305,6 +305,9 @@ internal sealed partial class EffectValidation
             case "insertCompanionActivation":
                 Require(OnlyAt(scope.Timing, RuleTiming.ActivationStart, RuleTiming.ActivationGroupEnd),
                     $"{args.Label}只能用于 activation.start 或 activation.groupEnd");
+                args.Check("oncePerHostActivation",
+                    value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
+                args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                 break;
             case "extraActivation":
                 args.Check("action", value => String(value) is "grant" or "transfer");
