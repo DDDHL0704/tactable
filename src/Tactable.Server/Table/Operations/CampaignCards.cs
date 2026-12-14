@@ -32,7 +32,11 @@ internal static class CampaignCards
     internal static void RegisterLifecycleHooks(RuleHooks hooks)
     {
         hooks.Register(RuleTiming.RoundStatus, RuleHookScope.Mission, 0, "card.ready.status",
-            (context, _) => ReadyAtStatus(context.Board));
+            (context, _) =>
+            {
+                if (context.Room.Mode == "campaign")
+                    ReadyAtStatus(context.Board);
+            });
         hooks.Register(RuleTiming.ActivationStart, RuleHookScope.Mission, 0, "card.ready.hero", (context, trigger) =>
         {
             if (trigger.Data is { } data && data.TryGetProperty("groupId", out var groupId))
