@@ -27,7 +27,7 @@ internal sealed partial class StoryEngine
         {
             for (var last = faces.Length - 1; last > 0; last--)
             {
-                var chosen = RandomNumberGenerator.GetInt32(last + 1);
+                var chosen = ReplayRandom.GetInt32(last + 1);
                 (faces[last], faces[chosen]) = (faces[chosen], faces[last]);
             }
         }

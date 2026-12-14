@@ -9,7 +9,7 @@ internal sealed partial class StoryEngine
     private int RollFigureDamage(string[] pool, FigureView target, string? audience)
     {
         var definitions = room.Package.Dice.ToDictionary(die => die.Id);
-        var dice = pool.Select(id => new RollDie(id, "free", RandomNumberGenerator.GetInt32(definitions[id].Faces.Length)))
+        var dice = pool.Select(id => new RollDie(id, "free", ReplayRandom.GetInt32(definitions[id].Faces.Length)))
             .ToArray();
         var damage = dice.Sum(die => definitions[die.DieId].Faces[die.Face].Damage);
         board.RecordRoll(new(RoomState.NewId(), seq, target.Owner, "dice", "剧本伤害掷骰", null, target.Id,
@@ -39,7 +39,7 @@ internal sealed partial class StoryEngine
         var conditions = automatic is null ? FigureConditionHooks.CaptureRoll(batch!, figure.Id, ConditionRollRole.Test) : null;
         string[] pool = [.. attributes ?? [], .. conditions?.Modifier.AddedDice ?? []];
         var definitions = room.Package.Dice.ToDictionary(die => die.Id);
-        var dice = pool.Select(id => new RollDie(id, "test", RandomNumberGenerator.GetInt32(definitions[id].Faces.Length)))
+        var dice = pool.Select(id => new RollDie(id, "test", ReplayRandom.GetInt32(definitions[id].Faces.Length)))
             .ToArray();
         var result = InteractionEngine.ResolveCheck(pool, dice, definitions, test.RequiredSuccesses, "figure.test",
             automaticSuccesses: automatic ?? 0);

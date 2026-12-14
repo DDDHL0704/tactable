@@ -44,7 +44,7 @@ internal static class CampaignSupply
     private static ZoneState CreateDeck(PreparationSupply supply)
     {
         var cards = supply.CardIds.Select(id => new CardView(RoomState.NewId(), id, false, false) { Supply = true }).ToArray();
-        Random.Shared.Shuffle(cards);
+        ReplayRandom.Shuffle(cards);
         return new(ZoneId, null, "deck", "补给牌堆", "none", [.. cards]);
     }
 }
