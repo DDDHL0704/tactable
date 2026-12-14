@@ -5,7 +5,8 @@ namespace Tactable.Server.Table.Rules;
 
 internal enum RuleHookScope { Mission, P1, P2, AfterSides }
 
-internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data, string? Seat = null);
+internal sealed record RuleTrigger(string Timing, string Key, JsonElement? Data, string? Seat = null,
+    string? ParentTiming = null);
 internal sealed record QueuedRuleHook(string EffectId, RuleTrigger Trigger, bool Continuation = false);
 
 internal sealed class RuleHooks
@@ -58,7 +59,7 @@ internal sealed class RuleHooks
     public void RegisterChoice(string handlerId, Action<RuleBatchContext, string, JsonElement?> resolve) =>
         choices.Add(handlerId, resolve);
 
-    public IEnumerable<string> Effects(RuleBatchContext context, RuleTrigger trigger)
+    public IEnumerable<(string EffectId, RuleHookScope Scope)> Effects(RuleBatchContext context, RuleTrigger trigger)
     {
         var registered = (subscriptions.GetValueOrDefault(trigger.Timing) ?? [])
             .Select(item => (item.Scope, item.Order, item.EffectId));
@@ -87,7 +88,7 @@ internal sealed class RuleHooks
                 _ => item.Scope
             } : item.Scope)
             .ThenBy(item => item.Order)
-            .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => item.EffectId);
+            .ThenBy(item => item.EffectId, StringComparer.Ordinal).Select(item => (item.EffectId, item.Scope));
     }
 
     public void Run(RuleBatchContext context, QueuedRuleHook hook)

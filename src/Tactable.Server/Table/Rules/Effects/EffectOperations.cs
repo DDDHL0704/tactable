@@ -337,8 +337,9 @@ internal sealed partial class EffectExecution
             return;
 
         // 剧情可发出待选。排入规则队列，让本效果先完成自己的操作。
-        var signal = new StorySignal(ArgText("id")!, figureId);
-        rules.EnqueueContinuation(StoryBatch.SignalTiming, JsonSerializer.SerializeToElement(signal, Database.Json));
+        var signal = new StorySignal(ArgText("id")!, figureId, state.Trigger.ParentTiming);
+        rules.EnqueueContinuation(StoryBatch.SignalTiming, JsonSerializer.SerializeToElement(signal, Database.Json),
+            signal.ParentTiming);
         state.Changed = true;
     }
 
