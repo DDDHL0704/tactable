@@ -34,7 +34,7 @@ import { useSeatPalette } from "../campaign/StoryParts";
 import { announceCampaignVersion } from "../campaign/versionPing";
 import { openDeployRegions, sideName, storyZh, type StoryRegion, type Storybook } from "../campaign/story";
 import { canActivate, faceOf, groupOnMap, hasActivations, inStatusPhase, maxHealth, nextFigures, perFigure, tokensOf, turnKnown, usedOf, startable, option, storyDeployWindow, storyDeploySeat } from "./activation";
-import { AttachedCards, CardArea, SUPPLY_DECK, type AgendaAction } from "./CardArea";
+import { AttachedCards, CardArea, CardRow, SUPPLY_DECK, type AgendaAction } from "./CardArea";
 import { DicePanel, DieChip } from "./DicePanel";
 import { ATTRIBUTE_NAMES, figureName, figureNo, groupName, groupNumber, groupSuffix, isTokenBack, markersText, markerText, markerTotal, origName, tokenLook, tokenName, zhName } from "./labels";
 import { useUnitPeek } from "./Peek";
@@ -2922,6 +2922,14 @@ function Inspector(p: {
   const settled = hero && withdrawn;
   const manual = manualOn && !paused && !settled;
   const seated = view.you !== null;
+  // 英雄的公开牌（审计 TAU-102）：点详情里的英雄名，就在这里展开这名英雄公开区（<座位>-hero-<英雄ID>）的牌。
+  // 只读，点牌看大图；牌被转交、挪走或撤销时跟着桌面变。没有公开牌的英雄名字照旧不能点。
+  const heroSeat = figure.owner === "neutral" ? null : figure.owner;
+  const heroZone = group?.heroId && heroSeat ? view.zones.find((z) => z.id === `${heroSeat}-hero-${group.heroId}`) : undefined;
+  const heroCards = heroZone?.cards.filter((c) => c.defId) ?? [];
+  const [cardsOn, setCardsOn] = useState(false);
+  const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
+  const name = unit ? zhName(unit) : "?";
   return (
     <section className={`inspector ${figure.owner}${manual ? " manual" : ""}`}>
       {unitPeek.layer}
@@ -2929,7 +2937,14 @@ function Inspector(p: {
       <div className="inspector-body">
         <header>
           <strong title={origName(unit)}>
-            {unit ? zhName(unit) : "?"} <span className="muted">{figureNo(figure, unit)}{groupSuffix(figure)}</span>
+            {heroCards.length > 0 ? (
+              <button className="name-cards" aria-expanded={cardsOn} title="看这名英雄本关的公开牌" onClick={() => setCardsOn(!cardsOn)}>
+                {name}
+              </button>
+            ) : (
+              name
+            )}{" "}
+            <span className="muted">{figureNo(figure, unit)}{groupSuffix(figure)}</span>
             {stateTags(figure).map((t) => (
               <span key={t.text} className="face-tag">
                 {t.text}
@@ -2984,6 +2999,11 @@ function Inspector(p: {
                 {markerText(m)}
               </span>
             ))}
+          </div>
+        )}
+        {cardsOn && heroSeat && heroCards.length > 0 && (
+          <div className="hero-cards">
+            <CardRow kind="play" cards={heroCards} defs={defs} seat={heroSeat} mine={false} onMove={() => {}} onExhaust={() => {}} onRemove={() => {}} />
           </div>
         )}
 

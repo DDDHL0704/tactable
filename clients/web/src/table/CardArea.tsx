@@ -247,7 +247,8 @@ export function CardFace({ def }: { def: CardDef | undefined }) {
   );
 }
 
-function CardRow(p: {
+/** 一排小卡：悬停放大，点开大图；mine 为假时没有按钮，只能看（英雄详情里看公开牌也用它）。 */
+export function CardRow(p: {
   kind: Shown;
   cards: CardInstance[];
   defs: Map<string, CardDef>;
