@@ -649,11 +649,15 @@ internal sealed partial class EffectExecution
         var story = rules.Story ?? throw new OperationError("当前房间没有剧本部署组");
         var available = story.AvailableOpeningDeploymentUnits(Read<string[]>("unitDefIds")!);
         var count = Number("count", minimum: 1);
-        var distinct = available.Count(unit => !unit.Unique)
+        var sharedSlot = (Read<string[]>("sharedSlotUnitDefIds") ?? []).ToHashSet();
+        var distinct = available.Count(unit => !unit.Unique && !sharedSlot.Contains(unit.Id))
             + available.Where(unit => unit.Unique).Select(unit => unit.Name).Distinct().Count();
+        if (available.Any(unit => sharedSlot.Contains(unit.Id)))
+            distinct++;
         if (distinct < count)
             throw new OperationError("自选部署组的可用候选不足");
-        var selected = ChooseOpeningDeploymentGroups(available, budget: null, count);
+        var selected = ChooseOpeningDeploymentGroups(available, budget: null, count,
+            sharedSlot, Number("maxCopies", minimum: 1, fallback: 256));
         if (rules.IsPaused)
             return;
         foreach (var entry in story.RegisterOpenDeploymentGroups(selected))
@@ -661,23 +665,39 @@ internal sealed partial class EffectExecution
         state.Changed = true;
     }
 
-    private List<UnitDef> ChooseOpeningDeploymentGroups(List<UnitDef> available, int? budget, int? count = null)
+    private List<UnitDef> ChooseOpeningDeploymentGroups(List<UnitDef> available, int? budget, int? count = null,
+        HashSet<string>? sharedSlot = null, int maxCopies = 256)
     {
         var selected = new List<UnitDef>();
-        while (count is null || selected.Count < count)
+        var sharedSlotTaken = false;
+        while (true)
         {
-            var options = available.Where(unit => budget is null || unit.Cost <= budget)
+            var options = available.Where(unit => (budget is null || unit.Cost <= budget)
+                    && (count != 0 || sharedSlotTaken && sharedSlot?.Contains(unit.Id) == true))
                 .Select(unit => new ChoiceOptionView($"unit:{unit.Id}",
                     $"{ContentName.Display(unit.Name, unit.NameZh)}（{unit.Cost}）")).ToArray();
             // 保留预留待选的键，旧房间可以恢复尚未完成的选择。
             var choice = Pick($"reserve:{selected.Count}", options, ArgText("prompt")!,
-                always: true, optional: count is null && selected.Count > 0, choosingSeat: "p1");
+                always: true, optional: count == 0 || count is null && selected.Count > 0,
+                choosingSeat: "p1");
             if (choice is null)
                 break;
             var unit = available.Single(item => item.Id == choice[5..]);
             selected.Add(unit);
             budget -= unit.Cost;
-            available.RemoveAll(item => item.Id == unit.Id || unit.Unique && item.Unique && item.Name == unit.Name);
+            if (sharedSlot?.Contains(unit.Id) == true)
+            {
+                if (!sharedSlotTaken)
+                    count--;
+                sharedSlotTaken = true;
+                if (selected.Count(item => item.Id == unit.Id) == maxCopies)
+                    available.Remove(unit);
+            }
+            else
+            {
+                count--;
+                available.RemoveAll(item => item.Id == unit.Id || unit.Unique && item.Unique && item.Name == unit.Name);
+            }
         }
         return selected;
     }
