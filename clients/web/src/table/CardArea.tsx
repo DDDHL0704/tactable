@@ -34,15 +34,14 @@ const moves: Record<Shown, { label: string; to: Kind; toTop?: boolean }[]> = {
 
 /**
  * 一方的牌区和牌的基本操作（挪区、横置、移出），卡区和组卡旁的附属牌共用。
- * homeOf 给出一张牌原来所在的英雄区（见 CardArea），打出时回那里。
  */
-function cardOps(view: TableView, seat: Seat, run: Run, homeOf?: (c: CardInstance) => string | undefined) {
+function cardOps(view: TableView, seat: Seat, run: Run) {
   // 标准区的 ID 是“座位-类型”；英雄区也是这一方的场上区，按 ID 区分开。
   const zone = (k: Kind) => view.zones.find((z) => z.id === `${seat}-${k}`) ?? view.zones.find((z) => z.owner === seat && z.kind === k);
   const move = (c: CardInstance, to: Kind, toTop?: boolean) => {
     // 英雄的个人牌打出时回这个英雄的公开区：服务器只在英雄激活时复位自己区里的牌，落到团队区就不再复位（审计 TAU-051）。
-    // 桌面视图里的牌不带 heroId（服务器发出前清掉了），所以按这张牌待过的英雄区找；样例数据带 heroId 的也认。
-    const home = to === "play" ? (c.heroId ? `${seat}-hero-${c.heroId}` : homeOf?.(c)) : undefined;
+    // 看得见的牌带所属英雄 heroId（#657），刷新后从弃牌堆、手牌打出也认得；这名英雄的区没了（比如退出任务）就落到团队区。
+    const home = to === "play" && c.heroId ? `${seat}-hero-${c.heroId}` : undefined;
     const heroZone = home ? view.zones.find((z) => z.id === home) : undefined;
     const target = heroZone ?? zone(to);
     if (!target) return;
@@ -77,11 +76,7 @@ const attachedTo = (view: TableView, c: CardInstance) => {
 export function CardArea({ view, pkg, seat, run, onAgenda }: { view: TableView; pkg: ContentPackage; seat: Seat; run: Run; onAgenda?: OnAgenda }) {
   const defs = useMemo(() => new Map(pkg.cards.map((c) => [c.id, c])), [pkg]);
   const [showDiscard, setShowDiscard] = useState(false);
-  // 记下每张牌待过的英雄区（牌在区之间挪动时 ID 不变）：弃掉或回到手牌后再打出，就回原英雄区。
-  // 只记在这一页里，刷新后从弃牌堆、手牌打出的旧牌会落到团队区；英雄区本身不再给“收回手牌”，平时走不到这一步。
-  const homes = useRef(new Map<string, string>());
-  for (const z of view.zones) if (z.owner === seat && z.kind === "play" && z.id.startsWith(`${seat}-hero-`)) for (const c of z.cards) homes.current.set(c.id, z.id);
-  const { zone, move, exhaust, remove } = cardOps(view, seat, run, (c) => homes.current.get(c.id));
+  const { zone, move, exhaust, remove } = cardOps(view, seat, run);
   const deck = zone("deck");
   const hand = zone("hand");
   const discard = zone("discard");

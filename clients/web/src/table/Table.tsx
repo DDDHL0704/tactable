@@ -732,6 +732,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
         {(() => {
           const mapProps: MapViewProps = {
             map: view.map,
+            movementLinks: view.movementLinks,
             figures: view.figures,
             tokens: view.tokens,
             units,

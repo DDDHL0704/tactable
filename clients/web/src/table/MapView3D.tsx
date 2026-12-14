@@ -1364,7 +1364,7 @@ class Board3D {
     const g = this.pieces.get(d.pick.id);
     if (g && d.cell) g.position.set(d.cell[0] + w / 2, 0.25, d.cell[1] + h / 2);
     if (d.from && d.route && d.firm && d.cell) {
-      d.route = extendRoute(this.latest.current.map, d.from, d.route, d.cell, d.firm);
+      d.route = extendRoute(this.latest.current.map, d.from, d.route, d.cell, d.firm, this.latest.current.movementLinks);
       // 鼠标离格子中心不到三分之一格，算真的走进了这格，拉直时不去掉它。
       const at = this.groundAt(e);
       if (at && Math.hypot(at[0] - d.cell[0] - 0.5, at[1] - d.cell[1] - 0.5) < 0.33) d.firm.add(`${d.cell[0]},${d.cell[1]}`);
