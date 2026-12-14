@@ -299,6 +299,72 @@ public sealed class EffectRuntimeTests
         Assert.Null(table.Action.Choice);
     }
 
+    [Theory]
+    [InlineData("interact:v:6,4")]
+    [InlineData("damage:h:5,5")]
+    [InlineData(null)]
+    public async Task AdjacentDoorActionChecksBothBranchesBeforePayingCardCost(string? selection)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var card = new CardDef("door-tool", "开门工具", "commanderClass", 0, null, null, null);
+        var effect = Effect("adjacent-door-action", "card", card.Id, RuleTiming.ActivationStart,
+            """{"type":"chooseDoorAction","damage":2}""") with
+        {
+            Cost = new() { Exhaust = true, Optional = true }
+        };
+        package = package with
+        {
+            Cards = [.. package.Cards, card],
+            Effects = [effect],
+            Maps = [package.Maps[0] with
+            {
+                Edges =
+                [
+                    new("v:6,4", "door", selection is null),
+                    new("h:5,5", "door", false) { OpenSeats = ["p2"] },
+                    new("v:8,8", "door", false)
+                ]
+            }]
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var figure = NoticeFigure("operator", "operators", "p1", Unit, 5, 4);
+        room.Board.Figures.Add(figure);
+        room.Board.Groups.Add(new(figure.GroupId, "p1", Unit, "操作组", false, [figure.Id]));
+        var play = room.Board.Zones.Single(zone => zone.Id == "p1-play");
+        play.Cards.Add(new("tool", card.Id, true, false));
+        if (selection is not null)
+            room.Board.DoorObjects.Add("h:5,5", new("h:5,5", 3, 0, false));
+        var hooks = new RuleHooks();
+        BoardActions.RegisterInteractionHooks(hooks);
+        var batch = new RuleBatch("door-action");
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+        EffectRuntime.Enqueue(rules, RuleTiming.ActivationStart, "door-action", new("p1", figure.Id));
+        rules.Drain();
+
+        Assert.False(play.Cards[0].Exhausted);
+        if (selection is null)
+        {
+            Assert.Null(batch.Choice);
+            return;
+        }
+
+        Assert.Contains(Assert.IsType<PendingChoice>(batch.Choice).Options, option => option.Id == "pay");
+        rules.Resolve("pay");
+        rules.Drain();
+        Assert.Equal(new[] { "damage:h:5,5", "interact:v:6,4" },
+            Assert.IsType<PendingChoice>(batch.Choice).Options.Select(option => option.Id).Order());
+        rules.Resolve(selection);
+        rules.Drain();
+
+        Assert.True(play.Cards[0].Exhausted);
+        Assert.Equal(selection.StartsWith("interact:"), room.Board.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Equal(selection.StartsWith("damage:") ? 2 : 0, room.Board.DoorObjects["h:5,5"].Damage);
+        Assert.Null(batch.Choice);
+    }
+
     [Fact]
     public async Task InteractionChoiceIsUnavailableWhenNoTargetRemains()
     {
