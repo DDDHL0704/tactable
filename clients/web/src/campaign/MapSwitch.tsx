@@ -1,10 +1,11 @@
 // 任务内换图（第 11 节扩展书补充）：指挥官方触发换图事件前，先看目标地图，给棋子和标记物定落点。
 // 不动的对象默认原地保留，带 offset 时整体平移（滚动地图），限定了来源区域的只平移区域里的（#459）；reset 的换图默认回备战区、收起。
-// 剧本开了 nearestLanding 时，放不下的由服务器就近找格子，这里按同一套找法和顺序预先摆出来（#619、#676）。
+// 剧本开了 nearestLanding 时，放不下的由服务器就近找格子，这里按同一套找法和顺序预先摆出来（#619、#676），
+// 棋子还要按目标地图的地形判断能不能落（#699）。
 // 新地图放不下的、和别的棋子底座重叠的必须挪或收，才能提交。
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ContentPackage, MapDef, Owner, TableView, TokenDef, UnitDef } from "../api/types";
+import type { ContentPackage, MapDef, Owner, TableView, TerrainOverride, TokenDef, Tracker, UnitDef } from "../api/types";
 import { MapDefs } from "../table/mapDefs";
 import { CELL, Edges, isVoid, Terrain, TileBase, TileImage } from "../table/MapView";
 import { figureName, figureNo, zhName } from "../table/labels";
@@ -73,6 +74,8 @@ type Piece = {
   key: string;
   id: string;
   kind: "figure" | "token";
+  /** 棋子的单位，地形覆盖按它认（#699）；标记物是 null。 */
+  unitDefId: string | null;
   name: string;
   label: string;
   seat: Owner | null;
@@ -97,6 +100,45 @@ const fits = (map: MapDef, p: { w: number; h: number }, at: Cell | null) => {
   return true;
 };
 
+/** 一枚棋子能不能落在 at（左上格）：合法格子里再加棋子自己的地形规则。 */
+type LandTest = (p: Piece, at: Cell) => boolean;
+
+/** 地形覆盖对这枚棋子生不生效：座位、单位、公开计数器都对得上才算；计数器没写门槛的不算（和服务器一样）。 */
+const overrideFor = (o: TerrainOverride, p: Piece, trackers: Tracker[]) =>
+  (!o.seat || o.seat === p.seat) &&
+  (!o.unitDefIds || (p.unitDefId !== null && o.unitDefIds.includes(p.unitDefId))) &&
+  (!o.trackerId || trackers.some((t) => t.id === o.trackerId && t.owner === null && o.minValue != null && t.value >= o.minValue));
+
+/**
+ * 棋子落点的判断，照服务器（#699）：
+ * - 没开 nearestLanding：完整底座都在新地图里、不是空格就行。
+ * - 开了：另外每格按目标地图的地形，套上对这枚棋子生效的地形覆盖（只影响移动的也算，后写的盖前面的），必须是空地或困难地形；
+ *   旧图的标记物还没迁过去，不算它们的地形。服务器对机动状态的棋子不看地形，但桌面视图不给这个状态，这里一律按没有机动算。
+ */
+function figureLanding(target: MapSwitch, trackers: Tracker[]): LandTest {
+  const { map } = target;
+  if (!target.nearest) return (p, at) => fits(map, p, at);
+  const terrains = new Map<string, Map<string, string>>();
+  const overrides = (p: Piece) => {
+    let over = terrains.get(p.key);
+    if (!over) {
+      over = new Map();
+      for (const o of map.terrainOverrides ?? []) if (overrideFor(o, p, trackers)) for (const [x, y] of o.cells) over.set(`${x},${y}`, o.terrain);
+      terrains.set(p.key, over);
+    }
+    return over;
+  };
+  return (p, at) => {
+    if (!fits(map, p, at)) return false;
+    const over = overrides(p);
+    return footprint(p, at).every((c) => {
+      const [x, y] = c.split(",").map(Number);
+      const t = over.get(c) ?? map.terrain[y][x];
+      return t === "." || t === "~";
+    });
+  };
+}
+
 /** 平移后的格子：限定了来源区域时，棋子完整占格、标记物所在格都在区域里才平移，其余留在原坐标（#459）；没限定就全部平移。 */
 function shiftedCell(target: MapSwitch, p: Footprint): Cell {
   const { inRegion } = target;
@@ -116,13 +158,13 @@ function footprint(p: { w: number; h: number }, at: Cell): string[] {
  * 棋子按完整底座，并避开 taken 里已经有棋子的格子（#676，标记物不传，和棋子同格不算冲突）。
  * 逐行逐列扫、只在更近时替换，扫描顺序本身就是平局规则。整张图都放不下返回 null。
  */
-function nearestCell(map: MapDef, p: { w: number; h: number }, from: Cell, taken?: Set<string>): Cell | null {
+function nearestCell(map: MapDef, p: { w: number; h: number }, from: Cell, ok: (at: Cell) => boolean, taken?: Set<string>): Cell | null {
   let best: Cell | null = null;
   let bestDistance = Infinity;
   for (let y = 0; y < map.height; y++)
     for (let x = 0; x < map.width; x++) {
       const d = Math.max(Math.abs(x - from[0]), Math.abs(y - from[1]));
-      if (d < bestDistance && fits(map, p, [x, y]) && !(taken && footprint(p, [x, y]).some((c) => taken.has(c)))) {
+      if (d < bestDistance && ok([x, y]) && !(taken && footprint(p, [x, y]).some((c) => taken.has(c)))) {
         best = [x, y];
         bestDistance = d;
       }
@@ -138,7 +180,7 @@ function tokenCell(target: MapSwitch, p: Footprint): Cell | null {
   if (target.reset || p.stow) return null;
   const at = shiftedCell(target, p);
   if (!target.nearest || fits(target.map, p, at)) return at;
-  return nearestCell(target.map, p, at) ?? at;
+  return nearestCell(target.map, p, at, (c) => fits(target.map, p, c)) ?? at;
 }
 
 /** 棋子的落点和状态：ok 照常；near 被就近挪过；bad 放不下；taken 和已保留的棋子底座重叠（服务器回“落点被占”）。 */
@@ -151,7 +193,7 @@ type Landing = { cell: Cell | null; state: "ok" | "near" | "bad" | "taken" };
  * 2. 按桌面顺序，把还没落下的逐枚就近放，避开前面已经占的格子。
  * reset 的换图没指定的回备战区；指定回备战区（null）的总是合法。
  */
-function planFigures(target: MapSwitch, figures: Piece[], moves: Map<string, Cell | null>): Map<string, Landing> {
+function planFigures(target: MapSwitch, figures: Piece[], moves: Map<string, Cell | null>, ok: LandTest): Map<string, Landing> {
   const { map } = target;
   const out = new Map<string, Landing>();
   const taken = new Set<string>();
@@ -165,7 +207,7 @@ function planFigures(target: MapSwitch, figures: Piece[], moves: Map<string, Cel
     return { p, origin, cell, explicit, rank };
   });
   for (const e of [0, 1, 2].flatMap((r) => entries.filter((x) => x.rank === r))) {
-    if (!e.cell || !fits(map, e.p, e.cell)) {
+    if (!e.cell || !ok(e.p, e.cell)) {
       if (e.explicit ? e.cell !== null : !target.reset && !target.nearest) out.set(e.p.key, { cell: e.cell ?? e.origin, state: "bad" });
       continue;
     }
@@ -183,7 +225,7 @@ function planFigures(target: MapSwitch, figures: Piece[], moves: Map<string, Cel
       out.set(e.p.key, { cell: null, state: "ok" });
       continue;
     }
-    const near = nearestCell(map, e.p, e.origin, taken);
+    const near = nearestCell(map, e.p, e.origin, (c) => ok(e.p, c), taken);
     if (!near) {
       out.set(e.p.key, { cell: e.origin, state: "bad" });
       continue;
@@ -239,6 +281,7 @@ export function MapSwitchPlan(props: {
             kind: "figure" as const,
             name: figureName(f, units),
             label: figureNo(f, units.get(f.unitDefId)),
+            unitDefId: f.unitDefId,
             seat: f.owner,
             color: null,
             w: f.w,
@@ -252,15 +295,16 @@ export function MapSwitchPlan(props: {
         const def = t.defId ? tokenDefs.get(t.defId) : undefined;
         const name = t.label.trim() || (def ? zhName(def) : "标记物");
         const stow = Boolean(target.stowIn?.(t.x, t.y)) && !t.carrierFigureId;
-        return { key: `t:${t.id}`, id: t.id, kind: "token" as const, name, label: name.slice(0, 1), seat: t.owner, color: t.color ?? def?.color ?? null, w: 1, h: 1, from: [t.x, t.y] as Cell, stow, adjust: null };
+        return { key: `t:${t.id}`, id: t.id, kind: "token" as const, unitDefId: null, name, label: name.slice(0, 1), seat: t.owner, color: t.color ?? def?.color ?? null, w: 1, h: 1, from: [t.x, t.y] as Cell, stow, adjust: null };
       }),
     ],
     [view.figures, view.tokens, units, tokenDefs, target],
   );
   // 棋子的落点互相影响（#676），整批一起算；没改过的叫“自动落点”，只看玩家改过的别的棋子。
   const figurePieces = useMemo(() => pieces.filter((p) => p.kind === "figure"), [pieces]);
-  const plan = useMemo(() => planFigures(target, figurePieces, moves), [target, figurePieces, moves]);
-  const autoPlan = useMemo(() => planFigures(target, figurePieces, new Map()), [target, figurePieces]);
+  const landOk = useMemo(() => figureLanding(target, view.trackers), [target, view.trackers]);
+  const plan = useMemo(() => planFigures(target, figurePieces, moves, landOk), [target, figurePieces, moves, landOk]);
+  const autoPlan = useMemo(() => planFigures(target, figurePieces, new Map(), landOk), [target, figurePieces, landOk]);
   const landing = (p: Piece): Landing => {
     if (p.kind === "figure") return plan.get(p.key)!;
     const cell = moves.has(p.key) ? moves.get(p.key)! : tokenCell(target, p);
@@ -286,7 +330,7 @@ export function MapSwitchPlan(props: {
     }
     const rest = new Map(cur);
     rest.delete(p.key);
-    return planFigures(target, figurePieces, rest).get(p.key)!;
+    return planFigures(target, figurePieces, rest, landOk).get(p.key)!;
   };
   const setDest = (p: Piece, at: Cell | null) =>
     setMoves((cur) => {

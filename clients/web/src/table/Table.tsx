@@ -526,7 +526,8 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     () =>
       (myChoice?.options ?? []).flatMap((o) => {
         // 服务器给了零基坐标就用它（目标改向，#251）；旧格式的标签“（x，y）”只作兜底。
-        if (o.cell) return [{ x: o.cell.x, y: o.cell.y, key: o.id }];
+        // 剧情检定选目标标记还带标记实例（#666）：准星画在那一枚上，点哪枚选哪项。
+        if (o.cell) return [{ x: o.cell.x, y: o.cell.y, key: o.id, ...(o.tokenId ? { tokenId: o.tokenId } : {}) }];
         const target = targetCell(myChoice?.kind, o.id);
         if (target) return [{ ...target, key: o.id }];
         const m = /（(\d+)，(\d+)）/.exec(o.label);
@@ -546,8 +547,16 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
       }),
     [myChoice],
   );
-  const choiceAt = (cells: { x: number; y: number }[]) =>
-    [...choiceMarks, ...choiceCells].find((m) => cells.some((c) => c.x === m.x && c.y === m.y))?.key;
+  const choiceAt = (cells: { x: number; y: number }[]) => {
+    const hits = [...choiceMarks, ...choiceCells].filter((m) => cells.some((c) => c.x === m.x && c.y === m.y));
+    // 同格几枚标记各是一个选项（#666）：点在格子空处不猜，等玩家点标记本身或待选区的按钮。
+    if (hits.some((m) => "tokenId" in m) && new Set(hits.map((m) => m.key)).size > 1) return undefined;
+    return hits[0]?.key;
+  };
+  /** 点中标记物时选哪项：选项指着这枚标记就选它；别的选项只按格子认，指着同格另一枚标记的不算（#666）。 */
+  const choiceOnToken = (t: Token) =>
+    choiceMarks.find((m) => "tokenId" in m && m.tokenId === t.id)?.key ??
+    [...choiceMarks, ...choiceCells].find((m) => !("tokenId" in m) && m.x === t.x && m.y === t.y)?.key;
   const figureCells = (f: Figure) =>
     f.x === null || f.y === null ? [] : Array.from({ length: f.w * f.h }, (_, i) => ({ x: f.x! + (i % f.w), y: f.y! + Math.floor(i / f.w) }));
   /**
@@ -873,7 +882,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
               // 和点棋子一样先认按键，攻击、互动之前（审计 TAU-017）。
               if (e.altKey && t) return void actions.ping(t.x, t.y);
               if (e.shiftKey && selected && t) return void measureTo({ x: t.x, y: t.y }, `(${t.x},${t.y})`);
-              const picked = t && !e.altKey && !e.shiftKey ? choiceAt([{ x: t.x, y: t.y }]) : undefined;
+              const picked = t && !e.altKey && !e.shiftKey ? choiceOnToken(t) : undefined;
               if (picked) return resolveChoice(picked);
               if (targeting) {
                 // 攻击时点标记物：能攻击的就打它，不能的（含打满后留在原地的，#404）当取消。同格的棋子另点，是另一个目标。
