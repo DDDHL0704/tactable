@@ -314,9 +314,13 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [targeting, placing, interacting, ask]);
   // 打开了门或标记物的详情、换了行动的棋子、或者这次激活结束了，互动提示就收起。
+  // 只认“打开了”详情：点“互动”时会先关掉详情（select），那一下不能把刚进的互动又收掉（审计 TAU-075）。
   const activationId = view.action?.activationId ?? view.activation?.groupId ?? null;
   const actingFigureId = view.activation?.figureId ?? null;
-  useEffect(() => setInteracting(null), [doorId, tokenId, activationId, actingFigureId]);
+  useEffect(() => {
+    if (doorId || tokenId) setInteracting(null);
+  }, [doorId, tokenId]);
+  useEffect(() => setInteracting(null), [activationId, actingFigureId]);
   // 离开状态阶段或剧本部署窗口（确认完成、撤销）就不再等落点。
   const statusNow = inStatusPhase(view) || storyDeployWindow(view);
   useEffect(() => {
@@ -413,6 +417,9 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
 
   // 状态条上的“移动”“攻击”：选中正在行动的棋子，直接标出能走的格子或进入选目标。
   const nowMove = (f: Figure) => {
+    // 从攻击、互动改主意走路：先退出选目标，不然底部还写着点目标，第一下点格子只会退出选目标（审计 TAU-018）。
+    setTargeting(null);
+    setInteracting(null);
     select(f.id);
     // 服务器管行动（A 包）：花 1 个行动换移动点，可落格随后由 figure.move 的 cellOptions 标出。
     if (view.action) {
