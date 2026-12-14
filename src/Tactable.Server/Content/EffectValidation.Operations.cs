@@ -667,8 +667,8 @@ internal sealed partial class EffectValidation
                     break;
                 case "transferScore":
                     args.Value("amount", 1);
-                    Require(OnlyAt(scope.Timing, RuleTiming.RoundEnd),
-                        $"{args.Label}只能在 round.end 时点执行");
+                    Require(OnlyAt(scope.Timing, RuleTiming.RoundEnd, RuleTiming.AttackDeclare),
+                        $"{args.Label}只能在 round.end 或 attack.declare 时点执行");
                     break;
                 case "roll":
                     args.Check("dice", value => ArrayOf(value, Die));
