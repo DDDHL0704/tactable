@@ -360,22 +360,15 @@ internal sealed partial class EffectExecution
         var definition = rules.Room.Package.Tokens.Single(token => token.Id == ArgText("tokenDefId"));
         var label = ContentName.Display(definition.Name, definition.NameZh);
         var destination = Read<TargetSpec>("destination")!;
-        var candidates = TargetCandidates(destination).ToList();
-        var selected = new List<EffectTarget>();
-        var count = Math.Min(Number("count", 1, 1), candidates.Count);
-        // 收齐落点后再放置，重连时从已经保存的选择恢复。
-        for (var index = 0; index < count; index++)
-        {
-            var id = Pick($"destination:{index}", candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
-                $"选择放置 {label} 的格子", always: destination.Kind == "playerChoice", optional: Read<bool>("optional"));
-            if (rules.IsPaused)
-                return;
-            if (id is null)
-                break;
-            var target = candidates.Single(item => item.Id == id);
-            selected.Add(target);
-            candidates.Remove(target);
-        }
+        var count = Number("count", 1, 1);
+        var optional = Read<bool>("optional");
+        var occupied = Read<bool?>("allowOccupied") == false
+            ? Board.Figures.Where(EffectRuntime.InPlay).SelectMany(figure => MovementFootprint.Of(figure).Cells()).ToHashSet()
+            : new HashSet<Cell>();
+        var selected = Read<TargetSpec>("source") is { } source
+            ? TokenPlacementFromSources(source, destination, count, optional, occupied, label)
+            : TokenPlacementCells(TargetCandidates(destination).Where(item => !occupied.Contains(item.Point.Cell)).ToList(),
+                count, optional, destination.Kind == "playerChoice", label);
         if (selected.Count == 0)
             return;
 
@@ -398,6 +391,72 @@ internal sealed partial class EffectExecution
         }
         state.Details.Add($"放置了 {selected.Count} 枚 {label}。");
         state.Changed = true;
+    }
+
+    private List<EffectTarget> TokenPlacementCells(List<EffectTarget> candidates, int count, bool optional,
+        bool alwaysChoose, string label)
+    {
+        var selected = new List<EffectTarget>();
+        for (var index = 0; index < count && candidates.Count > 0; index++)
+        {
+            var id = Pick($"destination:{index}", candidates.Select(item => new ChoiceOptionView(item.Id, item.Label)).ToArray(),
+                $"选择放置 {label} 的格子", always: alwaysChoose, optional: optional);
+            if (rules.IsPaused)
+                return [];
+            if (id is null)
+                break;
+
+            var target = candidates.Single(item => item.Id == id);
+            selected.Add(target);
+            candidates.Remove(target);
+        }
+        return selected;
+    }
+
+    private List<EffectTarget> TokenPlacementFromSources(TargetSpec source, TargetSpec destination, int count,
+        bool optional, HashSet<Cell> occupied, string label)
+    {
+        // 待选完成前棋盘不变。续跑时按保存的顺序重建来源与预留落点。
+        var sources = Candidates(source, limit: false)
+            .Where(item => !Board.Interaction.Carriers.ContainsKey(item.Id))
+            .DistinctBy(item => item.Id)
+            .Select(item => (Token: item, Cells: Candidates(destination, limit: false, spatialAnchor: item)
+                .Where(cell => !occupied.Contains(cell.Point.Cell)).DistinctBy(cell => cell.Id).ToArray()))
+            .Where(item => item.Cells.Length > 0)
+            .Take(source.Limit ?? int.MaxValue)
+            .ToList();
+        var selected = new List<EffectTarget>();
+        var reserved = new HashSet<Cell>();
+        for (var index = 0; index < count && sources.Count > 0; index++)
+        {
+            var sourceOptions = sources.Where(item => item.Cells.Any(cell => !reserved.Contains(cell.Point.Cell)))
+                .Select(item => new ChoiceOptionView(item.Token.Id,
+                    $"{item.Token.Label}（{CellLabel.For(item.Token.Point.Cell.X, item.Token.Point.Cell.Y)}）")
+                {
+                    Cell = item.Token.Point.Cell
+                })
+                .ToArray();
+            var id = Pick($"source:{index}", sourceOptions, $"选择放置 {label} 的来源标记",
+                always: source.Kind == "playerChoice", optional: optional);
+            if (rules.IsPaused)
+                return [];
+            if (id is null)
+                break;
+
+            var origin = sources.Single(item => item.Token.Id == id);
+            var cells = origin.Cells.Where(cell => !reserved.Contains(cell.Point.Cell))
+                .Take(destination.Limit ?? int.MaxValue).ToArray();
+            var cellId = Pick($"destination:{index}", cells.Select(cell => new ChoiceOptionView(cell.Id, cell.Label)
+                { Cell = cell.Point.Cell }).ToArray(), $"选择放置 {label} 的格子", always: destination.Kind == "playerChoice");
+            if (rules.IsPaused)
+                return [];
+
+            var target = cells.Single(cell => cell.Id == cellId);
+            selected.Add(target);
+            reserved.Add(target.Point.Cell);
+            sources.Remove(origin);
+        }
+        return selected;
     }
 
     private void SetActivationLimits(bool incapacitate)
