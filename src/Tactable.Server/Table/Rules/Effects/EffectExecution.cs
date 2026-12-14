@@ -239,7 +239,7 @@ internal static partial class EffectRuntime
                     _ => false
                 };
             if (!execution.CanPayPreviewCosts() || !execution.HasRequiredAttackCandidate()
-                || !execution.HasRequiredMovementCandidate()
+                || !execution.HasRequiredMovementCandidate() || !execution.HasRequiredInteractionCandidate()
                 || !execution.HasSharedAttackMarkCapacity()
                 || state.Steps[0].Operation.Type == "allowPowerMarker" && !execution.HasPowerMarkerDonors()
                 || !hasAttackTargetOption)
@@ -416,7 +416,7 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
     {
         // 首步有明确的候选要求时，先检查再扣费或公开秘密牌。
         if (!state.CostPaid && (!HasRequiredMovementCandidate() || !HasRequiredFreeDeploymentCandidate()
-            || !HasSecretAgendaOpenDeploymentCandidate()
+            || !HasSecretAgendaOpenDeploymentCandidate() || !HasRequiredInteractionCandidate()
             || (RequiresAttackCandidate || Definition.Cost is not null || Definition.Source.SecretAgenda)
                 && !HasRequiredAttackCandidate()))
             return;

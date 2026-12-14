@@ -245,6 +245,89 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task InteractionChoiceRunsResponsesBeforeContinuingTheEffect()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var interactThenMove = Effect("choose-interact-then-move", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"chooseInteract"}""",
+            """{"type":"move","target":{"kind":"self"},"destination":{"x":6,"y":4}}""") with
+        {
+            Mode = "activated",
+            Cost = new("action", 1)
+        };
+        var respond = Effect("respond-to-interaction", "unit", Unit, RuleTiming.InteractAfter,
+            """{"type":"choose","choiceId":"report","source":[{"id":"report","label":"报告"}],"required":true,"prompt":"选择报告"}""",
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""");
+        var roomId = await Create(http, token, [interactThenMove, respond], package => package with
+        {
+            Maps = [package.Maps[0] with
+            {
+                Edges =
+                [
+                    new("v:6,4", "door", false),
+                    new("h:5,5", "door", false),
+                    new("v:5,4", "door", false) { OpenSeats = ["p2"] },
+                    new("v:8,8", "door", false)
+                ]
+            }]
+        });
+        await using var red = new TableSession(app);
+        await red.Join(roomId, "守卫", "p1", token);
+        var group = await Place(red, "p1", 5, 4, token);
+        var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var effect = Assert.Single(table.Action.Available, option => option.Type == "effect.activate");
+
+        table = await red.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+        Assert.Equal("interact.choose", table.Action.Choice!.Kind);
+        Assert.Equal(2, table.Action.Choice.Options!.Length);
+        Assert.Equal(5, table.Figures.Single(item => item.Id == group.FigureIds[0]).X);
+
+        table = await red.Apply(Choose(table, table.Action.Choice.Options![0].Id), token);
+        Assert.True(table.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.False(table.Map.Edges.Single(edge => edge.Id == "h:5,5").Open);
+        Assert.Equal(5, table.Figures.Single(item => item.Id == group.FigureIds[0]).X);
+        Assert.Equal("effect", table.Action.Choice!.Kind);
+
+        table = await red.Apply(Choose(table, "report"), token);
+        var figure = table.Figures.Single(item => item.Id == group.FigureIds[0]);
+        Assert.Equal((6, 4), (figure.X, figure.Y));
+        Assert.Equal(1, table.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Equal(1, table.Action.ActionsLeft);
+        Assert.Null(table.Action.Choice);
+    }
+
+    [Fact]
+    public async Task InteractionChoiceIsUnavailableWhenNoTargetRemains()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var interact = Effect("choose-interact", "unit", Unit, RuleTiming.EffectActivate,
+            """{"type":"chooseInteract","figure":"activation.figure"}""") with
+        {
+            Mode = "activated",
+            Cost = new("action", 1)
+        };
+        var roomId = await Create(http, token, [interact]);
+        await using var red = new TableSession(app);
+        await red.Join(roomId, "守卫", "p1", token);
+        var group = await Place(red, "p1", 5, 4, token);
+        var table = await red.Apply(new { type = "activation.start", groupId = group.Id }, token);
+        var effect = Assert.Single(table.Action.Available, option => option.Type == "effect.activate");
+
+        table = await red.Apply(new { type = "effect.activate", effectId = effect.Id }, token);
+
+        Assert.True(table.Map.Edges.Single(edge => edge.Id == "v:6,4").Open);
+        Assert.Null(table.Action.Choice);
+        Assert.DoesNotContain(table.Action.Available, option => option.Type == "effect.activate");
+        Assert.Equal(1, table.Action.ActionsLeft);
+    }
+
+    [Fact]
     public async Task InteractionEffectCanFinishAsItsLastStep()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
