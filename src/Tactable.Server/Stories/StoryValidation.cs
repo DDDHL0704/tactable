@@ -554,11 +554,16 @@ internal static class StoryValidation
                 && (condition.State switch
             {
                 "entered" or "inside" => ValidPosition(condition.RegionId, condition.Refs, condition.Within),
-                "lineOfSight" => ValidTokenRefs(condition.Refs) && condition.RegionId is null && condition.Within is null,
+                "adjacent" or "lineOfSight" => ValidTokenRefs(condition.Refs)
+                    && condition.RegionId is null && condition.Within is null,
                 "deployed" or "defeated" or "wounded" or "withdrawn" or "evacuated" => true,
                 "interacted" => condition.Selector?.Match != "all" && (condition.Seat is null || IsSeat(condition.Seat)),
                 _ => false
             }),
+            "compareFigureCounts" => condition.Op is "eq" or "gt" or "gte" or "lt" or "lte"
+                && condition.Value.ValueKind == JsonValueKind.Undefined
+                && condition.Left is { } left && ValidFigureCount(left)
+                && condition.Right is { } right && ValidFigureCount(right),
             "tracker" => Has(trackers, condition.Id) && condition.Op is "eq" or "gte" or "lte" && condition.Number is not null,
             "objectDamage" => ValidObjectTarget(condition.Target, stages.Values)
                 && (condition.Number is >= 0 && condition.Op is "eq" or "gte" or "lte"

@@ -27,6 +27,7 @@ internal sealed partial class StoryEngine
             && state.RevealedRegions.Contains(regionId),
         "token" => MatchToken(condition, includeSignals),
         "figure" => MatchFigures(condition, timing, includeSignals),
+        "compareFigureCounts" => Compare(FigureCount(condition.Left!), condition.Op, FigureCount(condition.Right!)),
         "tracker" => board.Trackers.Any(item => item.Id == condition.Id)
             && Compare(EffectRuntime.TrackerValue(board, condition.Id!), condition.Op, condition.Number),
         "objectDamage" => MatchObjectDamage(condition),
@@ -96,10 +97,12 @@ internal sealed partial class StoryEngine
         return health is not null && Compare(damage, condition.Op, condition.UsesHealth ? health : condition.Number);
     }
 
-    private static bool Compare(int actual, string? op, int? expected) => op switch
+    private static bool Compare(long actual, string? op, long? expected) => op switch
     {
         "eq" => actual == expected,
+        "gt" => actual > expected,
         "gte" => actual >= expected,
+        "lt" => actual < expected,
         "lte" => actual <= expected,
         _ => false
     };
@@ -235,12 +238,12 @@ internal sealed partial class StoryEngine
         var cells = condition.State switch
         {
             "inside" or "entered" => PositionCells(condition.RegionId, condition.Refs, condition.Within ?? 0),
-            "lineOfSight" => PositionCells(null, condition.Refs, 0),
+            "adjacent" or "lineOfSight" => PositionCells(null, condition.Refs, 0),
             _ => []
         };
         if (condition.State is "inside" or "entered" && cells.Count == 0)
             return null;
-        var geometry = condition.State == "lineOfSight" && cells.Count > 0
+        var geometry = condition.State is "adjacent" or "lineOfSight" && cells.Count > 0
             ? TableGeometry.For(board, room.Package) : null;
         bool AtPosition(FigureView? figure) => IsAtPosition(figure, cells);
         return figure => condition.State switch
@@ -252,6 +255,8 @@ internal sealed partial class StoryEngine
             "evacuated" => state.EvacuatedFigures.Contains(figure.Id),
             "inside" => AtPosition(figure),
             "entered" => EnteredPosition(figure, AtPosition),
+            "adjacent" => geometry is not null && IsDeployed(figure)
+                && cells.Any(cell => geometry.IsAdjacent(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id))),
             "lineOfSight" => geometry is not null && IsDeployed(figure)
                 && cells.Any(cell => geometry.Measure(MeasureTarget.At(cell), MeasureTarget.ForFigure(figure.Id)).Los),
             "interacted" => interacted == figure.Id
