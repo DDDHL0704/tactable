@@ -445,9 +445,9 @@ internal sealed partial class EffectExecution
 
     private IEnumerable<EffectTarget> DeploymentGroupTargets(string stateFilter)
     {
-        if (stateFilter == "used")
+        if (stateFilter is "used" or "spent")
         {
-            foreach (var group in UsedDeploymentGroups())
+            foreach (var group in UsedDeploymentGroups(includeHeroTokens: stateFilter == "spent"))
                 yield return DeploymentGroupTarget(group, GroupDisplay.Group(Board, group));
             yield break;
         }

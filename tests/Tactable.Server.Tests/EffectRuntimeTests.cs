@@ -2492,6 +2492,52 @@ public sealed class EffectRuntimeTests
     }
 
     [Theory]
+    [InlineData("hero", 1, 2)]
+    [InlineData("patrol", 2, 0)]
+    public async Task ReadyGroupWithSpentTargetRecoversOneHeroTokenOrReadiesADeploymentCard(
+        string selected, int heroUsed, int patrolUsed)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("ready-training-group", "scenario", "supplies", RuleTiming.ActivationEnd,
+            """
+            {"type":"readyGroup","target":{"kind":"playerChoice","objectKind":"deploymentGroup",
+                                          "deploymentState":"spent","seat":"p2"}}
+            """);
+        var room = TestRoom(package with { Effects = [effect] }) with { Mode = "campaign" };
+        room = room with { Board = room.Board with { Story = new("practice", "practice", 1) } };
+        room.Board.Story!.HeroGroups.UnionWith(["hero", "ready-hero"]);
+        room.Board.Groups.AddRange([
+            new("hero", "p2", Unit, "演习英雄", false, ["hero-figure"]) { ActivationTokens = 3, ActivationsUsed = 2 },
+            new("ready-hero", "p2", Unit, "待用英雄", false, ["ready-figure"]) { ActivationTokens = 2 },
+            new("patrol", "p2", Unit, "演习巡逻组", true, ["patrol-figure"]) { ActivationTokens = 2, ActivationsUsed = 2 }
+        ]);
+        room.Board.Figures.AddRange([
+            NoticeFigure("hero-figure", "hero", "p2", Unit, 1, 1),
+            NoticeFigure("ready-figure", "ready-hero", "p2", Unit, 2, 1),
+            NoticeFigure("patrol-figure", "patrol", "p2", Unit, 3, 1)
+        ]);
+        PackageValidation.Validate(room.Package);
+
+        var batch = new RuleBatch("ready-training-group");
+        var rules = new RuleBatchContext(room, room.Board, "p2", null, new RuleHooks(), batch);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.P2, 0, effect, "演习效果", "p2");
+        var continuation = new EffectContinuation(source, new(RuleTiming.ActivationEnd, "ready-group", null), new(Values: []));
+        continuation.Steps.Add(new(effect.Operations[0], null));
+
+        new EffectExecution(rules, continuation).Continue();
+
+        Assert.Equal(["hero", "patrol"], batch.Choice!.Options!.Select(option => option.Id));
+        rules.Resolve(selected);
+        rules.Drain();
+        var hero = room.Board.Groups.Single(group => group.Id == "hero");
+        Assert.Equal(3, hero.ActivationTokens);
+        Assert.Equal(heroUsed, hero.ActivationsUsed);
+        Assert.Equal(patrolUsed, room.Board.Groups.Single(group => group.Id == "patrol").ActivationsUsed);
+    }
+
+    [Theory]
     [InlineData("hand", "discard", "p1-card-01")]
     [InlineData("discard", "deck", "p1-card-02")]
     public async Task ChooseMoveCardMovesOnlyTheSelectedInstanceAndRunsSuccessOperations(
