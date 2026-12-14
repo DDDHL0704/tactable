@@ -53,6 +53,7 @@ internal static partial class EffectRuntime
         var checkingTarget = trigger.Timing == RuleTiming.AttackTargetCheck;
         var attackWindow = RuleTiming.IsAttackWindow(trigger.Timing);
         var testWindow = trigger.Timing is RuleTiming.TestBeforeRoll or RuleTiming.TestRoll or RuleTiming.TestResolve;
+        var interactionBefore = trigger.Timing == RuleTiming.InteractBefore;
         if (attackWindow && board.Attack?.SuppressAbilities == true)
             yield break;
         var values = window.Values!;
@@ -98,6 +99,10 @@ internal static partial class EffectRuntime
                     continue;
                 if (selectingSight && (source.Seat != window.Seat
                     || source.FigureId is { } holder && holder != attackerId))
+                    continue;
+                if (interactionBefore && source.Scope != RuleHookScope.Mission
+                    && (source.Seat != window.Seat
+                        || source.FigureId is { } interactingHolder && interactingHolder != window.FigureId))
                     continue;
                 // 默认只有检定棋子及其持牌方响应。显式范围供相邻友军或敌方来源检定使用。
                 if (testWindow && source.Scope != RuleHookScope.Mission)
@@ -205,7 +210,8 @@ internal static partial class EffectRuntime
                             {
                                 if (zone.Kind != "play" || !card.FaceUp || card.AttachedToGroupId is not { } groupId
                                     || trigger.Timing == RuleTiming.GroupAttached && window.CardId != card.Id
-                                    || (manual || selectingSight || onDeclaration || effect.Cost?.Type == "surge")
+                                    || (manual || selectingSight || onDeclaration || effect.Cost?.Type == "surge"
+                                        || interactionBefore && effect.Mode == "activated")
                                         && CardLifecycle.UnavailableReason(CampaignCards.Lifecycle(board, zone, card),
                                             source.AllowExhausted) is not null)
                                     continue;
@@ -255,11 +261,11 @@ internal static partial class EffectRuntime
                                 continue;
                             var holderWeapon = source.WeaponScope is not null;
                             var checkCard = holderWeapon || manual || selectingSight || checkingTarget
-                                || onDeclaration || effect.Cost?.Type == "surge";
+                                || onDeclaration || effect.Cost?.Type == "surge" || interactionBefore && effect.Mode == "activated";
                             // 补给和旧快照中的牌可能只靠英雄牌区关联持有者。
                             const string heroZonePrefix = "p2-hero-";
                             var heroId = card.HeroId;
-                            if ((testWindow || checkCard || source.GrantTo is not null)
+                            if ((testWindow || interactionBefore || checkCard || source.GrantTo is not null)
                                 && zone.Id.StartsWith(heroZonePrefix, StringComparison.Ordinal))
                                 heroId ??= zone.Id[heroZonePrefix.Length..];
                             if (checkCard)
@@ -295,7 +301,8 @@ internal static partial class EffectRuntime
                                 continue;
                             }
                             if (figure is null && (hero is not null
-                                || (testWindow || manual || selectingSight || checkingTarget || onDeclaration) && heroId is not null))
+                                || (testWindow || interactionBefore || manual || selectingSight || checkingTarget || onDeclaration)
+                                    && heroId is not null))
                                 continue;
                             if (holderWeapon && (!attackWindow || figure is null || !MatchesHolderRole(figure))
                                 || !holderWeapon && def?.Weapon is not null && attackWindow && card.Id != weaponCardId

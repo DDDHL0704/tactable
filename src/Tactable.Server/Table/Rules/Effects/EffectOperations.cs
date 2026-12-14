@@ -34,6 +34,8 @@ internal sealed partial class EffectExecution
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
         ["recordAttackFlag"] = effect => effect.RecordAttackFlag(),
         ["replaceAttackTarget"] = effect => effect.ReplaceAttackTarget(),
+        ["waiveInteractionAction"] = effect => effect.Output("waiveInteractionAction"),
+        ["replaceTestAttribute"] = effect => effect.Output("replaceTestAttribute", ("attribute", effect.ArgText("attribute"))),
         ["discardSupplyCrate"] = effect => effect.Output("discardSupplyCrate"),
         ["discardSupplyDraw"] = effect => effect.DiscardSupplyDraw(),
         ["changeMarker"] = effect => effect.ChangeMarker(),

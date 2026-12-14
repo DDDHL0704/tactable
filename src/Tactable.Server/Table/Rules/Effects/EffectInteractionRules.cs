@@ -1,11 +1,37 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Storage;
+using Tactable.Server.Stories;
 
 namespace Tactable.Server.Table.Rules.Effects;
 
 internal static partial class EffectRuntime
 {
+    internal static bool HasBeforeInteraction(RoomState room) =>
+        room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.InteractBefore)) == true;
+
+    internal static bool CanRespondBeforeInteraction(RoomState room, BoardState board, EffectWindow window)
+    {
+        if (!HasBeforeInteraction(room))
+            return false;
+        var seat = window.Seat!;
+        var trigger = new RuleTrigger(RuleTiming.InteractBefore, "interact-preview",
+            JsonSerializer.SerializeToElement(window, Database.Json), seat);
+        var rules = new RuleBatchContext(room, board, seat, null, ProjectedHooks,
+            new("interact-preview"), preview: true);
+        window = ReadWindow(rules, trigger);
+        var audience = EventAudience(window);
+        return Discover(rules, trigger, offerActivated: true).Any(source =>
+        {
+            var execution = new EffectExecution(rules, new(source, trigger, window));
+            return source.Definition.Fallback != "manual" && source.Definition.Cost?.Type != "surge"
+                && (audience is not ("p1" or "p2") || audience == source.Seat)
+                && StoryVisibility.Allows(audience, source.Seat) && !LimitReached(board, source)
+                && execution.Matches(source.Definition.Conditions)
+                && execution.CanPayPreviewCosts();
+        });
+    }
+
     internal static string? InteractionBlocked(RoomState room, BoardState board, FigureView actor)
     {
         if (room.Package.Effects?.Any(effect => effect.Timing.Contains(RuleTiming.InteractCheck)) != true)
