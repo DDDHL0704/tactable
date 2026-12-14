@@ -183,7 +183,7 @@ internal sealed partial class BoardActions
     }
 
     internal void ApplyEffectBlast(AttackTarget center, Cell? cell, int radius, int damage, string? audience,
-        string? excludedId, bool includeCenter, string? sourceFigureId)
+        string? excludedId, bool includeCenter, string? sourceFigureId, string damageLabel = "爆破")
     {
         if (cell is null || damage <= 0)
             return;
@@ -197,13 +197,13 @@ internal sealed partial class BoardActions
                 if (suffered == 0)
                     continue;
                 var targetAudience = StoryVisibility.Intersect(audience, FigureDamage.Audience(board, figure.Id));
-                rules!.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点爆破伤害", targetAudience);
+                rules!.Log("attack.damage", $"{GroupDisplay.Figure(board, figure)} 受到 {suffered} 点{damageLabel}伤害", targetAudience);
                 FigureDamage.ApplyDamage(rules, figure.Id, suffered, targetAudience, sourceFigureId: sourceFigureId);
                 continue;
             }
 
             var targetAudienceForObject = StoryVisibility.Intersect(audience, ObjectAudience(board, target));
-            ApplyObjectAttackDamage(rules!, target, damage, "爆破", targetAudienceForObject);
+            ApplyObjectAttackDamage(rules!, target, damage, damageLabel, targetAudienceForObject);
         }
     }
 
