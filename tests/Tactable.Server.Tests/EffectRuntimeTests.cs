@@ -998,6 +998,76 @@ public sealed class EffectRuntimeTests
         Assert.Equal(0, room.Board.Trackers.Single(tracker => tracker.Id == "vp-p1").Value);
     }
 
+    [Fact]
+    public async Task RoundChoiceIsConsumedByTheFirstMatchingActivation()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var effect = Effect("round-selection", "scenario", "supplies", RuleTiming.RoundStart, """
+            {"type":"choose","choiceId":"selected","source":{"kind":"playerChoice","objectKind":"figure",
+             "relation":"ally","includeSelf":true},"required":true,"remember":"round","prompt":"选择演习棋子"}
+            """, """
+            {"type":"if","condition":{"type":"compare","ref":"activation.figure","operator":"eq",
+             "value":{"ref":"choice.selected"}},"then":[
+               {"type":"resource","target":"p1","resourceId":"vp-p1","delta":1},
+               {"type":"consumeChoice","choiceId":"selected"}]}
+            """) with { Timing = [RuleTiming.RoundStart, RuleTiming.ActivationStart] };
+        var room = TestRoom(package with { Effects = [effect] });
+        var chosen = NoticeFigure("chosen", "chosen-group", "p1", Unit, 1, 1);
+        var other = NoticeFigure("other", "other-group", "p1", Unit, 2, 1);
+        room.Board.Figures.AddRange([chosen, other]);
+        var source = new ActiveEffect(effect.Id, RuleHookScope.Mission, 0, effect, "演习效果", "p1", null);
+        var hooks = new RuleHooks();
+        var roundBatch = new RuleBatch("round-choice");
+        var roundRules = new RuleBatchContext(room, room.Board, "p1", null, hooks, roundBatch);
+        var roundState = new EffectContinuation(source,
+            new(RuleTiming.RoundStart, "round-start:1", null, "p1"),
+            new("p1", Values: EffectRuntime.Fields()));
+        roundState.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation, null)));
+
+        new EffectExecution(roundRules, roundState).Continue();
+
+        Assert.Equal([chosen.Id, other.Id], roundBatch.Choice!.Options!.Select(option => option.Id));
+        var savedBatch = JsonSerializer.Deserialize<RuleBatch>(
+            JsonSerializer.SerializeToUtf8Bytes(roundBatch, Database.Json), Database.Json)!;
+        roundRules = new(room, room.Board, "p1", null, hooks, savedBatch);
+        roundRules.Resolve(chosen.Id);
+        roundRules.Drain();
+        Assert.Equal(chosen.Id, Assert.Single(room.Board.Effects.Choices).Value);
+        Assert.True(room.Board.Effects.Choices[0].PersistForRound);
+
+        (RuleBatch Batch, EffectContinuation State) StartActivation(FigureView figure, string activationId)
+        {
+            room.Board.Activation = new(figure.GroupId, "p1", figure.Id, 2, []) { Id = activationId };
+            var batch = new RuleBatch(activationId);
+            var rules = new RuleBatchContext(room, room.Board, "p1", null, hooks, batch);
+            var state = new EffectContinuation(source,
+                new(RuleTiming.ActivationStart, activationId, null, "p1"),
+                new("p1", FigureId: figure.Id, Values: EffectRuntime.Fields(("activation.figure", figure.Id))));
+            state.Steps.AddRange(effect.Operations.Select(operation => new EffectStep(operation, null)));
+            new EffectExecution(rules, state).Continue();
+            rules.Drain();
+            return (batch, state);
+        }
+
+        var otherActivation = StartActivation(other, "activation-other");
+        Assert.Equal(0, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Single(room.Board.Effects.Choices);
+
+        var chosenActivation = StartActivation(chosen, "activation-chosen");
+        Assert.Equal(chosen.Id, chosenActivation.State.Values["choice.selected"].GetString());
+        Assert.True(new EffectExecution(new(room, room.Board, "p1", null, hooks, chosenActivation.Batch),
+            chosenActivation.State).Matches(effect.Operations[1].Arguments!["condition"].Deserialize<ConditionExpr>(Database.Json)));
+        Assert.Equal(1, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Empty(room.Board.Effects.Choices);
+
+        var repeated = StartActivation(chosen, "activation-again");
+        Assert.Null(repeated.Batch.Choice);
+        Assert.Equal(1, room.Board.Trackers.Single(item => item.Id == "vp-p1").Value);
+        Assert.Empty(room.Board.Effects.Choices);
+    }
+
     [Theory]
     [InlineData("near")]
     [InlineData("far")]
