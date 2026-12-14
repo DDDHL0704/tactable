@@ -59,7 +59,7 @@ internal static partial class EffectRuntime
         return null;
     }
 
-    private static int? FigureCost(RoomState room, BoardState board, FigureView figure)
+    internal static int? FigureCost(RoomState room, BoardState board, FigureView figure)
     {
         if (board.Groups.Find(group => group.Id == figure.GroupId)?.CompanionOfFigureId is not null)
             return 0;

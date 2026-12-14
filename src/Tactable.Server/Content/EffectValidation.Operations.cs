@@ -487,6 +487,8 @@ internal sealed partial class EffectValidation
                     break;
                 case "extraAttack":
                     args.Target("attacker", scope.Target);
+                    args.Check("controlAttacker", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                        optional: true);
                     args.Target("target", optional: true);
                     args.Check("attackerCondition", value => String(value) is { } id && conditions.Contains(id),
                         optional: true);
@@ -941,7 +943,10 @@ internal sealed partial class EffectValidation
 
         // 引用只读取运行时上下文。动态值的数量范围由执行器在取值后检查。
         public void Value(string key, int minimum, bool optional = false) =>
-            Check(key, value => Integer(value, minimum) || value.ValueKind == JsonValueKind.Object && NumberExpression(value, 0), optional);
+            Check(key, value => IsNumberValue(value, minimum), optional);
+
+        public static bool IsNumberValue(JsonElement value, int minimum) =>
+            Integer(value, minimum) || value.ValueKind == JsonValueKind.Object && NumberExpression(value, 0);
 
         private static bool NumberExpression(JsonElement value, int depth)
         {

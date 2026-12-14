@@ -5547,6 +5547,151 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task ControlledAttackUsesTheControllerAndKeepsTheDefenderSeat()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var command = Effect("direct-opponent", "unit", Unit, RuleTiming.EffectActivate, """
+            {"type":"extraAttack","controlAttacker":true,
+             "attacker":{"kind":"playerChoice","relation":"enemy","objectKind":"figure",
+                         "maxFigureCost":{"ref":"threat-level"}}}
+            """) with { Mode = "activated", Cost = new("action", 1) };
+        var bonus = Effect("precision-training", "unit", Enemy, RuleTiming.AttackRoll, """
+            {"type":"modifyRoll","roll":"current","field":"damage","delta":1}
+            """) with
+        {
+            Conditions = new("compare")
+            {
+                Ref = "source.seat", Operator = "eq",
+                Value = JsonSerializer.SerializeToElement("p2")
+            }
+        };
+        var package = NestedAttackPackage(demo, blueHealth: 20);
+        package = package with
+        {
+            Effects = [command, bonus],
+            Units = package.Units.Select(unit => unit.Id == Enemy
+                ? unit with { Cost = 3, Figures = 1, Attack = new("melee", ["strike"]) } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package) with { Mode = "campaign" };
+        var board = room.Board;
+        var caller = NoticeFigure("caller", "caller-group", "p2", Unit, 0, 1) with { Label = "观察员" };
+        var enemy = NoticeFigure("enemy", "enemy-group", "p1", Enemy, 1, 1)
+            with { Markers = [new("power.damage", "伤害强化", 1)] };
+        var defender = NoticeFigure("defender", "defender-group", "p1", "p2-unit-2", 2, 1)
+            with { Label = "巡卫", Markers = [new("power.block", "格挡强化", 1)] };
+        board.Figures.AddRange([caller, enemy]);
+        board.Groups.AddRange(new[] { caller, enemy, defender }.Select(figure =>
+            new GroupView(figure.GroupId, figure.Owner, figure.UnitDefId, "演习小组", false, [figure.Id])));
+        board.Map = new("training-ground", "训练场", 3, 3, ["...", "...", "..."], [], null);
+        ModePreset.EnsureTrackers(room);
+        var levelIndex = board.Trackers.FindIndex(tracker => tracker.Id == "threat-level");
+        board.Trackers[levelIndex] = board.Trackers[levelIndex] with { Value = 2 };
+        board.Activation = new(caller.GroupId, "p2", caller.Id, 2, []);
+        var hooks = new RuleHooks();
+        BoardActions.RegisterAttack(hooks);
+        var batch = new RuleBatch(RoomState.NewId());
+        var rules = new RuleBatchContext(room, board, "p2", null, hooks, batch);
+        ActionOptionView[] Options() => EffectRuntime.Options(room, "p2",
+            new(board.Phase, "p2", null, null, null, 0, 2, 0, 0, [], null, null)).ToArray();
+
+        Assert.Empty(Options());
+        board.Trackers[levelIndex] = board.Trackers[levelIndex] with { Value = 3 };
+        var action = Assert.Single(Options());
+        board.Figures.Add(defender);
+        EffectRuntime.Activate(rules, action.Id);
+        rules.Drain();
+        Assert.Equal(enemy.Id, Assert.Single(batch.Choice!.Options).Id);
+        Resolve("p2", "effect", enemy.Id);
+        Assert.Collection(batch.Choice!.Options,
+            option => Assert.Contains("观察员", option.Label),
+            option => Assert.Contains("巡卫", option.Label));
+        // 普通目标待选按枚举次序编号，选择第二枚棋子。
+        Resolve("p2", "attack.target", batch.Choice.Options[1].Id);
+        Resolve("p2", "attack.powerMarker", "power.damage");
+        Resolve("p1", "attack.powerMarker", "power.block");
+
+        Assert.Null(batch.Choice);
+        Assert.Null(board.Attack);
+        Assert.Equal(1, board.Activation!.ActionsLeft);
+        Assert.Equal("p1", board.Figures.Single(figure => figure.Id == enemy.Id).Owner);
+        var roll = Assert.Single(board.Rolls);
+        Assert.Equal(enemy.Id, roll.AttackerFigureId);
+        Assert.Equal(defender.Id, roll.Target?.Id);
+        Assert.Equal(2, roll.Modifiers.Damage);
+        Assert.Equal(1, roll.Modifiers.Block);
+
+        void Resolve(string seat, string kind, string option)
+        {
+            Assert.Equal(seat, batch.Choice!.Seat);
+            Assert.Equal(kind, batch.Choice.Kind);
+            rules.Resolve(option);
+            rules.Drain();
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    public async Task EffectCanChooseAndMoveAnOpposingFigure(int destinationX, int enteredSpaces)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var demo = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var command = Effect("direct-movement", "unit", Unit, RuleTiming.EffectActivate,
+            """
+            {"type":"choose","choiceId":"mover","source":{"kind":"playerChoice","relation":"enemy",
+             "objectKind":"figure","maxFigureCost":3},"required":true,"prompt":"选择移动棋子"}
+            """,
+            """
+            {"type":"move","target":{"kind":"context","selector":"choice.mover"},"points":1,"mode":"voluntarySpaces","allowStay":true,
+             "destination":{"kind":"playerChoice","objectKind":"space"}}
+            """) with { Mode = "activated", Cost = new("action", 1) };
+        var respond = Effect("report-movement", "unit", Enemy, RuleTiming.FigureEnterSpace,
+            """{"type":"resource","target":"p2","resourceId":"vp-p2","delta":1}""");
+        var package = demo with
+        {
+            Effects = [command, respond],
+            Units = demo.Units.Select(unit => unit.Id == Enemy
+                ? unit with { Cost = 3, Figures = 1 } : unit).ToArray()
+        };
+        PackageValidation.Validate(package);
+        var room = TestRoom(package);
+        var board = room.Board;
+        var caller = NoticeFigure("caller", "caller-group", "p1", Unit, 0, 1);
+        var enemy = NoticeFigure("enemy", "enemy-group", "p2", Enemy, 1, 1);
+        board.Figures.AddRange([caller, enemy]);
+        board.Groups.AddRange(new[] { caller, enemy }.Select(figure =>
+            new GroupView(figure.GroupId, figure.Owner, figure.UnitDefId, "巡逻小组", false, [figure.Id])));
+        board.Map = new("training-ground", "训练场", 3, 3, ["...", "...", "..."], [], null);
+        ModePreset.EnsureTrackers(room);
+        board.Activation = new(caller.GroupId, "p1", caller.Id, 2, []);
+        var batch = new RuleBatch(RoomState.NewId());
+        var rules = new RuleBatchContext(room, board, "p1", null, new RuleHooks(), batch);
+        var action = Assert.Single(EffectRuntime.Options(room, "p1",
+            new(board.Phase, "p1", null, null, null, 0, 2, 0, 0, [], null, null)));
+
+        EffectRuntime.Activate(rules, action.Id);
+        rules.Drain();
+        Assert.Equal("p1", batch.Choice!.Seat);
+        Assert.Equal(enemy.Id, Assert.Single(batch.Choice.Options).Id);
+        rules.Resolve(enemy.Id);
+        rules.Drain();
+        Assert.Equal("p1", batch.Choice!.Seat);
+        rules.Resolve($"cell:{destinationX}:1");
+        rules.Drain();
+
+        Assert.Null(batch.Choice);
+        var moved = board.Figures.Single(figure => figure.Id == enemy.Id);
+        Assert.Equal("p2", moved.Owner);
+        Assert.Equal((destinationX, 1), (moved.X, moved.Y));
+        Assert.Equal(enteredSpaces, board.Trackers.Single(tracker => tracker.Id == "vp-p2").Value);
+        Assert.Equal(1, board.Activation!.ActionsLeft);
+    }
+
+    [Fact]
     public async Task ConsecutiveExtraAttacksUseTheStoredCellAfterTheFirstTargetIsDefeated()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
@@ -8439,11 +8584,12 @@ public sealed class EffectRuntimeTests
         var geometry = TableGeometry.For(room.Board, package, attacker);
         var candidate = new AttackCandidate(new("figure", target.Id), target.Label,
             [new AttackPosition(new("figure", target.Id), new Cell(2, 0), 2)], null);
-        var sources = EffectRuntime.PreviewAttackSightSources(room, room.Board, geometry, attacker, "ranged", candidate, null);
+        var sources = EffectRuntime.PreviewAttackSightSources(room, room.Board, geometry, attacker, attacker.Owner,
+            "ranged", candidate, null);
 
         Assert.Single(sources);
         Assert.Equal(expectedSources == 1, EffectRuntime.MatchesAttackSightPreview(room, room.Board, geometry,
-            attacker, "ranged", candidate, null, sources[0]));
+            attacker, attacker.Owner, "ranged", candidate, null, sources[0]));
     }
 
     [Fact]

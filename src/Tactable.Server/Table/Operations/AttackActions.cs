@@ -168,8 +168,8 @@ internal sealed partial class BoardActions
     internal static void DeclareInsertedAttack(RuleBatchContext rules, FigureView figure, AttackTarget? target,
         AttackDef? attack = null, SurgeDef[]? surges = null, string? weapon = null,
         string? weaponAttackType = null, InsertedAttackModifiers? modifiers = null, string? excludedTargetId = null,
-        string? excludedWeaponCardId = null) =>
-        new BoardActions(rules.Room, rules.Board, figure.Owner, default)
+        string? excludedWeaponCardId = null, string? controllerSeat = null) =>
+        new BoardActions(rules.Room, rules.Board, controllerSeat ?? figure.Owner, default)
             .DeclareAttack(rules, figure, target, attack, surges, weaponSelector: weapon,
                 initialModifiers: modifiers, weaponAttackType: weaponAttackType, excludedTargetId: excludedTargetId,
                 excludedWeaponCardId: excludedWeaponCardId);
@@ -339,7 +339,8 @@ internal sealed partial class BoardActions
             ("attack.unarmed", state.AttackOverride?.Unarmed == true),
             ("attack.weaponCardId", state.Weapon?.CardId),
             ("attack.weaponOwnedCardId", state.Weapon?.OwnedCardId),
-            ("attack.targetHasMelee", targetHasMelee));
+            ("attack.targetHasMelee", targetHasMelee), ("attack.seat", state.Seat),
+            ("attack.controlled", attacker is not null && ControlsHostileAttacker(attacker)));
         foreach (var payment in state.PowerMarkerPayments)
             values[$"attack.powerMarker.{payment.Key}"] = JsonSerializer.SerializeToElement(payment.Value);
         return new(seat, state.AttackerId, AttackId: state.Id, Values: values);
@@ -451,7 +452,7 @@ internal sealed partial class BoardActions
     private void PrepareAttackDice(RuleBatchContext rules)
     {
         var state = CurrentAttack;
-        var attacker = RequireAttacker(state.AttackerId);
+        var attacker = RequireAttacker(state.AttackerId, continuingAttack: true);
         if (CurrentAttackDefinition(attacker).DiceChoice is { } choice && state.ChosenDice.Length < choice.Count)
         {
             OfferAttackDie(rules, choice);
@@ -465,7 +466,7 @@ internal sealed partial class BoardActions
         if (FinishIfParticipantLeft(rules, RollAttackAfterDefeat))
             return;
         var state = CurrentAttack;
-        var attacker = RequireAttacker(state.AttackerId);
+        var attacker = RequireAttacker(state.AttackerId, continuingAttack: true);
         var attackFace = AttackFace(attacker);
         var attack = CurrentAttackDefinition(attacker);
         var position = state.Position!;
@@ -501,7 +502,7 @@ internal sealed partial class BoardActions
         var baseSurges = state.EffectSurges ?? state.AttackOverride?.Surges
             ?? (state.Weapon is { } weapon ? weapon.Profile.Surges ?? []
                 : state.AttackOverride?.Unarmed == true ? [] : attackFace.Surges);
-        var companionSurges = CompanionSurgeProvider(board, attacker) is { } provider
+        var companionSurges = !ControlsHostileAttacker(attacker) && CompanionSurgeProvider(board, attacker) is { } provider
             ? AttackFace(provider).Surges : [];
         SurgeDef[] surges = [.. baseSurges, .. companionSurges, .. (state.AddedSurges ?? []),
             .. extraSurges];

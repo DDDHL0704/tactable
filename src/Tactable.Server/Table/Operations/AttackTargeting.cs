@@ -18,7 +18,7 @@ internal sealed partial class BoardActions
         if (candidate.Positions.Length == cellCount)
             return candidate;
 
-        var sources = EffectRuntime.PreviewAttackSightSources(room, board, geometry, attacker, attack.Type, candidate, weapon);
+        var sources = EffectRuntime.PreviewAttackSightSources(room, board, geometry, attacker, seat, attack.Type, candidate, weapon);
         if (sources.Length == 0)
             return candidate;
 
@@ -31,7 +31,7 @@ internal sealed partial class BoardActions
                 foreach (var position in revised.Positions)
                     if (positions.All(existing => existing.Cell != position.Cell)
                         && group.Any(source => EffectRuntime.MatchesAttackSightPreview(room, board, geometry, attacker,
-                            attack.Type, revised with { Positions = [position] }, weapon, source)))
+                            seat, attack.Type, revised with { Positions = [position] }, weapon, source)))
                         positions.Add(position);
                 if (positions.Count == cellCount)
                     break;
@@ -49,7 +49,7 @@ internal sealed partial class BoardActions
     private AttackCandidate PreviewAttackReach(BoardGeometry geometry, FigureView attacker, AttackDef attack,
         AttackCandidate candidate, AttackWeapon? weapon, AttackSight sight)
     {
-        var reach = EffectRuntime.PreviewAttackReach(room, board, geometry, attacker, attack.Type, candidate, weapon);
+        var reach = EffectRuntime.PreviewAttackReach(room, board, geometry, attacker, seat, attack.Type, candidate, weapon);
         if (reach is null || reach <= attack.Reach.GetValueOrDefault(1))
             return candidate;
 
@@ -91,7 +91,7 @@ internal sealed partial class BoardActions
     {
         var state = CurrentAttack;
         var position = state.Position!;
-        var attacker = RequireAttacker(state.AttackerId);
+        var attacker = RequireAttacker(state.AttackerId, continuingAttack: true);
         var geometry = TableGeometry.For(board, room.Package, attacker);
         var confirmed = AssessTarget(geometry, attacker, CurrentAttackDefinition(attacker), position.Target,
                 weapon: state.Weapon, sight: state.Sight)

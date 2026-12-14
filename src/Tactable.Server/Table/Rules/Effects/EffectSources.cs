@@ -67,7 +67,9 @@ internal static partial class EffectRuntime
         var participants = attackWindow ? board.Figures.Where(figure => figure.Id == attackerId
             || (targetKind is null or "figure" && figure.Id == targetId)).ToArray() : [];
         var attacker = participants.FirstOrDefault(figure => figure.Id == attackerId);
-        var surgeProvider = attacker is not null && trigger.Timing is (RuleTiming.AttackSurgeSpend
+        var controlled = values.GetValueOrDefault("attack.controlled").ValueKind == JsonValueKind.True;
+        var attackSeat = Text(values.GetValueOrDefault("attack.seat"));
+        var surgeProvider = !controlled && attacker is not null && trigger.Timing is (RuleTiming.AttackSurgeSpend
             or RuleTiming.AttackSurgeResolve or RuleTiming.AttackSurgeAfter)
             ? BoardActions.CompanionSurgeProvider(board, attacker) : null;
         var cards = board.Zones.Where(zone => !zone.Disabled && (zone.Kind == "play" ||
@@ -144,7 +146,7 @@ internal static partial class EffectRuntime
                 else if (effect.Mode == "activated" && attackWindow && offerActivated
                     && !(source.FigureId is { } figureId
                         ? participants.Any(figure => figure.Id == figureId)
-                        : participants.Any(figure => figure.Owner == source.Seat)))
+                        : participants.Any(figure => (controlled && figure.Id == attackerId ? attackSeat : figure.Owner) == source.Seat)))
                     continue;
                 yield return source;
             }
@@ -156,7 +158,7 @@ internal static partial class EffectRuntime
                 // 单位来源按参战实例匹配。同一部署组的其他棋子不会各提示一次。
                 return source.FigureId is { } figureId
                     ? participants.Any(figure => figure.Id == figureId)
-                    : participants.Any(figure => figure.Owner == source.Seat);
+                    : participants.Any(figure => (controlled && figure.Id == attackerId ? attackSeat : figure.Owner) == source.Seat);
             }
 
             IEnumerable<ActiveEffect> Sources(EffectDef definition)
@@ -352,10 +354,14 @@ internal static partial class EffectRuntime
             }
 
             ActiveEffect Entry(string instance, string label, string seat, string? figureId = null,
-                string? cardId = null, bool hidden = false, bool mission = false) =>
-                new(IdPrefix + JsonSerializer.Serialize(new[] { package.Id, effect.Id, instance }),
+                string? cardId = null, bool hidden = false, bool mission = false)
+            {
+                if (attackWindow && controlled && figureId is not null && figureId == attackerId && attackSeat is not null)
+                    seat = attackSeat;
+                return new(IdPrefix + JsonSerializer.Serialize(new[] { package.Id, effect.Id, instance }),
                     mission ? RuleHookScope.Mission : seat == "p1" ? RuleHookScope.P1 : RuleHookScope.P2,
                     order, effect, label, seat, figureId, cardId, hidden);
+            }
         }
     }
 

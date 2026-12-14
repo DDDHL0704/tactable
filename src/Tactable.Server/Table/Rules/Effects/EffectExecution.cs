@@ -780,8 +780,17 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
             var icon = key[(iconSeparator + 1)..];
             return JsonSerializer.SerializeToElement(BoardActions.CountAttackDieIcons(rules, state.Window.AttackId, "defense", icon, dieId));
         }
+        if (key is "hand.p1.commandCount" or "hand.p2.commandCount")
+        {
+            var handSeat = key == "hand.p1.commandCount" ? "p1" : "p2";
+            var commandIds = rules.Room.Package.Cards.Where(card => card.Deck == "command")
+                .Select(card => card.Id).ToHashSet();
+            return JsonSerializer.SerializeToElement(Board.Zones
+                .Where(zone => zone.Kind == "hand" && zone.Owner == handSeat && !zone.Disabled)
+                .Sum(zone => zone.Cards.Count(card => !card.Disabled && card.DefId is { } id && commandIds.Contains(id))));
+        }
         var tracker = Board.Trackers.Find(item => item.Id == key
-            && (item.Owner is null || item.Owner == Seat || ModePreset.IsScoreTracker(key)));
+            && (item.Owner is null || item.Owner == Seat || ModePreset.IsScoreTracker(key) || key == ModePreset.ThreatLevel));
         return tracker is null ? default : JsonSerializer.SerializeToElement(EffectRuntime.TrackerValue(Board, tracker.Id));
     }
 
