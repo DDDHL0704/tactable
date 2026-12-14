@@ -12,6 +12,8 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public HashSet<string> AdditionalOpenDeploymentGroups { get; init; } = [];
     public HashSet<string> NoRedeployGroups { get; init; } = [];
     public HashSet<string> NoReinforceGroups { get; init; } = [];
+    public HashSet<string> OpenDeploymentIgnoredTags { get; init; } = [];
+    public bool IgnoreOpenDeploymentRosterExclusions { get; set; }
     public Dictionary<string, StoryGroupStats> GroupStats { get; init; } = [];
     public Dictionary<string, StoryCarrierStats> CarrierStats { get; init; } = [];
     public HashSet<string> TrackersWithIncreaseBlocked { get; init; } = [];

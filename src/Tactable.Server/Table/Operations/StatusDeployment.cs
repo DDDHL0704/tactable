@@ -358,12 +358,14 @@ internal static class StatusDeployment
         }
         if (onMap > 0)
             return (false, unit.ReinforceCost is not null && defeated > 0
-                && board.Story?.NoReinforceGroups.Contains(group.Id) != true);
+                && board.Story?.NoReinforceGroups.Contains(group.Id) != true
+                && board.Effects.DeploymentRestrictions.Any(item => item.GroupId == group.Id && item.NoReinforce) != true);
 
         var anotherUniqueInPlay = unit.Unique && board.Groups.Any(other => other.Id != group.Id && other.Owner == "p1"
             && package.Units.Any(definition => definition.Id == other.UnitDefId && definition.Unique && definition.Name == unit.Name)
             && board.Figures.Any(figure => figure.GroupId == other.Id && IsOnMap(figure)));
-        var allowsRedeploy = !unit.Unique && board.Story?.NoRedeployGroups.Contains(group.Id) != true;
+        var allowsRedeploy = !unit.Unique && board.Story?.NoRedeployGroups.Contains(group.Id) != true
+            && board.Effects.DeploymentRestrictions.Any(item => item.GroupId == group.Id && item.NoRedeploy) != true;
         return (!anotherUniqueInPlay && !figures.Any(figure => board.Story?.EvacuatedFigures.Contains(figure.Id) == true)
             && (defeated == 0 || defeated == figures.Length && allowsRedeploy), false);
     }

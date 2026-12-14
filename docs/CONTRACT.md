@@ -456,6 +456,8 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `selectOpenDeploymentGroups` | `unitDefIds`、`count`、`prompt`。在 `mission.start` 由 p1 私下选固定数量的自选部署组。 |
 | `reserveDeploymentGroups` | `reservationId`、`unitDefIds`、`maxTotalCost`、`prompt`，可选 `noReinforce`、`noRedeploy`。在 `mission.start` 给 p1 私下选择部署组，总费用不能超过上限。 |
 | `openDeploymentWindow` | `regionId?`、`allowInactiveRegion?`、`unitDefIds?`、`excludeUnitDefIds?`、`maxGroups?`、`allowReinforcement?`、`exhaustGroups?`、`strictRegion?`。从效果时点打开 p1 的剧本部署窗口，字段沿用 `deploy.openWindow`。 |
+| `setDeploymentGroupRestrictions` | `groupRef` 或 `target`、`noReinforce?`、`noRedeploy?`、`duration`（`round` 或 `task`）。按部署组实例临时禁止增援或全灭后重新部署，周期结束自动清除。 |
+| `setOpenDeploymentEligibility` | 仅任务开始时点使用。`ignoreRosterExclusions?` 临时忽略本任务的阵容限制，`ignoreTags?` 忽略场景配置的开放部署组标签限制。 |
 | `createDeploymentGroup` | `unitDefId`、`owner`（`p1` 或 `p2`）、`label?`。按单位定义创建备战区部署组，沿用模式和任务阵容限制。 |
 | `deployWithSurge` | `groupRef`（部署组或 `choose` 选项引用）、`costKind`（`deploy` 或 `reinforce`）、`chooseDeploymentPoint?`（布尔值）。只能用于攻击涌动窗口，按单位部署或增援费用从本次攻击剩余涌动中支付，不扣威胁。 |
 | `deployCompanion` | `unitDefId`（单棋子单位定义）、`owner`（主人棋子目标）、`placement?`（`adjacent`）、`sharedActivationWith?`（共享激活的单位定义编号，非空数组）。部署组记录主人棋子编号 |
@@ -1173,6 +1175,8 @@ type StoryResultDef = {
 `opened`、`interacted`、`flipped`、`now` 和阶段转换只在发生时成立。当前状态条件在初始布置后首次检查，之后从不成立变为成立时触发。可组合阶段信号与当前状态，例如轮末某门仍关着。战役 `round.end` 按当前轮号发出 `statusStart`。任务仍进行时加威胁、复位，再停在部署和增援窗口。指挥官方发 `round.statusDone` 时才按当前轮号发出 `end`。如任务仍进行，回合加一并发出新轮的 `start`。初始布置之后发出第一轮 `start`。
 
 `script.rosterExclusions` 按座位列出本任务不能自行加入阵容的单位定义编号。服务器在 `group.create` 按目标座位校验，在 `plan.apply` 按提交座位校验。方案含受限单位时整份拒绝。剧本布置、剧情部署和存档已登记英雄沿用各自入口。各座位从 `story.rosterExclusions` 读取自己的限制，用于筛选加组和载入方案。省略字段时沿用原操作权限。
+
+`script.openDeploymentExcludedTags` 可列出选择任务开放部署组时默认排除的单位标签。任务开始效果可用 `setOpenDeploymentEligibility` 忽略其中指定标签或全部阵容限制。
 
 ### 动作与撤销
 

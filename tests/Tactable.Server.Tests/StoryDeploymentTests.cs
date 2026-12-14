@@ -5,6 +5,40 @@ namespace Tactable.Server.Tests;
 
 public sealed class StoryDeploymentTests
 {
+    [Fact]
+    public async Task OpeningDeploymentEligibilityEffectCanIgnoreRosterAndTagLimits()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StoryDataTests.StoryPackage(http);
+        var script = package["scenarios"]![0]!["script"]!;
+        script["rosterExclusions"] = JsonNode.Parse("""{"p1":["p1-unit-2"]}""");
+        script["openDeploymentExcludedTags"] = new JsonArray("support");
+        package["units"]!.AsArray().Single(unit => (string?)unit!["id"] == "p1-unit-3")!["tags"] =
+            new JsonArray("support");
+        package["effects"] = JsonNode.Parse("""
+            [{"id":"opening-roster","schemaVersion":1,
+              "source":{"kind":"mission","ref":"crate-run"},"mode":"script","visibility":"owner",
+              "timing":["mission.start"],"operations":[
+                {"type":"setOpenDeploymentEligibility","ignoreRosterExclusions":true,"ignoreTags":["support"]},
+                {"type":"selectOpenDeploymentGroups","prompt":"选自选组",
+                 "unitDefIds":["p1-unit-2","p1-unit-3"],"count":1}]}]
+            """);
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(token));
+
+        await using var hero = new TableSession(app);
+        await using var officer = new TableSession(app);
+        var room = await StoryEngineTests.Start(http, hero.PlayerId, token);
+        await hero.Connect(room, "运输队", token);
+        var waiting = await officer.Join(room, "守卫", "p1", token);
+
+        Assert.Equal(new[] { "unit:p1-unit-2", "unit:p1-unit-3" },
+            waiting.Action.Choice!.Options!.Select(option => option.Id));
+    }
+
     [Theory]
     [InlineData(false, 0, true)]
     [InlineData(true, 0, true)]
