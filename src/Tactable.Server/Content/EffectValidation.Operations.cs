@@ -489,6 +489,9 @@ internal sealed partial class EffectValidation
                     args.Value("maxCost", 0, optional: true);
                     args.String("prompt");
                     break;
+                case "consumeChoice":
+                    args.String("choiceId");
+                    break;
                 case "if":
                     var expression = ReadObject<ConditionExpr>(args["condition"], args.Label + "的 condition");
                     ValidateCondition(expression, args.Label + "的 condition", 0);

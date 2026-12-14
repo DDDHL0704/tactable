@@ -27,6 +27,7 @@ internal sealed partial class EffectExecution
         ["sequence"] = effect => effect.Insert(effect.Read<EffectOp[]>("operations")!),
         ["resolveAbility"] = effect => effect.ResolveAbility(),
         ["choose"] = effect => effect.Choose(),
+        ["consumeChoice"] = effect => effect.ConsumeChoice(),
         ["chooseTargets"] = effect => effect.ChooseTargets(),
         ["forEachTarget"] = effect => effect.ForEach(),
         ["markOnce"] = effect => effect.Mark(),
@@ -194,6 +195,11 @@ internal sealed partial class EffectExecution
             prompt = $"{GroupDisplay.Figure(Board, figure)}（{CellLabel.For(x, y)}） · {prompt}";
         var key = "choice." + ArgText("choiceId");
         var previous = PreviousChoice(key);
+        // 轮初选择只在本轮首次匹配的激活中消费。消费后后续激活应跳过选择，
+        // 否则必选项会再次弹出并错误地要求重新选择。
+        if (previous is null && ArgText("remember") == "round"
+            && state.Trigger.Timing != Definition.Timing[0])
+            return;
         var choice = previous is not null && options.Any(option => option.Id == previous)
             ? previous
             : Pick("choose", options, prompt, always: true, optional: !Arg("required").GetBoolean(),
@@ -213,6 +219,15 @@ internal sealed partial class EffectExecution
                     Board.Round, Board.Activation?.Id, state.Window.AttackId,
                     ArgText("remember") == "task") { PersistForRound = ArgText("remember") == "round" });
         }
+    }
+
+    private void ConsumeChoice()
+    {
+        var key = "choice." + ArgText("choiceId");
+        var removed = Board.Effects.Choices.RemoveAll(item => item.EffectId == Source.Id
+            && item.Seat == Seat && item.Key == key && item.PersistForRound
+            && item.Round == Board.Round);
+        state.Changed |= removed > 0;
     }
 
     private void ChooseTargets()
