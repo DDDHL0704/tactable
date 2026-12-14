@@ -94,6 +94,7 @@ internal sealed partial class EffectExecution
         ["replaceActivation"] = effect => effect.ReplaceActivation(),
         ["finishAgenda"] = effect => effect.FinishAgenda(),
         ["consumeCampaignReward"] = effect => effect.ConsumeCampaignReward(),
+        ["removeCampaignReward"] = effect => effect.RemoveCampaignReward(),
         ["grantCampaignResource"] = effect => effect.GrantCampaignResource(),
         ["attachToGroup"] = effect => effect.AttachToGroup(),
         ["chooseGroupAttachment"] = effect => effect.ChooseGroupAttachment(),

@@ -54,6 +54,12 @@ internal sealed partial class EffectValidation
                     args.Check("resource", value => String(value) is "influence" or "credits" or "xp");
                     args.Value("amount", 0);
                     break;
+                case "removeCampaignReward":
+                    Require(OnlyAt(scope.Timing, RuleTiming.CampaignSettle), $"{args.Label}只用于 campaign.settle");
+                    args.Check("seat", value => String(value) is "p1" or "p2");
+                    args.Check("cardDefId", value => String(value) is { } id
+                        && cards.TryGetValue(id, out var definition) && definition.Deck == "奖励");
+                    break;
                 case "consumeCampaignReward":
                     Require(scope.CampaignReward && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需要以奖励牌为来源，并在当前任务结算前执行");
