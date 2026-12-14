@@ -43,11 +43,13 @@ internal sealed class MovementEngine
     private readonly HashSet<string> _startingTerrainEdges;
     private readonly Func<string, IReadOnlyList<Cell>, bool>? _ignoreEdge;
     private readonly ILookup<Cell, Cell>? _movementLinks;
+    private readonly IReadOnlyList<HashSet<Cell>> _noExitRegions;
 
     public MovementEngine(int width, int height, IReadOnlyList<string> terrain, IEnumerable<MapEdge> edges,
         Figure mover, IEnumerable<Figure> figures, GeometrySettings? settings = null, int difficultTerrainCost = 2,
         Func<string, IReadOnlyList<Cell>, bool>? ignoreEdge = null, HashSet<string>? pushableIds = null,
-        bool ignoreHostileMovementCost = false, bool mobile = false, ILookup<Cell, Cell>? movementLinks = null)
+        bool ignoreHostileMovementCost = false, bool mobile = false, ILookup<Cell, Cell>? movementLinks = null,
+        IReadOnlyList<HashSet<Cell>>? noExitRegions = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(difficultTerrainCost, 1);
         _width = width;
@@ -57,6 +59,7 @@ internal sealed class MovementEngine
         _ignoreHostileMovementCost = ignoreHostileMovementCost || mobile;
         _mobile = mobile;
         _ignoreEdge = ignoreEdge;
+        _noExitRegions = noExitRegions ?? [];
 
         var mapEdges = edges.ToArray();
         var terrainEdges = mapEdges.Where(edge => edge.Kind is "blocking" or "impassable").ToArray();
@@ -196,6 +199,8 @@ internal sealed class MovementEngine
             return new(null, "转向后的底座不是九十度转向");
         if (after.Intersect(before).Count() < (before.Length + 1) / 2)
             return new(null, "转向后没有保留一半底座");
+        if (!StaysInRequiredRegions(before, after))
+            return new(null, "棋子不能离开该区域");
         if (!CanOccupy(after) || after.Any((allowPush ? _blockedEnd : _occupied).Contains))
             return new(null, "转向后的底座不能占用该位置");
         if (movementPoints < 1)
@@ -269,7 +274,8 @@ internal sealed class MovementEngine
             return null;
         var before = Footprint(from);
         var after = Footprint(to);
-        if (before.Zip(after).Any(pair => !MovementNeighbors(pair.First, before).Contains(pair.Second))
+        if (!StaysInRequiredRegions(before, after)
+            || before.Zip(after).Any(pair => !MovementNeighbors(pair.First, before).Contains(pair.Second))
             || (_offsets.Length > 1 && !CanOccupy(after, leavingOrigin: true)))
             return null;
         if (countSpaces)
@@ -280,6 +286,10 @@ internal sealed class MovementEngine
         var terrainCost = !_mobile && entered.Any(cell => TerrainAt(cell) == '~') ? _difficultTerrainCost : 1;
         return (long)terrainCost + (!_ignoreHostileMovementCost && entered.Any(_hostile.Contains) ? 1 : 0);
     }
+
+    // 大底座有一格在区内就算进区。逐步比较底座，防止一条路径先进入再离开。
+    private bool StaysInRequiredRegions(Cell[] before, Cell[] after) =>
+        _noExitRegions.All(region => !region.Overlaps(before) || region.Overlaps(after));
 
     private bool CanOccupy(Cell[] cells, bool leavingOrigin = false)
     {
