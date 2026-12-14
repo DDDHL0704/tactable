@@ -50,7 +50,7 @@ internal static partial class TableGeometry
 
     public static string? TokenTerrain(BoardState board, PackageDef package, TokenView token) =>
         token.FaceUp && (board.Story is null || StoryVisibility.CanSeeToken(board.Story, token.Id, null))
-            ? package.Tokens.FirstOrDefault(def => def.Id == token.DefId)?.Terrain : null;
+            ? token.Terrain ?? package.Tokens.FirstOrDefault(def => def.Id == token.DefId)?.Terrain : null;
 
     public static Func<string, IReadOnlyList<Cell>, bool>? TraversalOverride(BoardState board, FigureView? actor)
     {
