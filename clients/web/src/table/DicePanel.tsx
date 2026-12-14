@@ -431,6 +431,7 @@ function suffered(r: Roll) {
 function verdictText(r: Roll) {
   const t = r.tally!;
   const d = r.measure?.distance;
+  if (t.hit === false && r.missReason === "effect") return "未命中：效果使攻击失手";
   if (t.hit === false && t.dodge > 0) return "未命中：防御方闪避成功";
   if (t.hit === false) return d != null ? `未命中：精度差 ${d - t.accuracy} 格` : "未命中";
   const real = suffered(r);
@@ -557,7 +558,7 @@ function RollCard(p: {
               <Stat
                 k="accuracy"
                 n={t.accuracy}
-                warn={t.hit === false && t.dodge === 0}
+                warn={t.hit === false && t.dodge === 0 && !r.missReason}
                 note={m?.distance == null ? "距离未知" : t.accuracy >= m.distance ? `目标 ${m.distance} 格，够得到` : `目标 ${m.distance} 格，差 ${m.distance - t.accuracy} 格`}
               />
             )}
