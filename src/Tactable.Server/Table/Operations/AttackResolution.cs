@@ -331,23 +331,10 @@ internal sealed partial class BoardActions
             new(modifiers.Damage, modifiers.Surge, modifiers.Accuracy, modifiers.Block, modifiers.Evade,
                 EffectivePierce(modifiers), modifiers.Dodge),
             abilities, purchases, measure.Distance!.Value, measure.Ranged,
-            closedSurges: fundedSurges);
+            closedSurges: fundedSurges, additionalCleave: CurrentAttack.Cleave,
+            suppressCleave: CurrentAttack.SuppressedKeywords.Contains("cleave", StringComparer.Ordinal));
         if (result.Rejection is { } rejection)
             throw new OperationError(rejection.Reason);
-        if (result.Outcome is { Hit: true, Damage: > 0 } outcome
-            && CurrentAttack.Cleave > 0
-            && !CurrentAttack.SuppressedKeywords.Contains("cleave", StringComparer.Ordinal))
-        {
-            var cleave = outcome.Cleave is { } existing
-                ? existing with { DamagePerTarget = checked(existing.DamagePerTarget + CurrentAttack.Cleave) }
-                : new AttackAreaDamage(CurrentAttack.Cleave, 1);
-            var updated = outcome with { Cleave = cleave };
-            result = result with
-            {
-                Outcome = updated,
-                SummaryZh = AttackResolver.Describe(updated, result.Surges, measure.Distance.Value)
-            };
-        }
         if (CurrentAttack.TargetStillLegal)
             return result;
 
