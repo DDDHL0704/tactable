@@ -29,7 +29,8 @@ internal sealed record CampaignResolution(
         var rewards = eligible(opening).Select(reward => (reward, "战役开场"))
             .Concat(eligible(script.Rewards).Select(reward => (reward, "任务")))
             .Concat(eligible(result.Rewards).Select(reward => (reward, "任务结果")))
-            .Concat(eligible(route?.Rewards).Select(reward => (reward, "战役路线")));
+            .Concat(eligible(route?.Rewards).Select(reward => (reward, "战役路线")))
+            .Concat((board.Story?.EffectRewards ?? []).Select(reward => (reward, "效果")));
         var preview = CampaignRewards.Apply(campaign, rewards, board,
             mayDefer: rewardChoices && (next is not null || forced.Length > 0));
         return new(step?.Id, next, forced, result.Winner, winner, step?.After, epilogue, preview);

@@ -5,6 +5,23 @@ namespace Tactable.Server.Table.Rules.Effects;
 
 internal sealed partial class EffectExecution
 {
+    private void GrantCampaignResource()
+    {
+        if (Board.Story is not { } story || rules.Story?.TryActiveCampaign()?.Preparation is null)
+            return;
+        var amount = Number("amount");
+        if (amount == 0)
+            return;
+
+        var resource = ArgText("resource")!;
+        var recipient = resource == "credits" ? "p2" : "p1";
+        var reward = new Reward(recipient, "value", PreparationRules.ResourceName(resource), null, amount,
+            null, null, null, null, null, null, null, null) { Resource = resource };
+        // 预览从任务结束后的桌面生成，确认结算时才把奖励写入存档。
+        story.EffectRewards.Add(reward);
+        state.Changed = true;
+    }
+
     private void ConsumeCampaignReward()
     {
         if (FindCard(null) is not { Card: { OwnedCardId: { } id } }

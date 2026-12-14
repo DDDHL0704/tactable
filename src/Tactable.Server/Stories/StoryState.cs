@@ -41,6 +41,7 @@ internal sealed record StoryState(string StorybookId, string MissionId, int Miss
     public HashSet<string> Matched { get; set; } = [];
     public List<Objective> Objectives { get; init; } = [];
     public List<StoryReveal> Events { get; init; } = [];
+    public List<Reward> EffectRewards { get; init; } = [];
     public List<string> SetupNotes { get; init; } = [];
     public bool OpeningRulesPending { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
