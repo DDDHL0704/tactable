@@ -319,6 +319,8 @@ internal sealed partial class EffectValidation
             $"{label}的 range 必须是非负整数，limit 和 minCount 必须是正整数");
         Require(target.Tags is null || ValidStrings(target.Tags), $"{label}的 tags 需要非空且不重复的标签");
         Require(target.TagsAny is null || ValidStrings(target.TagsAny), $"{label}的 tagsAny 需要非空且不重复的标签");
+        Require(target.Faction is null || (target.ObjectKind is "figure" or "hero") && Text(target.Faction),
+            $"{label}的 faction 需要 figure 或 hero 目标及非空阵营编号");
         Require(target.TokenDefIds is null || target.ObjectKind == "token" && ValidStrings(target.TokenDefIds),
             $"{label}的 tokenDefIds 需要 token 目标及非空且不重复的定义编号");
         Require(target.NearToken is null || (target.ObjectKind is "figure" or "hero")
