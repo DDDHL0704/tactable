@@ -371,6 +371,58 @@ public sealed class EffectRuntimeTests
     }
 
     [Fact]
+    public async Task RoundStartCanSuppressSelectedFigureAbilitiesUntilNextRound()
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = (await http.GetFromJsonAsync<PackageDef>("/api/packages/demo"))!;
+        var training = Effect("practice-training", "unit", Unit, RuleTiming.ActivationStart,
+            """{"type":"resource","target":"p1","resourceId":"vp-p1","delta":1}""");
+        var interaction = Effect("practice-interaction", "unit", Unit, RuleTiming.InteractCheck,
+            """{"type":"blockInteraction","target":{"kind":"self"}}""") with { Mode = "passive" };
+        var suppression = Effect("round-training", "unit", Unit, RuleTiming.RoundStart,
+            """{"type":"suppressAbilities","effectIds":["practice-training","practice-interaction"],"target":{"kind":"self"}}""");
+        var room = TestRoom(package with { Effects = [training, interaction, suppression] });
+        room.Board.Figures.Add(NoticeFigure("trainee", "practice-group", "p1", Unit, 1, 1));
+        PackageValidation.Validate(room.Package);
+
+        var rules = new RuleBatchContext(room, room.Board, "p1", null, new RuleHooks(), new("round-start"));
+        EffectRuntime.Enqueue(rules, RuleTiming.RoundStart, "round-start",
+            new(Seat: "p1", FigureId: "trainee"));
+        rules.Drain();
+
+        Assert.Equal(2, room.Board.Effects.SuppressedAbilities.Count);
+        room.Board.Figures.Add(NoticeFigure("other-trainee", "other-practice-group", "p1", Unit, 2, 1));
+        var activationTrigger = new RuleTrigger(RuleTiming.ActivationStart, "blocked-activation",
+            JsonSerializer.SerializeToElement(new EffectWindow("p1", "trainee"), Database.Json), "p1");
+        Assert.DoesNotContain(EffectRuntime.Discover(rules, activationTrigger),
+            item => item.FigureId == "trainee" && item.Definition.Id == "practice-training");
+        var otherActivation = activationTrigger with
+        {
+            Key = "other-activation",
+            Data = JsonSerializer.SerializeToElement(new EffectWindow("p1", "other-trainee"), Database.Json)
+        };
+        Assert.Contains(EffectRuntime.Discover(rules, otherActivation), item => item.Definition.Id == "practice-training");
+        var interactTrigger = new RuleTrigger(RuleTiming.InteractCheck, "blocked-interaction",
+            JsonSerializer.SerializeToElement(new EffectWindow("p1", "trainee"), Database.Json), "p1");
+        Assert.DoesNotContain(EffectRuntime.Discover(rules, interactTrigger),
+            item => item.FigureId == "trainee" && item.Definition.Id == "practice-interaction");
+        var otherInteract = interactTrigger with
+        {
+            Key = "other-interact",
+            Data = JsonSerializer.SerializeToElement(new EffectWindow("p1", "other-trainee"), Database.Json)
+        };
+        Assert.Contains(EffectRuntime.Discover(rules, otherInteract),
+            item => item.FigureId == "other-trainee" && item.Definition.Id == "practice-interaction");
+
+        room.Board.Round++;
+        EffectRuntime.Expire(room, room.Board);
+        Assert.Empty(room.Board.Effects.SuppressedAbilities);
+        Assert.Contains(EffectRuntime.Discover(rules, interactTrigger),
+            item => item.FigureId == "trainee" && item.Definition.Id == "practice-interaction");
+    }
+
+    [Fact]
     public async Task AdjacentDefendersShareOneResponsePerAttackAcrossBatchResume()
     {
         await using var app = new TactableApp();
