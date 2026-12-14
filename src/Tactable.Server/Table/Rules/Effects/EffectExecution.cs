@@ -747,7 +747,8 @@ internal sealed partial class EffectExecution(RuleBatchContext rules, EffectCont
                 return JsonSerializer.SerializeToElement(BoardActions.ReadAttackResultIcon(rules, state.Window.AttackId, field, pool));
         }
         const string rolledPrefix = "attack.rolled.";
-        if (state.Trigger.Timing == RuleTiming.AttackBeforeSurges && key.StartsWith(rolledPrefix, StringComparison.Ordinal)
+        if (state.Trigger.Timing is RuleTiming.AttackBeforeSurges or RuleTiming.AttackSurgeSpend or RuleTiming.AttackSurgeResolve
+            && key.StartsWith(rolledPrefix, StringComparison.Ordinal)
             && key.LastIndexOf('.') is var rolledSeparator && rolledSeparator > rolledPrefix.Length)
         {
             var pool = key[rolledPrefix.Length..rolledSeparator];

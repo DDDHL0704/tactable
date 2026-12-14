@@ -371,6 +371,11 @@ internal sealed partial class EffectValidation
                     Require(OnlyAt(scope.Timing, RuleTiming.DefenseResolve, RuleTiming.AttackResolve),
                         $"{position}的穿透扣减需要 defense.resolve 或 attack.resolve 时点");
                     break;
+                case "addCleave":
+                    args.Value("amount", 0);
+                    Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
+                        $"{position}的追加顺劈需要 attack.surgeSpend 或 attack.surgeResolve 时点");
+                    break;
                 case "forceAttackMiss":
                     Require(OnlyAt(scope.Timing, RuleTiming.AttackSurgeSpend, RuleTiming.AttackSurgeResolve),
                         $"{position}的失手效果需要 attack.surgeSpend 或 attack.surgeResolve 时点");

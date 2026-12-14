@@ -136,6 +136,7 @@ internal sealed partial class EffectExecution
         ["removeCondition"] = effect => effect.RemoveCondition(),
         ["removeAllConditions"] = effect => effect.RemoveAllConditions(),
         ["defeat"] = effect => effect.Defeat(),
+        ["addCleave"] = effect => effect.AddCleave(),
         ["cleave"] = effect => effect.AreaDamageOutput(),
         ["blast"] = effect => effect.AreaDamageOutput(),
         ["damageAroundAttackTarget"] = effect => effect.DamageAroundAttackTarget(),
@@ -1045,6 +1046,19 @@ internal sealed partial class EffectExecution
         new BoardActions(rules.Room, Board, Seat, default, rules).ApplyEffectBlast(
             new(targetKind, targetId), cell, Number("radius", 1), Number("amount"), Audience,
             excludedId: null, includeCenter: true, sourceFigureId: Source.FigureId, damageLabel: "范围");
+        state.Changed = true;
+    }
+
+    private void AddCleave()
+    {
+        if (Board.Attack is not { } attack || attack.Id != state.Window.AttackId)
+            return;
+        var amount = Number("amount");
+        if (amount <= 0)
+            return;
+
+        // 用普通顺劈窗口，在最终攻击结果确定后再提供合法目标。
+        Board.Attack = attack with { Cleave = checked(attack.Cleave + amount) };
         state.Changed = true;
     }
 
