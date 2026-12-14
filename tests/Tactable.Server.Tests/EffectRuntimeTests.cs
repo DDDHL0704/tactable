@@ -1815,6 +1815,59 @@ public sealed class EffectRuntimeTests
         Assert.DoesNotContain(undone.Tokens, item => item.DefId == "practice-crate");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SpreadMarkersUsesDistinctSourcesAndUnoccupiedDestinations(bool finishEarly)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var effect = Effect("spread-markers", "unit", Unit, RuleTiming.ActivationStart, """
+            {"type":"placeToken","tokenDefId":"practice-beacon","count":3,"optional":true,"allowOccupied":false,
+             "source":{"kind":"playerChoice","objectKind":"token","tokenDefIds":["practice-beacon"]},
+             "destination":{"kind":"adjacent","objectKind":"space"}}
+            """);
+        var room = await Create(http, token, [effect], package => package with
+        {
+            Maps = [package.Maps[0] with
+            {
+                Width = 6, Height = 3, Terrain = ["....._", "....._", "_____."],
+                Edges = [new("v:3,0", "wall", false), new("h:4,2", "wall", false), new("v:5,1", "wall", false)]
+            }],
+            Scenarios = package.Scenarios.Select(scenario => scenario with { Tokens = [], Zones = [] }).ToArray(),
+            Tokens = [.. package.Tokens, new("practice-beacon", "演习信标", null, null)],
+            Units = package.Units.Select(unit => unit.Id == Unit ? unit with { Size = new(2, 1) } : unit).ToArray()
+        });
+        await using var red = new TableSession(app);
+        await red.Join(room, "红方", "p1", token);
+        var actor = await Place(red, "p1", 1, 1, token);
+        foreach (var (x, y) in new[] { (0, 0), (2, 0), (5, 2) })
+            await red.Apply(new { type = "token.place", defId = "practice-beacon", x, y }, token);
+        var setup = await red.Apply(new { type = "token.place", label = "演习旗", x = 1, y = 0 }, token);
+        var firstSource = setup.Tokens.Single(item => item is { DefId: "practice-beacon", X: 0, Y: 0 }).Id;
+        var secondSource = setup.Tokens.Single(item => item is { DefId: "practice-beacon", X: 2, Y: 0 }).Id;
+
+        var pickSource = await red.Apply(new { type = "activation.start", groupId = actor.Id }, token);
+        Assert.Equal(new[] { firstSource, secondSource, "@skip" }.Order(),
+            pickSource.Action.Choice!.Options!.Select(option => option.Id).Order());
+        var pickCell = await red.Apply(Choose(pickSource, firstSource), token);
+        Assert.Equal(new[] { "cell:0:1", "cell:1:0" }, pickCell.Action.Choice!.Options!.Select(option => option.Id));
+
+        var nextSource = await red.Apply(Choose(pickCell, "cell:1:0"), token);
+        Assert.Equal(setup.Tokens, nextSource.Tokens);
+        Assert.Equal(new[] { secondSource, "@skip" }, nextSource.Action.Choice!.Options!.Select(option => option.Id));
+        var placed = await red.Apply(Choose(nextSource, finishEarly ? "@skip" : secondSource), token);
+        Assert.Null(placed.Action.Choice);
+        Assert.Equal(finishEarly ? new[] { (1, 0) } : new[] { (1, 0), (3, 1) },
+            placed.Tokens.Where(item => setup.Tokens.All(original => original.Id != item.Id))
+                .Select(item => (item.X, item.Y)));
+
+        var undone = await red.Apply(new { type = "undo" }, token);
+        Assert.Equal(setup.Tokens, undone.Tokens);
+    }
+
     [Fact]
     public async Task PushOffersOnlyConstrainedReachableSpacesAndResumesWithTheChosenPath()
     {

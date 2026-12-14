@@ -361,6 +361,17 @@ internal sealed partial class EffectValidation
                     var placement = ReadObject<TargetSpec>(args["destination"], args.Label + "的 destination");
                     Require(placement.ObjectKind == "space" && placement.Kind != "random",
                         args.Label + "的 destination 必须筛选可选格子");
+                    args.Target("source", optional: true);
+                    if (args.Has("source"))
+                    {
+                        var source = ReadObject<TargetSpec>(args["source"], args.Label + "的 source");
+                        Require(source.ObjectKind == "token" && source.Kind != "random",
+                            args.Label + "的 source 必须筛选可选标记物");
+                        Require(placement.Anchor is null && (placement.Kind == "adjacent" || placement.Range.HasValue
+                            || placement.LineOfSight.HasValue),
+                            args.Label + "使用 source 时，destination 应以所选标记物为锚点筛选距离或视线");
+                    }
+                    args.Check("allowOccupied", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     args.Check("count", value => Integer(value, 1), optional: true);
                     args.Check("optional", value => value.ValueKind is JsonValueKind.True or JsonValueKind.False, optional: true);
                     args.Value("health", 1, optional: true);

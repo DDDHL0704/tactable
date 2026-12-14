@@ -240,7 +240,8 @@ internal sealed partial class EffectExecution
     internal bool MatchesFigureScope(TargetSpec scope, string figureId) =>
         Candidates(scope, limit: false).Any(target => target.Figure is not null && target.Id == figureId);
 
-    private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null)
+    private EffectTarget[] Candidates(TargetSpec spec, bool limit, EffectTarget? contextTarget = null,
+        EffectTarget? spatialAnchor = null)
     {
         if (spec.SurgeDeployment is not null && (!InSurgeDeploymentWindow || Seat != "p1"))
             return [];
@@ -267,7 +268,7 @@ internal sealed partial class EffectExecution
         }
 
         var needsGeometry = spec.Kind is "adjacent" or "range" || spec.Range.HasValue || spec.LineOfSight.HasValue;
-        var anchor = needsGeometry ? SpatialAnchor(spec.Anchor) : null;
+        var anchor = needsGeometry ? spatialAnchor ?? SpatialAnchor(spec.Anchor) : null;
         if (needsGeometry && anchor is null)
             return [];
         var geometry = needsGeometry || spec.NearToken is not null ? Geometry(anchor?.Figure) : null;
