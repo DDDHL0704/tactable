@@ -155,8 +155,30 @@ internal sealed partial class BoardActions
         var candidates = legal.Where(candidate => EffectInteractionCostReason(candidate.Rule) is null).ToArray();
         if (candidates.Length == 0)
             throw new OperationError(EffectInteractionCostReason(legal[0].Rule)!);
+        SelectEffectInteraction(figure, candidates, continuation);
+    }
 
-        var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, target,
+    internal bool HasEffectInteractionCandidate(string figureId) =>
+        FindInteractingFigure(figureId) is { } figure && EffectInteractionCandidates(figure).Any();
+
+    internal void ChooseEffectInteraction(string figureId, EffectContinuation continuation)
+    {
+        var figure = RequireInteractingFigure(figureId);
+        var candidates = EffectInteractionCandidates(figure).ToArray();
+        if (candidates.Length == 0)
+            throw new OperationError("附近没有可互动的目标");
+        SelectEffectInteraction(figure, candidates, continuation);
+    }
+
+    private IEnumerable<InteractionCandidate> EffectInteractionCandidates(FigureView figure) =>
+        EffectRuntime.InteractionBlocked(room, board, figure) is null
+            ? InteractionOptions(figure, InteractionTargets(), strict: false)
+                .Where(candidate => EffectInteractionCostReason(candidate.Rule) is null)
+            : [];
+
+    private void SelectEffectInteraction(FigureView figure, InteractionCandidate[] candidates, EffectContinuation continuation)
+    {
+        var choices = candidates.Select(candidate => new InteractionSelection(figure.Id, candidate.Target,
             candidate.Rule.Id, Continuation: continuation)).ToArray();
         if (choices.Length == 1)
         {
@@ -238,9 +260,11 @@ internal sealed partial class BoardActions
         return targets.SelectMany(target => InteractionOptions(geometry, figure, target, strict));
     }
 
-    private FigureView RequireInteractingFigure(string figureId) => board.Figures.Find(item =>
+    private FigureView? FindInteractingFigure(string figureId) => board.Figures.Find(item =>
         item.Id == figureId && item.Owner == seat && !item.Defeated && !item.IsWithdrawn
-        && item.X is not null && item.Y is not null && StoryVisibility.CanSeeGroup(board, item.GroupId, seat))
+        && item.X is not null && item.Y is not null && StoryVisibility.CanSeeGroup(board, item.GroupId, seat));
+
+    private FigureView RequireInteractingFigure(string figureId) => FindInteractingFigure(figureId)
         ?? throw new OperationError("请选择本方在场的棋子");
 
     private AttackTarget[] InteractionTargets()
