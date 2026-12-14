@@ -526,6 +526,16 @@ internal sealed partial class StoryEngine(RoomState room, BoardState board, long
         state.ResultId is null && item.Mode == "manual" && CanRun(item) && !IsChoiceOption(item.Id)
         && (state.Queued.Contains(item.Id) || Matches(item.When, null, manual: true)));
 
+    internal StoryEventDef[] RevealableEvents() => IsEnded ? [] : script.Events.Where(item =>
+        item.EarlyReveal is not null && !state.LastTriggered.ContainsKey(item.Id)
+        && !state.Skipped.Contains(item.Id) && !state.EarlyRevealedEvents.ContainsKey(item.Id)).ToArray();
+
+    internal void RevealEvent(string id)
+    {
+        // 公开说明需独立记录，事件自身的依赖和次数仍由主动触发记录决定。
+        state.EarlyRevealedEvents.Add(id, seq);
+    }
+
     public void Trigger(string id, JsonElement mapMoves)
     {
         var item = Pending().FirstOrDefault(item => item.Id == id && Matches(item.When, null, manual: true)) ?? throw new OperationError("没有可触发的事件");

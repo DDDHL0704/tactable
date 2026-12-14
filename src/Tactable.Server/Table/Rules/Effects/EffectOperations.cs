@@ -32,6 +32,7 @@ internal sealed partial class EffectExecution
         ["forEachTarget"] = effect => effect.ForEach(),
         ["markOnce"] = effect => effect.Mark(),
         ["emitStorySignal"] = effect => effect.EmitStorySignal(),
+        ["revealStoryEvent"] = effect => effect.RevealStoryEvent(),
         ["recordAttackFlag"] = effect => effect.RecordAttackFlag(),
         ["replaceAttackTarget"] = effect => effect.ReplaceAttackTarget(),
         ["waiveInteractionAction"] = effect => effect.Output("waiveInteractionAction"),
@@ -323,6 +324,25 @@ internal sealed partial class EffectExecution
         // 剧情可发出待选。排入规则队列，让本效果先完成自己的操作。
         var signal = new StorySignal(ArgText("id")!, figureId);
         rules.EnqueueContinuation(StoryBatch.SignalTiming, JsonSerializer.SerializeToElement(signal, Database.Json));
+        state.Changed = true;
+    }
+
+    private void RevealStoryEvent()
+    {
+        if (rules.Story is not { } story)
+            return;
+
+        var events = story.RevealableEvents();
+        var options = events.Select(item => new ChoiceOptionView(item.Id, ContentName.Display(item.Name, item.NameZh)))
+            .ToArray();
+        var selected = Pick("revealStoryEvent", options, ArgText("prompt") ?? "选择一项任务事件公开",
+            always: true, choosingSeat: "p1");
+        if (selected is null)
+            return;
+
+        story.RevealEvent(selected);
+        var choice = options.Single(item => item.Id == selected);
+        rules.Log("story.revealEvent", $"指挥官方公开任务事件「{choice.Label}」。");
         state.Changed = true;
     }
 

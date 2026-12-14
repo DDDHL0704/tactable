@@ -411,6 +411,7 @@ type EffectOp = { type: string; [key: string]: unknown };
 | `markOnce` | `key`、`scope`（`round`、`activation`、`attack` 或 `task`）、`per?`（`source` 默认、`group`、`shared` 或 `effect`）、正整数 `limit`。`per: "group"` 按来源棋子的部署组共用次数，要求效果有棋子来源；各组独立计数。`per: "shared"` 在同一周期内让不同来源和效果定义按 `key` 共用次数。`per: "effect"` 在同一周期内按效果定义和 `key` 共用次数，不同来源的该效果实例共用次数。组内各效果使用同一个 `limit`。设为 `scope: "attack"` 时，每次攻击独立计数，子攻击也有自己的次数。未设置 `onSuccess` 时，达到上限会跳过本次效果中剩下的操作。设置 `onSuccess`（操作数组）时，只有成功计次才执行该分支，后续步骤继续。设置 `onSuccess` 后可另加 `targetRef`，按该引用解析出的单个目标实例独立计次，找不到或找到多个目标时跳过。用 `forEachTarget` 逐个处理标记物时，`targetRef` 可填 `iteration.target`。攻击窗口的可选发动响应若首步是未配置 `onSuccess` 的共享攻击标记，达到上限时直接略过该响应。确认发动并执行到该步时才计次，跳过仍可询问下一来源。同一效果若另有前置待选，按实际首步判断。 |
 | `recordAttackFlag` | `key`。可在宣告、骰池、掷骰、`attack.beforeSurges`、涌动、防御和伤害窗口登记本次攻击标记。攻击还在进行时，`effect.after` 响应也可以登记。 |
 | `emitStorySignal` | `id` 为剧情信号名，`figure` 为棋子实例的上下文引用，例如 `attack.attacker`。将信号排入当前任务的规则队列。效果操作完成后按队列顺序处理，找不到棋子或任务已结束时跳过。 |
+| `revealStoryEvent` | 可填 `prompt`。任务结束前由指挥官方从带 `earlyReveal` 且尚未触发、跳过或提前公开的事件中选择一项。候选为空时直接继续。选中后通过 `story.revealedEvents` 公开说明，事件照常等待自己的触发条件。 |
 | `replaceAttackTarget` | 只用于 `attack.replaceTarget`。`target` 填棋子目标筛选或棋子引用。按当前武器、视线和射程重新检查。`ignoreRange?: true` 跳过原攻击射程检查，仍检查目标状态和视线。多个合法占格时由效果所属座位选择。 |
 | `discardSupplyCrate` | 无参数。在 `interact.beforeSupplyDraw` 将本次互动的补给箱按普通移除记录。英雄照常抽牌，领取计数不增加。 |
 | `discardSupplyDraw` | 无参数。在 `interact.supplyDraw` 把本次抽到的牌移入英雄方弃牌区，保留牌面可见性。 |
@@ -1159,6 +1160,7 @@ type StoryEventDef = StoryName & {
   audience?: "all" | Seat;
   story?: StoryText;
   hint?: StoryText;
+  earlyReveal?: StoryText;
   actions?: StoryAction[];
   choice?: {seat: Seat; options: string[]; optional?: boolean; extraThreatCost?: number};
   maxUses?: number;
@@ -1175,6 +1177,8 @@ type StoryResultDef = {
 ```
 
 `StoryRegion`、`StoryDoor` 和 `StorySetup` 用上一小节结构。`winner: null` 可写无单一胜方的共同结局。事件默认为一次性自动触发。手动事件需有 `hint`，写明时点、选项和人工操作。服务器可按可见前置条件缩小待触发范围。条件本身完全靠人判断时用 `manual`。结束条件也可设 `mode: "manual"`，由指挥官方提交。
+
+可提前公开的事件用 `earlyReveal` 写给双方看的触发条件和规则。任务简报和结果由各自的字段定义。选定后，`story.revealedEvents` 返回 `{id, seq, title, text}`，其中 `text` 来自 `earlyReveal`。正常触发的记录仍由 `story.events` 提供，按原有可见范围投影。提前公开随原批次保存与撤销。
 
 必须当场选择的剧情在自动事件上写 `choice`。事件执行自身动作后，服务器按 `options` 的顺序列出当前时点满足条件的手动事件。至少有一项时暂停本批次。`action.choice` 使用 `kind: "story.event"`，指定座位看到事件名和选项，其他连接看到 `action.waitingFor`。用 `choice.resolve` 提交其中一项，只有选中的事件执行，随后在同一时点续跑。换轮、激活等操作要等待选完成。待选和原批次一起恢复与撤销。
 

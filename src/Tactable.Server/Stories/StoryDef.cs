@@ -246,6 +246,8 @@ public sealed record StoryEventDef(
     string? Audience, StoryText? Story, StoryText? Hint, StoryAction[]? Actions)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StoryText? EarlyReveal { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StoryChoiceDef? Choice { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? MaxUses { get; init; }
