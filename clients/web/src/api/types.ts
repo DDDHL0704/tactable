@@ -488,6 +488,8 @@ export type Campaign = CampaignSummary & {
   version?: number;
   preparation?: PreparationState | null;
   ownedCards?: OwnedCard[] | null;
+  /** 英雄方正在关前整理物品（#677），到这个时刻为止指挥官方开房会被拒；只给指挥官方，过期或没有就不给。 */
+  loadoutEditingUntil?: string | null;
 };
 export type NewCampaign = { name: string; packageId: string; sides: CampaignSides; storybookId?: string; seat?: Seat; heroes?: CampaignHero[] };
 

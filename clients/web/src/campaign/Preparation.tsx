@@ -161,7 +161,7 @@ export function PrepSetup(props: { book: Storybook; prep: PreparationState; card
  * group 是牌所在的一组（商店的档位、出售时谁拿着），每组第一张上面写一次。
  * wait 是这一整行还差一步（选给谁、先撤销买的物品）：按钮灰着，原因只在行里写一次，牌上只留悬停提示。
  */
-type Tile = { id: string; key?: string; cost: number; was?: number; owned?: boolean; reason?: string; wait?: string; buy?: () => void; sell?: boolean; group?: string };
+type Tile = { id: string; key?: string; cost: number; was?: number; owned?: boolean; reason?: string; wait?: string; buy?: () => void; sell?: boolean; group?: string; note?: string };
 /** 一行：左边是付钱（出售时是进账）的钱包（谁的、什么资源、现在多少），右边一排牌。stage 是它在整备顺序里的哪一步。 */
 type Row = { key: string; title: string; resource: Resource; heroId: string | null; stage: "upgrade" | "sell" | "buy"; tiles: Tile[]; extra?: ReactNode };
 
@@ -282,6 +282,15 @@ export function PrepRound(props: {
         extra: sellBlock && <p className="prep-hint">{sellBlock}</p>,
       });
   }
+  // 在售的改装（#679）：按选好的接收英雄写现在能装在哪几件武器上，没有就说一句；只是提示，照样能买（买了先暂存）。
+  // 服务器没给这张牌的候选（不是改装、旧服务器）就不写。
+  const fitNote = (cardDefId: string, heroId: string) => {
+    const targets = prep.shopModificationTargets?.[cardDefId];
+    if (!targets) return undefined;
+    const weapons = targets.find((t) => t.heroId === heroId)?.weaponOwnedCardIds ?? [];
+    const names = weapons.map((w) => owned.find((o) => o.id === w)).flatMap((o) => (o ? [cardName(cards, o.cardDefId)] : []));
+    return names.length ? `可装在${names.join("、")}` : "这名英雄目前没有能装的武器";
+  };
   // 商店双方都看得到；只有英雄方轮到自己时能买，买的东西给哪位英雄在这一行上面选一次。
   const shop = (prep.shopOffers ?? []).filter((t) => t.cardDefIds.length > 0);
   if (shop.length && (you === "p2" || mine === "waiting")) {
@@ -306,7 +315,7 @@ export function PrepRound(props: {
           if (cost > wallet) return { id, cost, was, group, reason: `差 ${cost - wallet} ${RESOURCE_NAME.credits}` };
           if (!avail.has(id)) return { id, cost, was, group, reason: "现在不能买" };
           if (!receiver) return { id, cost, was, group, wait: "先选给谁" };
-          return { id, cost, was, group, buy: () => onBuy(id, receiver) };
+          return { id, cost, was, group, note: fitNote(id, receiver), buy: () => onBuy(id, receiver) };
         }),
       ),
       extra: (
@@ -421,6 +430,7 @@ export function PrepRound(props: {
                     </b>
                   </figure>
                   <span className="prep-name">{cardName(cards, t.id)}</span>
+                  {t.note && <small className="prep-fit">{t.note}</small>}
                   {t.owned ? (
                     <span className="prep-note">已有</span>
                   ) : t.buy ? (
@@ -603,6 +613,10 @@ export function LoadoutPanel(props: {
   const { edit, heroes, cards, busy, onChange, onSave } = props;
   const { loadout, draft, items, mods, holder, mountedOn, withWeapon, carried, fits, next } = edit;
   const plan = loadout.plan;
+  // 上一关主动留下的（#678）：玩家点了才把“留下”换成那一份，转交和改装不动；和现在留的一样就不给按钮。
+  const last = (loadout.lastLeftBehindCardIds ?? []).filter((id) => items.some((i) => i.ownedCardId === id));
+  const sameAsLast = last.length === draft.left.length && last.every((id) => draft.left.includes(id));
+  const useLast = last.length > 0 && !sameAsLast ? () => onChange({ ...draft, left: last }) : null;
   const mount = (id: string, weaponId: string) => onChange({ ...draft, attach: { ...draft.attach, [id]: weaponId } });
   const give = (id: string, heroId: string) => onChange({ ...draft, to: { ...draft.to, [id]: heroId } });
   const toggle = (id: string) => onChange({ ...draft, left: draft.left.includes(id) ? draft.left.filter((x) => x !== id) : [...draft.left, id] });
@@ -710,6 +724,11 @@ export function LoadoutPanel(props: {
         })}
       </div>
       <footer>
+        {useLast && (
+          <button className="ghost" disabled={busy} title="把上一关留在存档里的物品这一关也留下，再按需要改" onClick={useLast}>
+            沿用上次留存
+          </button>
+        )}
         {next ? (
           <>
             <button className="ghost" disabled={busy} onClick={() => onChange(null)}>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, conflictCampaign, type PrepAction } from "../api/rest";
 import type { Campaign, CampaignSides, CampaignTask, ContentPackage, RoomSummary, Seat } from "../api/types";
 import { origName, zhName } from "../table/labels";
@@ -181,6 +181,41 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   useEffect(() => {
     if (!loadoutDirty) setLoadoutDraft(null);
   }, [loadoutDirty]);
+  // 关前整理有没保存的改动时告诉服务器（#677）：指挥官方那边先别开房。服务器留 30 秒，这里 20 秒续一次；
+  // 改回原样、还原或离开页面时清掉（保存方案、开房成功服务器自己会清，这里再发一次也无妨）。
+  // 请求排成一串按顺序发，免得迟到的续期盖掉清除；版本取发送时最新的，失败（版本变了、已开房）不提示，下一次续期再报。
+  const editingChain = useRef<Promise<unknown>>(Promise.resolve());
+  const editingSent = useRef(false);
+  const versionNow = useRef(0);
+  versionNow.current = campaign?.version ?? 0;
+  const reportEditing = useCallback(
+    (editing: boolean) => {
+      editingChain.current = editingChain.current.then(() =>
+        api.loadoutEditing(campaignId, { version: versionNow.current, editing }).then(
+          () => console.info(`[tactable] 战役 ${campaignId} 关前整理${editing ? "进行中" : "结束"}`),
+          () => {},
+        ),
+      );
+    },
+    [campaignId],
+  );
+  useEffect(() => {
+    if (!loadoutDirty) {
+      if (editingSent.current) reportEditing(false);
+      editingSent.current = false;
+      return;
+    }
+    editingSent.current = true;
+    reportEditing(true);
+    const timer = setInterval(() => reportEditing(true), 20_000);
+    return () => clearInterval(timer);
+  }, [loadoutDirty, reportEditing]);
+  useEffect(
+    () => () => {
+      if (editingSent.current) reportEditing(false);
+    },
+    [reportEditing],
+  );
 
   /** 打开入席邀请的一方：入席成功就直接收下存档，地址换回普通的战役页。 */
   const join = async () => {
@@ -232,7 +267,10 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
               ? true
               : `等${seatName(foe)}入席并整备`
             : "整备完再开下一个任务"
-          : null;
+          : // 英雄方正在关前整理物品（#677）：指挥官方先不开房，轮询读到整理结束后再点开始。
+            you === "p1" && campaign.loadoutEditingUntil
+            ? "英雄正在整理装备"
+            : null;
   // 先卖后买（#237）：英雄方本轮买了物品就不能再卖，撤销完本轮买的物品才恢复。一轮从最近一次任务结束后算起。
   const lastEnded = campaign.tasks.reduce<string | null>((m, t) => (!m || Date.parse(t.endedAt) > Date.parse(m) ? t.endedAt : m), null);
   const sellBlock =
@@ -338,8 +376,14 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
       const c = await saveChanges();
       if (!c) return;
       const name = `${c.name} · ${scenarioName(sid)}`;
-      const r = await api.createRoom({ name, mode: "campaign", packageId: c.packageId, scenarioId: sid, campaignId: c.id, missionId, version: c.version });
-      location.hash = `#/room/${encodeURIComponent(r.roomId)}`;
+      try {
+        const r = await api.createRoom({ name, mode: "campaign", packageId: c.packageId, scenarioId: sid, campaignId: c.id, missionId, version: c.version });
+        location.hash = `#/room/${encodeURIComponent(r.roomId)}`;
+      } catch (e) {
+        // 英雄方刚开始整理物品（#677）：重读存档，星图上换成“英雄正在整理装备”，等整理结束再点开始。
+        if (e instanceof ApiError && e.body?.code === "campaign_loadout_editing") adopt(await api.campaign(c.id));
+        throw e;
+      }
     });
   /**
    * 回答服务器的分支待选（E2）：选任务直接开房并进房间，跳过就收下更新后的存档。
