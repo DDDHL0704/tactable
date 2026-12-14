@@ -223,7 +223,16 @@ export type Group = {
  * actionsLeft 是它剩下的行动，doneFigureIds 是这次激活里已经行动完的棋子。旧服务器没有这两个字段，按整组算。
  * 替换激活（#199）：groupId 是用掉标记的原组，actingGroupId 是实际行动的组，棋子都出自它。
  */
-export type Activation = { groupId: string; seat: Seat; actionsLeft: number; figureId?: string | null; doneFigureIds?: string[]; actingGroupId?: string | null };
+export type Activation = {
+  groupId: string;
+  seat: Seat;
+  actionsLeft: number;
+  figureId?: string | null;
+  doneFigureIds?: string[];
+  actingGroupId?: string | null;
+  /** 组开始时登记的共享同伴（#542）：别的部署组里随这一组激活的棋子。 */
+  companionFigureIds?: string[] | null;
+};
 export type Figure = {
   id: string;
   groupId: string;

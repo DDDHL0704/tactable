@@ -1257,6 +1257,7 @@ function StatusHud({
   // 遭遇战也有状态阶段（A 包）：所有组激活完服务器自动进入，由本轮先手方确认进入下一回合。
   const skirmishStatus = view.mode === "skirmish" && view.action?.phase === "status";
   const statusDone = option(view, "statusDone");
+  const setupDone = option(view, "skirmish.setupComplete");
   const ended = Boolean(view.story?.result);
   const endLabel = phased ? "进入状态阶段" : "结束回合";
   // 有待选时（P0b）整个流程停在待选上：状态条下面的待选区说清谁在选什么，状态条上不再摆别的按钮。
@@ -1347,7 +1348,15 @@ function StatusHud({
         !choosing &&
         anyOnMap &&
         (turn ? (
-          view.you === turn ? (
+          view.you === turn && setupDone ? (
+            // 遭遇战第一轮开打前（#577）：服务器只给先手方这一项，确认了才列可激活的组。有开场效果时停在待选区，选完按新的候选组激活。
+            // 组详情里的“开始激活”照样能直接开打，服务器会一并收尾布置。
+            <span className={`hud-turn ${turn}`}>
+              <button className="primary hud-end" disabled={!setupDone.enabled} title={setupDone.reason ?? "双方都摆好了：结算开场效果，然后开始激活"} onClick={() => void run({ type: "skirmish.setupComplete" })}>
+                {setupDone.label}
+              </button>
+            </span>
+          ) : view.you === turn ? (
             // 轮到自己：能开始激活的组直接列成按钮，不用去下面组卡上找。有 action 时按服务器给的候选组。
             <span className={`hud-turn ${turn}`}>
               轮到你激活
@@ -1445,7 +1454,7 @@ type Placing = { kind: "deploy" | "reinforce"; groupId: string; need: number; ce
 
 /**
  * 状态阶段指挥官方的部署和增援（#106）：候选组来自服务器的 statusDeployment；剧本部署窗口（#181）里来自
- * available 的 status.deploy（只有部署，候选没按默认落点筛过，多半要点地图）。服务器已经按减费后的费用和默认落点
+ * available 的 status.deploy，允许增援的窗口另有 status.reinforce（#461）（候选没按默认落点筛过，多半要点地图）。服务器已经按减费后的费用和默认落点
  * 筛过（#183），列出来的就是“自动摆放”付得起、放得下的，按钮上的数字只是基础费用。选中一组后：自动摆放
  * （只提交组 ID，后端从第一个启用的部署区由近到远摆）、指定另一个启用的部署区，或者在地图上点落点；
  * 后两种由服务器校验落点，放不下时把它的错误原样显示。
@@ -1469,7 +1478,9 @@ function StatusDeploy({
 }) {
   const [pick, setPick] = useState<{ kind: Placing["kind"]; groupId: string } | null>(null);
   const windowDeploy = option(view, "status.deploy");
-  const sd = windowDeploy ? { deployableGroupIds: windowDeploy.targetIds ?? [], reinforceableGroupIds: [] } : view.statusDeployment;
+  const sd = windowDeploy
+    ? { deployableGroupIds: windowDeploy.targetIds ?? [], reinforceableGroupIds: option(view, "status.reinforce")?.targetIds ?? [] }
+    : view.statusDeployment;
   if (!sd || view.you !== "p1" || (!windowDeploy && !inStatusPhase(view)) || view.story?.result) return null;
   const threat = view.trackers.find((t) => t.id === "threat")?.value ?? 0;
   // 服务器的候选只按默认落点算：没有默认部署区（自由开的任务、场景没画区）或默认区摆不下时两栏都空，
