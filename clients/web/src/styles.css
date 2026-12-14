@@ -408,6 +408,38 @@ select {
     flex-wrap: wrap;
   }
 }
+/* 手机宽度：标题、昵称、新对局放不下就换行，继续面板的字收小，按钮都留在屏幕里（审计 TAU-009）。 */
+@media (max-width: 600px) {
+  .lobby {
+    padding: 20px 14px 40px;
+    gap: 16px;
+  }
+  .lobby-head {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .lobby-head .nickname {
+    margin-left: 0;
+    width: auto;
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  .lobby-continue {
+    padding: 18px 18px 18px 22px;
+    gap: 14px;
+  }
+  .lobby .lobby-continue h2 {
+    font-size: 28px;
+    overflow-wrap: anywhere;
+  }
+  .room {
+    flex-wrap: wrap;
+  }
+  .room strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
 .segmented {
   display: flex;
   gap: 6px;
@@ -2223,7 +2255,7 @@ button.initiative:hover {
   width: min(430px, 100%);
   padding: 12px;
   display: grid;
-  grid-template-columns: 68px 1fr;
+  grid-template-columns: 68px minmax(0, 1fr);
   gap: 12px;
   align-items: start;
   border-radius: var(--radius-l);
@@ -2352,7 +2384,7 @@ button.initiative:hover {
 .token-inspector {
   --seat: var(--line-2);
   width: min(380px, 100%);
-  grid-template-columns: 52px 1fr;
+  grid-template-columns: 52px minmax(0, 1fr);
 }
 .token-art {
   width: 52px;
@@ -2374,8 +2406,10 @@ button.initiative:hover {
   font-size: 20px;
   color: rgba(0, 0, 0, 0.72);
 }
+/* 选谁和领取排一行，放不下时按钮换到下一行，不挤出详情（审计 TAU-053）。 */
 .token-interact {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 /* 任务标记被谁带着；带着的是自己的棋子就能放下。 */
@@ -2410,7 +2444,7 @@ button.initiative:hover {
   background: var(--tok);
 }
 .token-interact select {
-  flex: 1;
+  flex: 1 1 140px;
   min-width: 0;
 }
 .hint {
@@ -4051,6 +4085,13 @@ a.button.primary {
   gap: 8px;
   color: var(--seat);
 }
+/* 状态条上能点的动作：宽屏照旧和名字排在一行，地图窄时整组换到下一行（见文件末尾）。 */
+.hud-btns {
+  display: contents;
+}
+.dice-fold {
+  display: none;
+}
 .status-hud .tracker {
   background: transparent;
   border-color: transparent;
@@ -4140,8 +4181,11 @@ a.button.primary {
 }
 
 /* 状态条里的“正在激活”：名字、剩几个行动、两个行动点、结束激活 */
+/* 放不下时在自己这块里折行，不顶出状态条被裁掉。 */
 .hud-active {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
   font-weight: 600;
@@ -4271,12 +4315,16 @@ button:disabled .deploy-cost {
 .topbar .brand {
   position: relative;
 }
+/* 打开“目标”时整条顶栏抬到地图上的状态条（层级 4）上面，不然弹层的后半截被状态条盖住（审计 TAU-028）。 */
+.topbar:has(.goals-pop) {
+  z-index: 6;
+}
 .goals-pop {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
   z-index: 30;
-  width: 340px;
+  width: min(340px, calc(100vw - 24px));
   max-height: 70vh;
   overflow: auto;
   padding: 12px;
@@ -4595,7 +4643,8 @@ button:disabled .deploy-cost {
   font-size: 14px;
   color: var(--text-2);
 }
-.choice-options button:hover:not(:disabled) {
+.choice-options button:hover:not(:disabled),
+.choice-options button.armed {
   border-color: var(--accent);
   background: var(--panel-2);
 }
@@ -4853,4 +4902,80 @@ button:disabled .deploy-cost {
 .ld-hero li select {
   padding: 1px 8px;
   font-size: 12px;
+}
+
+/* 手机宽度的对局顶栏：收紧间距，房间名先缩成省略号，简报、目标和右边的按钮不再叠在一起。 */
+@media (max-width: 600px) {
+  .topbar {
+    gap: 8px;
+    padding: 0 10px;
+  }
+  .topbar > .brand {
+    gap: 6px;
+  }
+  .topbar > .brand > button {
+    flex: none;
+  }
+}
+
+/* ---- 地图窄（600px 以下：手机，或桌面窗口小、地图只剩一半宽；Table 里 NARROW_BOARD 同一档） ----
+ * 电脑为主，手机先保证能看、能选、能走、能打、能结束回合，按钮不被裁掉（界面检查第 7 条，方向问题 1）。
+ * 状态条：第一行是谁在行动、剩几个行动和移动点，能点的动作整组换到下一行，可以折行。
+ * 骰卡和详情：合成地图底部占满宽度的一块，一次只展开一个（Table 里切换），各自最多占地图下半截。 */
+@container (max-width: 600px) {
+  .status-hud {
+    left: 8px;
+    right: 8px;
+    gap: 6px 12px;
+    padding: 6px 10px 6px 16px;
+    white-space: normal;
+  }
+  .hud-turn,
+  .hud-active {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    font-size: 18px;
+  }
+  .hud-btns {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hud-btns button {
+    padding: 5px 12px;
+  }
+  .hud-btns:empty {
+    display: none;
+  }
+  .board-dock {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    align-items: stretch;
+  }
+  .board-dock > .dice-slot,
+  .board-dock > .inspector {
+    width: auto;
+    max-height: 55%;
+  }
+  .board-dock > .dice-slot:not(:has(.dice-panel)) {
+    align-self: flex-end;
+    width: auto;
+  }
+  .dice-panel {
+    position: relative;
+    width: 100%;
+  }
+  .dice-fold {
+    display: block;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 1;
+    padding: 2px 10px;
+    font-size: 12px;
+  }
 }
