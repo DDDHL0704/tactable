@@ -178,7 +178,17 @@ export function StoryLayer({
 
   return (
     <>
-      {veil === "brief" && <Briefing book={book} story={story} scenario={scenario} map={view.map} seat={seat} onStart={closeBrief} />}
+      {veil === "brief" && (
+        <Briefing
+          book={book}
+          story={story}
+          scenario={scenario}
+          map={view.map}
+          seat={seat}
+          started={view.round > 1 || Boolean(view.activation) || view.groups.some((g) => g.activated || (g.activationsUsed ?? 0) > 0)}
+          onStart={closeBrief}
+        />
+      )}
       {veil === "end" && result && (
         <MissionEnd
           result={result}
