@@ -1452,7 +1452,7 @@ type StoryMapStage = {
   regions?: StoryRegion[];
   doors?: StoryDoor[];
 };
-type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; stowTokensInRegionId?: string; departingRegionId?: string; factionAdjustments?: Record<string, { damage: number; strain: number }>; nearestLanding?: boolean };
+type StoryMapSwitch = { type: "map.switch"; stageId: string; reset?: boolean; restoreDoors?: boolean; offset?: [dx: number, dy: number]; offsetRegionId?: string; stowTokensInRegionId?: string; tokenLandings?: Record<string, [x: number, y: number]>; departingRegionId?: string; factionAdjustments?: Record<string, { damage: number; strain: number }>; nearestLanding?: boolean };
 type StoryMapMoves = {
   seq: number;
   figures?: { figureId: string; cell: [number, number] | null }[];
@@ -1463,14 +1463,15 @@ type StoryMapMoves = {
 - 阶段 ID 在本场唯一，后续阶段的 `map.id` 等于阶段 ID。地图用第 2 节格式，尺寸、地形、边、贴图都按目标阶段填写。追加区域、替换板块及滚动地图都预先拼好各个布局。连接口或朝向有多个合法布局时，为各布局写对应的手动事件，由指挥官方选本次实际的一项。
 - 阶段地图只写在 `script.mapStages` 里。地图内的资源依第 6 节解析和导出。普通内容包 GET 发开局地图，省略后续阶段及其资源引用。整个房间都使用当前阶段的地图，格子、边、门名和贴图跟随 `TableView.map` 与 `story.doors` 更新。`story.mapStageId` 在有阶段的任务里发给所有连接，只给当前阶段。待触发事件、后续地图和提示随完整剧本仅发给绑定的 `p1`。已落桌对象仍按原有座位和暗面规则投影。测量、移动辅助和标点也只使用当前地图。
 - 切换后使用目标阶段的区域和门。相邻两次快照都定义的同 ID 部署区保留启用状态，其余按目标阶段初值启用。相同门 ID 且边集合相同的门组保留开、关或已拆除状态，包括已拆除的边。其余门按目标地图初始化。`reset: true` 时所有区域和门按目标阶段初始化。不同的门使用不同 ID，首开记录按门 ID 在本任务内累计。
-- `restoreDoors: true` 时用目标阶段的定义布置全部门并恢复已拆除的门。目标阶段可承伤的同编号门继承原阶段在场门的伤害。门的边、开关、攻防和锁定使用目标阶段的设置。棋子和标记的落点仍遵循 `reset`、`offset` 和 `mapMoves`。
+- `restoreDoors: true` 时用目标阶段的定义布置全部门并恢复已拆除的门。目标阶段可承伤的同编号门继承原阶段在场门的伤害。门的边、开关、攻防和锁定使用目标阶段的设置。棋子和标记物的落点按下文处理。
 - 条件可加 `{type: "mapStage", stageId}`，判断当前阶段，支持 `initial`。门、区域的条件只检查当前阶段内声明的对象。暂未出现的门也不会匹配 `removed`。同一 ID 可在多个阶段表示同一处部署区或同一扇门。导入时按阶段检查每张地图、区域格子和门边，检查剧本的地图引用至少存在于某个阶段。开局布置必须引用开局地图，切换事件跟在换图之后的坐标和地图引用必须在目标阶段有效。其他事件可用 `mapStage` 限定有效阶段，动作执行时检查当前地图和引用。
-- `map.switch` 写在事件的第一个动作，每个事件至多一次，目标须与当前阶段不同，也可切回 `initial`。自动事件在条件满足时换图，落点使用 `reset`、`offset` 和默认规则。需要恢复已毁门时填写 `restoreDoors: true`。手动事件由指挥官方用 `Do({type: "story.trigger", eventId, mapMoves?})` 触发。只有含 `map.switch` 的事件接收 `mapMoves`。提供该字段时，`seq` 必须等于当前桌面的 `seq`，棋子和标记物的 ID 分别指当前地图上的实例且各填一次。省略 `mapMoves` 时按默认规则处理所有实例。自动事件落点无效时整批失败，可修正桌面后重试原操作。
-- 场上棋子和标记物的默认落点为 `[x + dx, y + dy]`。`offset` 缺省时取 `[0, 0]`，导入时检查该字段由两个整数组成。同一事件的后续动作仍使用目标阶段的坐标。指定 `cell` 时直接使用该目标格。棋子的 `cell: null` 表示回备战区，标记物的 `cell: null` 表示从旧地图收起。`reset: true` 时忽略偏移，未列出的场上棋子和标记物分别回备战区及收起。保留或移动的实例沿用 ID、引用、归属、状态和可见性。回备战区的棋子也沿用这些数据。清图和迁移只更新布置状态，轮次、计数器、任务进度和已揭示剧情随房间延续。
+- `map.switch` 写在事件的第一个动作，每个事件至多一次，目标须与当前阶段不同，也可切回 `initial`。自动事件在条件满足时换图，落点按本节的剧本设置和默认规则处理。需要恢复已毁门时填写 `restoreDoors: true`。手动事件由指挥官方用 `Do({type: "story.trigger", eventId, mapMoves?})` 触发。只有含 `map.switch` 的事件接收 `mapMoves`。提供该字段时，`seq` 必须等于当前桌面的 `seq`，棋子和标记物的 ID 分别指当前地图上的实例且各填一次。省略 `mapMoves` 时按剧本设置和默认规则处理所有实例。自动事件落点无效时整批失败，可修正桌面后重试原操作。
+- 场上棋子和标记物的默认落点为 `[x + dx, y + dy]`。`offset` 缺省时取 `[0, 0]`，导入时检查该字段由两个整数组成。同一事件的后续动作仍使用目标阶段的坐标。指定 `cell` 时直接使用该目标格。棋子的 `cell: null` 表示回备战区，标记物的 `cell: null` 表示从旧地图收起。`reset: true` 时忽略偏移，未指定落点的场上棋子和标记物分别回备战区及收起。保留或移动的实例沿用 ID、引用、归属、状态和可见性。回备战区的棋子也沿用这些数据。清图和迁移只更新布置状态，轮次、计数器、任务进度和已揭示剧情随房间延续。
 - 填写 `offsetRegionId` 时，偏移只用于完整占格都在来源区域内的棋子，以及格子在区域内的标记物。区域使用切换前阶段声明的 `cells`。其余对象使用原坐标，显式 `mapMoves` 优先。该字段要求填写 `offset` 且关闭 `reset`。导入时区域须在至少一个可用的来源阶段中声明。切换时当前阶段须有该区域。
-- 填写 `stowTokensInRegionId` 时，切换前收起该来源区域格内未被携带的标记物。检查位置时使用偏移前的坐标。显式 `mapMoves.tokens` 优先。该字段要求关闭 `reset`，导入时区域须在至少一个可用的来源阶段中声明，切换时当前阶段须有该区域。收起操作只改变布置，可随换图一起撤销。
+- 填写 `stowTokensInRegionId` 时，切换前收起该来源区域格内未被携带的标记物。检查位置时使用偏移前的坐标。`mapMoves.tokens` 和 `tokenLandings` 优先。该字段要求关闭 `reset`，导入时区域须在至少一个可用的来源阶段中声明，切换时当前阶段须有该区域。收起操作只改变布置，可随换图一起撤销。
+- `tokenLandings` 按剧情标记物引用指定目标格，只迁移换图时仍在桌上的实例。导入时检查引用已定义、坐标是目标地图的有效格。手动提交的 `mapMoves.tokens` 优先，其次用 `tokenLandings`，其余标记物按收起、重置和默认落点规则处理。
 - 填写 `departingRegionId` 时，换图前检查完整占格与来源区域是否重叠。位于区域内且阵营出现在 `factionAdjustments` 中的棋子，在迁移前按该阵营设置增加伤害和疲劳。若伤害使棋子离场，该棋子不再迁移。调整数不能为负数。区域引用须在来源阶段有效，且不可与 `reset` 同用。
-- 填写 `nearestLanding: true` 时，默认落点无效的棋子或标记物会从其平移后的默认位置开始，按切比雪夫距离寻找最近的有效落点。距离相同时依次选择行号、列号较小的格。棋子按完整底座避开已占格子。先保留原地不动的棋子，再安排有效的平移落点和手动落点，最后按桌面中的棋子顺序逐枚就近放置。关闭该选项时，无效落点会使整批操作回退。
+- 填写 `nearestLanding: true` 时，默认落点无效的棋子或标记物会从其平移后的默认位置开始，按切比雪夫距离寻找最近的有效落点。距离相同时依次选择行号、列号较小的格。棋子按完整底座避开已占格子，并应用目标阶段的地形、地形例外和该棋子的机动状态。先保留原地不动的棋子，再安排有效的平移落点和手动落点，最后按桌面中的棋子顺序逐枚就近放置。关闭该选项时，无效落点会使整批操作回退。
 - 每个留下的标记物格及棋子的完整占格必须在目标地图的有效格内。标记物可以和棋子同格。手动指定的棋子落点与其它已保留落点重叠时，整批回退并返回“落点被占”。偏移或指定落点在新地图外时，整批回退并提示指定位置或收起。指挥官方可通过 `mapMoves` 改落点或收起。权限、地图和实例查询错误沿用本节的可见范围。
 - 新板块上的标记、部署组及目标更新用同一事件后续的已有动作。切换只更新当前状态，可与 `mapStage` 一起触发后续事件。换图迁移本身不产生走进区域、开门、击败或移除标记物的操作信号。旧地图收起的标记物也不新增任务中的 `removed` 记录。需要同时记录撤离、伤亡或目标销毁时，用相应的剧本动作或人工确认。
 - 公开动作摘要和日志写“切换到地图「北侧仓库」”，名称从目标地图取，沿用中文优先。换图日志和当前地图一起公开。其他动作逐条按本节过滤。发起操作、换图、迁移、后续动作和结局沿用同一 `seq` 和同一批撤销。一次 `undo` 恢复旧地图、门、区域、实例位置和可见剧情。服务重启从最后的房间快照恢复当前阶段。

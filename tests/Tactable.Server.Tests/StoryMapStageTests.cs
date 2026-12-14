@@ -501,6 +501,77 @@ public sealed class StoryMapStageTests
         Assert.DoesNotContain(switched.Tokens, token => token.Id == marker.Id);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwitchUsesScriptTokenLandingsAndMovesFiguresOffNewBlockingTerrain(bool manualOverride)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var cancellation = timeout.Token;
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        var scenario = package["scenarios"]![0]!;
+        scenario["tokens"]!.AsArray().Add(JsonNode.Parse("""
+            {"defId":"crate","x":7,"y":1,"ref":"spare-crate"}
+            """));
+        var script = scenario["script"]!;
+        script["setup"] = JsonNode.Parse("""
+            {"groups":[{"ref":"guard","unitDefId":"p1-unit-1","seat":"p1","cells":[[7,2],[8,2],[3,4]]}]}
+            """);
+        script["mapStages"]![0]!["map"]!["terrain"]![2] = ".......#.";
+        var reveal = script["events"]![2]!.AsObject();
+        if (!manualOverride)
+        {
+            reveal.Remove("mode");
+            reveal["when"] = JsonNode.Parse("""{"type":"event","eventId":"prepare"}""");
+        }
+        var transition = reveal["actions"]![0]!;
+        transition["tokenLandings"] = JsonNode.Parse("""{"crate":[4,2],"east-crate":[4,1]}""");
+        transition["nearestLanding"] = true;
+        using var imported = await StoryDataTests.Import(http, package);
+        Assert.True(imported.IsSuccessStatusCode, await imported.Content.ReadAsStringAsync(cancellation));
+
+        var roomId = await StoryEngineTests.Start(http, Guid.NewGuid().ToString(), cancellation);
+        await using var officer = new TableSession(app);
+        var before = await officer.Join(roomId, "守卫", "p1", cancellation);
+        var crate = Assert.Single(before.Tokens, token => token.X == 5 && token.Y == 2);
+        var spare = Assert.Single(before.Tokens, token => token.X == 7 && token.Y == 1);
+        var guard = Assert.Single(before.Figures, figure => figure.X == 7 && figure.Y == 2);
+        var switched = await officer.Apply(manualOverride ? new
+        {
+            type = "story.trigger",
+            eventId = "reveal",
+            mapMoves = new { seq = before.Seq, tokens = new[] { new { tokenId = crate.Id, cell = new[] { 3, 2 } } } }
+        } : (object)new { type = "story.trigger", eventId = "prepare" }, cancellation);
+
+        Assert.Equal("east-storage", switched.Story?.MapStageId);
+        Assert.Contains(crate with { X = manualOverride ? 3 : 4 }, switched.Tokens);
+        Assert.Contains(spare with { X = 6, Y = 0 }, switched.Tokens);
+        Assert.Equal((6, 1), Position(switched, guard.Id));
+        Assert.Contains(switched.Tokens, token => token.X == 8 && token.Y == 0);
+        Assert.DoesNotContain(switched.Tokens, token => token.X == 4 && token.Y == 1);
+        var undone = await officer.Apply(new { type = "undo" }, cancellation);
+        Assert.Equal("initial", undone.Story?.MapStageId);
+        Assert.Equal(before.Tokens, undone.Tokens);
+        Assert.Equal((7, 2), Position(undone, guard.Id));
+    }
+
+    [Theory]
+    [InlineData("""{"unknown":[4,2]}""")]
+    [InlineData("""{"crate":[7,1]}""")]
+    [InlineData("""{"crate":[4]}""")]
+    public async Task ImportRejectsInvalidScriptTokenLandings(string landings)
+    {
+        await using var app = new TactableApp();
+        using var http = app.CreateClient();
+        var package = await StagedPackage(http);
+        package["scenarios"]![0]!["script"]!["events"]![2]!["actions"]![0]!["tokenLandings"] = JsonNode.Parse(landings);
+        using var response = await StoryDataTests.Import(http, package);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("map.switch.tokenLandings", await response.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task ImportRejectsStowingTokensFromRegionAbsentInSourceStages()
     {

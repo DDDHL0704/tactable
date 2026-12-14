@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Tactable.Server.Content;
 using Tactable.Server.Table;
+using Tactable.Server.Table.Rules.Effects;
 
 namespace Tactable.Server.Stories;
 
@@ -61,11 +62,25 @@ internal sealed partial class StoryEngine
             !reset && point.X >= 0 && point.X < targetMap.Width && point.Y >= 0 && point.Y < targetMap.Height
                 ? ((int)point.X, (int)point.Y) : null;
 
-        bool ValidFigureLanding(FigureView figure, (int X, int Y) point) =>
-            PackageValidation.IsPlayableCell(targetMap, point.X, point.Y)
-            && figure.W <= target.Map.Width - point.X
-            && figure.H <= target.Map.Height - point.Y
-            && Footprint(figure, point.X, point.Y).All(p => PackageValidation.IsPlayableCell(targetMap, p.X, p.Y));
+        // 旧图的标记还未迁移，只用目标地图和该棋子的地形规则判断落点。
+        var landingBoard = board with { Map = targetMap, Tokens = [] };
+        var figureTerrains = new Dictionary<string, (string[] Rows, bool Mobile)>();
+        bool ValidFigureLanding(FigureView figure, (int X, int Y) point)
+        {
+            if (!PackageValidation.IsPlayableCell(targetMap, point.X, point.Y)
+                || figure.W > target.Map.Width - point.X || figure.H > target.Map.Height - point.Y)
+                return false;
+            var footprint = Footprint(figure, point.X, point.Y);
+            if (!action.NearestLanding)
+                return footprint.All(cell => PackageValidation.IsPlayableCell(targetMap, cell.X, cell.Y));
+
+            if (!figureTerrains.TryGetValue(figure.Id, out var terrain))
+                figureTerrains[figure.Id] = terrain = (TableGeometry.Terrain(landingBoard, room.Package, figure, moving: true),
+                    EffectRuntime.IsMobile(board, figure));
+
+            return footprint.All(cell => PackageValidation.IsPlayableCell(targetMap, cell.X, cell.Y)
+                && (terrain.Mobile || TableGeometry.IsDeployableTerrain(terrain.Rows[cell.Y][cell.X])));
+        }
 
         var occupied = new HashSet<(int X, int Y)>();
 
@@ -160,15 +175,21 @@ internal sealed partial class StoryEngine
             var token = board.Tokens[i];
             var point = (token.X, token.Y);
             var origin = ShiftedLanding(token.X, token.Y, offsetCells is null || offsetCells.Contains(point));
-            var cell = tokenMoves.TryGetValue(token.Id, out var move) ? move
-                : stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id) ? null
-                : DefaultLanding(origin);
-            if (cell is null && !reset && !tokenMoves.ContainsKey(token.Id) && !action.NearestLanding
-                && !(stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id)))
-                throw new OperationError(InvalidLanding);
-            if (cell is null && !reset && !tokenMoves.ContainsKey(token.Id) && action.NearestLanding
-                && !(stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id)))
-                cell = NearestTokenLanding(origin.X, origin.Y);
+            (int X, int Y)? cell = null;
+            if (tokenMoves.TryGetValue(token.Id, out var move))
+                cell = move;
+            else if (state.Tokens.GetValueOrDefault(token.Id)?.Ref is { } reference
+                && action.TokenLandings?.TryGetValue(reference, out var landing) == true)
+                cell = (landing[0], landing[1]);
+            else if (!reset && !(stowTokenCells?.Contains(point) == true && !board.Interaction.Carriers.ContainsKey(token.Id)))
+            {
+                var destination = DefaultLanding(origin);
+                cell = destination is { } candidate && PackageValidation.IsPlayableCell(targetMap, candidate.X, candidate.Y)
+                    ? destination
+                    : action.NearestLanding ? NearestTokenLanding(origin.X, origin.Y) : null;
+                if (cell is null)
+                    throw new OperationError(InvalidLanding);
+            }
             if (cell is null)
             {
                 // 收起只改变布置，避免被剧情当作已拿取或摧毁的标记物。
