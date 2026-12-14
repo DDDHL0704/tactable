@@ -1417,11 +1417,16 @@ export function MapView3D(props: MapViewProps) {
   }, []);
 
   const { map } = props;
-  // 服务器每次推状态都是新对象；只有换图或开关门时才重建地图层。
-  const mapKey = `${map.id}:${map.edges
-    .filter((e) => e.open)
-    .map((e) => e.id)
-    .join(",")}`;
+  // 服务器每次推状态都是新对象；只有地图真的变了才重建地图层：换图、开关门、门被摧毁（边整条拿掉）或撤销摧毁、
+  // 揭示隐藏区域（格子、贴图和四周的边一起回来，#592）。
+  // 以前只看开着的边：关着的门被摧毁后开着的边没变，门板一直立着，撤销后又补不回来（审计 TAU-098）。
+  // 一张图几百条边、几十行地形，每次拼一遍字符串的开销可以忽略。
+  const mapKey = [
+    map.id,
+    map.edges.map((e) => `${e.id}${e.kind === "door" ? (e.open ? "+" : "-") : ""}`).join(","),
+    map.terrain.join("/"),
+    map.images?.length ?? 0,
+  ].join(":");
   useEffect(() => {
     if (ready) boardRef.current?.setMap(latest.current.map, mapKey);
   }, [ready, mapKey]);
