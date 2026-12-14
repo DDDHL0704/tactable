@@ -201,7 +201,8 @@ export type MissionScript = {
     /**
      * offsetRegionId（#459）：只平移完整占格都在这个区域里的棋子和格子在区域里的标记物，区域按换图前的阶段算。
      * stowTokensInRegionId：这个区域里没人拿着的标记物换图时收起。departingRegionId + factionAdjustments（#619）：
-     * 占格碰到离场区域的棋子按阵营先受伤害和疲劳。nearestLanding（#619）：默认落点放不下时就近找格子。
+     * 占格碰到离场区域的棋子按阵营先受伤害和疲劳；ownerAdjustments（#701）改按棋子控制座位，两种只配一种。
+     * departingLandingRegionId（#701）：离场棋子的完整底座要落在目标阶段的这个区域里。nearestLanding（#619）：默认落点放不下时就近找格子。
      */
     actions?: {
       type: string;
@@ -212,6 +213,8 @@ export type MissionScript = {
       stowTokensInRegionId?: string | null;
       departingRegionId?: string | null;
       factionAdjustments?: Record<string, { damage: number; strain: number }> | null;
+      ownerAdjustments?: Record<string, { damage: number; strain: number }> | null;
+      departingLandingRegionId?: string | null;
       nearestLanding?: boolean | null;
     }[] | null;
   }[] | null;
@@ -297,6 +300,8 @@ export type StoryState = {
   /** 当前能看到的目标，含后来事件公布的。 */
   objectives: Objective[];
   events: StoryEvent[];
+  /** 指挥官方用效果提前公开的事件（#705）：text 是写给双方的触发条件和规则，事件本身照常等自己的触发条件。 */
+  revealedEvents?: { id: string; seq: number; title: StoryText; text: StoryText }[] | null;
   doors: StoryDoor[];
   result?: MissionResult | null;
   script?: MissionScript | null;

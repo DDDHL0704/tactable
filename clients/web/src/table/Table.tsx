@@ -203,7 +203,7 @@ export function Table({ view: live, pkg, actions, connection, pings }: Props) {
   const me: Seat = live.you ?? "p1";
   const foe = otherSeat(me);
   const commanding = live.mode === "campaign" && live.you === "p1" && Boolean(live.story) && !live.story?.result && !settled;
-  const hasMission = (live.story?.objectives.length ?? 0) > 0 || Boolean(scenarioNotes) || commanding;
+  const hasMission = (live.story?.objectives.length ?? 0) > 0 || (live.story?.revealedEvents?.length ?? 0) > 0 || Boolean(scenarioNotes) || commanding;
   // 任务目标和剧本控制收进顶栏的“目标”，不再单开左栏，把宽度留给地图。
   const mission = (
     <>
@@ -2325,12 +2325,13 @@ function ActivationStatus({
 }
 
 /**
- * 左栏的任务目标：战役任务列出双方现在能看到的目标（自己一方在前）；遭遇战和其他房间显示场景说明。
- * 指挥官方的剧本控制紧跟在下面（StoryControls）。
+ * 左栏的任务目标：战役任务列出双方现在能看到的目标（自己一方在前），后面跟着提前公开的事件（#705，按公开先后）；
+ * 遭遇战和其他房间显示场景说明。指挥官方的剧本控制紧跟在下面（StoryControls）。
  */
 function MissionPanel({ view, pkg, book, me }: { view: TableView; pkg: ContentPackage; book: Storybook | null; me: Seat }) {
   const objectives = view.story?.objectives ?? [];
-  if (view.story && objectives.length > 0) {
+  const revealed = [...(view.story?.revealedEvents ?? [])].sort((a, b) => a.seq - b.seq);
+  if (view.story && (objectives.length > 0 || revealed.length > 0)) {
     return (
       <section className="mission">
         <h3>目标</h3>
@@ -2348,6 +2349,16 @@ function MissionPanel({ view, pkg, book, me }: { view: TableView; pkg: ContentPa
             </div>
           );
         })}
+        {revealed.length > 0 && (
+          <ul className="mission-events">
+            {revealed.map((e) => (
+              <li key={e.id}>
+                <b>{storyZh(e.title)}</b>
+                <span>{storyZh(e.text)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     );
   }

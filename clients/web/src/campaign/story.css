@@ -1769,6 +1769,16 @@
   fill: color-mix(in srgb, var(--sk-holo) 28%, transparent);
 }
 
+/* 离场棋子只能落在这片区域（#701）：别处不画可点的格子，区域本身铺一层底色。 */
+.ms-cell.zone {
+  fill: color-mix(in srgb, var(--sk-holo) 14%, transparent);
+  stroke: color-mix(in srgb, var(--sk-holo) 60%, transparent);
+}
+
+.ms-cell.zone:hover {
+  fill: color-mix(in srgb, var(--sk-holo) 34%, transparent);
+}
+
 .ms-piece {
   cursor: pointer;
 }
