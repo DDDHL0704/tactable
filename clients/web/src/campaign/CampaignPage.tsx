@@ -183,17 +183,28 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   }, [loadoutDirty]);
   // 关前整理有没保存的改动时告诉服务器（#677）：指挥官方那边先别开房。服务器留 30 秒，这里 20 秒续一次；
   // 改回原样、还原或离开页面时清掉（保存方案、开房成功服务器自己会清，这里再发一次也无妨）。
-  // 请求排成一串按顺序发，免得迟到的续期盖掉清除；版本取发送时最新的，失败（版本变了、已开房）不提示，下一次续期再报。
+  // 请求排成一串按顺序发，免得迟到的续期盖掉清除；版本取发送时最新的，都不提示。
+  // 版本刚变（409 版本冲突）、断网照常下一次续期再报；别的拒绝（下一步是选支线不是固定任务、已开房、座位不对）就停止续期，
+  // 等草稿再改一次才重新报，免得每 20 秒白发一次。
   const editingChain = useRef<Promise<unknown>>(Promise.resolve());
   const editingSent = useRef(false);
+  const editingRefused = useRef(false);
   const versionNow = useRef(0);
   versionNow.current = campaign?.version ?? 0;
   const reportEditing = useCallback(
     (editing: boolean) => {
       editingChain.current = editingChain.current.then(() =>
         api.loadoutEditing(campaignId, { version: versionNow.current, editing }).then(
-          () => console.info(`[tactable] 战役 ${campaignId} 关前整理${editing ? "进行中" : "结束"}`),
-          () => {},
+          () => {
+            editingRefused.current = false;
+            console.info(`[tactable] 战役 ${campaignId} 关前整理${editing ? "进行中" : "结束"}`);
+          },
+          (e) => {
+            if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.body?.code !== "campaign_version_conflict") {
+              editingRefused.current = true;
+              console.info(`[tactable] 战役 ${campaignId} 关前整理状态被拒，停止续期：${e.message}`);
+            }
+          },
         ),
       );
     },
@@ -201,18 +212,24 @@ export function CampaignPage({ campaignId, invite }: { campaignId: string; invit
   );
   useEffect(() => {
     if (!loadoutDirty) {
-      if (editingSent.current) reportEditing(false);
+      // 被拒过的服务器那边没有整理状态，不用再清。
+      if (editingSent.current && !editingRefused.current) reportEditing(false);
       editingSent.current = false;
+      editingRefused.current = false;
       return;
     }
+    // 草稿每改一次（loadoutDraft 换了一份）都重新报，被拒过也从这次改动重新开始续期。
+    editingRefused.current = false;
     editingSent.current = true;
     reportEditing(true);
-    const timer = setInterval(() => reportEditing(true), 20_000);
+    const timer = setInterval(() => {
+      if (!editingRefused.current) reportEditing(true);
+    }, 20_000);
     return () => clearInterval(timer);
-  }, [loadoutDirty, reportEditing]);
+  }, [loadoutDirty, loadoutDraft, reportEditing]);
   useEffect(
     () => () => {
-      if (editingSent.current) reportEditing(false);
+      if (editingSent.current && !editingRefused.current) reportEditing(false);
     },
     [reportEditing],
   );
