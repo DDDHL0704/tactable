@@ -536,6 +536,11 @@ internal sealed partial class EffectValidation
                     Require(!scope.Timing.Contains(RuleTiming.MissionEnd) && !scope.Timing.Contains(RuleTiming.CampaignSettle),
                         $"{args.Label}需在任务结束前执行");
                     break;
+                case "revealStoryEvent":
+                    args.String("prompt", optional: true);
+                    Require(!scope.Timing.Contains(RuleTiming.MissionEnd) && !scope.Timing.Contains(RuleTiming.CampaignSettle),
+                        $"{args.Label}需在任务结束前执行");
+                    break;
                 case "recordAttackFlag":
                     args.String("key");
                     Require(scope.Timing.All(timing => timing is RuleTiming.AttackBeforeDeclare or RuleTiming.AttackDeclare
