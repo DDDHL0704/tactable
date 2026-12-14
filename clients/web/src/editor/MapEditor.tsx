@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { assetUrl } from "../api/rest";
-import type { EdgeKind, MapDef, MapImage, TileDef } from "../api/types";
+import type { EdgeKind, MapDef, MapImage, ScenarioDef, TileDef } from "../api/types";
+import { zhName } from "../table/labels";
 import { CELL, Edges, edgeSegment, Terrain, TerrainMarks, TileImage } from "../table/MapView";
 import { Canvas, GridLines, VoidMask, type Pt } from "./Canvas";
 import { Num, Seg, ZhInput } from "./fields";
@@ -109,7 +110,27 @@ async function coveredCells(map: MapDef): Promise<Set<string>> {
   return covered;
 }
 
-export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDef[]; onChange: (m: MapDef) => void }) {
+/**
+ * 改小地图前看用这张图的场景：部署格或初始标记物会落到新尺寸外面的，逐条写出场景和位置（审计 TAU-037）。
+ * 服务器会拒绝出界的坐标、整包都存不下，所以这种情况不裁，让作者先去场景里移走。
+ */
+function outsideSpots(scenarios: ScenarioDef[], width: number, height: number): string[] {
+  const out = (x: number, y: number) => x >= width || y >= height;
+  const at = (x: number, y: number) => `第 ${y + 1} 行第 ${x + 1} 列`;
+  return scenarios.flatMap((s) => {
+    const spots = [
+      // 一个区出界的格子常有好几个：只写第一格和总数，免得一句话列一长串。
+      ...(s.zones ?? []).flatMap((z) => {
+        const cut = z.cells.filter(([x, y]) => out(x, y));
+        return cut.length ? [`部署区「${z.name}」${at(cut[0][0], cut[0][1])}${cut.length > 1 ? `等 ${cut.length} 格` : ""}`] : [];
+      }),
+      ...(s.tokens ?? []).filter((t) => out(t.x, t.y)).map((t) => `标记物${at(t.x, t.y)}`),
+    ];
+    return spots.length ? [`场景「${zhName(s)}」的${spots.join("、")}`] : [];
+  });
+}
+
+export function MapEditor({ map, tiles, scenarios, onChange }: { map: MapDef; tiles: TileDef[]; scenarios: ScenarioDef[]; onChange: (m: MapDef) => void }) {
   const images = map.images ?? [];
   const [tool, setTool] = useState<Tool>(images.length ? "tile" : tiles.length ? "tile" : "terrain");
   const [brush, setBrush] = useState<Brush>("~");
@@ -120,6 +141,7 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
   // 按板块生成地形要先载入所有板块图，期间按钮禁用；载入失败把原因显示在按钮旁边。
   const [filling, setFilling] = useState(false);
   const [fillError, setFillError] = useState<string | null>(null);
+  const [sizeError, setSizeError] = useState<string | null>(null);
   const fillFromTiles = () => {
     setFilling(true);
     setFillError(null);
@@ -133,7 +155,10 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
   mapRef.current = map;
 
   const applySize = (width: number, height: number) => {
+    setSizeError(null);
     if (width === map.width && height === map.height) return;
+    const stuck = outsideSpots(scenarios, width, height);
+    if (stuck.length) return setSizeError(`改成 ${width}×${height} 会把这些落到图外，先在场景里移走：${stuck.join("；")}`);
     const next = resize(map, width, height);
     // 一边缩一边放（12×10 改成 6×30）也会裁掉格子，按两边各自留下多少算，不能只比总格数。
     const cut = map.width * map.height - Math.min(width, map.width) * Math.min(height, map.height);
@@ -217,6 +242,7 @@ export function MapEditor({ map, tiles, onChange }: { map: MapDef; tiles: TileDe
           <span className="muted">×</span>
           <Num value={map.height} min={1} max={256} commitOnBlur onChange={(v) => applySize(map.width, v)} />
         </span>
+        {sizeError && <span className="error">{sizeError}</span>}
         <Seg value={tool} onChange={setTool} options={[["tile", "板块"], ["terrain", "地形"], ["edge", "墙和门"]]} />
         {tool === "terrain" && <Seg value={brush} onChange={setBrush} options={brushes.map(([b, l]) => [b, <span key={b} className={`brush b${".~#x_".indexOf(b)}`}>{l}</span>])} />}
         {tool === "edge" && <Seg value={edgeBrush} onChange={setEdgeBrush} options={edgeBrushes} />}
